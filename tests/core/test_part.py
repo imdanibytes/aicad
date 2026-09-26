@@ -1,0 +1,133 @@
+import pytest
+
+from aicad.core.features import Box, Fillet, Holes, Shell
+from aicad.core.graph import EncapsulationError, ModelError
+from aicad.core.part import DuplicateNameError, ParamError, Part, mate
+from aicad.core.units import Length, UnitError, mm
+from aicad.refs.tags import Tag
+
+
+class Plate(Part):
+    width: Length = 40 * mm
+    thick: Length = 3 * mm
+
+    def build(self):
+        self.base = Box(self.width, 20 * mm, self.thick)
+        self.mount = Holes(3.4 * mm, at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(self.base.top)
+        self.port("bottom", self.base.bottom)
+
+
+def test_params_have_defaults_and_overrides():
+    assert Plate().params() == {"width": 40 * mm, "thick": 3 * mm}
+    assert Plate(width=60 * mm).width == 60 * mm
+
+
+def test_unknown_param_lists_valid_ones():
+    with pytest.raises(ParamError, match=r"unknown parameter\(s\) \['wdth'\] \(parameters: thick, width\)"):
+        Plate(wdth=1 * mm)
+
+
+def test_param_needs_units():
+    with pytest.raises(UnitError, match="Plate.width: expected a length"):
+        Plate(width=60)
+
+
+def test_features_are_named_by_attribute_in_timeline_order():
+    plate = Plate()
+    assert [f.path for f in plate.features] == ["plate.base", "plate.mount"]
+
+
+def test_refs_carry_node_identity_and_display_as_paths():
+    plate = Plate().record()
+    ref = plate.base.top
+    assert ref.tag == Tag(plate.base, "top")
+    assert str(ref) == "plate.base.top"
+
+
+def test_unknown_face_role_lists_valid_roles():
+    plate = Plate().record()
+    with pytest.raises(AttributeError, match=r"has no face 'tpo' \(faces: top, bottom"):
+        plate.base.tpo
+
+
+def test_derived_refs_render_with_sources():
+    class Cup(Part):
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 20 * mm)
+            self.hollow = Shell(self.body.top, 2 * mm)
+            self.round = Fillet(1 * mm, edges_between=(self.body.front, self.body.left))
+
+    cup = Cup().record()
+    assert str(cup.hollow.inner(cup.body.bottom)) == "cup.hollow.inner[cup.body.bottom]"
+    assert str(cup.round.between(cup.body.left, cup.body.front)) == "cup.round.face[cup.body.front, cup.body.left]"
+
+
+def test_reassigning_a_name_is_an_error():
+    class Twice(Part):
+        def build(self):
+            self.a = Box(1 * mm, 1 * mm, 1 * mm)
+            self.a = Box(2 * mm, 2 * mm, 2 * mm)
+
+    with pytest.raises(DuplicateNameError, match="'a' is already defined"):
+        Twice().record()
+
+
+def test_using_an_unassigned_feature_is_an_error():
+    class Loose(Part):
+        def build(self):
+            tmp = Box(1 * mm, 1 * mm, 1 * mm)
+            self.b = Box(1 * mm, 1 * mm, 1 * mm).on(tmp.top)
+
+    with pytest.raises(ModelError, match="assign that feature to self.<name> first"):
+        Loose().record()
+
+
+class Shelf(Part):
+    def build(self):
+        self.left = Plate()
+        self.right = Plate(width=30 * mm)
+        mate(self.left.bottom, self.right.bottom)
+
+
+def test_children_and_mates_are_recorded():
+    shelf = Shelf()
+    assert list(shelf.children) == ["left", "right"]
+    (m,) = shelf.mates
+    assert (str(m.anchor), str(m.moving)) == ("shelf.left.bottom", "shelf.right.bottom")
+
+
+def test_parent_cannot_use_child_internals():
+    class Peek(Part):
+        def build(self):
+            self.left = Plate()
+            self.cap = Box(5 * mm, 5 * mm, 5 * mm).on(self.left.base.top)
+
+    with pytest.raises(EncapsulationError, match=r"internal to peek.left; use one of its ports \(bottom\)"):
+        Peek().record()
+
+
+def test_mate_requires_child_ports():
+    class Bad(Part):
+        def build(self):
+            self.left = Plate()
+            self.right = Plate()
+            mate(self.left.base.top, self.right.bottom)
+
+    with pytest.raises(EncapsulationError, match="mate\\(\\) takes ports"):
+        Bad().record()
+
+
+def test_a_child_can_only_be_placed_once():
+    class Twice(Part):
+        def build(self):
+            self.a, self.b, self.c = Plate(), Plate(), Plate()
+            mate(self.a.bottom, self.c.bottom)
+            mate(self.b.bottom, self.c.bottom)
+
+    with pytest.raises(ModelError, match="already placed by another mate"):
+        Twice().record()
+
+
+def test_mate_outside_build_is_an_error():
+    with pytest.raises(ModelError, match="only be called inside build"):
+        mate(Plate().bottom, Plate().bottom)

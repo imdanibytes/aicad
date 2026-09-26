@@ -1,0 +1,73 @@
+"""Feature-graph nodes and lazy references. Pure Python: nothing here
+touches geometry. A reference names *which* faces (feature + role + source);
+the kernel resolves it to actual faces during evaluation."""
+from dataclasses import dataclass
+
+from aicad.refs.tags import Tag, between
+
+
+class ModelError(Exception):
+    code = "model-error"
+
+
+class EncapsulationError(ModelError):
+    code = "encapsulation"
+
+
+class Node:
+    """Anything that gets a name by assignment to `self.<name>` in a Part.
+    Identity (not name) is what tags point at; the path is for display."""
+
+    _name: str | None = None
+    _owner: "Node | None" = None
+
+    @property
+    def path(self) -> str:
+        if self._owner is None:
+            return self._name or f"<unassigned {type(self).__name__}>"
+        return f"{self._owner.path}.{self._name}"
+
+    def __str__(self) -> str:
+        return self.path
+
+
+@dataclass(frozen=True, eq=False)
+class Ref:
+    """A lazy reference to faces: `self.base.top`, `self.shell.inner(ref)`."""
+
+    node: Node
+    role: str
+    source: "Ref | tuple[Ref, Ref] | None" = None
+
+    @property
+    def tag(self) -> Tag:
+        if self.source is None:
+            return Tag(self.node, self.role)
+        if isinstance(self.source, tuple):
+            return Tag(self.node, self.role, between(self.source[0].tag, self.source[1].tag))
+        return Tag(self.node, self.role, self.source.tag)
+
+    def refs(self) -> list["Ref"]:
+        """This ref plus every ref it is derived from."""
+        sources = self.source if isinstance(self.source, tuple) else (self.source,) if self.source else ()
+        return [self, *(r for s in sources for r in s.refs())]
+
+    def __str__(self) -> str:
+        return str(self.tag)
+
+
+class Feature(Node):
+    """A step in a part's feature timeline. Subclasses list their face roles
+    in ROLES; `feature.<role>` returns a Ref."""
+
+    ROLES: tuple[str, ...] = ()
+
+    def __getattr__(self, name: str) -> Ref:
+        if name in type(self).ROLES:
+            return Ref(self, name)
+        roles = ", ".join(type(self).ROLES) or "none"
+        raise AttributeError(f"{type(self).__name__} '{self}' has no face '{name}' (faces: {roles})")
+
+    def inputs(self) -> list[Ref]:
+        """Refs this feature consumes; they must belong to the same part."""
+        return []

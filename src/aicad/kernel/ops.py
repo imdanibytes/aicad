@@ -6,6 +6,7 @@ feature-graph node in the DSL, or a plain string in kernel-level tests.
 from collections.abc import Hashable
 from contextlib import contextmanager
 
+from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
@@ -16,7 +17,8 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
-from OCP.TopoDS import TopoDS, TopoDS_Edge
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
 from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, vertices_of, volume
 from aicad.kernel.history import propagate
@@ -221,3 +223,21 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
         return TaggedShape(shape, table)
+
+
+def compound(parts: list[TaggedShape]) -> TaggedShape:
+    """Several disjoint tagged solids as one shape (e.g. a set of hole tools)."""
+    builder, result = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(result)
+    table = TagTable()
+    for part in parts:
+        builder.Add(result, part.shape)
+        table = table.union(part.table)
+    return TaggedShape(result, table)
+
+
+def moved(part: TaggedShape, trsf) -> TaggedShape:
+    """Rigidly move a tagged shape; tags follow their (relocated) faces."""
+    loc = TopLoc_Location(trsf)
+    faces = {FaceKey(TopoDS.Face(k.face.Moved(loc))): tags for k, tags in part.table.faces.items()}
+    return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change))

@@ -100,3 +100,11 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
     BRepBndLib.Add_s(shape, box)
     lo, hi = box.CornerMin(), box.CornerMax()
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
+    """Edges that lie on both face sets (by `IsSame`)."""
+    b_edges = ShapeMap()
+    for key in keys_b:
+        TopExp.MapShapes_s(key.face, TopAbs_EDGE, b_edges)
+    return [e for e in edges_of_keys(keys_a) if b_edges.Contains(e)]

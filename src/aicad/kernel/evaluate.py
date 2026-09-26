@@ -1,0 +1,122 @@
+"""Evaluate a recorded Part into tagged geometry.
+
+Each part's features run in timeline order against its body; child parts are
+evaluated on their own and then placed by the parent's mates. Tags point at
+feature-graph nodes, so references resolve by identity, never by name."""
+from dataclasses import dataclass, field
+
+
+from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
+from aicad.core.graph import Feature, ModelError, Ref
+from aicad.core.part import Part
+from aicad.kernel.faces import bounds, edges_of_keys, shared_edges
+from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
+from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
+from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.refs.faceset import FaceSet, resolve
+
+
+@dataclass
+class Built:
+    """An evaluated part: its own body plus evaluated, placed children."""
+
+    part: Part
+    body: TaggedShape | None
+    children: dict[str, "Built"] = field(default_factory=dict)
+
+    def owner_of(self, ref: Ref) -> "Built":
+        owner = ref.node._owner
+        if owner is self.part:
+            return self
+        for child in self.children.values():
+            try:
+                return child.owner_of(ref)
+            except KeyError:
+                continue
+        raise KeyError(str(ref))
+
+    def faces(self, ref: Ref) -> FaceSet:
+        """Resolve a reference anywhere in this part tree to its faces."""
+        built = self.owner_of(ref)
+        if built.body is None:
+            raise ModelError(f"{ref}: {built.part.path} has no body")
+        return resolve(built.body.table, ref.tag)
+
+    def solids(self) -> list[TaggedShape]:
+        own = [self.body] if self.body is not None else []
+        return own + [s for child in self.children.values() for s in child.solids()]
+
+    @property
+    def shape(self):
+        return compound(self.solids()).shape
+
+    def moved(self, trsf) -> "Built":
+        return Built(
+            self.part,
+            moved(self.body, trsf) if self.body is not None else None,
+            {name: child.moved(trsf) for name, child in self.children.items()},
+        )
+
+
+def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
+    if body is None:
+        raise ModelError(f"{feature}: needs an existing body to use {ref}")
+    return resolve(body.table, ref.tag)
+
+
+def _placement(body: TaggedShape | None, feature: Placed) -> Frame:
+    if feature.on_ref is None:
+        return WORLD
+    return face_frame(_face(body, feature.on_ref, feature).one().face)
+
+
+def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
+    if isinstance(feature, Box):
+        frame = _placement(body, feature)
+        dx, dy, dz = feature.size
+        du, dv = feature.offset
+        new = box(feature, dx, dy, dz, frame=frame.ax2(du - dx / 2, dv - dy / 2))
+        return new if body is None else fuse(body, new, feature)
+    if isinstance(feature, Cylinder):
+        frame = _placement(body, feature)
+        new = cylinder(feature, feature.r, feature.h, at=frame.point(*feature.offset), axis=frame.n)
+        return new if body is None else fuse(body, new, feature)
+    if isinstance(feature, Holes):
+        frame = face_frame(_face(body, feature.face, feature).one().face)
+        x0, y0, z0, x1, y1, z1 = bounds(body.shape)
+        depth = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
+        minus_n = tuple(-c for c in frame.n)
+        tools = [
+            cylinder(feature, feature.r, depth, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall")
+            for u, v in feature.at
+        ]
+        return cut(body, compound(tools), feature)
+    if isinstance(feature, Fillet):
+        if feature.edges_of is not None:
+            edges = edges_of_keys(_face(body, feature.edges_of, feature))
+        else:
+            a, b = (_face(body, ref, feature) for ref in feature.edges_between)
+            edges = shared_edges(a, b)
+            if not edges:
+                names = " and ".join(map(str, feature.edges_between))
+                raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
+        return fillet(body, edges, feature.r, feature)
+    if isinstance(feature, Shell):
+        return shell(body, _face(body, feature.openings, feature), feature.thickness, feature)
+    raise ModelError(f"{feature}: unsupported feature type {type(feature).__name__}")
+
+
+def evaluate(part: Part) -> Built:
+    part.record()
+    body = None
+    for feature in part.features:
+        body = _apply(feature, body)
+    built = Built(part, body)
+    for name, child in part.children.items():
+        built.children[name] = evaluate(child)
+    for m in part.mates:
+        anchor = face_frame(built.faces(m.anchor.ref).one().face)
+        moving_built = built.children[m.moving.owner._name]
+        moving = face_frame(moving_built.faces(m.moving.ref).one().face)
+        built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
+    return built

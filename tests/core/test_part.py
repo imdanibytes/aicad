@@ -131,3 +131,51 @@ def test_a_child_can_only_be_placed_once():
 def test_mate_outside_build_is_an_error():
     with pytest.raises(ModelError, match="only be called inside build"):
         mate(Plate().bottom, Plate().bottom)
+
+
+class HalfBuilt(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 10 * mm)
+        self.bad = Box(10, 10 * mm, 10 * mm)  # bare number: UnitError
+
+
+def test_failed_build_keeps_failing_on_every_access():
+    part = HalfBuilt()
+    with pytest.raises(UnitError):
+        part.features
+    with pytest.raises(UnitError):
+        part.features
+    with pytest.raises(UnitError):
+        part.base
+
+
+def test_encapsulation_cannot_be_bypassed_after_assignment():
+    class Sneaky(Part):
+        def build(self):
+            self.left = Plate()
+            self.cap = Box(5 * mm, 5 * mm, 5 * mm)
+            self.cap.on(self.left.base.top)
+
+    with pytest.raises(EncapsulationError, match=r"sneaky.cap uses sneaky.left.base.top, which is internal"):
+        Sneaky().record()
+
+
+def test_feature_cannot_use_a_later_feature():
+    class Backwards(Part):
+        def build(self):
+            self.a = Box(5 * mm, 5 * mm, 5 * mm)
+            self.b = Box(5 * mm, 5 * mm, 5 * mm)
+            self.a.on(self.b.top)
+
+    with pytest.raises(ModelError, match=r"backwards.a uses backwards.b.top, which is not earlier in the timeline"):
+        Backwards().record()
+
+
+def test_mating_a_part_to_itself_is_an_error():
+    class Self(Part):
+        def build(self):
+            self.a = Plate()
+            mate(self.a.bottom, self.a.bottom)
+
+    with pytest.raises(ModelError, match="cannot mate self.a to itself"):
+        Self().record()

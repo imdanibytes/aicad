@@ -80,15 +80,40 @@ class Part(Node):
         raise NotImplementedError(f"{type(self).__name__} must define build()")
 
     def record(self) -> "Part":
-        """Run `build()` once, recording the feature graph (no geometry)."""
+        """Run `build()` once, recording the feature graph (no geometry). If
+        it fails, nothing is kept, so the next access runs it (and fails) again."""
         if not self._recorded:
             object.__setattr__(self, "_recorded", True)
             token = _recording.set(self)
             try:
                 self.build()
+                self._check_timeline()
+            except BaseException:
+                self._reset()
+                raise
             finally:
                 _recording.reset(token)
         return self
+
+    def _reset(self) -> None:
+        for name in [f._name for f in self._features] + list(self._children):
+            self.__dict__.pop(name, None)
+        object.__setattr__(self, "_features", [])
+        object.__setattr__(self, "_children", {})
+        object.__setattr__(self, "_ports", {})
+        object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_recorded", False)
+
+    def _check_timeline(self) -> None:
+        """Re-check every feature's inputs once `build()` is done: `.on()` or
+        `.through()` may have been called after assignment, bypassing the
+        check in `__setattr__`. Inputs must also come earlier in the timeline."""
+        position = {id(f): i for i, f in enumerate(self._features)}
+        for i, feature in enumerate(self._features):
+            for ref in feature.inputs():
+                self._check_local(ref, f"{feature.path} uses")
+                if position.get(id(ref.node), i) >= i:
+                    raise ModelError(f"{feature.path} uses {ref}, which is not earlier in the timeline")
 
     def __setattr__(self, name: str, value) -> None:
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
@@ -123,7 +148,7 @@ class Part(Node):
         if owner is None:
             raise ModelError(f"{what} {ref}: assign that feature to self.<name> first")
         if owner is not self:
-            ports = ", ".join(owner._ports) if isinstance(owner, Part) else ""
+            ports = ", ".join(owner._ports)
             raise EncapsulationError(
                 f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})"
             )
@@ -167,6 +192,8 @@ def mate(anchor: Port, moving: Port) -> None:
             raise EncapsulationError(f"{part.path}: mate() takes ports, got {p}")
         if p.owner._owner is not part:
             raise EncapsulationError(f"{part.path}: mate() needs ports of its own children, got {p}")
+    if anchor.owner is moving.owner:
+        raise ModelError(f"{part.path}: cannot mate {moving.owner.path} to itself")
     if any(m.moving.owner is moving.owner for m in part._mates):
         raise ModelError(f"{part.path}: {moving.owner.path} is already placed by another mate")
     part._mates.append(Mate(anchor, moving))

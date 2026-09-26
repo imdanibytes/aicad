@@ -305,3 +305,18 @@ def test_mate_cycle_is_a_model_error():
 
     with pytest.raises(ModelError, match=r"^loop: mate cycle: loop\.b -> loop\.a -> loop\.b$"):
         evaluate(Loop())
+
+
+def test_evaluate_keeps_failing_after_a_failed_build():
+    from aicad.core.units import UnitError
+
+    class HalfBuilt(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.bad = Box(10, 10 * mm, 10 * mm)  # bare number: UnitError
+
+    part = HalfBuilt()
+    with pytest.raises(UnitError):
+        evaluate(part)
+    with pytest.raises(UnitError):
+        evaluate(part)

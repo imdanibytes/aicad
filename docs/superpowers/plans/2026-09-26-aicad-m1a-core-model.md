@@ -15,7 +15,7 @@ Paths like `bracket.base.top` are only the display form of a tag (spec §5.2).
 
 **Spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. The relevant sections are §3 (Part), §5.2 (tag representation), §5.5 (kernel error codes), §8.7 (fuzzing), and §10 (the 1a scope and milestone 0 carry-overs).
 
-**Status:** Every code block in this plan was run on 2026-09-26. The plan was replayed task by task onto a fresh checkout of `master` at `b14e6ee`, and the full suite passed after every task. The pass counts below are measured, not estimated. Mutation checks confirmed that the tests catch three deliberate breakages: removing the mate transform, removing the encapsulation check, and removing shell blend-face tags.
+**Status:** Every code block in this plan was run on 2026-09-26. The plan was replayed task by task onto a fresh checkout of `master` at `da97b25`, and the full suite passed after every task. The pass counts below are measured, not estimated. Mutation checks confirmed that the tests catch three deliberate breakages: removing the mate transform, removing the encapsulation check, and removing shell blend-face tags.
 
 **What fuzzing found while this plan was being written** (every case is now a named regression test in Task 2):
 1. Shell can return an **invalid solid while reporting success** (10 mm cube with a hole, shelled from below).
@@ -23,7 +23,8 @@ Paths like `bracket.base.top` are only the display form of a tag (spec §5.2).
 3. A second fillet running into a first one makes OCCT generate a face from an edge *that was not filleted*. That face was left untagged.
 4. Shell generates rounded inner faces from concave *edges*, which were also untagged.
 5. A raw OCCT `Standard_Failure` escaped from Shell's history queries, after the build step had succeeded.
-6. There was one **segfault inside OCCT**, which has not reproduced since. It led to spec §5.6 (crash isolation in milestone 1c) and the `AICAD_FUZZ_TRACE` logging option.
+6. A second shell, open at the first shell's inner floor, produced an **inside-out solid with negative volume** that `BRepCheck` still called valid. Every op now requires a positive-volume result.
+7. There was one **segfault inside OCCT**, which has not reproduced since. It led to spec §5.6 (crash isolation in milestone 1c) and the `AICAD_FUZZ_TRACE` logging option.
 
 ## Global Constraints
 
@@ -330,11 +331,11 @@ git commit -m "feat(refs): tags point at identities and carry a source"
   - New derived tags:
     - Fillet: `Tag(f, "faces")` on every new face, plus `Tag(f, "face", between(A, B))` on faces that round the A|B edge.
     - Shell: `Tag(f, "inner", <source tag>)` for offset walls, `Tag(f, "inner", between(A, B))` for rounded concave-edge faces, a plain `Tag(f, "inner")` for faces generated from vertices, and `Tag(f, "rim")`.
-  - Ops validate their results. An invalid solid raises `feature-failed`, and an unchanged volume raises `no-effect`.
+  - Ops validate their results. An invalid solid, or one with non-positive volume, raises `feature-failed`; an unchanged volume raises `no-effect`.
   - `tests/kernel/invariants.py`: `assert_all_faces_tagged`, `assert_planes_preserved`, `assert_volume(before, after, "down"|"up"|"changed")`.
   - `tests/kernel/test_fuzz_ops.py`: `run_program(program)` and `REGRESSIONS`.
 
-**Why:** These tests encode the final review's findings and everything fuzzing found (see the Status notes at the top). The RED step for this task is an `ImportError`, because the tests use the new `bounds()` helper. The *behavioural* failures these tests guard against are the six fuzz findings listed above; `REGRESSIONS` in `test_fuzz_ops.py` replays each one.
+**Why:** These tests encode the final review's findings and everything fuzzing found (see the Status notes at the top). The RED step for this task is an `ImportError`, because the tests use the new `bounds()` helper. The *behavioural* failures these tests guard against are the fuzz findings listed above; `REGRESSIONS` in `test_fuzz_ops.py` replays each one.
 
 Long fuzz run, on demand; this is not part of the normal suite:
 ```bash
@@ -502,6 +503,14 @@ def test_fuse_of_contained_solid_raises_no_effect():
     with pytest.raises(KernelOpError) as exc:
         fuse(base, box("inner", 2, 2, 2, at=(4, 4, 4)), "inner")
     assert exc.value.code == "no-effect"
+
+
+def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
+    """Found by fuzzing: BRepCheck passes an inside-out solid (negative volume)."""
+    monkeypatch.setattr(ops, "is_valid", lambda shape: True)
+    monkeypatch.setattr(ops, "volume", lambda shape: -433.0)
+    with pytest.raises(KernelOpError, match="f: msg: result is not a valid solid"):
+        _shape_or_raise(FakeOp(), "f", "msg")
 ```
 
 `tests/kernel/test_chains.py`:
@@ -669,6 +678,10 @@ REGRESSIONS = {
     "concave_fillet_adds_volume": (
         (10.0, 10.0, 10.0),
         [("hole", 0.5, 0.5, 1.0, 0), ("shell", 0.5, 0.5, 1.0, 0), ("fillet", 0.5, 0.5, 0.5, 27)],
+    ),
+    "second_shell_inside_out": (
+        (10.0, 10.0, 10.0),
+        [("shell", 0.5, 0.5, 2.0, 0), ("shell", 0.5, 0.5, 0.5, 533), ("hole", 0.5, 0.5, 1.0, 0)],
     ),
     "raw_occt_error_from_shell_history": (
         (10.0, 33.0, 10.0),
@@ -1134,7 +1147,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     `KernelOpError`.
 
     Boolean builders compute their result in the constructor, so they pass
-    `build=False`; building them again would redo the whole boolean. Some
+    `build=False`; building them again would redo the whole boolean. With
+    `check`, the result must be a valid solid with positive volume. Some
     builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
     is_done = getattr(op, "IsDone", None)
     try:
@@ -1147,7 +1161,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
         raise
     except Exception as err:
         raise KernelOpError(feature, message) from err
-    if check and not is_valid(shape):
+    if check and (not is_valid(shape) or volume(shape) <= 0):
+        # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
     return shape
 
@@ -1312,7 +1327,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
 - [ ] **Step 5: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `215 passed`
+Expected: `217 passed`
 
 - [ ] **Step 6: Commit**
 
@@ -1491,7 +1506,7 @@ def to_mm(value: object, what: str) -> float:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `221 passed`
+Expected: `223 passed`
 
 - [ ] **Step 5: Commit**
 
@@ -2038,7 +2053,7 @@ def mate(anchor: Port, moving: Port) -> None:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `235 passed`
+Expected: `237 passed`
 
 - [ ] **Step 5: Commit**
 
@@ -2637,7 +2652,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     `KernelOpError`.
 
     Boolean builders compute their result in the constructor, so they pass
-    `build=False`; building them again would redo the whole boolean. Some
+    `build=False`; building them again would redo the whole boolean. With
+    `check`, the result must be a valid solid with positive volume. Some
     builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
     is_done = getattr(op, "IsDone", None)
     try:
@@ -2650,7 +2666,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
         raise
     except Exception as err:
         raise KernelOpError(feature, message) from err
-    if check and not is_valid(shape):
+    if check and (not is_valid(shape) or volume(shape) <= 0):
+        # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
     return shape
 
@@ -2833,7 +2850,7 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `264 passed`
+Expected: `266 passed`
 
 - [ ] **Step 5: Commit**
 
@@ -2955,7 +2972,7 @@ __all__ = [
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `267 passed`
+Expected: `269 passed`
 
 - [ ] **Step 5: Commit**
 

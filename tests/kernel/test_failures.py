@@ -76,3 +76,18 @@ def test_second_fillet_meeting_first_tags_every_face():
     first = fillet(base, edges_of_keys(base.ref("base", "back")), 0.5, "round1")
     second = fillet(first, edges_of_keys(first.ref("base", "left")), 0.25, "round2")
     assert all(tags for tags in second.table.faces.values())
+
+
+@pytest.mark.parametrize(
+    "make, args, bad",
+    [
+        (box, ("b", -5, 10, 10), "dx=-5"),  # OCCT raises Standard_Failure
+        (box, ("b", 10, 0, 10), "dy=0"),
+        (cylinder, ("c", 0, 10), "r=0"),  # OCCT silently builds a degenerate shape
+        (cylinder, ("c", 2, -1), "h=-1"),
+    ],
+)
+def test_primitive_with_non_positive_size_raises(make, args, bad):
+    with pytest.raises(KernelOpError, match=f"sizes must be positive, got {bad}") as exc:
+        make(*args)
+    assert exc.value.feature == args[0]

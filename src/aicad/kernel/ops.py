@@ -72,6 +72,14 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
+def _require_positive(feature: Hashable, **sizes: float) -> None:
+    """OCCT raises on some bad sizes but silently builds degenerate shapes for
+    others (e.g. a zero-radius cylinder), so primitives check sizes first."""
+    bad = [f"{name}={value:g}" for name, value in sizes.items() if not value > 0]
+    if bad:
+        raise KernelOpError(feature, f"sizes must be positive, got {', '.join(bad)}")
+
+
 def _new(shape, feature: Hashable, roles: dict) -> TaggedShape:
     faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
     for role, face in roles.items():
@@ -83,8 +91,10 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     """Box with its minimum corner at `at` (or at `frame`'s origin, extending
     along its X/Y/Z axes). Roles by outward normal in that frame:
     top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
-    mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
-    shape = mb.Shape()
+    _require_positive(feature, dx=dx, dy=dy, dz=dz)
+    with _kernel_errors(feature, "box failed"):
+        mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
+        shape = mb.Shape()
     # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
     # "Back" local -X, "Right" local +Y); map to ours explicitly.
     roles = {
@@ -98,7 +108,9 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
 def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1), side_role: str = "side") -> TaggedShape:
     """Cylinder with its base centred on `at`. Roles: `side_role` (default
     "side"), bottom (at `at`), top."""
-    shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
+    _require_positive(feature, r=r, h=h)
+    with _kernel_errors(feature, "cylinder failed"):
+        shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
     roles = {}
     for face in faces_of(shape):
         if not is_planar(face):

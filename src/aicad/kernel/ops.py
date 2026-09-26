@@ -1,7 +1,9 @@
 """Tagged primitives and operations. Every op returns a new TaggedShape."""
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_FACE
@@ -10,6 +12,7 @@ from OCP.TopoDS import TopoDS_Edge
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable
 
 Vec = tuple[float, float, float]
@@ -84,3 +87,33 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, path: str) -
         if g.ShapeType() == TopAbs_FACE
     }
     return TaggedShape(op.Shape(), propagate(target.table, op, op.Shape(), path, extra))
+
+
+def shell(target: TaggedShape, openings: FaceSet, thickness: float, path: str) -> TaggedShape:
+    """Hollow inward by `thickness`, removing `openings`.
+
+    New inner faces are tagged `<path>.inner.<role>` after the outer face they
+    offset from; the ring left where an opening was is tagged `<path>.rim`.
+    OCCT reports an opening as *modified into* the rim, so openings are passed
+    as `consumed`: their tags end here and resolve empty, attributed to `path`.
+    """
+    removed = List_TopoDS_Shape()
+    for key in openings:
+        removed.Append(key.face)
+    op = BRepOffsetAPI_MakeThickSolid()
+    op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
+    op.Build()
+    if not op.IsDone():
+        raise KernelOpError(path, f"shell thickness={thickness} failed")
+    opening_keys = set(openings)
+    extra: dict[FaceKey, set[Tag]] = {}
+    for key, tags in target.table.faces.items():
+        if key in opening_keys:
+            images, new_tags = op.Modified(key.face), {Tag(path, "rim")}
+        else:
+            images, new_tags = op.Generated(key.face), {Tag(path, f"inner.{t.role}") for t in tags}
+        for image in images:
+            if image.ShapeType() == TopAbs_FACE:
+                extra.setdefault(FaceKey(image), set()).update(new_tags)
+    table = propagate(target.table, op, op.Shape(), path, extra, consumed=opening_keys)
+    return TaggedShape(op.Shape(), table)

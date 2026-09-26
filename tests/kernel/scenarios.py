@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import pytest
 
 from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse
+from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
 from aicad.refs.faceset import ReferenceCardinalityError
 
 UP = (0, 0, 1)
@@ -94,10 +94,27 @@ def run_fillet(d: Dims):
         assert plane_normal(_one(part, "base", role)) == pytest.approx(normal, abs=1e-9)
 
 
+def run_shell(d: Dims):
+    base = box("base", d.w, d.d, d.h)
+    part = shell(base, base.ref("base", "top"), d.t, "shell")
+    assert is_valid(part.shape)
+    with pytest.raises(ReferenceCardinalityError, match=r"consumed by 'shell'"):
+        part.ref("base", "top").one()
+    _assert_up_at(_one(part, "shell", "inner.bottom"), d.t)
+    rim = _one(part, "shell", "rim")
+    _assert_up_at(rim, d.h)
+    assert area(rim) == pytest.approx(d.w * d.d - (d.w - 2 * d.t) * (d.d - 2 * d.t), rel=1e-6)
+    for role, normal in SIDES.items():
+        assert plane_normal(_one(part, "base", role)) == pytest.approx(normal, abs=1e-9)
+        inner = plane_normal(_one(part, "shell", f"inner.{role}"))
+        assert inner == pytest.approx(tuple(-n for n in normal), abs=1e-9)
+
+
 SCENARIOS = {
     "survive_cut": run_survive_cut,
     "split": run_split,
     "delete": run_delete,
     "merge": run_merge,
     "fillet": run_fillet,
+    "shell": run_shell,
 }

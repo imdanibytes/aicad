@@ -15,7 +15,7 @@ Paths like `bracket.base.top` are only the display form of a tag (spec §5.2).
 
 **Spec:** `docs/superpowers/specs/2026-09-26-aicad-design.md`. The relevant sections are §3 (Part), §5.2 (tag representation), §5.5 (kernel error codes), §8.7 (fuzzing), and §10 (the 1a scope and milestone 0 carry-overs).
 
-**Status:** Every code block in this plan was run on 2026-09-26. The plan was replayed task by task onto a fresh checkout of `master` at `da97b25`, and the full suite passed after every task. The pass counts below are measured, not estimated. Mutation checks confirmed that the tests catch three deliberate breakages: removing the mate transform, removing the encapsulation check, and removing shell blend-face tags.
+**Status:** Every code block in this plan was run on 2026-09-26. The plan was replayed task by task onto a fresh checkout of `master` at `da97b25` (after the review and fuzz fixes of Task 2), and the full suite passed after every task. The pass counts below are measured, not estimated. Mutation checks confirmed that the tests catch three deliberate breakages: removing the mate transform, removing the encapsulation check, and removing shell blend-face tags.
 
 **What fuzzing found while this plan was being written** (every case is now a named regression test in Task 2):
 1. Shell can return an **invalid solid while reporting success** (10 mm cube with a hole, shelled from below).
@@ -24,7 +24,10 @@ Paths like `bracket.base.top` are only the display form of a tag (spec §5.2).
 4. Shell generates rounded inner faces from concave *edges*, which were also untagged.
 5. A raw OCCT `Standard_Failure` escaped from Shell's history queries, after the build step had succeeded.
 6. A second shell, open at the first shell's inner floor, produced an **inside-out solid with negative volume** that `BRepCheck` still called valid. Every op now requires a positive-volume result.
-7. There was one **segfault inside OCCT**, which has not reproduced since. It led to spec §5.6 (crash isolation in milestone 1c) and the `AICAD_FUZZ_TRACE` logging option.
+7. Primitives with non-positive sizes: OCCT raises on some (e.g. a negative box dimension) but **silently builds a degenerate shape** for others (e.g. a zero-radius cylinder). Primitives now validate their sizes.
+8. A **segfault inside OCCT**, which is deterministic: filleting a thin-walled shell at a radius close to the wall thickness crashes `BRepFilletAPI_MakeFillet::Build`. No Python code can catch this. It is recorded as a strict-xfail subprocess test (`test_known_crashes.py`) until crash isolation lands in milestone 1c (spec §5.6).
+
+A setup bug also surfaced: registering a Hypothesis profile named `"default"` mutates Hypothesis's built-in default, so the long `fuzz` profile inherited `derandomize=True` and ignored `--hypothesis-seed`. The profiles are now `ci` (loaded by default) and `fuzz` (with `derandomize=False` set explicitly).
 
 ## Global Constraints
 
@@ -36,7 +39,8 @@ Paths like `bracket.base.top` are only the display form of a tag (spec §5.2).
 - **Box role convention (ours, not OCCT's):** top +Z, bottom −Z, front −Y, back +Y, left −X, right +X, in the box's local frame.
 - **Face frame convention:** `n` is the outward normal; `v` is world +Z projected onto the face, or world +Y for horizontal faces; `u = v × n`.
 - **Deterministic tests:** randomized sweeps use `random.Random(<fixed string seed>)`. The default Hypothesis profile is `derandomize=True`.
-- Kernel ops never let a raw OCCT exception escape. They raise `KernelOpError(feature, message, code)` with `code` set to `"feature-failed"` or `"no-effect"`.
+- Kernel ops never let a raw OCCT exception escape. They raise `KernelOpError(feature, message, code)` with `code` set to `"feature-failed"` or `"no-effect"`. A segfault inside OCCT cannot be caught in-process; see `test_known_crashes.py` and spec §5.6.
+- Never register a Hypothesis profile named `"default"`.
 - Commit after every task. End commit messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Deviations from the spec's carry-over list (§10)
@@ -331,17 +335,23 @@ git commit -m "feat(refs): tags point at identities and carry a source"
   - New derived tags:
     - Fillet: `Tag(f, "faces")` on every new face, plus `Tag(f, "face", between(A, B))` on faces that round the A|B edge.
     - Shell: `Tag(f, "inner", <source tag>)` for offset walls, `Tag(f, "inner", between(A, B))` for rounded concave-edge faces, a plain `Tag(f, "inner")` for faces generated from vertices, and `Tag(f, "rim")`.
-  - Ops validate their results. An invalid solid, or one with non-positive volume, raises `feature-failed`; an unchanged volume raises `no-effect`.
+  - Ops validate their inputs and results:
+    - `box`/`cylinder` reject non-positive sizes (`feature-failed`, "sizes must be positive").
+    - An invalid solid, or one with non-positive volume, raises `feature-failed`.
+    - An unchanged volume raises `no-effect`.
+    - Every OCCT call in every op, primitives included, runs inside `_kernel_errors`.
   - `tests/kernel/invariants.py`: `assert_all_faces_tagged`, `assert_planes_preserved`, `assert_volume(before, after, "down"|"up"|"changed")`.
   - `tests/kernel/test_fuzz_ops.py`: `run_program(program)` and `REGRESSIONS`.
+  - `tests/kernel/test_known_crashes.py`: `run_in_subprocess(program)`, plus one strict-xfail segfault reproducer.
+  - Hypothesis profiles: `ci` (loaded by default: 25 examples, derandomized) and `fuzz` (1000 examples, random).
 
 **Why:** These tests encode the final review's findings and everything fuzzing found (see the Status notes at the top). The RED step for this task is an `ImportError`, because the tests use the new `bounds()` helper. The *behavioural* failures these tests guard against are the fuzz findings listed above; `REGRESSIONS` in `test_fuzz_ops.py` replays each one.
 
 Long fuzz run, on demand; this is not part of the normal suite:
 ```bash
-AICAD_FUZZ_TRACE=1 uv run pytest -q -s tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
+AICAD_FUZZ_TRACE=1 uv run pytest -q -s tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz --hypothesis-seed=<n>
 ```
-If a new failure appears, add its minimized program to `REGRESSIONS` before fixing it.
+Each seed explores different programs; omit `--hypothesis-seed` for a fresh random run. If a new failure appears, add its minimized program to `REGRESSIONS` before fixing it. If it is a segfault (exit code −11), take the last `PROGRAM` line from the trace and add it to `test_known_crashes.py`.
 
 - [ ] **Step 1: Add the dependency**
 
@@ -353,22 +363,26 @@ uv add --dev "hypothesis>=6"
 
 `tests/conftest.py`:
 ```python
-"""Hypothesis profiles. `default` is small and derandomized so the normal
-suite stays fast and deterministic (spec §5.4); `fuzz` is a long random hunt:
+"""Hypothesis profiles. `ci` (loaded by default) is small and derandomized so
+the normal suite stays fast and deterministic (spec §5.4); `fuzz` is a long
+random hunt, different on every run unless `--hypothesis-seed` is given:
 
-    uv run pytest tests/kernel/test_fuzz_ops.py --hypothesis-profile=fuzz
+    uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
+
+Do not register a profile named "default": that mutates Hypothesis's built-in
+default, which every other profile then inherits (e.g. derandomize=True).
 """
 from hypothesis import HealthCheck, settings
 
 settings.register_profile(
-    "default", max_examples=25, deadline=None, derandomize=True,
+    "ci", max_examples=25, deadline=None, derandomize=True,
     suppress_health_check=[HealthCheck.too_slow],
 )
 settings.register_profile(
-    "fuzz", max_examples=1000, deadline=None,
+    "fuzz", max_examples=1000, deadline=None, derandomize=False,
     suppress_health_check=[HealthCheck.too_slow],
 )
-settings.load_profile("default")
+settings.load_profile("ci")
 ```
 
 `tests/kernel/invariants.py`:
@@ -782,6 +796,21 @@ def test_second_fillet_meeting_first_tags_every_face():
     first = fillet(base, edges_of_keys(base.ref("base", "back")), 0.5, "round1")
     second = fillet(first, edges_of_keys(first.ref("base", "left")), 0.25, "round2")
     assert all(tags for tags in second.table.faces.values())
+
+
+@pytest.mark.parametrize(
+    "make, args, bad",
+    [
+        (box, ("b", -5, 10, 10), "dx=-5"),  # OCCT raises Standard_Failure
+        (box, ("b", 10, 0, 10), "dy=0"),
+        (cylinder, ("c", 0, 10), "r=0"),  # OCCT silently builds a degenerate shape
+        (cylinder, ("c", 2, -1), "h=-1"),
+    ],
+)
+def test_primitive_with_non_positive_size_raises(make, args, bad):
+    with pytest.raises(KernelOpError, match=f"sizes must be positive, got {bad}") as exc:
+        make(*args)
+    assert exc.value.feature == args[0]
 ```
 
 `tests/kernel/scenarios.py`:
@@ -1185,6 +1214,14 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
+def _require_positive(feature: Hashable, **sizes: float) -> None:
+    """OCCT raises on some bad sizes but silently builds degenerate shapes for
+    others (e.g. a zero-radius cylinder), so primitives check sizes first."""
+    bad = [f"{name}={value:g}" for name, value in sizes.items() if not value > 0]
+    if bad:
+        raise KernelOpError(feature, f"sizes must be positive, got {', '.join(bad)}")
+
+
 def _new(shape, feature: Hashable, roles: dict) -> TaggedShape:
     faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
     for role, face in roles.items():
@@ -1196,8 +1233,10 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     """Box with its minimum corner at `at` (or at `frame`'s origin, extending
     along its X/Y/Z axes). Roles by outward normal in that frame:
     top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
-    mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
-    shape = mb.Shape()
+    _require_positive(feature, dx=dx, dy=dy, dz=dz)
+    with _kernel_errors(feature, "box failed"):
+        mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
+        shape = mb.Shape()
     # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
     # "Back" local -X, "Right" local +Y); map to ours explicitly.
     roles = {
@@ -1211,7 +1250,9 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
 def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1), side_role: str = "side") -> TaggedShape:
     """Cylinder with its base centred on `at`. Roles: `side_role` (default
     "side"), bottom (at `at`), top."""
-    shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
+    _require_positive(feature, r=r, h=h)
+    with _kernel_errors(feature, "cylinder failed"):
+        shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
     roles = {}
     for face in faces_of(shape):
         if not is_planar(face):
@@ -1327,7 +1368,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
 - [ ] **Step 5: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `217 passed`
+Expected: `221 passed, 1 xfailed`
 
 - [ ] **Step 6: Commit**
 
@@ -1506,7 +1547,7 @@ def to_mm(value: object, what: str) -> float:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `223 passed`
+Expected: `227 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -2053,7 +2094,7 @@ def mate(anchor: Port, moving: Port) -> None:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `237 passed`
+Expected: `241 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -2690,6 +2731,14 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
+def _require_positive(feature: Hashable, **sizes: float) -> None:
+    """OCCT raises on some bad sizes but silently builds degenerate shapes for
+    others (e.g. a zero-radius cylinder), so primitives check sizes first."""
+    bad = [f"{name}={value:g}" for name, value in sizes.items() if not value > 0]
+    if bad:
+        raise KernelOpError(feature, f"sizes must be positive, got {', '.join(bad)}")
+
+
 def _new(shape, feature: Hashable, roles: dict) -> TaggedShape:
     faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
     for role, face in roles.items():
@@ -2701,8 +2750,10 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     """Box with its minimum corner at `at` (or at `frame`'s origin, extending
     along its X/Y/Z axes). Roles by outward normal in that frame:
     top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
-    mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
-    shape = mb.Shape()
+    _require_positive(feature, dx=dx, dy=dy, dz=dz)
+    with _kernel_errors(feature, "box failed"):
+        mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
+        shape = mb.Shape()
     # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
     # "Back" local -X, "Right" local +Y); map to ours explicitly.
     roles = {
@@ -2716,7 +2767,9 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
 def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1), side_role: str = "side") -> TaggedShape:
     """Cylinder with its base centred on `at`. Roles: `side_role` (default
     "side"), bottom (at `at`), top."""
-    shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
+    _require_positive(feature, r=r, h=h)
+    with _kernel_errors(feature, "cylinder failed"):
+        shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
     roles = {}
     for face in faces_of(shape):
         if not is_planar(face):
@@ -2850,7 +2903,7 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `266 passed`
+Expected: `270 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -2972,7 +3025,7 @@ __all__ = [
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `269 passed`
+Expected: `273 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 

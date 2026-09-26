@@ -1,0 +1,43 @@
+"""Tagged primitives and operations. Every op returns a new TaggedShape."""
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
+from aicad.kernel.tagged import TaggedShape
+from aicad.refs.tags import Tag, TagTable
+
+Vec = tuple[float, float, float]
+
+
+def _new(shape, path: str, roles: dict) -> TaggedShape:
+    faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
+    for role, face in roles.items():
+        faces[FaceKey(face)] = frozenset({Tag(path, role)})
+    return TaggedShape(shape, TagTable(faces))
+
+
+def box(path: str, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0)) -> TaggedShape:
+    """Axis-aligned box from `at`. Roles by outward normal:
+    top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
+    mb = BRepPrimAPI_MakeBox(gp_Pnt(*at), dx, dy, dz)
+    shape = mb.Shape()
+    # OCCT names faces differently (its "Front" is +X); map to ours explicitly.
+    roles = {
+        "top": mb.TopFace(), "bottom": mb.BottomFace(),
+        "front": mb.LeftFace(), "back": mb.RightFace(),
+        "left": mb.BackFace(), "right": mb.FrontFace(),
+    }
+    return _new(shape, path, roles)
+
+
+def cylinder(path: str, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1)) -> TaggedShape:
+    """Cylinder with its base centred on `at`. Roles: side, bottom (at `at`), top."""
+    shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
+    roles = {}
+    for face in faces_of(shape):
+        if not is_planar(face):
+            roles["side"] = face
+        else:
+            offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
+            roles["bottom" if abs(offset) < 1e-9 else "top"] = face
+    return _new(shape, path, roles)

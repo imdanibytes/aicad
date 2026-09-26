@@ -272,7 +272,7 @@ Exit criteria (all must pass):
 
 | # | Scenario | Must be true |
 |---|---|---|
-| 1 | Survive a cut: a box with a hole through `top` | `base.top` resolves to exactly 1 face (now with a hole in it), and `hole.wall` resolves |
+| 1 | Survive a cut: a box with a hole through `top` | `base.top` resolves to exactly 1 face (now with a hole in it), and `hole.side` (the hole wall — the cutting cylinder's side face) resolves |
 | 2 | Split: a slot cut all the way across `top` | `base.top` resolves to 2 faces; `.one()` raises `reference-cardinality` naming the slot |
 | 3 | Merge: two boxes unioned flush | the coplanar tops merge into one face carrying both tags |
 | 4 | Delete: a cut that removes all of `top` | `base.top` is empty; the error names the consuming cut feature |

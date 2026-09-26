@@ -279,3 +279,29 @@ def test_cut_that_splits_the_body_is_not_a_single_solid():
     with pytest.raises(KernelOpError, match="result is not a single solid") as exc:
         evaluate(Bar())
     assert exc.value.code == "feature-failed"
+
+
+def test_mates_apply_in_dependency_order_not_declaration_order():
+    class Tower(Part):
+        def build(self):
+            self.a, self.b, self.c = Plate(), Plate(), Plate()
+            mate(self.b.top, self.c.bottom)  # declared before b itself is placed
+            mate(self.a.top, self.b.bottom)
+
+    t = Tower().record()
+    built = evaluate(t)
+    assert centroid(one(built, t.c.bottom.ref)) == pytest.approx(centroid(one(built, t.b.top.ref)))
+    assert bounds(built.shape)[5] == pytest.approx(9, abs=1e-6)
+
+
+def test_mate_cycle_is_a_model_error():
+    from aicad.core.graph import ModelError
+
+    class Loop(Part):
+        def build(self):
+            self.a, self.b = Plate(), Plate()
+            mate(self.a.top, self.b.bottom)
+            mate(self.b.top, self.a.bottom)
+
+    with pytest.raises(ModelError, match=r"^loop: mate cycle: loop\.b -> loop\.a -> loop\.b$"):
+        evaluate(Loop())

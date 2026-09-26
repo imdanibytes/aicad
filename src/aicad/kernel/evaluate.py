@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
-from aicad.core.part import Part
+from aicad.core.part import Mate, Part
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
@@ -122,6 +122,31 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
     raise ModelError(f"{feature}: unsupported feature type {type(feature).__name__}")
 
 
+def _mate_order(part: Part) -> list[Mate]:
+    """`part`'s mates in dependency order: a mate runs after the mate (if
+    any) that places its anchor's part, so a chain lands where its anchor
+    ends up regardless of declaration order. A cycle is a ModelError."""
+    placing = {id(m.moving.owner): m for m in part.mates}
+    order: list[Mate] = []
+    done: set[int] = set()
+
+    def visit(m: Mate, chain: list[Mate]) -> None:
+        if id(m) in done:
+            return
+        if m in chain:
+            loop = chain[chain.index(m):] + [m]
+            raise ModelError(f"{part.path}: mate cycle: {' -> '.join(x.moving.owner.path for x in loop)}")
+        before = placing.get(id(m.anchor.owner))
+        if before is not None:
+            visit(before, chain + [m])
+        done.add(id(m))
+        order.append(m)
+
+    for m in part.mates:
+        visit(m, [])
+    return order
+
+
 def evaluate(part: Part) -> Built:
     part.record()
     body = None
@@ -130,7 +155,7 @@ def evaluate(part: Part) -> Built:
     built = Built(part, body)
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
-    for m in part.mates:
+    for m in _mate_order(part):
         anchor = _flat_frame(built.faces(m.anchor.ref), m.anchor.ref, part)
         moving_built = built.children[m.moving.owner._name]
         moving = _flat_frame(moving_built.faces(m.moving.ref), m.moving.ref, part)

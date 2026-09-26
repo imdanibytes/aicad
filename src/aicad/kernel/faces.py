@@ -7,9 +7,9 @@ from OCP.BRepGProp import BRepGProp
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GeomAbs import GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_VERTEX
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex
+from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Solid, TopoDS_Vertex
 
 
 class FaceKey:
@@ -38,6 +38,10 @@ def edges_of(shape: TopoDS_Shape) -> list[TopoDS_Edge]:
 
 def vertices_of(shape: TopoDS_Shape) -> list[TopoDS_Vertex]:
     return _unique(shape, TopAbs_VERTEX, TopoDS.Vertex)
+
+
+def solids_of(shape: TopoDS_Shape) -> list[TopoDS_Solid]:
+    return _unique(shape, TopAbs_SOLID, TopoDS.Solid)
 
 
 def edges_of_keys(keys) -> list[TopoDS_Edge]:

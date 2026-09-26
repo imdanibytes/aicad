@@ -216,3 +216,66 @@ def test_mate_on_curved_port_is_not_planar_error():
         evaluate(Pair())
     assert exc.value.code == "not-planar"
     assert "pair.a.body.side is curved" in str(exc.value)
+
+
+class ConsumedTop(Part):
+    """`cap` sits on `body.top` and covers it completely, consuming the tag."""
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        self.cap = Box(20 * mm, 20 * mm, 5 * mm).on(self.body.top)
+
+
+def test_shell_with_consumed_opening_is_cardinality_error():
+    class Cup(ConsumedTop):
+        def build(self):
+            super().build()
+            self.hollow = Shell(self.body.top, 2 * mm)
+
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(Cup())
+    assert (exc.value.expected, exc.value.actual) == (1, 0)
+    assert str(exc.value) == "cup.body.top: expected 1 face, got 0 (consumed by 'cup.cap')"
+
+
+def test_fillet_edges_of_consumed_face_is_cardinality_error():
+    class Rounded(ConsumedTop):
+        def build(self):
+            super().build()
+            self.round = Fillet(1 * mm, edges_of=self.body.top)
+
+    with pytest.raises(ReferenceCardinalityError, match=r"got 0 \(consumed by 'rounded.cap'\)"):
+        evaluate(Rounded())
+
+
+def test_fillet_edges_between_consumed_face_is_cardinality_error():
+    class Rounded(ConsumedTop):
+        def build(self):
+            super().build()
+            self.round = Fillet(1 * mm, edges_between=(self.body.front, self.body.top))
+
+    with pytest.raises(ReferenceCardinalityError, match=r"rounded.body.top: expected 1 face, got 0"):
+        evaluate(Rounded())
+
+
+def test_cylinder_off_the_part_is_not_a_single_solid():
+    class Split(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.peg = Cylinder(3 * mm, 5 * mm).on(self.body.top, offset=(40 * mm, 0 * mm))
+
+    with pytest.raises(KernelOpError, match="result is not a single solid") as exc:
+        evaluate(Split())
+    assert exc.value.code == "feature-failed"
+
+
+def test_cut_that_splits_the_body_is_not_a_single_solid():
+    # A through hole wider than the bar cuts it in two.
+    class Bar(Part):
+        def build(self):
+            self.body = Box(40 * mm, 4 * mm, 4 * mm)
+            self.slot = Holes(10 * mm).through(self.body.top)
+
+    with pytest.raises(KernelOpError, match="result is not a single solid") as exc:
+        evaluate(Bar())
+    assert exc.value.code == "feature-failed"

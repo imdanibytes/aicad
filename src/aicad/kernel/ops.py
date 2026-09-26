@@ -20,7 +20,9 @@ from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, vertices_of, volume
+from aicad.kernel.faces import (
+    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
+)
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
@@ -37,8 +39,10 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
 
     Boolean builders compute their result in the constructor, so they pass
     `build=False`; building them again would redo the whole boolean. With
-    `check`, the result must be a valid solid with positive volume. Some
-    builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
+    `check`, the result must be exactly one valid solid (a compound holding
+    one solid is fine) with positive volume: OCCT can hand back a bare shell
+    (e.g. a thick-solid with no openings) or several disconnected solids.
+    Some builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
     is_done = getattr(op, "IsDone", None)
     try:
         if build:
@@ -53,6 +57,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     if check and (not is_valid(shape) or volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
+    if check and len(solids_of(shape)) != 1:
+        raise KernelOpError(feature, f"{message}: result is not a single solid", code="feature-failed")
     return shape
 
 

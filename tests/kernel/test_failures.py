@@ -91,3 +91,40 @@ def test_primitive_with_non_positive_size_raises(make, args, bad):
     with pytest.raises(KernelOpError, match=f"sizes must be positive, got {bad}") as exc:
         make(*args)
     assert exc.value.feature == args[0]
+
+
+class ShapeOp:
+    """A finished builder that returns a fixed shape."""
+
+    def __init__(self, shape):
+        self.shape = shape
+
+    def IsDone(self):
+        return True
+
+    def Shape(self):
+        return self.shape
+
+
+def test_checked_result_must_be_a_single_solid():
+    from aicad.kernel.ops import _shape_or_raise, compound
+
+    two = compound([box("a", 10, 10, 10), box("b", 10, 10, 10, at=(20, 0, 0))]).shape
+    with pytest.raises(KernelOpError, match="op failed: result is not a single solid") as exc:
+        _shape_or_raise(ShapeOp(two), "f", "op failed", build=False)
+    assert exc.value.code == "feature-failed"
+
+
+def test_checked_result_may_be_a_compound_of_one_solid():
+    from aicad.kernel.ops import _shape_or_raise, compound
+
+    one = compound([box("a", 10, 10, 10)]).shape
+    assert _shape_or_raise(ShapeOp(one), "f", "op failed", build=False) is one
+
+
+def test_fuse_of_disjoint_solids_raises():
+    from aicad.kernel.ops import fuse
+
+    a = box("a", 10, 10, 10)
+    with pytest.raises(KernelOpError, match="result is not a single solid"):
+        fuse(a, box("b", 10, 10, 10, at=(20, 0, 0)), "join")

@@ -12,7 +12,7 @@ from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
-from aicad.refs.faceset import FaceSet, resolve
+from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, resolve
 
 
 @dataclass
@@ -63,6 +63,14 @@ def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
     return resolve(body.table, ref.tag)
 
 
+def _nonempty(faces: FaceSet) -> FaceSet:
+    """Edge and opening sets need at least one face; an empty one (the tag
+    was consumed earlier) would otherwise reach OCCT as "no input"."""
+    if not faces:
+        raise ReferenceCardinalityError(faces.ref, 1, 0, faces.cause)
+    return faces
+
+
 def _flat_frame(faces: FaceSet, ref: Ref, owner) -> Frame:
     """Frame of the single flat face `ref` resolves to. Placement, holes and
     mates need a flat face; a curved one is a `not-planar` error naming `ref`."""
@@ -101,16 +109,16 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         return cut(body, compound(tools), feature)
     if isinstance(feature, Fillet):
         if feature.edges_of is not None:
-            edges = edges_of_keys(_face(body, feature.edges_of, feature))
+            edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))
         else:
-            a, b = (_face(body, ref, feature) for ref in feature.edges_between)
+            a, b = (_nonempty(_face(body, ref, feature)) for ref in feature.edges_between)
             edges = shared_edges(a, b)
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
-        return shell(body, _face(body, feature.openings, feature), feature.thickness, feature)
+        return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)
     raise ModelError(f"{feature}: unsupported feature type {type(feature).__name__}")
 
 

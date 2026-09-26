@@ -1,7 +1,12 @@
 """Generic invariants that must hold after any tagged op, for any inputs."""
 import pytest
 
-from aicad.kernel.faces import centroid, is_planar, plane_normal, volume
+from aicad.kernel.faces import centroid, is_planar, plane_normal, solids_of, volume
+
+
+def assert_single_solid(part):
+    count = len(solids_of(part.shape))
+    assert count == 1, f"body has {count} solids, expected exactly 1"
 
 
 def assert_all_faces_tagged(part):

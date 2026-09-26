@@ -14,7 +14,9 @@ from hypothesis import strategies as st
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, is_valid
 from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
 from aicad.kernel.tagged import KernelOpError
-from tests.kernel.invariants import assert_all_faces_tagged, assert_planes_preserved, assert_volume
+from tests.kernel.invariants import (
+    assert_all_faces_tagged, assert_planes_preserved, assert_single_solid, assert_volume,
+)
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
@@ -65,6 +67,7 @@ def run_program(program):
         if after is None:
             continue
         assert is_valid(after.shape), f"step {i} {op} produced an invalid solid"
+        assert_single_solid(after)
         assert_all_faces_tagged(after)
         assert_planes_preserved(part, after)
         assert_volume(part, after, direction)

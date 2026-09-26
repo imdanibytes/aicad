@@ -16,9 +16,19 @@ The AI works on plain source files. A modeling "IDE" surface — exposed as both
 2. **A tight feedback loop.** Every build returns compact, structured diagnostics and test results tied to part paths and source lines. Renders highlight failures visually.
 3. **Stable semantic references (plumbing).** Faces/edges are addressed by feature + role (`self.base.top`), not indices, so edits don't silently retarget geometry.
 
+### Invariants (non-negotiable)
+
+The main product risk is sliding into being "Python that makes STEP files." What makes aicad worth building is semantic intent, stable references, structured feedback, and editability by an AI. These rules protect that and must not be weakened for convenience:
+
+1. **`build()` records a feature graph; it never computes geometry directly.** The graph is what enables incremental rebuilds, diagnostics tied to features, inspection, and AI reasoning.
+2. **Strict encapsulation.** A parent uses only a child's ports and params. There is no "just this once" access to internal faces.
+3. **Feedback is structured and machine-actionable.** Every diagnostic and test result follows the schema in §4.3. Raw kernel errors never reach the agent as the primary message.
+4. **Perception tools are core, not extras.** `inspect`, `measure`, `query`, and `render` are how the AI perceives space. They get the same care as `build`.
+5. **Builds are deterministic by contract** (§5.4).
+
 ### Success criteria
 
-- An AI agent (Claude via MCP) can complete the eval tasks in §8.5 ending with all tests green and exportable output.
+- An AI agent (Claude via MCP) can complete the generation and modification eval tasks in §8.5, ending with all tests green and exportable output, with a low regression rate across edits.
 - Changing an upstream parameter never silently re-targets a named reference (enforced by reference-stability tests).
 - Incremental rebuilds in the warm MCP server only rebuild changed parts and their dependents.
 
@@ -118,16 +128,17 @@ class Shelf(Part):
 **v1 diagnostics:**
 - `invalid-solid` (error): not a closed, valid manifold solid
 - `no-effect` (error): a feature changed nothing, e.g. a hole cut into empty space
-- `feature-failed` (error): a kernel operation failed, e.g. a fillet too large, rewritten as described in §5.4
+- `feature-failed` (error): a kernel operation failed, e.g. a fillet too large, rewritten as described in §5.5
 - `encapsulation` (error): a parent reached into a child's internals
 - `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 clearance hole
-- `thin-wall` (warning): a wall is below the printer profile's minimum
-- `overhang` (warning): an unsupported overhang exceeds the profile's maximum angle
+- `reference-cardinality` (error): a reference resolved to a different number of faces/edges than the operation requires (§5.2)
+- `thin-wall` (warning, heuristic): a wall is below the printer profile's minimum
+- `potential-overhang` (warning, heuristic): a downward face is steeper than the profile's max overhang angle, relative to the profile's print direction. This is a face-angle heuristic, not a printability verdict. It does not model bridges, local supports, or orientation choice.
 - `exceeds-build-volume` (warning)
 - `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist
 - `unused-port` (info)
 
-**Suppression:** `self.allow("overhang", reason="printed on its side")`. A reason is required and is shown in build output.
+**Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output.
 
 **Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants.
 
@@ -143,7 +154,7 @@ parts/shelf.py:9    shelf            FAIL   screw reach     measured 3.1mm, expe
 
 ### 4.4 Printer profile
 
-`project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, build volume, default units, and the default fit tolerances used by the catalog.
+`project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z), build volume, default units, and the default fit tolerances used by the catalog.
 
 ## 5. Engine
 
@@ -153,18 +164,34 @@ load file → create the root `Part` with params and overrides → run `build()`
 
 ### 5.2 Stable references
 
+**This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
+
 - Each primitive and feature tags the faces and edges it produces with `(feature path, role)`. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall/rim_entry/rim_exit` for each hole.
 - Tags are carried through booleans, fillets, chamfers, and shells using OpenCascade's modification history (Modified/Generated/Deleted).
-- References resolve through tags. Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
-- If a tagged reference resolves to no faces, or to an ambiguous set, that is an error naming the reference and its source line.
+- **References resolve to sets.** `self.base.top` is a `FaceSet` (and edge references are `EdgeSet`s), because one logical surface can become several geometric faces after edits.
+- **Cardinality is explicit.** An operation that needs exactly one face calls `.one()`, or declares it in its signature (e.g. `.on(face)` requires one planar face). A mismatch raises the `reference-cardinality` diagnostic, reporting the expected count, the actual count, and the source line.
+- **What happens to tags as geometry changes:**
+  - **Split:** the face becomes several faces, all carrying the tag, and the set grows. This is valid.
+  - **Merge:** the resulting face carries every source tag. This is valid.
+  - **Deleted:** the reference resolves to an empty set. That is an error naming the feature that consumed the face.
+- Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
 
 ### 5.3 Caching
 
-- Each part's result is keyed by a hash of its class source, param values, and the keys of its child parts.
+- A part's cache key hashes:
+  - the source of the part's module **and its transitive project imports**
+  - the resolved param values
+  - the cache keys of its child parts
+  - the printer profile
+  - the aicad engine version, catalog version, and kernel (build123d/OCP) version
 - The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`.
-- Editing one part rebuilds only that part and the parts above it.
+- Editing one part rebuilds only that part and the parts that depend on it.
 
-### 5.4 Error translation
+### 5.4 Determinism
+
+Part files are plain Python, and v1 does not sandbox them. Instead, builds are **deterministic by contract**: `build()` and `checks()` must not use randomness, the clock, network access, or file reads outside the project. Given the same inputs (§5.3), a build must produce the same geometry. `aicad test --determinism` builds each part twice and compares geometry hashes, reporting `nondeterministic-build` if they differ. This check also runs in aicad's own CI over the example parts.
+
+### 5.5 Error translation
 
 Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined. Raw kernel tracebacks are only shown with `--debug`.
 
@@ -220,12 +247,34 @@ aicad/
 
 1. **Unit tests:** units, params, the catalog, and feature-graph construction. Pure Python and fast.
 2. **Geometry tests:** build example parts and assert volume, bounding box, and face/edge counts within a tolerance.
-3. **Reference-stability tests:** vary upstream params and assert that tagged references still resolve to the same semantic faces.
+3. **Reference-stability tests:** vary upstream params and assert that tagged references still resolve to the same semantic faces. Cover split, merge, and delete cases through booleans, fillets, and shells.
 4. **Diagnostic fixtures:** for every diagnostic code, one part that triggers it and one that doesn't.
-5. **AI evals:** a task suite run by Claude through the MCP server. Initial tasks are a Raspberry Pi 4 case, a wall hook rated for 2kg, and a hinged box. Each is scored on reaching all-green tests plus a successful export, and on the number of build/render iterations it took.
+5. **AI evals:** a task suite run by Claude through the MCP server.
+   - **Generation tasks:** e.g. a wall hook rated for 2kg, a hinged box, and later a Raspberry Pi 4 case.
+   - **Modification tasks** (weighted more heavily, since they test parametric stability): start from an existing, passing project and apply a change. For example, "add a 40mm fan mount without moving the mounting holes", "switch all fasteners from M3 to M4", or "make the walls 2.4mm thick and keep the PCB fit".
+   - **Metrics:**
+     - success, meaning all tests green plus a successful export
+     - the number of build/render iterations
+     - **regression rate:** how often an edit breaks a diagnostic or test that previously passed. Tracked per edit across the run.
 6. **Front-end parity:** CLI and MCP results for the same action produce identical core results.
 
 ## 9. Open questions (to settle during planning)
 
 - The exact render backend (offscreen VTK vs. build123d/ocp tessellation plus a lightweight rasterizer)
-- The initial scope of the hardware catalog
+
+## 10. Scope and milestones
+
+Build a thin vertical slice first to prove the model feels right. Only then widen the geometry and the catalog.
+
+**Milestone 0: reference-tracking spike.** Tag faces on Box and Cylinder, carry the tags through a boolean cut, Fillet, and Shell, and resolve `FaceSet`s. Reference-stability tests for split, merge, and delete must pass before building on top of this.
+
+**Milestone 1: the vertical slice (v1).**
+- **Geometry:** Box, Cylinder, Holes, Fillet, Shell. Fillet and Shell are included on purpose, because they stress the reference tracking.
+- **Model:** `Part`, unit-aware params, the feature graph, ports, `mate`, and encapsulation.
+- **Feedback:** all the diagnostics in §4.2, the part-test helpers, and the structured results.
+- **Actions:** `build`, `test`, `inspect`, `measure`, `query`, `render`, `export` (STL, 3MF, STEP). `catalog` is also included.
+- **Catalog:** M3/M4/M5 bolts, nuts, and clearance holes; M3/M4 heat-set inserts; one bearing (608); simple fit rules (clearance / close / press).
+- **Front-ends:** the CLI and `aicad mcp serve --stdio`.
+- **Evals:** the wall hook, the hinged box, and at least two modification tasks.
+
+**Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

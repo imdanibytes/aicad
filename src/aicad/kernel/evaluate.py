@@ -5,11 +5,10 @@ evaluated on their own and then placed by the parent's mates. Tags point at
 feature-graph nodes, so references resolve by identity, never by name."""
 from dataclasses import dataclass, field
 
-
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Part
-from aicad.kernel.faces import bounds, edges_of_keys, shared_edges
+from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -64,10 +63,19 @@ def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
     return resolve(body.table, ref.tag)
 
 
+def _flat_frame(faces: FaceSet, ref: Ref, owner) -> Frame:
+    """Frame of the single flat face `ref` resolves to. Placement, holes and
+    mates need a flat face; a curved one is a `not-planar` error naming `ref`."""
+    face = faces.one().face
+    if not is_planar(face):
+        raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar")
+    return face_frame(face)
+
+
 def _placement(body: TaggedShape | None, feature: Placed) -> Frame:
     if feature.on_ref is None:
         return WORLD
-    return face_frame(_face(body, feature.on_ref, feature).one().face)
+    return _flat_frame(_face(body, feature.on_ref, feature), feature.on_ref, feature)
 
 
 def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
@@ -82,7 +90,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         new = cylinder(feature, feature.r, feature.h, at=frame.point(*feature.offset), axis=frame.n)
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
-        frame = face_frame(_face(body, feature.face, feature).one().face)
+        frame = _flat_frame(_face(body, feature.face, feature), feature.face, feature)
         x0, y0, z0, x1, y1, z1 = bounds(body.shape)
         depth = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
         minus_n = tuple(-c for c in frame.n)
@@ -115,8 +123,8 @@ def evaluate(part: Part) -> Built:
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
     for m in part.mates:
-        anchor = face_frame(built.faces(m.anchor.ref).one().face)
+        anchor = _flat_frame(built.faces(m.anchor.ref), m.anchor.ref, part)
         moving_built = built.children[m.moving.owner._name]
-        moving = face_frame(moving_built.faces(m.moving.ref).one().face)
+        moving = _flat_frame(moving_built.faces(m.moving.ref), m.moving.ref, part)
         built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
     return built

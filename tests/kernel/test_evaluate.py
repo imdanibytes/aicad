@@ -174,3 +174,45 @@ def test_bracket_references_stable_across_params(width, wall):
     assert centroid(one(built, b.upright.top))[2] == pytest.approx(wall + 30)
     assert len(built.faces(b.mount.wall)) == 2
     assert not is_planar(one(built, b.round.between(b.base.top, b.upright.front)))
+
+
+class Rod(Part):
+    def build(self):
+        self.body = Cylinder(5 * mm, 20 * mm)
+        self.port("side", self.body.side)
+        self.port("end", self.body.top)
+
+
+def test_on_curved_face_is_not_planar_error():
+    class Peg(Part):
+        def build(self):
+            self.body = Cylinder(5 * mm, 20 * mm)
+            self.knob = Box(2 * mm, 2 * mm, 2 * mm).on(self.body.side)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Peg())
+    assert exc.value.code == "not-planar"
+    assert str(exc.value) == "peg.knob: peg.body.side is curved; this needs a flat face"
+
+
+def test_holes_through_curved_face_is_not_planar_error():
+    class Drilled(Part):
+        def build(self):
+            self.body = Cylinder(5 * mm, 20 * mm)
+            self.hole = Holes(2 * mm).through(self.body.side)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Drilled())
+    assert exc.value.code == "not-planar"
+
+
+def test_mate_on_curved_port_is_not_planar_error():
+    class Pair(Part):
+        def build(self):
+            self.a, self.b = Rod(), Rod()
+            mate(self.a.side, self.b.end)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Pair())
+    assert exc.value.code == "not-planar"
+    assert "pair.a.body.side is curved" in str(exc.value)

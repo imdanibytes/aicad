@@ -3,7 +3,7 @@ import pytest
 from aicad.core.features import Box, Fillet, Holes, Shell
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import DuplicateNameError, ParamError, Part, mate
-from aicad.core.units import Length, UnitError, mm
+from aicad.core.units import Length, UnitError, deg, mm
 from aicad.refs.tags import Tag
 
 
@@ -179,3 +179,18 @@ def test_mating_a_part_to_itself_is_an_error():
 
     with pytest.raises(ModelError, match="cannot mate self.a to itself"):
         Self().record()
+
+
+def test_params_survive_future_annotations():
+    from tests.core.future_parts import Hinge
+
+    assert Hinge().params() == {"width": 40 * mm, "swing": 90 * deg}
+    assert Hinge(width=50 * mm).width == 50 * mm
+    with pytest.raises(UnitError, match="Hinge.swing: expected a angle"):
+        Hinge(swing=5 * mm)
+
+
+def test_params_fall_back_to_names_when_annotations_do_not_evaluate():
+    from tests.core.future_parts import Tagged
+
+    assert Tagged().params() == {"width": 40 * mm}

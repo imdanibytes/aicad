@@ -45,13 +45,27 @@ def _snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
+_MARKERS = {"Length": Length, "Angle": Angle}
+
+
+def _annotations(cls) -> dict[str, object]:
+    """`cls`'s own annotations, evaluated: under `from __future__ import
+    annotations` they are strings. If any fails to evaluate (e.g. a name only
+    imported under TYPE_CHECKING), fall back to matching the marker names."""
+    try:
+        return inspect.get_annotations(cls, eval_str=True)  # lazy-annotation safe (3.14)
+    except Exception:
+        raw = inspect.get_annotations(cls)
+        return {n: _MARKERS.get(a.rsplit(".", 1)[-1], a) if isinstance(a, str) else a for n, a in raw.items()}
+
+
 class Part(Node):
     _param_specs: dict[str, tuple[str, object]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         specs = dict(cls._param_specs)
-        for name, annotation in inspect.get_annotations(cls).items():  # lazy-annotation safe (3.14)
+        for name, annotation in _annotations(cls).items():
             if annotation in (Length, Angle):
                 specs[name] = (annotation.dim, cls.__dict__.get(name))
         cls._param_specs = specs

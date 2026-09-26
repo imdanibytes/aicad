@@ -1,0 +1,88 @@
+"""Unit-carrying quantities. Lengths are stored in millimetres, angles in
+degrees. Bare numbers are never silently treated as lengths: `40` is an
+error where a length is expected, `40*mm` is not."""
+from dataclasses import dataclass
+
+
+class UnitError(TypeError):
+    code = "unit-mismatch"
+
+
+_SYMBOL = {"length": "mm", "angle": "deg"}
+
+
+@dataclass(frozen=True)
+class Quantity:
+    value: float
+    dim: str  # "length" | "angle"
+
+    def _same(self, other: object, op: str) -> "Quantity":
+        if not isinstance(other, Quantity) or other.dim != self.dim:
+            raise UnitError(f"cannot {op} {self} and {other!r}")
+        return other
+
+    def __add__(self, other):
+        return Quantity(self.value + self._same(other, "add").value, self.dim)
+
+    def __sub__(self, other):
+        return Quantity(self.value - self._same(other, "subtract").value, self.dim)
+
+    def __neg__(self):
+        return Quantity(-self.value, self.dim)
+
+    def __mul__(self, k):
+        if isinstance(k, Quantity):
+            raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
+        return Quantity(self.value * k, self.dim)
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, k):
+        if isinstance(k, Quantity):
+            return self.value / self._same(k, "divide").value
+        return Quantity(self.value / k, self.dim)
+
+    def __lt__(self, other):
+        return self.value < self._same(other, "compare").value
+
+    def __le__(self, other):
+        return self.value <= self._same(other, "compare").value
+
+    def __gt__(self, other):
+        return self.value > self._same(other, "compare").value
+
+    def __ge__(self, other):
+        return self.value >= self._same(other, "compare").value
+
+    def __str__(self) -> str:
+        return f"{self.value:g}{_SYMBOL[self.dim]}"
+
+
+mm = Quantity(1.0, "length")
+cm = 10 * mm
+inch = 25.4 * mm
+deg = Quantity(1.0, "angle")
+
+
+class Length:
+    """Annotation marker for a length parameter: `wall: Length = 2*mm`."""
+
+    dim = "length"
+
+
+class Angle:
+    """Annotation marker for an angle parameter: `draft: Angle = 3*deg`."""
+
+    dim = "angle"
+
+
+def require(value: object, dim: str, what: str) -> Quantity:
+    """Return `value` if it is a Quantity of `dim`, else raise UnitError."""
+    if not isinstance(value, Quantity) or value.dim != dim:
+        example = "40*mm" if dim == "length" else "30*deg"
+        raise UnitError(f"{what}: expected a {dim} like {example}, got {value!r}")
+    return value
+
+
+def to_mm(value: object, what: str) -> float:
+    return require(value, "length", what).value

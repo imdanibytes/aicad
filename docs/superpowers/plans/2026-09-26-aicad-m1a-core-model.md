@@ -1483,6 +1483,24 @@ def test_bare_number_is_not_a_length():
 def test_str_shows_unit():
     assert str(2.5 * mm) == "2.5mm"
     assert str(30 * deg) == "30deg"
+
+
+def test_reflected_mixing_raises_unit_error():
+    with pytest.raises(UnitError, match="cannot add"):
+        3 + 2 * mm
+    with pytest.raises(UnitError, match="cannot subtract"):
+        3 - 2 * mm
+
+
+def test_sum_needs_a_length_start():
+    assert sum([1 * mm, 2 * mm], 0 * mm) == 3 * mm
+    with pytest.raises(UnitError):
+        sum([1 * mm, 2 * mm])
+
+
+def test_wrong_dimension_is_shown_readably():
+    with pytest.raises(UnitError, match=r"expected a length like 40\*mm, got 30deg"):
+        require(30 * deg, "length", "wall")
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -1524,6 +1542,14 @@ class Quantity:
 
     def __sub__(self, other):
         return Quantity(self.value - self._same(other, "subtract").value, self.dim)
+
+    def __radd__(self, other):
+        # `3 + 2*mm` must raise UnitError, not Python's generic TypeError.
+        # Summing quantities needs an explicit start: sum(widths, 0 * mm).
+        return Quantity(self._same(other, "add").value + self.value, self.dim)
+
+    def __rsub__(self, other):
+        return Quantity(self._same(other, "subtract").value - self.value, self.dim)
 
     def __neg__(self):
         return Quantity(-self.value, self.dim)
@@ -1578,7 +1604,8 @@ def require(value: object, dim: str, what: str) -> Quantity:
     """Return `value` if it is a Quantity of `dim`, else raise UnitError."""
     if not isinstance(value, Quantity) or value.dim != dim:
         example = "40*mm" if dim == "length" else "30*deg"
-        raise UnitError(f"{what}: expected a {dim} like {example}, got {value!r}")
+        shown = str(value) if isinstance(value, Quantity) else repr(value)
+        raise UnitError(f"{what}: expected a {dim} like {example}, got {shown}")
     return value
 
 
@@ -1589,7 +1616,7 @@ def to_mm(value: object, what: str) -> float:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `227 passed, 1 xfailed`
+Expected: `230 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -2136,7 +2163,7 @@ def mate(anchor: Port, moving: Port) -> None:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `241 passed, 1 xfailed`
+Expected: `244 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -2945,7 +2972,7 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `270 passed, 1 xfailed`
+Expected: `273 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -3067,7 +3094,7 @@ __all__ = [
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `273 passed, 1 xfailed`
+Expected: `276 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 

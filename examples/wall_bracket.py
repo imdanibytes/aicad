@@ -1,5 +1,7 @@
-"""A printable wall bracket: an L of two plates, two screw holes in the base,
-and a fillet in the inside corner. Run: uv run python examples/wall_bracket.py"""
+"""A printable wall bracket: an L of two plates, two screw holes in the base
+(to screw up into the shelf), and a fillet in the inside corner. The upright's
+back face mounts to the wall; the base's top carries the shelf.
+Run: uv run python examples/wall_bracket.py"""
 from aicad import Box, Fillet, Holes, Length, Part, evaluate, mm
 
 
@@ -20,7 +22,7 @@ class WallBracket(Part):
         ).through(self.base.top)
         self.corner = Fillet(3 * mm, edges_between=(self.upright.front, self.base.top))
         self.port("wall", self.upright.back)
-        self.port("shelf", self.base.bottom)
+        self.port("shelf", self.base.top)  # a shelf rests on top of the arm
 
 
 if __name__ == "__main__":

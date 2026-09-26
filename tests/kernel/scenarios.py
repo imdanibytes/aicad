@@ -33,10 +33,18 @@ def _assert_up_at(face, z):
     assert centroid(face)[2] == pytest.approx(z)
 
 
+def _assert_all_faces_tagged(part):
+    """Every face in the result must carry at least one tag: an untagged face
+    is a reference silently dropped somewhere in the op that made it."""
+    for key, tags in part.table.faces.items():
+        assert tags, f"face {key} has no tags"
+
+
 def run_survive_cut(d: Dims):
     base = box("base", d.w, d.d, d.h)
     part = cut(base, cylinder("hole", d.r, d.h + 2, at=(d.w / 2, d.d / 2, -1)), "hole")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     top = _one(part, "base", "top")
     _assert_up_at(top, d.h)
     assert area(top) == pytest.approx(d.w * d.d - math.pi * d.r**2, rel=1e-6)
@@ -50,6 +58,7 @@ def run_split(d: Dims):
     slot = box("slot_tool", d.w + 2, d.t, d.h, at=(-1, (d.d - d.t) / 2, d.h / 2))
     part = cut(base, slot, "slot")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     tops = part.ref("base", "top")
     assert len(tops) == 2
     for key in tops:
@@ -63,6 +72,7 @@ def run_delete(d: Dims):
     slab = box("slab_tool", d.w + 2, d.d + 2, d.h, at=(-1, -1, d.h / 2))
     part = cut(base, slab, "slab")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     assert len(part.ref("base", "top")) == 0
     with pytest.raises(ReferenceCardinalityError, match=r"consumed by 'slab'"):
         part.ref("base", "top").one()
@@ -73,6 +83,7 @@ def run_delete(d: Dims):
 def run_merge(d: Dims):
     part = fuse(box("a", d.w, d.d, d.h), box("b", d.w, d.d, d.h, at=(d.w, 0, 0)), "join")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     top_a, top_b = _one(part, "a", "top"), _one(part, "b", "top")
     assert top_a.IsSame(top_b)
     _assert_up_at(top_a, d.h)
@@ -84,6 +95,7 @@ def run_fillet(d: Dims):
     edges = edges_of_keys(base.ref("base", "top"))
     part = fillet(base, edges, d.r, "round")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     top = _one(part, "base", "top")
     _assert_up_at(top, d.h)
     assert area(top) == pytest.approx((d.w - 2 * d.r) * (d.d - 2 * d.r), rel=1e-6)
@@ -98,6 +110,7 @@ def run_shell(d: Dims):
     base = box("base", d.w, d.d, d.h)
     part = shell(base, base.ref("base", "top"), d.t, "shell")
     assert is_valid(part.shape)
+    _assert_all_faces_tagged(part)
     with pytest.raises(ReferenceCardinalityError, match=r"consumed by 'shell'"):
         part.ref("base", "top").one()
     _assert_up_at(_one(part, "shell", "inner.bottom"), d.t)

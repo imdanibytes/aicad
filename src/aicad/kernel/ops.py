@@ -6,16 +6,35 @@ from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_FACE
-from OCP.TopoDS import TopoDS_Edge
+from OCP.TopAbs import TopAbs_FACE, TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS, TopoDS_Edge
 
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, volume
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable
 
 Vec = tuple[float, float, float]
+
+
+def _shape_or_raise(op, path: str, message: str):
+    """Run `op.Build()` if present, then fetch `op.Shape()`, translating a
+    raw OCCT failure (not-done flag or exception) into `KernelOpError`. Some
+    builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
+    build = getattr(op, "Build", None)
+    is_done = getattr(op, "IsDone", None)
+    try:
+        if build is not None:
+            build()
+        if is_done is not None and not is_done():
+            raise KernelOpError(path, message)
+        return op.Shape()
+    except KernelOpError:
+        raise
+    except Exception as err:
+        raise KernelOpError(path, message) from err
 
 
 def _new(shape, path: str, roles: dict) -> TaggedShape:
@@ -54,39 +73,52 @@ def cylinder(path: str, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0,
 
 def cut(target: TaggedShape, tool: TaggedShape, path: str) -> TaggedShape:
     op = BRepAlgoAPI_Cut(target.shape, tool.shape)
-    if not op.IsDone():
-        raise KernelOpError(path, "boolean cut failed")
-    table = propagate(target.table.union(tool.table), op, op.Shape(), path)
-    return TaggedShape(op.Shape(), table)
+    shape = _shape_or_raise(op, path, "boolean cut failed")
+    table = propagate(target.table.union(tool.table), op, shape, path)
+    return TaggedShape(shape, table)
 
 
 def fuse(a: TaggedShape, b: TaggedShape, path: str) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face."""
     op = BRepAlgoAPI_Fuse(a.shape, b.shape)
-    if not op.IsDone():
-        raise KernelOpError(path, "boolean fuse failed")
-    table = propagate(a.table.union(b.table), op, op.Shape(), path)
-    unify = ShapeUpgrade_UnifySameDomain(op.Shape(), True, True, True)
-    unify.Build()
-    table = propagate(table, unify.History(), unify.Shape(), path)
-    return TaggedShape(unify.Shape(), table)
+    shape = _shape_or_raise(op, path, "boolean fuse failed")
+    table = propagate(a.table.union(b.table), op, shape, path)
+    unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+    unify_shape = _shape_or_raise(unify, path, "coplanar-face merge failed")
+    table = propagate(table, unify.History(), unify_shape, path)
+    return TaggedShape(unify_shape, table)
+
+
+def _corner_faces(op, edges: list[TopoDS_Edge]) -> set:
+    """Vertex-blend faces at the ends of filleted edges, keyed by `FaceKey`."""
+    keys = set()
+    for edge in edges:
+        explorer = TopExp_Explorer(edge, TopAbs_VERTEX)
+        while explorer.More():
+            vertex = TopoDS.Vertex(explorer.Current())
+            for g in op.Generated(vertex):
+                if g.ShapeType() == TopAbs_FACE:
+                    keys.add(FaceKey(g))
+            explorer.Next()
+    return keys
 
 
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, path: str) -> TaggedShape:
-    """Round `edges`. New faces are tagged `<path>.faces`."""
+    """Round `edges`. New faces, including vertex-blend corner faces, are
+    tagged `<path>.faces`."""
     op = BRepFilletAPI_MakeFillet(target.shape)
     for edge in edges:
         op.Add(r, edge)
-    op.Build()
-    if not op.IsDone():
-        raise KernelOpError(path, f"fillet r={r} failed")
+    shape = _shape_or_raise(op, path, f"fillet r={r} failed")
     extra = {
         FaceKey(g): {Tag(path, "faces")}
         for edge in edges
         for g in op.Generated(edge)
         if g.ShapeType() == TopAbs_FACE
     }
-    return TaggedShape(op.Shape(), propagate(target.table, op, op.Shape(), path, extra))
+    for key in _corner_faces(op, edges):
+        extra.setdefault(key, set()).add(Tag(path, "faces"))
+    return TaggedShape(shape, propagate(target.table, op, shape, path, extra))
 
 
 def shell(target: TaggedShape, openings: FaceSet, thickness: float, path: str) -> TaggedShape:
@@ -102,9 +134,10 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, path: str) -
         removed.Append(key.face)
     op = BRepOffsetAPI_MakeThickSolid()
     op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
-    op.Build()
-    if not op.IsDone():
-        raise KernelOpError(path, f"shell thickness={thickness} failed")
+    shape = _shape_or_raise(op, path, f"shell thickness={thickness} failed")
+    generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
+    if not generated_any or volume(shape) >= volume(target.shape):
+        raise KernelOpError(path, f"shell thickness={thickness} did not hollow the solid")
     opening_keys = set(openings)
     extra: dict[FaceKey, set[Tag]] = {}
     for key, tags in target.table.faces.items():
@@ -115,5 +148,5 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, path: str) -
         for image in images:
             if image.ShapeType() == TopAbs_FACE:
                 extra.setdefault(FaceKey(image), set()).update(new_tags)
-    table = propagate(target.table, op, op.Shape(), path, extra, consumed=opening_keys)
-    return TaggedShape(op.Shape(), table)
+    table = propagate(target.table, op, shape, path, extra, consumed=opening_keys)
+    return TaggedShape(shape, table)

@@ -1,0 +1,50 @@
+"""Kernel ops must raise KernelOpError, never a raw OCCT exception, and must
+never silently no-op. Each case reproduces a failure the whole-branch review
+found."""
+import pytest
+
+from aicad.kernel.faces import edges_of, edges_of_keys, is_valid
+from aicad.kernel.ops import box, fillet, shell
+from aicad.kernel.tagged import KernelOpError
+
+
+def test_shell_noop_on_solid_box_raises():
+    base = box("base", 40, 30, 20)
+    with pytest.raises(KernelOpError) as exc:
+        shell(base, base.ref("base", "top"), 16, "shell")
+    assert exc.value.feature == "shell"
+
+
+def test_shell_noop_after_fillet_raises():
+    base = box("base", 40, 30, 20)
+    edges = edges_of_keys(base.ref("base", "front"))
+    part = fillet(base, edges, 2, "round")
+    with pytest.raises(KernelOpError) as exc:
+        shell(part, part.ref("base", "top"), 2, "shell")
+    assert exc.value.feature == "shell"
+
+
+def test_fillet_radius_too_large_raises():
+    base = box("base", 40, 30, 20)
+    edges = edges_of_keys(base.ref("base", "top"))
+    with pytest.raises(KernelOpError) as exc:
+        fillet(base, edges, 50, "round")
+    assert exc.value.feature == "round"
+
+
+def test_shell_noop_after_bottom_fillet_raises():
+    base = box("base", 40, 30, 20)
+    edges = edges_of_keys(base.ref("base", "bottom"))
+    part = fillet(base, edges, 2, "round")
+    with pytest.raises(KernelOpError) as exc:
+        shell(part, part.ref("base", "top"), 2, "shell")
+    assert exc.value.feature == "shell"
+
+
+def test_fillet_all_edges_tags_every_face():
+    base = box("base", 40, 30, 20)
+    edges = edges_of(base.shape)
+    part = fillet(base, edges, 2, "round")
+    assert is_valid(part.shape)
+    assert all(part.table.faces[key] for key in part.table.faces)
+    assert len(part.ref("round", "faces")) == 20

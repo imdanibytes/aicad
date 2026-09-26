@@ -205,6 +205,12 @@ Part files are plain Python, and v1 does not sandbox them. Instead, builds are *
 
 Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined. Raw kernel tracebacks are only shown with `--debug`.
 
+Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success) or `no-effect` (the op ran but changed nothing). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
+
+### 5.6 Crash isolation
+
+OpenCascade can crash the whole process (a segfault was observed while fuzzing in milestone 1a). The warm MCP server must therefore never evaluate geometry in its own process. It runs builds in a worker subprocess, restarts the worker if it dies, and reports a `kernel-crash` diagnostic naming the part and the last feature being evaluated. The CLI can run in-process, since a crash there only ends that one command.
+
 ## 6. IDE surface (CLI + MCP)
 
 Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes images to `out/`; MCP returns them inline.
@@ -267,6 +273,7 @@ aicad/
      - the number of build/render iterations
      - **regression rate:** how often an edit breaks a diagnostic or test that previously passed. Tracked per edit across the run.
 6. **Front-end parity:** CLI and MCP results for the same action produce identical core results.
+7. **Property-based fuzzing (Hypothesis):** random sequences of ops at random sizes, checking after every step that the solid is valid, every face is tagged, no tag moves to another plane, and volume changes in the expected direction. A step may fail cleanly with `KernelOpError`, but nothing else. The normal suite runs a small derandomized profile. A long `fuzz` profile runs on demand, with `AICAD_FUZZ_TRACE=1` to log each program so a crash can be reproduced. Every minimized failure becomes a named regression case.
 
 ## 9. Open questions (to settle during planning)
 
@@ -309,7 +316,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 |---|---|---|
 | **1a Core model** | structured tags (§5.2), `Part` + unit-aware params, the feature graph and its evaluation, the `Holes` feature, ports + `mate`, encapsulation, chained-operation tests, milestone 0 carry-overs | parts buildable and testable from Python |
 | **1b Feedback** | the §4.2 diagnostics, part-test helpers, structured results (§4.3), the printer profile, the catalog | `build` feedback as data |
-| **1c Engine** | the pipeline (§5.1), caching (§5.3), determinism (§5.4), error translation to source lines (§5.5) | fast, incremental, deterministic builds |
+| **1c Engine** | the pipeline (§5.1), caching (§5.3), determinism (§5.4), error translation to source lines (§5.5), crash isolation in a worker process (§5.6) | fast, incremental, deterministic, crash-safe builds |
 | **1d IDE surface** | the CLI + MCP server: build, test, inspect, measure, query, render, export, catalog | the AI-facing tools |
 | **1e Evals** | the generation and modification tasks, and the metrics in §8.5 | evidence it works for an AI |
 

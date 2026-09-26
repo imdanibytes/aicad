@@ -29,10 +29,15 @@ def planar_tags(part):
     return sorted(tags, key=str)
 
 
+def consumed_tags(part):
+    """Known tags that no longer have any face, sorted for determinism."""
+    return sorted(set(part.table.last_change) - part.table.all_tags(), key=str)
+
+
 @st.composite
 def programs(draw):
     base = (draw(size), draw(size), draw(size))
-    steps = draw(st.lists(st.tuples(op_choice, frac, frac, st.floats(0.5, 4), st.integers(0, 1000)), max_size=5))
+    steps = draw(st.lists(st.tuples(op_choice, frac, frac, st.floats(0.5, 4), st.integers(-100, 1000)), max_size=5))
     return base, steps
 
 
@@ -45,7 +50,9 @@ def apply(part, i, op, u, v, amount, pick):
     if op == "boss":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z1)
         return fuse(part, box(name, 5 + amount * 2, 5 + amount * 2, 5 + amount, at=at), name), "up"
-    tags = planar_tags(part)
+    # A negative pick names a consumed tag (an empty face set) when there is
+    # one: fillet and shell must reject empty inputs with KernelOpError.
+    tags = (pick < 0 and consumed_tags(part)) or planar_tags(part)
     if not tags:
         return None, None
     tag = tags[pick % len(tags)]
@@ -55,10 +62,12 @@ def apply(part, i, op, u, v, amount, pick):
     return shell(part, faces, amount / 2, name), "down"
 
 
-def run_program(program):
-    """Apply a fuzz program step by step, checking invariants after each step."""
+def run_program(program) -> int:
+    """Apply a fuzz program step by step, checking invariants after each
+    step. Returns how many steps completed (were not skipped)."""
     (w, d, h), steps = program
     part = box("base", w, d, h)
+    completed = 0
     for i, (op, u, v, amount, pick) in enumerate(steps):
         try:
             after, direction = apply(part, i, op, u, v, amount, pick)
@@ -72,6 +81,8 @@ def run_program(program):
         assert_planes_preserved(part, after)
         assert_volume(part, after, direction)
         part = after
+        completed += 1
+    return completed
 
 
 # Minimal programs the fuzzer found; each once broke an invariant.
@@ -94,12 +105,42 @@ REGRESSIONS = {
         (10.0, 33.0, 10.0),
         [("hole", 0.5, 0.5, 1.0, 0), ("boss", 0.5, 0.25, 1.0, 0), ("fillet", 0.5, 0.5, 2.0, 117), ("shell", 0.5, 0.5, 1.0, 0)],
     ),
+    "hole_splits_thin_body": ((10.0, 3.0, 10.0), [("hole", 0.5, 0.5, 2.0, 0)]),  # left 2 solids
+    "fillet_and_shell_of_consumed_tag": (  # negative pick: the shell's consumed opening
+        (10.0, 10.0, 10.0),
+        [("shell", 0.5, 0.5, 2.0, 0), ("fillet", 0.5, 0.5, 1.0, -1), ("shell", 0.5, 0.5, 1.0, -1)],
+    ),
+    # Not a bug: a baseline that must complete (see test_some_regressions_complete).
+    "boss_hole_fillet_baseline": (
+        (20.0, 20.0, 20.0),
+        [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("fillet", 0.5, 0.5, 1.0, 0)],
+    ),
 }
+
+# Programs whose every step must succeed: if an op started failing always,
+# every other program would still pass by skipping it.
+COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
 def test_fuzz_regression(name):
     run_program(REGRESSIONS[name])
+
+
+@pytest.mark.parametrize("name", COMPLETE)
+def test_some_regressions_complete_every_step(name):
+    program = REGRESSIONS[name]
+    assert run_program(program) == len(program[1])
+
+
+def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():
+    base = box("base", 10, 10, 10)
+    hollow = shell(base, base.ref("base", "top"), 1, "s0")
+    assert [str(t) for t in consumed_tags(hollow)] == ["base.top"]
+    for op, problem in [("fillet", "needs at least one edge"), ("shell", "needs at least one opening")]:
+        with pytest.raises(KernelOpError, match=problem) as exc:
+            apply(hollow, 1, op, 0.5, 0.5, 1.0, -1)
+        assert exc.value.code == "feature-failed"
 
 
 @given(programs())

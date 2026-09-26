@@ -128,3 +128,20 @@ def test_fuse_of_disjoint_solids_raises():
     a = box("a", 10, 10, 10)
     with pytest.raises(KernelOpError, match="result is not a single solid"):
         fuse(a, box("b", 10, 10, 10, at=(20, 0, 0)), "join")
+
+
+def test_fillet_with_no_edges_raises():
+    base = box("base", 10, 10, 10)
+    with pytest.raises(KernelOpError, match="round: fillet needs at least one edge") as exc:
+        fillet(base, [], 1, "round")
+    assert exc.value.code == "feature-failed"
+
+
+def test_shell_with_no_openings_raises():
+    from aicad.refs.faceset import FaceSet
+    from aicad.refs.tags import Tag
+
+    base = box("base", 10, 10, 10)
+    with pytest.raises(KernelOpError, match="hollow: shell needs at least one opening") as exc:
+        shell(base, FaceSet(Tag("base", "gone"), (), None), 1, "hollow")
+    assert exc.value.code == "feature-failed"

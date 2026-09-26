@@ -183,6 +183,8 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`)."""
+    if not edges:
+        raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
     with _kernel_errors(feature, f"fillet r={r} failed"):
         op = BRepFilletAPI_MakeFillet(target.shape)
         for edge in edges:
@@ -207,6 +209,10 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     *modified into* the rim, so openings are passed as `consumed`: their tags
     end here and resolve empty, attributed to `feature`.
     """
+    if not openings:
+        # With no faces removed OCCT does not raise: it returns a closed
+        # offset (a skin or a sealed void) that is not the requested shell.
+        raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
     with _kernel_errors(feature, f"shell thickness={thickness} failed"):
         removed = List_TopoDS_Shape()
         for key in openings:

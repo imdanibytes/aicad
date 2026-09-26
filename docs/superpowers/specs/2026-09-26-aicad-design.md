@@ -266,7 +266,21 @@ aicad/
 
 Build a thin vertical slice first to prove the model feels right. Only then widen the geometry and the catalog.
 
-**Milestone 0: reference-tracking spike.** Tag faces on Box and Cylinder, carry the tags through a boolean cut, Fillet, and Shell, and resolve `FaceSet`s. Reference-stability tests for split, merge, and delete must pass before building on top of this.
+**Milestone 0: reference-tracking spike.** Tag faces on Box and Cylinder, carry the tags through a boolean cut, Fillet, and Shell, and resolve `FaceSet`s. Nothing is built on top of this until the exit criteria below pass.
+
+Exit criteria (all must pass):
+
+| # | Scenario | Must be true |
+|---|---|---|
+| 1 | Survive a cut: a box with a hole through `top` | `base.top` resolves to exactly 1 face (now with a hole in it), and `hole.wall` resolves |
+| 2 | Split: a slot cut all the way across `top` | `base.top` resolves to 2 faces; `.one()` raises `reference-cardinality` naming the slot |
+| 3 | Merge: two boxes unioned flush | the coplanar tops merge into one face carrying both tags |
+| 4 | Delete: a cut that removes all of `top` | `base.top` is empty; the error names the consuming cut feature |
+| 5 | Fillet on the `top` edges | `top` is still 1 face; the new faces are tagged `fillet.faces`; the side faces keep their tags |
+| 6 | Shell open at `top` | inner faces are tagged (e.g. `shell.inner.bottom`); `top` is reported as consumed by the shell |
+| 7 | Parameter sweep: scenarios 1–6 across ~20 randomized dimension sets each | every reference resolves identically, with zero silent retargets |
+
+**Fallback / kill criterion:** if OpenCascade's modification history is unreliable for Fillet or Shell, fall back to geometric matching (normal, position, adjacency) for the affected cases. If more than a few edge cases need the fallback, stop and reassess the reference design before starting milestone 1.
 
 **Milestone 1: the vertical slice (v1).**
 - **Geometry:** Box, Cylinder, Holes, Fillet, Shell. Fillet and Shell are included on purpose, because they stress the reference tracking.

@@ -3054,10 +3054,8 @@ git commit -m "feat(kernel): evaluate Parts into tagged geometry"
 import runpy
 from pathlib import Path
 
-import pytest
-
 import aicad
-from aicad.kernel.faces import is_valid
+from aicad.kernel.faces import is_valid, plane_normal
 from tests.kernel.invariants import assert_all_faces_tagged
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
@@ -3076,6 +3074,14 @@ def test_wall_bracket_example_builds(capsys):
     assert "ports: wall_bracket.wall, wall_bracket.shelf" in out
 
 
+def test_shelf_port_faces_up():
+    module = runpy.run_path(str(EXAMPLES / "wall_bracket.py"))
+    bracket = module["WallBracket"]()
+    built = aicad.evaluate(bracket)
+    shelf = built.faces(bracket.shelf.ref).one().face
+    assert plane_normal(shelf) == (0.0, 0.0, 1.0)
+
+
 def test_wall_bracket_is_valid_and_fully_tagged():
     module = runpy.run_path(str(EXAMPLES / "wall_bracket.py"))
     built = aicad.evaluate(module["WallBracket"]())
@@ -3086,14 +3092,16 @@ def test_wall_bracket_is_valid_and_fully_tagged():
 - [ ] **Step 2: Run them to verify they fail**
 
 Run: `uv run pytest -q tests/test_examples.py`
-Expected: 3 failed: `AttributeError: module 'aicad' has no attribute '__all__'`, and `FileNotFoundError` for `examples/wall_bracket.py`
+Expected: 4 failed: `AttributeError: module 'aicad' has no attribute '__all__'`, and `FileNotFoundError` for `examples/wall_bracket.py`
 
 - [ ] **Step 3: Implement**
 
 `examples/wall_bracket.py`:
 ```python
-"""A printable wall bracket: an L of two plates, two screw holes in the base,
-and a fillet in the inside corner. Run: uv run python examples/wall_bracket.py"""
+"""A printable wall bracket: an L of two plates, two screw holes in the base
+(to screw up into the shelf), and a fillet in the inside corner. The upright's
+back face mounts to the wall; the base's top carries the shelf.
+Run: uv run python examples/wall_bracket.py"""
 from aicad import Box, Fillet, Holes, Length, Part, evaluate, mm
 
 
@@ -3114,7 +3122,7 @@ class WallBracket(Part):
         ).through(self.base.top)
         self.corner = Fillet(3 * mm, edges_between=(self.upright.front, self.base.top))
         self.port("wall", self.upright.back)
-        self.port("shelf", self.base.bottom)
+        self.port("shelf", self.base.top)  # a shelf rests on top of the arm
 
 
 if __name__ == "__main__":
@@ -3145,7 +3153,7 @@ __all__ = [
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `279 passed, 1 xfailed`
+Expected: `280 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 

@@ -95,3 +95,11 @@ def require(value: object, dim: str, what: str) -> Quantity:
 
 def to_mm(value: object, what: str) -> float:
     return require(value, "length", what).value
+
+
+def positive(value: object, what: str) -> float:
+    """A length in mm that must be > 0 (a size: width, radius, thickness)."""
+    mm_value = to_mm(value, what)
+    if not mm_value > 0:
+        raise UnitError(f"{what}: must be > 0, got {value}")
+    return mm_value

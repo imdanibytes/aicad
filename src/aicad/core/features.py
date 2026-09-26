@@ -1,7 +1,7 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
 from aicad.core.graph import Feature, Ref
-from aicad.core.units import Quantity, mm, require, to_mm
+from aicad.core.units import Quantity, mm, positive, require, to_mm
 
 Offset = tuple[Quantity, Quantity]
 
@@ -30,7 +30,7 @@ class Box(Placed):
 
     def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
         super().__init__()
-        self.size = (to_mm(dx, "Box dx"), to_mm(dy, "Box dy"), to_mm(dz, "Box dz"))
+        self.size = (positive(dx, "Box dx"), positive(dy, "Box dy"), positive(dz, "Box dz"))
 
 
 class Cylinder(Placed):
@@ -38,7 +38,7 @@ class Cylinder(Placed):
 
     def __init__(self, r: Quantity, h: Quantity):
         super().__init__()
-        self.r, self.h = to_mm(r, "Cylinder r"), to_mm(h, "Cylinder h")
+        self.r, self.h = positive(r, "Cylinder r"), positive(h, "Cylinder h")
 
 
 class Holes(Feature):
@@ -48,7 +48,7 @@ class Holes(Feature):
     ROLES = ("wall",)
 
     def __init__(self, diameter: Quantity, at: list[Offset] | None = None):
-        self.r = to_mm(diameter, "Holes diameter") / 2
+        self.r = positive(diameter, "Holes diameter") / 2
         self.at = [(to_mm(u, "hole u"), to_mm(v, "hole v")) for u, v in (at or [(0 * mm, 0 * mm)])]
         self.face: Ref | None = None
 
@@ -72,7 +72,7 @@ class Fillet(Feature):
     def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
         if (edges_of is None) == (edges_between is None):
             raise ValueError("Fillet needs exactly one of edges_of= or edges_between=")
-        self.r = to_mm(r, "Fillet r")
+        self.r = positive(r, "Fillet r")
         self.edges_of, self.edges_between = edges_of, edges_between
 
     def between(self, a: Ref, b: Ref) -> Ref:
@@ -91,7 +91,7 @@ class Shell(Feature):
 
     def __init__(self, openings: Ref, thickness: Quantity):
         self.openings = openings
-        self.thickness = to_mm(thickness, "Shell thickness")
+        self.thickness = positive(thickness, "Shell thickness")
 
     def inner(self, ref: Ref) -> Ref:
         return Ref(self, "inner", ref)

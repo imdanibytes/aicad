@@ -1,6 +1,9 @@
+import re
+
 import pytest
 
-from aicad.core.units import UnitError, cm, deg, inch, mm, require, to_mm
+from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
+from aicad.core.units import UnitError, cm, deg, inch, mm, positive, require, to_mm
 
 
 def test_lengths_convert_to_mm():
@@ -54,3 +57,25 @@ def test_sum_needs_a_length_start():
 def test_wrong_dimension_is_shown_readably():
     with pytest.raises(UnitError, match=r"expected a length like 40\*mm, got 30deg"):
         require(30 * deg, "length", "wall")
+
+
+@pytest.mark.parametrize(
+    "make, message",
+    [
+        (lambda: Shell(Box(10 * mm, 10 * mm, 10 * mm).top, -2 * mm), "Shell thickness: must be > 0, got -2mm"),
+        (lambda: Box(10 * mm, 0 * mm, 10 * mm), "Box dy: must be > 0, got 0mm"),
+        (lambda: Cylinder(-1 * mm, 10 * mm), "Cylinder r: must be > 0, got -1mm"),
+        (lambda: Cylinder(1 * mm, 0 * mm), "Cylinder h: must be > 0, got 0mm"),
+        (lambda: Holes(0 * mm), "Holes diameter: must be > 0, got 0mm"),
+        (lambda: Fillet(-1 * mm, edges_of=Box(10 * mm, 10 * mm, 10 * mm).top), "Fillet r: must be > 0, got -1mm"),
+    ],
+)
+def test_feature_sizes_must_be_positive(make, message):
+    with pytest.raises(UnitError, match=f"^{re.escape(message)}$"):
+        make()
+
+
+def test_positive_still_requires_a_length():
+    with pytest.raises(UnitError, match="Box dx: expected a length"):
+        positive(5, "Box dx")
+    assert positive(5 * mm, "Box dx") == 5.0

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import pytest
 
 from aicad.kernel.faces import area, centroid, is_planar, is_valid, plane_normal
-from aicad.kernel.ops import box, cut, cylinder
+from aicad.kernel.ops import box, cut, cylinder, fuse
 from aicad.refs.faceset import ReferenceCardinalityError
 
 UP = (0, 0, 1)
@@ -69,8 +69,18 @@ def run_delete(d: Dims):
     _assert_up_at(_one(part, "slab_tool", "bottom"), d.h / 2)
 
 
+def run_merge(d: Dims):
+    part = fuse(box("a", d.w, d.d, d.h), box("b", d.w, d.d, d.h, at=(d.w, 0, 0)), "join")
+    assert is_valid(part.shape)
+    top_a, top_b = _one(part, "a", "top"), _one(part, "b", "top")
+    assert top_a.IsSame(top_b)
+    _assert_up_at(top_a, d.h)
+    assert area(top_a) == pytest.approx(2 * d.w * d.d)
+
+
 SCENARIOS = {
     "survive_cut": run_survive_cut,
     "split": run_split,
     "delete": run_delete,
+    "merge": run_merge,
 }

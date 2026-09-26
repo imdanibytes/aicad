@@ -1,7 +1,8 @@
 """Tagged primitives and operations. Every op returns a new TaggedShape."""
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
 from aicad.kernel.history import propagate
@@ -51,3 +52,15 @@ def cut(target: TaggedShape, tool: TaggedShape, path: str) -> TaggedShape:
         raise KernelOpError(path, "boolean cut failed")
     table = propagate(target.table.union(tool.table), op, op.Shape(), path)
     return TaggedShape(op.Shape(), table)
+
+
+def fuse(a: TaggedShape, b: TaggedShape, path: str) -> TaggedShape:
+    """Union, then merge coplanar faces so one logical surface is one face."""
+    op = BRepAlgoAPI_Fuse(a.shape, b.shape)
+    if not op.IsDone():
+        raise KernelOpError(path, "boolean fuse failed")
+    table = propagate(a.table.union(b.table), op, op.Shape(), path)
+    unify = ShapeUpgrade_UnifySameDomain(op.Shape(), True, True, True)
+    unify.Build()
+    table = propagate(table, unify.History(), unify.Shape(), path)
+    return TaggedShape(unify.Shape(), table)

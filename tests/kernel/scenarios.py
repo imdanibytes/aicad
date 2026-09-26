@@ -1,0 +1,76 @@
+"""Milestone 0 exit scenarios. Each `run_*` builds the model for given dims and
+asserts both the tag resolution and the geometry it must point at, so a
+silently retargeted reference fails loudly. Shared by the fixed-size tests and
+the randomized sweep."""
+import math
+from dataclasses import dataclass
+
+import pytest
+
+from aicad.kernel.faces import area, centroid, is_planar, is_valid, plane_normal
+from aicad.kernel.ops import box, cut, cylinder
+from aicad.refs.faceset import ReferenceCardinalityError
+
+UP = (0, 0, 1)
+
+
+@dataclass(frozen=True)
+class Dims:
+    w: float  # x
+    d: float  # y
+    h: float  # z
+    r: float  # hole / fillet radius
+    t: float  # slot width / shell thickness
+
+
+def _one(ts, feature, role):
+    return ts.ref(feature, role).one().face
+
+
+def _assert_up_at(face, z):
+    assert plane_normal(face) == pytest.approx(UP, abs=1e-9)
+    assert centroid(face)[2] == pytest.approx(z)
+
+
+def run_survive_cut(d: Dims):
+    base = box("base", d.w, d.d, d.h)
+    part = cut(base, cylinder("hole", d.r, d.h + 2, at=(d.w / 2, d.d / 2, -1)), "hole")
+    assert is_valid(part.shape)
+    top = _one(part, "base", "top")
+    _assert_up_at(top, d.h)
+    assert area(top) == pytest.approx(d.w * d.d - math.pi * d.r**2, rel=1e-6)
+    wall = _one(part, "hole", "side")
+    assert not is_planar(wall)
+    assert centroid(wall)[:2] == pytest.approx((d.w / 2, d.d / 2))
+
+
+def run_split(d: Dims):
+    base = box("base", d.w, d.d, d.h)
+    slot = box("slot_tool", d.w + 2, d.t, d.h, at=(-1, (d.d - d.t) / 2, d.h / 2))
+    part = cut(base, slot, "slot")
+    assert is_valid(part.shape)
+    tops = part.ref("base", "top")
+    assert len(tops) == 2
+    for key in tops:
+        _assert_up_at(key.face, d.h)
+    with pytest.raises(ReferenceCardinalityError, match=r"split by 'slot'"):
+        tops.one()
+
+
+def run_delete(d: Dims):
+    base = box("base", d.w, d.d, d.h)
+    slab = box("slab_tool", d.w + 2, d.d + 2, d.h, at=(-1, -1, d.h / 2))
+    part = cut(base, slab, "slab")
+    assert is_valid(part.shape)
+    assert len(part.ref("base", "top")) == 0
+    with pytest.raises(ReferenceCardinalityError, match=r"consumed by 'slab'"):
+        part.ref("base", "top").one()
+    # The cutter's bottom face is now the part's top: reversed, so outward is +Z.
+    _assert_up_at(_one(part, "slab_tool", "bottom"), d.h / 2)
+
+
+SCENARIOS = {
+    "survive_cut": run_survive_cut,
+    "split": run_split,
+    "delete": run_delete,
+}

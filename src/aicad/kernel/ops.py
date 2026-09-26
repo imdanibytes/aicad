@@ -1,9 +1,11 @@
 """Tagged primitives and operations. Every op returns a new TaggedShape."""
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
-from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.history import propagate
+from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 Vec = tuple[float, float, float]
@@ -41,3 +43,11 @@ def cylinder(path: str, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0,
             offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
             roles["bottom" if abs(offset) < 1e-9 else "top"] = face
     return _new(shape, path, roles)
+
+
+def cut(target: TaggedShape, tool: TaggedShape, path: str) -> TaggedShape:
+    op = BRepAlgoAPI_Cut(target.shape, tool.shape)
+    if not op.IsDone():
+        raise KernelOpError(path, "boolean cut failed")
+    table = propagate(target.table.union(tool.table), op, op.Shape(), path)
+    return TaggedShape(op.Shape(), table)

@@ -1,4 +1,4 @@
-from aicad.refs.tags import Tag, TagTable
+from aicad.refs.tags import Tag, TagTable, between
 
 TOP = Tag("base", "top")
 SIDE = Tag("base", "side")
@@ -32,3 +32,28 @@ def test_union_merges_faces_and_attribution():
     b = TagTable({"f2": frozenset({SIDE})})
     u = a.union(b)
     assert set(u.faces) == {"f1", "f2"} and u.last_change == {TOP: "x"}
+
+
+def test_tag_with_source_renders_in_brackets():
+    inner = Tag("shell", "inner", Tag("base", "bottom"))
+    assert str(inner) == "shell.inner[base.bottom]"
+
+
+def test_tag_with_pair_source_renders_both():
+    face = Tag("round", "face", (Tag("base", "front"), Tag("base", "top")))
+    assert str(face) == "round.face[base.front, base.top]"
+
+
+def test_between_is_order_independent():
+    a, b = Tag("base", "top"), Tag("base", "front")
+    assert between(a, b) == between(b, a) == (b, a)
+
+
+def test_tags_with_different_sources_are_distinct():
+    assert Tag("shell", "inner", TOP) != Tag("shell", "inner", SIDE)
+
+
+def test_advance_reattributes_tag_that_reappears_after_consumption():
+    consumed = TagTable({"f1": frozenset({TOP})}).advance({}, "slab")
+    back = consumed.advance({"g1": frozenset({TOP})}, "patch")
+    assert back.last_change[TOP] == "patch"

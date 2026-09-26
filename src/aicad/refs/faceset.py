@@ -22,7 +22,7 @@ class UnknownReferenceError(ReferenceDiagnostic):
 class ReferenceCardinalityError(ReferenceDiagnostic):
     code = "reference-cardinality"
 
-    def __init__(self, ref: Tag, expected: int, actual: int, cause: str | None):
+    def __init__(self, ref: Tag, expected: int, actual: int, cause: Hashable | None):
         self.ref, self.expected, self.actual, self.cause = ref, expected, actual, cause
         noun = "face" if expected == 1 else "faces"
         msg = f"{ref}: expected {expected} {noun}, got {actual}"
@@ -36,7 +36,7 @@ class ReferenceCardinalityError(ReferenceDiagnostic):
 class FaceSet:
     ref: Tag
     keys: tuple[Hashable, ...]
-    cause: str | None
+    cause: Hashable | None
 
     def __len__(self) -> int:
         return len(self.keys)

@@ -2195,6 +2195,7 @@ git commit -m "feat(core): Part DSL with feature graph, refs, ports, mate"
   - `evaluate.py`:
     - `evaluate(part) -> Built`.
     - `Built(part, body, children)` with `.faces(ref) -> FaceSet` (resolves anywhere in the tree), `.solids()`, `.shape` (a compound), and `.moved(trsf)`.
+    - Placement with `.on()`, `Holes.through()`, and mates need a flat face. A curved one raises `KernelOpError(code="not-planar")` naming the reference, e.g. `peg.knob: peg.body.side is curved; this needs a flat face`.
 
 **Why:** Placement is built directly in the target frame with `BRepPrimAPI_MakeBox(gp_Ax2, ...)`, so nothing is transformed after construction and face identities stay stable. Mated children are moved with `Moved(TopLoc_Location)`; `moved()` relocates each tagged `FaceKey`, which stays `IsSame` with the corresponding face of the moved shape. An assembly keeps its children as separate solids.
 
@@ -2405,6 +2406,48 @@ def test_bracket_references_stable_across_params(width, wall):
     assert centroid(one(built, b.upright.top))[2] == pytest.approx(wall + 30)
     assert len(built.faces(b.mount.wall)) == 2
     assert not is_planar(one(built, b.round.between(b.base.top, b.upright.front)))
+
+
+class Rod(Part):
+    def build(self):
+        self.body = Cylinder(5 * mm, 20 * mm)
+        self.port("side", self.body.side)
+        self.port("end", self.body.top)
+
+
+def test_on_curved_face_is_not_planar_error():
+    class Peg(Part):
+        def build(self):
+            self.body = Cylinder(5 * mm, 20 * mm)
+            self.knob = Box(2 * mm, 2 * mm, 2 * mm).on(self.body.side)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Peg())
+    assert exc.value.code == "not-planar"
+    assert str(exc.value) == "peg.knob: peg.body.side is curved; this needs a flat face"
+
+
+def test_holes_through_curved_face_is_not_planar_error():
+    class Drilled(Part):
+        def build(self):
+            self.body = Cylinder(5 * mm, 20 * mm)
+            self.hole = Holes(2 * mm).through(self.body.side)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Drilled())
+    assert exc.value.code == "not-planar"
+
+
+def test_mate_on_curved_port_is_not_planar_error():
+    class Pair(Part):
+        def build(self):
+            self.a, self.b = Rod(), Rod()
+            mate(self.a.side, self.b.end)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Pair())
+    assert exc.value.code == "not-planar"
+    assert "pair.a.body.side is curved" in str(exc.value)
 ```
 
 - [ ] **Step 2: Run them to verify they fail**
@@ -2491,11 +2534,10 @@ evaluated on their own and then placed by the parent's mates. Tags point at
 feature-graph nodes, so references resolve by identity, never by name."""
 from dataclasses import dataclass, field
 
-
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Part
-from aicad.kernel.faces import bounds, edges_of_keys, shared_edges
+from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
@@ -2550,10 +2592,19 @@ def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
     return resolve(body.table, ref.tag)
 
 
+def _flat_frame(faces: FaceSet, ref: Ref, owner) -> Frame:
+    """Frame of the single flat face `ref` resolves to. Placement, holes and
+    mates need a flat face; a curved one is a `not-planar` error naming `ref`."""
+    face = faces.one().face
+    if not is_planar(face):
+        raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar")
+    return face_frame(face)
+
+
 def _placement(body: TaggedShape | None, feature: Placed) -> Frame:
     if feature.on_ref is None:
         return WORLD
-    return face_frame(_face(body, feature.on_ref, feature).one().face)
+    return _flat_frame(_face(body, feature.on_ref, feature), feature.on_ref, feature)
 
 
 def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
@@ -2568,7 +2619,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         new = cylinder(feature, feature.r, feature.h, at=frame.point(*feature.offset), axis=frame.n)
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
-        frame = face_frame(_face(body, feature.face, feature).one().face)
+        frame = _flat_frame(_face(body, feature.face, feature), feature.face, feature)
         x0, y0, z0, x1, y1, z1 = bounds(body.shape)
         depth = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
         minus_n = tuple(-c for c in frame.n)
@@ -2601,9 +2652,9 @@ def evaluate(part: Part) -> Built:
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
     for m in part.mates:
-        anchor = face_frame(built.faces(m.anchor.ref).one().face)
+        anchor = _flat_frame(built.faces(m.anchor.ref), m.anchor.ref, part)
         moving_built = built.children[m.moving.owner._name]
-        moving = face_frame(moving_built.faces(m.moving.ref).one().face)
+        moving = _flat_frame(moving_built.faces(m.moving.ref), m.moving.ref, part)
         built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
     return built
 ```
@@ -2972,7 +3023,7 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `273 passed, 1 xfailed`
+Expected: `276 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 
@@ -3094,7 +3145,7 @@ __all__ = [
 - [ ] **Step 4: Run the full suite**
 
 Run: `uv run pytest -q`
-Expected: `276 passed, 1 xfailed`
+Expected: `279 passed, 1 xfailed`
 
 - [ ] **Step 5: Commit**
 

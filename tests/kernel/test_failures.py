@@ -4,7 +4,7 @@ found."""
 import pytest
 
 from aicad.kernel.faces import edges_of, edges_of_keys, is_valid
-from aicad.kernel.ops import box, fillet, shell
+from aicad.kernel.ops import box, cut, cylinder, fillet, shell
 from aicad.kernel.tagged import KernelOpError
 
 
@@ -13,6 +13,7 @@ def test_shell_noop_on_solid_box_raises():
     with pytest.raises(KernelOpError) as exc:
         shell(base, base.ref("base", "top"), 16, "shell")
     assert exc.value.feature == "shell"
+    assert exc.value.code == "no-effect"
 
 
 def test_shell_noop_after_fillet_raises():
@@ -48,3 +49,30 @@ def test_fillet_all_edges_tags_every_face():
     assert is_valid(part.shape)
     assert all(part.table.faces[key] for key in part.table.faces)
     assert len(part.ref("round", "faces")) == 20
+
+
+def test_shell_thicker_than_fillet_radius_raises():
+    base = box("base", 40, 30, 20)
+    part = fillet(base, edges_of_keys(base.ref("base", "top")), 2, "round")
+    with pytest.raises(KernelOpError) as exc:
+        shell(part, part.ref("base", "bottom"), 3, "shell")
+    assert exc.value.feature == "shell"
+
+
+def test_shell_producing_invalid_solid_raises():
+    """Found by fuzzing: OCCT reports success but returns an invalid solid."""
+    base = box("base", 10, 10, 10)
+    holed = cut(base, cylinder("hole", 1, 12, at=(5, 7.5, -1)), "hole")
+    with pytest.raises(KernelOpError) as exc:
+        shell(holed, holed.ref("base", "bottom"), 1, "shell")
+    assert exc.value.feature == "shell"
+
+
+def test_second_fillet_meeting_first_tags_every_face():
+    """Found by fuzzing: where a new fillet runs into an old one, OCCT generates
+    a face from an edge that was not filleted; it must still be tagged."""
+    from aicad.kernel.faces import edges_of_keys
+    base = box("base", 10, 10, 10)
+    first = fillet(base, edges_of_keys(base.ref("base", "back")), 0.5, "round1")
+    second = fillet(first, edges_of_keys(first.ref("base", "left")), 0.25, "round2")
+    assert all(tags for tags in second.table.faces.values())

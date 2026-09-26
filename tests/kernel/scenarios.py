@@ -10,6 +10,7 @@ import pytest
 from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal
 from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
 from aicad.refs.faceset import ReferenceCardinalityError
+from aicad.refs.tags import Tag, between
 
 UP = (0, 0, 1)
 SIDES = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (-1, 0, 0), "right": (1, 0, 0)}
@@ -113,13 +114,13 @@ def run_shell(d: Dims):
     _assert_all_faces_tagged(part)
     with pytest.raises(ReferenceCardinalityError, match=r"consumed by 'shell'"):
         part.ref("base", "top").one()
-    _assert_up_at(_one(part, "shell", "inner.bottom"), d.t)
+    _assert_up_at(part.ref("shell", "inner", Tag("base", "bottom")).one().face, d.t)
     rim = _one(part, "shell", "rim")
     _assert_up_at(rim, d.h)
     assert area(rim) == pytest.approx(d.w * d.d - (d.w - 2 * d.t) * (d.d - 2 * d.t), rel=1e-6)
     for role, normal in SIDES.items():
         assert plane_normal(_one(part, "base", role)) == pytest.approx(normal, abs=1e-9)
-        inner = plane_normal(_one(part, "shell", f"inner.{role}"))
+        inner = plane_normal(part.ref("shell", "inner", Tag("base", role)).one().face)
         assert inner == pytest.approx(tuple(-n for n in normal), abs=1e-9)
 
 

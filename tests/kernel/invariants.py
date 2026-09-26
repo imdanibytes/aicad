@@ -1,0 +1,42 @@
+"""Generic invariants that must hold after any tagged op, for any inputs."""
+import pytest
+
+from aicad.kernel.faces import centroid, is_planar, plane_normal, volume
+
+
+def assert_all_faces_tagged(part):
+    for key, tags in part.table.faces.items():
+        assert tags, f"face at {centroid(key.face)} has no tags"
+
+
+def _planes(part, tag):
+    """(normal, offset) of every planar face carrying `tag`."""
+    planes = []
+    for key in part.table.faces_with(tag):
+        if is_planar(key.face):
+            n = plane_normal(key.face)
+            planes.append((n, sum(a * b for a, b in zip(n, centroid(key.face)))))
+    return planes
+
+
+def _same_plane(p, q, tol=1e-6):
+    (n1, d1), (n2, d2) = p, q
+    return all(abs(a - b) <= tol for a, b in zip(n1, n2)) and abs(d1 - d2) <= tol * max(1.0, abs(d1))
+
+
+def assert_planes_preserved(before, after):
+    """No surviving tag may jump to a different plane: a tagged planar face
+    can shrink or split, but its plane (normal + offset) is fixed."""
+    for tag in before.table.all_tags() & after.table.all_tags():
+        old, new = _planes(before, tag), _planes(after, tag)
+        if old:
+            for plane in new:
+                assert any(_same_plane(plane, o) for o in old), f"{tag} moved from {old} to {plane}"
+
+
+def assert_volume(before, after, direction):
+    """`direction` is "down", "up", or "changed" (either way, e.g. a fillet
+    that rounds both convex and concave edges)."""
+    change = volume(after.shape) - volume(before.shape)
+    expected = {"down": change < 0, "up": change > 0, "changed": change != 0}[direction]
+    assert expected, f"volume change {change}, expected {direction}"

@@ -1,152 +1,211 @@
-"""Tagged primitives and operations. Every op returns a new TaggedShape."""
+"""Tagged primitives and operations. Every op returns a new TaggedShape.
+
+`feature` is the identity recorded in tags and change attribution: a
+feature-graph node in the DSL, or a plain string in kernel-level tests.
+"""
+from collections.abc import Hashable
+from contextlib import contextmanager
+
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_FACE, TopAbs_VERTEX
-from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge
 
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, volume
+from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, vertices_of, volume
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
-from aicad.refs.tags import Tag, TagTable
+from aicad.refs.tags import Tag, TagTable, between
 
 Vec = tuple[float, float, float]
 
 
-def _shape_or_raise(op, path: str, message: str):
-    """Run `op.Build()` if present, then fetch `op.Shape()`, translating a
-    raw OCCT failure (not-done flag or exception) into `KernelOpError`. Some
+def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True):
+    """Optionally run `op.Build()`, then fetch `op.Shape()`, translating a raw
+    OCCT failure (not-done flag, exception, or — with `check` — an invalid
+    result shape, which OCCT can return while reporting success) into
+    `KernelOpError`.
+
+    Boolean builders compute their result in the constructor, so they pass
+    `build=False`; building them again would redo the whole boolean. With
+    `check`, the result must be a valid solid with positive volume. Some
     builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
-    build = getattr(op, "Build", None)
     is_done = getattr(op, "IsDone", None)
     try:
-        if build is not None:
-            build()
+        if build:
+            op.Build()
         if is_done is not None and not is_done():
-            raise KernelOpError(path, message)
-        return op.Shape()
+            raise KernelOpError(feature, message)
+        shape = op.Shape()
     except KernelOpError:
         raise
     except Exception as err:
-        raise KernelOpError(path, message) from err
+        raise KernelOpError(feature, message) from err
+    if check and (not is_valid(shape) or volume(shape) <= 0):
+        # BRepCheck can pass an inside-out solid, whose volume is negative.
+        raise KernelOpError(feature, f"{message}: result is not a valid solid")
+    return shape
 
 
-def _new(shape, path: str, roles: dict) -> TaggedShape:
+@contextmanager
+def _kernel_errors(feature: Hashable, message: str):
+    """Translate any raw OCCT exception raised inside the block (building,
+    or later history queries such as Modified/Generated) into KernelOpError."""
+    try:
+        yield
+    except KernelOpError:
+        raise
+    except Exception as err:
+        raise KernelOpError(feature, message) from err
+
+
+def _require_effect(before, after, feature: Hashable, what: str) -> None:
+    """Raise `no-effect` when an op left the volume unchanged."""
+    if abs(volume(after) - volume(before)) <= 1e-9 * max(volume(before), 1.0):
+        raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
+
+
+def _new(shape, feature: Hashable, roles: dict) -> TaggedShape:
     faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
     for role, face in roles.items():
-        faces[FaceKey(face)] = frozenset({Tag(path, role)})
+        faces[FaceKey(face)] = frozenset({Tag(feature, role)})
     return TaggedShape(shape, TagTable(faces))
 
 
-def box(path: str, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0)) -> TaggedShape:
-    """Axis-aligned box from `at`. Roles by outward normal:
+def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0), frame: gp_Ax2 | None = None) -> TaggedShape:
+    """Box with its minimum corner at `at` (or at `frame`'s origin, extending
+    along its X/Y/Z axes). Roles by outward normal in that frame:
     top +Z, bottom -Z, front -Y, back +Y, left -X, right +X."""
-    mb = BRepPrimAPI_MakeBox(gp_Pnt(*at), dx, dy, dz)
+    mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
     shape = mb.Shape()
-    # OCCT names faces differently (its "Front" is +X); map to ours explicitly.
+    # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
+    # "Back" local -X, "Right" local +Y); map to ours explicitly.
     roles = {
         "top": mb.TopFace(), "bottom": mb.BottomFace(),
         "front": mb.LeftFace(), "back": mb.RightFace(),
         "left": mb.BackFace(), "right": mb.FrontFace(),
     }
-    return _new(shape, path, roles)
+    return _new(shape, feature, roles)
 
 
-def cylinder(path: str, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1)) -> TaggedShape:
-    """Cylinder with its base centred on `at`. Roles: side, bottom (at `at`), top."""
+def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1), side_role: str = "side") -> TaggedShape:
+    """Cylinder with its base centred on `at`. Roles: `side_role` (default
+    "side"), bottom (at `at`), top."""
     shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
     roles = {}
     for face in faces_of(shape):
         if not is_planar(face):
-            roles["side"] = face
+            roles[side_role] = face
         else:
             offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
             roles["bottom" if abs(offset) < 1e-9 else "top"] = face
-    return _new(shape, path, roles)
+    return _new(shape, feature, roles)
 
 
-def cut(target: TaggedShape, tool: TaggedShape, path: str) -> TaggedShape:
-    op = BRepAlgoAPI_Cut(target.shape, tool.shape)
-    shape = _shape_or_raise(op, path, "boolean cut failed")
-    table = propagate(target.table.union(tool.table), op, shape, path)
-    return TaggedShape(shape, table)
+def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
+    with _kernel_errors(feature, "boolean cut failed"):
+        op = BRepAlgoAPI_Cut(target.shape, tool.shape)
+        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False)
+        _require_effect(target.shape, shape, feature, "cut")
+        table = propagate(target.table.union(tool.table), op, shape, feature)
+        return TaggedShape(shape, table)
 
 
-def fuse(a: TaggedShape, b: TaggedShape, path: str) -> TaggedShape:
-    """Union, then merge coplanar faces so one logical surface is one face."""
-    op = BRepAlgoAPI_Fuse(a.shape, b.shape)
-    shape = _shape_or_raise(op, path, "boolean fuse failed")
-    table = propagate(a.table.union(b.table), op, shape, path)
-    unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
-    unify_shape = _shape_or_raise(unify, path, "coplanar-face merge failed")
-    table = propagate(table, unify.History(), unify_shape, path)
-    return TaggedShape(unify_shape, table)
+def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
+    """Union, then merge coplanar faces so one logical surface is one face.
+    If the merge produces an invalid shape, keep the valid un-merged union."""
+    with _kernel_errors(feature, "boolean fuse failed"):
+        op = BRepAlgoAPI_Fuse(a.shape, b.shape)
+        shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False)
+        _require_effect(a.shape, shape, feature, "fuse")
+        table = propagate(a.table.union(b.table), op, shape, feature)
+        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+        unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+        if not is_valid(unified):
+            return TaggedShape(shape, table)
+        return TaggedShape(unified, propagate(table, unify.History(), unified, feature))
 
 
-def _corner_faces(op, edges: list[TopoDS_Edge]) -> set:
-    """Vertex-blend faces at the ends of filleted edges, keyed by `FaceKey`."""
-    keys = set()
-    for edge in edges:
-        explorer = TopExp_Explorer(edge, TopAbs_VERTEX)
-        while explorer.More():
-            vertex = TopoDS.Vertex(explorer.Current())
-            for g in op.Generated(vertex):
-                if g.ShapeType() == TopAbs_FACE:
-                    keys.add(FaceKey(g))
-            explorer.Next()
-    return keys
+def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[FaceKey, set[Tag]]:
+    """Tags for faces OCCT generated from an *edge or vertex* of `target`
+    (fillet faces, vertex-blend corners, a shell's rounded inner edges). OCCT
+    may generate such faces from sub-shapes the caller never passed in (e.g.
+    where a new fillet runs into an old one), so every edge and vertex is
+    asked. A face from the edge between faces A and B gets
+    `Tag(feature, role, between(A, B))` for each tag pair; a face from a vertex
+    (or from an edge with an untagged side) gets a plain `Tag(feature, role)`."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    extra: dict[FaceKey, set[Tag]] = {}
+    for edge in edges_of(target.shape):
+        faces = [TopoDS.Face(f) for f in ancestors.FindFromKey(edge)]
+        tag_sets = [target.table.faces.get(FaceKey(f), frozenset()) for f in faces]
+        sources = {between(a, b) for a in tag_sets[0] for b in tag_sets[1]} if len(tag_sets) == 2 else set()
+        for image in op.Generated(edge):
+            if image.ShapeType() == TopAbs_FACE:
+                tags = {Tag(feature, role, src) for src in sources} or {Tag(feature, role)}
+                extra.setdefault(FaceKey(image), set()).update(tags)
+    for vertex in vertices_of(target.shape):
+        for image in op.Generated(vertex):
+            if image.ShapeType() == TopAbs_FACE:
+                extra.setdefault(FaceKey(image), set()).add(Tag(feature, role))
+    return extra
 
 
-def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, path: str) -> TaggedShape:
-    """Round `edges`. New faces, including vertex-blend corner faces, are
-    tagged `<path>.faces`."""
-    op = BRepFilletAPI_MakeFillet(target.shape)
-    for edge in edges:
-        op.Add(r, edge)
-    shape = _shape_or_raise(op, path, f"fillet r={r} failed")
-    extra = {
-        FaceKey(g): {Tag(path, "faces")}
-        for edge in edges
-        for g in op.Generated(edge)
-        if g.ShapeType() == TopAbs_FACE
-    }
-    for key in _corner_faces(op, edges):
-        extra.setdefault(key, set()).add(Tag(path, "faces"))
-    return TaggedShape(shape, propagate(target.table, op, shape, path, extra))
+def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable) -> TaggedShape:
+    """Round `edges`. Every new face (including vertex-blend corners) is
+    tagged `<feature>.faces`; a face rounding the edge between faces A and B is
+    also tagged `<feature>.face[A, B]` (source = `between(A, B)`)."""
+    with _kernel_errors(feature, f"fillet r={r} failed"):
+        op = BRepFilletAPI_MakeFillet(target.shape)
+        for edge in edges:
+            op.Add(r, edge)
+        shape = _shape_or_raise(op, feature, f"fillet r={r} failed")
+        extra = _blend_tags(op, target, feature, "face")
+        for tags in extra.values():
+            tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
+            tags.add(Tag(feature, "faces"))
+        return TaggedShape(shape, propagate(target.table, op, shape, feature, extra))
 
 
-def shell(target: TaggedShape, openings: FaceSet, thickness: float, path: str) -> TaggedShape:
+def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable) -> TaggedShape:
     """Hollow inward by `thickness`, removing `openings`.
 
-    New inner faces are tagged `<path>.inner.<role>` after the outer face they
-    offset from; the ring left where an opening was is tagged `<path>.rim`.
-    OCCT reports an opening as *modified into* the rim, so openings are passed
-    as `consumed`: their tags end here and resolve empty, attributed to `path`.
+    Each new inner face is tagged `<feature>.inner[<tag>]` for every tag on the
+    outer face it offsets from. At a concave outer edge OCCT inserts a rounded
+    inner face generated from that *edge*; it is tagged
+    `<feature>.inner[between(A, B)]` for the two faces meeting there. Faces
+    generated from vertices get a plain `<feature>.inner`. The ring left where
+    an opening was is tagged `<feature>.rim`. OCCT reports an opening as
+    *modified into* the rim, so openings are passed as `consumed`: their tags
+    end here and resolve empty, attributed to `feature`.
     """
-    removed = List_TopoDS_Shape()
-    for key in openings:
-        removed.Append(key.face)
-    op = BRepOffsetAPI_MakeThickSolid()
-    op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
-    shape = _shape_or_raise(op, path, f"shell thickness={thickness} failed")
-    generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
-    if not generated_any or volume(shape) >= volume(target.shape):
-        raise KernelOpError(path, f"shell thickness={thickness} did not hollow the solid")
-    opening_keys = set(openings)
-    extra: dict[FaceKey, set[Tag]] = {}
-    for key, tags in target.table.faces.items():
-        if key in opening_keys:
-            images, new_tags = op.Modified(key.face), {Tag(path, "rim")}
-        else:
-            images, new_tags = op.Generated(key.face), {Tag(path, f"inner.{t.role}") for t in tags}
-        for image in images:
-            if image.ShapeType() == TopAbs_FACE:
-                extra.setdefault(FaceKey(image), set()).update(new_tags)
-    table = propagate(target.table, op, shape, path, extra, consumed=opening_keys)
-    return TaggedShape(shape, table)
+    with _kernel_errors(feature, f"shell thickness={thickness} failed"):
+        removed = List_TopoDS_Shape()
+        for key in openings:
+            removed.Append(key.face)
+        op = BRepOffsetAPI_MakeThickSolid()
+        op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
+        shape = _shape_or_raise(op, feature, f"shell thickness={thickness} failed")
+        generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
+        if not generated_any or volume(shape) >= volume(target.shape):
+            raise KernelOpError(feature, f"shell thickness={thickness} did not hollow the solid", code="no-effect")
+        opening_keys = set(openings)
+        extra = _blend_tags(op, target, feature, "inner")
+        for key, tags in target.table.faces.items():
+            if key in opening_keys:
+                images, new_tags = op.Modified(key.face), {Tag(feature, "rim")}
+            else:
+                images, new_tags = op.Generated(key.face), {Tag(feature, "inner", t) for t in tags}
+            for image in images:
+                if image.ShapeType() == TopAbs_FACE:
+                    extra.setdefault(FaceKey(image), set()).update(new_tags)
+        table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
+        return TaggedShape(shape, table)

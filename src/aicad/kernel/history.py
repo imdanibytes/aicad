@@ -1,5 +1,5 @@
 """Carry tags across a kernel operation using OpenCascade's modification history."""
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
 
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS, TopoDS_Shape
@@ -12,7 +12,7 @@ def propagate(
     table: TagTable,
     history,
     result: TopoDS_Shape,
-    feature: str,
+    feature: Hashable,
     extra: Mapping[FaceKey, Iterable[Tag]] | None = None,
     consumed: Iterable[FaceKey] = (),
 ) -> TagTable:

@@ -6,7 +6,10 @@ requires-python = ">=3.12"
 dependencies = ["build123d>=0.13"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "hypothesis>=6",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]

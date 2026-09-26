@@ -1,12 +1,15 @@
 """Face identity and geometry queries over OpenCascade shapes."""
+from OCP.Bnd import Bnd_Box
 from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GeomAbs import GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
-from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_VERTEX
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Vertex
 
 
 class FaceKey:
@@ -33,25 +36,23 @@ def edges_of(shape: TopoDS_Shape) -> list[TopoDS_Edge]:
     return _unique(shape, TopAbs_EDGE, TopoDS.Edge)
 
 
+def vertices_of(shape: TopoDS_Shape) -> list[TopoDS_Vertex]:
+    return _unique(shape, TopAbs_VERTEX, TopoDS.Vertex)
+
+
 def edges_of_keys(keys) -> list[TopoDS_Edge]:
-    seen, out = set(), []
+    """Unique edges of the faces behind `keys` (FaceKeys), deduped by `IsSame`."""
+    edges = ShapeMap()
     for key in keys:
-        for edge in edges_of(key.face):
-            if hash(edge) not in seen:
-                seen.add(hash(edge))
-                out.append(edge)
-    return out
+        TopExp.MapShapes_s(key.face, TopAbs_EDGE, edges)
+    return [TopoDS.Edge(edges.FindKey(i)) for i in range(1, edges.Extent() + 1)]
 
 
 def _unique(shape, kind, cast):
-    explorer, seen, out = TopExp_Explorer(shape, kind), set(), []
-    while explorer.More():
-        item = cast(explorer.Current())
-        if hash(item) not in seen:
-            seen.add(hash(item))
-            out.append(item)
-        explorer.Next()
-    return out
+    """Sub-shapes of `kind`, deduped by `IsSame` (not by hash), in explorer order."""
+    found = ShapeMap()
+    TopExp.MapShapes_s(shape, kind, found)
+    return [cast(found.FindKey(i)) for i in range(1, found.Extent() + 1)]
 
 
 def _props(face: TopoDS_Face) -> GProp_GProps:
@@ -91,3 +92,11 @@ def volume(shape: TopoDS_Shape) -> float:
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props)
     return props.Mass()
+
+
+def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, float]:
+    """Axis-aligned bounds (xmin, ymin, zmin, xmax, ymax, zmax)."""
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())

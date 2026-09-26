@@ -7,11 +7,12 @@ from dataclasses import dataclass
 
 import pytest
 
-from aicad.kernel.faces import area, centroid, is_planar, is_valid, plane_normal
-from aicad.kernel.ops import box, cut, cylinder, fuse
+from aicad.kernel.faces import area, centroid, edges_of_keys, is_planar, is_valid, plane_normal
+from aicad.kernel.ops import box, cut, cylinder, fillet, fuse
 from aicad.refs.faceset import ReferenceCardinalityError
 
 UP = (0, 0, 1)
+SIDES = {"front": (0, -1, 0), "back": (0, 1, 0), "left": (-1, 0, 0), "right": (1, 0, 0)}
 
 
 @dataclass(frozen=True)
@@ -78,9 +79,25 @@ def run_merge(d: Dims):
     assert area(top_a) == pytest.approx(2 * d.w * d.d)
 
 
+def run_fillet(d: Dims):
+    base = box("base", d.w, d.d, d.h)
+    edges = edges_of_keys(base.ref("base", "top"))
+    part = fillet(base, edges, d.r, "round")
+    assert is_valid(part.shape)
+    top = _one(part, "base", "top")
+    _assert_up_at(top, d.h)
+    assert area(top) == pytest.approx((d.w - 2 * d.r) * (d.d - 2 * d.r), rel=1e-6)
+    rounds = part.ref("round", "faces")
+    assert len(rounds) == 4
+    assert not any(is_planar(k.face) for k in rounds)
+    for role, normal in SIDES.items():
+        assert plane_normal(_one(part, "base", role)) == pytest.approx(normal, abs=1e-9)
+
+
 SCENARIOS = {
     "survive_cut": run_survive_cut,
     "split": run_split,
     "delete": run_delete,
     "merge": run_merge,
+    "fillet": run_fillet,
 }

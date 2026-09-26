@@ -1,8 +1,11 @@
 """Tagged primitives and operations. Every op returns a new TaggedShape."""
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.TopAbs import TopAbs_FACE
+from OCP.TopoDS import TopoDS_Edge
 
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar
 from aicad.kernel.history import propagate
@@ -64,3 +67,20 @@ def fuse(a: TaggedShape, b: TaggedShape, path: str) -> TaggedShape:
     unify.Build()
     table = propagate(table, unify.History(), unify.Shape(), path)
     return TaggedShape(unify.Shape(), table)
+
+
+def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, path: str) -> TaggedShape:
+    """Round `edges`. New faces are tagged `<path>.faces`."""
+    op = BRepFilletAPI_MakeFillet(target.shape)
+    for edge in edges:
+        op.Add(r, edge)
+    op.Build()
+    if not op.IsDone():
+        raise KernelOpError(path, f"fillet r={r} failed")
+    extra = {
+        FaceKey(g): {Tag(path, "faces")}
+        for edge in edges
+        for g in op.Generated(edge)
+        if g.ShapeType() == TopAbs_FACE
+    }
+    return TaggedShape(op.Shape(), propagate(target.table, op, op.Shape(), path, extra))

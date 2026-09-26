@@ -166,7 +166,16 @@ load file → create the root `Part` with params and overrides → run `build()`
 
 **This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
 
-- Each primitive and feature tags the faces and edges it produces with `(feature path, role)`. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall/rim_entry/rim_exit` for each hole.
+- Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall/rim_entry/rim_exit` for each hole.
+- **How tags are represented (decided after milestone 0):**
+  - **Tags point at feature-graph objects, not names:** `Tag(feature=<node>, role, source=None)`. The feature is its node in the feature graph (§3.2), compared by identity. Renaming an attribute never re-keys internal tracking, and paths are never parsed.
+  - **Derived faces record where they came from in `source`,** which holds a tag, or a tuple of tags for faces between two others. Faces are never named by concatenating strings. Examples:
+    - a shell's inner faces: `Tag(<shell>, "inner", source=Tag(<base>, "bottom"))`
+    - a fillet face: `Tag(<round>, "face", source=(Tag(<base>, "top"), Tag(<base>, "front")))`
+    - edges, and chamfers later, use the same pattern: an edge is where two tagged faces meet.
+  - **Paths are only a view of the tag.** The dotted path (`bracket.base.top`, `shell.inner[base.bottom]`) is computed from the graph and used only for display, for lookup (CLI/MCP arguments), and on disk. It is never used as an identity.
+  - In the DSL, derived references read as methods: `self.shell.inner(self.base.bottom)` and `self.round.between(self.base.top, self.base.front)`.
+  - An unknown reference reports the closest existing paths, to soften renames.
 - Tags are carried through booleans, fillets, chamfers, and shells using OpenCascade's modification history (Modified/Generated/Deleted).
 - **References resolve to sets.** `self.base.top` is a `FaceSet` (and edge references are `EdgeSet`s), because one logical surface can become several geometric faces after edits.
 - **Cardinality is explicit.** An operation that needs exactly one face calls `.one()`, or declares it in its signature (e.g. `.on(face)` requires one planar face). A mismatch raises the `reference-cardinality` diagnostic, reporting the expected count, the actual count, and the source line.
@@ -185,6 +194,7 @@ load file → create the root `Part` with params and overrides → run `build()`
   - the printer profile
   - the aicad engine version, catalog version, and kernel (build123d/OCP) version
 - The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`.
+- **Identity in memory, paths on disk.** Live tag tables hold feature-graph nodes and OCCT face handles, neither of which can be saved as-is. The disk cache stores each face as its index in a canonical face ordering (`TopExp.MapShapes`), mapped to tag *paths*. Loading resolves the paths back to nodes in the freshly recorded feature graph.
 - Editing one part rebuilds only that part and the parts that depend on it.
 
 ### 5.4 Determinism
@@ -282,6 +292,8 @@ Exit criteria (all must pass):
 
 **Fallback / kill criterion:** if OpenCascade's modification history is unreliable for Fillet or Shell, fall back to geometric matching (normal, position, adjacency) for the affected cases. If more than a few edge cases need the fallback, stop and reassess the reference design before starting milestone 1.
 
+**Milestone 0 result: GO** (2026-09-26, see `docs/milestone-0-results.md`). It was proven for each operation on its own, on boxes. Testing chained operations is carried into milestone 1a.
+
 **Milestone 1: the vertical slice (v1).**
 - **Geometry:** Box, Cylinder, Holes, Fillet, Shell. Fillet and Shell are included on purpose, because they stress the reference tracking.
 - **Model:** `Part`, unit-aware params, the feature graph, ports, `mate`, and encapsulation.
@@ -290,5 +302,23 @@ Exit criteria (all must pass):
 - **Catalog:** M3/M4/M5 bolts, nuts, and clearance holes; M3/M4 heat-set inserts; one bearing (608); simple fit rules (clearance / close / press).
 - **Front-ends:** the CLI and `aicad mcp serve --stdio`.
 - **Evals:** the wall hook, the hinged box, and at least two modification tasks.
+
+Milestone 1 is built as five sub-milestones, each with its own plan. Each one produces working, tested software:
+
+| | Scope | Delivers |
+|---|---|---|
+| **1a Core model** | structured tags (§5.2), `Part` + unit-aware params, the feature graph and its evaluation, the `Holes` feature, ports + `mate`, encapsulation, chained-operation tests, milestone 0 carry-overs | parts buildable and testable from Python |
+| **1b Feedback** | the §4.2 diagnostics, part-test helpers, structured results (§4.3), the printer profile, the catalog | `build` feedback as data |
+| **1c Engine** | the pipeline (§5.1), caching (§5.3), determinism (§5.4), error translation to source lines (§5.5) | fast, incremental, deterministic builds |
+| **1d IDE surface** | the CLI + MCP server: build, test, inspect, measure, query, render, export, catalog | the AI-facing tools |
+| **1e Evals** | the generation and modification tasks, and the metrics in §8.5 | evidence it works for an AI |
+
+**Milestone 0 carry-overs into 1a** (from the final review):
+- chained-operation invariant tests (every face tagged, volume changes in the right direction, no tag moves to a face with a different normal or location)
+- dedupe faces and edges by `IsSame`, not raw `hash()`
+- remove the double boolean build in `_shape_or_raise`
+- `TagTable.advance()` must re-attribute tags that reappear after being consumed
+- validate the `UnifySameDomain` result
+- reject duplicate feature identities on `union()`
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

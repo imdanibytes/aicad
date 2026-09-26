@@ -145,3 +145,34 @@ def test_shell_with_no_openings_raises():
     with pytest.raises(KernelOpError, match="hollow: shell needs at least one opening") as exc:
         shell(base, FaceSet(Tag("base", "gone"), (), None), 1, "hollow")
     assert exc.value.code == "feature-failed"
+
+
+def test_box_role_queries_are_covered_by_kernel_errors(monkeypatch):
+    from aicad.kernel import ops
+
+    real = ops.BRepPrimAPI_MakeBox
+
+    class Broken:
+        def __init__(self, *args):
+            self.mb = real(*args)
+
+        def Shape(self):
+            return self.mb.Shape()
+
+        def __getattr__(self, name):  # TopFace() etc.
+            raise RuntimeError("raw OCCT failure")
+
+    monkeypatch.setattr(ops, "BRepPrimAPI_MakeBox", Broken)
+    with pytest.raises(KernelOpError, match="b: box failed"):
+        box("b", 10, 10, 10)
+
+
+def test_cylinder_role_loop_is_covered_by_kernel_errors(monkeypatch):
+    from aicad.kernel import ops
+
+    def broken(face):
+        raise RuntimeError("raw OCCT failure")
+
+    monkeypatch.setattr(ops, "is_planar", broken)
+    with pytest.raises(KernelOpError, match="c: cylinder failed"):
+        cylinder("c", 2, 10)

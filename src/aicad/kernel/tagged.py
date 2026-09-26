@@ -10,8 +10,9 @@ from aicad.refs.tags import Tag, TagTable
 
 class KernelOpError(Exception):
     """A kernel op failed or had no effect. `code` is the diagnostic code:
-    "feature-failed" (the kernel could not do it) or "no-effect" (it ran but
-    changed nothing, e.g. a hole cut into empty space)."""
+    "feature-failed" (the kernel could not do it), "no-effect" (it ran but
+    changed nothing, e.g. a hole cut into empty space), or "not-planar" (a
+    placement, hole or mate reference resolved to a curved face)."""
 
     def __init__(self, feature: Hashable, message: str, code: str = "feature-failed"):
         self.feature, self.code = feature, code

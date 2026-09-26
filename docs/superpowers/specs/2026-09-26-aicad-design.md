@@ -205,7 +205,7 @@ Part files are plain Python, and v1 does not sandbox them. Instead, builds are *
 
 Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined. Raw kernel tracebacks are only shown with `--debug`.
 
-Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success) or `no-effect` (the op ran but changed nothing). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
+Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success), `no-effect` (the op ran but changed nothing), or `not-planar` (a placement, hole or mate reference resolved to a curved face where a flat one is needed). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
 
 ### 5.6 Crash isolation
 

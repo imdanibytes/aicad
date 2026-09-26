@@ -103,13 +103,13 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     with _kernel_errors(feature, "box failed"):
         mb = BRepPrimAPI_MakeBox(frame if frame is not None else gp_Ax2(gp_Pnt(*at), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), dx, dy, dz)
         shape = mb.Shape()
-    # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
-    # "Back" local -X, "Right" local +Y); map to ours explicitly.
-    roles = {
-        "top": mb.TopFace(), "bottom": mb.BottomFace(),
-        "front": mb.LeftFace(), "back": mb.RightFace(),
-        "left": mb.BackFace(), "right": mb.FrontFace(),
-    }
+        # OCCT names faces differently (its "Front" is local +X, "Left" local -Y,
+        # "Back" local -X, "Right" local +Y); map to ours explicitly.
+        roles = {
+            "top": mb.TopFace(), "bottom": mb.BottomFace(),
+            "front": mb.LeftFace(), "back": mb.RightFace(),
+            "left": mb.BackFace(), "right": mb.FrontFace(),
+        }
     return _new(shape, feature, roles)
 
 
@@ -119,13 +119,13 @@ def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: V
     _require_positive(feature, r=r, h=h)
     with _kernel_errors(feature, "cylinder failed"):
         shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
-    roles = {}
-    for face in faces_of(shape):
-        if not is_planar(face):
-            roles[side_role] = face
-        else:
-            offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
-            roles["bottom" if abs(offset) < 1e-9 else "top"] = face
+        roles = {}
+        for face in faces_of(shape):
+            if not is_planar(face):
+                roles[side_role] = face
+            else:
+                offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
+                roles["bottom" if abs(offset) < 1e-9 else "top"] = face
     return _new(shape, feature, roles)
 
 

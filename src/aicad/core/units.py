@@ -27,6 +27,14 @@ class Quantity:
     def __sub__(self, other):
         return Quantity(self.value - self._same(other, "subtract").value, self.dim)
 
+    def __radd__(self, other):
+        # `3 + 2*mm` must raise UnitError, not Python's generic TypeError.
+        # Summing quantities needs an explicit start: sum(widths, 0 * mm).
+        return Quantity(self._same(other, "add").value + self.value, self.dim)
+
+    def __rsub__(self, other):
+        return Quantity(self._same(other, "subtract").value - self.value, self.dim)
+
     def __neg__(self):
         return Quantity(-self.value, self.dim)
 
@@ -80,7 +88,8 @@ def require(value: object, dim: str, what: str) -> Quantity:
     """Return `value` if it is a Quantity of `dim`, else raise UnitError."""
     if not isinstance(value, Quantity) or value.dim != dim:
         example = "40*mm" if dim == "length" else "30*deg"
-        raise UnitError(f"{what}: expected a {dim} like {example}, got {value!r}")
+        shown = str(value) if isinstance(value, Quantity) else repr(value)
+        raise UnitError(f"{what}: expected a {dim} like {example}, got {shown}")
     return value
 
 

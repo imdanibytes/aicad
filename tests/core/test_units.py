@@ -36,3 +36,21 @@ def test_bare_number_is_not_a_length():
 def test_str_shows_unit():
     assert str(2.5 * mm) == "2.5mm"
     assert str(30 * deg) == "30deg"
+
+
+def test_reflected_mixing_raises_unit_error():
+    with pytest.raises(UnitError, match="cannot add"):
+        3 + 2 * mm
+    with pytest.raises(UnitError, match="cannot subtract"):
+        3 - 2 * mm
+
+
+def test_sum_needs_a_length_start():
+    assert sum([1 * mm, 2 * mm], 0 * mm) == 3 * mm
+    with pytest.raises(UnitError):
+        sum([1 * mm, 2 * mm])
+
+
+def test_wrong_dimension_is_shown_readably():
+    with pytest.raises(UnitError, match=r"expected a length like 40\*mm, got 30deg"):
+        require(30 * deg, "length", "wall")

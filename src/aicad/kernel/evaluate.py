@@ -16,12 +16,12 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, EdgeFeature, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import DERIVED_ROLES, box, compound, cylinder, fillet, fuse, holes, moved, shell
+from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cylinder, fillet, fuse, holes, moved, shell
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
@@ -165,11 +165,11 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 
 
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type.
-_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Shell: "shell"}
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell"}
 
 
 def _is_derived(tag: Tag) -> bool:
-    """A face made by a derived op (holes, fillet, shell), which has no
+    """A face made by a derived op (holes, fillet, chamfer, shell), which has no
     primitive nominal frame: its feature's op lists its role in
     `ops.DERIVED_ROLES`, or it names the faces it came from (`source`)."""
     if tag.source is not None:
@@ -225,7 +225,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
         return holes(body, frame, feature.r, feature.at, feature, depth=feature.depth)
-    if isinstance(feature, Fillet):
+    if isinstance(feature, EdgeFeature):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))
         else:
@@ -234,6 +234,8 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
+        if isinstance(feature, Chamfer):
+            return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)

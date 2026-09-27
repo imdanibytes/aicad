@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
@@ -45,6 +45,7 @@ Vec = tuple[float, float, float]
 DERIVED_ROLES: dict[str, frozenset[str]] = {
     "holes": frozenset({"wall", "bottom"}),  # hole walls; a blind hole's flat end
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
+    "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
 }
 
@@ -95,7 +96,7 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
 
 def _builder_status(op) -> str | None:
     """What the OCCT builder `op` reports about itself, for the debug detail:
-    `BRepFilletAPI_MakeFillet: IsDone()=False`, plus a fillet's faulty
+    `BRepFilletAPI_MakeFillet: IsDone()=False` (or `BRepFilletAPI_MakeChamfer`), plus a fillet's faulty
     contours and the `StripeStatus` of each. None when it cannot say
     (querying never raises)."""
     try:
@@ -294,8 +295,23 @@ def _explain_fillet(target: TaggedShape, edges, r: float) -> str | None:
     return explain.explain_fillet(target, edges, r)  # looked up per call, so tests can replace it
 
 
+def _explain_chamfer(target: TaggedShape, edges, d: float) -> str | None:
+    return explain.explain_fillet(target, edges, d, "distance")
+
+
 def _explain_shell(target: TaggedShape, thickness: float) -> str | None:
     return explain.explain_shell(target, thickness)
+
+
+def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set[Tag]]:
+    """The result of a fillet or chamfer builder `op` on `target`: every new
+    face tagged `<feature>.faces`, one replacing the edge between faces A and
+    B also `<feature>.face[A, B]`."""
+    extra = _blend_tags(op, target, feature, "face")
+    for tags in extra.values():
+        tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
+        tags.add(Tag(feature, "faces"))
+    return extra
 
 
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable) -> TaggedShape:
@@ -310,10 +326,24 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
         for edge in edges:
             op.Add(r, edge)
         shape = _shape_or_raise(op, feature, head)
-        extra = _blend_tags(op, target, feature, "face")
-        for tags in extra.values():
-            tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
-            tags.add(Tag(feature, "faces"))
+        extra = _edge_faces(op, target, feature)
+        return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
+
+
+def chamfer(target: TaggedShape, edges: list[TopoDS_Edge], d: float, feature: Hashable) -> TaggedShape:
+    """Bevel `edges` by `d` on both faces (an equal-distance chamfer). Tags
+    as `fillet`: every new face `<feature>.faces`, the bevel replacing the
+    edge between faces A and B also `<feature>.face[A, B]`."""
+    if not edges:
+        raise KernelOpError(feature, "chamfer needs at least one edge, got none", code="feature-failed")
+    head = f"chamfer d={d:g}mm failed"
+    with (_explained(head, ("feature-failed",), _explain_chamfer, target, edges, d),
+          _kernel_errors(feature, head)):
+        op = BRepFilletAPI_MakeChamfer(target.shape)
+        for edge in edges:
+            op.Add(d, edge)
+        shape = _shape_or_raise(op, feature, head)
+        extra = _edge_faces(op, target, feature)
         return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
 
 

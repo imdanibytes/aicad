@@ -355,8 +355,8 @@ def _feature_classes() -> list[type]:
 
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
-    from aicad import Cylinder
-    from aicad.core.features import Placed
+    from aicad import Chamfer, Cylinder
+    from aicad.core.features import EdgeFeature, Placed
 
     return {
         Placed: Placed(),
@@ -364,6 +364,8 @@ def _instances() -> dict[type, Feature]:
         Cylinder: Cylinder(1 * mm, 1 * mm),
         Holes: Holes(1 * mm),
         Fillet: Fillet(1 * mm, edges_of=face),
+        Chamfer: Chamfer(1 * mm, edges_of=face),
+        EdgeFeature: EdgeFeature(face, None),
         Shell: Shell(face, 1 * mm),
     }
 

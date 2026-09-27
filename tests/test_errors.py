@@ -120,6 +120,21 @@ def test_own_port_passed_to_on_suggests_ref():
     assert str(exc.value) == "perched.cap: perched.top is a port; use perched.top.ref for its face"
 
 
+def test_a_child_ports_ref_suggests_mate():
+    class Perched(Part):
+        def build(self):
+            self.left = Plate()
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.left.top.ref)
+
+    with pytest.raises(ModelError) as exc:
+        Perched().record()
+    assert exc.value.code == "encapsulation"
+    assert str(exc.value) == (
+        "perched.cap uses perched.left.base.top, the face of port perched.left.top of the child part perched.left; "
+        "a feature can only use perched's own faces: place perched.left with mate() instead"
+    )
+
+
 def test_following_the_port_advice_does_not_loop():
     """The advice for a child's port is mate(), never `.ref`, which would
     only be refused as internal to the child."""

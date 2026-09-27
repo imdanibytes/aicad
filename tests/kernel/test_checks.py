@@ -400,6 +400,76 @@ def test_without_a_mate_nothing_is_excluded():
     assert r.status == "fail" and r.measured is not None and r.measured.value == pytest.approx(0.0)
 
 
+# --- fits: coplanar supports (re-review: several standoffs) ---------------------------
+
+
+class Posts(Part):
+    """An 80 x 60 x 30 case shelled 2mm, with a 20 x 20 x 6 standoff (the
+    one the board is mated to) and, when `four`, three 6mm posts of the
+    same height under the board's corners. `so_u` moves the main standoff."""
+
+    four = False  # a class attribute, not a param: FourPosts sets it
+    so_w: Length = 20 * mm
+    so_u: Length = 0 * mm
+
+    def build(self):
+        self.base = Box(80 * mm, 60 * mm, 30 * mm)
+        self.cavity = Shell(self.base.top, 2 * mm)
+        floor = self.cavity.inner(self.base.bottom)
+        self.so = Box(self.so_w, 20 * mm, 6 * mm).on(floor, offset=(self.so_u, 0 * mm))
+        if self.four:
+            self.so2 = Box(6 * mm, 6 * mm, 6 * mm).on(floor, offset=(-28 * mm, -10 * mm))
+            self.so3 = Box(6 * mm, 6 * mm, 6 * mm).on(floor, offset=(28 * mm, -10 * mm))
+            self.so4 = Box(6 * mm, 6 * mm, 6 * mm).on(floor, offset=(28 * mm, 10 * mm))
+        self.port("seat", self.so.top)
+
+
+class Wide(Part):
+    w: Length = 40 * mm
+
+    def build(self):
+        self.pcb = Box(self.w, 30 * mm, 1.6 * mm)
+        self.port("bottom", self.pcb.bottom)
+
+
+class FourPosts(Posts):
+    four = True
+
+
+def posts(w=40 * mm, case_type=Posts, **case):
+    class Asm(Part):
+        def build(self):
+            self.case = case_type(**case)
+            self.board = Wide(w=w)
+            mate(self.case.seat, self.board.bottom)
+
+        def checks(self):
+            yield fits(self.board, inside=self.case, margin=1 * mm)
+
+    return only(run(Asm()), "fits(board, case)")
+
+
+def test_a_board_on_four_standoffs_mated_to_one_passes():
+    # 68mm board in a 76mm cavity: 4mm to the side walls; the other three posts are coplanar supports
+    r = posts(w=68 * mm, case_type=FourPosts)
+    assert r.status == "pass", r.message
+    assert r.measured.value == pytest.approx(4.0)
+
+
+def test_a_board_flush_with_a_standoff_against_the_wall_still_touches_the_wall():
+    # the standoff is flush with the right wall; the board, flush with the standoff, touches the wall
+    # above the mate plane too
+    r = posts(w=20 * mm, so_u=28 * mm)
+    assert r.status == "fail"
+    assert r.measured.value == pytest.approx(0.0)
+    assert r.message == "asm.board is 0mm from asm.case.cavity.inner[asm.case.base.right], expected >= 1mm"
+
+
+def test_a_board_one_mm_short_of_the_wall_measures_one_mm():
+    r = posts(w=18 * mm, so_u=28 * mm)
+    assert r.status == "pass" and r.measured.value == pytest.approx(1.0)
+
+
 # --- check ---------------------------------------------------------------------------
 
 

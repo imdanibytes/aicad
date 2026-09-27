@@ -28,11 +28,9 @@ import re
 from collections.abc import Callable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Pnt
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
@@ -40,7 +38,7 @@ from aicad.core.part import Part
 from aicad.core.units import Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, centroid, faces_of
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 
@@ -299,27 +297,30 @@ def _clearance(shape, faces, mated=()) -> tuple[float, str, tuple] | None:
     every face is a mate face.
 
     `mated` are the faces `shape` is mated to (the standoff top it rests
-    on): they are skipped. So is a face that `shape` touches only where it
-    also touches a mated face, e.g. the sides of that standoff, which meet
-    the board along the standoff's top edge. Any other contact is 0mm."""
+    on): they are skipped. So is a face that `shape` touches only within the
+    plane of a mated face: the tops of other, coplanar supports (a board on
+    four standoffs is mated to one), and their sides, which meet the board
+    along their top edges. Any other contact is 0mm, e.g. a wall the board
+    also touches above that plane. "Only" is judged from OCCT's
+    closest-point solutions."""
     mated = list(mated)
     keys = {FaceKey(f) for f in mated}
+    planes = [(centroid(f), plane_normal(f)) for f in mated if is_planar(f)]
     best = None
     for face, name in faces:
         if FaceKey(face) in keys:
             continue
         gap, pairs = _solutions(shape, face)
-        if gap <= _EPS and mated and all(_near(p, mated) for p, _ in pairs):
+        if gap <= _EPS and planes and all(_in_plane(p, planes) for p, _ in pairs):
             continue
         if best is None or gap < best[0] - _EPS:
             best = (gap, name, pairs[0][1])
     return best
 
 
-def _near(point, faces) -> bool:
-    """Whether `point` lies within `_EPS` of one of `faces`."""
-    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
-    return any(_closest(vertex, face)[0] <= _EPS for face in faces)
+def _in_plane(point, planes) -> bool:
+    """Whether `point` lies within `_EPS` of one of `planes` (`(origin, normal)`)."""
+    return any(abs(sum((p - o) * n for p, o, n in zip(point, origin, normal))) <= _EPS for origin, normal in planes)
 
 
 def _mated_faces(node: Built, x: Built, inside: Built) -> list:

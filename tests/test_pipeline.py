@@ -98,6 +98,8 @@ class Lid(Part):
     def build(self):
         self.plate = Box(60 * mm, 40 * mm, 2 * mm)
         self.lip = Box(52 * mm, 32 * mm, 3 * mm).on(self.plate.top)
+        # The 3.6mm holes centred 2mm from the plate's edges leave only about 0.2mm of material at the
+        # edge. thin-wall does not catch it: it only compares opposite flat faces, and a hole wall is curved.
         self.screws = Holes(clearance(self.bolt), at=[(-28 * mm, -18 * mm), (28 * mm, 18 * mm)]).through(self.plate.top)
         self.port("face", self.plate.top, hardware=self.bolt)
 

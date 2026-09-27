@@ -11,6 +11,7 @@ from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref
 from aicad.core.units import Angle, Length, require
 from aicad.diagnostics import ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
+from aicad.profile import active_profile
 
 
 class ParamError(ModelError):
@@ -180,6 +181,9 @@ class Part(Node):
         it fails, nothing is kept, so the next access runs it (and fails) again."""
         if not self._recorded:
             object.__setattr__(self, "_recorded", True)
+            # Catalog helpers read the active profile while recording, so the
+            # recorded graph depends on it: see `recorded_under()`.
+            object.__setattr__(self, "_profile", active_profile())
             token = _recording.set(self)
             try:
                 self.build()
@@ -190,6 +194,13 @@ class Part(Node):
             finally:
                 _recording.reset(token)
         return self
+
+    def recorded_under(self, profile) -> bool:
+        """Whether this part and every recorded descendant were recorded with
+        `profile` active. False for a part not recorded yet."""
+        if not self._recorded or self.__dict__.get("_profile") != profile:
+            return False
+        return all(child.recorded_under(profile) for child in self._children.values())
 
     def _reset(self) -> None:
         for name in [f._name for f in self._features] + list(self._children):
@@ -252,6 +263,15 @@ class Part(Node):
         if owner is None:
             raise ModelError(f"{what} {ref}: assign that feature to self.<name> first", source=source)
         if owner is not self:
+            port = next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
+            if port is not None and owner._owner is self:
+                # `self.child.port.ref`: the face of a child's port; features
+                # never use a child's faces, and `.ref` is no way around that.
+                raise EncapsulationError(
+                    f"{what} {ref}, the face of port {port} of the child part {owner.path}; a feature can only use "
+                    f"{self.path}'s own faces: place {owner.path} with mate() instead",
+                    source=source,
+                )
             ports = ", ".join(owner._ports)
             raise EncapsulationError(
                 f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",

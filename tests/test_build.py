@@ -757,3 +757,26 @@ def test_a_user_error_in_checks_carries_the_user_code_error_code():
 
     (r,) = build(Oops()).checks
     assert (r.name, r.code, r.message) == ("checks", "user-code-error", "KeyError: 'lid'")
+
+
+def test_rebuilding_with_another_profile_rerecords_the_part():
+    from aicad import M3, Holes, clearance
+
+    class Drilled(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 5 * mm)
+            self.hole = Holes(clearance(M3)).through(self.body.top)
+
+    def hole_d(result):
+        from aicad.kernel.faces import bounds
+
+        (wall,) = result.built.faces(result.built.part.hole.wall)
+        x0, _, _, x1, _, _ = bounds(wall.face)
+        return x1 - x0
+
+    part = Drilled()
+    tight = Profile(fits={"clearance": 0 * mm, "close": 0 * mm, "press": 0 * mm})
+    loose = Profile(fits={"clearance": 1 * mm, "close": 0 * mm, "press": 0 * mm})
+    assert hole_d(build(part, tight)) == pytest.approx(3.4)
+    assert hole_d(build(part, loose)) == pytest.approx(4.4)
+    assert hole_d(build(part, loose)) == pytest.approx(4.4)  # same profile: kept

@@ -165,7 +165,7 @@ class Shelf(Part):
 
 **Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output.
 
-**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only where it touches those, e.g. the standoff's sides along its top edge. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
+**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board resting on four standoffs is mated to one, and the tops of the other three, plus the standoffs' sides where they meet those tops at the top edge, are left out too. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
 
 ### 4.3 Structured results
 
@@ -394,6 +394,8 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - blind holes (`Holes(depth=)`)
   - the plain-language kernel causes of §5.5
   - finer codes than `model-error`
+  - nominal frames for shell inner faces: a derived face anchors at its current centroid, so editing one feature placed on it moves another (moving one standoff shifts another by 0.6mm, see the reviewer's `probe_drift.py`)
+  - `fits`' coplanar-contact rule relies on OCCT's closest-point solutions: a face touching `x` both in the mate plane and elsewhere counts only if OCCT reports a point in the other region
 - **Into 1d:**
   - structured `{value, unit}` for `measured`/`expected`
   - a public `measure` API

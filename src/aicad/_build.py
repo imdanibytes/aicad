@@ -88,8 +88,16 @@ def build(part: Part, profile: Profile | None = None) -> BuildResult:
         return _build(part, profile)
 
 
+def _record_fresh(part: Part, profile: Profile) -> None:
+    """A part already recorded under another profile (an earlier `build()`
+    with different fits) is re-recorded, so catalog values follow `profile`."""
+    if part._recorded and not part.recorded_under(profile):
+        part._reset()
+
+
 def _build(part: Part, profile: Profile) -> BuildResult:
     try:
+        _record_fresh(part, profile)
         built = evaluate(part)  # records first
     except Exception as err:
         diagnostic = _diagnostic(err, part)

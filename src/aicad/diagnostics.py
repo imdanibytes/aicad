@@ -39,6 +39,10 @@ STOPPING = frozenset({
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
 })
+# Info diagnostics about `allow()` itself (`unused-allow`: an allow that
+# suppressed nothing in its scope during a build). They never stop the build,
+# and `allow()` refuses them: allowing one would only hide a stale allow.
+ADVISORY = frozenset({"unused-allow"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

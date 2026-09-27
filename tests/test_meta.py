@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad.diagnostics import ALLOWABLE, INTERNAL, STOPPING
+from aicad.diagnostics import ADVISORY, ALLOWABLE, INTERNAL, STOPPING
 
 SRC = Path(__file__).parents[1] / "src" / "aicad"
 KEBAB = re.compile(r"^[a-z]+(-[a-z]+)*$")
@@ -54,15 +54,17 @@ def test_every_code_in_the_source_is_known():
         codes |= _codes(ast.parse(path.read_text()))
     # the collector really finds codes of every kind
     assert {"thin-wall", "unused-port", "unit-mismatch", "bad-profile", "user-code-error", "no-effect"} <= codes
-    known = set(ALLOWABLE) | STOPPING | INTERNAL
-    assert codes - known == set(), "add these to ALLOWABLE, STOPPING or INTERNAL in aicad.diagnostics"
+    known = set(ALLOWABLE) | STOPPING | INTERNAL | ADVISORY
+    assert codes - known == set(), "add these to ALLOWABLE, STOPPING, INTERNAL or ADVISORY in aicad.diagnostics"
     assert all(KEBAB.match(c) for c in codes), codes
 
 
 def test_code_sets_are_disjoint_and_kebab_case():
-    allowable = set(ALLOWABLE)
-    assert not (allowable & STOPPING) and not (allowable & INTERNAL) and not (STOPPING & INTERNAL)
-    assert all(KEBAB.match(c) for c in allowable | STOPPING | INTERNAL)
+    sets = [set(ALLOWABLE), STOPPING, INTERNAL, ADVISORY]
+    for i, a in enumerate(sets):
+        for b in sets[i + 1:]:
+            assert not (a & b), a & b
+    assert all(KEBAB.match(c) for c in set().union(*sets))
 
 
 # --- layering -------------------------------------------------------------------------------------

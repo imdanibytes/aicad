@@ -168,15 +168,17 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
+    linted = True
     try:
         diagnostics = lint(built, profile)
     except Exception as err:
+        linted = False
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     try:
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
-    return BuildResult(built, _apply_allows(part, diagnostics + uncacheable), checks, stats)
+    return BuildResult(built, _apply_allows(part, diagnostics + uncacheable, report_unused=linted), checks, stats)
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:
@@ -204,22 +206,28 @@ def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Dia
 # --- allow() -----------------------------------------------------------------------------
 
 
-def _allowances(part: Part, out: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
-    """`part path -> {code: reason}` over the whole tree."""
+def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
+    """`part path -> part` for every part in the tree that made an `allow()`, in tree order."""
     if part.allows:
-        out[part.path] = part.allows
+        out[part.path] = part
     for child in part.children.values():
-        _allowances(child, out)
+        _allowing(child, out)
     return out
 
 
-def _apply_allows(root: Part, diagnostics: list[Diagnostic]) -> list[Diagnostic]:
+def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True) -> list[Diagnostic]:
     """Suppress each diagnostic allowed by its own part or an ancestor, by
     path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
-    the innermost allow wins."""
-    allowances = _allowances(root, {})
-    if not allowances:
+    the innermost allow wins.
+
+    With `report_unused` (the lints ran), each allow that suppressed nothing,
+    including one shadowed by an inner allow of the same code, adds an info
+    `unused-allow` at its part and its `allow()` line."""
+    parts = _allowing(root, {})
+    if not parts:
         return diagnostics
+    allowances = {path: part.allows for path, part in parts.items()}
+    used: set[tuple[str, str]] = set()
 
     def reason_for(d: Diagnostic) -> str | None:
         if d.level == ERROR or d.code not in ALLOWABLE:
@@ -227,14 +235,27 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic]) -> list[Diagnostic]
         path = d.path
         while True:
             reason = allowances.get(path, {}).get(d.code)
-            if reason is not None or "." not in path:
+            if reason is not None:
+                used.add((path, d.code))
                 return reason
+            if "." not in path:
+                return None
             path = path.rpartition(".")[0]
 
     out = []
     for d in diagnostics:
         reason = reason_for(d)
         out.append(d if reason is None else replace(d, suppressed_reason=reason))
+    if report_unused:
+        out += [
+            Diagnostic(
+                INFO, "unused-allow", path,
+                f"{path}: allow('{code}') suppressed nothing: no {code} diagnostic on {path} or its descendants; "
+                "remove it",
+                source=part.__dict__.get("_allow_sources", {}).get(code),
+            )
+            for path, part in parts.items() for code in allowances[path] if (path, code) not in used
+        ]
     return out
 
 

@@ -517,6 +517,87 @@ def test_allow_does_not_suppress_failed_checks():
     assert [c.status for c in result.checks] == ["fail"]
 
 
+
+# --- unused-allow -------------------------------------------------------------------------------
+
+
+def test_an_allow_that_suppressed_nothing_is_an_unused_allow_info():
+    class Quiet(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.allow("thin-wall", reason="just in case")  # marker: unused allow
+
+    result = build(Quiet())
+    [d] = result.diagnostics
+    assert (d.level, d.code, d.path) == ("info", "unused-allow", "quiet")
+    assert d.source == f"{HERE}:{line_of('# marker: unused allow')}"
+    assert d.message == (
+        "quiet: allow('thin-wall') suppressed nothing: no thin-wall diagnostic on quiet or its descendants; "
+        "remove it"
+    )
+    assert d.suppressed_reason is None
+    assert result.ok
+    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed"
+
+
+def test_a_used_allow_is_not_reported():
+    assert of(build(AllowedPlate()).diagnostics, "unused-allow") == []
+
+
+def test_an_allow_that_only_covers_a_child_is_used():
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.plate = Plate()
+            self.allow("thin-wall", reason="the rack is a jig")
+
+    assert of(build(Rack()).diagnostics, "unused-allow") == []
+
+
+def test_an_outer_allow_shadowed_by_an_inner_one_is_unused():
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.plate = AllowedPlate()
+            self.allow("thin-wall", reason="the rack is a jig")
+
+    [d] = of(build(Rack()).diagnostics, "unused-allow")
+    assert d.path == "rack" and "allow('thin-wall')" in d.message
+
+
+def test_each_unused_code_is_reported_on_its_own():
+    class Quiet(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+            self.allow("thin-wall", reason="printed on its side")
+            self.allow("potential-overhang", reason="none here")
+            self.allow("exceeds-build-volume", reason="small")
+
+    unused = of(build(Quiet()).diagnostics, "unused-allow")
+    assert sorted(d.message.split("'")[1] for d in unused) == ["exceeds-build-volume", "potential-overhang"]
+
+
+def test_a_failed_build_reports_no_unused_allow():
+    class Broken(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.allow("thin-wall", reason="later")
+            self.round = Fillet(30 * mm, edges_of=self.base.top)
+
+    assert of(build(Broken()).diagnostics, "unused-allow") == []
+
+
+def test_unused_allow_cannot_itself_be_allowed():
+    class Meta(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.allow("unused-allow", reason="shh")
+
+    [d] = build(Meta()).diagnostics
+    assert (d.level, d.code) == ("error", "cannot-allow")
+    assert "'unused-allow': it reports on allow() itself" in d.message
+
+
 # --- the text form (spec §4.3) --------------------------------------------------------------------
 
 

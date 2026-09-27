@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
 from aicad.core.units import Angle, Length, Quantity, require
-from aicad.diagnostics import ALLOWABLE, STOPPING
+from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile
 
@@ -158,6 +158,7 @@ class Part(Node):
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_mates", [])
         object.__setattr__(self, "_allows", {})
+        object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
         # Public non-param attributes set from outside this part's own
         # build() (`part.extra = 4`, or a parent's `self.child.extra = 4`):
@@ -270,6 +271,7 @@ class Part(Node):
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_mates", [])
         object.__setattr__(self, "_allows", {})
+        object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
 
@@ -379,7 +381,9 @@ class Part(Node):
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
-        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot."""
+        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot.
+        An allow that suppresses nothing in a build is reported there as an
+        info `unused-allow` at this line."""
         source = caller_source()
         if _recording.get() is not self:
             raise ModelError(
@@ -388,11 +392,12 @@ class Part(Node):
                 path=self.path, code="bad-allow", source=source,
             )
         if not isinstance(code, str) or code not in ALLOWABLE:
-            why = (
-                f"'{code}': it is an error that stops the build; fix the model instead"
-                if isinstance(code, str) and code in STOPPING
-                else f"{code!r}: not a diagnostic code that can be allowed"
-            )
+            if isinstance(code, str) and code in STOPPING:
+                why = f"'{code}': it is an error that stops the build; fix the model instead"
+            elif isinstance(code, str) and code in ADVISORY:
+                why = f"'{code}': it reports on allow() itself; remove the allow it names instead"
+            else:
+                why = f"{code!r}: not a diagnostic code that can be allowed"
             raise ModelError(
                 f"cannot allow {why} (allowable: {', '.join(ALLOWABLE)})",
                 path=self.path, code="cannot-allow", source=source,
@@ -403,6 +408,7 @@ class Part(Node):
                 path=self.path, code="allow-needs-reason", source=source,
             )
         self._allows[code] = reason.strip()
+        self._allow_sources[code] = source
 
     @property
     def allows(self) -> dict[str, str]:

@@ -307,3 +307,45 @@ def test_a_section_that_is_not_a_table_is_bad_profile(tmp_path, body, key):
         _load(tmp_path, body)
     assert (exc.value.code, exc.value.path) == ("bad-profile", key)
     assert exc.value.message.startswith("expected a table")
+
+
+# --- material density (plan 1d Task 3: `mass()` in `measure`) ---------------------------------------------
+
+
+def test_default_density_is_pla():
+    from aicad.core.units import Quantity
+
+    assert Profile().density == Quantity(1.24, "density")
+    assert str(Profile().density) == "1.24g/cm³"
+
+
+@pytest.mark.parametrize("raw, expected", [("1.24g/cm3", 1.24), ("2.7 g/cm3", 2.7), ("1.05g/cm³", 1.05)])
+def test_material_density_from_toml(tmp_path, raw, expected):
+    from aicad.core.units import Quantity
+
+    path = tmp_path / "project.toml"
+    path.write_text(f'[material]\ndensity = "{raw}"\n')
+    assert load_profile(path).density == Quantity(expected, "density")
+
+
+@pytest.mark.parametrize("raw, message", [
+    ('"1.24"', "expected a density like 1.24g/cm3, got '1.24'"),
+    ('"1.24mm"', "expected a density like 1.24g/cm3, got '1.24mm'"),
+    ('"0g/cm3"', "must be > 0, got '0g/cm3'"),
+    ("1.24", "expected a density like 1.24g/cm3, got 1.24"),
+])
+def test_bad_material_density_is_a_bad_profile(tmp_path, raw, message):
+    path = tmp_path / "project.toml"
+    path.write_text(f"[material]\ndensity = {raw}\n")
+    with pytest.raises(AicadError) as exc:
+        load_profile(path)
+    assert exc.value.code == "bad-profile"
+    assert str(exc.value) == f"project.toml: material.density: {message}"
+
+
+def test_unknown_material_key_is_a_bad_profile(tmp_path):
+    path = tmp_path / "project.toml"
+    path.write_text('[material]\nname = "PLA"\n')
+    with pytest.raises(AicadError) as exc:
+        load_profile(path)
+    assert str(exc.value) == "project.toml: material.name: unknown key (keys: density)"

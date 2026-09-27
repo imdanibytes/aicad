@@ -1,4 +1,10 @@
-"""The printer profile: nozzle, layers, walls, build volume and fit allowances.
+"""The printer profile: nozzle, layers, walls, build volume, fit allowances
+and the material's density.
+
+`project.toml` sections: `[printer]` (the printer's own keys), `[fits]`
+(the catalog's fit allowances) and `[material]`, whose one key is
+`density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24).
+`measure`'s `mass()` multiplies a volume by it.
 
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
 `project.toml` next to the user's part files; missing keys fall back to
@@ -36,6 +42,7 @@ class Profile:
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+    density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
 
 
 _active: ContextVar["Profile | None"] = ContextVar("active_profile", default=None)
@@ -61,7 +68,9 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density"}
+_MATERIAL_KEYS = ("density",)
+_DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
 
 class ProfileError(AicadError):
@@ -156,7 +165,7 @@ def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
     `bad-profile`) on malformed TOML, an unknown section or key (in
-    `[printer]` or `[fits]`), a bad unit, a wrong dimension, or a zero
+    `[printer]`, `[fits]` or `[material]`), a bad unit, a wrong dimension, or a zero
     `print_direction`: the file is its `source`, the key its `path`."""
     if path is None or not Path(path).exists():
         return Profile()
@@ -165,7 +174,7 @@ def load_profile(path: Path | None) -> Profile:
     data = _read_toml(Path(path), filename)
 
     for section in data:
-        if section not in ("printer", "fits"):
+        if section not in ("printer", "fits", "material"):
             raise _bad(filename, section, "unknown section")
         if not isinstance(data[section], dict):
             raise _bad(filename, section, f"expected a table like [{section}], got {data[section]!r}")
@@ -194,7 +203,23 @@ def load_profile(path: Path | None) -> Profile:
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits
 
+    for key, raw in data.get("material", {}).items():
+        if key not in _MATERIAL_KEYS:
+            raise _bad(filename, f"material.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
+        kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
+
     return Profile(**kwargs)
+
+
+def _parse_density(raw: object, filename: str, key: str) -> Quantity:
+    """`"1.24g/cm3"` (or `g/cm³`) as a density Quantity in g/cm³; > 0."""
+    match = _DENSITY.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    if match is None:
+        raise _bad(filename, key, f"expected a density like 1.24g/cm3, got {raw!r}")
+    value = float(match.group(1))
+    if not (value > 0 and math.isfinite(value)):
+        raise _bad(filename, key, f"must be > 0, got {raw!r}")
+    return Quantity(value, "density")
 
 
 PROJECT_FILE = "project.toml"

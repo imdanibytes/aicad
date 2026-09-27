@@ -142,6 +142,9 @@ class Shelf(Part):
 - `unknown-role` (error): no such face role, feature, part or port
 - `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches
 - `bad-render-args` (error): `render()` given an unknown view, a bad image size, a malformed section (`{"plane": "xy"|"yz"|"xz", "offset": mm}`) or something it cannot highlight
+- `bad-expression` (error): a `measure` expression that does not parse (`distance(a.top`), names an unknown function, or passes a function something other than a path; the reply carries the 1-based column
+- `not-measurable` (error): a `measure` expression asks for a measure its target does not have: the diameter of a planar face, the normal of a curved one, the volume of a face set, the angle between a plane and a cylinder, anything of a failed build
+- `ambiguous-measure` (error): a `measure` face set whose faces disagree: `.diameter` of cylinders with different radii (listed), `.normal` of planes facing different ways
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
 - `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
@@ -217,7 +220,7 @@ A check result's `code` is set when the check failed because of an error (the er
 - A diagnostic is `{"level", "code", "path", "source", "message", "measured", "expected", "location", "suppressed_reason"}`, plus `"cause"` and `"detail"` only when set (§5.5).
 - A check result is `{"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}`.
 - `source` is `"/abs/file.py:LINE"` (absolute) or `null`; `location` is `[x, y, z]` in mm or `null`.
-- `measured`/`expected`: a quantity is `{"value": <float>, "unit": "mm"|"deg"|"mm2"|"mm3"}` (`Quantity` has `area` and `volume` dimensions, read `12mm²`, `1000mm³`); a limit is `{"op": "<"|"<="|">"|">="|"==", "value": ...}` (`aicad.core.units.Bound`, read `>= 0.8mm`); a size (`exceeds-build-volume`) is a list of quantities. A value the user passed to `check()` is rendered the same way (a string stays a string). Messages and the text form still read `3mm`, `>= 0.8mm`, `1000mm³`.
+- `measured`/`expected`: a quantity is `{"value": <float>, "unit": "mm"|"deg"|"mm2"|"mm3"|"g"}` (`Quantity` has `area` and `volume` dimensions, read `12mm²`, `1000mm³`); a limit is `{"op": "<"|"<="|">"|">="|"==", "value": ...}` (`aicad.core.units.Bound`, read `>= 0.8mm`); a size (`exceeds-build-volume`) is a list of quantities. A value the user passed to `check()` is rendered the same way (a string stays a string). Messages and the text form still read `3mm`, `>= 0.8mm`, `1000mm³`.
 
 Text form (CLI and compact MCP output). Errors come first, then failed checks, then warnings, then info. Passed checks are only counted. The columns are source (relative to the **project root**, the directory holding `project.toml` that `build_file` found, in the CLI and over MCP alike; relative to the working directory for a result with no root, such as `aicad.build(part)`), path, level (`FAIL` for a failed check), code (or check name), and message. They are separated by two spaces and left-aligned. An allowed diagnostic is listed with its reason and is not counted:
 ```
@@ -230,7 +233,7 @@ The last line is `ok — …` or `FAILED — …`, with counts of errors, failed
 
 ### 4.4 Printer profile
 
-`project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z), build volume, default units, and the default fit tolerances used by the catalog.
+`project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z), build volume, default units, the default fit tolerances used by the catalog, and the material density (`[material] density = "1.24g/cm3"`, default PLA) that `measure`'s `mass()` uses.
 
 The profile passed to `build()` is the *active* profile for the whole run: recording, evaluation, lints and checks. Catalog helpers that take a profile (`clearance()`, `fit()`) default to it, and to `Profile()` outside a build.
 

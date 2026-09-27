@@ -1,7 +1,9 @@
 """Unit-carrying quantities. Lengths are stored in millimetres, angles in
-degrees, areas in mm² and volumes in mm³ (the last two are measured, never
-parameters). Bare numbers are never silently treated as lengths: `40` is an
-error where a length is expected, `40*mm` is not.
+degrees, areas in mm², volumes in mm³ and masses in grams (the last three
+are measured, never parameters); a material density is in g/cm³ (the
+profile's `density`, which `measure`'s `mass()` uses). Bare numbers are
+never silently treated as lengths: `40` is an error where a length is
+expected, `40*mm` is not.
 
 Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
@@ -21,18 +23,19 @@ class UnitError(AicadError, TypeError):
     code = "unit-mismatch"
 
 
-_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³"}
+_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³", "mass": "g", "density": "g/cm³"}
 # the unit in structured output (`to_plain()`): ASCII, so a client can match it
-_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3"}
+_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass": "g", "density": "g/cm3"}
 
 
 @dataclass(frozen=True)
 class Quantity:
-    """`str()` reads `3mm`, `1000mm³`; `to_plain()` gives the structured
-    form `{"value": 3.0, "unit": "mm"}` (units `mm`, `deg`, `mm2`, `mm3`)."""
+    """`str()` reads `3mm`, `1000mm³`, `12.5g`; `to_plain()` gives the
+    structured form `{"value": 3.0, "unit": "mm"}` (units `mm`, `deg`,
+    `mm2`, `mm3`, `g`, and `g/cm3` for a density)."""
 
     value: float
-    dim: str  # "length" | "angle" | "area" | "volume"
+    dim: str  # "length" | "angle" | "area" | "volume" | "mass" | "density"
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:

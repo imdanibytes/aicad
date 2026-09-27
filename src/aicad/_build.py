@@ -59,7 +59,8 @@ class BuildResult:
     sources relative to it, or to the working directory when it is None.
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
     recording failed; None only when no part was ever constructed (a
-    loading error)."""
+    loading error). `profile` is the profile it was built under (None for
+    a result made by hand); `measure`'s `mass()` reads its density."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -67,6 +68,7 @@ class BuildResult:
     cache: dict | None = None
     root: str | os.PathLike | None = None
     tree: dict | None = field(default=None, repr=False)
+    profile: Profile | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -179,7 +181,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
             raise
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
-        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part))
+        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part), profile=profile)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -197,7 +199,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += uncacheable + list(kept or ())
     return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                       tree=part_tree(part))
+                       tree=part_tree(part), profile=profile)
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:

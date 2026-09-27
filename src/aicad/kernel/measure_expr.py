@@ -1,0 +1,432 @@
+"""`measure(result, expr)` (plan 1d Task 3): evaluate a `measure`
+expression (`aicad.measure_parse`) on an evaluated build, so the AI can
+check dimensions without Python.
+
+The reply is `{"expr", "value", "location"?}`. A value is a quantity
+(`{"value", "unit"}`, unit `mm`, `deg`, `mm2`, `mm3` or `g`), a list or dict
+of them, a count (a plain int) or a unit normal (a list of 3 floats).
+`location` is a world point `[x, y, z]` in mm, or, for `distance`, the two
+closest points `[[x, y, z], [x, y, z]]`.
+
+A user mistake is never raised: the reply is `{"expr", "error": {"code",
+"message", "column"?}}` with code `bad-expression` (with its column),
+`unknown-path` (close matches in the message), `not-measurable` (e.g. the
+diameter of a planar face, or the build failed) or `ambiguous-measure`
+(e.g. the diameter of cylinders of different radii, listing them), or the
+code of the reference error behind a face set that did not resolve. Only an
+aicad bug raises.
+
+What each name measures (all in world coordinates, as placed):
+
+- a path to a face ref, or a port (its face): `.area` (summed), `.normal`
+  (planar faces sharing one normal), `.center` (the area centroid),
+  `.diameter` / `.radius` (one cylinder, or several of the same radius
+  within 1e-6), `.count` (number of faces). The bare path gives each of
+  these that applies, as a dict.
+- a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
+  over every placed solid of its subtree. The bare path gives all three.
+- `distance(a, b)`: the minimum distance between two parts or face sets.
+  `angle(a, b)`: between the normals of two planar face sets (0..180deg),
+  or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face
+  set), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
+  part's whole surface).
+
+A path is a full path from the root (`rig.post.rod.side`) or, when that
+names nothing, one relative to the root (`post.rod.side`). A trailing name
+that is a property is always the property (a feature named `area` cannot
+end a path). `mass` is the volume times the profile's density (`[material]
+density` in `project.toml`, default PLA's 1.24g/cm³): the `profile`
+argument, else the build's (`BuildResult.profile`), else the default."""
+import difflib
+import math
+from dataclasses import dataclass
+
+from OCP.BRep import BRep_Builder
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepGProp import BRepGProp
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
+from OCP.GProp import GProp_GProps
+from OCP.Standard import Standard_Failure
+from OCP.TopoDS import TopoDS_Compound
+
+from aicad.core.graph import Feature, Ref
+from aicad.core.part import Part, Port
+from aicad.core.units import Quantity
+from aicad.diagnostics import INTERNAL
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import Built
+from aicad.kernel.faces import plane_normal
+from aicad.kernel.lint import _tight_bounds
+from aicad.kernel.measure import _KernelFailure, _solutions
+from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
+from aicad.paths import UnknownPathError, resolve
+from aicad.profile import Profile
+
+_TOL = 1e-6  # mm and unit-vector components: radii and directions closer than this agree
+_DIGITS = 9  # output is rounded to 1e-9, so 9.999999999998 reads 10.0
+
+
+class _MeasureError(AicadError):
+    """An error that may point at a 1-based `column` of the expression."""
+
+    def __init__(self, message: str, *, column: int | None = None, **kwargs):
+        super().__init__(message, **kwargs)
+        self.column = column
+
+
+class NotMeasurable(_MeasureError):
+    """The expression names something that has no such measure (the
+    diameter of a planar face, the volume of a face set)."""
+
+    code = "not-measurable"
+
+
+class AmbiguousMeasure(_MeasureError):
+    """A face set whose faces disagree on the measure (cylinders of
+    different radii, planes with different normals)."""
+
+    code = "ambiguous-measure"
+
+
+def measure(result, expr: str, *, profile: Profile | None = None) -> dict:
+    """Evaluate `expr` on `result` (a `BuildResult`); see the module
+    docstring. Never raises for a user mistake."""
+    try:
+        tree = parse(expr)
+        if result.built is None:
+            raise NotMeasurable("the build failed, so nothing was evaluated to measure; fix its errors first")
+        density = (profile or getattr(result, "profile", None) or Profile()).density
+        value, location = _Evaluator(result.built, density).expr(tree)
+    except AicadError as err:
+        if err.code in INTERNAL:  # an aicad bug, not the user's mistake
+            raise
+        return {"expr": expr, "error": _error(err)}
+    out = {"expr": expr, "value": value}
+    if location is not None:
+        out["location"] = location
+    return out
+
+
+def _error(err: AicadError) -> dict:
+    out = {"code": err.code, "message": str(err)}
+    column = getattr(err, "column", None)
+    if column is not None:
+        out["column"] = column
+    return out
+
+
+def _at(err: AicadError, column: int) -> AicadError:
+    """`err` pointing at `column`, unless it already points somewhere."""
+    if getattr(err, "column", None) is None:
+        err.column = column
+    return err
+
+
+# --- what a path names ------------------------------------------------------------------------------------
+
+
+@dataclass
+class _Target:
+    """A measurable thing: a part (its placed solids) or a face set."""
+
+    name: str
+    part: Built | None  # a part's evaluated subtree, or None for a face set
+    faces: list  # the face set's TopoDS_Faces ([] for a part)
+    shape: object  # the solids' or faces' compound
+
+    @property
+    def what(self) -> str:
+        return "a part" if self.part is not None else "a face set"
+
+
+def _compound(shapes) -> TopoDS_Compound:
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for shape in shapes:
+        builder.Add(out, shape)
+    return out
+
+
+def _find(node: Built, part: Part) -> Built | None:
+    if node.part is part:
+        return node
+    for child in node.children.values():
+        found = _find(child, part)
+        if found is not None:
+            return found
+    return None
+
+
+class _Evaluator:
+    def __init__(self, built: Built, density: Quantity):
+        self.built, self.density = built, density
+
+    # paths
+
+    def resolve(self, path: PathExpr) -> tuple[str, object]:
+        """`(full path, the part, feature, ref or port)` of `path`: a full
+        path, else one relative to the root."""
+        root = self.built.part
+        try:
+            return path.text, resolve(root, path.text)
+        except UnknownPathError as err:
+            if not path.text.startswith(root.path + ".") and path.text != root.path:
+                try:
+                    full = f"{root.path}.{path.text}"
+                    return full, resolve(root, full)
+                except UnknownPathError:
+                    pass
+            raise _at(self._with_property_hint(err, path.text), path.column) from None
+
+    def _with_property_hint(self, err: UnknownPathError, text: str) -> UnknownPathError:
+        """`err`, suggesting a property when the path's last name is close
+        to one and the rest resolves (`...side.diamter`)."""
+        head, _, last = text.rpartition(".")
+        close = difflib.get_close_matches(last, PROPERTIES, n=1) if head else []
+        if not close:
+            return err
+        try:
+            resolve(self.built.part, head)
+        except UnknownPathError:
+            return err
+        hint = f"the property {head}.{close[0]}"
+        message = f"{err.message[:-1]}, or {hint}?" if err.message.endswith("?") else f"{err.message}; did you mean {hint}?"
+        return UnknownPathError(message, path=err.path)
+
+    def target(self, path: PathExpr) -> _Target:
+        name, found = self.resolve(path)
+        if isinstance(found, Port):
+            found = found.ref
+        if isinstance(found, Feature):
+            roles = ", ".join(f"{name}.{r}" for r in type(found).ROLES)
+            raise NotMeasurable(f"{name} is a feature; measure one of its faces: {roles}", column=path.column)
+        if isinstance(found, Part):
+            node = _find(self.built, found)
+            solids = node.solids() if node is not None else []
+            if not solids:
+                raise NotMeasurable(f"{name} has no body to measure", column=path.column)
+            return _Target(name, node, [], _compound(s.shape for s in solids))
+        if isinstance(found, Ref):
+            try:
+                faces = [key.face for key in self.built.faces(found)]
+            except AicadError as err:
+                raise _at(err, path.column) from None
+            if not faces:
+                raise NotMeasurable(f"{name} resolves to no faces", column=path.column)
+            return _Target(name, None, faces, _compound(faces))
+        raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
+
+    # expressions
+
+    def expr(self, node) -> tuple[object, object]:
+        """`(value, location)` of an expression node."""
+        try:
+            if isinstance(node, PathExpr):
+                return self.bare(self.target(node))
+            if isinstance(node, Prop):
+                return self.prop(self.target(node.path), node.name, node.column)
+            if isinstance(node, Call):
+                return self.call(node)
+        except (_KernelFailure, Standard_Failure) as err:
+            raise NotMeasurable(f"the kernel failed to measure this ({err})", column=node.column) from None
+        raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
+
+    def bare(self, target: _Target) -> tuple[dict, object]:
+        names = PART_PROPERTIES if target.part is not None else REF_PROPERTIES
+        out, location = {}, None
+        for name in names:
+            try:
+                value, where = self.prop(target, name, None)
+            except (NotMeasurable, AmbiguousMeasure):
+                continue
+            out[name] = value
+            location = location if location is not None else where
+        return out, location
+
+    def prop(self, target: _Target, name: str, column: int | None) -> tuple[object, object]:
+        try:
+            if target.part is not None:
+                if name not in PART_PROPERTIES:
+                    raise NotMeasurable(
+                        f"{name} is a property of faces ({', '.join(REF_PROPERTIES)}); {target.name} is a part: "
+                        f"try {', '.join(f'{target.name}.{p}' for p in PART_PROPERTIES)}"
+                    )
+                return self.part_prop(target, name)
+            if name not in REF_PROPERTIES:
+                raise NotMeasurable(
+                    f"{name} is a property of parts ({', '.join(PART_PROPERTIES)}); {target.name} is a face set: "
+                    f"try {', '.join(f'{target.name}.{p}' for p in REF_PROPERTIES)}"
+                )
+            return self.face_prop(target, name)
+        except (NotMeasurable, AmbiguousMeasure) as err:
+            raise _at(err, column) if column is not None else err
+
+    def part_prop(self, target: _Target, name: str) -> tuple[object, object]:
+        if name == "bbox":
+            return _bbox(target.shape)
+        volume, center = _volume(target.shape)
+        if name == "volume":
+            return _q(volume, "volume"), center
+        return _q(volume / 1000 * self.density.value, "mass"), center  # mm³ -> cm³, times g/cm³
+
+    def face_prop(self, target: _Target, name: str) -> tuple[object, object]:
+        area, center = _surface(target.shape)
+        if name == "area":
+            return _q(area, "area"), center
+        if name == "center":
+            return [_q(c, "length") for c in center], center
+        if name == "count":
+            return len(target.faces), center
+        if name == "normal":
+            return _round(list(_planes(target.faces, target.name))), center
+        radius = _cylinders(target.faces, target.name)
+        return _q(2 * radius if name == "diameter" else radius, "length"), center
+
+    def call(self, node: Call) -> tuple[object, object]:
+        targets = []
+        for arg in node.args:
+            if not isinstance(arg, PathExpr):
+                what = "a property" if isinstance(arg, Prop) else "a function call"
+                raise ParseError(
+                    f"{node.func}() takes paths to parts, faces or ports, got {what} at column {arg.column}",
+                    arg.column,
+                )
+            targets.append(self.target(arg))
+        try:
+            return getattr(self, f"fn_{node.func}")(*targets)
+        except (NotMeasurable, AmbiguousMeasure) as err:
+            raise _at(err, node.column) from None
+
+    def fn_distance(self, a: _Target, b: _Target):
+        value, pairs = _solutions(a.shape, b.shape)
+        p, q = pairs[0]
+        return _q(value, "length"), [_round(list(p)), _round(list(q))]
+
+    def fn_angle(self, a: _Target, b: _Target):
+        kinds = [_kind(t) for t in (a, b)]
+        if kinds[0] is None or kinds[0] != kinds[1]:
+            shown = "; ".join(f"{t.name} is {k or t.what}" for t, k in zip((a, b), kinds))
+            raise NotMeasurable(f"angle() needs two planar faces or two cylinders; {shown}")
+        if kinds[0] == "planar":
+            u, v = _planes(a.faces, a.name), _planes(b.faces, b.name)
+            cos = sum(x * y for x, y in zip(u, v))
+        else:
+            u, v = _axis(a.faces, a.name), _axis(b.faces, b.name)
+            cos = abs(sum(x * y for x, y in zip(u, v)))  # axes have no direction
+        return _q(math.degrees(math.acos(max(-1.0, min(1.0, cos)))), "angle"), None
+
+    def fn_bbox(self, x: _Target):
+        return _bbox(x.shape)
+
+    def fn_volume(self, x: _Target):
+        self._part_only("volume", x)
+        return self.part_prop(x, "volume")
+
+    def fn_mass(self, x: _Target):
+        self._part_only("mass", x)
+        return self.part_prop(x, "mass")
+
+    def fn_area(self, x: _Target):
+        area, center = _surface(x.shape)
+        return _q(area, "area"), center
+
+    @staticmethod
+    def _part_only(func: str, x: _Target) -> None:
+        if x.part is None:
+            raise NotMeasurable(f"{func}() measures a part; {x.name} is a face set: try {func}() of its part")
+
+
+# --- geometry -----------------------------------------------------------------------------------------------
+
+
+def _round(values: list) -> list:
+    return [round(v, _DIGITS) + 0.0 for v in values]  # + 0.0: no -0.0
+
+
+def _q(value: float, dim: str) -> dict:
+    return Quantity(round(value, _DIGITS) + 0.0, dim).to_plain()
+
+
+def _volume(shape) -> tuple[float, list]:
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props)
+    c = props.CentreOfMass()
+    return props.Mass(), _round([c.X(), c.Y(), c.Z()])
+
+
+def _surface(shape) -> tuple[float, list]:
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, props)
+    c = props.CentreOfMass()
+    return props.Mass(), _round([c.X(), c.Y(), c.Z()])
+
+
+def _bbox(shape) -> tuple[dict, list]:
+    b = _tight_bounds(shape)
+    lo, hi = b[:3], b[3:]
+    value = {
+        "min": [_q(v, "length") for v in lo],
+        "max": [_q(v, "length") for v in hi],
+        "size": [_q(h - l, "length") for l, h in zip(lo, hi)],
+    }
+    return value, _round([(l + h) / 2 for l, h in zip(lo, hi)])
+
+
+def _surface_type(face):
+    return BRepAdaptor_Surface(face).GetType()
+
+
+def _kind(target: _Target) -> str | None:
+    """"planar" or "cylindrical" when every face of a face set is, else None."""
+    if target.part is not None:
+        return None
+    types = {_surface_type(f) for f in target.faces}
+    return {GeomAbs_Plane: "planar", GeomAbs_Cylinder: "cylindrical"}.get(types.pop()) if len(types) == 1 else None
+
+
+def _distinct(vectors: list[tuple]) -> list[tuple]:
+    out = []
+    for v in vectors:
+        if not any(all(abs(a - b) <= _TOL for a, b in zip(v, w)) for w in out):
+            out.append(v)
+    return out
+
+
+def _vector_text(v) -> str:
+    return "(" + ", ".join(f"{c:g}" for c in _round(list(v))) + ")"
+
+
+def _planes(faces: list, name: str) -> tuple:
+    """The one outward normal of a set of planar faces."""
+    if not all(_surface_type(f) == GeomAbs_Plane for f in faces):
+        raise NotMeasurable(f"{name} is not planar, so it has no normal")
+    normals = _distinct([plane_normal(f) for f in faces])
+    if len(normals) > 1:
+        raise AmbiguousMeasure(f"{name} has faces with different normals: {', '.join(map(_vector_text, normals))}")
+    return normals[0]
+
+
+def _cylinders(faces: list, name: str) -> float:
+    """The one radius (mm) of a set of cylindrical faces."""
+    if not all(_surface_type(f) == GeomAbs_Cylinder for f in faces):
+        raise NotMeasurable(f"{name} is not cylindrical, so it has no diameter or radius")
+    radii = sorted(BRepAdaptor_Surface(f).Cylinder().Radius() for f in faces)
+    distinct = [r for i, r in enumerate(radii) if i == 0 or r - radii[i - 1] > _TOL]
+    if len(distinct) > 1:
+        shown = ", ".join(str(Quantity(round(r, _DIGITS), "length")) for r in distinct)
+        raise AmbiguousMeasure(f"{name} has cylinders of different radii: {shown}; measure one of them")
+    return radii[0]
+
+
+def _axis(faces: list, name: str) -> tuple:
+    """The one axis direction (up to sign) of a set of cylindrical faces."""
+    axes = []
+    for f in faces:
+        d = BRepAdaptor_Surface(f).Cylinder().Axis().Direction()
+        v = (d.X(), d.Y(), d.Z())
+        first = next(c for c in v if abs(c) > _TOL)
+        axes.append(tuple(-c for c in v) if first < 0 else v)  # one sign per axis
+    distinct = _distinct(axes)
+    if len(distinct) > 1:
+        raise AmbiguousMeasure(f"{name} has cylinders with different axes: {', '.join(map(_vector_text, distinct))}")
+    return distinct[0]

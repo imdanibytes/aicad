@@ -46,6 +46,9 @@ STOPPING = frozenset({
     "bad-render-args",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)
     "unknown-path",
+    # a `measure` expression (`aicad.kernel.measure_expr`): malformed, naming something with no such measure,
+    # or a face set whose faces disagree on it
+    "bad-expression", "not-measurable", "ambiguous-measure",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

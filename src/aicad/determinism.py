@@ -79,18 +79,20 @@ def _first_difference(a: list[dict], b: list[dict]) -> tuple[str, str] | None:
 
 def check_determinism(target: str, *, overrides: dict[str, str] | None = None, root=None) -> list[Diagnostic]:
     """Load `target` (as `aicad.project.build_file` does) and build it
-    twice, each a fresh import. If either build fails outright, its own
-    diagnostics are returned unchanged. Otherwise, if the two builds'
+    twice, each a fresh import. If either build fails with an error (it
+    has no `built`: an unsuppressed error stopped it), its own diagnostics
+    are returned unchanged. Failing checks and warnings do not stop the
+    comparison: those builds still made geometry. Otherwise, if the two builds'
     fingerprints match, returns `[]`. If they don't, the two `describe()`
     outputs are compared with a tolerance (`_close`), so values that only
     straddle a rounding boundary are not a false alarm: `[]` when they
     agree, else a single error `Diagnostic` (`nondeterministic-build`), at
     the part's source, naming the first differing entry."""
     first = build_file(target, overrides=overrides, root=root)
-    if not first.ok:
+    if first.built is None:
         return first.diagnostics
     second = build_file(target, overrides=overrides, root=root)
-    if not second.ok:
+    if second.built is None:
         return second.diagnostics
 
     if fingerprint(first.built) == fingerprint(second.built):

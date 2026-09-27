@@ -114,3 +114,26 @@ def test_the_randomness_fixture_differs_by_a_large_amount():
     [diagnostic] = check_determinism("parts/wobbly.py", root=RANDOMNESS)
     volumes = [float(v) for v in diagnostic.message.split("(")[1].split(")")[0].split(" vs ")]
     assert abs(volumes[0] - volumes[1]) > 1.0  # far beyond any rounding tolerance
+
+
+# --- builds that are not ok (m1c final review, item 3) ------------------------------------------
+
+
+def test_a_nondeterministic_part_with_a_failing_check_is_still_flagged():
+    [diagnostic] = check_determinism("parts/wobbly_failing.py", root=RANDOMNESS)
+    assert diagnostic.code == "nondeterministic-build"
+    assert diagnostic.path == "wobbly_failing"
+
+
+def test_a_deterministic_part_with_a_failing_check_and_a_warning_has_no_diagnostics():
+    from aicad.project import build_file
+
+    result = build_file("parts/steady_failing.py", root=RANDOMNESS)
+    assert not result.ok and result.built is not None
+    assert any(d.level == "warning" for d in result.diagnostics)
+    assert check_determinism("parts/steady_failing.py", root=RANDOMNESS) == []
+
+
+def test_a_build_that_fails_with_an_error_returns_its_diagnostics():
+    [diagnostic] = check_determinism("parts/broken.py", root=RANDOMNESS)
+    assert (diagnostic.code, diagnostic.message) == ("user-code-error", "ValueError: nope")

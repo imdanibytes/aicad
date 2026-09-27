@@ -1,3 +1,6 @@
+import sys
+from typing import TYPE_CHECKING
+
 import pytest
 
 from aicad.core.features import Box, Fillet, Holes, Shell
@@ -5,6 +8,9 @@ from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import DuplicateNameError, ParamError, Part, mate
 from aicad.core.units import Length, UnitError, deg, mm
 from aicad.refs.tags import Tag
+
+if TYPE_CHECKING:
+    from decimal import Decimal  # never imported at runtime: evaluating it fails
 
 
 class Plate(Part):
@@ -194,3 +200,23 @@ def test_params_fall_back_to_names_when_annotations_do_not_evaluate():
     from tests.core.future_parts import Tagged
 
     assert Tagged().params() == {"width": 40 * mm}
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="lazy annotations (annotationlib) are Python 3.14+")
+def test_type_checking_only_annotation_without_future_import():
+    """Without `from __future__ import annotations`, 3.14 evaluates class
+    annotations lazily: a name imported only under TYPE_CHECKING must not
+    break the class. Parameters still come from the Length/Angle markers."""
+
+    from aicad.catalog import M3, Bolt
+
+    class Noted(Part):
+        width: Length = 40 * mm
+        bolt: Bolt = M3  # resolvable: still evaluates to the class, so still a hardware param
+        note: Decimal = None  # noqa: F821 - only imported under TYPE_CHECKING
+
+        def build(self):
+            self.leaf = Box(self.width, 10 * mm, 2 * mm)
+
+    assert Noted().params() == {"width": 40 * mm, "bolt": M3}
+    assert Noted(width=50 * mm).width == 50 * mm

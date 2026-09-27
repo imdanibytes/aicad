@@ -3,6 +3,7 @@ annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import inspect
 import re
+import sys
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -62,15 +63,41 @@ def _snake(name: str) -> str:
 _MARKERS = {"Length": Length, "Angle": Angle}
 
 
+def _by_name(annotation: object) -> object:
+    """An annotation that did not evaluate (a string, or on 3.14 a
+    `ForwardRef`), matched to a marker by its last dotted name."""
+    name = getattr(annotation, "__forward_arg__", annotation)
+    return _MARKERS.get(name.rsplit(".", 1)[-1], annotation) if isinstance(name, str) else annotation
+
+
 def _annotations(cls) -> dict[str, object]:
     """`cls`'s own annotations, evaluated: under `from __future__ import
-    annotations` they are strings. If any fails to evaluate (e.g. a name only
-    imported under TYPE_CHECKING), fall back to matching the marker names."""
+    annotations` they are strings. An annotation that fails to evaluate
+    (e.g. a name only imported under TYPE_CHECKING) is matched to a marker
+    by name instead.
+
+    On Python 3.14+, annotations are evaluated lazily, and reading them in
+    the default VALUE format raises for such a name, so they are read with
+    `annotationlib`'s FORWARDREF format (unresolvable names become
+    `ForwardRef`s) and each string is evaluated on its own."""
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        raw = annotationlib.get_annotations(cls, format=annotationlib.Format.FORWARDREF)
+        module = vars(sys.modules[cls.__module__]) if cls.__module__ in sys.modules else {}
+        evaluated = {}
+        for name, annotation in raw.items():
+            if isinstance(annotation, str):
+                try:
+                    annotation = eval(annotation, dict(module), dict(vars(cls)))  # noqa: S307 - the user's own annotation
+                except Exception:
+                    pass
+            evaluated[name] = _by_name(annotation)
+        return evaluated
     try:
-        return inspect.get_annotations(cls, eval_str=True)  # lazy-annotation safe (3.14)
+        return inspect.get_annotations(cls, eval_str=True)
     except Exception:
-        raw = inspect.get_annotations(cls)
-        return {n: _MARKERS.get(a.rsplit(".", 1)[-1], a) if isinstance(a, str) else a for n, a in raw.items()}
+        return {n: _by_name(a) for n, a in inspect.get_annotations(cls).items()}
 
 
 def _class_source(cls) -> str | None:

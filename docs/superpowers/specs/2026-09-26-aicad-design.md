@@ -6,7 +6,7 @@
 
 ## 1. Goal
 
-A Python DSL for 3D mechanical parts that an AI agent can write, edit, build, see, and verify on its own. Primary target: 3D printing. Secondary: general manufacturing (STEP export).
+A Python DSL for 3D mechanical parts that an AI agent can write, edit, build, see, and verify on its own. It is general-purpose: it does not assume one manufacturing process. Each part declares how it is made (FDM printing, powder sintering, CNC machining, or nothing in particular) and what it is made of, so one assembly can mix a printed lid, a milled aluminium plate and a pine shelf (§3.1, §4.4). The process picks the manufacturability lints the part gets; FDM printing has the richest set today. Output is STL/3MF for printing and STEP for everything else.
 
 The AI works on plain source files. A modeling "IDE" surface — exposed as both an MCP server and a CLI from one binary — builds those files and returns diagnostics, test results, renders, and measurements.
 
@@ -100,6 +100,18 @@ class Shelf(Part):
         mate(self.board.end_b, self.right.shelf)
 ```
 
+**Process and material.** A part declares how it is made and what of with two plain class attributes, `process` and `material` (both `None` by default). They are not params, so they cannot be overridden from the CLI:
+
+```python
+class Assembly(Part):              # no process of its own: the project default applies
+    def build(self):
+        self.frame = Frame()       # process = "cnc", material = "aluminium_6061"
+        self.lid = Lid()           # process = "fdm", material = "petg"
+        self.shelf = Shelf()       # process = "none", material = "pine"
+```
+
+A part's *effective* process is its own `process`, else the nearest ancestor's, else the project default (`[project] process` in `project.toml`, §4.4), else `"none"`. The effective material resolves the same way (`[project] material`); with no material named anywhere, the part is the project's anonymous material (`[material] density`). The processes are a closed set, `fdm`, `sls`, `cnc` and `none` (`aicad.process.PROCESSES`); a part naming another is an `unknown-process` error, and a material that is neither built in nor defined in `project.toml` is `unknown-material` (§4.2), both at the line of the class that set it. The effective process picks the part's lints (§4.2) and the material its density for `mass()` (§6); `inspect` and the part tree show both for every part, and whether each is inherited (§4.3).
+
 ### 3.2 Rules
 
 - **Naming from attributes.** Assigning a feature or child part to `self.<name>` registers it with the stable path `<parent>.<name>`. The AI never invents IDs; all diagnostics, measurements, and selectors use these paths.
@@ -171,6 +183,8 @@ class Shelf(Part):
 - `unknown-hardware` (error): a catalog item or fit the catalog has no data for
 - `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, or `Holes` without `.through()`
 - `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
+- `unknown-process` (error): a part's `process` is not one of the kinds (`fdm`, `sls`, `cnc`, `none`), which the message lists; at the line of the class that set it (§3.1)
+- `unknown-material` (error): a part's `material` is neither built in nor defined as `[materials.<name>]` in `project.toml`; the message lists the known ones, at the line of the class that set it (§3.1)
 - `user-code-error` (error): an ordinary exception raised by the user's own `build()` or `checks()` code
 - `allow-needs-reason` (error): `allow()` without a reason
 - `cannot-allow` (error): `allow()` of a code that is not a lint
@@ -199,10 +213,10 @@ class Shelf(Part):
 - `cancelled` (error): `WorkerClient.cancel()` stopped the request, from another thread; the worker was restarted. Named the same way
 - `bad-request` (error): the MCP server refused a malformed tool param (what `aicad.actions.validate` refuses, or a malformed `section`) before asking the worker; its reply has `isError` set (§6)
 
-*Lints:*
-- `thin-wall` (warning, heuristic): a wall is below the printer profile's minimum
-- `potential-overhang` (warning, heuristic): a downward face is steeper than the profile's max overhang angle, relative to the profile's print direction. This is a face-angle heuristic, not a printability verdict. It does not model bridges, local supports, or orientation choice.
-- `exceeds-build-volume` (warning): the part, as modelled, is larger than the build volume
+*Lints:* each part's body gets the lints of its own effective process (§3.1, the table in §4.4); the others run on every part.
+- `thin-wall` (warning, heuristic, **fdm parts only**): a wall is below the `[fdm]` minimum
+- `potential-overhang` (warning, heuristic, **fdm parts only**): a downward face is steeper than the `[fdm]` max overhang angle, relative to its print direction. This is a face-angle heuristic, not a printability verdict. It does not model bridges, local supports, or orientation choice.
+- `exceeds-build-volume` (warning, **fdm parts only**): the part, as modelled, is larger than the `[fdm]` build volume
 - `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist (not reported yet: query selectors do not exist yet)
 - `unused-port` (info): a child's port that no mate uses
 - `uncacheable-part` (info): a part could not be cached because a param, external attribute or class data attribute changed in place after it was recorded, or because a param, external or class data attribute is not plain data (the message names it) (§5.3)
@@ -216,7 +230,7 @@ class Shelf(Part):
 
 **Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output. An allow covers its part and its descendants; the innermost allow of a code wins.
 
-**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board resting on four standoffs is mated to one, and the tops of the other three, plus the standoffs' sides where they meet those tops at the top edge, are left out too. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
+**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the `[fdm]` setting is used. These checks run whatever the part's process: the author asked for them. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board resting on four standoffs is mated to one, and the tops of the other three, plus the standoffs' sides where they meet those tops at the top edge, are left out too. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
 
 ### 4.3 Structured results
 
@@ -224,7 +238,8 @@ Every diagnostic and test result has: `level/status`, `code`, `path` (the part a
 
 A check result's `code` is set when the check failed because of an error (the error's code, e.g. `encapsulation`, or `user-code-error`); otherwise it is empty. Its `location` is the thinnest wall's midpoint (`min_wall`), a point on the steepest overhanging face (`max_overhang`), the closest point (`fits`, `no_interference`), or the centroid of the overlap when two parts interfere. In JSON (`to_dict()`), a NaN or infinite number is `null`.
 
-*Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null, "tree": {...} | null}`, diagnostics sorted errors first.
+*Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null, "tree": {...} | null, "profile": {"process", "material"} | null}`, diagnostics sorted errors first. `profile` holds the project defaults a part falls back to (§4.4); it is null for a result that never loaded a profile (a loading failure the client synthesised, or a result made by hand).
+- A tree node (`aicad.tree.part_tree`) is `{path, class, source, params, process, material, ports, features, children}`. `process` and `material` are the part's effective ones, `{"value", "inherited", "from"}`, where `from` is `"own"`, the ancestor's path, or `"project"`; a material also has its `density` (left out when the name is unknown).
 - A diagnostic is `{"level", "code", "path", "source", "message", "measured", "expected", "location", "suppressed_reason"}`, plus `"cause"` and `"detail"` only when set (§5.5).
 - A check result is `{"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}`.
 - `source` is `"/abs/file.py:LINE"` (absolute) or `null`; `location` is `[x, y, z]` in mm or `null`.
@@ -239,9 +254,54 @@ FAILED — 1 error, 1 failed check, 2 checks passed
 ```
 The last line is `ok — …` or `FAILED — …`, with counts of errors, failed checks, checks passed (always shown) and warnings. Zero counts are left out.
 
-### 4.4 Printer profile
+### 4.4 Project profile
 
-`project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z), build volume, default units, the default fit tolerances used by the catalog, and the material density (`[material] density = "1.24g/cm3"`, default PLA) that `measure`'s `mass()` uses.
+`project.toml` (all of it optional) holds the project's defaults and the settings of each process:
+
+```toml
+[project]
+process = "fdm"          # the default for parts that name none (fdm, sls, cnc, none)
+material = "petg"        # the default material
+
+[fdm]                    # the FDM printer ([printer] is its old name, still read)
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]                   # the catalog's fit allowances, shared by every process
+clearance = "0.3mm"
+
+[materials.walnut]       # a named material; overrides a built-in one of that name
+density = "0.65g/cm3"
+
+[material]               # the anonymous default material (back-compat)
+density = "1.24g/cm3"
+```
+
+- `[project]`: `process` and `material`, the defaults for every part that sets neither itself nor inherits one (§3.1).
+- `[fdm]`: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z) and build volume. `[printer]` is the same section under its old name; having both is `bad-profile`. Missing keys default to a generic 0.4 mm FDM printer.
+- `[sls]`, `[cnc]`: those processes' settings. They have no keys yet (any key is `bad-profile`); keys arrive with their lints.
+- `[fits]`: the default fit tolerances used by the catalog, whatever the process.
+- `[materials.<name>]`: a named material, whose one key is `density`.
+- `[material] density`: the anonymous material, used by a part with no material named anywhere (default PLA's 1.24g/cm³).
+
+**The default process** is `[project] process`, else `"fdm"` when the file has an `[fdm]` or `[printer]` section (projects written before processes existed keep their lints), else `"none"`. No `project.toml` at all is `"none"`. An explicit `process = "none"` next to a `[printer]` section is fine: the printer keys are kept for the parts that are fdm.
+
+**Processes and their lints** (`aicad.process.PROCESSES`; adding a process is one entry there plus its lints):
+
+| process | what | settings | body lints |
+|---|---|---|---|
+| `fdm` | FDM 3D printing | `[fdm]` | `thin-wall`, `potential-overhang`, `exceeds-build-volume` |
+| `sls` | powder-bed sintering (SLS, MJF, DMLS) | `[sls]` | none yet (§10) |
+| `cnc` | CNC machining, metal or wood | `[cnc]` | none yet (§10) |
+| `none` | no process in particular | — | none |
+
+`unused-port` and the other lints that are not about a process run on every part.
+
+**Built-in materials** (`aicad.process.MATERIALS`, density in g/cm³): `pla` 1.24, `petg` 1.27, `abs` 1.04, `nylon` 1.01 (PA12, for SLS), `aluminium_6061` 2.70, `steel` 7.85, `stainless_316` 8.00, `pine` 0.55, `oak` 0.75, `plywood` 0.60. `mass()` of an assembly sums each part body's volume times its own effective material's density.
+
+The process and material affect only the lints, which are never cached, and `mass()`, computed when measured, so they are not in any part's cache key (§5.3): changing `[project] process` or `material` re-runs the lints and changes the mass with every body still a cache hit. A part's own `process = ...` is in its key anyway, through the class source.
 
 The profile passed to `build()` is the *active* profile for the whole run: recording, evaluation, lints and checks. Catalog helpers that take a profile (`clearance()`, `fit()`) default to it, and to `Profile()` outside a build.
 
@@ -302,7 +362,7 @@ load file → create the root `Part` with params and overrides → run `build()`
   - the part's **external state**: public non-param attributes set on it from outside its own `build()`, by a parent or a script. External state and class data are keyed **by value and type as plain data** (`aicad.cache.plain_key`), never by a `repr()` that could hold a memory address (which a long-lived worker reuses): None, bools, ints, floats, complex numbers, strings, bytes, `Decimal`, `Fraction`, `range`, pathlib paths (by their string), quantities, enum members, frozen dataclasses of these (catalog items are), and tuples, lists, dicts, sets and frozensets of these. Anything else (a part or feature, even inside a tuple; a function or lambda; a module; a namespace; any other object) **fails closed**: the part and its ancestors are not cached, and an info `uncacheable-part` names the attribute
   - the **data files** it depends on: those read with `read_project_file()` while it recorded, or by one of its source modules at import
   - the cache keys of its child parts
-  - the **printer profile fields the part read** while it recorded, with their values under the profile it was recorded under (*profile-field keying*, milestone 1d). `Part.record()` wraps each part's own `build()` in `aicad.profile.recording_reads()`, and every read of a `Profile` field inside it (a catalog helper such as `clearance()` or `fit()` reading `fits`, or user code reading `active_profile().density`) is noted; a nested child's recording collects its own. So a part that calls `clearance()` is keyed on `fits`, and a part that reads no field is keyed on none: changing a field only the lints read (`min_wall`, `max_overhang`, `print_direction`, `build_volume`) keeps every part a hit, and changing `fits.clearance` misses the parts that read `fits` and their ancestors (through the child keys). A value a parent derives from the profile reaches a child only as a param or as keyed plain-data external state, both in the child's key (a child reading `self.owner` in its `build()` is an `owner-read` error, §3.2, and handing it a part, a function or another object makes it uncacheable), so the child misses too when that value changes. Mutable module globals are not supported by the cache: a child reading a global its parent's `build()` set (`G["d"] = clearance(M3)`) is keyed on neither. Reads that bypass attribute access (`vars(profile)`, `profile.__dict__`) are not seen, and not supported. Module-level reads happen at import, outside any build, under the default profile, so they depend on nothing in `project.toml`.
+  - the **profile fields the part read** while it recorded, with their values under the profile it was recorded under (*profile-field keying*, milestone 1d). `Part.record()` wraps each part's own `build()` in `aicad.profile.recording_reads()`, and every read of a `Profile` field inside it (a catalog helper such as `clearance()` or `fit()` reading `fits`, or user code reading `active_profile().density`) is noted; a nested child's recording collects its own. So a part that calls `clearance()` is keyed on `fits`, and a part that reads no field is keyed on none: changing a field only the lints read (`min_wall`, `max_overhang`, `print_direction`, `build_volume`, and the project's default `process`) keeps every part a hit, as does changing a field only `mass()` reads (`material`, `materials`, `density`), and changing `fits.clearance` misses the parts that read `fits` and their ancestors (through the child keys). A value a parent derives from the profile reaches a child only as a param or as keyed plain-data external state, both in the child's key (a child reading `self.owner` in its `build()` is an `owner-read` error, §3.2, and handing it a part, a function or another object makes it uncacheable), so the child misses too when that value changes. Mutable module globals are not supported by the cache: a child reading a global its parent's `build()` set (`G["d"] = clearance(M3)`) is keyed on neither. Reads that bypass attribute access (`vars(profile)`, `profile.__dict__`) are not seen, and not supported. Module-level reads happen at import, outside any build, under the default profile, so they depend on nothing in `project.toml`.
   - a hash of the whole aicad package's source (engine and catalog), aicad's version, the kernel (build123d/OCP) versions, and the entry format
 - **Fail closed.** A part is not cached (and neither are its ancestors) when:
   - its class has no source file (defined by `exec`, or at a REPL);
@@ -381,8 +441,8 @@ As built in milestone 1d, the tools and commands are:
 |---|---|
 | `build(file, overrides?)` | a short part tree (as far as recording got, on failure too), diagnostics and check results. No images. |
 | `test(dir?, determinism?)` | every `parts/*.py` main part's build; a helper module with no part is skipped; the CLI exits 1 on any failure (CI-friendly) |
-| `inspect(file, path?)` | the part tree with params and their values, ports and features with source lines; or the part, feature, port or face at `path` |
-| `measure(file, expr)` | a value with units and where it was measured: `enclosure.lid.volume`, `enclosure.case.standoff1.top.center`, `distance(a.bottom, b.top)`, `angle(a, b)`, `bbox(x)`, `mass(x)` |
+| `inspect(file, path?)` | the part tree with params and their values, each part's process and material (and where each comes from), ports and features with source lines; or the part, feature, port or face at `path` |
+| `measure(file, expr)` | a value with units and where it was measured: `enclosure.lid.volume`, `enclosure.case.standoff1.top.center`, `distance(a.bottom, b.top)`, `angle(a, b)`, `bbox(x)`, `mass(x)` (per part material, §4.4); a bare part path also gives its process and material |
 | `query(file, selector, render?)` | the faces a selector (`faces(enclosure.lid, normal=-z)`) matches, with their tags; with `render`, a highlighted picture |
 | `render(file, part?, views?, section?, highlight?, labels?, flip?)` | PNGs (default views: iso, front, top), diagnostics highlightable, optional numbered face labels with a legend, and section cuts |
 | `export(file, format, part?, out?)` | STL, 3MF or STEP files under `out/`; refused (`export-blocked`) while any unsuppressed `error` remains |
@@ -417,7 +477,7 @@ test         {"schema": 1, "root", "ok", "parts": [...], "skipped": [...]}
 | Command | Arguments | Text output |
 |---|---|---|
 | `aicad build TARGET` | | a short part tree (a line per part: path, params with values, port count, `[incomplete]` where its `build()` stopped; shown on failure too, as far as recording got), then the text form (§4.3) |
-| `aicad inspect TARGET [PATH]` | | the part tree with params, ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH` |
+| `aicad inspect TARGET [PATH]` | | the part tree with params, each part's process and material (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`), ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH` |
 | `aicad measure TARGET EXPR` | | `EXPR = 4800mm³  at (0, 0, 1)`; a bad expression gets a caret under its column |
 | `aicad query TARGET SELECTOR` | `--render`, `--view`, `--size WxH`, `--out DIR` | `SELECTOR: N faces`, a line per face (part, index, type, area, center, normal, tags); `--render` writes `<out>/<root>-query-<view>.png` |
 | `aicad render TARGET` | `--views iso,top`, `--part`, `--size WxH`, `--highlight PATH` (repeatable), `--labels`, `--section PLANE[:OFFSET]`, `--flip`, `--out DIR` | a line per view (`iso  800x600  /abs/out/enclosure-iso.png`), with the numbered legend under it when labelled |
@@ -475,7 +535,8 @@ aicad/
                    explain, measure, query, render, export, serialize, fingerprint
   diagnostics.py   Diagnostic, the code lists, the text form                       (pure Python)
   checks.py        the check declarations (min_wall, fits, ...)                    (pure Python)
-  profile.py       the printer profile and project.toml                            (pure Python)
+  profile.py       the project profile and project.toml                            (pure Python)
+  process.py       processes, their lints and settings; materials; per-part resolution (pure Python)
   measure_parse.py, paths.py, tree.py   measure expressions, dotted paths, the part tree (pure Python)
   _build.py        aicad.build()
   project.py       loading part files, overrides, build_file()
@@ -636,6 +697,10 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - **`cache` means two things:** in one worker reply, `result.cache` holds `{hits, misses}` (the build's own cache read) while the reply's own `cache` holds `{dir, entries, memory_bytes}` (the disk cache's state). Same name, unrelated shapes, in the same JSON object.
 - **Units in `measure` vs `query` text:** the `measure` text form prints a location without units, while `query` prints it with units. Pick one.
 - **Stretched error codes:** `export-failed` is used for a PNG write failure, not just an export; `needs-body` is used for "part file did not load" as well as "no body to render/export"; `not-measurable` covers both a failed build and a request mistake (e.g. the diameter of a plane). Each could use a more specific code, or a documented note on the overload.
+- **Lints for the other processes** (only `fdm` has lints; §4.4). Each new process gets its own lint set and `[<process>]` settings:
+  - `cnc`: internal corner radius against the tool radius (a milled inside corner cannot be sharper than the cutter), and tool access (a face the cutter cannot reach from any allowed direction).
+  - `sls`: minimum wall, escape holes for the unsintered powder, and enclosed voids that would trap it.
+  - further processes (laser cutting, woodworking) the same way: one `PROCESSES` entry plus its lints.
 - **Disk cache garbage collection:** the disk cache has no GC, so orphaned `.aicb` entries pile up after every aicad source change (the key changes, the old entry never gets cleaned up). Add eviction (LRU, or an age/size cap).
 
-**Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.
+**Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.

@@ -26,6 +26,10 @@ STOPPING = frozenset({
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
 })
+# Codes that only mark an aicad bug or an abstract base class, never a
+# modelling error a user should see: the `AicadError` and
+# `ReferenceDiagnostic` defaults, and the guards on building a result by hand.
+INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic"})
 
 
 @dataclass(frozen=True)

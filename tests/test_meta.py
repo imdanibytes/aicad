@@ -1,0 +1,101 @@
+"""Meta-tests over aicad's own source: every error and diagnostic code is
+a known one, and the pure-Python layers never import OCP or the kernel."""
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+from aicad.diagnostics import ALLOWABLE, INTERNAL, STOPPING
+
+SRC = Path(__file__).parents[1] / "src" / "aicad"
+KEBAB = re.compile(r"^[a-z]+(-[a-z]+)*$")
+
+
+def _modules():
+    for path in sorted(SRC.rglob("*.py")):
+        parts = path.relative_to(SRC.parent).with_suffix("").parts
+        yield ".".join(parts[:-1] if parts[-1] == "__init__" else parts), path
+
+
+def _const(node) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _codes(tree: ast.AST) -> set[str]:
+    """Every code string in a module: `code = "..."` class attributes,
+    `code="..."` keywords, `code="..."` parameter defaults, the code argument
+    of `Diagnostic(level, code, ...)` / `_diag(level, code, ...)`, and
+    constants named `*CODE*` (`USER_CODE_ERROR`)."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            name = node.targets[0].id
+            if name == "code" or (name.isupper() and "CODE" in name):
+                found.add(_const(node.value))
+        elif isinstance(node, ast.keyword) and node.arg == "code":
+            found.add(_const(node.value))
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "_diag") and len(node.args) > 1:
+            found.add(_const(node.args[1]))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            args = node.args.args + node.args.kwonlyargs
+            defaults = [None] * (len(node.args.args) - len(node.args.defaults)) + node.args.defaults
+            defaults += node.args.kw_defaults
+            for arg, default in zip(args, defaults):
+                if arg.arg == "code" and default is not None:
+                    found.add(_const(default))
+    return found - {None}
+
+
+def test_every_code_in_the_source_is_known():
+    codes = set()
+    for _, path in _modules():
+        codes |= _codes(ast.parse(path.read_text()))
+    # the collector really finds codes of every kind
+    assert {"thin-wall", "unused-port", "unit-mismatch", "bad-profile", "user-code-error", "no-effect"} <= codes
+    known = set(ALLOWABLE) | STOPPING | INTERNAL
+    assert codes - known == set(), "add these to ALLOWABLE, STOPPING or INTERNAL in aicad.diagnostics"
+    assert all(KEBAB.match(c) for c in codes), codes
+
+
+def test_code_sets_are_disjoint_and_kebab_case():
+    allowable = set(ALLOWABLE)
+    assert not (allowable & STOPPING) and not (allowable & INTERNAL) and not (STOPPING & INTERNAL)
+    assert all(KEBAB.match(c) for c in allowable | STOPPING | INTERNAL)
+
+
+# --- layering -------------------------------------------------------------------------------------
+
+PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "aicad.catalog", "aicad.core",
+        "aicad.refs")
+PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)]
+
+
+def test_every_pure_layer_has_modules():
+    names = {name for name, _ in PURE_MODULES}
+    for layer in PURE:
+        assert any(n == layer or n.startswith(layer + ".") for n in names), layer
+
+
+def _imports(tree: ast.AST, module: str) -> set[str]:
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            out |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:  # relative: resolve against this module's package
+                base = module.split(".")
+                package = base if Path(dict(_modules())[module]).name == "__init__.py" else base[:-1]
+                package = package[: len(package) - (node.level - 1)]
+                out.add(".".join(package + ([node.module] if node.module else [])))
+            else:
+                out.add(node.module or "")
+            out |= {f"{node.module}.{a.name}" for a in node.names if node.module}
+    return out
+
+
+@pytest.mark.parametrize("module, path", PURE_MODULES, ids=[name for name, _ in PURE_MODULES])
+def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
+    imported = _imports(ast.parse(path.read_text()), module)
+    bad = {m for m in imported if m == "OCP" or m.startswith(("OCP.", "aicad.kernel")) or m == "aicad.kernel"}
+    assert not bad, f"{module} imports {sorted(bad)}"

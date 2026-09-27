@@ -14,7 +14,7 @@ from aicad.catalog import (
     insert_hole,
     lookup,
 )
-from aicad.build import BuildResult, build
+from aicad._build import BuildResult, build
 from aicad.checks import CheckResult, check, fits, max_overhang, min_wall, no_interference
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
 from aicad.core.part import Part, mate

@@ -82,13 +82,20 @@ class Tub(Part):
         self.hollow = Shell(self.body.top, 0.6 * mm)
 
 
+def _stmt_line(start: str) -> str:
+    """`file.py:LINE` of the one statement in this file starting with `start`."""
+    lines = Path(__file__).read_text().splitlines()
+    (n,) = [i for i, line in enumerate(lines, 1) if line.strip().startswith(start)]
+    return f"{__file__}:{n}"
+
+
 def test_thin_wall_fires_on_half_millimetre_plate():
     part = Plate(t=0.5 * mm)
     diags = of(lint(evaluate(part), Profile()), "thin-wall")
     assert len(diags) == 1
     (d,) = diags
     assert d.level == "warning"
-    assert d.path == "plate" and d.source == Plate._source
+    assert d.path == "plate" and d.source == _stmt_line("self.body = Box(20 * mm, 20 * mm, self.t)")
     assert d.measured.value == pytest.approx(0.5) and d.measured.dim == "length"
     assert d.expected == ">= 0.8mm"
     assert d.location == pytest.approx((0.0, 0.0, 0.25))
@@ -110,6 +117,8 @@ def test_thin_wall_fires_on_shell_walls_once_per_pair():
     assert all(d.measured.value == pytest.approx(0.6) for d in diags)
     floor = [d for d in diags if d.location[2] == pytest.approx(0.3)]
     assert len(floor) == 1
+    # the shell made the walls thin: its line, the latest feature on either face
+    assert {d.source for d in diags} == {_stmt_line("self.hollow = Shell(")}
 
 
 # --- potential-overhang ----------------------------------------------------------
@@ -140,7 +149,8 @@ def test_overhang_fires_on_bridge_underside_only():
     diags = of(lint(evaluate(TBridge()), Profile()), "potential-overhang")
     assert diags, "the deck underside overhangs"
     for d in diags:
-        assert d.level == "warning" and d.path == "t_bridge" and d.source == TBridge._source
+        assert d.level == "warning" and d.path == "t_bridge"
+        assert d.source == _stmt_line("self.deck = Box(30 * mm")  # the feature that overhangs, not the class
         assert d.location[2] == pytest.approx(10.0)  # the deck underside, not the post bottom on the plate
         assert d.measured.value == pytest.approx(90.0) and d.measured.dim == "angle"
         assert d.expected == "<= 45deg"
@@ -197,7 +207,7 @@ def test_build_volume_fires_for_300mm():
     diags = of(lint(evaluate(Bar(length=300 * mm)), Profile()), "exceeds-build-volume")
     assert len(diags) == 1
     (d,) = diags
-    assert d.level == "warning" and d.path == "bar" and d.source == Bar._source
+    assert d.level == "warning" and d.path == "bar" and d.source == Bar._source  # no one face: the part
     assert d.measured == "300mm x 20mm x 20mm"
     assert d.expected == "<= 220mm x 220mm x 250mm"
     assert d.location == pytest.approx((0.0, 0.0, 10.0))
@@ -283,5 +293,5 @@ def test_lint_runs_over_child_bodies_in_world_position():
     diags = of(lint(evaluate(Rack()), Profile()), "thin-wall")
     assert len(diags) == 1
     (d,) = diags
-    assert d.path == "rack.tray" and d.source == Tray._source
+    assert d.path == "rack.tray" and d.source == _stmt_line("self.body = Box(20 * mm, 20 * mm, 0.5 * mm)")
     assert d.location == pytest.approx((0.0, 0.0, 5.25))  # placed on the rack's top

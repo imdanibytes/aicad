@@ -2,14 +2,23 @@
 tree and measure each declaration from `aicad.checks` on the placed solids.
 
 A kernel failure while measuring is reported as a failed `CheckResult`
-naming the check, never a raw OCCT exception. A `checks()` method that
-raises an `AicadError` becomes one failed result (named `checks`) for that
-part, after whatever it had already yielded; the other parts still run.
-Referencing a part that is not a direct child of the checking part is a
-model error, not a test failure: `EncapsulationError` is raised.
+naming the check, never a raw OCCT exception.
+
+Errors are isolated per part and per declaration. A `checks()` method that
+raises becomes one failed result named `checks` for that part, after
+whatever it had already yielded; a declaration that fails (e.g. it names a
+part that is not a direct child: `EncapsulationError`) becomes a failed
+result for that check. Every other result, and every other part, still runs.
+
+Which exceptions count is decided by `on_error(err) -> (message, source) |
+None`: None means "not handled", and the exception propagates. The default
+handles `AicadError`s only. `aicad.build()` passes one that also handles
+exceptions raised by the user's own code, which the kernel cannot tell
+apart from aicad bugs.
 
 All lengths are in mm, all points in world coordinates."""
 import math
+from collections.abc import Callable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
@@ -18,7 +27,7 @@ from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxO
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import Part
 from aicad.core.units import Quantity, mm
-from aicad.errors import AicadError
+from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import volume
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
@@ -27,15 +36,24 @@ from aicad.profile import Profile
 _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
 
 
+OnError = Callable[[Exception], "tuple[str, str | None] | None"]
+
+
 class _KernelFailure(Exception):
     """An OCCT call failed or did not finish; caught and turned into a result."""
 
 
-def run_checks(built: Built, profile: Profile) -> list[CheckResult]:
+def aicad_errors_only(err: Exception) -> tuple[str, str | None] | None:
+    """The default `on_error`: an `AicadError` fails its check with its own
+    message and source; anything else propagates."""
+    return (str(err), err.source) if isinstance(err, AicadError) else None
+
+
+def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
     """Every part's `checks()`, parent before children, in tree order."""
     results: list[CheckResult] = []
     for node in _walk(built):
-        results += _run_part(node, profile)
+        results += _run_part(node, profile, on_error)
     return results
 
 
@@ -45,10 +63,17 @@ def _walk(built: Built):
         yield from _walk(child)
 
 
-def _run_part(node: Built, profile: Profile) -> list[CheckResult]:
+def _handled(on_error: OnError, err: Exception) -> tuple[str, str | None]:
+    handled = on_error(err)
+    if handled is None:
+        raise err
+    return handled
+
+
+def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
     part = node.part
     declared: list[Declaration] = []
-    error: AicadError | None = None
+    error: tuple[str, str | None] | None = None
     try:
         declared_by = part.checks()
         if isinstance(declared_by, Declaration):
@@ -65,12 +90,21 @@ def _run_part(node: Built, profile: Profile) -> list[CheckResult]:
                     f"checks() must yield check declarations like min_wall(), got {decl!r}", source=part._source
                 )
             declared.append(decl)
-    except AicadError as err:
-        error = err
-    results = [_run_one(node, decl, profile) for decl in declared]
+    except Exception as err:
+        error = _handled(on_error, err)
+    results = [_run_declared(node, decl, profile, on_error) for decl in declared]
     if error is not None:
-        results.append(CheckResult("checks", part.path, FAIL, str(error), source=error.source or part._source))
+        message, source = error
+        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source))
     return results
+
+
+def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError) -> CheckResult:
+    try:
+        return _run_one(node, decl, profile)
+    except Exception as err:
+        message, source = _handled(on_error, err)
+        return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source)
 
 
 def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
@@ -209,9 +243,9 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     if outside:
         problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
     if overlap > _EPS:
-        problems.append(f"interferes with it by {_volume_text(overlap)}")
+        problems.append(f"interferes with {inside.part.path} by {_volume_text(overlap)}")
     if gap < decl.margin.value - _EPS:
-        problems.append(f"is {measured} from it, expected {expected}")
+        problems.append(f"is {measured} from {inside.part.path}, expected {expected}")
     if problems:
         return _result(node, decl, FAIL, f"{x.part.path} " + "; ".join(problems), measured, expected)
     return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear",
@@ -226,7 +260,7 @@ def _check(node: Built, decl: Check) -> CheckResult:
         return _result(node, decl, PASS, "passed", decl.measured, decl.expected)
     parts = []
     if decl.measured is not None:
-        parts.append(f"measured {decl.measured}")
+        parts.append(f"measured {_text(decl.measured)}")
     if decl.expected is not None:
-        parts.append(f"expected {decl.expected}")
+        parts.append(f"expected {_text(decl.expected)}")
     return _result(node, decl, FAIL, ", ".join(parts) or "failed", decl.measured, decl.expected)

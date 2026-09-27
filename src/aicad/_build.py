@@ -4,15 +4,27 @@ Record and evaluate the part, lint it, run its checks, and return a
 `BuildResult`: diagnostics, check results, a compact text form
 (`str(result)`, spec §4.3) and a JSON-ready `to_dict()`.
 
-It never raises for a modelling error. An `AicadError` becomes one error
-`Diagnostic`, and so does an ordinary exception raised by the user's own
-`build()` or `checks()` code (code `user-code-error`). An ordinary exception
-raised inside aicad itself is a bug and propagates. The two are told apart
-by the innermost traceback frame that is either aicad's or the user's
-(frames in the standard library and installed packages are skipped, so a
-`json.loads` failure called from a part file is the user's).
+It never raises for a modelling error:
 
-This is the orchestration layer, so unlike `aicad.core` it may import the kernel."""
+- While recording and evaluating, an `AicadError` stops the build as one
+  error `Diagnostic`, and so does an ordinary exception raised by the user's
+  own `build()` code (code `user-code-error`, message `"<ExcType>: <msg>"`,
+  source the user's line that raised it).
+- While checking, any such error fails only the check (or the part's
+  `checks()`, as a result named `checks`) it came from; every other result
+  is kept.
+
+An ordinary exception raised inside aicad itself is a bug and propagates.
+The two are told apart by the innermost traceback frame that is either
+aicad's or the user's. Frames in the standard library and installed packages
+are skipped, so a `json.loads` failure called from a part file is the
+user's. The flip side: part code whose frames have no real file (defined in
+`<string>` via `exec`, or typed at a REPL) or that is installed non-editable
+in site-packages is not recognised as user code, so its exceptions
+propagate instead of becoming `user-code-error`.
+
+This is the orchestration layer, so unlike `aicad.core` it may import the
+kernel. It is `aicad._build` so that `aicad.build` is only the function."""
 import os
 import sysconfig
 from dataclasses import dataclass, field, replace
@@ -59,6 +71,9 @@ class BuildResult:
         return format_result(self)
 
 
+BuildResult.__module__ = "aicad"
+
+
 def build(part: Part, profile: Profile | None = None) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
@@ -77,7 +92,7 @@ def build(part: Part, profile: Profile | None = None) -> BuildResult:
     checks: list[CheckResult] = []
     try:
         diagnostics = lint(built, profile)
-        checks = run_checks(built, profile)
+        checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostic = _diagnostic(err, part)
         if diagnostic is None:
@@ -153,22 +168,44 @@ def _frames(tb):
         tb = tb.tb_next
 
 
-def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
-    """The error diagnostic for `err`, or None if it is an aicad bug."""
+def _classify(err: Exception) -> tuple[bool, str | None, str | None]:
+    """`(is_user_error, user_source, part_path)`: whether the innermost aicad
+    or user frame is the user's; the innermost user frame's `file:LINE`; and
+    the path of the part whose method that user frame (or an outer one) is."""
     frames = list(_frames(err.__traceback__))
     user = [(frame, line) for kind, frame, line in frames if kind == "user"]
     user_source = f"{user[-1][0].f_code.co_filename}:{user[-1][1]}" if user else None
     part_path = next(
         (f.f_locals["self"].path for f, _ in reversed(user) if isinstance(f.f_locals.get("self"), Part)), None
     )
+    return bool(frames) and frames[-1][0] == "user", user_source, part_path
+
+
+def _exception_text(err: Exception) -> str:
+    text = str(err)
+    return f"{type(err).__name__}: {text}" if text else type(err).__name__
+
+
+def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
+    """The error diagnostic for `err`, or None if it is an aicad bug."""
+    is_user, user_source, part_path = _classify(err)
     if isinstance(err, AicadError):
         d = err.to_dict()
         return Diagnostic(
             ERROR, d["code"], d["path"] or part_path or root.path, d["message"],
             source=d["source"] or user_source or root._source, measured=d["measured"], expected=d["expected"],
         )
-    if not frames or frames[-1][0] != "user":
+    if not is_user:
         return None
-    return Diagnostic(
-        ERROR, USER_CODE_ERROR, part_path or root.path, f"{type(err).__name__}: {err}", source=user_source,
-    )
+    return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, _exception_text(err), source=user_source)
+
+
+def _check_error(err: Exception) -> tuple[str, str | None] | None:
+    """`run_checks`' `on_error`: `(message, source)` for the failed check, or
+    None (propagate) for an aicad bug."""
+    is_user, user_source, _ = _classify(err)
+    if isinstance(err, AicadError):
+        return str(err), err.source or user_source
+    if not is_user:
+        return None
+    return _exception_text(err), user_source

@@ -26,6 +26,7 @@ from aicad.core.part import Part
 from aicad.core.units import Length, mm
 from aicad.errors import AicadError
 from aicad.kernel import lint as lint_module
+from aicad.kernel import measure as measure_module
 from aicad.profile import Profile
 
 HERE = __file__
@@ -96,8 +97,8 @@ def test_clean_part_is_ok_with_a_summary_line():
     assert result.diagnostics == []
     assert result.checks == []
     assert result.built is not None and result.built.part.path == "block"
-    assert format_result(result) == "ok"
-    assert str(result) == "ok"
+    assert format_result(result) == "ok — 0 checks passed"
+    assert str(result) == "ok — 0 checks passed"
 
 
 def test_passing_checks_are_ok_and_kept():
@@ -105,14 +106,14 @@ def test_passing_checks_are_ok_and_kept():
     assert result.ok
     assert [c.name for c in result.checks] == ["screw reach"]
     assert result.checks[0].passed
-    assert format_result(result).splitlines()[-1] == "ok"
+    assert format_result(result).splitlines()[-1] == "ok — 1 check passed"
 
 
 def test_warnings_do_not_fail_the_build():
     result = build(Plate())
     assert of(result.diagnostics, "thin-wall")
     assert result.ok
-    assert format_result(result).splitlines()[-1] == "ok"
+    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed, 1 warning"
 
 
 def test_profile_defaults_and_is_used():
@@ -124,7 +125,7 @@ def test_failed_checks_make_ok_false():
     result = build(Failing())
     assert not result.ok
     assert [c.status for c in result.checks] == ["fail"]
-    assert format_result(result).splitlines()[-1] == "FAILED — 1 failed check"
+    assert format_result(result).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed"
 
 
 # --- build(): modelling errors never raise ------------------------------------------------
@@ -140,7 +141,7 @@ def test_modelling_error_becomes_one_error_diagnostic():
     assert d.code == "feature-failed"
     assert d.path == "bad_fillet.round"
     assert d.source == f"{HERE}:{line_of('marker: bad-fillet')}"
-    assert format_result(result).splitlines()[-1] == "FAILED — 1 error"
+    assert format_result(result).splitlines()[-1] == "FAILED — 1 error, 0 checks passed"
 
 
 def test_error_in_record_becomes_a_diagnostic_with_its_source():
@@ -170,7 +171,7 @@ def test_error_without_a_path_takes_the_part_being_built():
     assert d.source is not None
 
 
-def test_encapsulation_error_from_checks_becomes_a_diagnostic():
+def test_encapsulation_error_from_checks_becomes_a_failed_check():
     class Inner(Part):
         def build(self):
             self.a = Block()
@@ -185,8 +186,10 @@ def test_encapsulation_error_from_checks_becomes_a_diagnostic():
 
     result = build(Outer())
     assert not result.ok
-    errors = [d for d in result.diagnostics if d.level == "error"]
-    assert [d.code for d in errors] == ["encapsulation"]
+    assert [d for d in result.diagnostics if d.level == "error"] == []
+    [r] = result.checks
+    assert (r.name, r.path, r.status) == ("no_interference(a, b)", "outer", "fail")
+    assert "outer.inner.a" in r.message
 
 
 def test_result_is_the_same_on_a_second_build():
@@ -212,7 +215,7 @@ def test_exception_in_user_build_becomes_user_code_error():
     assert d.source == f"{HERE}:{line_of('marker: divides')}"
 
 
-def test_exception_in_user_checks_becomes_user_code_error():
+def test_exception_in_user_checks_is_a_failed_check_keeping_earlier_results():
     class Lookup(Part):
         def build(self):
             self.body = Box(20 * mm, 20 * mm, 10 * mm)
@@ -223,10 +226,97 @@ def test_exception_in_user_checks_becomes_user_code_error():
 
     result = build(Lookup())
     assert not result.ok
-    [d] = [d for d in result.diagnostics if d.code == "user-code-error"]
-    assert d.message == "KeyError: 'missing'"
-    assert d.source == f"{HERE}:{line_of('marker: lookup')}"
-    assert d.path == "lookup"
+    assert not of(result.diagnostics, "user-code-error")
+    assert [(c.name, c.status) for c in result.checks] == [("fine", "pass"), ("checks", "fail")]
+    failed = result.checks[1]
+    assert failed.path == "lookup"
+    assert failed.message == "KeyError: 'missing'"
+    assert failed.source == f"{HERE}:{line_of('marker: lookup')}"
+
+
+def test_assert_in_checks_is_a_failed_check_at_its_line():
+    class Asserts(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+        def checks(self):
+            assert False, "msg"  # marker: asserts
+            yield check("never", True)
+
+    [r] = build(Asserts()).checks
+    assert (r.name, r.status) == ("checks", "fail")
+    # pytest's assertion rewriting appends "\nassert False" in test files; plain user code gives just "msg"
+    assert r.message.splitlines()[0] == "AssertionError: msg"
+    assert r.source == f"{HERE}:{line_of('marker: asserts')}"
+
+
+def test_exception_with_no_message_shows_just_its_type():
+    class Bare(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+        def checks(self):
+            raise ValueError()
+            yield
+
+    [r] = build(Bare()).checks
+    assert r.message == "ValueError"
+
+
+def test_a_raising_child_does_not_hide_its_siblings_or_parent():
+    class Raises(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+        def checks(self):
+            yield check("early", True)
+            raise KeyError("lid")
+
+    class Holder(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.a = Raises()
+            self.b = Failing()
+
+        def checks(self):
+            yield check("parent", True)
+
+    results = build(Holder()).checks
+    assert [(r.path, r.name, r.status) for r in results] == [
+        ("holder", "parent", "pass"),
+        ("holder.a", "early", "pass"),
+        ("holder.a", "checks", "fail"),
+        ("holder.b", "screw reach", "fail"),
+    ]
+    assert results[2].message == "KeyError: 'lid'"
+
+
+def test_a_failing_declaration_does_not_hide_the_others():
+    class Inner(Part):
+        def build(self):
+            self.a = Block()
+            self.b = Block()
+
+    class Outer(Part):
+        def build(self):
+            self.inner = Inner()
+            self.other = Block()
+
+        def checks(self):
+            yield check("before", True)
+            yield no_interference(self.inner.a, self.other)
+            yield check("after", False)
+
+    results = build(Outer()).checks
+    assert [(r.name, r.status) for r in results] == [
+        ("before", "pass"), ("no_interference(a, other)", "fail"), ("after", "fail"),
+    ]
+
+
+def test_aicad_bug_while_checking_propagates(monkeypatch):
+    monkeypatch.setattr(measure_module, "_check", None)  # _run_one now fails inside aicad: a bug
+    with pytest.raises(TypeError):
+        build(Passing())
 
 
 def test_exception_in_a_child_build_points_at_the_child():
@@ -271,7 +361,7 @@ def test_allow_suppresses_a_warning_with_its_reason():
     assert result.ok
     text = format_result(result)
     assert "[allowed: printed on its side]" in text
-    assert text.splitlines()[-1] == "ok"
+    assert text.splitlines()[-1] == "ok — 0 checks passed"
 
 
 def test_allowed_warnings_do_not_count_in_the_summary():
@@ -283,7 +373,7 @@ def test_allowed_warnings_do_not_count_in_the_summary():
         def checks(self):
             yield check("never", False)
 
-    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check"
+    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed"
 
 
 def test_allow_covers_descendants_but_not_siblings_or_parents():
@@ -460,7 +550,7 @@ def test_text_form_exact_layout():
         " [allowed: printed on its side]",
         "-                     box.lid          warning  potential-overhang  lid.bottom overhangs 90deg from vertical",
         "/elsewhere/tray.py:7  rack.tray.tip    info     unused-port         port 'tip' is not used by any mate",
-        "FAILED — 1 error, 1 failed check, 1 warning",
+        "FAILED — 1 error, 1 failed check, 1 check passed, 1 warning",
     ])
 
 
@@ -471,7 +561,71 @@ def test_text_form_summary_pluralises():
                      Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u")],
         checks=[CheckResult("c1", "a", "fail", "m"), CheckResult("c2", "a", "fail", "n")],
     )
-    assert format_result(result).splitlines()[-1] == "FAILED — 2 errors, 2 failed checks, 2 warnings"
+    assert format_result(result).splitlines()[-1] == "FAILED — 2 errors, 2 failed checks, 0 checks passed, 2 warnings"
+
+
+def test_ok_summary_counts_passed_checks_and_warnings_but_not_allowed_or_info():
+    result = BuildResult(
+        built=None,
+        diagnostics=[Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u"),
+                     Diagnostic("warning", "thin-wall", "c", "v"),
+                     Diagnostic("warning", "thin-wall", "d", "w", suppressed_reason="fine"),
+                     Diagnostic("info", "unused-port", "a.p", "x")],
+        checks=[CheckResult("c1", "a", "pass", "passed"), CheckResult("c2", "a", "pass", "passed")],
+    )
+    assert format_result(result).splitlines()[-1] == "ok — 2 checks passed, 3 warnings"
+
+
+def test_text_form_collapses_newlines():
+    result = BuildResult(built=None, diagnostics=[
+        Diagnostic("warning", "thin-wall", "a", "first line\nsecond line\r\nthird", source="a.py:1"),
+    ], checks=[CheckResult("multi\nline", "a", "fail", "one\ntwo", source="a.py:2")])
+    lines = format_result(result).splitlines()
+    assert len(lines) == 3
+    assert lines[0].endswith("FAIL     multi ⏎ line  one ⏎ two")
+    assert lines[1].endswith("first line ⏎ second line ⏎ third")
+
+
+def test_text_form_merges_identical_rows_but_to_dict_keeps_them():
+    same = Diagnostic("warning", "potential-overhang", "bridge", "deck.bottom overhangs 90deg", source="b.py:3")
+    other = Diagnostic("warning", "potential-overhang", "bridge", "deck.bottom overhangs 90deg", source="b.py:4")
+    allowed = Diagnostic("warning", "thin-wall", "bridge", "thin", source="b.py:3", suppressed_reason="ok")
+    result = BuildResult(built=None, diagnostics=[same, other, same, allowed, allowed], checks=[])
+    assert format_result(result).splitlines() == [
+        "b.py:3  bridge  warning  potential-overhang  deck.bottom overhangs 90deg (×2)",
+        "b.py:4  bridge  warning  potential-overhang  deck.bottom overhangs 90deg",
+        "b.py:3  bridge  warning  thin-wall           thin [allowed: ok] (×2)",
+        "ok — 0 checks passed, 3 warnings",
+    ]
+    assert len(result.to_dict()["diagnostics"]) == 5
+
+
+def test_text_form_sources_relative_to_a_given_root(tmp_path):
+    inside = tmp_path / "parts" / "box.py"
+    result = BuildResult(built=None, diagnostics=[
+        Diagnostic("warning", "thin-wall", "box", "t", source=f"{inside}:3"),
+        Diagnostic("warning", "thin-wall", "lid", "u", source="/elsewhere/lid.py:4"),
+    ], checks=[])
+    lines = format_result(result, root=tmp_path).splitlines()
+    assert lines[0].startswith("parts/box.py:3  ")
+    assert lines[1].startswith("/elsewhere/lid.py:4  ")
+    assert format_result(result).splitlines()[0].startswith(f"{inside}:3")  # tmp_path is outside the cwd
+
+
+def test_text_form_renders_values_like_to_dict():
+    class Sized(Part):
+        def build(self):
+            self.body = Box(10 * mm, 20 * mm, 5 * mm)
+
+        def checks(self):
+            yield check("size", False, measured=(10 * mm, 20 * mm), expected=self.body)
+
+    result = build(Sized())
+    [r] = result.checks
+    assert r.message == "measured (10mm, 20mm), expected sized.body"
+    out = json.loads(json.dumps(result.to_dict()))
+    assert out["checks"][0]["measured"] == ["10mm", "20mm"]
+    assert out["checks"][0]["expected"] == "sized.body"
 
 
 def test_text_form_of_a_real_build_uses_relative_sources():
@@ -499,6 +653,22 @@ def test_to_dict_is_json_serialisable():
         assert out["ok"] is result.ok
 
 
+def test_to_dict_is_json_safe_for_any_measured_value():
+    part = Block()
+    part.record()
+    values = [(10 * mm, 20 * mm), [1, 2.5, None, True], {"a": 1 * mm, 3: (2 * mm,)}, part.body, object()]
+    for value in values:
+        d = Diagnostic("warning", "thin-wall", "block", "m", measured=value, expected=value)
+        c = CheckResult("c", "block", "fail", "m", measured=value, expected=value)
+        for out in (d.to_dict(), c.to_dict()):
+            json.dumps(out)
+    d = Diagnostic("warning", "thin-wall", "block", "m", measured=values[0], expected=values[2])
+    assert d.to_dict()["measured"] == ["10mm", "20mm"]
+    assert d.to_dict()["expected"] == {"a": "1mm", "3": ["2mm"]}
+    assert Diagnostic("info", "x", "b", "m", measured=part.body).to_dict()["measured"] == "block.body"
+    assert Diagnostic("info", "x", "b", "m", measured=[1, 2.5, None, True]).to_dict()["measured"] == [1, 2.5, None, True]
+
+
 def test_to_dict_keeps_raw_sources_and_uses_path():
     out = fixture_result().to_dict()
     inside = os.path.join(os.getcwd(), "parts", "box.py")
@@ -518,6 +688,11 @@ def test_to_dict_sorts_like_the_text_form():
 
 
 # --- exports ------------------------------------------------------------------------------------------
+
+
+def test_build_is_only_the_function():
+    assert callable(aicad.build) and aicad.build.__name__ == "build"
+    assert BuildResult.__module__ == "aicad"
 
 
 def test_exports():

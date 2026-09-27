@@ -2,9 +2,13 @@
 body in an evaluated part tree, returned as `Diagnostic`s.
 
 v1 lints: `thin-wall`, `potential-overhang`, `exceeds-build-volume` (all
-warnings) and `unused-port` (info). A body lint's `path` and `source` are
-those of the part that owns the body; an `unused-port` diagnostic points at
-the port itself (`part.port` and the line of its `self.port(...)` call).
+warnings) and `unused-port` (info). A body lint's `path` is the part that
+owns the body. Its `source` is the line that created the feature behind the
+flagged face(s), e.g. `self.lip = Box(...)`: of every tag on those faces, the
+feature latest in the part's timeline (so a shell's thin walls point at the
+shell). Without a tagged face (`exceeds-build-volume`) it is the part's
+class. An `unused-port` diagnostic points at the port itself (`part.port`
+and the line of its `self.port(...)` call).
 
 There is no `fragile-reference` lint yet: it flags query selectors used
 where a tagged reference exists, and query selectors don't exist yet.
@@ -46,9 +50,9 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         if node.body is None:
             continue
         shape, part = node.body.shape, node.part
-        names = _face_names(node)
-        diags += _thin_wall(shape, part, names, profile)
-        diags += _overhang(shape, part, names, profile)
+        names, sources = _face_names(node), _face_sources(node)
+        diags += _thin_wall(shape, part, names, sources, profile)
+        diags += _overhang(shape, part, names, sources, profile)
         diags += _build_volume(shape, part, profile)
     diags += _unused_ports(built)
     return diags
@@ -71,8 +75,27 @@ def _face_names(built: Built):
     return name
 
 
-def _diag(level: str, code: str, part: Part, message: str, **kw) -> Diagnostic:
-    return Diagnostic(level, code, part.path, message, source=part._source, **kw)
+def _face_sources(built: Built):
+    """`(*faces) -> source`: the `_source` of the feature, among every tag
+    on `faces`, that comes latest in the part's timeline; the part's own
+    source if none of the tags is one of its features."""
+    table = built.body.table.faces
+    order = {id(f): i for i, f in enumerate(built.part.features)}
+
+    def source(*faces) -> str | None:
+        best: tuple[int, str] | None = None
+        for face in faces:
+            for tag in table.get(FaceKey(face), ()):
+                i, src = order.get(id(tag.feature)), getattr(tag.feature, "_source", None)
+                if i is not None and src and (best is None or i > best[0]):
+                    best = (i, src)
+        return best[1] if best is not None else built.part._source
+
+    return source
+
+
+def _diag(level: str, code: str, part: Part, message: str, source: str | None = None, **kw) -> Diagnostic:
+    return Diagnostic(level, code, part.path, message, source=source or part._source, **kw)
 
 
 # --- vector helpers ----------------------------------------------------------
@@ -177,7 +200,7 @@ def thin_walls(shape, limit: float):
                 yield w_a - w_b, face_a, face_b, mid
 
 
-def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
+def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`."""
     diags = []
     for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
@@ -186,7 +209,7 @@ def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
             f"(min {profile.min_wall}; heuristic: opposite flat faces)",
-            measured=sep, expected=f">= {profile.min_wall}", location=mid,
+            source(face_a, face_b), measured=sep, expected=f">= {profile.min_wall}", location=mid,
         ))
     return diags
 
@@ -238,7 +261,7 @@ def overhangs(shape, direction, limit: float):
         yield angle, face
 
 
-def _overhang(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
+def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`potential-overhang` warnings: every face `overhangs` finds past
     `max_overhang` along `print_direction`."""
     diags = []
@@ -248,7 +271,7 @@ def _overhang(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
             WARNING, "potential-overhang", part,
             f"{name(face)} overhangs {measured} from vertical "
             f"(max {profile.max_overhang}; heuristic: ignores bridges/supports)",
-            measured=measured, expected=f"<= {profile.max_overhang}", location=centroid(face),
+            source(face), measured=measured, expected=f"<= {profile.max_overhang}", location=centroid(face),
         ))
     return diags
 

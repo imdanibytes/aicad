@@ -23,10 +23,32 @@ def caller_source() -> str | None:
 
 
 def _plain(value):
-    """Quantities render as strings (`2mm`); anything else is left as is."""
-    from aicad.core.units import Quantity  # pure Python; imported late to avoid a cycle
+    """A JSON-safe form of a `measured`/`expected` value: `None`, bools,
+    numbers and strings pass through; lists and tuples become lists and
+    dicts become dicts with string keys (recursively); anything else,
+    including a Quantity (`2mm`) or a feature (its path), becomes `_text(value)`."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if isinstance(value, dict):
+        return {k if isinstance(k, str) else _text(k): _plain(v) for k, v in value.items()}
+    return _text(value)
 
-    return str(value) if isinstance(value, Quantity) else value
+
+def _text(value) -> str:
+    """How a value reads in a message and the text form: the same rendering
+    as `_plain`, as one string (`(10mm, 20mm)`, `part.body`)."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, tuple):
+        inner = ", ".join(_text(v) for v in value)
+        return f"({inner},)" if len(value) == 1 else f"({inner})"
+    if isinstance(value, list):
+        return "[" + ", ".join(_text(v) for v in value) + "]"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{_text(k)}: {_text(v)}" for k, v in value.items()) + "}"
+    return str(value)
 
 
 class AicadError(Exception):

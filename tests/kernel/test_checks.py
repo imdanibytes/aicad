@@ -287,13 +287,13 @@ def test_fits_fails_when_margin_not_met():
     r = only(run(Device(margin=4 * mm)), "fits(pcb, shell)")
     assert r.status == "fail"
     assert r.measured.value == pytest.approx(3.0)
-    assert "3mm" in r.message and "4mm" in r.message
+    assert r.message == "device.pcb is 3mm from device.shell, expected >= 4mm"
 
 
 def test_fits_fails_when_board_pokes_through_the_walls():
     r = only(run(Device(width=50 * mm, margin=0 * mm)), "fits(pcb, shell)")
     assert r.status == "fail"
-    assert "bounding box" in r.message and "interferes" in r.message
+    assert "bounding box of device.shell" in r.message and "interferes with device.shell" in r.message
 
 
 # --- check ---------------------------------------------------------------------------
@@ -353,11 +353,17 @@ class Nosy(Part):
     def checks(self):
         yield no_interference(self.a, self.inner.b)  # a grandchild
 
+    checks_source = None  # set below
 
-def test_non_child_part_raises_encapsulation_error_naming_it():
-    with pytest.raises(EncapsulationError, match=r"nosy\.inner\.b") as info:
-        run(Nosy())
-    assert info.value.code == "encapsulation"
+
+def test_non_child_part_is_a_failed_check_naming_it():
+    (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
+    assert r.status == "fail" and r.name == "no_interference(a, b)"
+    assert "nosy.inner.b" in r.message and "not a direct child" in r.message
+    assert r.source == Nosy.checks_source
+
+
+Nosy.checks_source = f"{__file__}:{Nosy.checks.__code__.co_firstlineno + 1}"
 
 
 class Stranger(Part):
@@ -368,9 +374,48 @@ class Stranger(Part):
         yield fits(self.a, inside=Plate())  # not in the tree at all
 
 
-def test_unattached_part_raises_encapsulation_error():
-    with pytest.raises(EncapsulationError, match="plate"):
-        run(Stranger())
+def test_unattached_part_is_a_failed_check():
+    r = only(run(Stranger()), "fits(a, plate)")
+    assert r.status == "fail" and "plate" in r.message
+
+
+class Mixed(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.good = Shelf(reach=5 * mm)
+
+    def checks(self):
+        yield check("before", True)
+        raise KeyError("lid")
+
+
+def test_non_aicad_error_in_checks_propagates_without_on_error():
+    with pytest.raises(KeyError):
+        run(Mixed())
+
+
+def test_on_error_turns_any_checks_error_into_a_failed_result():
+    seen = []
+
+    def on_error(err):
+        seen.append(err)
+        return f"{type(err).__name__}!", "user.py:1"
+
+    results = run_checks(evaluate(Mixed()), Profile(), on_error=on_error)
+    assert [(r.path, r.name, r.status) for r in results] == [
+        ("mixed", "before", "pass"),
+        ("mixed", "checks", "fail"),
+        ("mixed.good", "screw reach", "pass"),
+    ]
+    assert (results[1].message, results[1].source) == ("KeyError!", "user.py:1")
+    assert [type(e) for e in seen] == [KeyError]
+
+
+def test_on_error_returning_none_propagates():
+    with pytest.raises(KeyError):
+        run_checks(evaluate(Mixed()), Profile(), on_error=lambda err: None)
+    with pytest.raises(EncapsulationError):
+        run_checks(evaluate(Nosy()), Profile(), on_error=lambda err: None)
 
 
 class Broken(Part):

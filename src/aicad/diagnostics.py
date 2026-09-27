@@ -76,41 +76,63 @@ def sort_diagnostics(diagnostics) -> list[Diagnostic]:
     return sorted(diagnostics, key=lambda d: LEVELS.index(d.level))
 
 
-def _display_source(source: str | None) -> str:
-    """`file.py:LINE` with the file relative to the working directory when it
-    lies under it; otherwise as given. `-` when there is no source."""
+def _display_source(source: str | None, root: str | os.PathLike | None = None) -> str:
+    """`file.py:LINE` with the file relative to `root` (default: the working
+    directory) when it lies under it; otherwise as given. `-` when there is
+    no source."""
     if not source:
         return "-"
     file, sep, line = source.rpartition(":")
     if not sep or not line.isdigit() or not os.path.isabs(file):
         return source
-    cwd = os.getcwd()
-    for f, base in ((file, cwd), (os.path.realpath(file), os.path.realpath(cwd))):
-        if os.path.commonpath([f, base]) == base:
-            return f"{os.path.relpath(f, base)}:{line}"
+    base = os.path.abspath(root if root is not None else os.getcwd())
+    for f, b in ((file, base), (os.path.realpath(file), os.path.realpath(base))):
+        if os.path.commonpath([f, b]) == b:
+            return f"{os.path.relpath(f, b)}:{line}"
     return source
+
+
+def _one_line(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", " ⏎ ")
 
 
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def format_result(result) -> str:
+def format_result(result, root: str | os.PathLike | None = None) -> str:
     """The compact text form of a `BuildResult`: one line per item, errors,
-    then failed checks, then warnings, then info (passed checks are not
-    listed), columns separated by two spaces and left-aligned; the last line
-    is `ok` or `FAILED — 1 error, 1 failed check, 2 warnings` (allowed
-    diagnostics are listed with their reason but not counted)."""
+    then failed checks, then warnings, then info (passed checks are only
+    counted), columns separated by two spaces and left-aligned. Sources are
+    shown relative to `root` (default: the working directory) when under it.
+    Newlines in a cell read ` ⏎ `; identical diagnostics (same level, code,
+    path, source and message) share one row with a ` (×N)` suffix.
+
+    The last line is `ok — 2 checks passed, 3 warnings` or `FAILED — 1 error,
+    1 failed check, 2 checks passed, 3 warnings`: zero counts are left out,
+    except checks passed, which is always shown (`0 checks passed` means no
+    checks ran). Allowed diagnostics and info are listed but not counted."""
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
+    passed = len(result.checks) - len(failed)
 
-    def diag_row(d: Diagnostic) -> tuple[str, ...]:
-        message = d.message if d.suppressed_reason is None else f"{d.message} [allowed: {d.suppressed_reason}]"
-        return (_display_source(d.source), d.path, d.level, d.code, message)
+    merged: dict[tuple, list] = {}  # insertion-ordered: first occurrence wins the position
+    for d in diags:
+        key = (d.level, d.code, d.path, d.source, d.message, d.suppressed_reason)
+        merged.setdefault(key, [d, 0])[1] += 1
 
-    rows = [diag_row(d) for d in diags if d.level == ERROR]
-    rows += [(_display_source(c.source), c.path, "FAIL", c.name, c.message) for c in failed]
-    rows += [diag_row(d) for d in diags if d.level != ERROR]
+    def diag_row(d: Diagnostic, n: int) -> tuple[str, ...]:
+        message = d.message
+        if d.suppressed_reason is not None:
+            message += f" [allowed: {d.suppressed_reason}]"
+        if n > 1:
+            message += f" (×{n})"
+        return (_display_source(d.source, root), d.path, d.level, d.code, message)
+
+    rows = [diag_row(d, n) for d, n in merged.values() if d.level == ERROR]
+    rows += [(_display_source(c.source, root), c.path, "FAIL", c.name, c.message) for c in failed]
+    rows += [diag_row(d, n) for d, n in merged.values() if d.level != ERROR]
+    rows = [tuple(_one_line(cell) for cell in row) for row in rows]
 
     lines = []
     if rows:
@@ -122,10 +144,10 @@ def format_result(result) -> str:
     unsuppressed = [d for d in diags if d.suppressed_reason is None]
     errors = sum(d.level == ERROR for d in unsuppressed)
     warnings = sum(d.level == WARNING for d in unsuppressed)
-    if result.ok:
-        lines.append("ok")
-    else:
-        counts = [_count(n, noun) for n, noun in ((errors, "error"), (len(failed), "failed check"),
-                                                  (warnings, "warning")) if n]
-        lines.append("FAILED — " + ", ".join(counts))
+    counts = [_count(errors, "error") if errors else None,
+              _count(len(failed), "failed check") if failed else None,
+              f"{passed} check passed" if passed == 1 else f"{passed} checks passed",
+              _count(warnings, "warning") if warnings else None]
+    status = "ok" if result.ok else "FAILED"
+    lines.append(f"{status} — " + ", ".join(c for c in counts if c))
     return "\n".join(lines)

@@ -833,3 +833,105 @@ def test_stop_forgets_the_killed_worker():
         client._stop(kill=True)
         assert client._killed is None
         assert client.ping()["pong"] is True
+
+
+# --- fix round 3: params through plain_key too -----------------------------------------------------
+
+PARAM_HOLDER = """\
+from dataclasses import dataclass
+from types import SimpleNamespace
+from aicad import M3, Box, Part, clearance, mm
+
+
+@dataclass(frozen=True)
+class Holder:
+    kind = "holder"
+    ref: object
+
+
+class C(Part):
+    h: Holder = Holder(1 * mm)
+
+    def build(self):
+        d = self.h.ref.p.d
+        self.block = Box(d * 3, 10 * mm, 5 * mm)
+
+
+class Asm(Part):
+    def build(self):
+        self.d = clearance(M3)
+        self.c = C(h=Holder(SimpleNamespace(p=self)))
+
+
+__main_part__ = Asm
+"""
+
+
+def test_a_param_holding_a_reference_is_never_a_stale_hit(tmp_path):
+    """The reviewer's param_holder repro: a user hardware kind (a frozen
+    dataclass) with an `object` field put an address into the key via the
+    param's repr()."""
+    import gc
+
+    from aicad.kernel.measure_expr import measure
+
+    root = _write(tmp_path / "holder", {"parts/asm.py": PARAM_HOLDER})
+    cache = BuildCache(None)
+    fits = ["", '[fits]\nclearance = "2mm"\n']
+    expect = [(3.4 + 0.3) * 3 * 50, (3.4 + 2) * 3 * 50]
+    for i in range(12):
+        (root / "project.toml").write_text(fits[i % 2])
+        result = build_file("parts/asm.py", root=root, cache=cache)
+        assert measure(result, "asm.c.volume")["value"]["value"] == pytest.approx(expect[i % 2]), i
+        assert "asm.c" not in result.cache["hits"] and "asm" not in result.cache["hits"]
+        [info] = [d for d in result.diagnostics if d.code == "uncacheable-part"]
+        assert info.path == "asm.c" and "param 'h'" in info.message and "SimpleNamespace" in info.message
+        del result
+        gc.collect()
+
+
+def test_plain_params_still_hit_and_are_keyed_by_value():
+    from aicad import M4, Box, Length, Part, build, mm
+    from aicad.catalog import Bolt
+    from aicad.cache import key_material
+    from aicad.profile import Profile
+
+    class Plate(Part):
+        t: Length = 2 * mm
+        bolt: Bolt = M4
+
+        def build(self):
+            self.b = Box(10 * mm, 10 * mm, self.t)
+
+    cache = BuildCache(None)
+    build(Plate(), cache=cache)
+    assert build(Plate(), cache=cache).cache["hits"] == ["plate"]
+    params = dict(key_material(Plate(), Profile())["params"])
+    assert params["t"] == ["quantity", "2.0", "length"]
+    assert params["bolt"][0] == "dataclass" and "0x" not in json.dumps(params)
+
+
+def test_deep_nesting_is_unkeyable_not_a_crash():
+    from aicad.cache import Unkeyable, plain_key
+
+    deep = 1
+    for _ in range(100_000):
+        deep = [deep]
+    with pytest.raises(Unkeyable, match="too deeply nested"):
+        plain_key(deep, "x")
+
+
+def test_address_free_value_types_are_plain():
+    from decimal import Decimal
+    from fractions import Fraction
+    from pathlib import Path, PurePosixPath
+
+    from aicad.cache import plain_key
+
+    values = [Path("a/b"), PurePosixPath("a/b"), Decimal("1.10"), Fraction(1, 3), 1 + 2j, range(1, 9, 2)]
+    keys = [json.dumps(plain_key(v, "x")) for v in values]
+    assert "0x" not in "".join(keys)
+    assert plain_key(Path("a/b"), "x") == plain_key(Path("a/b"), "y")
+    assert plain_key(Path("a/b"), "x") != plain_key("a/b", "x")
+    assert plain_key(Decimal("1.10"), "x") != plain_key(Decimal("1.1"), "x")
+    assert plain_key(range(3), "x") != plain_key(range(4), "x")

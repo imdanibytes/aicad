@@ -274,7 +274,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedSha
             stats.setdefault("uncacheable", []).append((part, None))
     elif recorded == active_profile():
         unkeyable = getattr(cache, "unkeyable", None)
-        reason = unkeyable(part) if unkeyable is not None else None
+        reason = unkeyable(part, memo) if unkeyable is not None else None
         if reason is not None:
             if stats is not None:
                 stats.setdefault("uncacheable", []).append((part, reason))

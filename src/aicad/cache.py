@@ -22,8 +22,10 @@ mates are re-applied on every build, which is cheap. Entries are
 - `class_state`: `[Class.name, value]` of the public data attributes of
   the part's own classes (not aicad's), e.g. a `W = 5 * mm` another module
   may have reassigned, as plain data (`plain_key`);
-- `params`: the resolved params, `[name, repr(value)]` sorted by name
-  (`repr`, not `str`: `str(1.6000001 * mm)` is `"1.6mm"`);
+- `params`: the resolved params, `[name, value]` sorted by name, as plain
+  data (`plain_key`: a quantity by its full-precision float, a catalog
+  item by its fields; a param holding anything else makes the part
+  uncacheable, like external state below);
 - `external`: `[name, value]` of the part's external state, the public
   non-param attributes set on it from outside its own `build()`, as plain
   data (`plain_key`: by value and type, never a `repr()` that may hold a
@@ -63,6 +65,8 @@ evicted entry is read back from disk when it is needed again. `BuildCache.for_ro
 `<root>/.aicad/cache`. A corrupt or unreadable entry is deleted and is a
 miss; the cache never raises."""
 import ast
+import dataclasses
+import enum
 import hashlib
 import importlib.util
 import json
@@ -71,12 +75,15 @@ import sys
 import tempfile
 from collections import OrderedDict
 from dataclasses import fields
+from decimal import Decimal
+from fractions import Fraction
 from functools import lru_cache
 from importlib import metadata
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from aicad.core.graph import Node
 from aicad.core.part import Part, class_state
+from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_tagged
 from aicad.kernel.tagged import TaggedShape
@@ -306,24 +313,31 @@ class Unkeyable(_Uncacheable):
     """A value the key cannot hold: not plain data (see `plain_key`)."""
 
 
-_PLAIN_KINDS = "None, bools, numbers, strings, bytes, quantities, enums, catalog items, frozen dataclasses of " \
-               "these, and tuples, lists, dicts and sets of them"
+_PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities, enums, catalog items, frozen " \
+               "dataclasses of these, and tuples, lists, dicts and sets of them"
 
 
-def plain_key(value, what: str, _stack: tuple = ()) -> object:
+def plain_key(value, what: str) -> object:
+    """`value` as JSON-ready key material if it is plain data (`_plain_key`
+    has the rules); `Unkeyable`, naming `what`, if it is not, or if it is
+    nested too deeply to encode."""
+    try:
+        return _plain_key(value, what)
+    except RecursionError:
+        raise Unkeyable(f"{what} is too deeply nested to key") from None
+
+
+def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     """`value` as JSON-ready key material, by value and type, if it is plain
-    data: None, a bool, int, float, str or bytes, a `Quantity`, an enum
-    member, a frozen dataclass (catalog items are) of plain data, or a
+    data: None, a bool, int, float, complex, str or bytes, a `Decimal`,
+    `Fraction`, `range` or pathlib path (by its string), a `Quantity`, an
+    enum member, a frozen dataclass (catalog items are) of plain data, or a
     tuple, list, dict, set or frozenset of plain data (exact types; sets and
     dict items in a canonical order). Anything else (a part or feature, a
     function, a module, a namespace, any other object) raises `Unkeyable`
     naming `what`: its `repr()` may hold a memory address, which a
     long-lived process reuses, so keying it could hit a stale entry. Never
-    keyed by `repr()` except for a float, whose repr is exact."""
-    import dataclasses
-    import enum
-
-    from aicad.core.units import Quantity
+    keyed by `repr()` except for a float or complex, whose repr is exact."""
 
     kind = type(value)
     if value is None:
@@ -340,23 +354,31 @@ def plain_key(value, what: str, _stack: tuple = ()) -> object:
         return ["bytes", value.hex()]
     if kind is Quantity:
         return ["quantity", repr(float(value.value)), value.dim]
+    if kind is complex:
+        return ["complex", repr(value)]
+    if kind in (Decimal, Fraction):
+        return [kind.__name__.lower(), str(value)]
+    if kind is range:
+        return ["range", value.start, value.stop, value.step]
+    if isinstance(value, PurePath) and kind.__module__.startswith("pathlib"):
+        return ["path", kind.__name__, str(value)]
     if isinstance(value, enum.Enum):
         return ["enum", f"{kind.__module__}.{kind.__qualname__}", value.name]
     if id(value) in _stack:
         raise Unkeyable(f"{what} refers to itself")
     stack = (*_stack, id(value))
     if kind in (tuple, list):
-        return [kind.__name__, [plain_key(v, what, stack) for v in value]]
+        return [kind.__name__, [_plain_key(v, what, stack) for v in value]]
     if kind in (set, frozenset):
-        items = [plain_key(v, what, stack) for v in value]
+        items = [_plain_key(v, what, stack) for v in value]
         return [kind.__name__, sorted(items, key=lambda item: json.dumps(item, sort_keys=True))]
     if kind is dict:
-        items = [[plain_key(k, what, stack), plain_key(v, what, stack)] for k, v in value.items()]
+        items = [[_plain_key(k, what, stack), _plain_key(v, what, stack)] for k, v in value.items()]
         return ["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]
     if (dataclasses.is_dataclass(value) and not isinstance(value, type)
             and kind.__dataclass_params__.frozen):
         return ["dataclass", f"{kind.__module__}.{kind.__qualname__}",
-                [[f.name, plain_key(getattr(value, f.name), what, stack)] for f in dataclasses.fields(value)]]
+                [[f.name, _plain_key(getattr(value, f.name), what, stack)] for f in dataclasses.fields(value)]]
     if isinstance(value, Part):
         name = f"a part ({kind.__qualname__})"
     elif isinstance(value, Node):
@@ -366,25 +388,45 @@ def plain_key(value, what: str, _stack: tuple = ()) -> object:
     raise Unkeyable(f"{what} holds {name}, not plain data ({_PLAIN_KINDS})")
 
 
-def unkeyable_reason(part: Part) -> str | None:
-    """Why `part`'s own external state or class data cannot be keyed (the
-    first attribute that is not plain data, `plain_key`), or None."""
+def unkeyable_reason(part: Part, memo: dict | None = None) -> str | None:
+    """Why `part`'s own params, external state or class data cannot be keyed
+    (the first attribute that is not plain data, `plain_key`), or None."""
     try:
-        _state(part)
+        _state(part, memo)
     except Unkeyable as err:
         return err.message
     return None
 
 
-def _state(part: Part) -> tuple[list, list]:
-    """`(class_state, external)` of `part` as plain key material; raises
-    `Unkeyable` naming the first attribute that is not plain data."""
-    cls = type(part)
-    classes = [[name, plain_key(value, f"the class attribute {name!r}")]
-               for name, value in class_state(cls, render=lambda v: v)]
-    external = part.__dict__.get("_external", {})
-    ext = sorted([name, plain_key(value, f"its external attribute {name!r}")] for name, value in external.items())
-    return classes, ext
+def _state(part: Part, memo: dict | None = None) -> tuple[list, list, list]:
+    """`(class_state, params, external)` of `part` as plain key material;
+    raises `Unkeyable` naming the first attribute that is not plain data (or
+    one nested too deeply to encode). Computed once per part per build when
+    given the build's `memo`."""
+    slot = ("state", id(part))
+    if memo is not None and slot in memo:
+        state = memo[slot][1]
+        if isinstance(state, Unkeyable):
+            raise state
+        return state
+    try:
+        try:
+            classes = [[name, plain_key(value, f"the class attribute {name!r}")]
+                       for name, value in class_state(type(part), render=lambda v: v)]
+            params = sorted([name, plain_key(value, f"its param {name!r}")] for name, value in part.params().items())
+            external = part.__dict__.get("_external", {})
+            ext = sorted([name, plain_key(value, f"its external attribute {name!r}")]
+                         for name, value in external.items())
+        except RecursionError:  # e.g. while sorting deep items; plain_key catches its own
+            raise Unkeyable("a param, external or class attribute is too deeply nested to key") from None
+        state = (classes, params, ext)
+    except Unkeyable as err:
+        state = err
+    if memo is not None:
+        memo[slot] = (part, state)  # the part is kept so its id is not reused during the build
+    if isinstance(state, Unkeyable):
+        raise state
+    return state
 
 
 def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict | None:
@@ -407,7 +449,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         return None
     data.update(dict(part.__dict__.get("_data_deps", ())))
     try:
-        classes, external = _state(part)
+        classes, params, external = _state(part, memo)
     except Unkeyable:
         return None
     children = []
@@ -422,7 +464,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "module": _display(file, root),
         "sources": sources,
         "class_state": classes,
-        "params": sorted([name, repr(value)] for name, value in part.params().items()),
+        "params": params,
         "external": external,
         "data": sorted([path, digest] for path, digest in data.items()),
         # only the fields its recording read (all of them if unknown)
@@ -496,9 +538,9 @@ class BuildCache:
     def key(self, part: Part, profile: Profile, memo: dict | None = None) -> str | None:
         return part_key(part, profile, memo)
 
-    def unkeyable(self, part: Part) -> str | None:
+    def unkeyable(self, part: Part, memo: dict | None = None) -> str | None:
         """Why `part` cannot be keyed, if its own state is not plain data."""
-        return unkeyable_reason(part)
+        return unkeyable_reason(part, memo)
 
     def _file(self, key: str) -> Path:
         return self.dir / f"{key}{SUFFIX}"

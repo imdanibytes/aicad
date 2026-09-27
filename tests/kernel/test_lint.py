@@ -1,0 +1,273 @@
+"""Geometric lints (spec §4.2): thin-wall, potential-overhang,
+exceeds-build-volume and unused-port, reported as `Diagnostic`s (§4.3)."""
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from aicad.core.features import Box, Fillet, Shell
+from aicad.core.part import Part, mate
+from aicad.core.units import Length, deg, mm
+from aicad.diagnostics import Diagnostic
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import centroid
+from aicad.kernel.lint import lint
+from aicad.profile import Profile
+
+
+def of(diags, code):
+    return [d for d in diags if d.code == code]
+
+
+# --- Diagnostic --------------------------------------------------------------
+
+
+def test_to_dict_carries_every_field_with_units_rendered():
+    d = Diagnostic(
+        "warning", "thin-wall", "plate", "wall is 0.5mm thick",
+        source="parts/plate.py:3", measured=0.5 * mm, expected=">= 0.8mm", location=(1.0, 2.0, 3.0),
+    )
+    assert d.to_dict() == {
+        "level": "warning",
+        "code": "thin-wall",
+        "path": "plate",
+        "source": "parts/plate.py:3",
+        "message": "wall is 0.5mm thick",
+        "measured": "0.5mm",
+        "expected": ">= 0.8mm",
+        "location": [1.0, 2.0, 3.0],
+        "suppressed_reason": None,
+    }
+    json.dumps(d.to_dict())  # JSON-ready
+
+
+def test_to_dict_defaults_are_none():
+    d = Diagnostic("info", "unused-port", "a.b", "port 'x' is not used by any mate")
+    out = d.to_dict()
+    assert out["source"] is None and out["measured"] is None and out["expected"] is None
+    assert out["location"] is None and out["suppressed_reason"] is None
+
+
+def test_diagnostic_rejects_unknown_level():
+    with pytest.raises(AicadError):
+        Diagnostic("fatal", "thin-wall", "plate", "nope")
+
+
+def test_diagnostics_module_is_pure_python():
+    src = Path(__file__).parents[2] / "src" / "aicad" / "diagnostics.py"
+    imported = set()
+    for node in ast.walk(ast.parse(src.read_text())):
+        if isinstance(node, ast.Import):
+            imported |= {a.name for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            imported.add(node.module or "")
+    assert not any(m == "OCP" or m.startswith(("OCP.", "aicad.kernel")) for m in imported), imported
+
+
+# --- thin-wall -----------------------------------------------------------------
+
+
+class Plate(Part):
+    t: Length = 0.5 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, self.t)
+
+
+class Tub(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        self.hollow = Shell(self.body.top, 0.6 * mm)
+
+
+def test_thin_wall_fires_on_half_millimetre_plate():
+    part = Plate(t=0.5 * mm)
+    diags = of(lint(evaluate(part), Profile()), "thin-wall")
+    assert len(diags) == 1
+    (d,) = diags
+    assert d.level == "warning"
+    assert d.path == "plate" and d.source == Plate._source
+    assert d.measured.value == pytest.approx(0.5) and d.measured.dim == "length"
+    assert d.expected == ">= 0.8mm"
+    assert d.location == pytest.approx((0.0, 0.0, 0.25))
+    assert "0.5mm" in d.message
+
+
+def test_thin_wall_quiet_on_two_millimetre_plate():
+    assert of(lint(evaluate(Plate(t=2 * mm)), Profile()), "thin-wall") == []
+
+
+def test_thin_wall_follows_profile_min_wall():
+    assert of(lint(evaluate(Plate(t=2 * mm)), Profile(min_wall=3 * mm)), "thin-wall") != []
+
+
+def test_thin_wall_fires_on_shell_walls_once_per_pair():
+    diags = of(lint(evaluate(Tub()), Profile()), "thin-wall")
+    # four side walls and the floor; each opposite-face pair reported once
+    assert len(diags) == 5
+    assert all(d.measured.value == pytest.approx(0.6) for d in diags)
+    floor = [d for d in diags if d.location[2] == pytest.approx(0.3)]
+    assert len(floor) == 1
+
+
+# --- potential-overhang ----------------------------------------------------------
+
+
+class TBridge(Part):
+    """A 30mm deck on a 10mm post: the deck's underside overhangs both sides."""
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 10 * mm)
+        self.deck = Box(30 * mm, 10 * mm, 4 * mm).on(self.post.top)
+
+
+class RoundedBridge(Part):
+    """A deeper deck whose front-bottom edge is rounded: the fillet's mid-UV
+    normal points exactly 45deg down, i.e. at the default limit."""
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 10 * mm)
+        self.deck = Box(30 * mm, 14 * mm, 4 * mm).on(self.post.top)
+        self.round = Fillet(1 * mm, edges_between=(self.deck.front, self.deck.bottom))
+
+
+def test_overhang_fires_on_bridge_underside_only():
+    diags = of(lint(evaluate(TBridge()), Profile()), "potential-overhang")
+    assert diags, "the deck underside overhangs"
+    for d in diags:
+        assert d.level == "warning" and d.path == "t_bridge" and d.source == TBridge._source
+        assert d.location[2] == pytest.approx(10.0)  # the deck underside, not the post bottom on the plate
+        assert d.measured.value == pytest.approx(90.0) and d.measured.dim == "angle"
+        assert d.expected == "<= 45deg"
+        assert "heuristic" in d.message and "90deg" in d.message
+
+
+def test_overhang_ignores_bottom_face_on_build_plate():
+    diags = of(lint(evaluate(Plate(t=2 * mm)), Profile()), "potential-overhang")
+    assert diags == []
+
+
+def test_overhang_planar_face_exactly_at_limit_is_quiet():
+    # No primitive can be rotated yet, so tilt the print direction instead:
+    # along (0, 1, 1) every downward face of the bridge (deck underside, deck
+    # and post fronts) sits at exactly 45deg from vertical.
+    diags = of(lint(evaluate(TBridge()), Profile(print_direction=(0, 1, 1))), "potential-overhang")
+    assert diags == []
+
+
+def test_overhang_planar_face_just_past_limit_fires():
+    # Along (0, 3, 4)/5 the deck underside is 53.13deg from vertical; the
+    # fronts are 36.87deg and stay quiet.
+    diags = of(lint(evaluate(TBridge()), Profile(print_direction=(0, 3, 4))), "potential-overhang")
+    assert diags
+    assert all(d.measured.value == pytest.approx(53.130102, abs=1e-4) for d in diags)
+
+
+def test_overhang_curved_face_at_limit_uses_mid_uv_normal():
+    part = RoundedBridge()
+    built = evaluate(part)
+    rounded = [centroid(k.face) for k in built.faces(part.round.faces)]
+    assert rounded
+    diags = of(lint(built, Profile()), "potential-overhang")
+    assert diags, "the flat deck underside still overhangs"
+    for c in rounded:
+        assert not any(d.location == pytest.approx(c) for d in diags)
+    # A stricter limit flags the 45deg fillet too.
+    strict = of(lint(built, Profile(max_overhang=40 * deg)), "potential-overhang")
+    assert any(d.location == pytest.approx(c) and d.measured.value == pytest.approx(45.0)
+               for d in strict for c in rounded)
+
+
+# --- exceeds-build-volume --------------------------------------------------------
+
+
+class Bar(Part):
+    length: Length = 300 * mm
+
+    def build(self):
+        self.body = Box(self.length, 20 * mm, 20 * mm)
+
+
+def test_build_volume_fires_for_300mm():
+    diags = of(lint(evaluate(Bar(length=300 * mm)), Profile()), "exceeds-build-volume")
+    assert len(diags) == 1
+    (d,) = diags
+    assert d.level == "warning" and d.path == "bar" and d.source == Bar._source
+    assert d.measured == "300mm x 20mm x 20mm"
+    assert d.expected == "<= 220mm x 220mm x 250mm"
+    assert d.location == pytest.approx((0.0, 0.0, 10.0))
+
+
+def test_build_volume_quiet_for_200mm():
+    assert of(lint(evaluate(Bar(length=200 * mm)), Profile()), "exceeds-build-volume") == []
+
+
+# --- unused-port and tree traversal ------------------------------------------------
+
+
+class Peg(Part):
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, 10 * mm)
+        self.port("tip", self.body.top)
+        self.port("base", self.body.bottom)
+
+
+class Board(Part):
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 4 * mm)
+        self.peg = Peg()
+        self.port("socket", self.body.top)
+        self.port("edge", self.body.front)  # root port: never reported
+        mate(self.socket, self.peg.base)
+
+
+def test_unused_port_fires_for_unmated_child_port_only():
+    diags = of(lint(evaluate(Board()), Profile()), "unused-port")
+    assert len(diags) == 1
+    (d,) = diags
+    assert d.level == "info"
+    assert d.path == "board.peg" and d.source == Peg._source
+    assert "tip" in d.message
+
+
+class Lid(Part):
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 3 * mm)
+        self.port("hinge", self.body.back)
+
+
+class Case(Part):
+    def build(self):
+        self.body = Box(50 * mm, 30 * mm, 10 * mm)
+        self.lid = Lid()
+        self.port("rim", self.body.top)
+        self.port("lid_hinge", self.lid.hinge)  # forwarded, then mated
+        mate(self.rim, self.lid_hinge)
+
+
+def test_unused_port_follows_forwarding():
+    assert of(lint(evaluate(Case()), Profile()), "unused-port") == []
+
+
+class Tray(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+        self.port("under", self.body.bottom)
+
+
+class Rack(Part):
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 5 * mm)
+        self.tray = Tray()
+        self.port("top", self.body.top)
+        mate(self.top, self.tray.under)
+
+
+def test_lint_runs_over_child_bodies_in_world_position():
+    diags = of(lint(evaluate(Rack()), Profile()), "thin-wall")
+    assert len(diags) == 1
+    (d,) = diags
+    assert d.path == "rack.tray" and d.source == Tray._source
+    assert d.location == pytest.approx((0.0, 0.0, 5.25))  # placed on the rack's top

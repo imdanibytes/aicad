@@ -17,6 +17,11 @@ from aicad.kernel.lint import lint
 from aicad.profile import Profile
 
 
+def fdm(**fields) -> Profile:
+    """A profile declaring FDM printing, the process whose lints these tests exercise."""
+    return Profile(process="fdm", **fields)
+
+
 def of(diags, code):
     return [d for d in diags if d.code == code]
 
@@ -91,7 +96,7 @@ def _stmt_line(start: str) -> str:
 
 def test_thin_wall_fires_on_half_millimetre_plate():
     part = Plate(t=0.5 * mm)
-    diags = of(lint(evaluate(part), Profile()), "thin-wall")
+    diags = of(lint(evaluate(part), fdm()), "thin-wall")
     assert len(diags) == 1
     (d,) = diags
     assert d.level == "warning"
@@ -103,15 +108,15 @@ def test_thin_wall_fires_on_half_millimetre_plate():
 
 
 def test_thin_wall_quiet_on_two_millimetre_plate():
-    assert of(lint(evaluate(Plate(t=2 * mm)), Profile()), "thin-wall") == []
+    assert of(lint(evaluate(Plate(t=2 * mm)), fdm()), "thin-wall") == []
 
 
 def test_thin_wall_follows_profile_min_wall():
-    assert of(lint(evaluate(Plate(t=2 * mm)), Profile(min_wall=3 * mm)), "thin-wall") != []
+    assert of(lint(evaluate(Plate(t=2 * mm)), fdm(min_wall=3 * mm)), "thin-wall") != []
 
 
 def test_thin_wall_fires_on_shell_walls_once_per_pair():
-    diags = of(lint(evaluate(Tub()), Profile()), "thin-wall")
+    diags = of(lint(evaluate(Tub()), fdm()), "thin-wall")
     # four side walls and the floor; each opposite-face pair reported once
     assert len(diags) == 5
     assert all(d.measured.value == pytest.approx(0.6) for d in diags)
@@ -146,7 +151,7 @@ class RoundedBridge(Part):
 
 
 def test_overhang_fires_on_bridge_underside_only():
-    diags = of(lint(evaluate(TBridge()), Profile()), "potential-overhang")
+    diags = of(lint(evaluate(TBridge()), fdm()), "potential-overhang")
     assert diags, "the deck underside overhangs"
     for d in diags:
         assert d.level == "warning" and d.path == "t_bridge"
@@ -158,7 +163,7 @@ def test_overhang_fires_on_bridge_underside_only():
 
 
 def test_overhang_ignores_bottom_face_on_build_plate():
-    diags = of(lint(evaluate(Plate(t=2 * mm)), Profile()), "potential-overhang")
+    diags = of(lint(evaluate(Plate(t=2 * mm)), fdm()), "potential-overhang")
     assert diags == []
 
 
@@ -166,14 +171,14 @@ def test_overhang_planar_face_exactly_at_limit_is_quiet():
     # No primitive can be rotated yet, so tilt the print direction instead:
     # along (0, 1, 1) every downward face of the bridge (deck underside, deck
     # and post fronts) sits at exactly 45deg from vertical.
-    diags = of(lint(evaluate(TBridge()), Profile(print_direction=(0, 1, 1))), "potential-overhang")
+    diags = of(lint(evaluate(TBridge()), fdm(print_direction=(0, 1, 1))), "potential-overhang")
     assert diags == []
 
 
 def test_overhang_planar_face_just_past_limit_fires():
     # Along (0, 3, 4)/5 the deck underside is 53.13deg from vertical; the
     # fronts are 36.87deg and stay quiet.
-    diags = of(lint(evaluate(TBridge()), Profile(print_direction=(0, 3, 4))), "potential-overhang")
+    diags = of(lint(evaluate(TBridge()), fdm(print_direction=(0, 3, 4))), "potential-overhang")
     assert diags
     assert all(d.measured.value == pytest.approx(53.130102, abs=1e-4) for d in diags)
 
@@ -183,12 +188,12 @@ def test_overhang_curved_face_at_limit_uses_mid_uv_normal():
     built = evaluate(part)
     rounded = [centroid(k.face) for k in built.faces(part.round.faces)]
     assert rounded
-    diags = of(lint(built, Profile()), "potential-overhang")
+    diags = of(lint(built, fdm()), "potential-overhang")
     assert diags, "the flat deck underside still overhangs"
     for c in rounded:
         assert not any(d.location == pytest.approx(c) for d in diags)
     # A stricter limit flags the 45deg fillet too.
-    strict = of(lint(built, Profile(max_overhang=40 * deg)), "potential-overhang")
+    strict = of(lint(built, fdm(max_overhang=40 * deg)), "potential-overhang")
     assert any(d.location == pytest.approx(c) and d.measured.value == pytest.approx(45.0)
                for d in strict for c in rounded)
 
@@ -204,7 +209,7 @@ class Bar(Part):
 
 
 def test_build_volume_fires_for_300mm():
-    diags = of(lint(evaluate(Bar(length=300 * mm)), Profile()), "exceeds-build-volume")
+    diags = of(lint(evaluate(Bar(length=300 * mm)), fdm()), "exceeds-build-volume")
     assert len(diags) == 1
     (d,) = diags
     assert d.level == "warning" and d.path == "bar" and d.source == Bar._source  # no one face: the part
@@ -214,7 +219,7 @@ def test_build_volume_fires_for_300mm():
 
 
 def test_build_volume_quiet_for_200mm():
-    assert of(lint(evaluate(Bar(length=200 * mm)), Profile()), "exceeds-build-volume") == []
+    assert of(lint(evaluate(Bar(length=200 * mm)), fdm()), "exceeds-build-volume") == []
 
 
 # --- unused-port and tree traversal ------------------------------------------------
@@ -245,7 +250,7 @@ def _line_of(text: str) -> str:
 
 
 def test_unused_port_fires_for_unmated_child_port_only():
-    diags = of(lint(evaluate(Board()), Profile()), "unused-port")
+    diags = of(lint(evaluate(Board()), fdm()), "unused-port")
     by_path = {d.path: d for d in diags}
     assert sorted(by_path) == ["board.peg.side", "board.peg.tip"]  # not board.peg.base, nor root ports
     for name in ("tip", "side"):
@@ -272,7 +277,7 @@ class Case(Part):
 
 
 def test_unused_port_follows_forwarding():
-    assert of(lint(evaluate(Case()), Profile()), "unused-port") == []
+    assert of(lint(evaluate(Case()), fdm()), "unused-port") == []
 
 
 class Tray(Part):
@@ -290,7 +295,7 @@ class Rack(Part):
 
 
 def test_lint_runs_over_child_bodies_in_world_position():
-    diags = of(lint(evaluate(Rack()), Profile()), "thin-wall")
+    diags = of(lint(evaluate(Rack()), fdm()), "thin-wall")
     assert len(diags) == 1
     (d,) = diags
     assert d.path == "rack.tray" and d.source == _stmt_line("self.body = Box(20 * mm, 20 * mm, 0.5 * mm)")
@@ -326,12 +331,12 @@ class FlippedLid(Part):
 
 
 def test_a_lid_clean_on_its_own_stays_clean_when_mated_upside_down():
-    assert lint(evaluate(RibbedLid()), Profile()) == []
+    assert lint(evaluate(RibbedLid()), fdm()) == []
     built = evaluate(FlippedLid())
     # it really is upside down in the assembly
     lid = built.children["lid"]
     assert centroid(lid.faces(lid.part.plate.bottom).one().face)[2] == pytest.approx(17.0)
-    assert lint(built, Profile()) == []
+    assert lint(built, fdm()) == []
 
 
 class Pole(Part):
@@ -353,7 +358,7 @@ def test_build_volume_uses_the_part_as_modelled():
     built = evaluate(LyingPole())
     _, y0, _, _, y1, _ = bounds(built.children["pole"].body.shape)
     assert y1 - y0 == pytest.approx(240.0)  # lying down in the assembly: longer than the 220mm bed
-    assert not of(lint(built, Profile()), "exceeds-build-volume")
+    assert not of(lint(built, fdm()), "exceeds-build-volume")
 
 
 def test_lint_locations_stay_in_world_coordinates_for_a_flipped_part():
@@ -369,7 +374,7 @@ def test_lint_locations_stay_in_world_coordinates_for_a_flipped_part():
             self.lid = ThinLid()
             mate(self.base.top, self.lid.outer)
 
-    (d,) = of(lint(evaluate(Flipped()), Profile()), "thin-wall")
+    (d,) = of(lint(evaluate(Flipped()), fdm()), "thin-wall")
     assert d.path == "flipped.lid"
     # the plate hangs 4mm above the 10mm base, 0.5mm thick: its middle is at z=14.25
     assert d.location[2] == pytest.approx(14.25)
@@ -389,7 +394,7 @@ class TwinDeck(Part):
 
 
 def test_a_face_with_several_tags_is_named_by_the_most_specific_plus_a_count():
-    diags = of(lint(evaluate(TwinDeck()), Profile()), "potential-overhang")
+    diags = of(lint(evaluate(TwinDeck()), fdm()), "potential-overhang")
     assert len(diags) == 2  # a wing either side of the post
     for d in diags:
         assert d.message.startswith("twin_deck.deck_a.bottom (+1) overhangs 90deg"), d.message
@@ -405,3 +410,84 @@ def test_face_label():
     derived = Tag("p.round", "face", between(Tag("p.a", "top"), Tag("p.a", "front")))
     assert face_label([Tag("p.a", "top"), derived, Tag("p.long_name", "top")]) == f"{derived} (+2)"
     assert face_label([Tag("p.a", "top"), Tag("p.long_name", "top")]) == "p.long_name.top (+1)"
+
+
+# --- lints per process ----------------------------------------------------------------------
+
+
+FDM_LINTS = {"thin-wall", "potential-overhang", "exceeds-build-volume"}
+
+
+class Gantry(Part):
+    """Thin (a 0.5mm fin), overhanging (a deck past its post) and oversized
+    (300mm long): every FDM lint fires on it."""
+
+    def build(self):
+        self.post = Box(300 * mm, 10 * mm, 10 * mm)
+        self.deck = Box(300 * mm, 30 * mm, 4 * mm).on(self.post.top)
+        self.fin = Box(20 * mm, 0.5 * mm, 10 * mm).on(self.deck.top)
+
+
+class PrintedGantry(Gantry):
+    process = "fdm"
+
+
+class MilledGantry(Gantry):
+    process = "cnc"
+
+
+class MixedRig(Part):
+    """The same geometry made three ways, side by side, under a root that
+    names no process (the project default applies to it)."""
+
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 10 * mm)
+        self.printed = PrintedGantry()
+        self.milled = MilledGantry()
+        self.plain = Gantry()
+
+
+def test_every_fdm_lint_fires_under_fdm():
+    codes = {d.code for d in lint(evaluate(Gantry()), fdm())}
+    assert FDM_LINTS <= codes
+
+
+@pytest.mark.parametrize("kind", ["none", "sls", "cnc"])
+def test_no_fdm_lint_fires_under_another_process(kind):
+    assert lint(evaluate(Gantry()), Profile(process=kind)) == []
+
+
+def test_each_part_is_linted_with_its_own_process():
+    diags = lint(evaluate(MixedRig()), Profile())  # project default: none
+    assert {d.path for d in diags} == {"mixed_rig.printed"}
+    assert {d.code for d in diags} == FDM_LINTS
+
+
+def test_a_project_default_reaches_the_parts_that_set_none():
+    diags = lint(evaluate(MixedRig()), fdm())
+    assert {d.path for d in diags} == {"mixed_rig.printed", "mixed_rig.plain"}  # not the cnc one
+
+
+def test_a_part_inherits_its_ancestors_process():
+    class Frame(Part):
+        process = "fdm"
+
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.gantry = Gantry()
+
+    diags = lint(evaluate(Frame()), Profile())
+    assert {d.path for d in diags} == {"frame.gantry"}
+
+
+def test_unused_port_fires_under_every_process():
+    for profile in (Profile(process="none"), Profile(process="cnc"), fdm()):
+        diags = of(lint(evaluate(Board()), profile), "unused-port")
+        assert sorted(d.path for d in diags) == ["board.peg.side", "board.peg.tip"]
+
+
+def test_every_process_lint_has_a_body_lint():
+    from aicad.kernel.lint import BODY_LINTS
+    from aicad.process import PROCESSES
+
+    assert {code for p in PROCESSES.values() for code in p.lints} == set(BODY_LINTS)

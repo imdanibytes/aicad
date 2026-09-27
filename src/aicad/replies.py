@@ -86,10 +86,31 @@ def _feature_line(feature: dict, root) -> str:
     return f"feature {feature['path']} ({feature['type']})  {_display_source(feature['source'], root)}"
 
 
+def _origin(resolved: dict) -> str:
+    origin = resolved["from"]
+    if origin == "own":
+        return "(own)"
+    return "(project default)" if origin == "project" else f"(inherited from {origin})"
+
+
+def _made_line(node: dict) -> str | None:
+    """`process fdm (own)  material pla 1.24g/cm³ (inherited from enclosure)`,
+    or None for a tree without them."""
+    process, material = node.get("process"), node.get("material")
+    if process is None or material is None:
+        return None
+    name = material["value"] if material["value"] is not None else "default"
+    density = f" {fmt(material['density'])}" if material.get("density") is not None else ""
+    return f"process {process['value']} {_origin(process)}  material {name}{density} {_origin(material)}"
+
+
 def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     pad = "  " * depth
     head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
     lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
+    made = _made_line(node)
+    if made is not None:
+        lines.append(f"{pad}  {made}")
     if node["params"]:
         lines.append(f"{pad}  params  {_params(node['params'])}")
     lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]

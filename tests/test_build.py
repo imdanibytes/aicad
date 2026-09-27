@@ -53,6 +53,7 @@ class Block(Part):
 
 
 class Plate(Part):
+    process = "fdm"  # the thin-wall lint is an FDM one
     t: Length = 0.5 * mm
 
     def build(self):
@@ -60,6 +61,8 @@ class Plate(Part):
 
 
 class AllowedPlate(Part):
+    process = "fdm"
+
     def build(self):
         self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
         self.allow("thin-wall", reason="printed on its side")
@@ -414,10 +417,14 @@ def test_the_innermost_allow_wins():
 
 def test_allow_scope_is_by_path_component_not_prefix():
     class Tray(Part):
+        process = "fdm"
+
         def build(self):
             self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
 
     class QuietTray(Part):
+        process = "fdm"
+
         def build(self):
             self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
             self.allow("thin-wall", reason="fine")
@@ -567,6 +574,8 @@ def test_an_outer_allow_shadowed_by_an_inner_one_is_unused():
 
 def test_each_unused_code_is_reported_on_its_own():
     class Quiet(Part):
+        process = "fdm"
+
         def build(self):
             self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
             self.allow("thin-wall", reason="printed on its side")
@@ -730,7 +739,8 @@ def test_to_dict_is_json_serialisable():
     for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
         out = result.to_dict()
         json.loads(json.dumps(out, allow_nan=False))
-        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree"}
+        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile"}
+        assert out["profile"] == (None if result.profile is None else {"process": "none", "material": None})
         assert out["ok"] is result.ok
 
 

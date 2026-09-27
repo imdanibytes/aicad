@@ -1,16 +1,30 @@
-"""The printer profile: nozzle, layers, walls, build volume, fit allowances
-and the material's density.
+"""The project profile: the project's default process and material, the
+FDM printer's settings, the fit allowances and the materials.
 
-`project.toml` sections: `[printer]` (the printer's own keys), `[fits]`
-(the catalog's fit allowances) and `[material]`, whose one key is
-`density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24).
-`measure`'s `mass()` multiplies a volume by it.
+`project.toml` sections:
+- `[project]`: `process = "<kind>"` (one of `aicad.process.PROCESSES`) and
+  `material = "<name>"`, the defaults for every part that does not set
+  its own `process` / `material` (nor inherit one from an ancestor).
+- `[fdm]`: the FDM printer's settings (nozzle, layer height, min wall, max
+  overhang, print direction, build volume). `[printer]` is its old name,
+  still read; both at once is `bad-profile`.
+- `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
+- `[fits]`: the catalog's fit allowances, shared by every process.
+- `[materials.<name>]`: a named material, whose one key is `density`; it
+  overrides a built-in material (`aicad.process.MATERIALS`) of that name.
+- `[material]`: the anonymous default material, whose one key is
+  `density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24),
+  used by a part with no material named anywhere.
+
+The default process: `[project] process`, else `"fdm"` when the file has an
+`[fdm]` or `[printer]` section (projects written before processes existed
+keep their lints), else `"none"`; no `project.toml` at all is `"none"`.
 
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
-`project.toml` next to the user's part files; missing keys fall back to
-defaults that suit a generic 0.4 mm FDM printer. `find_root(start)` finds
-the project root (the directory holding `project.toml`); it lives here,
-not in `aicad.project`, so the pure client can find it too."""
+`project.toml` next to the user's part files; missing FDM keys fall back
+to defaults that suit a generic 0.4 mm FDM printer. `find_root(start)`
+finds the project root (the directory holding `project.toml`); it lives
+here, not in `aicad.project`, so the pure client can find it too."""
 import math
 import os
 import re
@@ -18,10 +32,12 @@ import tomllib
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
+from functools import partial
 from pathlib import Path
 
 from aicad.core.units import Quantity, cm, deg, inch, mm
 from aicad.errors import AicadError
+from aicad.process import MATERIALS, PROCESSES, material_density, material_names, process_kinds
 
 _UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
@@ -33,7 +49,15 @@ _NUMBER_AND_WORD = re.compile(rf"({_NUMBER})\s*[A-Za-z]*")
 
 @dataclass(frozen=True)
 class Profile:
-    """A printer's physical parameters. Defaults suit a generic 0.4 mm FDM printer."""
+    """A project's profile: its default `process` (`"none"` by default) and
+    `material` (None: the anonymous one, of `density`), its named
+    `materials` (name -> density), the FDM printer's settings and the fit
+    allowances.
+
+    The FDM fields default to a generic 0.4 mm FDM printer. They are what
+    the FDM lints use on a part whose process is `"fdm"`, and what the
+    `min_wall()` / `max_overhang()` checks use, under any process, when
+    called without an argument."""
 
     nozzle: Quantity = 0.4 * mm
     layer_height: Quantity = 0.2 * mm
@@ -43,6 +67,18 @@ class Profile:
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
+    process: str = "none"  # `[project] process`, one of `PROCESSES`
+    material: str | None = None  # `[project] material`
+    materials: dict = field(default_factory=dict)  # `[materials.<name>] density`
+
+    def __post_init__(self):
+        get = partial(object.__getattribute__, self)  # not a read the cache records
+        process, material = get("process"), get("material")
+        if not isinstance(process, str) or process not in PROCESSES:
+            raise ProfileError(_unknown_process(process), path="project.process")
+        known = material in get("materials") or material in MATERIALS if isinstance(material, str) else False
+        if material is not None and not known:
+            raise ProfileError(_unknown_material(material, self), path="project.material")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -102,7 +138,9 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density", "process", "material", "materials"}
+_PROJECT_KEYS = ("process", "material")
+_SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
 _DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
@@ -121,6 +159,14 @@ class ProfileError(AicadError):
 
 def _bad(filename: str, key: str, message: str) -> ProfileError:
     return ProfileError(message, path=key, source=filename)
+
+
+def _unknown_process(kind: object) -> str:
+    return f"unknown process {kind!r} (kinds: {process_kinds()})"
+
+
+def _unknown_material(name: object, profile) -> str:
+    return f"unknown material {name!r} (materials: {', '.join(material_names(profile))})"
 
 
 def parse_quantity(text: str) -> Quantity | None:
@@ -199,8 +245,10 @@ def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
     `bad-profile`) on malformed TOML, an unknown section or key (in
-    `[printer]`, `[fits]` or `[material]`), a bad unit, a wrong dimension, or a zero
-    `print_direction`: the file is its `source`, the key its `path`."""
+    section), an unknown process or material, `[fdm]` and `[printer]`
+    together, a bad unit, a wrong dimension, or a zero `print_direction`:
+    the file is its `source`, the key its `path`. See the module docstring
+    for the sections and the default process."""
     if path is None or not Path(path).exists():
         return Profile()
 
@@ -208,24 +256,32 @@ def load_profile(path: Path | None) -> Profile:
     data = _read_toml(Path(path), filename)
 
     for section in data:
-        if section not in ("printer", "fits", "material"):
-            raise _bad(filename, section, "unknown section")
+        if section not in _SECTIONS:
+            raise _bad(filename, section, f"unknown section (sections: {', '.join(_SECTIONS)})")
         if not isinstance(data[section], dict):
             raise _bad(filename, section, f"expected a table like [{section}], got {data[section]!r}")
+    if "fdm" in data and "printer" in data:
+        raise _bad(filename, "printer", "[printer] is the old name of [fdm]; keep one of them (use [fdm])")
+    fdm_section = "fdm" if "fdm" in data else "printer"
 
     kwargs = {}
-    printer = data.get("printer", {})
+    printer = data.get(fdm_section, {})
     for key, raw in printer.items():
+        where = f"{fdm_section}.{key}"
         if key not in _KNOWN_PRINTER_KEYS:
-            raise _bad(filename, f"printer.{key}", "unknown key")
+            raise _bad(filename, where, "unknown key")
         if key in _LENGTH_FIELDS:
-            kwargs[key] = _parse_quantity(raw, "length", filename, f"printer.{key}")
+            kwargs[key] = _parse_quantity(raw, "length", filename, where)
         elif key in _ANGLE_FIELDS:
-            kwargs[key] = _parse_quantity(raw, "angle", filename, f"printer.{key}")
+            kwargs[key] = _parse_quantity(raw, "angle", filename, where)
         elif key == "print_direction":
-            kwargs[key] = _parse_direction(raw, filename, f"printer.{key}")
+            kwargs[key] = _parse_direction(raw, filename, where)
         elif key == "build_volume":
-            kwargs[key] = _parse_lengths(raw, 3, filename, f"printer.{key}")
+            kwargs[key] = _parse_lengths(raw, 3, filename, where)
+
+    for section in ("sls", "cnc"):
+        for key in data.get(section, {}):
+            raise _bad(filename, f"{section}.{key}", f"unknown key ([{section}] has no settings yet)")
 
     fits_raw = data.get("fits", {})
     if fits_raw:
@@ -241,6 +297,36 @@ def load_profile(path: Path | None) -> Profile:
         if key not in _MATERIAL_KEYS:
             raise _bad(filename, f"material.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
         kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
+
+    materials = {}
+    for name, entry in data.get("materials", {}).items():
+        where = f"materials.{name}"
+        if not isinstance(entry, dict):
+            raise _bad(filename, where, f'expected a table like [materials.{name}] density = "1.2g/cm3", got {entry!r}')
+        for key in entry:
+            if key not in _MATERIAL_KEYS:
+                raise _bad(filename, f"{where}.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
+        if "density" not in entry:
+            raise _bad(filename, where, 'missing density, like density = "1.2g/cm3"')
+        materials[name] = _parse_density(entry["density"], filename, f"{where}.density")
+    kwargs["materials"] = materials
+
+    project = data.get("project", {})
+    for key in project:
+        if key not in _PROJECT_KEYS:
+            raise _bad(filename, f"project.{key}", f"unknown key (keys: {', '.join(_PROJECT_KEYS)})")
+    kwargs["process"] = "fdm" if ("fdm" in data or "printer" in data) else "none"
+    if "process" in project:
+        raw = project["process"]
+        if not isinstance(raw, str) or raw not in PROCESSES:
+            raise _bad(filename, "project.process", _unknown_process(raw))
+        kwargs["process"] = raw
+    if "material" in project:
+        raw = project["material"]
+        if not isinstance(raw, str) or (raw not in materials and material_density(raw, Profile()) is None):
+            names = ", ".join(sorted(set(material_names(Profile())) | set(materials)))
+            raise _bad(filename, "project.material", f"unknown material {raw!r} (materials: {names})")
+        kwargs["material"] = raw
 
     return Profile(**kwargs)
 

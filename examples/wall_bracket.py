@@ -11,6 +11,7 @@ from aicad import (
 
 
 class WallBracket(Part):
+    process = "fdm"  # printed: the FDM lints (thin-wall, overhang, build volume) apply
     width: Length = 40 * mm
     depth: Length = 30 * mm
     height: Length = 50 * mm

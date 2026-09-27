@@ -132,6 +132,12 @@ def _class_source(cls) -> str | None:
 
 
 class Part(Node):
+    # How the part is made and what of (`aicad.process`, spec §3.1): plain
+    # class attributes, not params. None defers to the nearest ancestor that
+    # sets one, then to the project default (`[project]` in project.toml).
+    process: str | None = None  # one of `aicad.process.PROCESSES`
+    material: str | None = None  # a built-in material or a `[materials.<name>]`
+
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
     _param_specs: dict[str, tuple[str, object, object]] = {}

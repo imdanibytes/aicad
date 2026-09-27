@@ -29,6 +29,8 @@ STOPPING = frozenset({
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
+    # a part's `process` or `material` names none aicad or the project knows (`aicad.process`)
+    "unknown-process", "unknown-material",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
     # loading a part file and applying overrides (`aicad.project`), and
     # changing a feature after its part was recorded

@@ -24,7 +24,9 @@ What each name measures (all in world coordinates, as placed):
   within 1e-6), `.count` (number of faces). The bare path gives each of
   these that applies, as a dict.
 - a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
-  over every placed solid of its subtree. The bare path gives all three.
+  over every placed solid of its subtree. The bare path gives all three,
+  plus the part's effective `process` and `material` (`aicad.process`; the
+  material None for the project's anonymous one).
 - `distance(a, b)`: the minimum distance between two parts or face sets.
   `angle(a, b)`: between the normals of two planar face sets (0..180deg),
   or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face
@@ -34,9 +36,12 @@ What each name measures (all in world coordinates, as placed):
 A path is a full path from the root (`rig.post.rod.side`) or, when that
 names nothing, one relative to the root (`post.rod.side`). A trailing name
 that is a property is always the property (a feature named `area` cannot
-end a path). `mass` is the volume times the profile's density (`[material]
-density` in `project.toml`, default PLA's 1.24g/cm³): the `profile`
-argument, else the build's (`BuildResult.profile`), else the default."""
+end a path). `mass` sums, over each part body in the subtree, its volume
+times the density of that part's own effective material (`aicad.process.
+material_of`: a named material, or the anonymous `[material] density`,
+default PLA's 1.24g/cm³), under the `profile` argument, else the build's
+(`BuildResult.profile`), else the default. Its location is the centre of
+mass."""
 import difflib
 import math
 from dataclasses import dataclass
@@ -60,6 +65,7 @@ from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
 from aicad.paths import UnknownPathError, resolve
+from aicad.process import material_of, process_of
 from aicad.profile import Profile
 
 _TOL = 1e-6  # mm and unit-vector components: radii and directions closer than this agree
@@ -95,8 +101,8 @@ def measure(result, expr: str, *, profile: Profile | None = None) -> dict:
         tree = parse(expr)
         if result.built is None:
             raise NotMeasurable("the build failed, so nothing was evaluated to measure; fix its errors first")
-        density = (profile or getattr(result, "profile", None) or Profile()).density
-        value, location = _Evaluator(result.built, density).expr(tree)
+        profile = profile or getattr(result, "profile", None) or Profile()
+        value, location = _Evaluator(result.built, profile).expr(tree)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
             raise
@@ -166,9 +172,15 @@ def _find(node: Built, part: Part) -> Built | None:
     return None
 
 
+def _nodes(node: Built):
+    yield node
+    for child in node.children.values():
+        yield from _nodes(child)
+
+
 class _Evaluator:
-    def __init__(self, built: Built, density: Quantity):
-        self.built, self.density = built, density
+    def __init__(self, built: Built, profile: Profile):
+        self.built, self.profile = built, profile
 
     # paths
 
@@ -250,6 +262,9 @@ class _Evaluator:
                 continue
             out[name] = value
             location = location if location is not None else where
+        if target.part is not None:
+            out["process"] = process_of(target.part.part, self.profile).value
+            out["material"] = material_of(target.part.part, self.profile).value
         return out, location
 
     def prop(self, target: _Target, name: str, column: int | None) -> tuple[object, object]:
@@ -273,10 +288,26 @@ class _Evaluator:
     def part_prop(self, target: _Target, name: str) -> tuple[object, object]:
         if name == "bbox":
             return _bbox(target.shape)
+        if name == "mass":
+            return self.mass(target.part)
         volume, center = _volume(target.shape)
-        if name == "volume":
-            return _q(volume, "volume"), center
-        return _q(volume / 1000 * self.density.value, "mass"), center  # mm³ -> cm³, times g/cm³
+        return _q(volume, "volume"), center
+
+    def mass(self, subtree: Built) -> tuple[object, object]:
+        """Each body's volume times its own part's material density, summed;
+        the location is the centre of mass."""
+        bodies = [(n.body.shape, material_of(n.part, self.profile).density.value)
+                  for n in _nodes(subtree) if n.body is not None]
+        if len({density for _, density in bodies}) == 1:  # one material: the compound's centroid
+            volume, center = _volume(_compound(shape for shape, _ in bodies))
+            return _q(volume / 1000 * bodies[0][1], "mass"), center  # mm³ -> cm³, times g/cm³
+        total, moment = 0.0, [0.0, 0.0, 0.0]
+        for shape, density in bodies:
+            volume, center = _volume(shape)
+            grams = volume / 1000 * density
+            total += grams
+            moment = [m + grams * c for m, c in zip(moment, center)]
+        return _q(total, "mass"), _round([m / total for m in moment]) if total else None
 
     def face_prop(self, target: _Target, name: str) -> tuple[object, object]:
         area, center = _surface(target.shape)

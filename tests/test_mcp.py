@@ -216,6 +216,27 @@ def test_an_unknown_file_is_an_error(tools, enclosure):
     assert result.is_error and result.structured_content["build"]["ok"] is False
 
 
+LOADS_MISSING = """
+from aicad import Part, load_part_class
+
+
+class LoadsMissing(Part):
+    def build(self):
+        load_part_class("parts/missing.py")
+"""
+
+
+def test_a_bad_target_raised_while_building_is_not_a_request_error(tools, enclosure):
+    """`bad-target` from the part's own code (it has a tree) is the model's
+    failure; only a target the request named that would not load is the
+    request's."""
+    (enclosure / "parts" / "loads.py").write_text(LOADS_MISSING)
+    result = call(tools.build, file="parts/loads.py")
+    [d] = result.structured_content["diagnostics"]
+    assert d["code"] == "bad-target" and result.structured_content["tree"] is not None
+    assert not result.is_error
+
+
 def test_an_action_error_from_the_input_is_an_error(tools, enclosure):
     result = call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.")
     assert result.is_error

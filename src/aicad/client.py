@@ -270,7 +270,7 @@ class WorkerClient:
             reply, _ = self._request({"action": "ping"})
             if reply is _CANCELLED:  # `cancel()` from another thread
                 self._stop(kill=True)
-                out = _synthetic(failure_diagnostic(progress=None, target="ping", cancelled=True), None)
+                out = synthetic_reply(failure_diagnostic(progress=None, target="ping", cancelled=True), None)
                 out["action"] = None
                 return out
             if not isinstance(reply, dict):
@@ -313,7 +313,7 @@ class WorkerClient:
             else:
                 code = self._stop(kill=False)
                 diagnostic = failure_diagnostic(progress=last, target=target, returncode=code)
-            out = _synthetic(diagnostic, params.get("root"), target)
+            out = synthetic_reply(diagnostic, params.get("root"), target)
             if action != "build":
                 out["action"] = None
             return out
@@ -473,7 +473,7 @@ def project_root(root, target: str | None) -> Path | None:
     return find_root(path if path.is_absolute() else Path.cwd() / path)
 
 
-def _synthetic(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
+def synthetic_reply(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
     """The reply for a build the worker never answered: the shape of a
     worker `result` reply (`BuildResult.to_dict()` with the one error, no
     cache), its text relative to the project root."""

@@ -222,13 +222,15 @@ def _query(result, params) -> dict:
 
 
 def _render(result, params) -> dict:
+    from aicad.kernel.query import resolve_path
     from aicad.kernel.render import render
 
     part = params["part"]
-    if part is not None and result.tree is not None:  # full, or relative to the root (as `export` takes it)
-        root_path = result.tree["path"]
-        if part != root_path and not part.startswith(root_path + "."):
-            part = f"{root_path}.{part}"
+    if part is not None and result.built is not None:  # full, or relative to the root (as `export` takes it)
+        try:
+            part = resolve_path(result.built, part)[0]
+        except AicadError:
+            pass  # render() names it: no such part in this build
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=params["highlight"], labels=params["labels"], section=params["section"])
     return {"views": [{

@@ -180,6 +180,19 @@ def test_render_returns_base64_pngs(worker, enclosure):
         assert isinstance(view["legend"], list) and isinstance(view["markers"], list)
 
 
+@pytest.mark.parametrize("part", ["enclosure.lid", "lid"])
+def test_render_takes_a_part_path_full_or_relative_to_the_root(worker, enclosure, part):
+    out = _act(worker, enclosure, "render", views=["top"], size=[32, 32], part=part)["action"]
+    assert "error" not in out, out
+    assert [v["view"] for v in out["views"]] == ["top"]
+
+
+def test_render_of_an_unknown_part_is_bad_target(worker, enclosure):
+    out = _act(worker, enclosure, "render", views=["top"], size=[32, 32], part="lidd")["action"]
+    assert out["error"]["code"] == "bad-target"
+    assert out["error"]["message"].startswith("lidd: no such part in this build")
+
+
 def test_a_render_error_is_an_action_error_not_an_exception(worker, enclosure):
     out = _act(worker, enclosure, "render", views=["sideways"])["action"]
     assert out["error"]["code"] == "bad-render-args"

@@ -61,7 +61,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
-from aicad.client import WorkerClient, WorkerError, _synthetic, project_root
+from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
                            legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
@@ -207,7 +207,7 @@ class AicadTools:
         except WorkerError as err:
             log.warning("%s failed: %s", action, err)
             target = file or action
-            reply = _synthetic(Diagnostic(ERROR, INTERNAL_CODE, target, str(err)), root, file)
+            reply = synthetic_reply(Diagnostic(ERROR, INTERNAL_CODE, target, str(err)), root, file)
             if action != "build":
                 reply["action"] = None
             return reply, True
@@ -452,15 +452,17 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     """Whether the request itself was wrong (`isError`): the action's error
     `code` is a request error (`REQUEST_ERRORS`), or a write failure under
     the `out` it gave; or the build could not load the target
-    (`bad-target`), or refused one of its `overrides` (`bad-override`, or
-    `unknown-param` naming an override key)."""
+    (`bad-target` with no tree: raised by the part's own code, a tree was
+    recorded and it is the model's failure), or refused one of its
+    `overrides` (`bad-override`, or `unknown-param` naming an override key)."""
     if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
         return True
     overrides = params.get("overrides") or {}
+    unloaded = result.get("tree") is None
     for d in result["diagnostics"]:
         if d["level"] != ERROR:
             continue
-        if d["code"] == "bad-target" or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides):
+        if (d["code"] == "bad-target" and unloaded) or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides):
             return True
     return False
 

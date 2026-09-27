@@ -241,22 +241,22 @@ def test_a_nested_record_returning_emits_no_progress_line(enclosure):
 
 
 def test_a_synthetic_failure_has_the_result_keys(rig):
-    from aicad.client import _synthetic, failure_diagnostic
+    from aicad.client import synthetic_reply, failure_diagnostic
 
-    reply = _synthetic(failure_diagnostic(progress=None, target="parts/rig.py", returncode=-11), rig)
+    reply = synthetic_reply(failure_diagnostic(progress=None, target="parts/rig.py", returncode=-11), rig)
     json.dumps(reply, allow_nan=False)
     assert reply["schema"] == 1 and set(reply) == {"schema", "result", "text", "cache"}
     assert set(reply["result"]) == RESULT_KEYS
 
 
 def test_a_synthetic_failure_reads_relative_to_the_project_root(rig, tmp_path, monkeypatch):
-    from aicad.client import _synthetic, failure_diagnostic
+    from aicad.client import synthetic_reply, failure_diagnostic
 
     monkeypatch.chdir(tmp_path)
     source = f"{rig / 'parts' / 'rig.py'}:16"
     progress = {"stage": "record", "part": "rig", "source": source}
     target = str(rig / "parts" / "rig.py")
-    reply = _synthetic(failure_diagnostic(progress=progress, target=target, returncode=-11), None, target)
+    reply = synthetic_reply(failure_diagnostic(progress=progress, target=target, returncode=-11), None, target)
     assert reply["text"].startswith("parts/rig.py:16")
 
 

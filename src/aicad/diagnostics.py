@@ -71,7 +71,9 @@ ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten"})
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;
 # also the build cache's own errors (`aicad.kernel.serialize`), which only
 # ever turn into a cache miss, and `worker-error` (`aicad.client`: the build
-# worker failed to start, broke the protocol or hit an aicad bug).
+# worker failed to start, broke the protocol or hit an aicad bug). Unlike the
+# others, `worker-error` does reach the AI: the MCP server shows it as the
+# one error of a crash-shaped reply, with `isError` set (spec §6).
 INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch",
                       "worker-error"})
 

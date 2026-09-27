@@ -52,3 +52,16 @@ def assert_volume(before, after, direction):
     change = volume(after.shape) - volume(before.shape)
     expected = {"down": change < 0, "up": change > 0, "changed": change != 0}[direction]
     assert expected, f"volume change {change}, expected {direction}"
+
+
+def assert_frames_on_faces(part, tol=1e-6):
+    """Every surviving nominal frame lies in its face's plane: each face still
+    carrying the tag is planar, its outward normal is `frame.n`, and its
+    centroid is on the frame's plane (`(centroid - origin) . n == 0`)."""
+    for tag, frame in part.frames.items():
+        for key in part.table.faces_with(tag):
+            assert is_planar(key.face), f"{tag} has a nominal frame but a curved face"
+            normal = plane_normal(key.face)
+            assert all(abs(a - b) <= tol for a, b in zip(normal, frame.n)), f"{tag}: face normal {normal} != {frame.n}"
+            offset = sum((c - o) * n for c, o, n in zip(centroid(key.face), frame.origin, frame.n))
+            assert abs(offset) <= tol * max(1.0, *map(abs, frame.origin)), f"{tag}: face is {offset} off its frame plane"

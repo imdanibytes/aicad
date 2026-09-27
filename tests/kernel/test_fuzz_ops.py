@@ -12,11 +12,19 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, is_valid
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
+from aicad.kernel.frames import Frame, mate_transform
+from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import (
-    assert_all_faces_tagged, assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid,
-    assert_volume,
+    assert_all_faces_tagged, assert_frames_on_faces, assert_nominal_frames_preserved, assert_planes_preserved,
+    assert_single_solid, assert_volume,
+)
+
+# A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
+# frames must still lie on their faces after the part is moved.
+_SPIN = mate_transform(
+    Frame((7.0, -3.0, 11.0), (0.0, 0.0, -1.0), (0.0, -1.0, 0.0), (-1.0, 0.0, 0.0)),
+    Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
 )
 
 size = st.floats(10, 60)
@@ -68,6 +76,8 @@ def run_program(program) -> int:
     step. Returns how many steps completed (were not skipped)."""
     (w, d, h), steps = program
     part = box("base", w, d, h)
+    assert_frames_on_faces(part)
+    assert_frames_on_faces(moved(part, _SPIN))
     completed = 0
     for i, (op, u, v, amount, pick) in enumerate(steps):
         try:
@@ -81,6 +91,8 @@ def run_program(program) -> int:
         assert_all_faces_tagged(after)
         assert_planes_preserved(part, after)
         assert_nominal_frames_preserved(part, after)
+        assert_frames_on_faces(after)
+        assert_frames_on_faces(moved(after, _SPIN))
         assert_volume(part, after, direction)
         part = after
         completed += 1

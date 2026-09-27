@@ -15,7 +15,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.faces import area, centroid, faces_of
 from aicad.kernel.fingerprint import fingerprint
-from aicad.kernel.serialize import MAGIC, SerializeError, dump_tagged, graph_paths, load_tagged
+from aicad.kernel.serialize import MAGIC, SerializeError, _pack, _unpack, dump_tagged, graph_paths, load_tagged
 
 
 class Tray(Part):
@@ -41,20 +41,27 @@ def _round_trip(part: Part, body=None):
     return body, load_tagged(dump_tagged(body, path_of), node_of)
 
 
-def test_format_is_magic_header_length_json_header_and_brep():
+DIGEST = 32  # sha256 of everything after it: header length, header and BRep
+
+
+def test_format_is_magic_digest_header_length_json_header_and_brep():
+    import hashlib
+
     part = Tray()
     body = evaluate(part).body
     path_of, _ = graph_paths(part)
     data = dump_tagged(body, path_of)
     assert data.startswith(MAGIC)
-    (length,) = struct.unpack(">I", data[len(MAGIC):len(MAGIC) + 4])
-    header = json.loads(data[len(MAGIC) + 4:len(MAGIC) + 4 + length])
+    start = len(MAGIC) + DIGEST
+    assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
+    (length,) = struct.unpack(">I", data[start:start + 4])
+    header = json.loads(data[start + 4:start + 4 + length])
     assert header["format"] == 1
     assert {"faces", "frames", "last_change"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
     assert set(first_tag) == {"f", "r", "s"} and isinstance(first_tag["f"], str)
-    brep = data[len(MAGIC) + 4 + length:]
+    brep = data[start + 4 + length:]
     shape = TopoDS_Shape()
     BinTools.Read_s(shape, io.BytesIO(brep))
     assert len(faces_of(shape)) == len(faces_of(body.shape))
@@ -171,7 +178,25 @@ def test_paths_are_relative_to_the_part_so_any_parent_can_reuse_them():
     assert fresh.base.top.tag in loaded.table.all_tags()
 
 
-@pytest.mark.parametrize("damage", ["empty", "garbage", "truncated", "flipped", "bad-json", "bad-magic"])
+def _pack_raw(header: bytes, data: bytes) -> bytes:
+    """A correctly signed entry with an arbitrary header, keeping `data`'s BRep."""
+    import hashlib
+
+    _, brep = _unpack(data)
+    body = struct.pack(">I", len(header)) + header + brep
+    return MAGIC + hashlib.sha256(body).digest() + body
+
+
+def _tamper_header(data: bytes) -> bytes:
+    """One byte of the JSON header changed, the digest left as it was."""
+    start = len(MAGIC) + DIGEST + 4
+    i = data.index(b'"top"', start) + 1
+    return data[:i] + b"T" + data[i + 1:]
+
+
+@pytest.mark.parametrize(
+    "damage", ["empty", "garbage", "truncated", "flipped", "bad-json", "bad-magic", "header-byte"],
+)
 def test_corrupt_data_is_a_serialize_error(damage):
     part = Tray()
     body = evaluate(part).body
@@ -182,7 +207,8 @@ def test_corrupt_data_is_a_serialize_error(damage):
         "garbage": b"\x00\x01garbage" * 20,
         "truncated": data[: len(data) - 200],
         "flipped": data[:-100] + bytes([data[-100] ^ 0xFF]) + data[-99:],
-        "bad-json": MAGIC + struct.pack(">I", 5) + b"{nope" + data[len(MAGIC) + 4:],
+        "bad-json": _pack_raw(b"{nope", data),
+        "header-byte": _tamper_header(data),
         "bad-magic": b"XXXX" + data[len(MAGIC):],
     }[damage]
     with pytest.raises(SerializeError) as info:
@@ -198,3 +224,46 @@ def test_a_part_without_a_body_round_trips_as_none():
     part = Empty()
     path_of, node_of = graph_paths(part)
     assert load_tagged(dump_tagged(None, path_of), node_of) is None
+
+
+def test_a_frame_changed_in_the_header_is_refused():
+    """The digest covers the header too: a frame moved by 1mm (valid JSON,
+    same length) is corrupt, not a silently shifted mate."""
+    part = Tray()
+    body = evaluate(part).body
+    path_of, node_of = graph_paths(part)
+    data = dump_tagged(body, path_of)
+    header, brep = _unpack(data)
+    frame = next(f for tag, f in header["frames"] if tag["f"] == "base" and tag["r"] == "top")
+    text = json.dumps(frame[0], separators=(",", ":")).encode()
+    frame[0][2] += 1.0
+    moved = json.dumps(frame[0], separators=(",", ":")).encode()
+    assert text in data and len(text) == len(moved)
+    with pytest.raises(SerializeError) as info:
+        load_tagged(data.replace(text, moved), node_of)
+    assert info.value.code == "cache-corrupt"
+
+
+def test_a_header_listing_too_few_faces_is_refused():
+    part = Tray()
+    body = evaluate(part).body
+    path_of, node_of = graph_paths(part)
+    header, brep = _unpack(dump_tagged(body, path_of))
+    header["faces"] = header["faces"][1:]
+    with pytest.raises(SerializeError) as info:
+        load_tagged(_pack(header, brep), node_of)
+    assert info.value.code == "cache-corrupt"
+
+
+def test_a_body_header_without_brep_is_refused():
+    """"No body" is explicit in the header, never inferred from missing
+    BRep bytes: a signed entry whose BRep went missing is corrupt."""
+    part = Tray()
+    path_of, node_of = graph_paths(part)
+    header, _ = _unpack(dump_tagged(evaluate(part).body, path_of))
+    assert header["body"] is True
+    with pytest.raises(SerializeError) as info:
+        load_tagged(_pack(header, b""), node_of)
+    assert info.value.code == "cache-corrupt"
+    empty, brep = _unpack(dump_tagged(None, path_of))
+    assert empty["body"] is False and brep == b""

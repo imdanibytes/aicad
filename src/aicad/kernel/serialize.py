@@ -1,26 +1,28 @@
 """Tagged shapes to bytes and back (spec §5.3, "identity in memory, paths on
 disk"). Never pickles: the format is JSON plus OCCT's binary BRep.
 
-    MAGIC | header length (4 bytes, big-endian) | JSON header | BRep bytes
+    MAGIC | sha256 (32 bytes) | header length (4 bytes, big-endian) | JSON header | BRep bytes
 
+The sha256 covers everything after it (length, header and BRep), so a
+damaged entry is refused before OCCT ever reads it (a bad read can crash
+OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
     {"format": 1,
+     "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
-     "last_change": [[tag_json, feature_path], ...],
-     "brep_sha256": hex digest of the BRep bytes, or null for no body}
+     "last_change": [[tag_json, feature_path], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
   the read-back shape (tested in `tests/kernel/test_serialize.py`). Every
-  face of the tag table is listed, untagged ones too (with no tags).
+  face of the shape is listed, untagged ones too (with no tags); a header
+  listing a different number of faces is refused.
 - `tag_json` is `{"f": feature_path, "r": role, "s": null | tag_json |
   [tag_json, ...]}`; sources nest.
 - Frames are plain floats, and only those of tags still on some face are
-  kept, which drops a hole's tool-primitive tags.
-- `brep_sha256` guards the BRep bytes: a damaged entry is refused before
-  OCCT ever reads it (a bad read can crash OCCT, not just raise).
+  kept (`prune_frames`), which drops a hole's tool-primitive tags.
 
 Feature paths come from `path_of(node)` and go back through `node_of(path)`,
 which resolves them in the freshly recorded feature graph. `graph_paths(part)`
@@ -51,6 +53,7 @@ from aicad.refs.tags import Tag, TagTable
 
 MAGIC = b"AICB"
 FORMAT = 1
+_DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
 
@@ -156,13 +159,20 @@ def _read_brep(data: bytes) -> TopoDS_Shape:
 # --- dump / load -------------------------------------------------------------------------------
 
 
+def prune_frames(ts: TaggedShape) -> TaggedShape:
+    """`ts` with only the frames of tags still on some face: what a cache
+    entry keeps (a hole's tool-primitive tags go)."""
+    live = ts.table.all_tags()
+    frames = {tag: frame for tag, frame in ts.frames.items() if tag in live}
+    return ts if len(frames) == len(ts.frames) else TaggedShape(ts.shape, ts.table, frames)
+
+
 def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> bytes:
     """`ts` as bytes (see the module docstring); `None` (a part with no body
     of its own) is stored too. Raises `cache-mismatch` if a tag's feature
-    has no path, or a tagged face is not a face of the shape."""
+    has no path, or the tag table does not cover exactly the shape's faces."""
     if ts is None:
-        header = {"format": FORMAT, "faces": [], "frames": [], "last_change": [], "brep_sha256": None}
-        return _pack(header, b"")
+        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": []}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -171,6 +181,8 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
             raise _mismatch("a tagged face is not a face of the shape")
         entries.append([index, _sorted_tags(tags, path_of)])
     entries.sort(key=lambda e: e[0])
+    if len({e[0] for e in entries}) != faces.Extent():
+        raise _mismatch("the tag table does not list every face of the shape")
     live = ts.table.all_tags()
     frames = [
         [_tag_json(tag, path_of), [list(map(float, v)) for v in (f.origin, f.u, f.v, f.n)]]
@@ -181,26 +193,31 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
     brep = _write_brep(ts.shape)
     header = {
         "format": FORMAT,
+        "body": True,
         "faces": entries,
         "frames": sorted(frames, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
-        "brep_sha256": hashlib.sha256(brep).hexdigest(),
     }
     return _pack(header, brep)
 
 
 def _pack(header: dict, brep: bytes) -> bytes:
     text = json.dumps(header, sort_keys=True, separators=(",", ":")).encode()
-    return MAGIC + _LENGTH.pack(len(text)) + text + brep
+    payload = _LENGTH.pack(len(text)) + text + brep
+    return MAGIC + hashlib.sha256(payload).digest() + payload
 
 
 def _unpack(data: bytes) -> tuple[dict, bytes]:
     if not isinstance(data, (bytes, bytearray)) or not data.startswith(MAGIC):
         raise SerializeError("not an aicad cache entry")
-    start = len(MAGIC) + _LENGTH.size
+    data = bytes(data)
+    begin = len(MAGIC) + _DIGEST
+    start = begin + _LENGTH.size
     if len(data) < start:
         raise SerializeError("truncated entry")
-    (length,) = _LENGTH.unpack(data[len(MAGIC):start])
+    if hashlib.sha256(data[begin:]).digest() != data[len(MAGIC):begin]:
+        raise SerializeError("checksum mismatch")
+    (length,) = _LENGTH.unpack(data[begin:start])
     if len(data) < start + length:
         raise SerializeError("truncated entry")
     try:
@@ -209,14 +226,7 @@ def _unpack(data: bytes) -> tuple[dict, bytes]:
         raise SerializeError("unreadable header") from err
     if not isinstance(header, dict) or header.get("format") != FORMAT:
         raise SerializeError(f"unknown entry format {header.get('format') if isinstance(header, dict) else None!r}")
-    brep = bytes(data[start + length:])
-    digest = header.get("brep_sha256")
-    if digest is None:
-        if brep:
-            raise SerializeError("unexpected BRep bytes")
-    elif hashlib.sha256(brep).hexdigest() != digest:
-        raise SerializeError("BRep checksum mismatch")
-    return header, brep
+    return header, data[start + length:]
 
 
 def _floats(values, n: int) -> tuple[float, ...]:
@@ -233,18 +243,25 @@ def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape 
     (which raises `cache-mismatch` for an unknown path). Raises
     `cache-corrupt` for bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    if header.get("brep_sha256") is None:
+    body = header.get("body")
+    if body is False:
+        if brep or header.get("faces"):
+            raise SerializeError("an entry without a body has BRep bytes or faces")
         return None
+    if body is not True or not brep:
+        raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
         faces_json, frames_json, changes_json = header["faces"], header["frames"], header["last_change"]
     except KeyError as err:
         raise SerializeError(f"header lacks {err}") from err
     shape = _read_brep(brep)
     face_map = _face_map(shape)
+    if not isinstance(faces_json, list) or len(faces_json) != face_map.Extent():
+        raise SerializeError("the header does not list every face of the shape")
     faces = {}
     try:
         for index, tags in faces_json:
-            if not isinstance(index, int) or not 1 <= index <= face_map.Extent():
+            if type(index) is not int or not 1 <= index <= face_map.Extent():
                 raise SerializeError(f"face index {index!r} out of range")
             faces[FaceKey(TopoDS.Face(face_map.FindKey(index)))] = frozenset(_tag(t, node_of) for t in tags)
         frames = {}
@@ -253,4 +270,6 @@ def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape 
         last_change = {_tag(tag, node_of): node_of(path) for tag, path in changes_json}
     except (TypeError, ValueError) as err:
         raise SerializeError(f"malformed header: {err}") from err
+    if len(faces) != face_map.Extent():
+        raise SerializeError("the header lists a face twice")
     return TaggedShape(shape, TagTable(faces, last_change), frames)

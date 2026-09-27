@@ -29,7 +29,13 @@ mates are re-applied on every build, which is cheap. Entries are
 - `data`: `[path, sha256]` of project data files read with
   `aicad.read_project_file()`, by the part while it recorded or by one of
   its source modules at import time;
-- `profile`: a canonical dump of the profile the part was recorded under;
+- `profile`: a canonical dump of the profile fields the part read while
+  it recorded (`Part.record()` collects them with
+  `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
+  `clearance()`), under the profile it was recorded under. A field only
+  the lints read (`min_wall`, `max_overhang`, `print_direction`,
+  `build_volume`) is not keyed, so changing it misses nothing; a child's
+  reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the whole
   aicad package (engine and catalog), build123d's and OCP's versions, and
   the entry format;
@@ -276,8 +282,11 @@ def _canonical(value) -> object:
     return repr(value)
 
 
-def _profile_dump(profile: Profile) -> list[list[object]]:
-    return [[f.name, _canonical(getattr(profile, f.name))] for f in sorted(fields(profile), key=lambda f: f.name)]
+def _profile_dump(profile: Profile, read=None) -> list[list[object]]:
+    """`[name, canonical value]` of the profile fields in `read` (every
+    field when None), sorted by name."""
+    names = sorted(f.name for f in fields(profile) if read is None or f.name in read)
+    return [[name, _canonical(getattr(profile, name))] for name in names]
 
 
 def _defining_module(cls: type):
@@ -324,7 +333,8 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "params": sorted([name, repr(value)] for name, value in part.params().items()),
         "external": sorted([name, repr(value)] for name, value in external.items() if not isinstance(value, Node)),
         "data": sorted([path, digest] for path, digest in data.items()),
-        "profile": _profile_dump(profile),
+        # only the fields its recording read (all of them if unknown)
+        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads")),
         "versions": _versions(),
         "children": children,
     }

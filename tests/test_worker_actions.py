@@ -1,0 +1,513 @@
+"""The worker's action registry (plan 1d Task 6, spec §5.6, §6): every IDE
+action runs in the worker; the `needs_build` ones build first (normally a
+cache hit) and act on that result in the same request. Parameters are
+checked in one place; a user mistake is always `action.error`, never an
+exception. `WorkerClient.cancel()` stops a request from another thread.
+And a part's cache key holds only the profile fields it read."""
+import base64
+import io
+import json
+import shutil
+import threading
+from pathlib import Path
+
+import pytest
+
+from aicad.cache import BuildCache
+from aicad.diagnostics import format_result
+from aicad.project import build_file
+
+FIXTURES = Path(__file__).parent / "fixtures" / "projects"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.fixture
+def enclosure(tmp_path) -> Path:
+    return Path(shutil.copytree(FIXTURES / "enclosure", tmp_path / "enclosure"))
+
+
+@pytest.fixture
+def worker_project(tmp_path) -> Path:
+    return Path(shutil.copytree(FIXTURES / "worker", tmp_path / "worker"))
+
+
+@pytest.fixture
+def worker():
+    from aicad.worker import Worker
+
+    return Worker(io.StringIO())
+
+
+@pytest.fixture(scope="module")
+def client():
+    from aicad.client import WorkerClient
+
+    with WorkerClient() as c:
+        yield c
+
+
+def _lines(worker, request) -> list[dict]:
+    worker.out.seek(0)
+    worker.out.truncate()
+    worker.handle(request if isinstance(request, str) else json.dumps(request))
+    return [json.loads(line) for line in worker.out.getvalue().splitlines()]
+
+
+def _handle(worker, request) -> dict:
+    return _lines(worker, request)[-1]
+
+
+def _act(worker, enclosure, action, **params) -> dict:
+    reply = _handle(worker, {"id": 1, "action": action, "target": "parts/enclosure.py", "root": str(enclosure),
+                             **params})
+    assert "error" not in reply, reply
+    return reply
+
+
+def _write(root: Path, files: dict[str, str]) -> Path:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+# --- the registry ---------------------------------------------------------------------------------
+
+
+def test_the_registry_names_every_action():
+    from aicad.actions import ACTIONS
+
+    assert set(ACTIONS) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog", "ping"}
+    assert {name for name, a in ACTIONS.items() if a.needs_build} == {
+        "build", "inspect", "measure", "query", "render", "export"}
+
+
+def test_build_keeps_its_reply_shape(worker, enclosure):
+    reply = _act(worker, enclosure, "build")
+    assert set(reply) == {"schema", "id", "result", "text", "cache"}
+    local = build_file("parts/enclosure.py", root=enclosure, cache=BuildCache(None))
+    assert reply["result"] == json.loads(json.dumps(local.to_dict()))
+    assert reply["text"] == format_result(local, root=enclosure)
+
+
+def test_an_action_reply_is_the_build_plus_the_action(worker, enclosure):
+    lines = _lines(worker, {"id": 3, "action": "measure", "target": "parts/enclosure.py", "root": str(enclosure),
+                            "expr": "enclosure.lid.volume"})
+    reply = lines[-1]
+    assert set(reply) == {"schema", "id", "result", "text", "cache", "action"}
+    assert reply["result"]["ok"] and reply["result"]["schema"] == 1
+    assert reply["action"]["schema"] == 1
+    # the last progress line says the worker was acting
+    progress = [m["progress"] for m in lines if "progress" in m]
+    assert progress[-1] == {"stage": "act", "action": "measure", "part": "enclosure", "source": None}
+
+
+def test_ping_is_unchanged(worker):
+    reply = _handle(worker, {"id": 2, "action": "ping"})
+    assert set(reply) == {"schema", "id", "pong", "pid"} and reply["pong"] is True
+
+
+# --- each action ----------------------------------------------------------------------------------
+
+
+def test_measure(worker, enclosure):
+    out = _act(worker, enclosure, "measure", expr="enclosure.lid.volume")["action"]
+    assert out["schema"] == 1 and out["expr"] == "enclosure.lid.volume"
+    assert out["value"] == {"value": 4800.0, "unit": "mm3"}
+
+
+def test_a_bad_measure_expression_is_an_action_error(worker, enclosure):
+    out = _act(worker, enclosure, "measure", expr="enclosure.lid.")["action"]
+    assert out["error"]["code"] == "bad-expression"
+
+
+def test_inspect_gives_the_tree(worker, enclosure):
+    out = _act(worker, enclosure, "inspect")["action"]
+    assert out["kind"] == "part" and out["path"] == "enclosure"
+    assert [c["path"] for c in out["node"]["children"]] == ["enclosure.lid", "enclosure.pcb"]
+
+
+@pytest.mark.parametrize("path, kind, full", [
+    ("enclosure.lid", "part", "enclosure.lid"),
+    ("lid", "part", "enclosure.lid"),
+    ("lid.plate", "feature", "enclosure.lid.plate"),
+    ("enclosure.top", "port", "enclosure.top"),
+    ("enclosure.lid.plate.top", "ref", "enclosure.lid.plate.top"),
+])
+def test_inspect_a_path(worker, enclosure, path, kind, full):
+    out = _act(worker, enclosure, "inspect", path=path)["action"]
+    assert (out["kind"], out["path"]) == (kind, full)
+    if kind == "part":
+        assert out["node"]["params"]["thickness"] == {"value": 2.0, "unit": "mm"}
+    if kind == "feature":
+        assert out["node"]["source"].endswith("enclosure.py:12")
+
+
+def test_inspect_an_unknown_path_is_an_action_error(worker, enclosure):
+    out = _act(worker, enclosure, "inspect", path="enclosure.lidd")["action"]
+    assert out["error"]["code"] == "unknown-path" and "enclosure.lid" in out["error"]["message"]
+
+
+def test_inspect_works_on_a_failed_build(worker, tmp_path):
+    root = _write(tmp_path / "p", {"project.toml": "", "parts/bad.py": (
+        "from aicad import Box, Part, mm\n\n\nclass Bad(Part):\n    def build(self):\n"
+        "        self.a = Box(5 * mm, 5 * mm, 5 * mm)\n        raise ValueError('nope')\n")})
+    reply = _handle(worker, {"id": 1, "action": "inspect", "target": "parts/bad.py", "root": str(root),
+                             "path": "bad.a"})
+    assert not reply["result"]["ok"]
+    assert reply["action"]["kind"] == "feature" and reply["action"]["path"] == "bad.a"
+
+
+def test_query_returns_faces_and_a_base64_png(worker, enclosure):
+    out = _act(worker, enclosure, "query", selector="faces(enclosure.lid, normal=+z)", render=True,
+               size=[80, 60])["action"]
+    [face] = out["faces"]
+    assert face["part"] == "enclosure.lid" and "enclosure.lid.plate.top" in face["tags"]
+    assert base64.b64decode(out["png"]).startswith(PNG_MAGIC)
+
+
+def test_a_bad_query_is_an_action_error(worker, enclosure):
+    out = _act(worker, enclosure, "query", selector="faces(enclosure.lid, colour=red)")["action"]
+    assert out["error"]["code"] == "bad-query"
+
+
+def test_render_returns_base64_pngs(worker, enclosure):
+    out = _act(worker, enclosure, "render", views=["iso", "top"], size=[64, 48], labels=True)["action"]
+    assert [v["view"] for v in out["views"]] == ["iso", "top"]
+    for view in out["views"]:
+        assert (view["width"], view["height"]) == (64, 48)
+        assert base64.b64decode(view["png"]).startswith(PNG_MAGIC)
+        assert isinstance(view["legend"], list) and isinstance(view["markers"], list)
+
+
+def test_a_render_error_is_an_action_error_not_an_exception(worker, enclosure):
+    out = _act(worker, enclosure, "render", views=["sideways"])["action"]
+    assert out["error"]["code"] == "bad-render-args"
+
+
+def test_acting_on_a_failed_build_is_an_action_error(worker):
+    root = FIXTURES / "errors"
+    reply = _handle(worker, {"id": 1, "action": "render", "target": "parts/two.py", "root": str(root)})
+    assert not reply["result"]["ok"]
+    assert reply["action"]["error"]["code"] == "needs-body"
+
+
+def test_export_writes_a_file_and_returns_its_path(worker, enclosure, tmp_path):
+    out = _act(worker, enclosure, "export", format="stl", out_dir=str(tmp_path / "out"))["action"]
+    [entry] = out["files"]
+    assert Path(entry["path"]).is_absolute() and Path(entry["path"]).is_file()
+    assert entry["path"] == str((tmp_path / "out" / "enclosure.stl").resolve())
+
+
+def test_a_bad_export_format_is_an_action_error(worker, enclosure):
+    out = _act(worker, enclosure, "export", format="obj")["action"]
+    assert out["error"]["code"] == "bad-export-args"
+
+
+def test_catalog(worker, enclosure):
+    reply = _handle(worker, {"id": 1, "action": "catalog", "query": "m3", "root": str(enclosure)})
+    assert set(reply) == {"schema", "id", "action"}
+    items = {item["name"]: item for item in reply["action"]["items"]}
+    assert set(items) == {"M3", "M3_HEATSET"}
+    assert items["M3"]["d"] == {"value": 3.0, "unit": "mm"}
+    assert items["M3"]["clearance"]["normal"] == {"value": pytest.approx(3.7), "unit": "mm"}
+    assert items["M3_HEATSET"]["bolt"] == "M3"
+
+
+def test_catalog_uses_the_projects_fits(worker, tmp_path):
+    root = _write(tmp_path / "p", {"project.toml": '[fits]\nclearance = "0.5mm"\n'})
+    reply = _handle(worker, {"id": 1, "action": "catalog", "query": "608", "root": str(root)})
+    [bearing] = reply["action"]["items"]
+    assert bearing["fit"]["press"] == {"value": pytest.approx(21.9), "unit": "mm"}
+    reply = _handle(worker, {"id": 1, "action": "catalog", "query": "M4", "root": str(root)})
+    bolt = next(i for i in reply["action"]["items"] if i["name"] == "M4")
+    assert bolt["clearance"]["normal"]["value"] == pytest.approx(5.0)
+
+
+# --- `test` over a directory ----------------------------------------------------------------------
+
+OK_PART = "from aicad import Box, Part, mm\n\n\nclass Good(Part):\n    def build(self):\n" \
+          "        self.b = Box(5 * mm, 5 * mm, 5 * mm)\n"
+HELPER = "WIDTH = 3\n"
+AMBIGUOUS = OK_PART + "\n\nclass Other(Part):\n    def build(self):\n        self.b = Box(1 * mm, 1 * mm, 1 * mm)\n"
+
+
+@pytest.fixture
+def suite(tmp_path) -> Path:
+    return _write(tmp_path / "suite", {"project.toml": "", "parts/good.py": OK_PART, "parts/helper.py": HELPER,
+                                       "parts/two.py": AMBIGUOUS, "parts/__init__.py": ""})
+
+
+def test_run_tests_builds_every_main_part_and_skips_helpers(suite):
+    from aicad.actions import run_tests
+
+    out = run_tests(suite, cache=BuildCache(None))
+    assert [p["target"] for p in out["parts"]] == ["parts/good.py", "parts/two.py"]
+    assert out["skipped"] == ["parts/helper.py"]
+    good, two = out["parts"]
+    assert good["ok"] and good["result"]["ok"] and good["text"].startswith("ok")
+    assert not two["ok"] and two["result"]["diagnostics"][0]["code"] == "ambiguous-part"
+    assert out["ok"] is False and out["root"] == str(suite.resolve())
+
+
+def test_run_tests_all_green(tmp_path):
+    from aicad.actions import run_tests
+
+    root = _write(tmp_path / "green", {"project.toml": "", "parts/good.py": OK_PART})
+    out = run_tests(root, determinism=True)
+    assert out["ok"] is True and out["parts"][0]["determinism"] == []
+
+
+def test_run_tests_without_a_parts_directory_is_an_error(tmp_path):
+    from aicad.actions import run_tests
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError, match="no parts/ directory"):
+        run_tests(tmp_path)
+
+
+def test_the_test_action(worker, suite):
+    reply = _handle(worker, {"id": 1, "action": "test", "dir": str(suite)})
+    assert set(reply) == {"schema", "id", "action"}
+    assert reply["action"]["ok"] is False and reply["action"]["skipped"] == ["parts/helper.py"]
+    again = _handle(worker, {"id": 2, "action": "test", "dir": str(suite)})
+    assert again["action"]["parts"][0]["result"]["cache"] == {"hits": ["good"], "misses": []}
+
+
+# --- validation -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("request_, message", [
+    ({"action": "measure", "target": "x.py"}, "measure needs an 'expr' string"),
+    ({"action": "measure", "target": "x.py", "expr": 3}, "measure needs an 'expr' string"),
+    ({"action": "measure", "expr": "a.volume"}, "measure needs a 'target' string"),
+    ({"action": "render", "target": "x.py", "size": [10]}, "size must be [width, height] in whole pixels"),
+    ({"action": "render", "target": "x.py", "views": [1]}, "views must be a view name or a list of them"),
+    ({"action": "render", "target": "x.py", "labels": "yes"}, "labels must be true or false"),
+    ({"action": "render", "target": "x.py", "section": "xy"}, "section must be an object or null"),
+    ({"action": "query", "target": "x.py", "selector": "a", "render": 1}, "render must be true or false"),
+    ({"action": "export", "target": "x.py"}, "export needs a 'format' string"),
+    ({"action": "inspect", "target": "x.py", "path": 7}, "path must be a string or null"),
+    ({"action": "catalog"}, "catalog needs a 'query' string"),
+    ({"action": "test"}, "test needs a 'dir' string"),
+    ({"action": "measure", "target": "x.py", "expr": "a", "colour": "red"},
+     "measure takes no 'colour' (it takes: target, overrides, root, debug, expr)"),
+    ({"action": "build", "target": "x.py", "overrides": [1]}, "overrides must be an object"),
+])
+def test_a_bad_parameter_is_a_worker_error_naming_it(worker, request_, message):
+    reply = _handle(worker, {"id": 9, **request_})
+    assert reply == {"schema": 1, "id": 9,
+                     "error": {"type": "WorkerError", "code": "worker-error", "message": message, "traceback": None}}
+
+
+def test_an_unknown_action_lists_the_actions(worker):
+    reply = _handle(worker, {"id": 1, "action": "fly"})
+    assert reply["error"]["message"].startswith("unknown action 'fly' (expected one of: build, test, inspect")
+
+
+def test_an_aicad_bug_in_an_action_is_a_worker_error_with_its_traceback(worker, enclosure, monkeypatch):
+    import aicad.actions
+
+    def broken(result, params):
+        raise RuntimeError("an aicad bug")
+
+    monkeypatch.setitem(aicad.actions.ACTIONS, "measure", aicad.actions.ACTIONS["measure"]._replace(fn=broken))
+    reply = _handle(worker, {"id": 1, "action": "measure", "target": "parts/enclosure.py", "root": str(enclosure),
+                             "expr": "enclosure.volume"})
+    assert reply["error"]["type"] == "RuntimeError" and "an aicad bug" in reply["error"]["traceback"]
+
+
+# --- the client -----------------------------------------------------------------------------------
+
+
+def test_call_is_the_generic_entry_point(client, enclosure):
+    reply = client.call("measure", target="parts/enclosure.py", root=str(enclosure), expr="enclosure.pcb.volume")
+    assert "id" not in reply
+    assert reply["action"]["value"]["value"] == pytest.approx(40 * 25 * 1.6)
+    assert client.call("catalog", query="608")["action"]["items"][0]["name"] == "BEARING_608"
+
+
+def test_build_then_act_sees_an_edit_in_the_same_client(client, tmp_path):
+    root = _write(tmp_path / "fresh", {"project.toml": "", "parts/blk.py": OK_PART})
+    first = client.call("measure", target="parts/blk.py", root=str(root), expr="good.volume")
+    assert first["action"]["value"]["value"] == pytest.approx(125)
+    (root / "parts" / "blk.py").write_text(OK_PART.replace("Box(5 * mm, 5 * mm, 5 * mm)", "Box(5 * mm, 5 * mm, 7 * mm)"))
+    second = client.call("measure", target="parts/blk.py", root=str(root), expr="good.volume")
+    assert second["action"]["value"]["value"] == pytest.approx(175)
+    assert second["result"]["cache"]["misses"] == ["good"]
+
+
+def test_the_client_wrappers(client, enclosure):
+    assert client.inspect("parts/enclosure.py", root=str(enclosure), path="lid")["action"]["kind"] == "part"
+    measured = client.measure("parts/enclosure.py", "enclosure.lid.volume", root=str(enclosure))
+    assert measured["action"]["value"]["value"] == pytest.approx(4800)
+    queried = client.query("parts/enclosure.py", "faces(enclosure.pcb, largest)", root=str(enclosure))
+    assert len(queried["action"]["faces"]) == 2
+    rendered = client.render("parts/enclosure.py", root=str(enclosure), views=["front"], size=[32, 32])
+    assert rendered["action"]["views"][0]["view"] == "front"
+    exported = client.export("parts/enclosure.py", "step", root=str(enclosure))
+    assert exported["action"]["files"][0]["path"] == str((enclosure / "out" / "enclosure.step").resolve())
+    assert client.catalog("heat")["action"]["items"][0]["kind"] == "insert"
+
+
+def test_a_crash_during_an_action_is_a_synthetic_reply_with_a_null_action(worker_project):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=2) as client:
+        reply = client.call("measure", target="parts/sleepy.py", root=str(worker_project), expr="sleepy.volume")
+    assert reply["action"] is None
+    assert reply["result"]["diagnostics"][0]["code"] == "kernel-timeout"
+
+
+# --- cancellation ---------------------------------------------------------------------------------
+
+
+def test_cancel_from_another_thread_stops_a_sleepy_build(worker_project, enclosure):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=120) as client:
+        client.ping()
+        pid = client.pid
+        timer = threading.Timer(1.5, client.cancel)
+        timer.start()
+        try:
+            reply = client.build("parts/sleepy.py", root=str(worker_project))
+        finally:
+            timer.cancel()
+        [d] = reply["result"]["diagnostics"]
+        assert d["code"] == "cancelled" and d["level"] == "error"
+        assert d["message"] == "the request was cancelled; the worker was restarted"
+        assert d["path"] == "sleepy"
+        assert reply["cache"] is None
+        again = client.build("parts/enclosure.py", root=str(enclosure))
+        assert again["result"]["ok"], again["text"]
+        assert client.pid != pid
+
+
+def test_cancel_with_nothing_in_flight_does_nothing():
+    from aicad.client import WorkerClient
+
+    with WorkerClient() as client:
+        assert client.cancel() is False
+        client.ping()
+        pid = client.pid
+        assert client.cancel() is False
+        assert client.pid == pid and client.ping()["pong"] is True
+
+
+def test_cancelled_is_a_stopping_code():
+    from aicad.diagnostics import STOPPING
+
+    assert "cancelled" in STOPPING
+
+
+# --- profile-field keying -------------------------------------------------------------------------
+
+KEYED = {
+    "parts/asm.py": """\
+from aicad import Box, Part, mm
+from parts.plain import Plain
+from parts.holed import Holed
+
+
+class Asm(Part):
+    def build(self):
+        self.floor = Box(60 * mm, 40 * mm, 3 * mm)
+        self.plain = Plain()
+        self.holed = Holed()
+
+
+__main_part__ = Asm
+""",
+    "parts/plain.py": """\
+from aicad import Box, Part, mm
+
+
+class Plain(Part):
+    def build(self):
+        self.block = Box(10 * mm, 10 * mm, 5 * mm)
+""",
+    "parts/holed.py": """\
+from aicad import M3, Box, Holes, Part, clearance, mm
+
+
+class Holed(Part):
+    def build(self):
+        self.block = Box(10 * mm, 10 * mm, 5 * mm)
+        self.hole = Holes(clearance(M3), at=[(0 * mm, 0 * mm)]).through(self.block.top)
+""",
+}
+
+
+def _stats(root: Path, cache: BuildCache) -> tuple[list[str], list[str]]:
+    result = build_file("parts/asm.py", root=root, cache=cache)
+    assert result.ok, str(result)
+    return sorted(result.cache["hits"]), sorted(result.cache["misses"])
+
+
+def test_a_lint_only_profile_change_keeps_every_part_a_hit(tmp_path):
+    root = _write(tmp_path / "keyed", {**KEYED, "project.toml": '[printer]\nmax_overhang = "45deg"\n'})
+    cache = BuildCache(None)
+    assert _stats(root, cache)[0] == []
+    (root / "project.toml").write_text('[printer]\nmax_overhang = "60deg"\nmin_wall = "1.2mm"\n'
+                                       'build_volume = ["100mm", "100mm", "100mm"]\n'
+                                       'print_direction = [0, 1, 0]\n\n[material]\ndensity = "1.05g/cm3"\n')
+    assert _stats(root, cache) == (["asm", "asm.holed", "asm.plain"], [])
+
+
+def test_a_fits_change_misses_only_the_parts_that_read_fits(tmp_path):
+    root = _write(tmp_path / "keyed", {**KEYED, "project.toml": ""})
+    cache = BuildCache(None)
+    _stats(root, cache)
+    (root / "project.toml").write_text('[fits]\nclearance = "0.5mm"\n')
+    assert _stats(root, cache) == (["asm.plain"], ["asm", "asm.holed"])
+
+
+def test_the_key_holds_only_the_fields_read_while_recording():
+    from aicad import M3, Box, Part, clearance, mm
+    from aicad.cache import key_material
+    from aicad.profile import Profile, active_profile
+
+    class Reads(Part):
+        def build(self):
+            self.b = Box(clearance(M3), 5 * mm, active_profile().density.value * mm)
+
+    class Nothing(Part):
+        def build(self):
+            self.b = Box(5 * mm, 5 * mm, 5 * mm)
+
+    assert [f[0] for f in key_material(Reads(), Profile())["profile"]] == ["density", "fits"]
+    assert key_material(Nothing(), Profile())["profile"] == []
+
+
+def test_a_childs_reads_are_its_own():
+    from aicad import M3, Box, Part, clearance, mm
+    from aicad.cache import key_material
+    from aicad.profile import Profile
+
+    class Child(Part):
+        def build(self):
+            self.b = Box(clearance(M3), 5 * mm, 5 * mm)
+
+    class Parent(Part):
+        def build(self):
+            self.b = Box(5 * mm, 5 * mm, 5 * mm)
+            self.c = Child()
+            self.c.b  # records the child inside the parent's build()
+
+    parent = Parent()
+    assert key_material(parent, Profile())["profile"] == []
+    assert [f[0] for f in key_material(parent.c, Profile())["profile"]] == ["fits"]
+
+
+def test_reading_the_profile_outside_a_recording_records_nothing():
+    from aicad.profile import Profile, recording_reads
+
+    p = Profile()
+    p.nozzle
+    with recording_reads() as reads:
+        p.min_wall
+        with recording_reads() as inner:
+            p.fits
+        p.nozzle
+    assert reads == {"min_wall", "nozzle"} and inner == {"fits"}

@@ -12,7 +12,7 @@ from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref,
 from aicad.core.units import Angle, Length, Quantity, require
 from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
-from aicad.profile import active_profile
+from aicad.profile import active_profile, recording_reads
 
 
 class ParamError(ModelError):
@@ -237,7 +237,12 @@ class Part(Node):
             _stage("record", self)
             token = _recording.set(self)
             try:
-                self.build()
+                # The profile fields this part's own build() reads (a
+                # child's recording collects its own): its cache key holds
+                # only these.
+                with recording_reads() as reads:
+                    self.build()
+                object.__setattr__(self, "_profile_reads", frozenset(reads))
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
@@ -304,6 +309,7 @@ class Part(Node):
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
+        self.__dict__.pop("_profile_reads", None)
 
     def _check_timeline(self) -> None:
         """Re-check every feature's inputs once `build()` is done: `.on()` or

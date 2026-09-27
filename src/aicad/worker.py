@@ -9,30 +9,43 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
 `"schema": 1` (spec §5.6 has the full schema):
 
 - On start, once aicad is imported: `{"schema": 1, "ready": true, "pid": <pid>}`.
-- `{"id": n, "action": "ping"}` -> `{"schema": 1, "id": n, "pong": true, "pid": <pid>}`.
-- `{"id": n, "action": "build", "target": str, "overrides": {...} | null,
-  "root": str | null, "cwd": str | null, "debug": bool (optional, default
-  false)}` -> progress lines `{"schema": 1, "id": n, "progress": {"stage":
-  stage, "part": path, "feature": path (evaluate only), "source": src}}`:
-  stage `record` once as each part starts its `build()`, `evaluate` before
-  each part's body and before each feature, `lint` once (the root),
-  `checks` before each part's `checks()`; then
-  `{"schema": 1, "id": n, "result": BuildResult.to_dict(), "text":
-  format_result(result, root=root), "cache": {"dir", "entries",
-  "memory_bytes"}}`. A relative target is relative to `root`, else to `cwd`
-  (the client's working directory; the worker changes to it); `debug` is
-  passed to `build_file` (error diagnostics carry `detail`); `root`
-  defaults to `find_root()` of the target (as in `build_file`), and the
-  text shows sources relative to it.
+- A request is `{"id": n, "action": name, "cwd": str | null, ...params}`:
+  `name` is a key of `aicad.actions.ACTIONS` (build, test, inspect,
+  measure, query, render, export, catalog, ping), whose params schema
+  `aicad.actions.validate` checks; `cwd` (any action; the client's working
+  directory) is where the worker changes to first, so relative paths read
+  as they do in the client.
+- `ping` -> `{"schema": 1, "id": n, "pong": true, "pid": <pid>}`.
+- An action that builds (`needs_build`: build, inspect, measure, query,
+  render, export; params `target`, `overrides`, `root`, `debug` and its
+  own) runs `build_file` (normally a cache hit) and then acts on that
+  result in the same request. Progress lines `{"schema": 1, "id": n,
+  "progress": {"stage": stage, "part": path, "feature": path (evaluate
+  only), "source": src}}` come first: stage `record` once as each part
+  starts its `build()`, `evaluate` before each part's body and before each
+  feature, `lint` once (the root), `checks` before each part's `checks()`;
+  then, for an action other than `build`, `{"stage": "act", "action":
+  name, "part": <root path>, "source": null}`. The reply is `{"schema": 1,
+  "id": n, "result": BuildResult.to_dict(), "text": format_result(result,
+  root=root), "cache": {"dir", "entries", "memory_bytes"}, "action":
+  <output>}`, with no `action` for `build`. A relative target is relative
+  to `root`, else to `cwd`; `debug` is passed to `build_file` (error
+  diagnostics carry `detail`); `root` defaults to `find_root()` of the
+  target (as in `build_file`), and the text shows sources relative to it.
+- Any other action (`test`, `catalog`) -> `{"schema": 1, "id": n,
+  "action": <output>}` (`test` sends progress lines while it builds).
+- An action's output carries `"schema": 1`. A user's mistake is an output
+  `{"schema": 1, ..., "error": {"code", "message"}}`, never an error reply
+  (`aicad.actions.run`).
 - User code calling `sys.exit()` is a `user-code-error` in the result
   (`build_file` turns it into one; the worker guards against one escaping
   anyway), so user code never ends the worker.
 - A request that cannot be served -> `{"schema": 1, "id": n | null,
   "error": {"type", "code": "worker-error", "message", "traceback"}}`: a
-  malformed one (not JSON, not an object, an unknown action, a field of the
-  wrong type: `overrides` not an object, `root`/`cwd` not a string, `cwd`
-  not a directory, `debug` not a bool) has `type` `WorkerError` and
-  `traceback` null; a bug in aicad raising out of `build_file` has the
+  malformed one (not JSON, not an object, an unknown action, a missing
+  param, a param of the wrong type, one the action does not take, `cwd`
+  not a directory) has `type` `WorkerError`, a message naming the field
+  and `traceback` null; a bug in aicad raising out of an action has the
   exception's type and its traceback. Either way the worker carries on.
 
 Stdout carries nothing but protocol lines: at start the real stdout file
@@ -45,13 +58,15 @@ dumps the Python stack to stderr.
 The worker keeps one `BuildCache` for its lifetime: its memory store
 (an LRU bounded by bytes) is shared by every project, since keys include the
 project root, and its disk directory is switched to `<root>/.aicad/cache`
-for each build whose root holds a `project.toml` (else it is memory only for
+for each request whose root (for `test`, its `dir`) holds a `project.toml` (else it is memory only for
 that build, and the reply's `cache.dir` is null). It exits at EOF on stdin."""
 import faulthandler
 import json
 import os
 import sys
 import traceback
+from contextlib import contextmanager
+from pathlib import Path
 
 from aicad.client import WorkerError
 from aicad.diagnostics import SCHEMA
@@ -85,6 +100,8 @@ class Worker:
         self.out.flush()
 
     def handle(self, line: str) -> None:
+        from aicad.actions import ACTIONS, run, validate
+
         request_id = None
         try:
             try:
@@ -94,32 +111,41 @@ class Worker:
             if not isinstance(request, dict):
                 raise WorkerError("a request must be a JSON object")
             request_id = request.get("id")
-            action = request.get("action")
-            if action == "ping":
-                self.send({"id": request_id, "pong": True, "pid": os.getpid()})
-            elif action == "build":
-                self.build(request_id, request)
+            name = request.get("action")
+            action = ACTIONS.get(name) if isinstance(name, str) else None
+            if action is None:
+                raise WorkerError(f"unknown action {name!r} (expected one of: {', '.join(ACTIONS)})")
+            cwd = _cwd(request)
+            params = validate(name, action, request)
+            if cwd:
+                os.chdir(cwd)
+            if action.needs_build:
+                self.build_then_act(request_id, name, action, params)
+            elif action.flat:
+                self.send({"id": request_id, **run(action, params, self.cache)})
             else:
-                raise WorkerError(f"unknown action {action!r} (expected 'build' or 'ping')")
+                if name == "test":
+                    self._use_cache_of(Path(params["dir"]).resolve())
+                with self._progress(request_id):
+                    out = run(action, params, self.cache)
+                self.send({"id": request_id, "action": out})
         except WorkerError as err:  # a malformed request: answered plainly
             self.send({"id": request_id, "error": _error(err, None)})
         except Exception as err:  # an aicad bug: answered with its traceback, and the worker carries on
             self.send({"id": request_id, "error": _error(err, traceback.format_exc())})
 
-    def build(self, request_id, request: dict) -> None:
-        import aicad.project
-        from aicad.diagnostics import format_result
+    def _use_cache_of(self, root: Path) -> None:
+        """Only a project (a root holding project.toml) gets a disk cache:
+        never an `.aicad/` next to loose files."""
+        from aicad.project import PROJECT_FILE
+
+        self.cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
+
+    @contextmanager
+    def _progress(self, request_id):
+        """Progress lines for request `request_id` while the block runs."""
         from aicad.core.part import on_stage
         from aicad.kernel.evaluate import on_feature, on_part
-        from aicad.project import PROJECT_FILE, _resolve
-
-        target, overrides, root, cwd, debug = _build_request(request)
-        if cwd:
-            os.chdir(cwd)
-        root = _resolve(target, root)[3]
-        # Only a project (a root holding project.toml) gets a disk cache:
-        # never an `.aicad/` next to loose files.
-        self.cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
 
         def progress(stage: str, part, feature=None) -> None:
             message = {"stage": stage, "part": part.path}
@@ -132,16 +158,39 @@ class Worker:
         part_token = on_part.set(lambda part: progress("evaluate", part))
         feature_token = on_feature.set(lambda feature: progress("evaluate", feature.owner, feature))
         try:
-            result = aicad.project.build_file(target, overrides=overrides, root=root, cache=self.cache,
-                                              debug=debug)
-        except SystemExit as err:  # second guard: user code must never end the worker
-            result = _exit_result(err, target)
-            result.cache, result.root = {"hits": [], "misses": []}, root
+            yield
         finally:
             on_feature.reset(feature_token)
             on_part.reset(part_token)
             on_stage.reset(stage_token)
-        self.send({
+
+    def build(self, request_id, request: dict) -> None:
+        """Serve a `build` request (its fields, unchecked)."""
+        from aicad.actions import ACTIONS, validate
+
+        action = ACTIONS["build"]
+        self.build_then_act(request_id, "build", action, validate("build", action, request))
+
+    def build_then_act(self, request_id, name: str, action, params: dict) -> None:
+        """Build `params["target"]` (normally a cache hit), then run the
+        action on that result: the reply is the build's (`result`, `text`,
+        `cache`) plus the action's output as `action` (none for `build`)."""
+        import aicad.project
+        from aicad.actions import run
+        from aicad.diagnostics import format_result
+        from aicad.project import _resolve
+
+        target = params["target"]
+        root = _resolve(target, params["root"])[3]
+        self._use_cache_of(root)
+        with self._progress(request_id):
+            try:
+                result = aicad.project.build_file(target, overrides=params["overrides"] or None, root=root,
+                                                  cache=self.cache, debug=params["debug"])
+            except SystemExit as err:  # second guard: user code must never end the worker
+                result = _exit_result(err, target)
+                result.cache, result.root = {"hits": [], "misses": []}, root
+        reply = {
             "id": request_id,
             "result": result.to_dict(),
             "text": format_result(result, root=root),
@@ -150,7 +199,12 @@ class Worker:
                 "entries": self.cache.memory_entries,
                 "memory_bytes": self.cache.memory_bytes,
             },
-        })
+        }
+        if name != "build":
+            part = result.tree["path"] if result.tree else target
+            self.send({"id": request_id, "progress": {"stage": "act", "action": name, "part": part, "source": None}})
+            reply["action"] = run(action, result, params)
+        self.send(reply)
 
 
 def _error(err: Exception, trace: str | None) -> dict:
@@ -161,25 +215,15 @@ def _error(err: Exception, trace: str | None) -> dict:
     return {"type": type(err).__name__, "code": WorkerError.code, "message": str(err), "traceback": trace}
 
 
-def _build_request(request: dict) -> tuple:
-    """`(target, overrides, root, cwd, debug)` of a build request, checked:
-    a malformed field is a `WorkerError` naming it."""
-    target = request.get("target")
-    if not isinstance(target, str):
-        raise WorkerError("build needs a 'target' string")
-    overrides = request.get("overrides")
-    if overrides is not None and not isinstance(overrides, dict):
-        raise WorkerError("overrides must be an object")
-    for field in ("root", "cwd"):
-        if request.get(field) is not None and not isinstance(request[field], str):
-            raise WorkerError(f"{field} must be a string or null")
+def _cwd(request: dict) -> str | None:
+    """The request's `cwd` (any action may carry one: the client's working
+    directory), checked."""
     cwd = request.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        raise WorkerError("cwd must be a string or null")
     if cwd and not os.path.isdir(cwd):
         raise WorkerError(f"cwd {cwd} is not a directory")
-    debug = request.get("debug", False)
-    if not isinstance(debug, bool):
-        raise WorkerError("debug must be true or false")
-    return target, overrides or None, request.get("root"), cwd, debug
+    return cwd
 
 
 def _exit_result(err: SystemExit, target: str):

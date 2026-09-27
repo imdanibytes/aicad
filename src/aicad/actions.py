@@ -1,0 +1,341 @@
+"""The IDE actions (spec §6), as the build worker serves them (spec §5.6).
+
+`ACTIONS` maps each action name to an `Action(fn, params, needs_build,
+flat)`:
+
+- `params` is the action's parameter schema, `name -> Param`. `validate()`
+  checks a request against it in one place: a missing or malformed field,
+  or one the action does not take, is a `WorkerError` naming it.
+- A `needs_build` action first builds its `target` with
+  `aicad.project.build_file` (normally a cache hit in the worker) and then
+  calls `fn(result, params)` on that `BuildResult`, in the same request, so
+  it always acts on the file as it is now. The others call
+  `fn(params, cache)`.
+- `run()` normalises what `fn` returns: a dict carrying `"schema": 1`, or
+  None (`build`, whose reply is the build itself). A user's mistake (an
+  `AicadError` whose code is not INTERNAL) is always an output `{"schema":
+  1, "error": {"code", "message"}}`, never an exception; `measure`,
+  `query` and `export` already answer that way. An aicad bug raises.
+- Binary outputs (PNGs) are base64 strings; exported files are written to
+  disk and their absolute paths returned.
+
+| action | params (beyond `target`, `overrides`, `root`, `debug` when it builds) | output |
+|---|---|---|
+| `build` | | none: the reply is the build |
+| `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
+| `measure` | `expr` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}` |
+| `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
+| `render` | `part?`, `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
+| `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
+| `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
+| `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
+| `ping` | | `{"pong", "pid"}`, flat in the reply |
+
+`run_tests(dir)` is the directory runner behind `aicad test`: it builds the
+main part of every `parts/*.py` under `dir` (the project root), skips
+helper modules (a file that defines no part), and reports a file with
+several parts and no `__main_part__` as its `ambiguous-part` error.
+
+This is orchestration: it imports the kernel (lazily, per action), so the
+pure client never imports it."""
+import base64
+import os
+from pathlib import Path
+from typing import Callable, NamedTuple
+
+from aicad.client import WorkerError
+from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
+from aicad.errors import AicadError, _plain
+
+# --- the parameter schema ---------------------------------------------------------------------------
+
+
+class Param(NamedTuple):
+    """One request field: `check(value)` says whether it is well formed,
+    `expect` how it should be (`"must be true or false"`). A required field
+    is a string (`"measure needs an 'expr' string"`); an optional one
+    defaults to `default` when absent or null."""
+
+    check: Callable[[object], bool]
+    expect: str
+    required: bool = False
+    default: object = None
+
+
+def _string(value) -> bool:
+    return isinstance(value, str)
+
+
+def _optional(check):
+    return lambda value: value is None or check(value)
+
+
+def _bool(value) -> bool:
+    return isinstance(value, bool)
+
+
+def _int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _size(value) -> bool:
+    return isinstance(value, (list, tuple)) and len(value) == 2 and all(_int(v) for v in value)
+
+
+def _strings(value) -> bool:
+    return isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
+
+
+REQUIRED_STRING = Param(_string, "string", required=True)
+STRING_OR_NULL = Param(_optional(_string), "must be a string or null")
+BOOL = Param(_bool, "must be true or false", default=False)
+
+BUILD_PARAMS = {
+    "target": REQUIRED_STRING,
+    "overrides": Param(_optional(lambda v: isinstance(v, dict)), "must be an object"),
+    "root": STRING_OR_NULL,
+    "debug": BOOL,
+}
+
+
+def validate(name: str, action: "Action", request: dict) -> dict:
+    """The action's params from `request` (every field but `id`, `action`
+    and `cwd`), defaults filled in: a `WorkerError` naming the first bad
+    field, or a field the action does not take."""
+    fields = {k: v for k, v in request.items() if k not in ("id", "action", "cwd")}
+    for field in fields:
+        if field not in action.params:
+            takes = ", ".join(action.params) or "nothing"
+            raise WorkerError(f"{name} takes no {field!r} (it takes: {takes})")
+    out = {}
+    for field, param in action.params.items():
+        value = fields.get(field)
+        if param.required:
+            if not param.check(value):
+                article = "an" if field[0] in "aeiou" else "a"
+                raise WorkerError(f"{name} needs {article} {field!r} {param.expect}")
+        elif field in fields and not param.check(value):
+            raise WorkerError(f"{field} {param.expect}")
+        out[field] = value if value is not None else param.default
+    return out
+
+
+# --- running an action ------------------------------------------------------------------------------
+
+
+class Action(NamedTuple):
+    fn: Callable
+    params: dict
+    needs_build: bool
+    flat: bool = False  # the output is the reply itself (`ping`), not its `action`
+
+
+def run(action: Action, *args) -> dict | None:
+    """`action.fn(*args)`, normalised (see the module docstring)."""
+    try:
+        out = action.fn(*args)
+    except AicadError as err:
+        if err.code in INTERNAL:  # an aicad bug, not the user's mistake
+            raise
+        out = {"error": {"code": err.code, "message": str(err)}}
+    if out is None:
+        return None
+    return {"schema": SCHEMA, **out}
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+# --- the actions ------------------------------------------------------------------------------------
+
+
+def _build(result, params):
+    return None
+
+
+def _inspect(result, params) -> dict:
+    """The part tree, or the part, feature, port or face ref at `path` (full,
+    or relative to the root). It reads the recorded tree, so it works on a
+    failed build too; a derived ref needs the evaluated build."""
+    from aicad.paths import UnknownPathError, resolve
+
+    tree = result.tree
+    if tree is None:
+        raise AicadError("nothing to inspect: the part file did not load; fix its errors first", code="needs-body")
+    root_path = tree["path"]
+    path = params["path"]
+    if path is None:
+        return {"path": root_path, "kind": "part", "node": tree}
+    index = _tree_index(tree)
+    for candidate in (path, f"{root_path}.{path}"):
+        if candidate in index:
+            kind, node = index[candidate]
+            return {"path": candidate, "kind": kind, "node": node}
+    if result.built is not None:  # a derived ref, or an unknown path with close matches
+        part = result.built.part
+        full = path if path == root_path or path.startswith(root_path + ".") else f"{root_path}.{path}"
+        found = resolve(part, full)
+        return {"path": str(found), "kind": "ref", "node": {"path": str(found)}}
+    import difflib
+
+    close = difflib.get_close_matches(path, list(index), n=3, cutoff=0.6)
+    hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root_path}'"
+    raise UnknownPathError(f"no part, feature, face or port under {root_path} at this path{hint}", path=path)
+
+
+def _tree_index(tree: dict) -> dict:
+    """`path -> (kind, node)` for every part, feature, face ref (a feature's
+    role) and port in a `part_tree()` dict."""
+    out = {}
+
+    def walk(node: dict) -> None:
+        out[node["path"]] = ("part", node)
+        for feature in node["features"]:
+            out[feature["path"]] = ("feature", feature)
+            for role in feature["roles"]:
+                ref = f"{feature['path']}.{role}"
+                out.setdefault(ref, ("ref", {"path": ref, "feature": feature["path"], "role": role}))
+        for port in node["ports"]:
+            out.setdefault(port["path"], ("port", port))
+        for child in node["children"]:
+            walk(child)
+
+    walk(tree)
+    return out
+
+
+def _measure(result, params) -> dict:
+    from aicad.kernel.measure_expr import measure
+
+    return measure(result, params["expr"])
+
+
+def _query(result, params) -> dict:
+    from aicad.kernel.query import query
+
+    out = query(result, params["selector"], render=params["render"], view=params["view"],
+                size=tuple(params["size"]))
+    if "png" in out:
+        out["png"] = _b64(out["png"])
+    return out
+
+
+def _render(result, params) -> dict:
+    from aicad.kernel.render import render
+
+    views = render(result, part=params["part"], views=params["views"], size=tuple(params["size"]),
+                   highlight=params["highlight"], labels=params["labels"], section=params["section"])
+    return {"views": [{
+        "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
+        "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
+        "legend": list(v.legend),
+    } for v in views]}
+
+
+def _export(result, params) -> dict:
+    from aicad.kernel.export import export
+
+    return export(result, params["format"], part=params["part"], out_dir=params["out_dir"])
+
+
+def catalog_item(item, profile) -> dict:
+    """A catalog item as JSON-ready data, with the hole sizes to model
+    under `profile`: a bolt's clearance hole per fit (`clearance()`), an
+    insert's hole, a bearing's housing bore per fit (`fit()`)."""
+    from aicad.catalog import Bearing, Bolt, Insert, clearance, fit
+    from aicad.catalog.data import CLEARANCE
+
+    out = {"kind": item.kind, "name": item.name}
+    if isinstance(item, Bolt):
+        out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
+        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in CLEARANCE.get(item.name, {})}
+    elif isinstance(item, Insert):
+        out.update({"bolt": item.bolt.name, "hole_d": _plain(item.hole_d), "depth": _plain(item.depth)})
+    elif isinstance(item, Bearing):
+        out.update({k: _plain(getattr(item, k)) for k in ("bore", "od", "width")})
+        out["fit"] = {mode: _plain(fit(item, mode, profile)) for mode in profile.fits}
+    return out
+
+
+def _catalog(params, cache) -> dict:
+    from aicad.catalog import lookup
+    from aicad.profile import find_profile
+
+    profile = find_profile(Path(params["root"] or os.getcwd()))
+    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])]}
+
+
+def _test(params, cache) -> dict:
+    return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"])
+
+
+def _ping(params, cache) -> dict:
+    return {"pong": True, "pid": os.getpid()}
+
+
+def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False) -> dict:
+    """Build the main part of every `parts/*.py` under `directory` (the
+    project root; `__init__.py` left out), in name order:
+
+    `{"root", "ok", "parts": [{"target", "file", "ok", "result", "text",
+    "determinism"?}], "skipped": [target]}`. A file that defines no part
+    (a helper module: its only diagnostic is `no-part`) is skipped; any
+    other loading error, `ambiguous-part` included, is that file's failed
+    result. `ok` is True when every part built with no unsuppressed error
+    and no failed check. With `determinism`, each part that built is
+    checked with `aicad.determinism.check_determinism` too and
+    `determinism` lists what it found (a finding fails the part).
+    A `directory` without a `parts/` directory is a `bad-target` error."""
+    from aicad.project import build_file
+
+    directory = Path(directory).resolve()
+    parts_dir = directory / "parts"
+    if not parts_dir.is_dir():
+        raise AicadError(f"{directory}: no parts/ directory to test", code="bad-target")
+    entries, skipped = [], []
+    for file in sorted(p for p in parts_dir.glob("*.py") if p.name != "__init__.py"):
+        target = file.relative_to(directory).as_posix()
+        result = build_file(target, root=directory, cache=cache, debug=debug)
+        if [d.code for d in result.diagnostics] == ["no-part"]:
+            skipped.append(target)
+            continue
+        entry = {"target": target, "file": str(file), "ok": result.ok, "result": result.to_dict(),
+                 "text": format_result(result, root=directory)}
+        if determinism and result.built is not None:
+            from aicad.determinism import check_determinism
+
+            found = check_determinism(target, root=directory)
+            entry["determinism"] = [d.to_dict() for d in found]
+            entry["ok"] = entry["ok"] and not any(d.level == ERROR for d in found)
+        entries.append(entry)
+    return {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped}
+
+
+# --- the table --------------------------------------------------------------------------------------
+
+SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600])
+
+ACTIONS: dict[str, Action] = {
+    "build": Action(_build, dict(BUILD_PARAMS), needs_build=True),
+    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL}, needs_build=False),
+    "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
+    "measure": Action(_measure, {**BUILD_PARAMS, "expr": REQUIRED_STRING}, needs_build=True),
+    "query": Action(_query, {
+        **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
+        "view": Param(_string, "must be a view name", default="iso"), "size": SIZE,
+    }, needs_build=True),
+    "render": Action(_render, {
+        **BUILD_PARAMS, "part": STRING_OR_NULL,
+        "views": Param(_strings, "must be a view name or a list of them", default=["iso", "front", "top"]),
+        "size": SIZE,
+        "highlight": Param(_optional(_strings), "must be a path, \"diagnostics\", a list of paths, or null"),
+        "labels": BOOL,
+        "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
+    }, needs_build=True),
+    "export": Action(_export, {
+        **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
+    }, needs_build=True),
+    "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
+    "ping": Action(_ping, {}, needs_build=False, flat=True),
+}

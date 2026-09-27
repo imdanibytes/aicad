@@ -44,6 +44,37 @@ class Profile:
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
 
+    def __getattribute__(self, name):
+        # Note which field was read, for the build cache (`recording_reads`).
+        if name in _FIELDS:
+            reads = _reads.get()
+            if reads is not None:
+                reads.add(name)
+        return object.__getattribute__(self, name)
+
+
+_FIELDS = frozenset(f.name for f in fields(Profile))
+
+# The profile fields read while a part records (`Part.record()`): its cache
+# key holds only these (spec §5.3).
+_reads: ContextVar["set[str] | None"] = ContextVar("profile_reads", default=None)
+
+
+@contextmanager
+def recording_reads():
+    """Inside the `with` block, collect the name of every `Profile` field
+    read (of any profile: `active_profile()`'s, or one passed to a catalog
+    helper) into the yielded set. Blocks nest: an inner block collects its
+    own reads, which the outer one does not see. `Part.record()` wraps each
+    part's `build()` in one, so a part's cache key holds only the fields
+    its own recording read."""
+    reads: set[str] = set()
+    token = _reads.set(reads)
+    try:
+        yield reads
+    finally:
+        _reads.reset(token)
+
 
 _active: ContextVar["Profile | None"] = ContextVar("active_profile", default=None)
 

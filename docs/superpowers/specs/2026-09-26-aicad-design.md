@@ -195,6 +195,7 @@ class Shelf(Part):
 - `kernel-crash` (error): the build worker died of a signal (a segfault in OpenCascade, most often); names the last part or feature it reported and the stage it was in (§5.6)
 - `worker-exit` (error): the build worker exited without a signal (`os._exit()` or a native library abort in user code); named the same way
 - `kernel-timeout` (error): a build took longer than the worker's timeout; named the same way
+- `cancelled` (error): `WorkerClient.cancel()` stopped the request, from another thread; the worker was restarted. Named the same way
 
 *Lints:*
 - `thin-wall` (warning, heuristic): a wall is below the printer profile's minimum
@@ -298,7 +299,7 @@ load file → create the root `Part` with params and overrides → run `build()`
   - the part's **external state**: public non-param attributes set on it from outside its own `build()`, by a parent or a script
   - the **data files** it depends on: those read with `read_project_file()` while it recorded, or by one of its source modules at import
   - the cache keys of its child parts
-  - the printer profile the part was recorded under
+  - the **printer profile fields the part read** while it recorded, with their values under the profile it was recorded under (*profile-field keying*, milestone 1d). `Part.record()` wraps each part's own `build()` in `aicad.profile.recording_reads()`, and every read of a `Profile` field inside it (a catalog helper such as `clearance()` or `fit()` reading `fits`, or user code reading `active_profile().density`) is noted; a nested child's recording collects its own. So a part that calls `clearance()` is keyed on `fits`, and a part that reads no field is keyed on none: changing a field only the lints read (`min_wall`, `max_overhang`, `print_direction`, `build_volume`) keeps every part a hit, and changing `fits.clearance` misses exactly the parts that read `fits` (and their ancestors, through the child keys). Module-level reads happen at import, outside any build, under the default profile, so they depend on nothing in `project.toml`.
   - a hash of the whole aicad package's source (engine and catalog), aicad's version, the kernel (build123d/OCP) versions, and the entry format
 - **Fail closed.** A part is not cached (and neither are its ancestors) when:
   - its class has no source file (defined by `exec`, or at a REPL);
@@ -348,13 +349,16 @@ Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the
 OpenCascade can crash the whole process (a segfault was observed while fuzzing in milestone 1a). The warm MCP server must therefore never evaluate geometry in its own process. The CLI can run in-process, since a crash there only ends that one command.
 
 *As built in milestone 1c:* `aicad.client.WorkerClient` (pure Python: it never imports OCP or the kernel) runs builds in a `python -m aicad.worker` subprocess, started lazily on the first request and reused.
-- **Protocol:** JSON lines, schema 1. Every reply carries `"schema": 1`, and every reply to a request its `"id"`:
+- **Protocol:** JSON lines, schema 1. Every reply carries `"schema": 1`, and every reply to a request its `"id"`. A request is `{"id": n, "action": name, "cwd": str | null, ...params}`: `name` is one of the actions of §6, and `cwd` (the client's working directory; any action) is where the worker changes to first.
   - `{"schema": 1, "ready": true, "pid": P}` once, at start.
   - `{"schema": 1, "id": n, "pong": true, "pid": P}` for a `ping`.
-  - `{"schema": 1, "id": n, "progress": {"stage": "record"|"evaluate"|"lint"|"checks", "part": path, "feature": path, "source": "/abs/file.py:LINE" | null}}` while a `build` (`target`, `overrides`, `root`, the client's `cwd`, optional `debug`) runs; `feature` only while evaluating a feature.
-  - `{"schema": 1, "id": n, "result": BuildResult.to_dict() (§4.3), "text": str, "cache": {"dir": str | null, "entries": int, "memory_bytes": int}}` to end a `build`; `text` is the text form relative to the project root.
-  - `{"schema": 1, "id": n | null, "error": {"type": str, "code": "worker-error", "message": str, "traceback": str | null}}` for a request that cannot be served, and the worker carries on: a malformed one (bad JSON, an unknown action, a field of the wrong type such as `overrides` that is not an object) has `type` `WorkerError`, a message naming the field and no traceback; an aicad bug has the exception's type and its traceback. The client raises either as a `WorkerError`.
-  - A reply the worker never sent (a crash, exit or timeout) is made by the client in the shape of a `result` reply, with `"cache": null` in both places.
+  - `{"schema": 1, "id": n, "progress": {"stage": "record"|"evaluate"|"lint"|"checks", "part": path, "feature": path, "source": "/abs/file.py:LINE" | null}}` while a build runs; `feature` only while evaluating a feature. After the build, an action other than `build` sends `{"stage": "act", "action": name, "part": <root path>, "source": null}` before it acts.
+  - `{"schema": 1, "id": n, "result": BuildResult.to_dict() (§4.3), "text": str, "cache": {"dir": str | null, "entries": int, "memory_bytes": int}, "action": <output>}` to end an action that builds; `text` is the text form relative to the project root, and `build` has no `action`.
+  - `{"schema": 1, "id": n, "action": <output>}` to end `test` or `catalog`.
+  - `{"schema": 1, "id": n | null, "error": {"type": str, "code": "worker-error", "message": str, "traceback": str | null}}` for a request that cannot be served, and the worker carries on: a malformed one (bad JSON, an unknown action, a missing param, a param of the wrong type such as `overrides` that is not an object, a param the action does not take) has `type` `WorkerError`, a message naming the field and no traceback; an aicad bug has the exception's type and its traceback. The client raises either as a `WorkerError`.
+  - A reply the worker never sent (a crash, exit, timeout or cancel) is made by the client in the shape of a `result` reply, with `"cache": null` in both places and `"action": null` (except for `build`).
+- **Actions** (`aicad.actions.ACTIONS`, *milestone 1d*): a table of `name -> Action(fn, params, needs_build)`. `Worker.handle` is a lookup in it, and the params schema is checked in one place (`aicad.actions.validate`). Every `needs_build` action runs `build_file` (normally a cache hit) and then acts on that `BuildResult` in the same request, so it always sees the file as it is now: edit a part and `measure` it through the same client, and the new geometry is measured. An action's output carries `"schema": 1`; a user's mistake (an `AicadError` with a non-internal code: a bad expression, an unknown view, a build with nothing to render) is always an output `{"schema": 1, ..., "error": {"code", "message"}}`, never an error reply. PNGs are base64 strings in the JSON; exported files are written to disk and their absolute paths returned. `WorkerClient.call(action, **params)` is the client's generic entry point, and `build()`, `inspect()`, `measure()`, `query()`, `render()`, `export()`, `catalog()`, `test()` and `ping()` are thin wrappers.
+- **Cancellation:** `WorkerClient.cancel()` may be called from any thread while a request is in flight. It marks the request cancelled and kills the worker; the in-flight call then sees the worker's stdout close and returns a result with one `cancelled` error ("the request was cancelled; the worker was restarted"), named like a crash by the last progress line. The next request starts a new worker. With nothing in flight (or while the worker is still starting) it does nothing and returns False.
 - **Isolation:** the protocol runs on private duplicates of stdin and stdout; fd 1 and `sys.stdout` point at stderr and fd 0 at `/dev/null`, so user code can neither write into nor read from it. `sys.exit()` in user code is a `user-code-error`, never the end of the worker. `faulthandler` dumps a crashing worker's Python stack to stderr.
 - **Stages:** each progress line names what the worker is doing: `record` once as a part starts its `build()` (not again when a nested record returns to its parent, so a crash in the rest of the parent's `build()` names the last child to start recording), `evaluate` before each part's body and before each feature, `lint` once for the tree, and `checks` before each part's `checks()`. Before the first line the worker is loading the part file. A crash, exit or timeout is worded by the last stage reported: "while running build() of lid", "while evaluating lid.round", "while linting enclosure", "while running checks() of lid", "while loading parts/lid.py". Its path is the last feature (or part) reported, else the target, at that line's source.
 - **`kernel-crash`:** if the worker dies of a signal mid-request, the reply is a result with one error naming it (`SIGSEGV`, or any other; `signal N` for one without a name). Only while evaluating does it blame OpenCascade and suggest other dimensions ("OpenCascade crashed while evaluating lid.round (SIGSEGV); the worker was restarted. Try different dimensions for this feature."); in another stage it says the worker crashed and points at native code that stage calls. The next request starts a new worker.
@@ -377,6 +381,20 @@ Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes imag
 | `query(file, selector)` | the matching faces/edges with tags, plus a highlighted render |
 | `catalog(q)` | hardware dimensions and recommended hole sizes |
 | `export(file, fmt, part?)` | STL / 3MF / STEP into `out/`; refused while any `error` diagnostics remain |
+
+**As served by the worker** (`aicad.actions`, milestone 1d; §5.6 has the protocol). The actions marked *builds* take `target`, `overrides`, `root` and `debug`, build first and reply `{"schema": 1, "result", "text", "cache", "action": <output>}`; the others reply `{"schema": 1, "action": <output>}`. Every output carries `"schema": 1`, and a user's mistake is an output `{"schema": 1, ..., "error": {"code", "message"}}`.
+
+| Action | Params | Output |
+|---|---|---|
+| `build` (builds) | | none: the reply is the build |
+| `test` | `dir`, `debug?`, `determinism?` | `{"root", "ok", "parts": [{"target", "file", "ok", "result", "text", "determinism"?}], "skipped": [target]}`: every `parts/*.py` main part built; helper modules (no part defined) skipped; an ambiguous file is its `ambiguous-part` error (`aicad.actions.run_tests`, which the CLI reuses) |
+| `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree |
+| `measure` (builds) | `expr` | `{"expr", "value", "location"?}` (`aicad.kernel.measure_expr`) |
+| `query` (builds) | `selector`, `render?`, `view?` (`iso`), `size?` (`[800, 600]`) | `{"selector", "faces": [...], "png"?}` (`aicad.kernel.query`), `png` base64 |
+| `render` (builds) | `part?`, `views?` (`["iso", "front", "top"]`), `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}`, `png` base64 |
+| `export` (builds) | `format` (`stl`, `3mf`, `step`), `part?`, `out_dir?` (default `<root>/out`) | `{"format", "files": [{"path", "bytes", "format", "part"}], ...}` (`aicad.kernel.export`); paths absolute |
+| `catalog` | `query`, `root?` | `{"query", "items": [...]}`: each item's dimensions as quantities, plus a bolt's `clearance` per fit and a bearing's housing `fit` per mode under the project's profile |
+| `ping` | | `{"pong", "pid"}`, flat in the reply |
 
 Replies follow schema 1: every structured reply carries `"schema": 1`; results are `BuildResult.to_dict()` (§4.3) and the worker's messages are listed in §5.6. Quantities are `{"value", "unit"}` and limits `{"op", "value"}`; sources are absolute in structured output and relative to the project root in the text form.
 

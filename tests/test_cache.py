@@ -91,12 +91,20 @@ def test_without_a_cache_the_result_has_no_cache_stats():
     assert cached.to_dict()["cache"] == {"hits": [], "misses": ["cap"]}
 
 
-def test_a_profile_change_makes_everything_miss():
+def test_a_change_to_a_profile_field_no_part_read_misses_nothing():
+    """Profile-field keying (1d Task 6): a key holds only the fields the
+    part's recording read; `min_wall` is read by the lints alone."""
     cache = BuildCache(None)
     build(Group(), Profile(), cache=cache)
     other = build(Group(), Profile(min_wall=1 * mm), cache=cache)
-    assert paths(other)[0] == []
-    assert len(paths(other)[1]) == 4
+    assert paths(other) == (["group", "group.base", "group.base.board", "group.base.cap"], [])
+
+
+def test_a_change_to_a_profile_field_a_part_read_misses_it():
+    cache = BuildCache(None)
+    build(Drilled(), Profile(), cache=cache)
+    loose = Profile(fits={**Profile().fits, "clearance": 1 * mm})
+    assert paths(build(Drilled(), loose, cache=cache)) == ([], ["drilled"])
 
 
 def test_changing_one_childs_param_misses_only_it_and_its_ancestors():
@@ -193,8 +201,10 @@ def test_params_are_keyed_at_full_precision():
 def test_profile_dump_is_canonical():
     fits_a = {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm}
     fits_b = dict(reversed(list(fits_a.items())))
-    assert part_key(Cap(), Profile(fits=fits_a)) == part_key(Cap(), Profile(fits=fits_b))
-    assert part_key(Cap(), Profile()) != part_key(Cap(), Profile(nozzle=0.6 * mm))
+    assert part_key(Drilled(), Profile(fits=fits_a)) == part_key(Drilled(), Profile(fits=fits_b))
+    assert part_key(Drilled(), Profile()) != part_key(Drilled(), Profile(fits={**fits_a, "clearance": 0.4 * mm}))
+    # a field the part never read is not in its key
+    assert part_key(Cap(), Profile()) == part_key(Cap(), Profile(nozzle=0.6 * mm))
 
 
 # --- projects on disk ----------------------------------------------------------------------------

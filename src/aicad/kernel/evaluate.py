@@ -13,6 +13,7 @@ from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
+from aicad.refs.tags import Tag
 
 
 @dataclass
@@ -79,17 +80,38 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     return faces
 
 
+# Roles that only derived ops produce: fillet `faces`/`face`, shell `inner`/`rim`.
+_DERIVED_ROLES = frozenset({"faces", "face", "inner", "rim"})
+
+
+def _is_derived(tag: Tag) -> bool:
+    """A face made by a derived op (fillet, shell), which has no nominal frame."""
+    return tag.source is not None or tag.role in _DERIVED_ROLES
+
+
 def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: str | None = None) -> Frame:
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
     naming `ref`. A primitive's face anchors at its nominal frame, so edits
     elsewhere on the face never shift it (spec §5.2); a derived face (fillet,
-    shell wall) has none and anchors at its current centroid frame."""
+    shell wall or rim) has none and anchors at its current centroid frame.
+    A primitive face without a frame is a `missing-frame` error: the
+    geometry lost it (e.g. a cache load that dropped frames), and falling
+    back to the centroid would silently move whatever is anchored there."""
     face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
     nominal = tagged.frames.get(ref.tag)
-    return nominal if nominal is not None else face_frame(face)
+    if nominal is not None:
+        return nominal
+    if not _is_derived(ref.tag):
+        raise KernelOpError(
+            owner,
+            f"{ref} has no nominal frame; a primitive face always has one "
+            "(the geometry lost it, e.g. a cache load that dropped frames)",
+            code="missing-frame", source=source,
+        )
+    return face_frame(face)
 
 
 def _placement(body: TaggedShape | None, feature: Placed) -> Frame:

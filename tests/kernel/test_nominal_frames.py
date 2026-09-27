@@ -6,10 +6,12 @@ import pytest
 from aicad.core.features import Box, Cylinder, Holes, Shell
 from aicad.core.part import Part, mate
 from aicad.core.units import mm
-from aicad.kernel.evaluate import evaluate
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import _flat_frame, evaluate
 from aicad.kernel.faces import bounds, centroid, plane_normal
-from aicad.kernel.frames import Frame, mate_transform
+from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, moved
+from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag
 
 
@@ -202,3 +204,50 @@ def test_chained_mate_through_flipped_middle_part_pins_orientation():
     assert bounds(mid.body.shape) == pytest.approx((-5, -2, 20, 5, 2, 40), abs=1e-6)
     assert (y0, y1) == pytest.approx((-22, -2), abs=1e-6)  # sticks out of mid's front
     assert (z0, z1) == pytest.approx((28, 32), abs=1e-6)  # centred on mid's front face
+
+
+# 8. Only derived tags may lack a nominal frame.
+
+def _drop_frames(monkeypatch):
+    """Primitives built without their nominal frames, as a cache load that
+    lost them would produce (spec §10, milestone 1c)."""
+    import aicad.kernel.evaluate as ev
+
+    def frameless(*args, **kwargs):
+        made = box(*args, **kwargs)
+        return TaggedShape(made.shape, made.table, {})
+
+    monkeypatch.setattr(ev, "box", frameless)
+
+
+def test_primitive_face_without_a_frame_is_a_missing_frame_error(monkeypatch):
+    _drop_frames(monkeypatch)
+    with pytest.raises(AicadError) as exc:
+        evaluate(plate_with_block(False))
+    assert exc.value.code == "missing-frame"
+    assert exc.value.path == "plate.block"
+    assert str(exc.value) == (
+        "plate.block: plate.base.top has no nominal frame; a primitive face always has one "
+        "(the geometry lost it, e.g. a cache load that dropped frames)"
+    )
+
+
+def test_mate_on_a_primitive_face_without_a_frame_is_a_missing_frame_error(monkeypatch):
+    _drop_frames(monkeypatch)
+    with pytest.raises(AicadError) as exc:
+        evaluate(stack(False))
+    assert exc.value.code == "missing-frame"
+    assert exc.value.path == "stack"
+
+
+def test_shell_rim_is_derived_and_uses_its_centroid_frame():
+    class Cup(Part):
+        def build(self):
+            self.body = Box(30 * mm, 20 * mm, 15 * mm)
+            self.hollow = Shell(self.body.top, 2 * mm)
+
+    c = Cup().record()
+    built = evaluate(c)
+    assert c.hollow.rim.tag not in built.body.frames
+    frame = _flat_frame(built.body, built.faces(c.hollow.rim), c.hollow.rim, c.hollow)
+    assert frame == face_frame(one(built, c.hollow.rim))

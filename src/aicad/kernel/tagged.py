@@ -14,7 +14,8 @@ class KernelOpError(AicadError):
     """A kernel op failed or had no effect. `code` is the diagnostic code:
     "feature-failed" (the kernel could not do it), "no-effect" (it ran but
     changed nothing, e.g. a hole cut into empty space), "not-planar" (a
-    placement, hole or mate reference resolved to a curved face), or
+    placement, hole or mate reference resolved to a curved face),
+    "missing-frame" (a primitive face lost its nominal frame), or
     "invalid-solid" (the result is not one single solid).
 
     `feature` is a feature-graph node (its path becomes `path`, its source

@@ -224,21 +224,63 @@ def _load(tmp_path, body: str):
     return load_profile(path)
 
 
-def test_bad_profile_error_carries_file_and_key_in_path(tmp_path):
+def test_bad_profile_error_carries_the_file_in_source_and_the_key_in_path(tmp_path):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, '[printer]\nmin_wall = "1.2"\n')
     err = exc.value
-    assert err.path == "project.toml: printer.min_wall"
+    assert err.path == "printer.min_wall"
+    assert err.source == "project.toml"
     assert err.message == "expected a length like 1.2mm, got '1.2'"
     assert str(err) == "project.toml: printer.min_wall: expected a length like 1.2mm, got '1.2'"
-    assert err.to_dict()["path"] == "project.toml: printer.min_wall"
+    assert (err.to_dict()["path"], err.to_dict()["source"]) == ("printer.min_wall", "project.toml")
 
 
-def test_unknown_section_carries_file_and_section_in_path(tmp_path):
+def test_unknown_section_carries_the_file_in_source_and_the_section_in_path(tmp_path):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, "[slicer]\nspeed = 1\n")
-    assert exc.value.path == "project.toml: slicer"
+    assert (exc.value.path, exc.value.source) == ("slicer", "project.toml")
     assert str(exc.value) == "project.toml: slicer: unknown section"
+
+
+# --- final review: malformed TOML, print_direction, [fits] keys ---------------------------------
+
+
+def test_malformed_toml_is_bad_profile_with_line_and_column(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[printer]\nnozzle = "0.4mm"\nmin_wall = \n')
+    err = exc.value
+    assert err.code == "bad-profile"
+    assert err.source == "project.toml:3"
+    assert err.path is None
+    assert err.message.startswith("invalid TOML at line 3, column 12: ")
+    assert str(err) == f"project.toml:3: {err.message}"
+    assert not isinstance(err, __import__("tomllib").TOMLDecodeError)
+
+
+@pytest.mark.parametrize(
+    "raw, message",
+    [
+        ("[0, 0, 0]", "expected a non-zero direction like [0, 0, 1], got [0, 0, 0]"),
+        ("[0.0, 0, 0.0]", "expected a non-zero direction like [0, 0, 1], got [0.0, 0, 0.0]"),
+        ('[0, 0, "1"]', "expected 3 numbers, got [0, 0, '1']"),
+        ("[true, 0, 1]", "expected 3 numbers, got [True, 0, 1]"),
+        ("[0, 1]", "expected 3 numbers, got 2"),
+        ("1", "expected 3 numbers, got 1"),
+    ],
+)
+def test_print_direction_is_validated(tmp_path, raw, message):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f"[printer]\nprint_direction = {raw}\n")
+    assert exc.value.code == "bad-profile"
+    assert (exc.value.path, exc.value.message) == ("printer.print_direction", message)
+
+
+def test_unknown_fits_key_is_bad_profile_listing_the_valid_ones(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[fits]\nclearence = "0.3mm"\n')
+    assert exc.value.code == "bad-profile"
+    assert exc.value.path == "fits.clearence"
+    assert exc.value.message == "unknown key (keys: clearance, close, press)"
 
 
 @pytest.mark.parametrize(
@@ -257,3 +299,11 @@ def test_unparseable_value_is_echoed_whole(tmp_path, raw, example):
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, f'[printer]\nmin_wall = "{raw}"\n')
     assert exc.value.message == f"expected a length like {example}, got {raw!r}"
+
+
+@pytest.mark.parametrize("body, key", [("printer = 3\n", "printer"), ('fits = "x"\n', "fits")])
+def test_a_section_that_is_not_a_table_is_bad_profile(tmp_path, body, key):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, body)
+    assert (exc.value.code, exc.value.path) == ("bad-profile", key)
+    assert exc.value.message.startswith("expected a table")

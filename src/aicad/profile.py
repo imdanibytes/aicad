@@ -3,6 +3,7 @@
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
 `project.toml` next to the user's part files; missing keys fall back to
 defaults that suit a generic 0.4 mm FDM printer."""
+import math
 import re
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -37,10 +38,20 @@ _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits"}
 
 
-def _bad(filename: str, key: str, message: str) -> AicadError:
-    """`str()` reads `"<file>: <key>: <message>"`; the file and key are the
-    error's `path`, so `to_dict()` carries the location."""
-    return AicadError(message, path=f"{filename}: {key}", code="bad-profile")
+class ProfileError(AicadError):
+    """A bad `project.toml`: the file is the error's `source` (`project.toml`,
+    or `project.toml:LINE` for a TOML syntax error) and the key its `path`
+    (`printer.min_wall`), as in `to_dict()`. `str()` reads
+    `"<file>: <key>: <message>"`."""
+
+    code = "bad-profile"
+
+    def __str__(self) -> str:
+        return ": ".join(part for part in (self.source, self.path, self.message) if part)
+
+
+def _bad(filename: str, key: str, message: str) -> ProfileError:
+    return ProfileError(message, path=key, source=filename)
 
 
 def _parse_quantity(raw: object, dim: str, filename: str, key: str) -> Quantity:
@@ -70,27 +81,53 @@ def _parse_lengths(raw: object, count: int, filename: str, key: str) -> tuple:
     return tuple(_parse_quantity(item, "length", filename, f"{key}[{i}]") for i, item in enumerate(raw))
 
 
-def _parse_numbers(raw: object, count: int, filename: str, key: str) -> tuple:
-    if not isinstance(raw, list) or len(raw) != count or not all(isinstance(v, (int, float)) for v in raw):
+def _parse_direction(raw: object, filename: str, key: str) -> tuple:
+    """Three numbers (not bools), not all zero."""
+    if not isinstance(raw, list) or len(raw) != 3:
         got = len(raw) if isinstance(raw, list) else raw
-        raise _bad(filename, key, f"expected {count} numbers, got {got}")
+        raise _bad(filename, key, f"expected 3 numbers, got {got}")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in raw):
+        raise _bad(filename, key, f"expected 3 numbers, got {raw}")
+    if not any(raw):
+        raise _bad(filename, key, f"expected a non-zero direction like [0, 0, 1], got {raw}")
     return tuple(raw)
+
+
+def _read_toml(path: Path, filename: str) -> dict:
+    """Parse the file; a syntax error is `bad-profile` with the decoder's
+    line and column (the line also in `source`, `project.toml:LINE`)."""
+    with open(path, "rb") as fh:
+        try:
+            return tomllib.load(fh)
+        except tomllib.TOMLDecodeError as err:
+            line, column = getattr(err, "lineno", None), getattr(err, "colno", None)
+            reason = getattr(err, "msg", None) or str(err)
+            if line is None:  # older Pythons only put "(at line L, column C)" in the text
+                found = re.search(r"\(at line (\d+), column (\d+)\)", str(err))
+                line, column = (int(found[1]), int(found[2])) if found else (None, None)
+                reason = re.sub(r"\s*\(at line \d+, column \d+\)", "", reason)
+            where = f" at line {line}, column {column}" if line is not None else ""
+            source = f"{filename}:{line}" if line is not None else filename
+            raise ProfileError(f"invalid TOML{where}: {reason}", source=source) from None
 
 
 def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
-    file returns the defaults. Raises `AicadError` (code `bad-profile`) on an
-    unknown key, a bad unit, or a wrong dimension, naming the file and key."""
+    file returns the defaults. Raises `ProfileError` (an `AicadError`, code
+    `bad-profile`) on malformed TOML, an unknown section or key (in
+    `[printer]` or `[fits]`), a bad unit, a wrong dimension, or a zero
+    `print_direction`: the file is its `source`, the key its `path`."""
     if path is None or not Path(path).exists():
         return Profile()
 
     filename = Path(path).name
-    with open(path, "rb") as fh:
-        data = tomllib.load(fh)
+    data = _read_toml(Path(path), filename)
 
     for section in data:
         if section not in ("printer", "fits"):
             raise _bad(filename, section, "unknown section")
+        if not isinstance(data[section], dict):
+            raise _bad(filename, section, f"expected a table like [{section}], got {data[section]!r}")
 
     kwargs = {}
     printer = data.get("printer", {})
@@ -102,7 +139,7 @@ def load_profile(path: Path | None) -> Profile:
         elif key in _ANGLE_FIELDS:
             kwargs[key] = _parse_quantity(raw, "angle", filename, f"printer.{key}")
         elif key == "print_direction":
-            kwargs[key] = _parse_numbers(raw, 3, filename, f"printer.{key}")
+            kwargs[key] = _parse_direction(raw, filename, f"printer.{key}")
         elif key == "build_volume":
             kwargs[key] = _parse_lengths(raw, 3, filename, f"printer.{key}")
 
@@ -111,6 +148,8 @@ def load_profile(path: Path | None) -> Profile:
         defaults = Profile().fits
         fits = dict(defaults)
         for key, raw in fits_raw.items():
+            if key not in defaults:
+                raise _bad(filename, f"fits.{key}", f"unknown key (keys: {', '.join(sorted(defaults))})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits
 

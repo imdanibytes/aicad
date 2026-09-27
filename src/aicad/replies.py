@@ -267,8 +267,16 @@ def write_png(data: str, path: Path) -> str | None:
 
 def test_dir(directory: str | os.PathLike | None) -> Path:
     """The project `aicad test` runs: DIR itself when it holds `parts/`,
-    else its project root (DIR defaults to the working directory)."""
-    start = Path(directory or os.getcwd()).resolve()
+    else its project root (DIR defaults to the working directory). A DIR
+    that does not exist, or is not a directory, is returned unchanged (not
+    walked up from with `find_root`) so `run_tests` names it in a
+    `bad-target` error instead of silently testing an enclosing project."""
+    if directory is None:
+        start = Path(os.getcwd()).resolve()
+    else:
+        start = Path(directory).resolve()
+        if not start.is_dir():
+            return start
     return start if (start / "parts").is_dir() else find_root(start)
 
 

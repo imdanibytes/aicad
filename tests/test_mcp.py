@@ -149,6 +149,16 @@ def test_catalog_and_test_match_the_cli(tools, enclosure, capsys):
     assert text_of(result) == cli(capsys, "test")[1].rstrip("\n")
 
 
+def test_test_of_a_nonexistent_dir_names_it_not_the_enclosing_project(tools, enclosure):
+    """A typo'd `dir` must not silently fall back to the enclosing project
+    (`find_root` walking up from a nonexistent path)."""
+    missing = str(enclosure / "nope")
+    result = call(tools.test, dir=missing)
+    assert result.is_error
+    assert result.structured_content["error"]["code"] == "bad-target"
+    assert missing in result.structured_content["error"]["message"]
+
+
 # --- images and files ------------------------------------------------------------------------------------
 
 

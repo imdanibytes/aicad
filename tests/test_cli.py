@@ -482,6 +482,22 @@ def test_test_without_parts_exits_1(tmp_path, capsys):
     assert code == 1 and out.startswith("error: bad-target: ")
 
 
+def test_test_nonexistent_dir_names_it_not_the_enclosing_project(enclosure, capsys):
+    """A typo'd DIR must not silently fall back to the enclosing project
+    (`find_root` walking up from a nonexistent path)."""
+    missing = enclosure / "nope"
+    code, out, _ = _run(capsys, "test", str(missing))
+    assert code == 1
+    assert out.startswith("error: bad-target: ") and str(missing) in out
+
+
+def test_test_dir_that_is_a_file_names_it(enclosure, capsys):
+    a_file = enclosure / "project.toml"
+    code, out, _ = _run(capsys, "test", str(a_file))
+    assert code == 1
+    assert out.startswith("error: bad-target: ") and str(a_file) in out
+
+
 # --- mcp ----------------------------------------------------------------------------------------------
 
 

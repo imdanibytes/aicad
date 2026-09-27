@@ -110,7 +110,7 @@ class Assembly(Part):              # no process of its own: the project default 
         self.shelf = Shelf()       # process = "none", material = "pine"
 ```
 
-A part's *effective* process is its own `process`, else the nearest ancestor's, else the project default (`[project] process` in `project.toml`, §4.4), else `"none"`. The effective material resolves the same way (`[project] material`); with no material named anywhere, the part is the project's anonymous material (`[material] density`). The processes are a closed set, `fdm`, `sls`, `cnc` and `none` (`aicad.process.PROCESSES`); a part naming another is an `unknown-process` error, and a material that is neither built in nor defined in `project.toml` is `unknown-material` (§4.2), both at the line of the class that set it. The effective process picks the part's lints (§4.2) and the material its density for `mass()` (§6); `inspect` and the part tree show both for every part, and whether each is inherited (§4.3).
+A part's *effective* process is its own `process`, else the nearest ancestor's, else the project default (`[project] process` in `project.toml`, §4.4), else `"none"`. The effective material resolves the same way (`[project] material`); with no material named anywhere, the part is the project's anonymous material (`[material] density`). The processes are a closed set, `fdm`, `sls`, `cnc` and `none` (`aicad.process.PROCESSES`); no feature, child, port or param may take either name (`reserved-name`); a part naming another kind is an `unknown-process` error, and a material that is neither built in nor defined in `project.toml` is `unknown-material` (§4.2), both at the line of the class that set it, and both checked once the tree is recorded, before any geometry is built. A value that is not a string is named by its type. The effective process picks the part's lints (§4.2) and the material its density for `mass()` (§6); `inspect` and the part tree show both for every part, and whether each is inherited (§4.3).
 
 ### 3.2 Rules
 
@@ -162,7 +162,7 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `export-failed` (error): the kernel failed to mesh or write the export file
 - `bad-query` (error): a `query` selector that does not parse (`faces(a.plate, normal=+q)`), names an unknown filter, or passes `faces()` something other than a part
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
-- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param; or a part, feature or port was given a name `measure` reads as a property (`area`, `volume`, `mass`, `bbox`, `count`, `center`, `normal`, `diameter`, `radius`), which params and plain attributes may still use
+- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param; or a part, feature or port was given a name `measure` reads as a property (`area`, `volume`, `mass`, `bbox`, `count`, `center`, `normal`, `diameter`, `radius`), which params and plain attributes may still use; or a feature, child part, port or param was named `process` or `material`, which a part may only set as a string class attribute (§3.1)
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
 - `timeline-order` (error): a feature uses a face of a feature that is not earlier in the timeline
 - `foreign-reference` (error): a reference resolved against a part tree it does not belong to
@@ -239,7 +239,7 @@ Every diagnostic and test result has: `level/status`, `code`, `path` (the part a
 A check result's `code` is set when the check failed because of an error (the error's code, e.g. `encapsulation`, or `user-code-error`); otherwise it is empty. Its `location` is the thinnest wall's midpoint (`min_wall`), a point on the steepest overhanging face (`max_overhang`), the closest point (`fits`, `no_interference`), or the centroid of the overlap when two parts interfere. In JSON (`to_dict()`), a NaN or infinite number is `null`.
 
 *Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null, "tree": {...} | null, "profile": {"process", "material"} | null}`, diagnostics sorted errors first. `profile` holds the project defaults a part falls back to (§4.4); it is null for a result that never loaded a profile (a loading failure the client synthesised, or a result made by hand).
-- A tree node (`aicad.tree.part_tree`) is `{path, class, source, params, process, material, ports, features, children}`. `process` and `material` are the part's effective ones, `{"value", "inherited", "from"}`, where `from` is `"own"`, the ancestor's path, or `"project"`; a material also has its `density` (left out when the name is unknown).
+- A tree node (`aicad.tree.part_tree`) is `{path, class, source, params, process, material, ports, features, children}`. `process` and `material` are the part's effective ones, `{"value", "inherited", "from"}`, where `from` is `"own"`, the ancestor's path, or `"project"`; a material also has its `density` (left out when the name is unknown). The anonymous material (`[material] density`) reads `"default"`, as in `inspect` and `measure`.
 - A diagnostic is `{"level", "code", "path", "source", "message", "measured", "expected", "location", "suppressed_reason"}`, plus `"cause"` and `"detail"` only when set (§5.5).
 - A check result is `{"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}`.
 - `source` is `"/abs/file.py:LINE"` (absolute) or `null`; `location` is `[x, y, z]` in mm or `null`.
@@ -299,7 +299,7 @@ density = "1.24g/cm3"
 
 `unused-port` and the other lints that are not about a process run on every part.
 
-**Built-in materials** (`aicad.process.MATERIALS`, density in g/cm³): `pla` 1.24, `petg` 1.27, `abs` 1.04, `nylon` 1.01 (PA12, for SLS), `aluminium_6061` 2.70, `steel` 7.85, `stainless_316` 8.00, `pine` 0.55, `oak` 0.75, `plywood` 0.60. `mass()` of an assembly sums each part body's volume times its own effective material's density.
+**Built-in materials** (`aicad.process.MATERIALS`, density in g/cm³): `pla` 1.24, `petg` 1.27, `abs` 1.04, `nylon` 1.01 (SLS/MJF PA12; `pa12` is the same entry; FDM PA6 is about 1.14, so define your own), `aluminium_6061` 2.70, `steel` 7.85, `stainless_316` 8.00, `pine` 0.55, `oak` 0.75, `plywood` 0.60. `mass()` of an assembly sums each part body's volume times its own effective material's density.
 
 The process and material affect only the lints, which are never cached, and `mass()`, computed when measured, so they are not in any part's cache key (§5.3): changing `[project] process` or `material` re-runs the lints and changes the mass with every body still a cache hit. A part's own `process = ...` is in its key anyway, through the class source.
 
@@ -450,7 +450,7 @@ As built in milestone 1d, the tools and commands are:
 
 **Schema 1 at a glance** (the detail follows; §4.3 has the build result, §5.6 the worker's messages). Every structured reply carries `"schema": 1`:
 ```
-build        {"schema": 1, "ok", "diagnostics", "checks", "cache", "tree"}            (+ "build" over MCP)
+build        {"schema": 1, "ok", "diagnostics", "checks", "cache", "tree", "profile"} (+ "build" over MCP)
 action       {"schema": 1, <the action's keys>, "build": {"ok", "errors", "warnings", "failed_checks"}}
 action error {"schema": 1, "error": {"code", "message", "column"?}, "build"}
 no answer    {"schema": 1, "error": {"code", "message"}, "build"}   kernel-crash, kernel-timeout, worker-exit,

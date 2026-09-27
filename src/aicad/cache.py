@@ -38,8 +38,9 @@ mates are re-applied on every build, which is cheap. Entries are
 A part has no key (`None`, never cached, nor is any ancestor of it) when
 its class has no source file (defined by `exec`, or at a REPL), when its
 module was replaced by a later load, when a source file changed on disk
-since it was executed, when a source module imports dynamically
-(`importlib.import_module`, `__import__`), when its inputs changed in
+since it was executed, when a source module may import dynamically (it
+imports `importlib` or `runpy`, or uses `exec`, `eval`, `__import__` or
+`import_module`, aliased or not), when its inputs changed in
 place after it was recorded (`Part.inputs_changed()`), or when an import that looks like a project module
 (its first name is a file or directory under the root or next to the
 importer) cannot be resolved.
@@ -131,11 +132,32 @@ def _display(file: Path, root: Path) -> str:
     return file.relative_to(root).as_posix() if _within(file, root) else file.as_posix()
 
 
-def _is_dynamic_import(func: ast.expr) -> bool:
-    """`importlib.import_module(...)`, `import_module(...)` or `__import__(...)`."""
-    if isinstance(func, ast.Name):
-        return func.id in ("__import__", "import_module")
-    return isinstance(func, ast.Attribute) and func.attr in ("import_module", "__import__")
+# Modules whose import alone makes a module's dependencies unknowable, and
+# names that load code no static `import` names. Matched on any use, not
+# only a direct call, so an alias (`from importlib import import_module as
+# im`, `load = __import__`) cannot slip past.
+_DYNAMIC_MODULES = frozenset({"importlib", "runpy"})
+_DYNAMIC_NAMES = frozenset({"__import__", "exec", "eval", "import_module"})
+
+
+def _is_dynamic_import(node: ast.AST) -> str | None:
+    """What makes `node` a dynamic import, or None: an import of
+    `importlib`/`runpy` (or a submodule, or a name from one), or any use of
+    `__import__`, `exec`, `eval` or `import_module`, whether as a name
+    (`exec(...)`, `load = __import__`) or an attribute (`builtins.exec`,
+    `il.import_module`)."""
+    if isinstance(node, ast.Import):
+        found = [a.name for a in node.names if a.name.split(".")[0] in _DYNAMIC_MODULES]
+        return f"import {found[0]}" if found else None
+    if isinstance(node, ast.ImportFrom):
+        if node.level == 0 and node.module and node.module.split(".")[0] in _DYNAMIC_MODULES:
+            return f"from {node.module} import ..."
+        return None
+    if isinstance(node, ast.Name) and node.id in _DYNAMIC_NAMES:
+        return node.id
+    if isinstance(node, ast.Attribute) and node.attr in _DYNAMIC_NAMES:
+        return f".{node.attr}"
+    return None
 
 
 class _Scan:
@@ -187,8 +209,9 @@ class _Scan:
         top = [self.root, here]
         found: list[tuple[Path, object]] = []
         for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _is_dynamic_import(node.func):
-                raise _Uncacheable(f"{file} imports dynamically; its dependencies cannot be known")
+            dynamic = _is_dynamic_import(node)
+            if dynamic is not None:
+                raise _Uncacheable(f"{file} imports dynamically ({dynamic}); its dependencies cannot be known")
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     names = alias.name.split(".")

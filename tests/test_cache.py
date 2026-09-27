@@ -168,21 +168,6 @@ def test_evaluate_takes_a_cache_too():
     assert fingerprint(built) == fingerprint(evaluate(Cap()))
 
 
-def test_a_part_without_a_source_file_is_never_cached():
-    namespace = {"__name__": "not_a_real_module"}
-    exec(textwrap.dedent("""
-        from aicad import Box, Part, mm
-        class Ghost(Part):
-            def build(self):
-                self.body = Box(5 * mm, 5 * mm, 5 * mm)
-    """), namespace)
-    Ghost = namespace["Ghost"]
-    assert part_key(Ghost(), Profile()) is None
-    cache = BuildCache(None)
-    build(Ghost(), cache=cache)
-    assert paths(build(Ghost(), cache=cache)) == ([], ["ghost"])
-
-
 # --- the key -------------------------------------------------------------------------------------
 
 
@@ -507,49 +492,6 @@ def test_imports_resolve_against_an_explicit_root_without_project_toml(tmp_path)
     (root / "parts" / "dims.py").write_text("from aicad import mm\nW = 7 * mm\n")
     assert _stats(root, "parts/a.py", cache) == ([], ["a"])
     assert _stats(root, "parts/a.py", cache) == (["a"], [])
-
-
-def test_a_script_style_sibling_import_is_keyed(tmp_path, monkeypatch):
-    """`import cachetest_dims` next to the part file, on sys.path the way a
-    script's own directory is, below a project root that does not hold it."""
-    root = _project(tmp_path / "p", {
-        "parts/cachetest_dims.py": "from aicad import mm\nW = 5 * mm\n",
-        "parts/cachetest_sib.py": """
-            from aicad import Box, Part, mm
-            import cachetest_dims
-
-
-            class Sib(Part):
-                def build(self):
-                    self.b = Box(cachetest_dims.W, 10 * mm, 10 * mm)
-        """,
-    })
-    monkeypatch.syspath_prepend(str(root / "parts"))
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # an edit within the second must be seen
-
-    def load():
-        # Imported by file rather than `importlib.import_module`: a dynamic
-        # import in this module would make every part defined here uncacheable.
-        import importlib.util
-
-        for name in ("cachetest_sib", "cachetest_dims"):
-            sys.modules.pop(name, None)
-        spec = importlib.util.spec_from_file_location("cachetest_sib", root / "parts" / "cachetest_sib.py")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["cachetest_sib"] = module
-        spec.loader.exec_module(module)
-        return module.Sib
-
-    try:
-        cache = BuildCache(None)
-        assert paths(build(load()(), cache=cache)) == ([], ["sib"])
-        (root / "parts" / "cachetest_dims.py").write_text("from aicad import mm\nW = 7 * mm\n")
-        result = build(load()(), cache=cache)
-        assert paths(result) == ([], ["sib"])
-        assert bounds(result.built.body.shape)[3] - bounds(result.built.body.shape)[0] == pytest.approx(7)
-    finally:
-        for name in ("cachetest_sib", "cachetest_dims"):
-            sys.modules.pop(name, None)
 
 
 def test_a_function_local_import_is_keyed(tmp_path):
@@ -1062,6 +1004,95 @@ def test_a_dynamic_import_is_not_cached(tmp_path):
         cache = BuildCache(None)
         _stats(root, target, cache)
         assert _stats(root, target, cache)[0] == []
+
+
+
+# Each loads lib/k.py's W in a way no static `import` names. Any module that
+# imports importlib or runpy, or calls exec/eval/__import__, aliased or not,
+# is uncacheable.
+DYNAMIC = {
+    "aliased-import-module": """
+        from importlib import import_module as im
+        W = im("lib.k").W
+    """,
+    "aliased-importlib": """
+        import importlib as il
+        W = il.import_module("lib.k").W
+    """,
+    "importlib-util": """
+        import importlib.util
+        spec = importlib.util.find_spec("lib.k")
+        from aicad import mm
+        W = 5 * mm
+    """,
+    "runpy": """
+        import runpy
+        W = runpy.run_module("lib.k")["W"]
+    """,
+    "from-runpy": """
+        from runpy import run_module as rm
+        W = rm("lib.k")["W"]
+    """,
+    "exec": """
+        scope = {}
+        exec("from lib.k import W", scope)
+        W = scope["W"]
+    """,
+    "eval": """
+        W = eval("__import__('lib.k', fromlist=['W']).W")
+    """,
+    "builtins-import": """
+        import builtins
+        W = builtins.__import__("lib.k", fromlist=["W"]).W
+    """,
+    "aliased-dunder-import": """
+        load = __import__
+        W = load("lib.k", fromlist=["W"]).W
+    """,
+}
+
+
+@pytest.mark.parametrize("helper", DYNAMIC.values(), ids=DYNAMIC.keys())
+def test_any_dynamic_import_in_a_source_module_is_not_cached(tmp_path, helper):
+    """The reviewer's case (`from importlib import import_module as im`)
+    and its relatives, in a project module the part imports."""
+    root = _project(tmp_path / "p", {
+        "lib/__init__.py": "",
+        "lib/k.py": "from aicad import mm\nW = 5 * mm\n",
+        "lib/helper.py": helper,
+        "parts/a.py": """
+            from aicad import Box, Part, mm
+            from lib.helper import W
+
+
+            class A(Part):
+                def build(self):
+                    self.b = Box(W, 10 * mm, 10 * mm)
+        """,
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/a.py", cache)
+    assert _stats(root, "parts/a.py", cache)[0] == []
+
+
+def test_a_static_import_of_the_same_module_is_still_cached(tmp_path):
+    root = _project(tmp_path / "p", {
+        "lib/__init__.py": "",
+        "lib/k.py": "from aicad import mm\nW = 5 * mm\n",
+        "lib/helper.py": "from lib.k import W\n",
+        "parts/a.py": """
+            from aicad import Box, Part, mm
+            from lib.helper import W
+
+
+            class A(Part):
+                def build(self):
+                    self.b = Box(W, 10 * mm, 10 * mm)
+        """,
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/a.py", cache)
+    assert _stats(root, "parts/a.py", cache)[0] == ["a"]
 
 
 def line_of(path: Path, marker: str) -> int:

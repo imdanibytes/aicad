@@ -1,0 +1,529 @@
+"""`aicad.build()` (plan Task 7): record, evaluate, lint and check a part in
+one call, returning a `BuildResult` with diagnostics, check results, a text
+form (spec §4.3) and `to_dict()`. `Part.allow()` suppresses a diagnostic
+code with a reason."""
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+import aicad
+from aicad import (
+    BuildResult,
+    CheckResult,
+    Diagnostic,
+    build,
+    check,
+    fits,
+    format_result,
+    max_overhang,
+    min_wall,
+    no_interference,
+)
+from aicad.core.features import Box, Fillet
+from aicad.core.part import Part
+from aicad.core.units import Length, mm
+from aicad.errors import AicadError
+from aicad.kernel import lint as lint_module
+from aicad.profile import Profile
+
+HERE = __file__
+
+
+def line_of(marker: str) -> int:
+    """The line number in this file that contains `marker`."""
+    for number, text in enumerate(Path(HERE).read_text().splitlines(), start=1):
+        if marker in text and "line_of(" not in text:
+            return number
+    raise LookupError(marker)
+
+
+def of(items, code):
+    return [d for d in items if d.code == code]
+
+
+# --- fixtures --------------------------------------------------------------------------
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+
+class Plate(Part):
+    t: Length = 0.5 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, self.t)
+
+
+class AllowedPlate(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+        self.allow("thin-wall", reason="printed on its side")
+
+
+class BadFillet(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 10 * mm)
+        self.round = Fillet(30 * mm, edges_of=self.base.top)  # marker: bad-fillet
+
+
+class Failing(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+    def checks(self):
+        yield check("screw reach", False, measured=3.1 * mm, expected=">= 4mm")
+
+
+class Passing(Part):
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+    def checks(self):
+        yield check("screw reach", True, measured=5 * mm, expected=">= 4mm")
+
+
+# --- build(): the happy path -------------------------------------------------------------
+
+
+def test_clean_part_is_ok_with_a_summary_line():
+    result = build(Block())
+    assert isinstance(result, BuildResult)
+    assert result.ok
+    assert result.diagnostics == []
+    assert result.checks == []
+    assert result.built is not None and result.built.part.path == "block"
+    assert format_result(result) == "ok"
+    assert str(result) == "ok"
+
+
+def test_passing_checks_are_ok_and_kept():
+    result = build(Passing())
+    assert result.ok
+    assert [c.name for c in result.checks] == ["screw reach"]
+    assert result.checks[0].passed
+    assert format_result(result).splitlines()[-1] == "ok"
+
+
+def test_warnings_do_not_fail_the_build():
+    result = build(Plate())
+    assert of(result.diagnostics, "thin-wall")
+    assert result.ok
+    assert format_result(result).splitlines()[-1] == "ok"
+
+
+def test_profile_defaults_and_is_used():
+    assert of(build(Plate()).diagnostics, "thin-wall")
+    assert not of(build(Plate(), Profile(min_wall=0.4 * mm)).diagnostics, "thin-wall")
+
+
+def test_failed_checks_make_ok_false():
+    result = build(Failing())
+    assert not result.ok
+    assert [c.status for c in result.checks] == ["fail"]
+    assert format_result(result).splitlines()[-1] == "FAILED — 1 failed check"
+
+
+# --- build(): modelling errors never raise ------------------------------------------------
+
+
+def test_modelling_error_becomes_one_error_diagnostic():
+    result = build(BadFillet())
+    assert not result.ok
+    assert result.built is None
+    assert result.checks == []
+    [d] = result.diagnostics
+    assert d.level == "error"
+    assert d.code == "feature-failed"
+    assert d.path == "bad_fillet.round"
+    assert d.source == f"{HERE}:{line_of('marker: bad-fillet')}"
+    assert format_result(result).splitlines()[-1] == "FAILED — 1 error"
+
+
+def test_error_in_record_becomes_a_diagnostic_with_its_source():
+    class Twice(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)  # marker: twice
+
+    result = build(Twice())
+    [d] = result.diagnostics
+    assert (d.level, d.code, d.path) == ("error", "duplicate-name", "twice")
+    assert d.source == f"{HERE}:{line_of('marker: twice')}"
+
+
+def test_error_without_a_path_takes_the_part_being_built():
+    class Holder(Part):
+        def build(self):
+            self.plate = Plate(bogus=1 * mm)  # marker: bogus
+
+    class Outer(Part):
+        def build(self):
+            self.holder = Holder()
+
+    [d] = build(Outer()).diagnostics
+    assert d.code == "unknown-param"
+    assert d.path == "outer.holder"
+    assert d.source is not None
+
+
+def test_encapsulation_error_from_checks_becomes_a_diagnostic():
+    class Inner(Part):
+        def build(self):
+            self.a = Block()
+            self.b = Block()
+
+    class Outer(Part):
+        def build(self):
+            self.inner = Inner()
+
+        def checks(self):
+            yield no_interference(self.inner.a, self.inner.b)
+
+    result = build(Outer())
+    assert not result.ok
+    errors = [d for d in result.diagnostics if d.level == "error"]
+    assert [d.code for d in errors] == ["encapsulation"]
+
+
+def test_result_is_the_same_on_a_second_build():
+    part = BadFillet()
+    first, second = build(part), build(part)
+    assert [d.to_dict() for d in first.diagnostics] == [d.to_dict() for d in second.diagnostics]
+
+
+# --- build(): exceptions from user code vs aicad bugs --------------------------------------
+
+
+def test_exception_in_user_build_becomes_user_code_error():
+    class Divides(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            1 / 0  # marker: divides
+
+    result = build(Divides())
+    assert not result.ok
+    [d] = result.diagnostics
+    assert (d.level, d.code, d.path) == ("error", "user-code-error", "divides")
+    assert d.message == "ZeroDivisionError: division by zero"
+    assert d.source == f"{HERE}:{line_of('marker: divides')}"
+
+
+def test_exception_in_user_checks_becomes_user_code_error():
+    class Lookup(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+
+        def checks(self):
+            yield check("fine", True)
+            {}["missing"]  # marker: lookup
+
+    result = build(Lookup())
+    assert not result.ok
+    [d] = [d for d in result.diagnostics if d.code == "user-code-error"]
+    assert d.message == "KeyError: 'missing'"
+    assert d.source == f"{HERE}:{line_of('marker: lookup')}"
+    assert d.path == "lookup"
+
+
+def test_exception_in_a_child_build_points_at_the_child():
+    class Broken(Part):
+        def build(self):
+            raise RuntimeError("nope")  # marker: broken-child
+
+    class Holder(Part):
+        def build(self):
+            self.child = Broken()
+
+    [d] = build(Holder()).diagnostics
+    assert (d.code, d.path, d.message) == ("user-code-error", "holder.child", "RuntimeError: nope")
+    assert d.source == f"{HERE}:{line_of('marker: broken-child')}"
+
+
+def test_library_error_called_from_user_code_points_at_the_user_line():
+    class Parses(Part):
+        def build(self):
+            json.loads("{")  # marker: parses
+
+    [d] = build(Parses()).diagnostics
+    assert d.code == "user-code-error"
+    assert d.message.startswith("JSONDecodeError: ")
+    assert d.source == f"{HERE}:{line_of('marker: parses')}"
+
+
+def test_exception_inside_aicad_propagates(monkeypatch):
+    monkeypatch.setattr(lint_module, "_walk", None)  # lint() now fails inside aicad: a bug
+    with pytest.raises(TypeError):
+        build(Block())
+
+
+# --- allow() ------------------------------------------------------------------------------------
+
+
+def test_allow_suppresses_a_warning_with_its_reason():
+    result = build(AllowedPlate())
+    walls = of(result.diagnostics, "thin-wall")
+    assert walls
+    assert all(d.level == "warning" and d.suppressed_reason == "printed on its side" for d in walls)
+    assert result.ok
+    text = format_result(result)
+    assert "[allowed: printed on its side]" in text
+    assert text.splitlines()[-1] == "ok"
+
+
+def test_allowed_warnings_do_not_count_in_the_summary():
+    class Mixed(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+            self.allow("thin-wall", reason="printed on its side")
+
+        def checks(self):
+            yield check("never", False)
+
+    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check"
+
+
+def test_allow_covers_descendants_but_not_siblings_or_parents():
+    class Pair(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.inner = AllowedPlate()
+            self.other = Plate()
+
+    result = build(Pair())
+    walls = of(result.diagnostics, "thin-wall")
+    by_path = {d.path: d.suppressed_reason for d in walls}
+    assert by_path["pair.inner"] == "printed on its side"
+    assert by_path["pair.other"] is None
+
+
+def test_allow_on_a_parent_covers_children():
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.plate = Plate()
+            self.allow("thin-wall", reason="the rack is a jig")
+
+    walls = of(build(Rack()).diagnostics, "thin-wall")
+    assert walls and all(d.suppressed_reason == "the rack is a jig" for d in walls)
+
+
+def test_the_innermost_allow_wins():
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.plate = AllowedPlate()
+            self.allow("thin-wall", reason="the rack is a jig")
+
+    walls = of(build(Rack()).diagnostics, "thin-wall")
+    assert {d.suppressed_reason for d in walls if d.path == "rack.plate"} == {"printed on its side"}
+
+
+def test_allow_scope_is_by_path_component_not_prefix():
+    class Tray(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+
+    class QuietTray(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+            self.allow("thin-wall", reason="fine")
+
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.tray = QuietTray()
+            self.tray2 = Tray()
+
+    walls = of(build(Rack()).diagnostics, "thin-wall")
+    assert {d.path: d.suppressed_reason for d in walls} == {"rack.tray": "fine", "rack.tray2": None}
+
+
+def test_allow_covers_a_port_path():
+    class Tray(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.port("tip", self.body.top)
+            self.allow("unused-port", reason="for a later lid")
+
+    class Rack(Part):
+        def build(self):
+            self.base = Box(60 * mm, 60 * mm, 5 * mm)
+            self.tray = Tray()
+
+    [d] = of(build(Rack()).diagnostics, "unused-port")
+    assert d.path == "rack.tray.tip"
+    assert d.level == "info"
+    assert d.suppressed_reason == "for a later lid"
+
+
+@pytest.mark.parametrize("reason", [None, "", "   "])
+def test_allow_needs_a_reason(reason):
+    class NoReason(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+            self.allow("thin-wall", reason=reason)
+
+    [d] = build(NoReason()).diagnostics
+    assert (d.level, d.code, d.path) == ("error", "allow-needs-reason", "no_reason")
+
+
+def test_allow_needs_a_reason_keyword():
+    class Positional(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.allow("thin-wall")
+
+    [d] = build(Positional()).diagnostics
+    assert d.code == "allow-needs-reason"
+
+
+def test_allow_raises_model_error_directly():
+    part = Block()
+    part.record()
+    with pytest.raises(AicadError) as exc:
+        part.allow("thin-wall", reason="later")
+    assert exc.value.code == "model-error"
+    assert "inside build()" in str(exc.value)
+
+
+@pytest.mark.parametrize("code", ["invalid-solid", "feature-failed", "encapsulation", "reference-cardinality"])
+def test_allow_refuses_codes_that_stop_the_build(code):
+    class Stubborn(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.allow(code, reason="please")
+
+    [d] = build(Stubborn()).diagnostics
+    assert (d.level, d.code) == ("error", "cannot-allow")
+    assert code in d.message
+
+
+def test_allow_refuses_unknown_codes_listing_the_allowable_ones():
+    class Typo(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.allow("thin-walls", reason="typo")
+
+    [d] = build(Typo()).diagnostics
+    assert d.code == "cannot-allow"
+    assert "thin-walls" in d.message and "thin-wall," in d.message
+
+
+def test_allow_does_not_suppress_failed_checks():
+    class Stubborn(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
+            self.allow("thin-wall", reason="printed on its side")
+
+        def checks(self):
+            yield min_wall()
+
+    result = build(Stubborn())
+    assert not result.ok
+    assert [c.status for c in result.checks] == ["fail"]
+
+
+# --- the text form (spec §4.3) --------------------------------------------------------------------
+
+
+def fixture_result() -> BuildResult:
+    inside = os.path.join(os.getcwd(), "parts", "box.py")
+    return BuildResult(
+        built=None,
+        diagnostics=[
+            Diagnostic("info", "unused-port", "rack.tray.tip", "port 'tip' is not used by any mate",
+                       source="/elsewhere/tray.py:7"),
+            Diagnostic("warning", "thin-wall", "box", "wall is 0.5mm thick", source=f"{inside}:3",
+                       suppressed_reason="printed on its side"),
+            Diagnostic("warning", "potential-overhang", "box.lid", "lid.bottom overhangs 90deg from vertical",
+                       source=None),
+            Diagnostic("error", "feature-failed", "bracket.upright", "fillet r=3mm failed",
+                       source="parts/bracket.py:14"),
+        ],
+        checks=[
+            CheckResult("fits(pcb, body)", "shelf", "pass", "pcb fits inside body", source="parts/shelf.py:8"),
+            CheckResult("screw reach", "shelf", "fail", "measured 3.1mm, expected >= 4mm",
+                        source="parts/shelf.py:9"),
+        ],
+    )
+
+
+def test_text_form_exact_layout():
+    assert format_result(fixture_result()) == "\n".join([
+        "parts/bracket.py:14   bracket.upright  error    feature-failed      fillet r=3mm failed",
+        "parts/shelf.py:9      shelf            FAIL     screw reach         measured 3.1mm, expected >= 4mm",
+        "parts/box.py:3        box              warning  thin-wall           wall is 0.5mm thick"
+        " [allowed: printed on its side]",
+        "-                     box.lid          warning  potential-overhang  lid.bottom overhangs 90deg from vertical",
+        "/elsewhere/tray.py:7  rack.tray.tip    info     unused-port         port 'tip' is not used by any mate",
+        "FAILED — 1 error, 1 failed check, 1 warning",
+    ])
+
+
+def test_text_form_summary_pluralises():
+    result = BuildResult(
+        built=None,
+        diagnostics=[Diagnostic("error", "no-effect", "a", "x"), Diagnostic("error", "no-effect", "b", "y"),
+                     Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u")],
+        checks=[CheckResult("c1", "a", "fail", "m"), CheckResult("c2", "a", "fail", "n")],
+    )
+    assert format_result(result).splitlines()[-1] == "FAILED — 2 errors, 2 failed checks, 2 warnings"
+
+
+def test_text_form_of_a_real_build_uses_relative_sources():
+    text = format_result(build(BadFillet()))
+    rel = os.path.relpath(HERE)
+    assert text.splitlines()[0].startswith(f"{rel}:{line_of('marker: bad-fillet')}  bad_fillet.round  error  ")
+
+
+def test_ok_reflects_the_items():
+    assert fixture_result().ok is False
+    clean = BuildResult(built=None, diagnostics=[
+        Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("info", "unused-port", "a.p", "u"),
+    ], checks=[CheckResult("c", "a", "pass", "passed")])
+    assert clean.ok is True
+
+
+# --- to_dict() --------------------------------------------------------------------------------------
+
+
+def test_to_dict_is_json_serialisable():
+    for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
+        out = result.to_dict()
+        json.loads(json.dumps(out))
+        assert set(out) == {"ok", "diagnostics", "checks"}
+        assert out["ok"] is result.ok
+
+
+def test_to_dict_keeps_raw_sources_and_uses_path():
+    out = fixture_result().to_dict()
+    inside = os.path.join(os.getcwd(), "parts", "box.py")
+    thin = [d for d in out["diagnostics"] if d["code"] == "thin-wall"][0]
+    assert thin["source"] == f"{inside}:3"
+    assert thin["path"] == "box"
+    assert thin["suppressed_reason"] == "printed on its side"
+    assert out["checks"][1] == {
+        "status": "fail", "name": "screw reach", "path": "shelf", "source": "parts/shelf.py:9",
+        "message": "measured 3.1mm, expected >= 4mm", "measured": None, "expected": None,
+    }
+
+
+def test_to_dict_sorts_like_the_text_form():
+    out = fixture_result().to_dict()
+    assert [d["level"] for d in out["diagnostics"]] == ["error", "warning", "warning", "info"]
+
+
+# --- exports ------------------------------------------------------------------------------------------
+
+
+def test_exports():
+    for name in ("build", "BuildResult", "Diagnostic", "CheckResult", "format_result",
+                 "min_wall", "max_overhang", "no_interference", "fits", "check"):
+        assert hasattr(aicad, name), name
+        assert name in aicad.__all__, name
+    assert aicad.fits is fits and aicad.max_overhang is max_overhang
+

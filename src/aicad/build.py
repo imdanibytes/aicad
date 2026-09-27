@@ -1,0 +1,174 @@
+"""`aicad.build()`: the one call the AI makes after every edit (spec §5.1).
+
+Record and evaluate the part, lint it, run its checks, and return a
+`BuildResult`: diagnostics, check results, a compact text form
+(`str(result)`, spec §4.3) and a JSON-ready `to_dict()`.
+
+It never raises for a modelling error. An `AicadError` becomes one error
+`Diagnostic`, and so does an ordinary exception raised by the user's own
+`build()` or `checks()` code (code `user-code-error`). An ordinary exception
+raised inside aicad itself is a bug and propagates. The two are told apart
+by the innermost traceback frame that is either aicad's or the user's
+(frames in the standard library and installed packages are skipped, so a
+`json.loads` failure called from a part file is the user's).
+
+This is the orchestration layer, so unlike `aicad.core` it may import the kernel."""
+import os
+import sysconfig
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
+
+from aicad.checks import CheckResult
+from aicad.core.part import Part
+from aicad.diagnostics import ALLOWABLE, ERROR, Diagnostic, format_result, sort_diagnostics
+from aicad.errors import _PACKAGE, AicadError
+from aicad.kernel.evaluate import Built, evaluate
+from aicad.kernel.lint import lint
+from aicad.kernel.measure import run_checks
+from aicad.profile import Profile
+
+USER_CODE_ERROR = "user-code-error"
+
+
+@dataclass
+class BuildResult:
+    """The outcome of `build()`. `built` is None when evaluation failed.
+    `ok` is True when there is no unsuppressed error diagnostic and no
+    failed check; warnings and info never fail a build."""
+
+    built: Built | None = field(repr=False)
+    diagnostics: list[Diagnostic] = field(default_factory=list)
+    checks: list[CheckResult] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not any(d.level == ERROR and d.suppressed_reason is None for d in self.diagnostics) and all(
+            c.passed for c in self.checks
+        )
+
+    def to_dict(self) -> dict:
+        """JSON-ready: diagnostics errors first (as in the text form), every
+        check result (passed ones too), sources as recorded (absolute paths)."""
+        return {
+            "ok": self.ok,
+            "diagnostics": [d.to_dict() for d in sort_diagnostics(self.diagnostics)],
+            "checks": [c.to_dict() for c in self.checks],
+        }
+
+    def __str__(self) -> str:
+        return format_result(self)
+
+
+def build(part: Part, profile: Profile | None = None) -> BuildResult:
+    """Record, evaluate, lint and check `part` (and its descendants) against
+    `profile` (default: `Profile()`). Evaluation errors stop the build with a
+    single error diagnostic; an error while checking is added to the lint
+    diagnostics. Diagnostics covered by a `Part.allow()` carry its reason."""
+    profile = profile if profile is not None else Profile()
+    try:
+        built = evaluate(part)  # records first
+    except Exception as err:
+        diagnostic = _diagnostic(err, part)
+        if diagnostic is None:
+            raise
+        return BuildResult(None, [diagnostic], [])
+
+    diagnostics: list[Diagnostic] = []
+    checks: list[CheckResult] = []
+    try:
+        diagnostics = lint(built, profile)
+        checks = run_checks(built, profile)
+    except Exception as err:
+        diagnostic = _diagnostic(err, part)
+        if diagnostic is None:
+            raise
+        diagnostics.append(diagnostic)
+    return BuildResult(built, _apply_allows(part, diagnostics), checks)
+
+
+# --- allow() -----------------------------------------------------------------------------
+
+
+def _allowances(part: Part, out: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+    """`part path -> {code: reason}` over the whole tree."""
+    if part.allows:
+        out[part.path] = part.allows
+    for child in part.children.values():
+        _allowances(child, out)
+    return out
+
+
+def _apply_allows(root: Part, diagnostics: list[Diagnostic]) -> list[Diagnostic]:
+    """Suppress each diagnostic allowed by its own part or an ancestor, by
+    path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
+    the innermost allow wins."""
+    allowances = _allowances(root, {})
+    if not allowances:
+        return diagnostics
+
+    def reason_for(d: Diagnostic) -> str | None:
+        if d.level == ERROR or d.code not in ALLOWABLE:
+            return None
+        path = d.path
+        while True:
+            reason = allowances.get(path, {}).get(d.code)
+            if reason is not None or "." not in path:
+                return reason
+            path = path.rpartition(".")[0]
+
+    out = []
+    for d in diagnostics:
+        reason = reason_for(d)
+        out.append(d if reason is None else replace(d, suppressed_reason=reason))
+    return out
+
+
+# --- exceptions -> diagnostics ----------------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def _library_roots() -> tuple[str, ...]:
+    paths = sysconfig.get_paths()
+    roots = {paths[key] for key in ("stdlib", "platstdlib", "purelib", "platlib") if paths.get(key)}
+    return tuple(os.path.join(os.path.realpath(r), "") for r in roots)
+
+
+@lru_cache(maxsize=512)
+def _kind(filename: str) -> str | None:
+    """"aicad", "user", or None for frames to skip (no real file, standard
+    library, installed packages)."""
+    if filename.startswith(_PACKAGE):
+        return "aicad"
+    if filename.startswith("<") or os.path.realpath(filename).startswith(_library_roots()):
+        return None
+    return "user"
+
+
+def _frames(tb):
+    """`(kind, frame, lineno)` for each aicad or user traceback frame, outermost first."""
+    while tb is not None:
+        kind = _kind(tb.tb_frame.f_code.co_filename)
+        if kind is not None:
+            yield kind, tb.tb_frame, tb.tb_lineno
+        tb = tb.tb_next
+
+
+def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
+    """The error diagnostic for `err`, or None if it is an aicad bug."""
+    frames = list(_frames(err.__traceback__))
+    user = [(frame, line) for kind, frame, line in frames if kind == "user"]
+    user_source = f"{user[-1][0].f_code.co_filename}:{user[-1][1]}" if user else None
+    part_path = next(
+        (f.f_locals["self"].path for f, _ in reversed(user) if isinstance(f.f_locals.get("self"), Part)), None
+    )
+    if isinstance(err, AicadError):
+        d = err.to_dict()
+        return Diagnostic(
+            ERROR, d["code"], d["path"] or part_path or root.path, d["message"],
+            source=d["source"] or user_source or root._source, measured=d["measured"], expected=d["expected"],
+        )
+    if not frames or frames[-1][0] != "user":
+        return None
+    return Diagnostic(
+        ERROR, USER_CODE_ERROR, part_path or root.path, f"{type(err).__name__}: {err}", source=user_source,
+    )

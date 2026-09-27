@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref
 from aicad.core.units import Angle, Length, require
+from aicad.diagnostics import ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
 
 
@@ -113,6 +114,7 @@ class Part(Node):
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_recorded", False)
         for name, (kind, meta, default) in self._param_specs.items():
             value = overrides.get(name, default)
@@ -165,6 +167,7 @@ class Part(Node):
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_recorded", False)
 
     def _check_timeline(self) -> None:
@@ -241,6 +244,41 @@ class Part(Node):
         self._check_local(ref, f"port {self.path}.{name} uses", source)
         self._ports[name] = Port(self, name, ref, hardware=hardware)
         return self._ports[name]
+
+    def allow(self, code: str, reason: str | None = None) -> None:
+        """Inside `build()`: accept diagnostic `code` on this part and its
+        descendants, e.g. `self.allow("potential-overhang", reason="printed
+        on its side")`. Matching diagnostics keep their level but carry the
+        reason and do not fail the build. A reason is required. Only the
+        lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot."""
+        source = caller_source()
+        if _recording.get() is not self:
+            raise ModelError(
+                "allow() can only be called inside build(), on the part being built (self.allow(...)); "
+                "an allow covers that part and its descendants",
+                path=self.path, source=source,
+            )
+        if not isinstance(code, str) or code not in ALLOWABLE:
+            why = (
+                f"'{code}': it is an error that stops the build; fix the model instead"
+                if isinstance(code, str) and code in STOPPING
+                else f"{code!r}: not a diagnostic code that can be allowed"
+            )
+            raise ModelError(
+                f"cannot allow {why} (allowable: {', '.join(ALLOWABLE)})",
+                path=self.path, code="cannot-allow", source=source,
+            )
+        if not isinstance(reason, str) or not reason.strip():
+            raise ModelError(
+                f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
+                path=self.path, code="allow-needs-reason", source=source,
+            )
+        self._allows[code] = reason.strip()
+
+    @property
+    def allows(self) -> dict[str, str]:
+        """`code -> reason` for every `allow()` made in this part's `build()`."""
+        return dict(self.record()._allows)
 
     def params(self) -> dict[str, object]:
         return {name: getattr(self, name) for name in self._param_specs}

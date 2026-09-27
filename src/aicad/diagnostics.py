@@ -40,6 +40,8 @@ STOPPING = frozenset({
     "kernel-crash", "kernel-timeout", "worker-exit",
     # `WorkerClient.cancel()` stopped the request (the worker was restarted)
     "cancelled",
+    # the MCP server (`aicad.mcp_server`) refused a malformed tool param before asking the worker
+    "bad-request",
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover

@@ -230,9 +230,64 @@ def test_an_action_error_from_the_input_is_an_error(tools, enclosure):
     assert result.is_error and not [c for c in result.content if c.type == "image"]
 
 
+@pytest.mark.parametrize("tool, params", [
+    ("measure", {"expr": "bbox(bad)"}),
+    ("query", {"selector": "faces(bad, normal=+z)"}),
+    ("render", {"views": ["iso"], "size": [100, 100]}),
+])
+def test_an_action_refused_because_the_build_failed_is_not_an_error(tools, enclosure, tool, params):
+    """`not-measurable` / `needs-body` on a failed build: the build is what
+    the AI must fix, not its request."""
+    result = call(getattr(tools, tool), file="parts/bad.py", **params)
+    assert not result.is_error
+    assert result.structured_content["error"]["code"] in ("not-measurable", "needs-body")
+    assert result.structured_content["build"]["ok"] is False
+
+
+@pytest.mark.parametrize("overrides, code", [({"wall": "banana"}, "bad-override"), ({"nope": "3mm"}, "unknown-param")])
+def test_a_bad_override_is_an_error(tools, enclosure, overrides, code):
+    result = call(tools.build, file="parts/enclosure.py", overrides=overrides)
+    assert result.is_error and result.structured_content["diagnostics"][0]["code"] == code
+    result = call(tools.measure, file="parts/enclosure.py", expr="enclosure.lid.volume", overrides=overrides)
+    assert result.is_error and result.structured_content["build"]["ok"] is False
+
+
+def test_an_unknown_param_in_the_part_itself_is_not_a_request_error(tools, enclosure):
+    (enclosure / "parts" / "own.py").write_text(
+        "from aicad import Part\nfrom parts.enclosure import Enclosure\n\n\nclass Own(Part):\n"
+        "    def build(self):\n        self.e = Enclosure(nope=1)\n")
+    result = call(tools.build, file="parts/own.py")
+    assert result.structured_content["ok"] is False and not result.is_error
+
+
+def test_an_unwritable_out_is_an_error(tools, enclosure):
+    blocker = enclosure / "blocker"
+    blocker.write_text("a file, not a directory")
+    result = call(tools.render, file="parts/enclosure.py", views=["iso"], size=[100, 100], out=str(blocker / "x"))
+    assert result.is_error and result.structured_content["error"]["code"] == "export-failed"
+    result = call(tools.export, file="parts/enclosure.py", format="stl", out=str(blocker / "x"))
+    assert result.is_error and result.structured_content["error"]["code"] == "export-failed"
+
+
+def test_a_worker_that_cannot_start_is_an_internal_failure(enclosure):
+    """An aicad-internal failure is flagged, and still carries the build block."""
+    broken = AicadTools(WorkerClient(python="/nonexistent/python"))
+    result = call(broken.build, file="parts/enclosure.py")
+    assert result.is_error
+    reply = result.structured_content
+    assert reply["ok"] is False and reply["diagnostics"][0]["code"] == "worker-error" and reply["tree"] is None
+    assert reply["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0}
+    assert text_of(result).splitlines()[0] == "build FAILED — 1 error, 0 checks passed"
+    result = call(broken.measure, file="parts/enclosure.py", expr="enclosure.lid.volume")
+    assert result.is_error and result.structured_content["error"]["code"] == "worker-error"
+    assert result.structured_content["build"]["ok"] is False
+    result = call(broken.catalog, query="m3")
+    assert result.is_error and result.structured_content["error"]["code"] == "worker-error"
+
+
 def test_bad_params_are_an_error(tools, enclosure):
     result = call(tools.render, file="parts/enclosure.py", size=[1, 2, 3])
-    assert result.is_error and result.structured_content["error"]["code"] == "worker-error"
+    assert result.is_error and result.structured_content["error"]["code"] == "bad-request"
     assert "size" in text_of(result)
     result = call(tools.render, file="parts/enclosure.py", section="xz:deep")
     assert result.is_error
@@ -318,6 +373,26 @@ def test_an_mcp_client_cancelling_cancels_the_worker_call(enclosure):
     assert first is not None
 
 
+def _cancel_threads():
+    import threading
+
+    return [t for t in threading.enumerate() if t.name == "aicad-mcp-cancel"]
+
+
+def test_no_cancel_helper_thread_survives(tools, enclosure):
+    """Cancelled before its thread starts, while queued, while the worker
+    starts, or in flight: the helper never outlives the request."""
+    assert _cancel_after(0, tools.build, file="parts/slow.py")  # before it starts
+    tools.client.close()
+    assert _cancel_after(0.05, tools.build, file="parts/slow.py")  # while the worker starts
+    assert _cancel_after(2, tools.build, file="parts/slow.py")  # in flight
+    call(tools.catalog, query="m3")
+    deadline = time.monotonic() + 5
+    while _cancel_threads() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _cancel_threads() == []
+
+
 # --- the server ------------------------------------------------------------------------------------------
 
 
@@ -332,6 +407,29 @@ def test_the_tools_and_their_annotations(monkeypatch):
     for name in ("build", "inspect", "measure", "query", "render", "export"):
         assert {"file", "overrides", "root", "debug"} <= set(listed[name].input_schema["properties"]), name
     assert "aicad_debug" in {t.name for t in anyio.run(create_server_debug(monkeypatch).list_tools)}
+
+
+def test_the_schemas_enumerate_formats_and_views_and_bound_sizes():
+    listed = {t.name: t.input_schema for t in anyio.run(create_server(AicadTools(WorkerClient())).list_tools)}
+
+    def prop(tool, name):
+        schema = listed[tool]["properties"][name]
+        options = schema.get("anyOf", [schema])
+        return next(o for o in options if o.get("type") != "null")
+
+    views = ["iso", "front", "back", "left", "right", "top", "bottom"]
+    assert prop("export", "format")["enum"] == ["stl", "3mf", "step"]
+    assert prop("query", "view")["enum"] == views
+    assert prop("render", "views")["items"]["enum"] == views
+    size = prop("render", "size")
+    assert (size["minItems"], size["maxItems"]) == (2, 2)
+    assert (size["items"]["minimum"], size["items"]["maximum"]) == (16, 8192)
+    assert "preview PNG" in anyio.run(_query_description)
+
+
+async def _query_description():
+    tools = await create_server(AicadTools(WorkerClient())).list_tools()
+    return next(t.description for t in tools if t.name == "query")
 
 
 def create_server_debug(monkeypatch):

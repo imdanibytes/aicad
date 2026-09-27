@@ -21,18 +21,27 @@ Every reply is a `CallToolResult`:
   (`ImageContent`) per view, and also write it to `<root>/out/` (or `out`)
   as the CLI does.
 
-`isError` is set only for an invalid request: a bad parameter, an unknown
-target file (`bad-target`), or an action error caused by the input (a bad
-expression, selector, path or view). A failed build or failed checks is a
-normal result, as is a worker crash, timeout or cancellation: those come
-back with their diagnostic code (`kernel-crash`, `kernel-timeout`,
-`worker-exit`, `cancelled`) and never raise out of the server.
+`isError` is set for an invalid request or an aicad-internal failure, and
+only then (`REQUEST_ERRORS`, `_request_error`): a malformed param
+(`bad-request`), an unknown file, class or part (`bad-target`), a refused
+override (`bad-override`, or `unknown-param` naming an override key), a bad
+expression, selector, path, view or export argument, a write failure under
+the request's own `out`, or `worker-error` (the worker would not start, or
+an aicad bug; the reply still carries the `build` block). A failed build or
+failed checks is a normal result, as are `needs-body` and `not-measurable`
+(an action on a failed build), `export-blocked`, and a worker crash,
+timeout or cancellation: those come back with their diagnostic code
+(`kernel-crash`, `kernel-timeout`, `worker-exit`, `cancelled`) and never
+raise out of the server.
 
 The server owns one `WorkerClient`; the builds run in its worker process,
 so this process never imports OCP or the kernel (the meta-test checks).
 Requests are served one at a time. A cancelled MCP request calls
 `WorkerClient.cancel()`, which kills the worker under it; the next request
-starts a new one. Logs go to stderr; stdout carries only the protocol.
+starts a new one. A request cancelled before its worker call is in flight
+is only marked and skips the call; while the worker starts, one helper
+thread retries until the call is in flight or over. Logs go to stderr;
+stdout carries only the protocol.
 
 With `AICAD_MCP_DEBUG=1` in the environment the server also has an
 `aicad_debug` tool that reports its pid, its worker's pid, and whether OCP
@@ -44,7 +53,7 @@ import sys
 import threading
 from functools import partial
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import anyio
 import anyio.to_thread
@@ -52,8 +61,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
-from aicad.client import WorkerClient, WorkerError, project_root
-from aicad.diagnostics import ERROR
+from aicad.client import WorkerClient, WorkerError, _synthetic, project_root
+from aicad.diagnostics import ERROR, Diagnostic
 from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
                            legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
                            test_dir, test_text, write_png)
@@ -61,14 +70,22 @@ from aicad.replies import (build_status, build_summary, catalog_text, error_text
 log = logging.getLogger("aicad.mcp")
 
 SCHEMA = 1
-REQUEST_ERROR = WorkerError.code  # a request `aicad.actions.validate` refuses
-# Action errors that are not the request's fault: the build failed, or a file could not be written.
-NOT_REQUEST_ERRORS = frozenset({"export-blocked", "export-failed"})
+BAD_REQUEST_CODE = "bad-request"  # a malformed param: what `aicad.actions.validate` refuses
+INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it would not start, or an aicad bug
+# The codes that mean the request itself was wrong (`isError`). Everything else (a failed build or failed
+# checks, `needs-body`, `not-measurable`, `export-blocked`, a crash, timeout or cancel) is a normal result.
+REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
+                            "bad-target", BAD_REQUEST_CODE})
+# Build errors that are the request's when they name one of its `overrides`.
+OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param"})
+WRITE_FAILED = "export-failed"  # the request's when it names the directory (`out`)
 
 INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.py in a project holding project.toml).
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
 part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP. Every building
-tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it."""
+tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
+for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
+failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix."""
 
 # --- parameter types (their descriptions reach the AI through the tool schema) --------------------------
 
@@ -80,7 +97,10 @@ Overrides = Annotated[dict[str, str] | None, Field(
 Root = Annotated[str | None, Field(description="the project root (default: the nearest directory above the file "
                                                "holding project.toml)")]
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
-Size = Annotated[list[int] | None, Field(description="image size in pixels, [width, height] (default [800, 600])")]
+View = Literal["iso", "front", "back", "left", "right", "top", "bottom"]
+Pixels = Annotated[int, Field(ge=16, le=8192)]
+Size = Annotated[list[Pixels] | None, Field(min_length=2, max_length=2,
+                                            description="image size in pixels, [width, height] (default [800, 600])")]
 Out = Annotated[str | None, Field(description="the directory files are written to (default: <root>/out)")]
 Part = Annotated[str | None, Field(description="a sub-part's dotted path, full or relative to the root part, "
                                                "e.g. lid")]
@@ -93,6 +113,7 @@ class _Request:
     """One worker call as the cancel path sees it."""
 
     def __init__(self):
+        self.started = False  # `_run` began (its thread may never start if cancelled first)
         self.cancelled = False
         self.done = threading.Event()
 
@@ -120,10 +141,14 @@ class AicadTools:
             return await anyio.to_thread.run_sync(partial(self._run, request, action, params),
                                                   abandon_on_cancel=True)
         except anyio.get_cancelled_exc_class():
-            threading.Thread(target=self._cancel, args=(request,), name="aicad-mcp-cancel", daemon=True).start()
+            if not self._cancel_now(request):
+                threading.Thread(target=self._cancel_later, args=(request,), name="aicad-mcp-cancel",
+                                 daemon=True).start()
             raise
 
     def _run(self, request: _Request, action: str, params: dict) -> dict | None:
+        with self._state:
+            request.started = True
         try:
             with self._serial:
                 with self._state:
@@ -138,17 +163,27 @@ class AicadTools:
         finally:
             request.done.set()
 
-    def _cancel(self, request: _Request) -> None:
-        """Cancel `request`'s worker call: at once if it is in flight, else as
-        soon as it is (while the worker starts, `cancel()` cannot act yet),
-        and not at all if it has finished or never started."""
-        request.cancelled = True
-        while not request.done.is_set():
-            with self._state:
-                if self._current is request and self.client.cancel():
-                    log.info("cancelled the worker call for %s", request)
-                    return
-            request.done.wait(0.05)
+    def _cancel_now(self, request: _Request) -> bool:
+        """Mark `request` cancelled and, if its worker call is in flight,
+        cancel it. True when nothing is left to do: it never started, is
+        still waiting its turn (`_run` sees the mark and skips the call), has
+        finished, or was cancelled now. False while the worker is starting,
+        when `cancel()` cannot act yet."""
+        with self._state:
+            request.cancelled = True
+            if not request.started or self._current is not request:
+                return True
+            if self.client.cancel():
+                log.info("cancelled a worker call")
+                return True
+            return False
+
+    def _cancel_later(self, request: _Request) -> None:
+        """Retry `_cancel_now` until it is done: the worker was starting. Ends
+        with the request at the latest."""
+        while not request.done.wait(0.05):
+            if self._cancel_now(request):
+                return
 
     # --- replies -----------------------------------------------------------------------------------------
 
@@ -159,9 +194,23 @@ class AicadTools:
         return CallToolResult(content=content, structured_content=structured, is_error=error)
 
     @classmethod
-    def _refused(cls, err: WorkerError) -> CallToolResult:
-        error = {"code": REQUEST_ERROR, "message": str(err)}
+    def _refused(cls, message: str) -> CallToolResult:
+        error = {"code": BAD_REQUEST_CODE, "message": message}
         return cls._result(error_text(error), {"schema": SCHEMA, "error": error}, error=True)
+
+    async def _reply(self, action: str, params: dict, file: str | None, root: str | None) -> tuple[dict, bool]:
+        """`(worker reply, internal)`: when the worker cannot serve the
+        request (it would not start, or an aicad bug), a reply shaped like a
+        crash's whose one error is `worker-error`, and `internal` True."""
+        try:
+            return await self._call(action, params), False
+        except WorkerError as err:
+            log.warning("%s failed: %s", action, err)
+            target = file or action
+            reply = _synthetic(Diagnostic(ERROR, INTERNAL_CODE, target, str(err)), root, file)
+            if action != "build":
+                reply["action"] = None
+            return reply, True
 
     @staticmethod
     def _params(file, overrides, root, debug, **extra) -> dict:
@@ -175,21 +224,19 @@ class AicadTools:
             return (base / out).resolve()
         return (project or Path.cwd()) / "out"
 
-    async def _building(self, action: str, file: str, root: str | None, params: dict, text, *, images=None):
+    async def _building(self, action: str, file: str, root: str | None, params: dict, text, *, images=None,
+                        out_arg: str | None = None):
         """Run a building action: `text(out, project)` gives the action's
         lines (an `error` in `out` is handled here), `images(out, tree,
         project)` pulls its PNGs out of `out` (writing them, and replacing
-        them by paths) and returns them."""
+        them by paths) and returns them. `out_arg` is the tool's `out`: a
+        write failure there is the request's."""
         try:
             _validate(action, params)
         except WorkerError as err:
-            return self._refused(err)
+            return self._refused(str(err))
         project = project_root(root, file)
-        try:
-            reply = await self._call(action, params)
-        except WorkerError as err:  # the worker could not serve it: an aicad bug, or it would not start
-            error = {"code": REQUEST_ERROR, "message": str(err)}
-            return self._result(error_text(error), {"schema": SCHEMA, "error": error})
+        reply, internal = await self._reply(action, params, file, root)
         result, build_text = reply["result"], reply["text"]
         summary = build_summary(result)
         out = reply.get("action")
@@ -204,17 +251,16 @@ class AicadTools:
             if images is not None:
                 pngs, failed = images(out, result["tree"], project)
                 if failed:
-                    out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
+                    out = {"schema": out["schema"], "error": {"code": WRITE_FAILED, "message": failed}}
             lines = None if "error" in out else text(out, project)
         if lines is None:
             source = params.get("expr") or params.get("selector")
             lines = error_text(out["error"], source)
-        request_error = "error" in out and out["error"]["code"] not in NOT_REQUEST_ERRORS and reply.get(
-            "action") is not None
+        code = out["error"]["code"] if "error" in out and reply.get("action") is not None else None
+        flagged = internal or _request_error(code, result, params, out_given=bool(out_arg))
         if not summary["ok"]:
             lines = [build_status(build_text), *lines, build_text]
-        return self._result(lines, {**out, "build": summary}, error=request_error or _bad_target(result),
-                            images=pngs)
+        return self._result(lines, {**out, "build": summary}, error=flagged, images=pngs)
 
     # --- the tools ---------------------------------------------------------------------------------------
 
@@ -230,18 +276,15 @@ class AicadTools:
         try:
             _validate("build", params)
         except WorkerError as err:
-            return self._refused(err)
-        try:
-            reply = await self._call("build", params)
-        except WorkerError as err:
-            error = {"code": REQUEST_ERROR, "message": str(err)}
-            return self._result(error_text(error), {"schema": SCHEMA, "error": error})
+            return self._refused(str(err))
+        reply, internal = await self._reply("build", params, file, root)
         result, build_text = reply["result"], reply["text"]
         summary = build_summary(result)
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
-        return self._result(lines, {**result, "build": summary}, error=_bad_target(result))
+        return self._result(lines, {**result, "build": summary},
+                            error=internal or _request_error(None, result, params))
 
     async def inspect(self, file: File, path: Annotated[str | None, Field(
             description="a dotted path, full or relative to the root part: lid, floor.top, enclosure.top")] = None,
@@ -268,15 +311,15 @@ class AicadTools:
     async def query(self, file: File, selector: Annotated[str, Field(
             description="e.g. faces(enclosure.lid, normal=+z), faces(enclosure, type=cylinder)")],
             render: Annotated[bool, Field(description="also return a PNG with the faces highlighted")] = False,
-            view: Annotated[str, Field(description="the view of the PNG: iso, front, back, left, right, top, "
-                                                   "bottom")] = "iso",
+            view: Annotated[View, Field(description="the view of the PNG")] = "iso",
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
             debug: Debug = False) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
         mates, checks and highlights).
 
-        With `render`, also a PNG with them highlighted (returned as an image and written to
-        <root>/out/<part>-query-<view>.png). Structured: `{"selector", "faces", "path"?}`."""
+        With `render`, also a preview PNG with them highlighted, returned as an image. It is the one file
+        `query` writes: an idempotent preview at <root>/out/<part>-query-<view>.png (or under `out`), which is why
+        the tool still counts as read-only. Structured: `{"selector", "faces", "path"?}`."""
         params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size)
 
         def images(output, tree, project):
@@ -291,10 +334,10 @@ class AicadTools:
         def text(output, _):
             return query_text(output) + ([f"wrote {output['path']}"] if "path" in output else [])
 
-        return await self._building("query", file, root, params, text, images=images)
+        return await self._building("query", file, root, params, text, images=images, out_arg=out)
 
-    async def render(self, file: File, views: Annotated[list[str] | None, Field(
-            description="iso, front, back, left, right, top, bottom (default [iso, front, top])")] = None,
+    async def render(self, file: File, views: Annotated[list[View] | None, Field(
+            description="the views, one PNG each (default [iso, front, top])")] = None,
             part: Part = None, size: Size = None, highlight: Annotated[list[str] | None, Field(
                 description="face or feature paths to draw red; 'diagnostics' for the build's findings")] = None,
             labels: Annotated[bool, Field(description="number the faces and list them in the legend")] = False,
@@ -311,7 +354,7 @@ class AicadTools:
         if section:
             cut = parse_section(section)
             if cut is None:
-                return self._refused(WorkerError(f"section {section_error(section)}"))
+                return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
                               labels=labels, section=cut)
@@ -335,9 +378,10 @@ class AicadTools:
                 lines += legend_text(shown["legend"])
             return lines
 
-        return await self._building("render", file, root, params, text, images=images)
+        return await self._building("render", file, root, params, text, images=images, out_arg=out)
 
-    async def export(self, file: File, format: Annotated[str, Field(description="stl, 3mf or step")],
+    async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step"], Field(
+            description="the file format")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
                      debug: Debug = False) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
@@ -348,7 +392,8 @@ class AicadTools:
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir)
-        return await self._building("export", file, root, params, lambda output, _: export_text(output))
+        return await self._building("export", file, root, params, lambda output, _: export_text(output),
+                                    out_arg=out)
 
     async def catalog(self, query: Annotated[str, Field(description="e.g. M3, 608, heatset")],
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
@@ -376,19 +421,15 @@ class AicadTools:
         try:
             _validate(action, params)
         except WorkerError as err:
-            return self._refused(err)
-        try:
-            reply = await self._call(action, params)
-        except WorkerError as err:
-            error = {"code": REQUEST_ERROR, "message": str(err)}
-            return self._result(error_text(error), {"schema": SCHEMA, "error": error})
+            return self._refused(str(err))
+        reply, internal = await self._reply(action, params, None, None)
         out = reply.get("action")
-        if out is None:  # the worker never answered
+        if out is None:  # the worker never answered, or could not serve it
             first = next(d for d in reply["result"]["diagnostics"] if d["level"] == ERROR)
             out = {"schema": SCHEMA, "error": {"code": first["code"], "message": first["message"]}}
-            return self._result(error_text(out["error"]), out)
+            return self._result(error_text(out["error"]), out, error=internal)
         if "error" in out:
-            return self._result(error_text(out["error"]), out, error=True)
+            return self._result(error_text(out["error"]), out, error=out["error"]["code"] in REQUEST_ERRORS)
         return self._result(text(out), out)
 
     async def debug_info(self) -> CallToolResult:
@@ -407,10 +448,21 @@ def _validate(action: str, params: dict) -> None:
     validate(action, ACTIONS[action], params)
 
 
-def _bad_target(result: dict) -> bool:
-    """Whether the build never loaded its target: no such file or class."""
-    return result.get("tree") is None and any(
-        d["level"] == ERROR and d["code"] == "bad-target" for d in result["diagnostics"])
+def _request_error(code: str | None, result: dict, params: dict, *, out_given: bool = False) -> bool:
+    """Whether the request itself was wrong (`isError`): the action's error
+    `code` is a request error (`REQUEST_ERRORS`), or a write failure under
+    the `out` it gave; or the build could not load the target
+    (`bad-target`), or refused one of its `overrides` (`bad-override`, or
+    `unknown-param` naming an override key)."""
+    if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
+        return True
+    overrides = params.get("overrides") or {}
+    for d in result["diagnostics"]:
+        if d["level"] != ERROR:
+            continue
+        if d["code"] == "bad-target" or (d["code"] in OVERRIDE_ERRORS and d["path"] in overrides):
+            return True
+    return False
 
 
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")

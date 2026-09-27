@@ -226,6 +226,28 @@ def test_step_reads_back_with_the_same_volume(rig, tmp_path):
     assert _read_step_volume(path) == pytest.approx(solid, rel=1e-3)
 
 
+def test_step_export_restores_the_global_step_settings(rig, tmp_path):
+    """`Interface_Static` is process-wide: a STEP export sets AP214 and mm
+    for itself and puts back what was there, as `_quiet` does for the
+    messenger."""
+    from OCP.Interface import Interface_Static
+    from OCP.STEPControl import STEPControl_Controller
+
+    STEPControl_Controller.Init_s()
+    saved = {key: Interface_Static.CVal_s(key) for key in ("write.step.schema", "write.step.unit")}
+    try:
+        Interface_Static.SetCVal_s("write.step.schema", "AP203")
+        Interface_Static.SetCVal_s("write.step.unit", "INCH")
+        [f] = ok(export(rig, "step", out_dir=tmp_path))["files"]
+        text = Path(f["path"]).read_text()
+        assert "AUTOMOTIVE_DESIGN" in text and "SI_UNIT(.MILLI.,.METRE.)" in text
+        assert Interface_Static.CVal_s("write.step.schema") == "AP203"
+        assert Interface_Static.CVal_s("write.step.unit") == "INCH"
+    finally:
+        for key, value in saved.items():
+            Interface_Static.SetCVal_s(key, value)
+
+
 # --- all formats ----------------------------------------------------------------------------------------
 
 

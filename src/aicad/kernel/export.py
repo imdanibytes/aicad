@@ -290,11 +290,27 @@ def _quiet():
             p.SetTraceLevel(level)
 
 
+STEP_SETTINGS = {"write.step.schema": "AP214IS", "write.step.unit": "MM"}
+
+
+@contextmanager
+def _step_settings():
+    """OCCT's STEP settings (`Interface_Static`) are process-wide: set ours
+    (`STEP_SETTINGS`) for the block, then put back what was there, as
+    `_quiet` does for the messenger."""
+    STEPControl_Controller.Init_s()  # defines the write.step.* settings
+    saved = {key: Interface_Static.CVal_s(key) for key in STEP_SETTINGS}
+    for key, value in STEP_SETTINGS.items():
+        Interface_Static.SetCVal_s(key, value)
+    try:
+        yield
+    finally:
+        for key, value in saved.items():
+            Interface_Static.SetCVal_s(key, value)
+
+
 def _step(bodies, name: str) -> bytes:
-    with _quiet():
-        STEPControl_Controller.Init_s()
-        Interface_Static.SetCVal_s("write.step.schema", "AP214IS")
-        Interface_Static.SetCVal_s("write.step.unit", "MM")
+    with _quiet(), _step_settings():
         writer = STEPControl_Writer()
         for node, body in bodies:
             for solid in solids_of(body.shape):

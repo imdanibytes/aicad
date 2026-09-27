@@ -204,9 +204,11 @@ class Part(Node):
     def _check_timeline(self) -> None:
         """Re-check every feature's inputs once `build()` is done: `.on()` or
         `.through()` may have been called after assignment, bypassing the
-        check in `__setattr__`. Inputs must also come earlier in the timeline."""
+        check in `__setattr__`. Required inputs must be set, and inputs must
+        come earlier in the timeline."""
         position = {id(f): i for i, f in enumerate(self._features)}
         for i, feature in enumerate(self._features):
+            feature.check_complete()
             for ref in feature.inputs():
                 self._check_local(ref, f"{feature.path} uses", feature._source)
                 if position.get(id(ref.node), i) >= i:

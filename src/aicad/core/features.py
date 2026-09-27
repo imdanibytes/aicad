@@ -77,9 +77,12 @@ class Holes(Feature):
         return self
 
     def inputs(self) -> list[Ref]:
+        # `.through()` may come later in build(); check_complete() insists on it.
+        return _face_refs(self, self.face) if self.face is not None else []
+
+    def check_complete(self) -> None:
         if self.face is None:
             raise ModelError("Holes needs .through(face)", path=self.path, source=self._source)
-        return _face_refs(self, self.face)
 
 
 class Fillet(Feature):

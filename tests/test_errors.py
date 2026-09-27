@@ -366,3 +366,29 @@ def test_errors_inside_build_keep_the_class_source():
     with pytest.raises(ModelError) as exc:
         Empty().record()
     assert exc.value.source.endswith(f"{HERE}:{line}")
+
+
+# --- a late .through() -----------------------------------------------------------
+
+
+def test_holes_through_can_be_set_later_in_build():
+    class Late(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.h = Holes(3 * mm)
+            self.h.through(self.base.top)
+
+    late = Late().record()
+    assert late.h.face is not None
+    evaluate(late)  # drills the hole
+
+
+def test_late_through_is_still_checked_against_the_timeline():
+    class Backwards(Part):
+        def build(self):
+            self.h = Holes(3 * mm)
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.h.through(self.base.top)
+
+    with pytest.raises(ModelError, match=r"^backwards\.h uses backwards\.base\.top, which is not earlier in the timeline$"):
+        Backwards().record()

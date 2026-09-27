@@ -78,3 +78,8 @@ class Feature(Node):
     def inputs(self) -> list[Ref]:
         """Refs this feature consumes; they must belong to the same part."""
         return []
+
+    def check_complete(self) -> None:
+        """Raise ModelError if a required input was never given (e.g. Holes
+        without `.through()`). Called once `build()` is done, so inputs may be
+        set after the feature is assigned."""

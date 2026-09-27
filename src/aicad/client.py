@@ -103,6 +103,7 @@ class WorkerClient:
         self._cancel_lock = threading.Lock()
         self._inflight: int | None = None
         self._cancelled: int | None = None
+        self._killed: subprocess.Popen | None = None  # the worker `cancel()` last killed
 
     # --- lifecycle ---------------------------------------------------------------------------------
 
@@ -135,7 +136,9 @@ class WorkerClient:
             raise WorkerError(f"the build worker {what}; see its stderr")
 
     def _ensure(self) -> None:
-        if self._proc is None or self._proc.poll() is not None:
+        # A worker `cancel()` killed is never reused, even before `poll()`
+        # sees it die.
+        if self._proc is None or self._proc is self._killed or self._proc.poll() is not None:
             self._stop(kill=True)
             self._start()
 
@@ -176,6 +179,7 @@ class WorkerClient:
             if self._inflight is None or proc is None:
                 return False
             self._cancelled = self._inflight  # first, so the EOF the kill causes reads as cancelled
+            self._killed = proc
             try:
                 proc.kill()
             except OSError:
@@ -228,9 +232,18 @@ class WorkerClient:
             last = None
             while True:
                 reply = self._next_message(deadline)
-                if not isinstance(reply, dict):
-                    if reply is _EOF and self._cancelled == request_id:
+                final = not isinstance(reply, dict) or (reply.get("id") == request_id and "progress" not in reply)
+                if final:
+                    # The request ends here: from now on `cancel()` sees
+                    # nothing in flight. One that landed before (even just
+                    # as this reply arrived) has killed the worker, so the
+                    # request is cancelled whatever was read.
+                    with self._cancel_lock:
+                        self._inflight = None
+                        cancelled = self._cancelled == request_id
+                    if cancelled:
                         return _CANCELLED, last
+                if not isinstance(reply, dict):
                     return reply, last
                 if reply.get("id") != request_id:
                     continue
@@ -249,15 +262,22 @@ class WorkerClient:
                 self._inflight = None
 
     def ping(self) -> dict:
-        """`{"pong": True, "pid": <worker pid>}`."""
+        """`{"schema": 1, "pong": True, "pid": <worker pid>}`; if `cancel()`
+        stopped it, a result with one `cancelled` error and `"action":
+        None` (as `call()` gives). A worker that died raises `WorkerError`."""
         with self._lock:
             reply, _ = self._request({"action": "ping"})
+            if reply is _CANCELLED:  # `cancel()` from another thread
+                self._stop(kill=True)
+                out = _synthetic(failure_diagnostic(progress=None, target="ping", cancelled=True), None)
+                out["action"] = None
+                return out
             if not isinstance(reply, dict):
                 code = self._stop(kill=True)
                 raise WorkerError(f"the build worker did not answer a ping ({signal_name(code)})")
             return {k: v for k, v in reply.items() if k != "id"}
 
-    def call(self, action: str, **params) -> dict:
+    def call(self, action: str, /, **params) -> dict:
         """Run `action` in the worker with `params` (spec §6; the actions
         and their params are in `aicad.actions`), and return its reply
         without the `id`: for an action that builds, `{"schema": 1,
@@ -270,8 +290,13 @@ class WorkerClient:
         `cancel()`) is a result with a single `kernel-crash` /
         `worker-exit` / `kernel-timeout` / `cancelled` error
         (`failure_diagnostic`), `"cache": None` and, unless the action is
-        `build`, `"action": None`. A malformed request, or a bug in aicad,
-        raises `WorkerError`."""
+        `build`, `"action": None`. If `cancel()` returned True for this
+        request, it returns `cancelled`, even when the worker had just
+        answered. A malformed request (or an `id` or `action` in `params`),
+        or a bug in aicad, raises `WorkerError`."""
+        for key in ("id", "action"):
+            if key in params:
+                raise WorkerError(f"{key!r} is not a param: the client sets the request's {key}")
         with self._lock:
             params.setdefault("cwd", os.getcwd())
             reply, last = self._request({"action": action, **params})

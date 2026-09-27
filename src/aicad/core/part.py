@@ -205,6 +205,25 @@ class Part(Node):
                 object.__setattr__(self, name, value)
 
     @property
+    def owner(self) -> "Part | None":
+        """The parent part this one is assigned to, or None. A part may not
+        read it from inside its own `build()`: values flow from parent to
+        child through params (spec §3.2), which the build cache keys on;
+        what a child read from its owner would be invisible to its key, so
+        a later change could hit a stale entry. That read is an
+        `owner-read` error. (aicad itself uses `_owner`; reaching it
+        through `_owner`, `vars()` or `__dict__` bypasses this check, and
+        is not supported.)"""
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path}: build() read self.owner; a part may not read its parent while it records "
+                "(the build cache cannot see that value): pass it in as a param instead, e.g. "
+                f"{type(self).__name__}(name=value) in the parent's build()",
+                path=self.path, code="owner-read", source=caller_source(),
+            )
+        return self._owner
+
+    @property
     def path(self) -> str:
         if self._owner is None:
             return self._name or _snake(type(self).__name__)

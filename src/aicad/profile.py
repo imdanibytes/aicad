@@ -46,6 +46,9 @@ class Profile:
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
+        # Reads that bypass attribute access (`vars(profile)`,
+        # `profile.__dict__`, `object.__getattribute__`) are not seen: left
+        # as is on purpose, and unsupported in part code.
         if name in _FIELDS:
             reads = _reads.get()
             if reads is not None:

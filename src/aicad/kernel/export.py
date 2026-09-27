@@ -31,7 +31,8 @@ A user mistake is never raised: the reply is `{"format", "error": {"code",
 "message", "errors"?}}` with code `export-blocked` (the build has errors,
 listed as diagnostics in `errors`), `bad-export-args` (an unknown format, or
 a `part` that is not a part), `unknown-path`, `needs-body` (nothing in the
-subtree has a body) or `export-failed` (the kernel failed to write it).
+subtree has a body) or `export-failed` (the kernel failed to write it, or
+the file could not be written: `out_dir` unwritable, or under a file).
 Only an aicad bug raises."""
 import io
 import os
@@ -153,10 +154,7 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
             data, triangles = _step(bodies, node.part.path), None
     except Standard_Failure as err:
         raise ExportFailed(f"{node.part.path}: the kernel failed to write {name} ({err})") from None
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, path)
+    _write(path, data)
 
     out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
                                             "part": node.part.path}]}
@@ -170,6 +168,24 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
         out["note"] = (f"exported with {n} failed check{'s' if n != 1 else ''} ({', '.join(failed)}): "
                        "failed checks do not block export")
     return out
+
+
+def _write(path: Path, data: bytes) -> None:
+    """Write `data` to `path` atomically (a temporary file, then a rename);
+    a directory that cannot be made or written is `export-failed` naming
+    it, and no temporary file is left behind."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    except OSError as err:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        where = err.filename or path
+        raise ExportFailed(f"cannot write {path}: {err.strerror or err} ({where})") from None
 
 
 # --- meshing ------------------------------------------------------------------------------------------

@@ -511,3 +511,159 @@ def test_reading_the_profile_outside_a_recording_records_nothing():
             p.fits
         p.nozzle
     assert reads == {"min_wall", "nozzle"} and inner == {"fits"}
+
+
+# --- fix round 1 ----------------------------------------------------------------------------------
+
+LEAK = """\
+from aicad import M3, Box, Part, clearance, mm
+
+
+class C(Part):
+    def build(self):
+        d = self.owner.d   # the parent's profile-derived value
+        self.block = Box(d * 3, 10 * mm, 5 * mm)
+
+
+class Asm(Part):
+    def build(self):
+        self.d = clearance(M3)
+        self.c = C()
+
+
+__main_part__ = Asm
+"""
+
+
+def test_a_child_reading_its_owner_while_it_records_is_an_owner_read_error(tmp_path):
+    """The reviewer's leak.py: a child reading its parent's profile-derived
+    value through `self.owner` hit the cache with stale geometry after a
+    `[fits]` change. Values flow parent -> child through params only."""
+    root = _write(tmp_path / "leak", {"project.toml": "", "parts/asm.py": LEAK})
+    result = build_file("parts/asm.py", root=root, cache=BuildCache(None))
+    [d] = [d for d in result.diagnostics if d.level == "error"]
+    assert d.code == "owner-read" and d.path == "asm.c"
+    assert d.source == f"{root / 'parts' / 'asm.py'}:6"
+    assert "pass it in as a param" in d.message
+
+
+def test_owner_still_reads_outside_the_childs_own_build():
+    from aicad import Box, Part, build, mm
+
+    class Kid(Part):
+        def build(self):
+            self.b = Box(5 * mm, 5 * mm, 5 * mm)
+
+    class Mum(Part):
+        def build(self):
+            self.kid = Kid()
+            assert self.kid.owner is self  # a parent may read its child's owner
+
+    mum = Mum()
+    result = build(mum)
+    assert result.ok, str(result)
+    assert mum.kid.owner is mum and mum.owner is None
+
+
+def test_owner_read_is_a_stopping_code():
+    from aicad.diagnostics import STOPPING
+
+    assert "owner-read" in STOPPING
+
+
+def _racy(cls_base, trigger):
+    class Racy(cls_base):
+        armed = False
+
+        def _next_message(self, deadline):
+            message = super()._next_message(deadline)
+            if self.armed and trigger(message):
+                self.armed = False
+                self.fired = self.cancel()
+            return message
+
+    return Racy
+
+
+def test_a_cancel_landing_as_the_reply_arrives_never_leaves_a_dead_worker(enclosure):
+    """The reviewer's race.py: cancel() killed the worker after the final
+    reply was read; the next request reused the dead process."""
+    from aicad.client import WorkerClient
+
+    Racy = _racy(WorkerClient, lambda m: isinstance(m, dict) and "result" in m)
+    with Racy(timeout=300) as client:
+        client.build("parts/enclosure.py", root=str(enclosure))
+        client.armed = True
+        first = client.build("parts/enclosure.py", root=str(enclosure))
+        assert client.fired is True
+        assert [d["code"] for d in first["result"]["diagnostics"]] == ["cancelled"]
+        for _ in range(2):
+            again = client.build("parts/enclosure.py", root=str(enclosure))
+            assert again["result"]["ok"], again["text"]
+
+
+def test_cancel_during_the_act_stage(enclosure):
+    from aicad.client import WorkerClient
+
+    Racy = _racy(WorkerClient, lambda m: isinstance(m, dict) and m.get("progress", {}).get("stage") == "act")
+    with Racy(timeout=300) as client:
+        client.ping()
+        client.armed = True
+        reply = client.measure("parts/enclosure.py", "enclosure.volume", root=str(enclosure))
+        assert client.fired is True
+        [d] = reply["result"]["diagnostics"]
+        assert d["code"] == "cancelled" and d["path"] == "enclosure"
+        assert reply["action"] is None
+        assert client.measure("parts/enclosure.py", "enclosure.lid.volume",
+                              root=str(enclosure))["action"]["value"]["value"] == pytest.approx(4800)
+
+
+def test_cancelling_a_ping_reports_cancelled():
+    from aicad.client import WorkerClient
+
+    class Racy(WorkerClient):
+        armed = False
+
+        def _send(self, message):
+            super()._send(message)
+            if self.armed:
+                self.armed = False
+                assert self.cancel() is True
+
+    with Racy() as client:
+        client.ping()
+        client.armed = True
+        reply = client.ping()
+        assert [d["code"] for d in reply["result"]["diagnostics"]] == ["cancelled"]
+        assert reply["action"] is None
+        assert client.ping()["pong"] is True
+
+
+@pytest.mark.parametrize("key", ["id", "action"])
+def test_call_rejects_protocol_keys(client, key):
+    from aicad.client import WorkerError
+
+    with pytest.raises(WorkerError, match=f"'{key}' is not a param"):
+        client.call("catalog", query="m3", **{key: 99})
+    assert client.ping()["pong"] is True
+
+
+def test_export_to_an_out_dir_that_is_a_file_is_an_export_failed_action_error(worker, enclosure):
+    blocker = enclosure / "blocker"
+    blocker.write_text("")
+    out = _act(worker, enclosure, "export", format="stl", out_dir=str(blocker / "sub"))["action"]
+    assert out["error"]["code"] == "export-failed"
+    assert str(blocker.resolve() / "sub") in out["error"]["message"]
+
+
+def test_export_to_an_unwritable_out_dir_is_an_export_failed_action_error(worker, enclosure, tmp_path):
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        out = _act(worker, enclosure, "export", format="3mf", out_dir=str(locked))["action"]
+    finally:
+        locked.chmod(0o700)
+    assert out["error"]["code"] == "export-failed"
+    assert str(locked.resolve() / "enclosure.3mf") in out["error"]["message"]
+    assert not list(locked.iterdir())  # no temporary file left behind

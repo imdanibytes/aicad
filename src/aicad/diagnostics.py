@@ -40,6 +40,8 @@ STOPPING = frozenset({
     "kernel-crash", "kernel-timeout", "worker-exit",
     # `WorkerClient.cancel()` stopped the request (the worker was restarted)
     "cancelled",
+    # a part's build() read its owner (values flow parent -> child through params)
+    "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
     "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",

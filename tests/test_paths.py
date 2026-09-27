@@ -251,3 +251,147 @@ def test_resolved_kinds(root):
     assert isinstance(resolve(root, "enclosure.base"), Feature)
     assert isinstance(resolve(root, "enclosure.base.top"), Ref)
     assert isinstance(resolve(root, "enclosure.top"), Port)
+
+
+# --- one namespace per part: ports never clash with features, parts or params ------------------------------
+
+
+def _duplicate(part: Part):
+    with pytest.raises(AicadError) as info:
+        part.record()
+    assert info.value.code == "duplicate-name"
+    return info.value
+
+
+class PortAfterFeature(Part):
+    def build(self):
+        self.mount = Box(10 * mm, 10 * mm, 2 * mm)
+        self.port("mount", self.mount.top)
+
+
+class PortAfterChild(Part):
+    def build(self):
+        self.lid = Lid()
+        self.port("lid", self.lid.hinge)
+
+
+class PortNamedLikeAParam(Part):
+    wall: Length = 2 * mm
+
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, self.wall)
+        self.port("wall", self.base.top)
+
+
+class FeatureAfterPort(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 2 * mm)
+        self.port("mount", self.base.top)
+        self.mount = Box(5 * mm, 5 * mm, 2 * mm)
+
+
+class ChildAfterPort(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 2 * mm)
+        self.port("lid", self.base.top)
+        self.lid = Lid()
+
+
+def test_a_port_named_like_a_feature_is_a_duplicate_name():
+    err = _duplicate(PortAfterFeature())
+    assert err.path == "port_after_feature"
+    assert err.message == ("'mount' is already a feature; ports and features share one namespace, "
+                           "pick another port name")
+
+
+def test_a_port_named_like_a_child_part_is_a_duplicate_name():
+    err = _duplicate(PortAfterChild())
+    assert err.message == ("'lid' is already a child part; ports and parts share one namespace, "
+                           "pick another port name")
+
+
+def test_a_port_named_like_a_param_is_a_duplicate_name():
+    err = _duplicate(PortNamedLikeAParam())
+    assert err.message == ("'wall' is already a parameter; ports and parameters share one namespace, "
+                           "pick another port name")
+
+
+def test_a_feature_named_like_a_port_is_a_duplicate_name():
+    err = _duplicate(FeatureAfterPort())
+    assert err.path == "feature_after_port"
+    assert err.message == ("'mount' is already a port; features and ports share one namespace, "
+                           "pick another feature name")
+
+
+def test_a_child_named_like_a_port_is_a_duplicate_name():
+    err = _duplicate(ChildAfterPort())
+    assert err.message == ("'lid' is already a port; parts and ports share one namespace, "
+                           "pick another part name")
+
+
+def test_the_round_trip_case_that_used_to_collide_now_fails_at_record_time():
+    # before: `port_after_feature.mount` named both the feature and the port,
+    # and resolve() could only ever return the feature
+    part = PortAfterFeature()
+    result = build(part)
+    assert not result.ok and result.diagnostics[0].code == "duplicate-name"
+    assert isinstance(resolve(part, "port_after_feature.mount"), Box)  # the partial tree has no port
+
+
+# --- paths._DERIVED matches the features' derived-ref methods ------------------------------------------------
+
+
+def _feature_classes() -> list[type]:
+    import aicad.core.features as features
+
+    out, todo = [], [Feature]
+    while todo:
+        for sub in todo.pop().__subclasses__():
+            todo.append(sub)
+            if sub.__module__ == features.__name__:
+                out.append(sub)
+    return out
+
+
+def _instances() -> dict[type, Feature]:
+    face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
+    from aicad import Cylinder
+    from aicad.core.features import Placed
+
+    return {
+        Placed: Placed(),
+        Box: Box(1 * mm, 1 * mm, 1 * mm),
+        Cylinder: Cylinder(1 * mm, 1 * mm),
+        Holes: Holes(1 * mm),
+        Fillet: Fillet(1 * mm, edges_of=face),
+        Shell: Shell(face, 1 * mm),
+    }
+
+
+def test_derived_roles_match_every_derived_ref_method():
+    import inspect
+
+    from aicad.paths import _derived_roles
+
+    instances = _instances()
+    classes = _feature_classes()
+    assert set(classes) <= set(instances), "add an instance of each new feature type to _instances()"
+    found: dict[type, dict[str, int]] = {}
+    for cls in classes:
+        feature = instances[cls]
+        for name, method in inspect.getmembers(feature, inspect.ismethod):
+            if name.startswith("_"):
+                continue
+            required = [p for p in inspect.signature(method).parameters.values()
+                        if p.default is inspect.Parameter.empty
+                        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+            dummies = [Ref(Box(1 * mm, 1 * mm, 1 * mm), "top") for _ in required]
+            try:
+                out = method(*dummies)
+            except (AicadError, TypeError, AttributeError):
+                continue
+            if isinstance(out, Ref) and out.source is not None:
+                arity = len(out.source) if isinstance(out.source, tuple) else 1
+                found.setdefault(cls, {})[out.role] = arity
+        assert _derived_roles(feature) == found.get(cls, {}), cls.__name__
+    assert found  # the probe really finds Shell.inner and Fillet.between

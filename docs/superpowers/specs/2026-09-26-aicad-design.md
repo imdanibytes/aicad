@@ -142,7 +142,7 @@ class Shelf(Part):
 - `unknown-role` (error): no such face role, feature, part or port
 - `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches
 - `bad-render-args` (error): `render()` given an unknown view, a bad image size, a malformed section (`{"plane": "xy"|"yz"|"xz", "offset": mm}`) or something it cannot highlight
-- `duplicate-name` (error): a name assigned twice, or a node assigned under two names
+- `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
 - `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
 - `timeline-order` (error): a feature uses a face of a feature that is not earlier in the timeline

@@ -339,6 +339,13 @@ class Part(Node):
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
+            if name in self._ports:
+                kind = "features" if isinstance(value, Feature) else "parts"
+                raise DuplicateNameError(
+                    f"'{name}' is already a port; {kind} and ports share one namespace, "
+                    f"pick another {kind[:-1]} name",
+                    path=self.path, source=caller_source(),
+                )
             if value._owner is not None:
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
@@ -398,6 +405,16 @@ class Part(Node):
         source = caller_source()
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
+        # One namespace per part: `self.<name>` and a dotted path must name
+        # one thing, so a port cannot share a feature's, child's or param's name.
+        clash = next((f for f in self._features if f._name == name), None) or self._children.get(name)
+        if clash is not None or name in self._param_specs:
+            what, kind = (("a feature", "features") if isinstance(clash, Feature) else
+                          ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
+            raise DuplicateNameError(
+                f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
+                path=self.path, source=source,
+            )
         if isinstance(ref, Port):
             if ref.owner._owner is not self:
                 raise EncapsulationError(

@@ -26,7 +26,7 @@ class Bracket(Part):
         self.upright = Box(self.width, self.wall, 30 * mm).on(self.base.top, offset=(0 * mm, 10 * mm - self.wall / 2))
         self.mount = Holes(4 * mm, at=[(-12 * mm, -3 * mm), (12 * mm, -3 * mm)]).through(self.base.top)
         self.round = Fillet(2 * mm, edges_between=(self.upright.front, self.base.top))
-        self.port("mount", self.base.bottom)
+        self.port("floor", self.base.bottom)  # not "mount": that is the holes feature
         self.port("shelf", self.upright.front)
 
 

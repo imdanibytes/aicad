@@ -21,7 +21,7 @@ class WallBracket(Part):
             self.screw_hole, at=[(-self.width / 4, -self.wall), (self.width / 4, -self.wall)]
         ).through(self.base.top)
         self.corner = Fillet(3 * mm, edges_between=(self.upright.front, self.base.top))
-        self.port("wall", self.upright.back)
+        self.port("wall_mount", self.upright.back)  # it faces the wall
         self.port("shelf", self.base.top)  # a shelf rests on top of the arm
 
 

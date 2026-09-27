@@ -19,7 +19,7 @@ def test_wall_bracket_example_builds(capsys):
     out = capsys.readouterr().out
     assert "wall_bracket: volume" in out
     assert "wall_bracket.corner Fillet" in out
-    assert "ports: wall_bracket.wall, wall_bracket.shelf" in out
+    assert "ports: wall_bracket.wall_mount, wall_bracket.shelf" in out
 
 
 def test_shelf_port_faces_up():

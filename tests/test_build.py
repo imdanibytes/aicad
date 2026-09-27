@@ -730,7 +730,7 @@ def test_to_dict_is_json_serialisable():
     for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
         out = result.to_dict()
         json.loads(json.dumps(out, allow_nan=False))
-        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache"}
+        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree"}
         assert out["ok"] is result.ok
 
 

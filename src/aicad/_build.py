@@ -42,6 +42,7 @@ from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.profile import Profile, using
+from aicad.tree import part_tree
 
 USER_CODE_ERROR = "user-code-error"
 
@@ -55,13 +56,17 @@ class BuildResult:
     cache (empty lists when it failed before evaluating anything, e.g. a
     loading error; a part whose own body failed is a miss), else None.
     `root` is the project root (`build_file()` sets it): the text form shows
-    sources relative to it, or to the working directory when it is None."""
+    sources relative to it, or to the working directory when it is None.
+    `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
+    recording failed; None only when no part was ever constructed (a
+    loading error)."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
     cache: dict | None = None
     root: str | os.PathLike | None = None
+    tree: dict | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -71,7 +76,7 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree"}`. Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), and `cache` the hits and misses, or None for a build without
         a cache."""
@@ -82,6 +87,7 @@ class BuildResult:
             "checks": [c.to_dict() for c in self.checks],
             "cache": ({"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
                       if self.cache is not None else None),
+            "tree": self.tree,
         }
 
     def __str__(self) -> str:
@@ -172,7 +178,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         if diagnostic is None:
             raise
         _uncacheable(stats)
-        return BuildResult(None, [diagnostic], [], stats)
+        # what recording registered before the error (`Part._partial`)
+        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part))
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -189,7 +196,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += uncacheable + list(kept or ())
-    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats)
+    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
+                       tree=part_tree(part))
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:

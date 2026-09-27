@@ -342,7 +342,7 @@ def _synthetic(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
     return {
         "schema": SCHEMA,
         "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
-                   "cache": None},
+                   "cache": None, "tree": None},
         "text": format_result(_Result(diagnostic), root=_display_root(root, target)),
         "cache": None,
     }

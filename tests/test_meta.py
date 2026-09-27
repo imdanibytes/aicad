@@ -70,7 +70,7 @@ def test_code_sets_are_disjoint_and_kebab_case():
 # --- layering -------------------------------------------------------------------------------------
 
 PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "aicad.catalog", "aicad.core",
-        "aicad.refs", "aicad.client")
+        "aicad.refs", "aicad.client", "aicad.tree", "aicad.paths")
 PURE_MODULES = [(name, path) for name, path in _modules() if any(name == p or name.startswith(p + ".") for p in PURE)]
 
 

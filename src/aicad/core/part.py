@@ -176,6 +176,11 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
+        # What a failed `record()` had registered before its `build()`
+        # raised: `(features, children, ports)`, kept for `aicad.tree` (the
+        # partial tree of a failed build). None when the last record did not
+        # fail; the reset itself still clears everything.
+        object.__setattr__(self, "_partial", None)
         # Public non-param attributes set from outside this part's own
         # build() (`part.extra = 4`, or a parent's `self.child.extra = 4`):
         # external state, which the build cache keys on and a fresh copy keeps.
@@ -216,7 +221,8 @@ class Part(Node):
 
     def record(self) -> "Part":
         """Run `build()` once, recording the feature graph (no geometry). If
-        it fails, nothing is kept, so the next access runs it (and fails) again."""
+        it fails, nothing is kept, so the next access runs it (and fails) again;
+        only `_partial` remembers what was registered, for `aicad.tree`."""
         if not self._recorded:
             # The user's line that first needed this part recorded (e.g. a
             # parent's `mate(...)`), for the `frozen-part` message.
@@ -224,6 +230,7 @@ class Part(Node):
             object.__setattr__(self, "_recorded_at", used_at)
             object.__setattr__(self, "_recorded", True)
             object.__setattr__(self, "_data_deps", [])
+            object.__setattr__(self, "_partial", None)
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
@@ -238,6 +245,9 @@ class Part(Node):
                 # change (a list param appended to) that setattr cannot see.
                 object.__setattr__(self, "_input_snapshot", self._inputs())
             except BaseException:
+                object.__setattr__(
+                    self, "_partial", (list(self._features), dict(self._children), dict(self._ports))
+                )
                 self._reset()
                 raise
             finally:

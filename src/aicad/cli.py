@@ -316,7 +316,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
-                     help="draw these faces red (repeatable; 'diagnostics' for the build's findings)")
+                     help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
                      help="cut with a plane (xy, yz or xz) at OFFSET mm, e.g. xz:5")

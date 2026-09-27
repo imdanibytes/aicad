@@ -357,6 +357,27 @@ def test_a_bad_render_view_exits_1(enclosure, capsys):
     assert code == 1 and out.startswith("error: ")
 
 
+def test_render_highlight_diagnostics(enclosure, capsys):
+    """`--highlight diagnostics` (a list of one, from `action="append"`)
+    means the build's own findings, not a literal path named 'diagnostics'
+    (which would be an `unknown-path`). Comparing against a plain render of
+    the same thin-wall build shows the diagnostic's location got marked."""
+    args = ("render", "parts/enclosure.py", "--views", "iso", "-o", "wall=0.5mm", "--size", "300x300")
+    code, out, _ = _run(capsys, *args)
+    assert code == 0, out
+    plain = (enclosure / "out" / "enclosure-iso.png").read_bytes()
+    code, out, _ = _run(capsys, *args, "--highlight", "diagnostics")
+    assert code == 0, out
+    highlighted = (enclosure / "out" / "enclosure-iso.png").read_bytes()
+    assert highlighted != plain
+
+
+def test_render_highlight_diagnostics_mixed_with_a_path_is_an_error(enclosure, capsys):
+    code, out, _ = _run(capsys, "render", "parts/enclosure.py", "--views", "iso",
+                        "--highlight", "diagnostics", "--highlight", "enclosure.lid")
+    assert code == 1 and "bad-render-args" in out
+
+
 def test_render_section(enclosure, capsys):
     code, out, _ = _run(capsys, "render", "parts/enclosure.py", "--views", "front", "--section", "xz:1.5mm", "--flip")
     assert code == 0, out

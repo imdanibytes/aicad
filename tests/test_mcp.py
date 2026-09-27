@@ -171,6 +171,29 @@ def test_query_render_returns_its_image(tools, enclosure):
     assert result.structured_content["path"] == str(enclosure / "out" / "enclosure-query-iso.png")
 
 
+def test_render_highlight_diagnostics(tools, enclosure):
+    """`highlight=["diagnostics"]` (the tool's `list[str]`) means the
+    build's own findings, not a literal path named 'diagnostics' (which
+    would be an `unknown-path`). Comparing against a plain render of the
+    same thin-wall build shows the diagnostic's location got marked."""
+    plain = call(tools.render, file="parts/enclosure.py", overrides={"wall": "0.5mm"}, views=["iso"],
+                size=[300, 300])
+    assert not plain.is_error
+    (plain_image,) = [c for c in plain.content if c.type == "image"]
+    result = call(tools.render, file="parts/enclosure.py", overrides={"wall": "0.5mm"}, views=["iso"],
+                 size=[300, 300], highlight=["diagnostics"])
+    assert not result.is_error
+    (image,) = [c for c in result.content if c.type == "image"]
+    assert image.data != plain_image.data
+
+
+def test_render_highlight_diagnostics_mixed_with_a_path_is_an_error(tools, enclosure):
+    result = call(tools.render, file="parts/enclosure.py", views=["iso"],
+                 highlight=["diagnostics", "enclosure.lid"])
+    assert result.is_error
+    assert result.structured_content["error"]["code"] == "bad-render-args"
+
+
 def test_export_returns_absolute_paths(tools, enclosure, tmp_path):
     result = call(tools.export, file="parts/enclosure.py", format="stl")
     (file,) = result.structured_content["files"]

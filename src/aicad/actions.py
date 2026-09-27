@@ -223,7 +223,7 @@ def _query(result, params) -> dict:
 
 def _render(result, params) -> dict:
     from aicad.kernel.query import resolve_path
-    from aicad.kernel.render import render
+    from aicad.kernel.render import BAD_ARGS_CODE, render
 
     part = params["part"]
     if part is not None and result.built is not None:  # full, or relative to the root (as `export` takes it)
@@ -231,8 +231,17 @@ def _render(result, params) -> dict:
             part = resolve_path(result.built, part)[0]
         except AicadError:
             pass  # render() names it: no such part in this build
+    highlight = params["highlight"]
+    if isinstance(highlight, list) and "diagnostics" in highlight:
+        # the CLI (`--highlight`, repeatable) and MCP (`highlight: list[str]`) can only ever send a list, so a
+        # bare "diagnostics" string never reaches here; a list is `["diagnostics"]` for the build's own findings,
+        # never mixed with paths (ambiguous: which faces would "diagnostics" plus a path highlight together?).
+        if len(highlight) != 1:
+            raise AicadError(f"highlight: \"diagnostics\" cannot be mixed with paths, got {highlight!r}",
+                             code=BAD_ARGS_CODE)
+        highlight = "diagnostics"
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
-                   highlight=params["highlight"], labels=params["labels"], section=params["section"])
+                   highlight=highlight, labels=params["labels"], section=params["section"])
     return {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
@@ -336,7 +345,8 @@ ACTIONS: dict[str, Action] = {
         **BUILD_PARAMS, "part": STRING_OR_NULL,
         "views": Param(_strings, "must be a view name or a list of them", default=["iso", "front", "top"]),
         "size": SIZE,
-        "highlight": Param(_optional(_strings), "must be a path, \"diagnostics\", a list of paths, or null"),
+        "highlight": Param(_optional(_strings), "must be a path, \"diagnostics\", a list of paths, "
+                          "[\"diagnostics\"] alone, or null"),
         "labels": BOOL,
         "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
     }, needs_build=True),

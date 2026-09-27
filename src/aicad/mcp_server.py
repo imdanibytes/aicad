@@ -339,7 +339,8 @@ class AicadTools:
     async def render(self, file: File, views: Annotated[list[View] | None, Field(
             description="the views, one PNG each (default [iso, front, top])")] = None,
             part: Part = None, size: Size = None, highlight: Annotated[list[str] | None, Field(
-                description="face or feature paths to draw red; 'diagnostics' for the build's findings")] = None,
+                description="face or feature paths to draw red; ['diagnostics'] alone for the build's findings "
+                            "(not mixed with paths)")] = None,
             labels: Annotated[bool, Field(description="number the faces and list them in the legend")] = False,
             section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm, e.g. xz:5")]
             = None,

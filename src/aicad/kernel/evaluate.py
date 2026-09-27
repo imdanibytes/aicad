@@ -257,7 +257,8 @@ def _own_body(part: Part) -> TaggedShape | None:
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedShape | None:
     """`part`'s local body from `cache` if its key hits, else evaluated and
-    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`.
+    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
+    (a miss before its body is evaluated, so a failing part is listed).
 
     The key uses the profile `part` was recorded under; a part recorded
     under another profile than the active one is evaluated, never cached.
@@ -272,14 +273,15 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedSha
     elif recorded == active_profile():
         key = cache.key(part, recorded, memo)
     hit, body = cache.load(part, key) if key is not None else (False, None)
+    # Listed before its own body runs, so a part whose body fails is a miss.
+    if stats is not None:
+        stats["hits" if hit else "misses"].append(part.path)
     if not hit:
         body = _own_body(part)
         if body is not None:
             body = prune_frames(body)
         if key is not None:
             cache.store(part, key, body)
-    if stats is not None:
-        stats["hits" if hit else "misses"].append(part.path)
     return body
 
 

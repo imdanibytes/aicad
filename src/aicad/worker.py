@@ -127,6 +127,7 @@ class Worker:
                                               debug=request.get("debug") is True)
         except SystemExit as err:  # second guard: user code must never end the worker
             result = _exit_result(err, target)
+            result.cache = {"hits": [], "misses": []}
         finally:
             on_feature.reset(feature_token)
             on_part.reset(part_token)

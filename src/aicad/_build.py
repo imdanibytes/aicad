@@ -52,7 +52,8 @@ class BuildResult:
     `ok` is True when there is no unsuppressed error diagnostic and no
     failed check; warnings and info never fail a build. `cache` is
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
-    cache, else None."""
+    cache (empty lists when it failed before evaluating anything, e.g. a
+    loading error; a part whose own body failed is a miss), else None."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)

@@ -271,7 +271,7 @@ load file → create the root `Part` with params and overrides → run `build()`
 
 *As built in milestone 1c (`aicad.cache`).*
 
-- **What is cached:** each part's own **local body**: its `TaggedShape` as modelled, before any mate moves it. Children come from their own entries, and mates are re-applied on every build, so moving a child re-runs no geometry. `build(part, cache=BuildCache(...))` and `build_file(..., cache=...)` use a cache; `BuildResult.cache` lists the hits and misses by part path.
+- **What is cached:** each part's own **local body**: its `TaggedShape` as modelled, before any mate moves it. Children come from their own entries, and mates are re-applied on every build, so moving a child re-runs no geometry. `build(part, cache=BuildCache(...))` and `build_file(..., cache=...)` use a cache; `BuildResult.cache` lists the hits and misses by part path, whenever a cache was given: a part whose own body fails is a miss, and a build that failed before evaluating (a loading error) has empty lists.
 - A part's cache key is a sha256 over JSON **key material** (`key_material()`), which holds:
   - the part class's qualname and the **load root** (the root `build_file`/`load_part_class` loaded it from, else `find_root()` of its file)
   - the source of the part's module **and its transitive project imports**:

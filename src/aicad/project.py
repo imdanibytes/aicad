@@ -565,5 +565,5 @@ def build_file(
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
                 raise
-            return BuildResult(None, [diagnostic], [])
+            return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None)
         return build(part, profile, overrides=plan, cache=cache, debug=debug)

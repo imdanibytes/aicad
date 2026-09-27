@@ -1100,3 +1100,49 @@ def line_of(path: Path, marker: str) -> int:
         if marker in text:
             return number
     raise LookupError(marker)
+
+
+# --- cache stats on failed builds (m1c final review, items 5 and 6) -------------------------------
+
+
+class Overfilleted(Part):
+    def build(self):
+        from aicad import Fillet
+
+        self.plate = Box(20 * mm, 20 * mm, 2 * mm)
+        self.round = Fillet(5 * mm, edges_of=self.plate.top)
+
+
+class HoldsOverfilleted(Part):
+    def build(self):
+        self.base = Box(30 * mm, 30 * mm, 5 * mm)
+        self.bad = Overfilleted()
+
+
+def test_the_part_that_fails_is_listed_in_misses():
+    result = build(Overfilleted(), cache=BuildCache(None))
+    assert result.built is None and result.diagnostics[0].code == "feature-failed"
+    assert result.cache == {"hits": [], "misses": ["overfilleted"]}
+    result = build(HoldsOverfilleted(), cache=BuildCache(None))
+    assert result.cache == {"hits": [], "misses": ["holds_overfilleted", "holds_overfilleted.bad"]}
+
+
+@pytest.mark.parametrize("target, overrides, code", [
+    ("parts/nope.py", None, "bad-target"),
+    ("parts/asm.py", {"asm.zzz": "3mm"}, "unknown-param"),
+    ("parts/asm.py", {"asm.a.width": "3deg"}, "unit-mismatch"),
+])
+def test_a_build_given_a_cache_always_reports_cache_stats(project, target, overrides, code):
+    result = build_file(target, root=project, overrides=overrides, cache=BuildCache(None))
+    assert not result.ok
+    if code is not None:
+        assert result.diagnostics[0].code == code
+    assert result.cache is not None and result.cache["hits"] == []
+    assert result.to_dict()["cache"]["hits"] == []
+    assert build_file(target, root=project, overrides=overrides).cache is None
+
+
+def test_a_load_error_reports_empty_cache_stats(project):
+    result = build_file("parts/nope.py", root=project, cache=BuildCache(None))
+    assert result.cache == {"hits": [], "misses": []}
+    assert result.to_dict()["cache"] == {"hits": [], "misses": []}

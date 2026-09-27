@@ -245,6 +245,7 @@ class Enclosure(Part):
         self.hollow = Shell(self.body.top, 2 * mm)
         self.standoff = Box(6 * mm, 6 * mm, 10 * mm).on(self.hollow.inner(self.body.bottom), offset=(0 * mm, 1 * mm))
         self.port("seat", self.standoff.top)
+        self.port("back_wall", self.hollow.inner(self.body.back))
 
 
 class Board(Part):
@@ -335,13 +336,68 @@ def test_fits_inside_self_measures_the_checking_parts_own_body():
     assert r.status == "fail" and r.message == "tray.pcb is 5mm from tray.hollow.inner[tray.body.back], expected >= 6mm"
 
 
-def test_clearance_is_none_when_x_touches_every_face():
+def test_clearance_is_none_when_every_face_is_a_mate_face():
     """The margin then holds vacuously (measured: None)."""
     from aicad.kernel.faces import faces_of
 
     block = evaluate(Block())
-    touching = [(face, "block") for face in faces_of(block.body.shape)]
-    assert measure._clearance(block.body.shape, touching) is None
+    faces = faces_of(block.body.shape)
+    assert measure._clearance(block.body.shape, [(f, "block") for f in faces], faces) is None
+
+
+# --- fits: only mated contact is excluded (controller refinement of item 1) ------------
+
+
+def test_a_board_pressed_against_a_side_wall_fails_with_zero_clearance():
+    # 36mm wide in a 36mm cavity: it touches both side walls, but is mated only to the standoff
+    r = only(run(Device(width=36 * mm, margin=1 * mm)), "fits(pcb, shell)")
+    assert r.status == "fail"
+    assert r.measured.value == pytest.approx(0.0)
+    assert r.message in (
+        "device.pcb is 0mm from device.shell.hollow.inner[device.shell.body.left], expected >= 1mm",
+        "device.pcb is 0mm from device.shell.hollow.inner[device.shell.body.right], expected >= 1mm",
+    )
+    assert abs(r.location[0]) == pytest.approx(18.0)
+
+
+class WallMount(Part):
+    """The board stands on the enclosure's back wall, mated to it: only that
+    wall is excluded; the nearest other face is the floor, 2mm below."""
+
+    def build(self):
+        self.shell = Enclosure()
+        self.pcb = Board()
+        mate(self.shell.back_wall, self.pcb.bottom)
+
+    def checks(self):
+        yield fits(self.pcb, inside=self.shell, margin=1 * mm)
+
+
+def test_a_board_mated_to_a_wall_excludes_only_that_wall():
+    r = only(run(WallMount()), "fits(pcb, shell)")
+    assert r.status == "pass"
+    # 2mm down to the floor and 2mm up to the rim (the cavity is symmetric about the wall's centre);
+    # never the back wall it is mated to
+    assert r.measured.value == pytest.approx(2.0)
+    prefix = "wall_mount.pcb fits inside wall_mount.shell, 2mm clear of wall_mount.shell."
+    assert r.message in (prefix + "hollow.inner[wall_mount.shell.body.bottom]", prefix + "hollow.rim")
+
+
+class Loose(Part):
+    """Board and enclosure not joined by any mate: nothing is excluded, so
+    the board resting where it happens to touch counts as 0mm."""
+
+    def build(self):
+        self.shell = Enclosure()
+        self.pcb = Board(width=36 * mm)
+
+    def checks(self):
+        yield fits(self.pcb, inside=self.shell, margin=1 * mm)
+
+
+def test_without_a_mate_nothing_is_excluded():
+    r = only(run(Loose()), "fits(pcb, shell)")
+    assert r.status == "fail" and r.measured is not None and r.measured.value == pytest.approx(0.0)
 
 
 # --- check ---------------------------------------------------------------------------

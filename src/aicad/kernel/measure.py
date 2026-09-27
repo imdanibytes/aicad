@@ -28,9 +28,11 @@ import re
 from collections.abc import Callable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
+from OCP.gp import gp_Pnt
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
@@ -268,26 +270,72 @@ def _common(a, b) -> tuple[float, tuple | None]:
     return v, (c.X(), c.Y(), c.Z())
 
 
-def _closest(a, b) -> tuple[float, tuple]:
-    """`(distance, point on b closest to a)`."""
+def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
+    """`(distance, [(point on a, point on b), ...])` for every closest pair.
+    OCCT sometimes reports an on-edge solution's point as the origin; pairs
+    whose points are not `distance` apart are dropped as bogus."""
     dist = BRepExtrema_DistShapeShape(a, b)
     if not dist.IsDone() or dist.NbSolution() < 1:
         raise _KernelFailure("distance computation did not finish")
-    p = dist.PointOnShape2(1)
-    return dist.Value(), (p.X(), p.Y(), p.Z())
+    value, pairs = dist.Value(), []
+    for i in range(1, dist.NbSolution() + 1):
+        p, q = dist.PointOnShape1(i), dist.PointOnShape2(i)
+        if abs(p.Distance(q) - value) <= _EPS:
+            pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
+    if not pairs:
+        raise _KernelFailure("distance computation gave no consistent closest points")
+    return value, pairs
 
 
-def _clearance(shape, faces) -> tuple[float, str, tuple] | None:
+def _closest(a, b) -> tuple[float, tuple]:
+    """`(distance, point on b closest to a)`."""
+    value, pairs = _solutions(a, b)
+    return value, pairs[0][1]
+
+
+def _clearance(shape, faces, mated=()) -> tuple[float, str, tuple] | None:
     """The smallest distance from `shape` to one of `faces` (`(face, name)`
-    pairs) that `shape` does not touch: `(distance, name, closest point on
-    that face)`. Faces within `_EPS` are contact faces and are skipped; None
-    when every face is one."""
+    pairs): `(distance, name, closest point on that face)`, or None when
+    every face is a mate face.
+
+    `mated` are the faces `shape` is mated to (the standoff top it rests
+    on): they are skipped. So is a face that `shape` touches only where it
+    also touches a mated face, e.g. the sides of that standoff, which meet
+    the board along the standoff's top edge. Any other contact is 0mm."""
+    mated = list(mated)
+    keys = {FaceKey(f) for f in mated}
     best = None
     for face, name in faces:
-        gap, point = _closest(shape, face)
-        if gap > _EPS and (best is None or gap < best[0] - _EPS):
-            best = (gap, name, point)
+        if FaceKey(face) in keys:
+            continue
+        gap, pairs = _solutions(shape, face)
+        if gap <= _EPS and mated and all(_near(p, mated) for p, _ in pairs):
+            continue
+        if best is None or gap < best[0] - _EPS:
+            best = (gap, name, pairs[0][1])
     return best
+
+
+def _near(point, faces) -> bool:
+    """Whether `point` lies within `_EPS` of one of `faces`."""
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    return any(_closest(vertex, face)[0] <= _EPS for face in faces)
+
+
+def _mated_faces(node: Built, x: Built, inside: Built) -> list:
+    """The faces of `inside` (placed) that `x` is mated to: the port face,
+    on `inside`'s side, of every mate in `node`'s subtree joining a part of
+    `x`'s subtree to a part of `inside`'s. Empty when no mate joins them."""
+    faces = []
+    for built in _walk(node):
+        for m in built.part.mates:
+            for mine, other in ((m.anchor, m.moving), (m.moving, m.anchor)):
+                if inside._find_owner(mine.ref) is not None and x._find_owner(other.ref) is not None:
+                    try:
+                        faces += [key.face for key in inside.faces(mine.ref)]
+                    except AicadError:
+                        continue  # the mate already evaluated, so this does not happen
+    return faces
 
 
 def _named_faces(built: Built, body):
@@ -322,7 +370,7 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
     overlap, where = _common(xs, ins)
     faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
-    clear = _clearance(xs, faces)
+    clear = _clearance(xs, faces, _mated_faces(node, x, inside))
     measured = clear[0] * mm if clear is not None else None
     expected = f">= {decl.margin}"
     location = where if where is not None else clear[2] if clear is not None else None
@@ -337,7 +385,7 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
         return _result(node, decl, FAIL, f"{x.part.path} " + "; ".join(problems), measured, expected,
                        location=location)
     if clear is None:
-        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, touching every face of it",
+        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, mated to every face of it",
                        None, expected)
     return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
                    measured, expected, location=location)

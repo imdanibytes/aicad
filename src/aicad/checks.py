@@ -174,10 +174,13 @@ def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterfere
 def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None = None) -> Fits:
     """Direct child `x` lies within `inside`'s bounding box, does not
     interfere with it, and stays at least `margin` away from every face of
-    `inside` it does not touch. Faces within 1e-6mm of `x` are contact
-    faces (the standoff a board rests on) and are left out; if `x` touches
-    every face, the margin holds. `inside` is a direct child, or the
-    checking part itself (`inside=self`: its own body only)."""
+    `inside`. Only intended contact is left out: the port faces of `inside`
+    that `x` is mated to (the standoff top a board rests on), and faces `x`
+    touches only where it touches those (the standoff's sides, along its top
+    edge). Any other face `x` touches is 0mm away, so a board pressed
+    against a wall fails. With no mate between them, nothing is left out.
+    `inside` is a direct child, or the checking part itself (`inside=self`:
+    its own body only)."""
     source = caller_source()
     require(margin, "length", "fits margin", source)
     return Fits(

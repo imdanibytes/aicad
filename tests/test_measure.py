@@ -8,6 +8,7 @@ import random
 import pytest
 
 from aicad import Box, Cylinder, Holes, Part, build, mate, mm
+from aicad import Length as aicad_Length
 from aicad.core.features import Fillet
 from aicad.core.units import Quantity
 from aicad.kernel.faces import faces_of
@@ -360,6 +361,57 @@ def test_a_failed_build_is_not_measurable():
     out = measure(build(Broken()), "broken.volume")
     assert out["error"]["code"] == "not-measurable"
     assert "build failed" in out["error"]["message"]
+
+
+def test_a_function_call_as_an_argument_is_a_bad_expression_at_its_column(result):
+    err = error(result, "distance(bbox(rig.plate), rig.post)")
+    assert err["code"] == "bad-expression"
+    assert err["column"] == 10
+    assert "got a function call at column 10" in err["message"]
+
+
+def test_a_bracketed_path_that_fails_says_its_inner_paths_are_full(result):
+    # the sources in brackets left out the root's name
+    err = error(result, "rig.plate.edge.face[plate.base.front, plate.base.left].area")
+    assert err["code"] == "unknown-path"
+    assert err["message"].endswith("; paths inside [...] must be full paths from the root"), err["message"]
+    # a path with no brackets gets no such hint
+    assert "[...]" not in error(result, "rig.plate.bse.top.area")["message"]
+
+
+@pytest.mark.parametrize("name", ["area", "volume", "mass", "bbox", "count", "center", "normal", "diameter",
+                                  "radius"])
+def test_measure_property_names_are_reserved_for_parts_features_and_ports(name):
+    class AsFeature(Part):
+        def build(self):
+            setattr(self, name, Box(5 * mm, 5 * mm, 5 * mm))
+
+    class AsPart(Part):
+        def build(self):
+            self.base = Box(5 * mm, 5 * mm, 5 * mm)
+            setattr(self, name, Post())
+
+    class AsPort(Part):
+        def build(self):
+            self.base = Box(5 * mm, 5 * mm, 5 * mm)
+            self.port(name, self.base.top)
+
+    for cls in (AsFeature, AsPart, AsPort):
+        out = build(cls())
+        [d] = [d for d in out.diagnostics if d.level == "error"]
+        assert d.code == "reserved-name", (cls, d)
+        assert d.message.startswith(f"'{name}' is reserved by aicad (measure reads it as a property"), d.message
+
+
+def test_a_param_or_plain_attribute_may_take_a_measure_property_name():
+    class Knob(Part):
+        radius: aicad_Length = 5 * mm
+
+        def build(self):
+            self.count = 3
+            self.rod = Cylinder(self.radius, 10 * mm)
+
+    assert build(Knob()).ok
 
 
 def test_a_non_string_expression_is_a_bad_expression(result):

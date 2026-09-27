@@ -5,6 +5,7 @@ import sys
 from dataclasses import dataclass
 
 from aicad.errors import AicadError, UnknownRoleError, caller_source
+from aicad.measure_parse import PROPERTIES
 from aicad.refs.tags import Tag, between
 
 
@@ -30,6 +31,13 @@ _WHY = {
     "owner": ("it is the part the node belongs to", "holder"),
     "path": ("it is the node's dotted path", "route"),
 }
+
+# The names `measure` reads as a property at the end of a path
+# (`enclosure.lid.volume`): a part, feature or port may not take one, or
+# its path would read as a measurement. A param or a plain attribute may.
+MEASURE_NAMES = frozenset(PROPERTIES)
+for _name in MEASURE_NAMES:
+    _WHY[_name] = (f"measure reads it as a property, as in part.{_name}", f"my_{_name}")
 
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:

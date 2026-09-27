@@ -147,6 +147,15 @@ def _compound(shapes) -> TopoDS_Compound:
     return out
 
 
+def _with_bracket_hint(err: UnknownPathError, text: str) -> UnknownPathError:
+    """`err`, reminding that the sources of a derived ref are full paths
+    (`enclosure.round.face[enclosure.a.top, enclosure.a.front]`): only the
+    outer path may leave out the root's name."""
+    if "[" not in text:
+        return err
+    return UnknownPathError(f"{err.message}; paths inside [...] must be full paths from the root", path=err.path)
+
+
 def _find(node: Built, part: Part) -> Built | None:
     if node.part is part:
         return node
@@ -176,7 +185,7 @@ class _Evaluator:
                     return full, resolve(root, full)
                 except UnknownPathError:
                     pass
-            raise _at(self._with_property_hint(err, path.text), path.column) from None
+            raise _at(_with_bracket_hint(self._with_property_hint(err, path.text), path.text), path.column) from None
 
     def _with_property_hint(self, err: UnknownPathError, text: str) -> UnknownPathError:
         """`err`, suggesting a property when the path's last name is close

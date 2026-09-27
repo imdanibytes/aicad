@@ -140,7 +140,7 @@ class Shelf(Part):
 - `encapsulation` (error): a parent reached into a child's internals, e.g. a feature used a child's face or port
 - `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert mate
 - `unknown-role` (error): no such face role, feature, part or port
-- `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches
+- `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches, and for a `measure` path with brackets adds that the paths inside them must be full paths from the root
 - `bad-render-args` (error): `render()` given an unknown view, a bad image size, a malformed section (`{"plane": "xy"|"yz"|"xz", "offset": mm}`) or something it cannot highlight
 - `bad-expression` (error): a `measure` expression that does not parse (`distance(a.top`), names an unknown function, or passes a function something other than a path; the reply carries the 1-based column
 - `not-measurable` (error): a `measure` expression asks for a measure its target does not have: the diameter of a planar face, the normal of a curved one, the volume of a face set, the angle between a plane and a cylinder, anything of a failed build
@@ -150,7 +150,7 @@ class Shelf(Part):
 - `export-failed` (error): the kernel failed to mesh or write the export file
 - `bad-query` (error): a `query` selector that does not parse (`faces(a.plate, normal=+q)`), names an unknown filter, or passes `faces()` something other than a part
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
-- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
+- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param; or a part, feature or port was given a name `measure` reads as a property (`area`, `volume`, `mass`, `bbox`, `count`, `center`, `normal`, `diameter`, `radius`), which params and plain attributes may still use
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
 - `timeline-order` (error): a feature uses a face of a feature that is not earlier in the timeline
 - `foreign-reference` (error): a reference resolved against a part tree it does not belong to

@@ -1,7 +1,7 @@
 """Catalog data, clearance/fit helpers, hardware params, and typed ports."""
 import pytest
 
-from aicad import Box, Holes, Part, evaluate, mm
+from aicad import Box, Holes, Part, build, evaluate, mm
 from aicad.catalog import (
     BEARING_608,
     M3,
@@ -22,10 +22,44 @@ from aicad.kernel.faces import bounds
 from aicad.profile import Profile
 
 
-def test_m3_clearance_without_profile():
-    assert clearance(M3, "close") == 3.2 * mm
-    assert clearance(M3, "normal") == 3.4 * mm
-    assert clearance(M3, "loose") == 3.6 * mm
+def test_m3_clearance_outside_build_uses_the_default_profile():
+    allowance = Profile().fits["clearance"]
+    assert clearance(M3, "close") == 3.2 * mm + allowance
+    assert clearance(M3, "normal") == 3.4 * mm + allowance
+    assert clearance(M3, "loose") == 3.6 * mm + allowance
+    assert clearance(M3) == clearance(M3, profile=Profile())
+
+
+def test_fit_outside_build_uses_the_default_profile():
+    assert fit(BEARING_608, "clearance") == fit(BEARING_608, "clearance", Profile())
+
+
+def test_build_makes_its_profile_the_catalog_default():
+    profile = Profile(fits={"clearance": 0.5 * mm, "close": 0.2 * mm, "press": -0.2 * mm})
+    result = build(Bracket(), profile)
+    assert result.ok, result
+    (wall,) = result.built.faces(result.built.part.mount.wall)
+    lo = bounds(wall.face)
+    assert lo[3] - lo[0] == pytest.approx(3.4 + 0.5)
+    # ...only for the run: outside build() the default is back.
+    assert clearance(M3) == 3.4 * mm + Profile().fits["clearance"]
+
+
+def test_the_active_profile_covers_checks_too():
+    seen = []
+
+    class Probe(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            seen.append(("build", fit(BEARING_608, "close")))
+
+        def checks(self):
+            seen.append(("checks", fit(BEARING_608, "close")))
+            return ()
+
+    profile = Profile(fits={"clearance": 0.5 * mm, "close": 0.2 * mm, "press": -0.2 * mm})
+    build(Probe(), profile)
+    assert seen == [("build", 22.2 * mm), ("checks", 22.2 * mm)]
 
 
 def test_m3_clearance_with_profile_adds_the_printing_allowance():
@@ -150,6 +184,52 @@ def test_mismatched_hardware_on_mate_is_a_port_mismatch_error():
         Assy().record()
     assert exc.value.code == "port-mismatch"
     assert str(exc.value) == "assy: assy.left.mount (M3) mated to assy.board.mount (M4)"
+
+
+class Boss(Part):
+    """A plate with an M3 heat-set insert port."""
+
+    insert: object = M3_HEATSET
+
+    def build(self):
+        self.base = Box(20 * mm, 20 * mm, 5 * mm)
+        self.port("mount", self.base.top, hardware=type(self).insert)
+
+
+def test_a_bolt_mates_with_the_insert_that_takes_it():
+    class Assy(Part):
+        def build(self):
+            self.boss = Boss()
+            self.lid = Plate(bolt=M3)
+            mate(self.boss.mount, self.lid.mount)
+
+    assert len(Assy().record().mates) == 1
+
+
+def test_a_bolt_that_does_not_fit_the_insert_is_a_port_mismatch_naming_both():
+    class Assy(Part):
+        def build(self):
+            self.boss = Boss()
+            self.lid = Plate(bolt=M4)
+            mate(self.boss.mount, self.lid.mount)
+
+    with pytest.raises(ModelError) as exc:
+        Assy().record()
+    assert exc.value.code == "port-mismatch"
+    assert str(exc.value) == "assy: assy.boss.mount (M3_HEATSET, for M3) mated to assy.lid.mount (M4)"
+
+
+def test_two_inserts_for_different_bolts_mismatch():
+    class M4Boss(Boss):
+        insert = M4_HEATSET
+
+    class Assy(Part):
+        def build(self):
+            self.a, self.b = Boss(), M4Boss()
+            mate(self.a.mount, self.b.mount)
+
+    with pytest.raises(ModelError, match=r"\(M3_HEATSET, for M3\) mated to .* \(M4_HEATSET, for M4\)"):
+        Assy().record()
 
 
 def test_matching_hardware_mates_fine():

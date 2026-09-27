@@ -37,7 +37,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
-from aicad.profile import Profile
+from aicad.profile import Profile, using
 
 USER_CODE_ERROR = "user-code-error"
 
@@ -78,8 +78,17 @@ def build(part: Part, profile: Profile | None = None) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
     single error diagnostic; an error while checking is added to the lint
-    diagnostics. Diagnostics covered by a `Part.allow()` carry its reason."""
+    diagnostics. Diagnostics covered by a `Part.allow()` carry its reason.
+
+    `profile` is the active profile for the whole run (recording,
+    evaluation, lints and checks), so catalog helpers like `clearance()`
+    called in a part's `build()` use it by default."""
     profile = profile if profile is not None else Profile()
+    with using(profile):
+        return _build(part, profile)
+
+
+def _build(part: Part, profile: Profile) -> BuildResult:
     try:
         built = evaluate(part)  # records first
     except Exception as err:

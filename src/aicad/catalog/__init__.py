@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.units import Quantity, mm, require
 from aicad.errors import AicadError
-from aicad.profile import Profile
+from aicad.profile import Profile, active_profile
 
 
 class CatalogError(AicadError):
@@ -78,16 +78,16 @@ from aicad.catalog.data import (  # noqa: E402
 
 def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -> Quantity:
     """The clearance-hole diameter for `bolt`, following ISO 273's
-    fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`). With
-    a `profile`, adds its printing clearance allowance (`profile.fits["clearance"]`)."""
+    fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`), plus
+    the printing clearance allowance `profile.fits["clearance"]`. `profile`
+    defaults to the active one: the profile passed to `aicad.build()` inside
+    a build, `Profile()` outside."""
     table = CLEARANCE.get(bolt.name)
     if table is None or fit not in table:
         fits = ", ".join(sorted(table)) if table else "none"
         raise CatalogError(f"clearance: no ISO 273 data for {bolt} fit {fit!r} (fits: {fits})")
-    diameter = table[fit]
-    if profile is not None:
-        diameter = diameter + profile.fits["clearance"]
-    return diameter
+    p = profile if profile is not None else active_profile()
+    return table[fit] + p.fits["clearance"]
 
 
 def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity, Quantity]:
@@ -103,8 +103,8 @@ def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity,
 def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity:
     """The housing bore for `bearing`: its OD plus `profile`'s allowance for
     `mode` (`"press" | "close" | "clearance"`, `profile.fits`'s own keys).
-    Defaults to a generic `Profile()` when none is given."""
-    p = profile if profile is not None else Profile()
+    `profile` defaults to the active one, as for `clearance()`."""
+    p = profile if profile is not None else active_profile()
     if mode not in p.fits:
         raise CatalogError(f"fit: unknown fit {mode!r} (fits: {', '.join(p.fits)})")
     return bearing.od + p.fits[mode]

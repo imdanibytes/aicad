@@ -346,12 +346,25 @@ def mate_target(part: "Part", port: Port) -> "Part | None":
     return port.owner
 
 
+def _bolt(hardware: object) -> object:
+    """The bolt a port's hardware takes: an insert's (`M3_HEATSET.bolt` is
+    `M3`), anything else itself. Two ports mate when these agree."""
+    return hardware.bolt if getattr(hardware, "kind", None) == "insert" else hardware
+
+
+def _hardware_text(hardware: object) -> str:
+    bolt = _bolt(hardware)
+    return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
+
+
 def mate(anchor: Port, moving: Port) -> None:
     """Inside `build()`: move `moving`'s part so its port face sits flush on
     `anchor`'s port face (normals opposed, face centres coincident). `anchor`
     is a port of `part` itself (its own body stays fixed) or of a direct
     child; `moving` must be a port of a direct child, possibly forwarded.
-    Each child can be moved by at most one mate."""
+    Each child can be moved by at most one mate. If both ports declare
+    hardware, it must take the same bolt (an M3 bolt mates with an
+    M3_HEATSET insert), or it is a `port-mismatch`."""
     part, source = _recording.get(), caller_source()
     if part is None:
         raise ModelError("mate() can only be called inside build()", source=source)
@@ -378,9 +391,9 @@ def mate(anchor: Port, moving: Port) -> None:
         raise ModelError(f"cannot mate {moving_child.path} to itself", path=part.path, source=source)
     if any(mate_target(part, m.moving) is moving_child for m in part._mates):
         raise ModelError(f"{moving_child.path} is already placed by another mate", path=part.path, source=source)
-    if anchor.hardware is not None and moving.hardware is not None and anchor.hardware != moving.hardware:
+    if anchor.hardware is not None and moving.hardware is not None and _bolt(anchor.hardware) != _bolt(moving.hardware):
         raise ModelError(
-            f"{anchor} ({anchor.hardware}) mated to {moving} ({moving.hardware})",
+            f"{anchor} ({_hardware_text(anchor.hardware)}) mated to {moving} ({_hardware_text(moving.hardware)})",
             path=part.path,
             code="port-mismatch",
             source=source,

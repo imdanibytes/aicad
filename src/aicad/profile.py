@@ -6,6 +6,8 @@ defaults that suit a generic 0.4 mm FDM printer."""
 import math
 import re
 import tomllib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -31,6 +33,27 @@ class Profile:
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+
+
+_active: ContextVar["Profile | None"] = ContextVar("active_profile", default=None)
+
+
+def active_profile() -> Profile:
+    """The profile of the running `aicad.build()` (set for its whole run:
+    recording, evaluation, lints and checks), or `Profile()` outside one.
+    Catalog helpers such as `clearance()` and `fit()` default to it."""
+    profile = _active.get()
+    return profile if profile is not None else Profile()
+
+
+@contextmanager
+def using(profile: Profile):
+    """Make `profile` the active profile inside the `with` block."""
+    token = _active.set(profile)
+    try:
+        yield profile
+    finally:
+        _active.reset(token)
 
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall"}

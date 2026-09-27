@@ -225,11 +225,18 @@ def test_inspect_a_path(enclosure, capsys):
     assert out.splitlines()[0] == "part enclosure.lid (Lid)  parts/enclosure.py:8"
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "floor")
     assert out.splitlines() == ["feature enclosure.floor (Box)  parts/enclosure.py:21",
-                                "  roles  top, bottom, front, back, left, right"]
+                                "  roles  top, bottom, front, back, left, right",
+                                "  face enclosure.floor.top  n +z",
+                                "  face enclosure.floor.bottom  n -z",
+                                "  face enclosure.floor.front  n -y",
+                                "  face enclosure.floor.back  n +y",
+                                "  face enclosure.floor.left  n -x",
+                                "  face enclosure.floor.right  n +x"]
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "enclosure.top")
     assert out.splitlines() == ["port enclosure.top -> enclosure.floor.top  parts/enclosure.py:23"]
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "floor.top")
-    assert out.splitlines() == ["ref enclosure.floor.top  (role top of enclosure.floor)"]
+    assert out.splitlines() == ["ref enclosure.floor.top  (role top of enclosure.floor)",
+                                "  frame  origin (0, 0, 2)mm  n +z  u +x  v +y"]
 
 
 def test_inspect_json(enclosure, capsys):

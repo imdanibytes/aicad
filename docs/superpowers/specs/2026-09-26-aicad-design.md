@@ -345,6 +345,27 @@ load file → create the root `Part` with params and overrides → run `build()`
   - Consequence: an inner side wall anchors at the *outer* wall's mid-height, not the cavity's. With a floor and an open top, an inner wall spans z = t..h, but its anchor sits at h/2, not (h+t)/2.
   - A face grown by a merge (e.g. two flush boxes fused) keeps each source tag's own nominal frame, so `.on(a.top)` and `.on(b.top)` anchor at the centres of `a` and `b` respectively, not at the merged face's centre.
   - Frames move rigidly with their part. After a mate, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up".
+- **Face frames (documented after the Tier 1 practice parts).** A planar face's frame is `(origin, n, u, v)`: n is the outward normal, and the rule is **u is to your right as you face the face, v is up** (world +Z; world +Y for a horizontal face). So `u = v × n`, and (u, v, n) is right-handed (`kernel.frames.face_frame`). `.on(face, offset=(u, v))` and `Holes(at=[(u, v)])` offset along u and v from the origin (the nominal centre). The frames of each primitive's roles, for a feature in the default pose (no `.on()`, standing on the world XY plane):
+
+  | feature | role | n | u | v |
+  |---|---|---|---|---|
+  | Box | top | +z | +x | +y |
+  | Box | bottom | −z | −x | +y |
+  | Box | front | −y | +x | +z |
+  | Box | back | +y | −x | +z |
+  | Box | right | +x | +y | +z |
+  | Box | left | −x | −y | +z |
+  | Cylinder | top | +z | +x | +y |
+  | Cylinder | bottom | −z | −x | +y |
+  | Cylinder | side | curved: no frame | | |
+  | Shell | inner(top) | −z | −x | +y |
+  | Shell | inner(bottom) | +z | +x | +y |
+  | Shell | inner(front) | +y | −x | +z |
+  | Shell | inner(back) | −y | +x | +z |
+  | Shell | inner(right) | −x | −y | +z |
+  | Shell | inner(left) | +x | +y | +z |
+
+  A shell's inner face faces into the cavity, so its n and u are its outer face's reversed and its v is kept. **The frame, and so the role names, come from the feature's placed orientation, not the world.** A feature placed `.on(face)` is built in that face's frame: its `bottom` sits on the face and its `top` points along the face's n. So a Box placed `.on(x.bottom)` has its `top` pointing down (−z), and its `bottom` is fused into `x`. `inspect` shows this: a face ref gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists each role with the direction it points (`face foot1.top  n -z`), or why it has no face (§6).
 
 ### 5.3 Caching
 
@@ -464,7 +485,7 @@ test         {"schema": 1, "root", "ok", "parts": [...], "skipped": [...]}
 |---|---|---|
 | `build` (builds) | | none: the reply is the build |
 | `test` | `dir`, `debug?`, `determinism?` | `{"root", "ok", "parts": [{"target", "file", "ok", "result", "text", "determinism"?}], "skipped": [target]}`: every `parts/*.py` main part built; helper modules (no part defined) skipped; an ambiguous file is its `ambiguous-part` error (`aicad.actions.run_tests`, which the CLI reuses) |
-| `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree |
+| `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree. When the build evaluated, a feature's node adds `"faces": [{"role", "path", "faces" (count), "n"?, "curved"?, "note"?}]` and a face ref's adds `"faces"` (count) and, for one planar face, `"frame": {"origin": [quantities], "n", "u", "v"}` (the nominal frame, §5.2); a ref with no face has a `note` saying why (§5.2, "Deleted") |
 | `measure` (builds) | `expr` | `{"expr", "value", "location"?}` (`aicad.kernel.measure_expr`) |
 | `query` (builds) | `selector`, `render?`, `view?` (`iso`), `size?` (`[800, 600]`) | `{"selector", "faces": [...], "png"?}` (`aicad.kernel.query`), `png` base64 |
 | `render` (builds) | `part?` (full, or relative to the root), `views?` (`["iso", "front", "top"]`), `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}`, `png` base64 |
@@ -477,7 +498,7 @@ test         {"schema": 1, "root", "ok", "parts": [...], "skipped": [...]}
 | Command | Arguments | Text output |
 |---|---|---|
 | `aicad build TARGET` | | a short part tree (a line per part: path, params with values, port count, `[incomplete]` where its `build()` stopped; shown on failure too, as far as recording got), then the text form (§4.3) |
-| `aicad inspect TARGET [PATH]` | | the part tree with params, each part's process and material (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`), ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH` |
+| `aicad inspect TARGET [PATH]` | | the part tree with params, each part's process and material (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`), ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH`. A feature lists each role's face and the direction it points (`face a.foot.top  n -z`), or why it has none; a face ref gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`, §5.2): an axis-aligned direction as a signed axis, any other as a rounded vector |
 | `aicad measure TARGET EXPR` | | `EXPR = 4800mm³  at (0, 0, 1)`; a bad expression gets a caret under its column |
 | `aicad query TARGET SELECTOR` | `--render`, `--view`, `--size WxH`, `--out DIR` | `SELECTOR: N faces`, a line per face (part, index, type, area, center, normal, tags); `--render` writes `<out>/<root>-query-<view>.png` |
 | `aicad render TARGET` | `--views iso,top`, `--part`, `--size WxH`, `--highlight PATH` (repeatable), `--labels`, `--section PLANE[:OFFSET]`, `--flip`, `--out DIR` | a line per view (`iso  800x600  /abs/out/enclosure-iso.png`), with the numbered legend under it when labelled |

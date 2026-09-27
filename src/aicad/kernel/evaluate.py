@@ -32,6 +32,12 @@ on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", defau
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
 
 
+# A primitive's roles that face each other: the sibling a missing face's
+# "did you mean" names (a placed box's `bottom` is fused away; its `top` is
+# the face on the far side).
+_OPPOSITE = {"top": "bottom", "bottom": "top", "front": "back", "back": "front", "left": "right", "right": "left"}
+
+
 @dataclass
 class Built:
     """An evaluated part: its own body plus evaluated, placed children.
@@ -86,6 +92,37 @@ class Built:
         if built.body is None:
             raise ModelError(f"{built.part.path} has no body", path=str(ref), code="needs-body", source=ref.node._source)
         return resolve(built.body.table, ref.tag)
+
+    def why_no_face(self, ref: Ref) -> str:
+        """Why `ref`, a role its feature has, resolves to no faces, as the
+        tail of `<ref> has no face in the result: <tail>` (see
+        `no_face_message`)."""
+        faces = self.faces(ref)
+        feature, cause = ref.node, faces.cause
+        placed_on = getattr(feature, "on_ref", None)
+        if cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None:
+            # a placed primitive's bottom lies on the face it was placed on, and fused into it
+            why = f"it was merged into {placed_on.node.path} when the feature was placed"
+        elif cause is not None and cause is not feature:
+            why = f"it was consumed by a later feature, {cause}"
+        elif cause is not None:
+            why = f"it was consumed when {feature} was added"
+        else:
+            why = "it was consumed"
+        sibling = _OPPOSITE.get(ref.role) if ref.source is None else None
+        if sibling in type(feature).ROLES:
+            other = Ref(feature, sibling)
+            try:
+                if self.faces(other):
+                    why += f"; did you mean {other}?"
+            except ReferenceDiagnostic:
+                pass
+        return why
+
+    def no_face_message(self, ref: Ref, name: str | None = None) -> str:
+        """`<name> has no face in the result: <why>` for a `ref` that
+        resolves to no faces; `name` defaults to `str(ref)`."""
+        return f"{name or ref} has no face in the result: {self.why_no_face(ref)}"
 
     def solids(self) -> list[TaggedShape]:
         own = [self.body] if self.body is not None else []

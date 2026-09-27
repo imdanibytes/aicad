@@ -53,6 +53,8 @@ bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+
 FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
 
+**Face frames.** `.on(face, offset=(u, v))` and `Holes(at=[(u, v)])` measure from the face's centre along its frame. n is the outward normal; u is to your right as you face the face, and v is up (world +Z; world +Y for a horizontal face). So on a box's `top`, u is +x and v is +y; on its `bottom`, u is −x. Role names follow the feature's placed orientation, not the world: a box placed `.on(x.bottom)` hangs down, so its `top` points down (−z) and its `bottom` is fused into `x`. `aicad inspect` shows both: a face gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists which way each of its faces points (`face shelf.foot1.top  n -z`). The spec (§5.2) has the table for every role.
+
 The examples are fuller:
 
 - [examples/wall_bracket.py](examples/wall_bracket.py) is a single file, with catalog screws and heat-set inserts.

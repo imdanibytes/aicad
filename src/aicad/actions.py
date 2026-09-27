@@ -171,17 +171,32 @@ def _inspect(result, params) -> dict:
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
+            if result.built is not None and kind in ("feature", "ref"):
+                node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
             return {"path": candidate, "kind": kind, "node": node}
     if result.built is not None:  # a derived ref, or an unknown path with close matches
         part = result.built.part
         full = path if path == root_path or path.startswith(root_path + ".") else f"{root_path}.{path}"
         found = resolve(part, full)
-        return {"path": str(found), "kind": "ref", "node": {"path": str(found)}}
+        return {"path": str(found), "kind": "ref", "node": {"path": str(found), **_geometry(result.built, found)}}
     import difflib
 
     close = difflib.get_close_matches(path, list(index), n=3, cutoff=0.6)
     hint = f"; did you mean {', '.join(close)}?" if close else f"; paths start with '{root_path}'"
     raise UnknownPathError(f"no part, feature, face or port under {root_path} at this path{hint}", path=path)
+
+
+def _geometry(built, found) -> dict:
+    """What the evaluated build adds to an inspected feature (`faces`: each
+    role and its normal) or face ref (its `frame`, or why it has no face)."""
+    from aicad.core.graph import Feature, Ref
+    from aicad.kernel.query import feature_faces, ref_detail
+
+    if isinstance(found, Feature):
+        return {"faces": feature_faces(built, found)}
+    if isinstance(found, Ref):
+        return ref_detail(built, found)
+    return {}
 
 
 def _tree_index(tree: dict) -> dict:

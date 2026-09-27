@@ -296,7 +296,13 @@ class AicadTools:
         Returns a part's class, source line, its process and material with where each comes from
         (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`; each part is linted for its
         own process), params with values, ports (`port a.top -> a.floor.top`), features
-        and sub-parts; a feature's roles; a port's face. Structured: `{"path", "kind", "node"}`."""
+        and sub-parts; a feature's roles, each with the direction its face points (`face foot.top  n -z`), or
+        why it has no face; a port's face. A face gives its frame, the one `.on(face, offset=(u, v))` and `Holes`
+        use: `frame  origin (0, 120, 18)mm  n +z  u +x  v +y`. n is the outward normal; u is to your right as you
+        face the face and v is up (world +Z; world +Y for a horizontal face). Role names follow the feature's
+        placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
+        Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
+        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
         params = self._params(file, overrides, root, debug, path=path)
         return await self._building("inspect", file, root, params, inspect_text)
 

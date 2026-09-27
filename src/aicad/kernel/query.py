@@ -54,6 +54,7 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
 from aicad.paths import UnknownPathError, resolve
 from aicad.refs.faceset import FaceSet
@@ -331,6 +332,63 @@ def _entry(f: _Face) -> dict:
     }
     if is_planar(f.face):
         out["normal"] = [round(c, 9) + 0.0 for c in plane_normal(f.face)]
+    return out
+
+
+# --- frames, for inspect ------------------------------------------------------------------------------
+
+
+def _unit_list(v) -> list[float]:
+    return [round(c, 9) + 0.0 for c in v]
+
+
+def ref_detail(built: Built, ref: Ref) -> dict:
+    """What `inspect` adds to a face ref: `{"faces": count}`, plus, for one
+    planar face, its `frame` `{"origin": [quantities], "n", "u", "v"}` (the
+    nominal frame placements use, else the face's own), `"curved": true` for
+    curved faces, and for none a `note` saying why (`Built.no_face_message`).
+    `{}` when the ref does not resolve (e.g. never produced)."""
+    try:
+        owner = built.owner_of(ref)
+        faces = built.faces(ref)
+    except AicadError:
+        return {}
+    out: dict = {"faces": len(faces)}
+    if not faces:
+        out["note"] = built.no_face_message(ref)
+        return out
+    shapes = [key.face for key in faces]
+    if not all(is_planar(f) for f in shapes):
+        out["curved"] = True
+        return out
+    if len(shapes) == 1:
+        frame = owner.body.frames.get(ref.tag) or face_frame(shapes[0])
+        out["frame"] = {"origin": [_q(c, "length") for c in frame.origin], "n": _unit_list(frame.n),
+                        "u": _unit_list(frame.u), "v": _unit_list(frame.v)}
+    else:
+        normals = [_unit_list(plane_normal(f)) for f in shapes]
+        if all(all(abs(a - b) <= TOL for a, b in zip(n, normals[0])) for n in normals):
+            out["n"] = normals[0]
+    return out
+
+
+def feature_faces(built: Built, feature: Feature) -> list[dict]:
+    """Each of `feature`'s roles as `{"role", "path", "faces", "n"?,
+    "curved"?, "note"?}`: `n` the outward normal of its face (or faces, when
+    they all share one)."""
+    out = []
+    for role in type(feature).ROLES:
+        ref = Ref(feature, role)
+        detail = ref_detail(built, ref)
+        if not detail:
+            continue
+        entry = {"role": role, "path": str(ref), "faces": detail["faces"]}
+        if "frame" in detail:
+            entry["n"] = detail["frame"]["n"]
+        for key in ("n", "curved", "note"):
+            if key in detail:
+                entry[key] = detail[key]
+        out.append(entry)
     return out
 
 

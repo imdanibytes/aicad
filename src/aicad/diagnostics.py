@@ -28,6 +28,8 @@ STOPPING = frozenset({
     # loading a part file and applying overrides (`aicad.project`), and
     # changing a feature after its part was recorded
     "bad-target", "ambiguous-part", "no-part", "import-error", "bad-override", "frozen-feature",
+    # the determinism check (`aicad.determinism`, spec §5.4)
+    "nondeterministic-build",
 })
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and

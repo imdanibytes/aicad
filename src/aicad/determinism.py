@@ -1,0 +1,80 @@
+"""The determinism check (spec §5.4): `build()` and `checks()` must not use
+randomness, the clock, network access, or file reads outside the project.
+`check_determinism` builds a part twice, each time as a fresh import (like
+`aicad test --determinism`), and compares geometry fingerprints, reporting
+`nondeterministic-build` if they differ.
+
+This is orchestration, so unlike `aicad.core` it may import the kernel and
+`aicad.project`."""
+from aicad.diagnostics import ERROR, Diagnostic
+from aicad.kernel.evaluate import Built
+from aicad.kernel.fingerprint import describe, fingerprint
+from aicad.project import build_file
+
+CODE = "nondeterministic-build"
+
+_EXPLANATION = "build() must not use randomness, the clock, or files outside the project"
+
+
+def _sources(built: Built, out: dict[str, str | None] | None = None) -> dict[str, str | None]:
+    """`part path -> its _source`, for every solid-bearing part in `built`."""
+    out = {} if out is None else out
+    if built.body is not None:
+        out[built.part.path] = built.part._source
+    for child in built.children.values():
+        _sources(child, out)
+    return out
+
+
+def _first_face_difference(a: dict, b: dict) -> str | None:
+    for key in ("surface", "area", "centroid", "normal", "tags"):
+        if a[key] != b[key]:
+            return f"face {key} differs between two builds ({a[key]} vs {b[key]})"
+    return None
+
+
+def _first_difference(a: list[dict], b: list[dict]) -> tuple[str, str] | None:
+    """`(part path, message)` of the first entry the two `describe()` lists
+    disagree on, or None if they match."""
+    if len(a) != len(b):
+        return "<root>", f"solid count differs between two builds ({len(a)} vs {len(b)})"
+    for entry_a, entry_b in zip(a, b):
+        path = entry_a["path"]
+        if path != entry_b["path"]:
+            return path, f"part path differs between two builds ({path!r} vs {entry_b['path']!r})"
+        if entry_a["volume"] != entry_b["volume"]:
+            return path, f"volume differs between two builds ({entry_a['volume']} vs {entry_b['volume']})"
+        if entry_a["bounds"] != entry_b["bounds"]:
+            return path, f"bounding box differs between two builds ({entry_a['bounds']} vs {entry_b['bounds']})"
+        faces_a, faces_b = entry_a["faces"], entry_b["faces"]
+        if len(faces_a) != len(faces_b):
+            return path, f"face count differs between two builds ({len(faces_a)} vs {len(faces_b)})"
+        for face_a, face_b in zip(faces_a, faces_b):
+            message = _first_face_difference(face_a, face_b)
+            if message is not None:
+                return path, message
+    return None
+
+
+def check_determinism(target: str, *, overrides: dict[str, str] | None = None, root=None) -> list[Diagnostic]:
+    """Load `target` (as `aicad.project.build_file` does) and build it
+    twice, each a fresh import. If either build fails outright, its own
+    diagnostics are returned unchanged. Otherwise, if the two builds'
+    fingerprints match, returns `[]`; if they don't, returns a single error
+    `Diagnostic` (`nondeterministic-build`), at the part's source, naming
+    the first differing entry."""
+    first = build_file(target, overrides=overrides, root=root)
+    if not first.ok:
+        return first.diagnostics
+    second = build_file(target, overrides=overrides, root=root)
+    if not second.ok:
+        return second.diagnostics
+
+    if fingerprint(first.built) == fingerprint(second.built):
+        return []
+
+    diff = _first_difference(describe(first.built), describe(second.built))
+    path, detail = diff if diff is not None else (first.built.part.path, "fingerprint differs between two builds")
+    source = _sources(first.built).get(path, first.built.part._source)
+    message = f"{path}: {detail}; {_EXPLANATION}"
+    return [Diagnostic(ERROR, CODE, path, message, source=source)]

@@ -69,14 +69,14 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
             op.Build()
         if is_done is not None and not is_done():
             err = KernelOpError(feature, message)
-            err.builder_status = builder_status(op)
+            err.builder_status = _builder_status(op)
             raise err
         shape = op.Shape()
     except KernelOpError:
         raise
     except Exception as err:
         failed = KernelOpError(feature, message)
-        failed.builder_status = builder_status(op)
+        failed.builder_status = _builder_status(op)
         raise failed from err
     if check and (not is_valid(shape) or volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
@@ -93,7 +93,7 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     return shape
 
 
-def builder_status(op) -> str | None:
+def _builder_status(op) -> str | None:
     """What the OCCT builder `op` reports about itself, for the debug detail:
     `BRepFilletAPI_MakeFillet: IsDone()=False`, plus a fillet's faulty
     contours and the `StripeStatus` of each. None when it cannot say

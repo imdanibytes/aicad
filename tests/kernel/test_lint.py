@@ -373,3 +373,35 @@ def test_lint_locations_stay_in_world_coordinates_for_a_flipped_part():
     assert d.path == "flipped.lid"
     # the plate hangs 4mm above the 10mm base, 0.5mm thick: its middle is at z=14.25
     assert d.location[2] == pytest.approx(14.25)
+
+
+# --- faces with several tags (m1b review: wordy messages) ------------------------------------------------
+
+
+class TwinDeck(Part):
+    """Two decks side by side on a post: their undersides merge into one face
+    carrying both tags."""
+
+    def build(self):
+        self.post = Box(10 * mm, 20 * mm, 10 * mm)
+        self.deck_a = Box(30 * mm, 10 * mm, 4 * mm).on(self.post.top, offset=(0 * mm, -5 * mm))
+        self.deck_b = Box(30 * mm, 10 * mm, 4 * mm).on(self.post.top, offset=(0 * mm, 5 * mm))
+
+
+def test_a_face_with_several_tags_is_named_by_the_most_specific_plus_a_count():
+    diags = of(lint(evaluate(TwinDeck()), Profile()), "potential-overhang")
+    assert len(diags) == 2  # a wing either side of the post
+    for d in diags:
+        assert d.message.startswith("twin_deck.deck_a.bottom (+1) overhangs 90deg"), d.message
+
+
+def test_face_label():
+    from aicad.refs.tags import Tag, between, face_label
+
+    assert face_label([]) is None
+    assert face_label([Tag("p.a", "top")]) == "p.a.top"
+    assert face_label([Tag("p.b", "top"), Tag("p.a", "top")]) == "p.a.top (+1)"
+    # one naming its sources beats a plain role, then the longest
+    derived = Tag("p.round", "face", between(Tag("p.a", "top"), Tag("p.a", "front")))
+    assert face_label([Tag("p.a", "top"), derived, Tag("p.long_name", "top")]) == f"{derived} (+2)"
+    assert face_label([Tag("p.a", "top"), Tag("p.long_name", "top")]) == "p.long_name.top (+1)"

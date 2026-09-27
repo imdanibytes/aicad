@@ -43,6 +43,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
 from aicad.profile import Profile
+from aicad.refs.tags import face_label
 
 Vec = tuple[float, float, float]
 
@@ -84,8 +85,7 @@ def _face_names(built: Built):
     table = built.local_body.table.faces
 
     def name(face) -> str:
-        tags = table.get(FaceKey(face))
-        return " / ".join(sorted(map(str, tags))) if tags else "a face"
+        return face_label(table.get(FaceKey(face), ())) or "a face"
 
     return name
 

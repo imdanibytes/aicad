@@ -220,7 +220,7 @@ class Shelf(Part):
 
 ### 4.3 Structured results
 
-Every diagnostic and test result has: `level/status`, `code`, `path` (the part at fault; for a check, the part whose `checks()` declared it), `source (file:line)`, `message`, `measured`, `expected`, and an optional 3D `location` (world coordinates, mm). `render` uses `location` to highlight failures in red.
+Every diagnostic and test result has: `level/status`, `code`, `path` (the part at fault; for a check, the part whose `checks()` declared it), `source (file:line)`, `message`, `measured`, `expected`, and an optional 3D `location` (world coordinates, mm). `render` uses `location` to highlight failures in red. A message names a face by its most specific tag (one naming its sources first, then the longest), plus `(+N)` for the N other tags it carries: `wall between enclosure.pcb.lip.back (+1) and …`.
 
 A check result's `code` is set when the check failed because of an error (the error's code, e.g. `encapsulation`, or `user-code-error`); otherwise it is empty. Its `location` is the thinnest wall's midpoint (`min_wall`), a point on the steepest overhanging face (`max_overhang`), the closest point (`fits`, `no_interference`), or the centroid of the overlap when two parts interfere. In JSON (`to_dict()`), a NaN or infinite number is `null`.
 

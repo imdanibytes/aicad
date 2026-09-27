@@ -41,6 +41,7 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
+from aicad.refs.tags import face_label
 
 _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
 
@@ -349,8 +350,7 @@ def _named_faces(built: Built, body):
     (`enc.case.cavity.inner[enc.case.base.left]`), or the part's path."""
     table = body.table.faces
     for face in faces_of(body.shape):
-        tags = table.get(FaceKey(face))
-        yield face, " / ".join(sorted(map(str, tags))) if tags else built.part.path
+        yield face, face_label(table.get(FaceKey(face), ())) or built.part.path
 
 
 def _volume(v: float) -> Quantity:

@@ -1,8 +1,8 @@
 # aicad
 
-AI-native parametric CAD for 3D printing, in Python on OpenCascade.
+AI-native parametric CAD in Python, on OpenCascade. Each part says how it is made (3D printed, sintered, CNC machined, or nothing in particular) and what of, so one assembly can mix printed, milled and wooden parts.
 
-A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, printability lints) and the results of the part's own `checks()`, as text and as JSON. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export and the hardware catalog.
+A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for the part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export and the hardware catalog.
 
 The design is in [docs/superpowers/specs/2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md).
 
@@ -22,6 +22,7 @@ from aicad import M3, Bolt, Box, Fillet, Holes, Length, Part, build, check, clea
 
 
 class Bracket(Part):
+    process = "fdm"  # 3D printed: the printing lints apply
     width: Length = 40 * mm
     wall: Length = 3 * mm
     bolt: Bolt = M3
@@ -42,26 +43,27 @@ print(build(Bracket()))
 print(build(Bracket(wall=0.5 * mm)))
 ```
 
-`clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. The second build is too thin:
+`clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. `process = "fdm"` makes the printing lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) apply; without it, and with no project default, only the checks you ask for would catch the thin wall. The second build is too thin:
 
 ```
 ok — 2 checks passed
-bracket.py:17  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
-bracket.py:10  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
-bracket.py:11  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
+bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
+bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
+bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
 
 The examples are fuller:
 
 - [examples/wall_bracket.py](examples/wall_bracket.py) is a single file, with catalog screws and heat-set inserts.
-- [examples/enclosure/](examples/enclosure/) is a project: a case with standoffs and blind insert holes, a lipped lid, and a PCB mated in. Its checks use `fits` and `no_interference`.
+- [examples/enclosure/](examples/enclosure/) is a project: a case with standoffs and blind insert holes, a lipped lid, and a PCB mated in. Its checks use `fits` and `no_interference`. The case and lid are printed in PETG; the PCB is bought in (`process = "none"`, FR4).
+- [examples/bookshelf/](examples/bookshelf/) is furniture: pine boards on four legs, 1.6m tall. Its project declares `process = "none"`, so the printing lints (a build volume, overhangs) stay quiet.
 
 ## A project
 
 ```
 my-enclosure/
-  project.toml      # the printer: nozzle, min wall, max overhang, build volume, fits, material
+  project.toml      # the default process and material, the printer ([fdm]), fits, materials
   parts/
     enclosure.py    # one top-level part per file; plain imports between files
     pcb.py
@@ -70,6 +72,82 @@ my-enclosure/
 ```
 
 A file that defines several parts names the one to build with `__main_part__ = Enclosure`, or the target picks one: `parts/enclosure.py:Lid`.
+
+**Process.** aicad does not assume 3D printing. `project.toml` sets the project's default process under `[project]`: `fdm` (printing), `sls` (powder sintering), `cnc` (machining) or `none`. Without one, a project with a `[printer]` (or `[fdm]`) section is `fdm`, and anything else, including no `project.toml`, is `none`. Only `fdm` has lints so far.
+
+```toml
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]                  # the printer; [printer] is its old name
+min_wall = "1.2mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[materials.fr4]        # add to, or override, the built-in materials
+density = "1.85g/cm3"
+```
+
+## Processes and materials
+
+A part can set its own `process` and `material` as class attributes. A part that sets neither inherits its nearest ancestor's, and then the project's. Each part is linted for its own process, and `mass()` uses each part's own material:
+
+```python
+from aicad import Box, Part, mm
+
+
+class Panel(Part):  # no process or material: inherited, or the project's
+    def build(self):
+        self.sheet = Box(80 * mm, 60 * mm, 0.6 * mm)
+
+
+class MilledPanel(Panel):
+    process = "cnc"
+    material = "aluminium_6061"
+
+
+class PrintedPanel(Panel):
+    process = "fdm"
+    material = "petg"
+
+
+class Kit(Part):
+    def build(self):
+        self.metal = MilledPanel()
+        self.printed = PrintedPanel()
+        self.veneer = Panel()
+
+
+__main_part__ = Kit
+```
+
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed:
+
+```
+$ aicad build parts/kit.py
+kit  0 ports
+  kit.metal  0 ports
+  kit.printed  0 ports
+  kit.veneer  0 ports
+parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
+ok — 0 checks passed, 1 warning
+$ aicad inspect parts/kit.py
+part kit (Kit)  parts/kit.py:19
+  process none (project default)  material oak 0.75g/cm³ (project default)
+  part kit.metal (MilledPanel)  parts/kit.py:9
+    process cnc (own)  material aluminium_6061 2.7g/cm³ (own)
+    feature kit.metal.sheet (Box)  parts/kit.py:6
+  part kit.printed (PrintedPanel)  parts/kit.py:14
+    process fdm (own)  material petg 1.27g/cm³ (own)
+    feature kit.printed.sheet (Box)  parts/kit.py:6
+  part kit.veneer (Panel)  parts/kit.py:4
+    process none (project default)  material oak 0.75g/cm³ (project default)
+    feature kit.veneer.sheet (Box)  parts/kit.py:6
+$ aicad measure parts/kit.py "mass(kit)"
+mass(kit) = 13.5936g  at (0, 0, 0.3)
+```
+
+The built-in materials are `pla`, `petg`, `abs`, `nylon`, `aluminium_6061`, `steel`, `stainless_316`, `pine`, `oak` and `plywood`. An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
 
 ## The CLI
 
@@ -117,12 +195,13 @@ src/aicad/
   catalog/       bolts, heat-set inserts, bearings; clearance(), insert_hole(), fit()
   _build.py      aicad.build(): record, evaluate, lint, check
   project.py     loading part files, overrides
+  profile.py     project.toml; process.py: the processes, their lints, the materials
   cache.py       the build cache
   worker.py      the build worker process; client.py talks to it
   actions.py     the actions the CLI and the worker serve
   cli.py         the aicad command
   mcp_server.py  aicad mcp serve --stdio
-examples/        a wall bracket, an enclosure project
+examples/        a wall bracket, an enclosure project, a bookshelf
 tests/           uv run pytest -q
 docs/            the design spec and the milestone plans
 ```

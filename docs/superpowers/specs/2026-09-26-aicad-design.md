@@ -184,6 +184,10 @@ load file → create the root `Part` with params and overrides → run `build()`
   - **Merge:** the resulting face carries every source tag. This is valid.
   - **Deleted:** the reference resolves to an empty set. That is an error naming the feature that consumed the face.
 - Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
+- **Anchoring uses nominal frames (decided during milestone 1a).**
+  - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
+  - Unrelated edits to the same face (a boss elsewhere on `base.top`, a hole, a fillet) therefore never shift existing holes or placements. This is exactly what the §8.5 modification tasks test.
+  - Derived faces (fillet faces, shell walls, blends) have no nominal frame and fall back to the current face's centroid frame.
 
 ### 5.3 Caching
 
@@ -315,7 +319,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | | Scope | Delivers |
 |---|---|---|
 | **1a Core model** | structured tags (§5.2), `Part` + unit-aware params, the feature graph and its evaluation, the `Holes` feature, ports + `mate`, encapsulation, chained-operation tests, milestone 0 carry-overs | parts buildable and testable from Python |
-| **1b Feedback** | the §4.2 diagnostics, part-test helpers, structured results (§4.3), the printer profile, the catalog | `build` feedback as data |
+| **1b Feedback** | **first:** one error base for everything the AI sees (`code`, path, source line, measured/expected; reference errors name the feature that *used* the ref; no stray built-in exceptions). **Early:** nested assemblies (port forwarding, mating a child to the parent's own port). Then the §4.2 diagnostics, part-test helpers, structured results (§4.3), the printer profile, the catalog | `build` feedback as data |
 | **1c Engine** | the pipeline (§5.1), caching (§5.3), determinism (§5.4), error translation to source lines (§5.5), crash isolation in a worker process (§5.6) | fast, incremental, deterministic, crash-safe builds |
 | **1d IDE surface** | the CLI + MCP server: build, test, inspect, measure, query, render, export, catalog | the AI-facing tools |
 | **1e Evals** | the generation and modification tasks, and the metrics in §8.5 | evidence it works for an AI |

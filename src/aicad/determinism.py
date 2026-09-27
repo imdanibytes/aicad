@@ -26,25 +26,46 @@ def _sources(built: Built, out: dict[str, str | None] | None = None) -> dict[str
     return out
 
 
+# Two `describe()` values closer than this (relative to the value, and
+# absolute below 1) are the same: `describe()` rounds to 1e-6, so a value
+# that moved by far less can still round up in one build and down in the
+# other.
+_TOLERANCE = 1e-6
+
+
+def _close(a, b) -> bool:
+    """Whether two `describe()` values agree: floats within `_TOLERANCE`
+    (`abs(a - b) <= 1e-6 * max(1, |a|)`), lists and dicts element by
+    element, anything else by equality."""
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+        return abs(a - b) <= _TOLERANCE * max(1.0, abs(a))
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_close(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_close(a[k], b[k]) for k in a)
+    return a == b
+
+
 def _first_face_difference(a: dict, b: dict) -> str | None:
     for key in ("surface", "area", "centroid", "normal", "tags"):
-        if a[key] != b[key]:
+        if not _close(a[key], b[key]):
             return f"face {key} differs between two builds ({a[key]} vs {b[key]})"
     return None
 
 
 def _first_difference(a: list[dict], b: list[dict]) -> tuple[str, str] | None:
     """`(part path, message)` of the first entry the two `describe()` lists
-    disagree on, or None if they match."""
+    disagree on beyond the rounding tolerance (`_close`), or None if they
+    agree."""
     if len(a) != len(b):
         return "<root>", f"solid count differs between two builds ({len(a)} vs {len(b)})"
     for entry_a, entry_b in zip(a, b):
         path = entry_a["path"]
         if path != entry_b["path"]:
             return path, f"part path differs between two builds ({path!r} vs {entry_b['path']!r})"
-        if entry_a["volume"] != entry_b["volume"]:
+        if not _close(entry_a["volume"], entry_b["volume"]):
             return path, f"volume differs between two builds ({entry_a['volume']} vs {entry_b['volume']})"
-        if entry_a["bounds"] != entry_b["bounds"]:
+        if not _close(entry_a["bounds"], entry_b["bounds"]):
             return path, f"bounding box differs between two builds ({entry_a['bounds']} vs {entry_b['bounds']})"
         faces_a, faces_b = entry_a["faces"], entry_b["faces"]
         if len(faces_a) != len(faces_b):
@@ -60,9 +81,11 @@ def check_determinism(target: str, *, overrides: dict[str, str] | None = None, r
     """Load `target` (as `aicad.project.build_file` does) and build it
     twice, each a fresh import. If either build fails outright, its own
     diagnostics are returned unchanged. Otherwise, if the two builds'
-    fingerprints match, returns `[]`; if they don't, returns a single error
-    `Diagnostic` (`nondeterministic-build`), at the part's source, naming
-    the first differing entry."""
+    fingerprints match, returns `[]`. If they don't, the two `describe()`
+    outputs are compared with a tolerance (`_close`), so values that only
+    straddle a rounding boundary are not a false alarm: `[]` when they
+    agree, else a single error `Diagnostic` (`nondeterministic-build`), at
+    the part's source, naming the first differing entry."""
     first = build_file(target, overrides=overrides, root=root)
     if not first.ok:
         return first.diagnostics
@@ -74,7 +97,9 @@ def check_determinism(target: str, *, overrides: dict[str, str] | None = None, r
         return []
 
     diff = _first_difference(describe(first.built), describe(second.built))
-    path, detail = diff if diff is not None else (first.built.part.path, "fingerprint differs between two builds")
+    if diff is None:
+        return []
+    path, detail = diff
     source = _sources(first.built).get(path, first.built.part._source)
     message = f"{path}: {detail}; {_EXPLANATION}"
     return [Diagnostic(ERROR, CODE, path, message, source=source)]

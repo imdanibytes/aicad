@@ -1,0 +1,131 @@
+"""Hardware catalog: bolts, heat-set inserts, bearings, and the clearance /
+insert-hole / bearing-fit helpers that turn a catalog item plus a printer
+`Profile` into a dimension to model.
+
+Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
+from dataclasses import dataclass, field
+
+from aicad.core.units import Quantity
+from aicad.errors import AicadError
+from aicad.profile import Profile
+
+
+class CatalogError(AicadError):
+    """An unknown fit name, or an item this catalog has no data for."""
+
+    code = "unknown-hardware"
+
+
+@dataclass(frozen=True)
+class Bolt:
+    """A machine screw: ISO 4762 socket-head cap screw dimensions, plus the
+    ISO 4032 hex nut it takes."""
+
+    name: str
+    d: Quantity
+    head_d: Quantity
+    head_h: Quantity
+    nut_af: Quantity
+    nut_h: Quantity
+    kind: str = field(default="bolt", init=False, repr=False)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class Insert:
+    """A heat-set threaded insert: the hole it needs (diameter x depth) and
+    the bolt it takes."""
+
+    name: str
+    bolt: Bolt
+    hole_d: Quantity
+    depth: Quantity
+    kind: str = field(default="insert", init=False, repr=False)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+@dataclass(frozen=True)
+class Bearing:
+    """A radial ball bearing: bore, outer diameter, width."""
+
+    name: str
+    bore: Quantity
+    od: Quantity
+    width: Quantity
+    kind: str = field(default="bearing", init=False, repr=False)
+
+    def __str__(self) -> str:
+        return self.name
+
+
+# `data` defines the actual catalog values; it imports the classes above back
+# from this (still-initializing) module, so it must come after them.
+from aicad.catalog.data import (  # noqa: E402
+    BEARING_608,
+    CLEARANCE,
+    ITEMS,
+    M3,
+    M3_HEATSET,
+    M4,
+    M4_HEATSET,
+    M5,
+)
+
+
+def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -> Quantity:
+    """The clearance-hole diameter for `bolt`, following ISO 273's
+    fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`). With
+    a `profile`, adds its printing clearance allowance (`profile.fits["clearance"]`)."""
+    table = CLEARANCE.get(bolt.name)
+    if table is None or fit not in table:
+        fits = ", ".join(sorted(table)) if table else "none"
+        raise CatalogError(f"clearance: no ISO 273 data for {bolt} fit {fit!r} (fits: {fits})")
+    diameter = table[fit]
+    if profile is not None:
+        diameter = diameter + profile.fits["clearance"]
+    return diameter
+
+
+def insert_hole(insert: Insert, profile: Profile | None = None) -> tuple[Quantity, Quantity]:
+    """The hole `(diameter, depth)` to print for `insert`. With a `profile`,
+    the diameter gets its printing clearance allowance; the depth is the
+    insert's own (a heat-set insert is pressed in hot, not clearance-fit)."""
+    diameter = insert.hole_d
+    if profile is not None:
+        diameter = diameter + profile.fits["clearance"]
+    return diameter, insert.depth
+
+
+def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity:
+    """The housing bore for `bearing`: its OD plus `profile`'s allowance for
+    `mode` (`"press" | "close" | "clearance"`, `profile.fits`'s own keys).
+    Defaults to a generic `Profile()` when none is given."""
+    p = profile if profile is not None else Profile()
+    if mode not in p.fits:
+        raise CatalogError(f"fit: unknown fit {mode!r} (fits: {', '.join(p.fits)})")
+    return bearing.od + p.fits[mode]
+
+
+def lookup(query: str) -> list[object]:
+    """Items whose name or kind match `query`, case-insensitively: either the
+    whole query is a substring, or every whitespace-separated word in it is
+    (so `"m3 heat"` finds `M3_HEATSET`)."""
+    q = query.strip().lower()
+    words = q.split()
+    results = []
+    for item in ITEMS:
+        haystack = f"{item.kind} {item.name}".lower()
+        if q in haystack or (words and all(w in haystack for w in words)):
+            results.append(item)
+    return results
+
+
+__all__ = [
+    "BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5",
+    "Bearing", "Bolt", "CatalogError", "Insert",
+    "clearance", "fit", "insert_hole", "lookup",
+]

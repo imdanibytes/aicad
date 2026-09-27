@@ -27,12 +27,14 @@ class Port:
     """A named interface a part exposes to its parent: a face ref. A
     forwarded port (`via` set) re-exposes a direct child's own port under a
     new name; `ref` is copied from that child port, so resolution never has
-    to know forwarding happened."""
+    to know forwarding happened. `hardware` optionally names a catalog item
+    (e.g. a `Bolt`) this port mates with."""
 
     owner: "Part"
     name: str
     ref: Ref
     via: "Port | None" = None
+    hardware: object | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -80,7 +82,9 @@ def _class_source(cls) -> str | None:
 
 
 class Part(Node):
-    _param_specs: dict[str, tuple[str, object]] = {}
+    # Each spec is ("quantity", dim, default) for a Length/Angle param, or
+    # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
+    _param_specs: dict[str, tuple[str, object, object]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -88,7 +92,9 @@ class Part(Node):
         specs = dict(cls._param_specs)
         for name, annotation in _annotations(cls).items():
             if annotation in (Length, Angle):
-                specs[name] = (annotation.dim, cls.__dict__.get(name))
+                specs[name] = ("quantity", annotation.dim, cls.__dict__.get(name))
+            elif isinstance(annotation, type):
+                specs[name] = ("hardware", annotation, cls.__dict__.get(name))
         cls._param_specs = specs
 
     def __init__(self, **overrides):
@@ -104,9 +110,18 @@ class Part(Node):
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_mates", [])
         object.__setattr__(self, "_recorded", False)
-        for name, (dim, default) in self._param_specs.items():
+        for name, (kind, meta, default) in self._param_specs.items():
             value = overrides.get(name, default)
-            object.__setattr__(self, name, require(value, dim, f"{type(self).__name__}.{name}", self._source))
+            what = f"{type(self).__name__}.{name}"
+            if kind == "quantity":
+                object.__setattr__(self, name, require(value, meta, what, self._source))
+            else:
+                if not isinstance(value, meta):
+                    raise ParamError(
+                        f"{what}: expected a {meta.__name__} like {default}, got {value}",
+                        source=self._source,
+                    )
+                object.__setattr__(self, name, value)
 
     @property
     def path(self) -> str:
@@ -197,7 +212,7 @@ class Part(Node):
                 source=source,
             )
 
-    def port(self, name: str, ref: "Ref | Port") -> Port:
+    def port(self, name: str, ref: "Ref | Port", *, hardware: object | None = None) -> Port:
         source = caller_source()
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
@@ -208,10 +223,13 @@ class Part(Node):
                     "only a port of a direct child can be forwarded",
                     source=source,
                 )
-            self._ports[name] = Port(self, name, ref.ref, via=ref)
+            # A forwarded port carries the hardware of the port it forwards,
+            # unless the caller overrides it here.
+            forwarded = hardware if hardware is not None else ref.hardware
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded)
             return self._ports[name]
         self._check_local(ref, f"port {self.path}.{name} uses", source)
-        self._ports[name] = Port(self, name, ref)
+        self._ports[name] = Port(self, name, ref, hardware=hardware)
         return self._ports[name]
 
     def params(self) -> dict[str, object]:
@@ -279,4 +297,11 @@ def mate(anchor: Port, moving: Port) -> None:
         raise ModelError(f"cannot mate {moving_child.path} to itself", path=part.path, source=source)
     if any(mate_target(part, m.moving) is moving_child for m in part._mates):
         raise ModelError(f"{moving_child.path} is already placed by another mate", path=part.path, source=source)
+    if anchor.hardware is not None and moving.hardware is not None and anchor.hardware != moving.hardware:
+        raise ModelError(
+            f"{anchor} ({anchor.hardware}) mated to {moving} ({moving.hardware})",
+            path=part.path,
+            code="port-mismatch",
+            source=source,
+        )
     part._mates.append(Mate(anchor, moving))

@@ -69,15 +69,25 @@ class Cylinder(Placed):
 
 
 class Holes(Feature):
-    """Through-holes drilled into a planar face, at `at` offsets (u, v) from
-    the face centre in the face frame. Faces: `wall` (all hole walls)."""
+    """Holes drilled into a planar face, at `at` offsets (u, v) from the face
+    centre in the face frame, along the face's inward normal.
 
-    ROLES = ("wall",)
+    With `depth=None` they go through the body. With a `depth` they are
+    blind: each ends `depth` below the face in a flat `bottom`. A depth that
+    reaches the far side of the body (or beyond) drills through there, and
+    that hole has no bottom face. `depth` comes second so that
+    `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
 
-    def __init__(self, diameter: Quantity, at: list[Offset] | None = None):
+    Faces: `wall` (all hole walls) and, for blind holes, `bottom` (all hole
+    bottoms). Both are derived faces (`ops.DERIVED_ROLES`): no nominal frame."""
+
+    ROLES = ("wall", "bottom")
+
+    def __init__(self, diameter: Quantity, depth: Quantity | None = None, at: list[Offset] | None = None):
         super().__init__()
         src = self._source
         self.r = positive(diameter, "Holes diameter", src) / 2
+        self.depth = None if depth is None else positive(depth, "Holes depth", src)
         self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
         self.face: Ref | None = None
 

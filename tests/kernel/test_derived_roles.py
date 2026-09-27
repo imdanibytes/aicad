@@ -32,6 +32,7 @@ def _every_op():
     runs = [("box", "box", base)]
     runs.append(("cylinder", "cylinder", cylinder("cylinder", 2, 5)))
     runs.append(("holes", "holes", holes(base, face_frame(top), 1.5, [(0, 0), (5, 0)], "holes")))
+    runs.append(("holes", "blind", holes(base, face_frame(top), 1.5, [(0, 0)], "blind", depth=4)))
     runs.append(("fillet", "fillet", fillet(base, edges_of_keys(base.ref("box", "top")), 1, "fillet")))
     runs.append(("shell", "shell", shell(base, base.ref("box", "top"), 1, "shell")))
     runs.append(("cut", "cut", cut(base, box("tool", 5, 5, 20, at=(-1, -1, -5)), "cut")))

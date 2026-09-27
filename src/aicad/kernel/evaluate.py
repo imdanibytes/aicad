@@ -136,7 +136,7 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
     naming `ref`. A primitive's face anchors at its nominal frame, so edits
-    elsewhere on the face never shift it (spec §5.2); a derived face (fillet,
+    elsewhere on the face never shift it (spec §5.2); a derived face (hole bottom, fillet,
     shell wall or rim) has none and anchors at its current centroid frame.
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
@@ -176,7 +176,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
-        return holes(body, frame, feature.r, feature.at, feature)
+        return holes(body, frame, feature.r, feature.at, feature, depth=feature.depth)
     if isinstance(feature, Fillet):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))

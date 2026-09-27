@@ -43,7 +43,7 @@ Vec = tuple[float, float, float]
 # Keyed by op, not a flat set of role names: a role name alone does not say
 # whether a face is derived (`Box.bottom` is a primitive face).
 DERIVED_ROLES: dict[str, frozenset[str]] = {
-    "holes": frozenset({"wall"}),  # hole walls
+    "holes": frozenset({"wall", "bottom"}),  # hole walls; a blind hole's flat end
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
 }
@@ -180,18 +180,35 @@ def cylinder(
     return _new(shape, feature, roles)
 
 
-def holes(target: TaggedShape, frame: Frame, r: float, at: list[tuple[float, float]], feature: Hashable) -> TaggedShape:
-    """Drill through-holes of radius `r` into `target` along `-frame.n`, at
-    the offsets `at` (u, v) from `frame`'s origin. Each tool starts 1mm
-    above the face and runs past the whole body. Faces: `wall`."""
-    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-    length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
+def holes(
+    target: TaggedShape, frame: Frame, r: float, at: list[tuple[float, float]], feature: Hashable,
+    depth: float | None = None,
+) -> TaggedShape:
+    """Drill holes of radius `r` into `target` along `-frame.n`, at the
+    offsets `at` (u, v) from `frame`'s origin. Each tool starts 1mm above
+    the face. With `depth=None` it runs past the whole body (through holes);
+    with a `depth` it is `depth + 1` long, so each hole ends `depth` below
+    the face in a flat face tagged `bottom`. Faces: `wall`, `bottom`.
+
+    A blind hole whose depth reaches the far side of the body needs no
+    special case: its tool's end face then lies on or outside the body, so
+    the cut drops it and the hole goes through. The `bottom` tag is then
+    known but resolves to no faces, with `feature` as the cause."""
+    if depth is None:
+        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+        length, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
+    else:
+        _require_positive(feature, depth=depth)
+        length, end_role = depth + 1.0, "bottom"
     minus_n = tuple(-c for c in frame.n)
     tools = [
         cylinder(feature, r, length, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall",
-                 bottom_role=None, top_role=None)
+                 bottom_role=None, top_role=end_role)
         for u, v in at
     ]
+    # A hole's faces are derived: no nominal frame (the tool's end-face frame
+    # would face the wrong way: into the hole's bottom, not out of it).
+    tools = [TaggedShape(t.shape, t.table) for t in tools]
     return cut(target, compound(tools), feature)
 
 

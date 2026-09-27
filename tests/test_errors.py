@@ -1,6 +1,6 @@
 """One error base (`AicadError`) with codes, paths and source locations."""
+import ast
 import inspect
-import re
 from pathlib import Path
 
 import pytest
@@ -310,15 +310,53 @@ def test_ports_mates_and_parts_record_their_source():
 
 # --- no stray built-in exceptions ---------------------------------------------------
 
+STRAY = {"ValueError", "KeyError", "TypeError", "AttributeError", "NotImplementedError", "AssertionError"}
+
+
+def stray_builtin_raises(text: str) -> list[int]:
+    """Line numbers of every `raise` of a builtin in STRAY, called or bare
+    (`raise KeyError`, `raise builtins.KeyError(...)`), unless a line of the
+    statement carries `# builtin-ok`. `raise` of an AicadError subclass
+    (even one that also inherits a builtin) is fine: only the name raised counts."""
+    lines = text.splitlines()
+    hits = []
+    for node in ast.walk(ast.parse(text)):
+        if not isinstance(node, ast.Raise) or node.exc is None:
+            continue
+        exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+        name = exc.id if isinstance(exc, ast.Name) else exc.attr if isinstance(exc, ast.Attribute) else None
+        if name in STRAY and not any("# builtin-ok" in line for line in lines[node.lineno - 1:node.end_lineno]):
+            hits.append(node.lineno)
+    return sorted(hits)
+
+
+@pytest.mark.parametrize(
+    "code, hits",
+    [
+        ("raise ValueError('x')", [1]),
+        ("raise KeyError", [1]),  # bare, not called
+        ("raise NotImplementedError", [1]),
+        ("raise AssertionError('unreachable')", [1]),
+        ("raise builtins.TypeError('x')", [1]),
+        ("if x:\n    raise AttributeError(\n        'x'\n    )", [2]),
+        ("raise ValueError('x') from err", [1]),
+        ("raise ValueError('x')  # builtin-ok: Python needs it", []),
+        ("raise AicadError('x')", []),
+        ("raise UnknownRoleError('x')", []),  # an AicadError that is also an AttributeError
+        ("raise", []),  # a bare re-raise
+        ("x = ValueError  # not a raise", []),
+    ],
+)
+def test_stray_builtin_scanner(code, hits):
+    assert stray_builtin_raises(code) == hits
+
 
 def test_no_stray_builtin_exceptions_in_the_library():
-    pattern = re.compile(r"raise (ValueError|KeyError|TypeError|AttributeError)\(")
     src = Path(aicad.__file__).parent
     hits = [
-        f"{path.relative_to(src)}:{n}: {line.strip()}"
+        f"{path.relative_to(src)}:{n}"
         for path in sorted(src.rglob("*.py"))
-        for n, line in enumerate(path.read_text().splitlines(), 1)
-        if pattern.search(line) and "# builtin-ok" not in line
+        for n in stray_builtin_raises(path.read_text())
     ]
     assert hits == []
 

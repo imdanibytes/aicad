@@ -77,7 +77,7 @@ class Declaration:
         return self.name if self.name is not None else self.default_name()
 
     def default_name(self) -> str:
-        raise NotImplementedError
+        raise NotImplementedError  # builtin-ok: abstract; every declaration type overrides it
 
 
 @dataclass(frozen=True)

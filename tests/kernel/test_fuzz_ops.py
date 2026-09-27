@@ -15,7 +15,8 @@ from aicad.kernel.faces import bounds, edges_of_keys, is_planar, is_valid
 from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import (
-    assert_all_faces_tagged, assert_planes_preserved, assert_single_solid, assert_volume,
+    assert_all_faces_tagged, assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid,
+    assert_volume,
 )
 
 size = st.floats(10, 60)
@@ -79,6 +80,7 @@ def run_program(program) -> int:
         assert_single_solid(after)
         assert_all_faces_tagged(after)
         assert_planes_preserved(part, after)
+        assert_nominal_frames_preserved(part, after)
         assert_volume(part, after, direction)
         part = after
         completed += 1

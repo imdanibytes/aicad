@@ -39,6 +39,13 @@ def assert_planes_preserved(before, after):
                 assert any(_same_plane(plane, o) for o in old), f"{tag} moved from {old} to {plane}"
 
 
+def assert_nominal_frames_preserved(before, after):
+    """Every surviving tag keeps exactly the nominal frame it had: ops never
+    recompute or drop a primitive face's anchor frame (spec §5.2)."""
+    for tag in before.frames.keys() & after.table.all_tags():
+        assert after.frames.get(tag) == before.frames[tag], f"{tag} nominal frame changed"
+
+
 def assert_volume(before, after, direction):
     """`direction` is "down", "up", or "changed" (either way, e.g. a fillet
     that rounds both convex and concave edges)."""

@@ -304,7 +304,8 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
     generated from vertices get a plain `<feature>.inner`. The ring left where
     an opening was is tagged `<feature>.rim`. OCCT reports an opening as
     *modified into* the rim, so openings are passed as `consumed`: their tags
-    end here and resolve empty, attributed to `feature`.
+    end here and resolve empty, attributed to `feature`. Inner faces offset
+    from a face with a nominal frame get one too (`_inner_frames`).
     """
     if not openings:
         # With no faces removed OCCT does not raise: it returns a closed
@@ -333,7 +334,27 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                 if image.ShapeType() == TopAbs_FACE:
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
-        return TaggedShape(shape, table, target.frames)
+        return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)})
+
+
+def _inner_frames(table: TagTable, frames, thickness: float, feature: Hashable) -> dict:
+    """Nominal frames for a shell's inner faces (spec §5.2): the inner face
+    of a source tag that has a nominal frame gets that frame moved
+    `thickness` along its -n, and `flipped()`, since the inner face faces
+    the other way (into the cavity). `flipped()` keeps v and reverses u and
+    n, so the frame stays right-handed and has exactly the axes
+    `face_frame` gives the inner face; only its origin is nominal. So
+    placements on `shell.inner(base.bottom)` do not drift when something
+    else is added to that floor. Inner faces from a curved face, or blending
+    between two faces, have no source frame and fall back to the centroid."""
+    out = {}
+    for tag in table.all_tags():
+        if tag.feature == feature and tag.role == "inner" and isinstance(tag.source, Tag):
+            source = frames.get(tag.source)
+            if source is not None:
+                origin = source.point(dn=-thickness)
+                out[tag] = Frame(origin, source.u, source.v, source.n).flipped()
+    return out
 
 
 def compound(parts: list[TaggedShape]) -> TaggedShape:

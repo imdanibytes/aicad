@@ -84,6 +84,8 @@ def test_round_trip_keeps_fingerprint_tags_frames_and_last_change():
     assert dict(loaded.table.last_change) == dict(body.table.last_change)
     live = body.table.all_tags()
     assert dict(loaded.frames) == {tag: frame for tag, frame in body.frames.items() if tag in live}
+    inner = part.shell.inner(part.base.front).tag  # a shell inner face's nominal frame (a source tag)
+    assert inner in loaded.frames and loaded.frames[inner] == body.frames[inner]
 
 
 def test_nested_source_tags_round_trip():

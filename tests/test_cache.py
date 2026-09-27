@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from aicad import M3, Box, Cylinder, Holes, Length, Part, build, clearance, mate, mm
+from aicad import M3, Box, Cylinder, Holes, Length, Part, Shell, build, clearance, mate, mm
 from aicad.cache import BuildCache, key_material, part_key
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds
@@ -138,6 +138,24 @@ def test_placement_on_a_cached_body_equals_placement_on_a_fresh_one():
     assert cached.built.local_body.frames[part.floor.top.tag] == fresh.built.local_body.frames[
         fresh.built.part.floor.top.tag
     ]
+
+
+class ShelledTray(Part):
+    def build(self):
+        self.base = Box(80 * mm, 60 * mm, 30 * mm)
+        self.cavity = Shell(self.base.top, 2 * mm)
+        self.a = Box(10 * mm, 10 * mm, 5 * mm).on(self.cavity.inner(self.base.bottom), offset=(-25 * mm, 0 * mm))
+
+
+def test_shell_inner_frames_survive_the_cache():
+    cache = BuildCache(None)
+    build(ShelledTray(), cache=cache)
+    cached, fresh = build(ShelledTray(), cache=cache), build(ShelledTray())
+    assert paths(cached) == (["shelled_tray"], [])
+    floor = lambda r: r.built.part.cavity.inner(r.built.part.base.bottom).tag  # noqa: E731
+    got = cached.built.local_body.frames[floor(cached)]
+    assert got == fresh.built.local_body.frames[floor(fresh)]
+    assert got.origin == pytest.approx((0, 0, 2), abs=1e-12)  # the nominal centre, not the centroid
 
 
 def test_evaluate_takes_a_cache_too():

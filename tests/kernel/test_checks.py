@@ -362,7 +362,7 @@ def test_a_board_pressed_against_a_side_wall_fails_with_zero_clearance():
 
 class WallMount(Part):
     """The board stands on the enclosure's back wall, mated to it: only that
-    wall is excluded; the nearest other face is the floor, 2mm below."""
+    wall is excluded; the nearest other face is the floor, 1mm below."""
 
     def build(self):
         self.shell = Enclosure()
@@ -376,11 +376,13 @@ class WallMount(Part):
 def test_a_board_mated_to_a_wall_excludes_only_that_wall():
     r = only(run(WallMount()), "fits(pcb, shell)")
     assert r.status == "pass"
-    # 2mm down to the floor and 2mm up to the rim (the cavity is symmetric about the wall's centre);
-    # never the back wall it is mated to
-    assert r.measured.value == pytest.approx(2.0)
-    prefix = "wall_mount.pcb fits inside wall_mount.shell, 2mm clear of wall_mount.shell."
-    assert r.message in (prefix + "hollow.inner[wall_mount.shell.body.bottom]", prefix + "hollow.rim")
+    # The inner back wall's nominal frame is the outer back wall's, moved 2mm in: centred at z=10,
+    # the outer wall's mid-height, not the cavity's (z=11). So 1mm down to the floor, 3mm up to the
+    # rim; never the back wall it is mated to.
+    assert r.measured.value == pytest.approx(1.0)
+    assert r.message == (
+        "wall_mount.pcb fits inside wall_mount.shell, 1mm clear of wall_mount.shell.hollow.inner[wall_mount.shell.body.bottom]"
+    )
 
 
 class Loose(Part):

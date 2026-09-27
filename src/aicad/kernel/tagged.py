@@ -58,7 +58,9 @@ class TaggedShape:
     role tag: the frame the face had when its primitive created it, carried
     unchanged through every op and transformed by moves. Anchoring uses it so
     unrelated edits to a face never shift what is placed on it (spec §5.2).
-    Derived faces (fillet, shell, blend faces; curved sides) have none."""
+    A shell's inner face offset from a framed face gets that frame moved in
+    by the thickness (see `ops.shell`). Other derived faces (hole, fillet,
+    blend and rim faces; curved sides) have none."""
 
     shape: TopoDS_Shape
     table: TagTable

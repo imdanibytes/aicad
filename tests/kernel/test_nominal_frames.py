@@ -103,9 +103,9 @@ def test_mate_ignores_hole_in_anchor_face():
     assert got == pytest.approx(want, abs=1e-6)
 
 
-# 4. Derived faces still fall back to the centroid frame.
+# 4. A shell's inner faces anchor at their source face's frame, offset inward.
 
-def test_on_shell_inner_face_uses_centroid_frame():
+def test_on_shell_inner_face_uses_the_offset_source_frame():
     class Cup(Part):
         def build(self):
             self.body = Box(30 * mm, 20 * mm, 15 * mm)
@@ -117,6 +117,70 @@ def test_on_shell_inner_face_uses_centroid_frame():
     top = one(built, c.peg.top)
     assert plane_normal(top) == pytest.approx((0, 0, 1))
     assert centroid(top) == pytest.approx((0, 0, 2 + 3), abs=1e-6)
+
+
+def test_shell_inner_frame_is_the_source_frame_flipped_and_offset_by_the_thickness():
+    """The inner face of `base.<side>` faces the other way (into the
+    cavity), so its frame is the source's `flipped()` (v kept, u and n
+    reversed: still right-handed, and exactly what `face_frame` gives the
+    inner face) moved `thickness` along the source's -n."""
+
+    class Cup(Part):
+        def build(self):
+            self.base = Box(30 * mm, 20 * mm, 15 * mm)
+            self.hollow = Shell(self.base.top, 2 * mm)
+
+    c = Cup().record()
+    built = evaluate(c)
+    frames = built.body.frames
+    for role in ("bottom", "front", "back", "left", "right"):
+        source = frames[getattr(c.base, role).tag]
+        inner = c.hollow.inner(getattr(c.base, role))
+        got = frames[inner.tag]
+        assert got.origin == pytest.approx(tuple(o - 2 * n for o, n in zip(source.origin, source.n)), abs=1e-12)
+        assert got.u == pytest.approx(tuple(-x for x in source.u), abs=1e-12)
+        assert got.v == pytest.approx(source.v, abs=1e-12)
+        assert got.n == pytest.approx(tuple(-x for x in source.n), abs=1e-12)
+        # the same axes the face's own centroid frame has, with the nominal centre
+        own = face_frame(one(built, inner))
+        assert (*got.u, *got.v, *got.n) == pytest.approx((*own.u, *own.v, *own.n), abs=1e-12)
+    assert frames[c.hollow.inner(c.base.bottom).tag].origin == pytest.approx((0, 0, 2), abs=1e-12)
+
+
+def test_shell_inner_face_without_a_source_frame_has_none():
+    """Inner faces offset from a curved face, or blending between two
+    faces, have no source frame and keep the centroid fallback."""
+
+    class Can(Part):
+        def build(self):
+            self.base = Cylinder(10 * mm, 20 * mm)
+            self.hollow = Shell(self.base.top, 2 * mm)
+
+    c = Can().record()
+    built = evaluate(c)
+    assert c.hollow.inner(c.base.side).tag not in built.body.frames
+    assert c.hollow.inner(c.base.bottom).tag in built.body.frames
+
+
+def shelf_with_standoffs(first_u):
+    """The reviewer's drift probe: two standoffs on a shelled floor."""
+
+    class Tray(Part):
+        def build(self):
+            self.base = Box(80 * mm, 60 * mm, 30 * mm)
+            self.cavity = Shell(self.base.top, 2 * mm)
+            floor = self.cavity.inner(self.base.bottom)
+            self.a = Box(10 * mm, 10 * mm, 5 * mm).on(floor, offset=(first_u * mm, 0 * mm))
+            self.b = Box(6 * mm, 6 * mm, 5 * mm).on(floor, offset=(25 * mm, 15 * mm))
+
+    return Tray().record()
+
+
+@pytest.mark.parametrize("first_u", [0, -25, 20])
+def test_moving_one_standoff_on_a_shelled_floor_does_not_move_another(first_u):
+    p = shelf_with_standoffs(first_u)
+    b_top = one(evaluate(p), p.b.top)
+    assert centroid(b_top) == pytest.approx((25, 15, 2 + 5), abs=1e-6)
 
 
 # 5. Frame.transformed

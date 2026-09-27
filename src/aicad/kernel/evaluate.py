@@ -136,8 +136,10 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
     naming `ref`. A primitive's face anchors at its nominal frame, so edits
-    elsewhere on the face never shift it (spec §5.2); a derived face (hole bottom, fillet,
-    shell wall or rim) has none and anchors at its current centroid frame.
+    elsewhere on the face never shift it (spec §5.2). So does a shell's inner
+    face offset from a primitive face (its source's frame, moved in by the
+    thickness). Any other derived face (hole bottom, fillet, shell rim or
+    blend) has none and anchors at its current centroid frame.
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
     back to the centroid would silently move whatever is anchored there."""

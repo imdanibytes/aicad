@@ -99,7 +99,7 @@ def _made_line(node: dict) -> str | None:
     process, material = node.get("process"), node.get("material")
     if process is None or material is None:
         return None
-    name = material["value"] if material["value"] is not None else "default"
+    name = material["value"]
     density = f" {fmt(material['density'])}" if material.get("density") is not None else ""
     return f"process {process['value']} {_origin(process)}  material {name}{density} {_origin(material)}"
 

@@ -175,11 +175,11 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         kept.clear()
         overrides._overwritten.clear()
     try:
+        _record_tree(part)
         if overrides is not None:
-            _record_tree(part)
             overrides.check_unused(part)
-        built = evaluate(part, cache, stats=stats)  # records first
-        check_parts(part, profile)  # unknown-process, unknown-material
+        check_parts(part, profile)  # unknown-process, unknown-material: before any geometry
+        built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part, debug)

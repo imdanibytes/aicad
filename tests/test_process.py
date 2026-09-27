@@ -18,6 +18,12 @@ from aicad.project import build_file
 HERE = __file__
 
 
+def line_containing(marker: str) -> int:
+    """The line number of the one line holding `marker` in a comment."""
+    (n,) = [i for i, line in enumerate(Path(HERE).read_text().splitlines(), 1) if line.endswith(f"# {marker}")]
+    return n
+
+
 def line_of(start: str) -> int:
     """The line number of the one line in this file starting with `start`."""
     (n,) = [i for i, line in enumerate(Path(HERE).read_text().splitlines(), 1) if line.startswith(start)]
@@ -127,11 +133,11 @@ def test_material_resolves_like_process_with_its_density():
 def test_no_material_anywhere_is_the_anonymous_one():
     result = build(Slab(), Profile(density=Quantity(0.9, "density")))
     got = material_of(result.built.part, result.profile)
-    assert (got.value, got.origin, got.density) == (None, "project", Quantity(0.9, "density"))
+    assert (got.value, got.origin, got.density) == ("default", "project", Quantity(0.9, "density"))
 
 
 def test_the_builtin_materials():
-    assert set(MATERIALS) == {"pla", "petg", "abs", "nylon", "aluminium_6061", "steel", "stainless_316",
+    assert set(MATERIALS) == {"pla", "petg", "abs", "nylon", "pa12", "aluminium_6061", "steel", "stainless_316",
                               "pine", "oak", "plywood"}
 
 
@@ -270,6 +276,7 @@ def test_the_tree_shows_each_parts_process_and_material_and_where_from():
     assert slab["material"] == {"value": "aluminium_6061", "inherited": True, "from": "rig.frame",
                                 "density": {"value": 2.7, "unit": "g/cm3"}}
     assert tree["process"] == {"value": "none", "inherited": True, "from": "project"}
+    assert tree["material"]["value"] == "petg"
     assert tree["material"]["value"] == "petg" and tree["material"]["from"] == "project"
     json.dumps(tree)
 
@@ -349,3 +356,99 @@ def test_changing_the_class_attribute_changes_the_part_key(tmp_path):
 
 def test_every_process_has_a_settings_section_or_none():
     assert {k: p.settings for k, p in PROCESSES.items()} == {"fdm": "fdm", "sls": "sls", "cnc": "cnc", "none": None}
+
+
+# --- process and material are reserved for everything but the class attribute ----------------
+
+
+def test_a_feature_named_process_is_reserved_at_its_line():
+    class Root(Part):
+        def build(self):
+            self.process = Box(10 * mm, 10 * mm, 10 * mm)  # marker: feature-process
+
+    [d] = build(Root()).diagnostics
+    assert d.code == "reserved-name"
+    assert d.source == f"{HERE}:{line_containing('marker: feature-process')}"
+    assert "manufacturing process" in d.message and "object at 0x" not in d.message
+
+
+def test_a_child_named_material_is_reserved_at_its_line():
+    class Root(Part):
+        def build(self):
+            self.material = Slab()  # marker: child-material
+
+    [d] = build(Root()).diagnostics
+    assert d.code == "reserved-name"
+    assert d.source == f"{HERE}:{line_containing('marker: child-material')}"
+    assert "material" in d.message
+
+
+def test_a_port_named_process_is_reserved_at_its_line():
+    class Root(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.port("process", self.body.top)  # marker: port-process
+
+    [d] = build(Root()).diagnostics
+    assert d.code == "reserved-name"
+    assert d.source == f"{HERE}:{line_containing('marker: port-process')}"
+
+
+def test_a_param_named_material_is_reserved_at_the_class():
+    from aicad import Length
+    from aicad.core.graph import ReservedNameError
+
+    with pytest.raises(ReservedNameError) as exc:
+        class Root(Part):  # noqa: F841
+            material: Length = 3 * mm
+
+            def build(self):
+                pass
+
+    assert exc.value.code == "reserved-name" and "'material'" in exc.value.message
+
+
+def test_a_string_annotated_class_attribute_is_still_fine():
+    class Root(Slab):
+        process: str = "fdm"
+
+    assert [d.code for d in build(Root()).diagnostics] == ["thin-wall"]
+
+
+@pytest.mark.parametrize("attr, value, code", [
+    ("process", 3, "unknown-process"), ("material", 1.5, "unknown-material"), ("process", ["fdm"], "unknown-process"),
+])
+def test_a_non_string_value_is_named_by_its_type(attr, value, code):
+    Root = type("Root", (Slab,), {attr: value})
+    [d] = build(Root()).diagnostics
+    assert d.code == code
+    assert f"expected a string, got {type(value).__name__}" in d.message
+    assert "object at 0x" not in d.message
+
+
+def test_an_unknown_process_is_reported_even_when_the_geometry_fails():
+    from aicad import Fillet
+
+    class Broken(Part):
+        process = "laser"
+
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.round = Fillet(30 * mm, edges_of=self.base.top)
+
+    [d] = build(Broken()).diagnostics
+    assert d.code == "unknown-process"  # checked before any geometry is built
+
+
+def test_the_anonymous_material_reads_default_in_measure_and_inspect():
+    from aicad.replies import inspect_text
+
+    result = build(Slab())
+    assert measure(result, "slab")["value"]["material"] == "default"
+    assert result.tree["material"]["value"] == "default"
+    assert "  process none (project default)  material default 1.24g/cm³ (project default)" in inspect_text(
+        {"kind": "part", "node": result.tree}, None)
+
+
+def test_pa12_is_an_alias_of_nylon():
+    assert MATERIALS["pa12"] == MATERIALS["nylon"] == 1.01

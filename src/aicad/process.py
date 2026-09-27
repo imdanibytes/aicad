@@ -14,8 +14,8 @@ Neither is a param: they are not overridable from the command line.
 the nearest ancestor's, else the project default (`[project] process` in
 `project.toml`, i.e. `Profile.process`). The same goes for `material`
 (`[project] material`, `Profile.material`); with no material named
-anywhere, the part is the project's anonymous material, whose density is
-`[material] density` (`Profile.density`, default PLA's).
+anywhere, the part is the project's anonymous material, `"default"`,
+whose density is `[material] density` (`Profile.density`, default PLA's).
 
 **Processes** are a closed set, `PROCESSES`: each names its settings
 section in `project.toml` and the lints its parts get (`aicad.kernel.lint`
@@ -60,7 +60,8 @@ MATERIALS = {
     "pla": 1.24,
     "petg": 1.27,
     "abs": 1.04,
-    "nylon": 1.01,  # PA12, as sintered
+    "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
+    "pa12": 1.01,  # the same as nylon
     "aluminium_6061": 2.70,
     "steel": 7.85,
     "stainless_316": 8.00,
@@ -68,6 +69,11 @@ MATERIALS = {
     "oak": 0.75,
     "plywood": 0.60,
 }
+
+
+# How the anonymous material (`[material] density`) reads in the tree,
+# `inspect` and `measure`.
+ANONYMOUS = "default"
 
 
 class UnknownProcessError(AicadError):
@@ -120,6 +126,12 @@ def _declared(part, attr: str):
     return None, None
 
 
+def _shown(value) -> str:
+    """`'laser'` for a string; `(expected a string, got int)` for anything
+    else, never a repr (which may carry an address)."""
+    return repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
+
+
 def _origin(part, where) -> str:
     return "own" if where is part else where.path
 
@@ -140,7 +152,7 @@ def process_of(part, profile, *, strict: bool = True) -> Resolved:
         return Resolved(profile.process, "project")
     if strict and (not isinstance(value, str) or value not in PROCESSES):
         raise UnknownProcessError(
-            f"unknown process {value!r} (kinds: {process_kinds()})",
+            f"unknown process {_shown(value)} (kinds: {process_kinds()})",
             path=where.path, source=_setter_source(where, "process"),
         )
     return Resolved(value, _origin(part, where))
@@ -164,18 +176,18 @@ def material_names(profile) -> list[str]:
 def material_of(part, profile, *, strict: bool = True) -> Resolved:
     """`part`'s effective material under `profile`, with its density. No
     material named anywhere is the project's anonymous material (name None,
-    `profile.density`). With `strict`, an unknown name raises
-    `unknown-material`; without, it comes back with no density."""
+    `profile.density`), shown as `"default"`. With `strict`, an unknown
+    name raises `unknown-material`; without, it comes back with no density."""
     value, where = _declared(part, "material")
     if where is None:
         name = profile.material
         if name is None:
-            return Resolved(None, "project", profile.density)
+            return Resolved(ANONYMOUS, "project", profile.density)
         return Resolved(name, "project", material_density(name, profile))
     density = material_density(value, profile) if isinstance(value, str) else None
     if density is None and strict:
         raise UnknownMaterialError(
-            f"unknown material {value!r} (materials: {', '.join(material_names(profile))}; "
+            f"unknown material {_shown(value)} (materials: {', '.join(material_names(profile))}; "
             f"define others in project.toml as [materials.<name>] density = \"1.2g/cm3\")",
             path=where.path, source=_setter_source(where, "material"),
         )

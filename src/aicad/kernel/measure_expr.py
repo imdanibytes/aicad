@@ -26,7 +26,7 @@ What each name measures (all in world coordinates, as placed):
 - a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
   over every placed solid of its subtree. The bare path gives all three,
   plus the part's effective `process` and `material` (`aicad.process`; the
-  material None for the project's anonymous one).
+  project's anonymous material reads `"default"`).
 - `distance(a, b)`: the minimum distance between two parts or face sets.
   `angle(a, b)`: between the normals of two planar face sets (0..180deg),
   or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face

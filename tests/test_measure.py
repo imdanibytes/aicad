@@ -238,7 +238,7 @@ def test_a_bare_part_gives_volume_mass_and_bbox(result):
     got = value(result, "rig.post")
     assert set(got) == {"volume", "mass", "bbox", "process", "material"}
     assert got["volume"] == q(POST_VOLUME, "mm3")
-    assert (got["process"], got["material"]) == ("none", None)
+    assert (got["process"], got["material"]) == ("none", "default")
 
 
 # --- functions -------------------------------------------------------------------------------------------------

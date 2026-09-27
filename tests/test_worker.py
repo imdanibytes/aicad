@@ -569,3 +569,27 @@ def test_edits_between_worker_requests_miss_exactly_the_parts_they_touch(client,
     (root / "parts" / "a.py").write_text(EDIT_A)
     (root / "data" / "d.json").write_text('{"height_mm": 6}\n')
     assert stats() == (["asm", "asm.a", "asm.d"], [])  # the first build's entries
+
+
+def test_a_materials_only_change_keeps_the_cache_and_changes_the_mass(client, tmp_path):
+    root = tmp_path / "kit"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "kit.py").write_text(
+        "from aicad import Box, Part, mm\n\n\n"
+        "class Kit(Part):\n"
+        "    def build(self):\n"
+        "        self.sheet = Box(10 * mm, 10 * mm, 10 * mm)\n"
+    )
+    toml = root / "project.toml"
+
+    def mass(density: str) -> tuple[dict, float]:
+        toml.write_text(f'[project]\nmaterial = "x"\n\n[materials.x]\ndensity = "{density}"\n')
+        built = client.build("parts/kit.py", root=str(root))
+        measured = client.measure("parts/kit.py", "mass(kit)", root=str(root))
+        return built["result"]["cache"], measured["action"]["value"]["value"]
+
+    first_cache, first = mass("2g/cm3")
+    second_cache, second = mass("3g/cm3")
+    assert first_cache["misses"] == ["kit"]
+    assert second_cache == {"hits": ["kit"], "misses": []}  # the part key does not hold materials
+    assert (first, second) == (pytest.approx(2.0), pytest.approx(3.0))  # but the mass is not stale

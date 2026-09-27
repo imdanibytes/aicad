@@ -37,7 +37,7 @@ from pathlib import Path
 
 from aicad.core.units import Quantity, cm, deg, inch, mm
 from aicad.errors import AicadError
-from aicad.process import MATERIALS, PROCESSES, material_density, material_names, process_kinds
+from aicad.process import MATERIALS, PROCESSES, process_kinds
 
 _UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
@@ -76,9 +76,8 @@ class Profile:
         process, material = get("process"), get("material")
         if not isinstance(process, str) or process not in PROCESSES:
             raise ProfileError(_unknown_process(process), path="project.process")
-        known = material in get("materials") or material in MATERIALS if isinstance(material, str) else False
-        if material is not None and not known:
-            raise ProfileError(_unknown_material(material, self), path="project.material")
+        if material is not None and not _known_material(material, get("materials")):
+            raise ProfileError(_unknown_material(material, get("materials")), path="project.material")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -165,8 +164,14 @@ def _unknown_process(kind: object) -> str:
     return f"unknown process {kind!r} (kinds: {process_kinds()})"
 
 
-def _unknown_material(name: object, profile) -> str:
-    return f"unknown material {name!r} (materials: {', '.join(material_names(profile))})"
+def _known_material(name: object, materials: dict) -> bool:
+    """Whether `name` is a project material (`materials`) or a built-in one."""
+    return isinstance(name, str) and (name in materials or name in MATERIALS)
+
+
+def _unknown_material(name: object, materials: dict) -> str:
+    names = sorted(set(MATERIALS) | set(materials))
+    return f"unknown material {name!r} (materials: {', '.join(names)})"
 
 
 def parse_quantity(text: str) -> Quantity | None:
@@ -323,9 +328,8 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["process"] = raw
     if "material" in project:
         raw = project["material"]
-        if not isinstance(raw, str) or (raw not in materials and material_density(raw, Profile()) is None):
-            names = ", ".join(sorted(set(material_names(Profile())) | set(materials)))
-            raise _bad(filename, "project.material", f"unknown material {raw!r} (materials: {names})")
+        if not _known_material(raw, materials):
+            raise _bad(filename, "project.material", _unknown_material(raw, materials))
         kwargs["material"] = raw
 
     return Profile(**kwargs)

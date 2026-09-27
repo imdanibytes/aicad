@@ -30,6 +30,7 @@ This is the orchestration layer, so unlike `aicad.core` it may import the
 kernel. It is `aicad._build` so that `aicad.build` is only the function."""
 import os
 import sysconfig
+import traceback
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
@@ -84,7 +85,9 @@ class BuildResult:
 BuildResult.__module__ = "aicad"
 
 
-def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=None) -> BuildResult:
+def build(
+    part: Part, profile: Profile | None = None, *, overrides=None, cache=None, debug: bool = False,
+) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
     single error diagnostic; an error while checking is added to the lint
@@ -103,6 +106,10 @@ def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=N
     `cache` is an `aicad.cache.BuildCache`: each part whose key hits takes
     its local body from it, and `BuildResult.cache` lists the hits and misses.
 
+    With `debug`, each error diagnostic made from an exception carries
+    `detail`: its formatted exception chain (the raw kernel exception
+    included), which the text form shows under the row (spec §5.5).
+
     A part already recorded under another profile (an earlier `build()`
     with different fits), or recorded before these overrides applied, is
     not re-recorded in place: the build records a fresh copy of it
@@ -113,10 +120,10 @@ def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=N
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
             part = _fresh_copy(part, overrides)
         if overrides is None:
-            return _build(part, profile, cache=cache)
+            return _build(part, profile, cache=cache, debug=debug)
         token = _overrides.set(overrides)
         try:
-            return _build(part, profile, overrides, cache=cache)
+            return _build(part, profile, overrides, cache=cache, debug=debug)
         finally:
             _overrides.reset(token)
 
@@ -143,7 +150,7 @@ def _record_tree(part: Part) -> None:
         _record_tree(child)
 
 
-def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildResult:
+def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False) -> BuildResult:
     stats = {"hits": [], "misses": []} if cache is not None else None
     try:
         if overrides is not None:
@@ -152,7 +159,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildRes
         built = evaluate(part, cache, stats=stats)  # records first
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
-        diagnostic = _diagnostic(err, part)
+        diagnostic = _diagnostic(err, part, debug)
         if diagnostic is None:
             raise
         _uncacheable(stats)
@@ -164,11 +171,11 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildRes
     try:
         diagnostics = lint(built, profile)
     except Exception as err:
-        diagnostics.append(_diagnostic_or_raise(err, part))
+        diagnostics.append(_diagnostic_or_raise(err, part, debug))
     try:
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
-        diagnostics.append(_diagnostic_or_raise(err, part))
+        diagnostics.append(_diagnostic_or_raise(err, part, debug))
     return BuildResult(built, _apply_allows(part, diagnostics + uncacheable), checks, stats)
 
 
@@ -187,8 +194,8 @@ def _uncacheable(stats: dict | None) -> list[Diagnostic]:
     ]
 
 
-def _diagnostic_or_raise(err: Exception, root: Part) -> Diagnostic:
-    diagnostic = _diagnostic(err, root)
+def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Diagnostic:
+    diagnostic = _diagnostic(err, root, debug)
     if diagnostic is None:
         raise err
     return diagnostic
@@ -285,20 +292,31 @@ def exit_text(err: SystemExit, what: str = "build()") -> str:
     return f"SystemExit({err.code!r}): {what} must not exit the process"
 
 
-def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
-    """The error diagnostic for `err`, or None if it is an aicad bug."""
+def detail_of(err: BaseException, debug: bool) -> str | None:
+    """With `debug`, `err`'s formatted exception chain (tracebacks and all
+    the exceptions it was raised from); None otherwise."""
+    return "".join(traceback.format_exception(err)) if debug else None
+
+
+def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic | None:
+    """The error diagnostic for `err`, or None if it is an aicad bug. With
+    `debug` it carries `detail` (`detail_of`)."""
     is_user, user_source, part_path = _classify(err)
+    detail = detail_of(err, debug)
     if isinstance(err, SystemExit):  # user code ending the process: always the user's
-        return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, exit_text(err), source=user_source)
+        return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, exit_text(err), source=user_source,
+                          detail=detail)
     if isinstance(err, AicadError):
         d = err.to_dict()
         return Diagnostic(
             ERROR, d["code"], d["path"] or part_path or root.path, d["message"],
             source=d["source"] or user_source or root._source, measured=d["measured"], expected=d["expected"],
+            cause=d.get("cause"), detail=detail,
         )
     if not is_user:
         return None
-    return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, _exception_text(err), source=user_source)
+    return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, _exception_text(err), source=user_source,
+                      detail=detail)
 
 
 def _check_error(err: Exception) -> tuple[str, str | None, str] | None:

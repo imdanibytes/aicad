@@ -19,9 +19,14 @@ class KernelOpError(AicadError):
     "invalid-solid" (the result is not one single solid).
 
     `feature` is a feature-graph node (its path becomes `path`, its source
-    `source`) or, in kernel-level tests, a plain string."""
+    `source`) or, in kernel-level tests, a plain string.
+
+    `cause` is the plain-language reason, when one could be found (spec
+    §5.5, `aicad.kernel.explain`); the message then ends with it, and
+    `to_dict()` carries it as `"cause"`."""
 
     code = "feature-failed"
+    cause: str | None = None
 
     def __init__(self, feature: Hashable, message: str, code: str = "feature-failed", *, source: str | None = None):
         self.feature = feature
@@ -29,6 +34,22 @@ class KernelOpError(AicadError):
             message, path=str(feature), code=code,
             source=source if source is not None else getattr(feature, "_source", None),
         )
+
+    def explained(self, head: str, cause: str | None) -> "KernelOpError":
+        """With a `cause`, set the message to `"<head>: <cause>"` and record
+        the cause (in place, so the exception chain is kept). Without one,
+        leave the error as it is."""
+        if cause:
+            self.cause = cause
+            self.message = f"{head}: {cause}"
+            self.args = (self.message,)
+        return self
+
+    def to_dict(self) -> dict:
+        out = super().to_dict()
+        if self.cause is not None:
+            out["cause"] = self.cause
+        return out
 
 
 @dataclass(frozen=True)

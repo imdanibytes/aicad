@@ -20,6 +20,7 @@ from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
+from aicad.kernel import explain
 from aicad.kernel.faces import (
     FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
 )
@@ -90,6 +91,20 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
+@contextmanager
+def _explained(head: str, codes: tuple[str, ...], explainer, *args):
+    """On a `KernelOpError` with one of `codes` leaving the block, look for
+    a plain-language cause with `explainer(*args)` (spec §5.5) and, if one
+    is found, reword the error to `"<head>: <cause>"`. The explainer can
+    never raise past this: the original error always survives."""
+    try:
+        yield
+    except KernelOpError as err:
+        if err.code in codes:
+            err.explained(head, explain.cause_of(explainer, *args))
+        raise
+
+
 def _require_positive(feature: Hashable, **sizes: float) -> None:
     """OCCT raises on some bad sizes but silently builds degenerate shapes for
     others (e.g. a zero-radius cylinder), so primitives check sizes first."""
@@ -147,7 +162,9 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
     with _kernel_errors(feature, "boolean cut failed"):
         op = BRepAlgoAPI_Cut(target.shape, tool.shape)
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
-        _require_effect(target.shape, shape, feature, "cut")
+        with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
+                        target.shape, tool.shape, "cut"):
+            _require_effect(target.shape, shape, feature, "cut")
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
@@ -158,7 +175,9 @@ def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
     with _kernel_errors(feature, "boolean fuse failed"):
         op = BRepAlgoAPI_Fuse(a.shape, b.shape)
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
-        _require_effect(a.shape, shape, feature, "fuse")
+        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, b.shape,
+                        "fuse"):
+            _require_effect(a.shape, shape, feature, "fuse")
         table = propagate(a.table.union(b.table), op, shape, feature)
         frames = {**a.frames, **b.frames}
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
@@ -194,17 +213,26 @@ def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[F
     return extra
 
 
+def _explain_fillet(target: TaggedShape, edges, r: float) -> str | None:
+    return explain.explain_fillet(target, edges, r)  # looked up per call, so tests can replace it
+
+
+def _explain_shell(target: TaggedShape, thickness: float) -> str | None:
+    return explain.explain_shell(target, thickness)
+
+
 def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Hashable) -> TaggedShape:
     """Round `edges`. Every new face (including vertex-blend corners) is
     tagged `<feature>.faces`; a face rounding the edge between faces A and B is
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`)."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
-    with _kernel_errors(feature, f"fillet r={r:g}mm failed"):
+    head = f"fillet r={r:g}mm failed"
+    with _explained(head, ("feature-failed",), _explain_fillet, target, edges, r), _kernel_errors(feature, head):
         op = BRepFilletAPI_MakeFillet(target.shape)
         for edge in edges:
             op.Add(r, edge)
-        shape = _shape_or_raise(op, feature, f"fillet r={r:g}mm failed")
+        shape = _shape_or_raise(op, feature, head)
         extra = _blend_tags(op, target, feature, "face")
         for tags in extra.values():
             tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
@@ -228,13 +256,15 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
-    with _kernel_errors(feature, f"shell thickness={thickness:g}mm failed"):
+    head = f"shell thickness={thickness:g}mm failed"
+    with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness),
+          _kernel_errors(feature, head)):
         removed = List_TopoDS_Shape()
         for key in openings:
             removed.Append(key.face)
         op = BRepOffsetAPI_MakeThickSolid()
         op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
-        shape = _shape_or_raise(op, feature, f"shell thickness={thickness:g}mm failed")
+        shape = _shape_or_raise(op, feature, head)
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
         if not generated_any or volume(shape) >= volume(target.shape):
             raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")

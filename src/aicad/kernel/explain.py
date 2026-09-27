@@ -1,0 +1,203 @@
+"""Plain-language causes for kernel failures (spec §5.5).
+
+When an op fails or has no effect, OCCT says nothing useful ("not done").
+These heuristics look at the input geometry for the likely reason and
+return it as one sentence in the user's terms, naming faces by their most
+specific tag and lengths with units; None when they find nothing.
+
+They are best-effort: `cause_of()` runs one and turns any exception inside
+it into "no cause", so an explanation can never replace the original error.
+"""
+from collections.abc import Callable
+
+from OCP.Bnd import Bnd_Box
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepBndLib import BRepBndLib
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Sphere, GeomAbs_Torus
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS
+
+from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_planar, plane_normal
+from aicad.refs.tags import Tag
+
+_TOL = 1e-6
+_SAMPLES = 16  # points per boundary edge when measuring a face's width
+_FILLET_ROLES = frozenset({"face", "faces"})  # roles `ops.fillet` gives its faces
+
+
+def cause_of(explainer: Callable[..., str | None], *args) -> str | None:
+    """`explainer(*args)`, or None if it raises: explaining never fails."""
+    try:
+        return explainer(*args)
+    except Exception:
+        return None
+
+
+def mm(x: float) -> str:
+    """A length as the user reads it: `3mm`, `2.5mm` (to 0.001mm)."""
+    return f"{round(x, 3) + 0.0:g}mm"
+
+
+def face_name(table, face) -> str | None:
+    """The most specific tag on `face`: one naming its sources (a fillet or
+    shell face between two faces) over a plain role, then the longest; ties
+    broken alphabetically. None for an untagged face."""
+    tags = table.faces.get(FaceKey(face))
+    if not tags:
+        return None
+    best = min(tags, key=lambda t: (t.source is None, -len(str(t)), str(t)))
+    return str(best)
+
+
+# --- fillet ------------------------------------------------------------------------------------
+
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(a):
+    n = _dot(a, a) ** 0.5
+    return None if n < 1e-12 else (a[0] / n, a[1] / n, a[2] / n)
+
+
+def _edge_direction(edge):
+    """Unit tangent at the middle of `edge`."""
+    curve = BRepAdaptor_Curve(edge)
+    mid = (curve.FirstParameter() + curve.LastParameter()) / 2
+    d = curve.DN(mid, 1)
+    return _unit((d.X(), d.Y(), d.Z()))
+
+
+def _boundary_points(face):
+    """Points sampled along every edge bounding `face`."""
+    for edge in edges_of(face):
+        curve = BRepAdaptor_Curve(edge)
+        a, b = curve.FirstParameter(), curve.LastParameter()
+        for i in range(_SAMPLES + 1):
+            p = curve.Value(a + (b - a) * i / _SAMPLES)
+            yield (p.X(), p.Y(), p.Z())
+
+
+def _width_across(face, edge) -> float | None:
+    """How wide planar `face` is in its own plane, perpendicular to `edge`
+    (one of its boundary edges): the extent of its boundary along that
+    direction."""
+    t = _edge_direction(edge)
+    if t is None:
+        return None
+    across = _unit(_cross(plane_normal(face), t))
+    if across is None:
+        return None
+    values = [_dot(p, across) for p in _boundary_points(face)]
+    return max(values) - min(values)
+
+
+def explain_fillet(target, edges, r: float) -> str | None:
+    """The narrowest planar face next to a filleted edge that `r` does not
+    fit in: `adjacent face base.front is only 3mm wide`, with `(radius must
+    be smaller)` when `r` equals the width. None if every adjacent face is
+    wider than `r`."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    worst = None  # (width, face)
+    for edge in edges:
+        if not ancestors.Contains(edge):
+            continue
+        for shape in ancestors.FindFromKey(edge):
+            face = TopoDS.Face(shape)
+            if not is_planar(face):
+                continue
+            width = _width_across(face, edge)
+            if width is not None and r >= width - _TOL and (worst is None or width < worst[0] - _TOL):
+                worst = (width, face)
+    if worst is None:
+        return None
+    width, face = worst
+    name = face_name(target.table, face) or "(untagged)"
+    text = f"adjacent face {name} is only {mm(width)} wide"
+    return text + " (radius must be smaller)" if abs(r - width) <= 1e-3 else text
+
+
+# --- shell -------------------------------------------------------------------------------------
+
+
+def bounds(shape) -> tuple[float, float, float, float, float, float]:
+    """Tight axis-aligned bounds (xmin, ymin, zmin, xmax, ymax, zmax), from
+    the exact geometry rather than a tolerance-padded box."""
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def _blend_radius(face) -> float | None:
+    """The rounding radius of a fillet face: a cylinder's radius, a torus's
+    minor radius (a blend along a curved edge) or a sphere's (a corner)."""
+    surface = BRepAdaptor_Surface(face)
+    kind = surface.GetType()
+    if kind == GeomAbs_Cylinder:
+        return surface.Cylinder().Radius()
+    if kind == GeomAbs_Torus:
+        return surface.Torus().MinorRadius()
+    if kind == GeomAbs_Sphere:
+        return surface.Sphere().Radius()
+    return None
+
+
+def _is_fillet_face(tags) -> bool:
+    return any(isinstance(t, Tag) and t.role in _FILLET_ROLES for t in tags)
+
+
+def explain_shell(target, thickness: float) -> str | None:
+    """Why hollowing `target` by `thickness` failed: the body is too thin
+    for two walls, or a fillet on it has a radius no larger than the wall
+    (its inner offset would vanish). None if neither holds."""
+    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+    extent, axis = min((x1 - x0, "x"), (y1 - y0, "y"), (z1 - z0, "z"))
+    if thickness >= extent / 2 - _TOL:
+        return (f"the body is only {mm(extent)} thick along {axis}, so walls of {mm(thickness)} "
+                "leave no cavity")
+    smallest = None  # (radius, name)
+    for face in faces_of(target.shape):
+        tags = target.table.faces.get(FaceKey(face), ())
+        if not _is_fillet_face(tags):
+            continue
+        radius = _blend_radius(face)
+        if radius is None or radius > thickness + _TOL:
+            continue
+        name = face_name(target.table, face)
+        if smallest is None or (radius, name) < smallest:
+            smallest = (radius, name)
+    if smallest is None:
+        return None
+    radius, name = smallest
+    return f"the fillet {name} (r={mm(radius)}) is thinner than the wall; use thickness < {mm(radius)}"
+
+
+# --- cut and fuse ------------------------------------------------------------------------------
+
+
+def _bounds_text(shape) -> str:
+    x0, y0, z0, x1, y1, z1 = bounds(shape)
+    lo, hi = (x0, y0, z0), (x1, y1, z1)
+    ranges = ", ".join(f"{axis} {mm(a)[:-2]}..{mm(b)}" for axis, a, b in zip("xyz", lo, hi))
+    return f"bounds {ranges}"
+
+
+def explain_no_effect(body, tool, kind: str) -> str | None:
+    """Where the tool of a `cut` or `fuse` that changed nothing lies,
+    relative to the body: a cut's tool does not reach it; a fuse's lies
+    inside it."""
+    where = "does not reach" if kind == "cut" else "lies inside"
+    return f"the tool ({_bounds_text(tool)}) {where} the body ({_bounds_text(body)})"

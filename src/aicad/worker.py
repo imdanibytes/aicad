@@ -10,13 +10,15 @@ stdout, one JSON object per line, each flushed at once.
 - On start, once aicad is imported: `{"ready": true, "pid": <pid>}`.
 - `{"id": n, "action": "ping"}` -> `{"id": n, "pong": true, "pid": <pid>}`.
 - `{"id": n, "action": "build", "target": str, "overrides": {...} | null,
-  "root": str | null, "cwd": str | null}` -> before each part
+  "root": str | null, "cwd": str | null, "debug": bool (optional, default
+  false)}` -> before each part
   `{"id": n, "progress": {"part": path, "source": src}}`, before each
   feature `{"id": n, "progress": {"feature": path, "source": src}}`, then
   `{"id": n, "result": BuildResult.to_dict(), "text": format_result(result,
   root=root), "cache": {"dir", "entries", "memory_bytes"}}`. A relative
   target is relative to `root`, else to `cwd` (the client's working
   directory; the worker changes to it);
+  `debug` is passed to `build_file` (error diagnostics carry `detail`);
   `root` defaults to `find_root()` of the target (as in `build_file`).
 - User code calling `sys.exit()` is a `user-code-error` in the result
   (`build_file` turns it into one; the worker guards against one escaping
@@ -112,7 +114,8 @@ class Worker:
         part_token = on_part.set(lambda part: progress("part", part))
         feature_token = on_feature.set(lambda feature: progress("feature", feature))
         try:
-            result = aicad.project.build_file(target, overrides=overrides, root=root, cache=self.cache)
+            result = aicad.project.build_file(target, overrides=overrides, root=root, cache=self.cache,
+                                              debug=request.get("debug") is True)
         except SystemExit as err:  # second guard: user code must never end the worker
             result = _exit_result(err, target)
         finally:

@@ -212,17 +212,21 @@ class WorkerClient:
             return {k: v for k, v in reply.items() if k != "id"}
 
     def build(self, target: str, overrides: dict[str, str] | None = None,
-              root: str | os.PathLike | None = None) -> dict:
+              root: str | os.PathLike | None = None, *, debug: bool = False) -> dict:
         """Build `target` in the worker, as `aicad.project.build_file` would
         (a relative `target` is relative to `root`, else to the current
         directory): `{"result": BuildResult.to_dict(), "text": str, "cache":
         dict | None}`. A crash or timeout is a result with a single
-        `kernel-crash` / `kernel-timeout` error, and `"cache": None`."""
+        `kernel-crash` / `kernel-timeout` error, and `"cache": None`.
+        With `debug`, error diagnostics carry `detail` (see `aicad.build`)."""
         with self._lock:
-            reply, last = self._request({
+            request = {
                 "action": "build", "target": target, "overrides": dict(overrides or {}),
                 "root": os.fspath(root) if root is not None else None, "cwd": os.getcwd(),
-            })
+            }
+            if debug:
+                request["debug"] = True
+            reply, last = self._request(request)
             if isinstance(reply, dict):
                 return {k: v for k, v in reply.items() if k != "id"}
             if reply is _TIMEOUT:

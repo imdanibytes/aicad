@@ -52,7 +52,12 @@ class Diagnostic:
     `measured`/`expected` may be Quantities (rendered with units by
     `to_dict()`) or strings; `location` is a world-space (x, y, z) point in
     mm for highlighting. `suppressed_reason` is set when the author allowed
-    this code with a reason."""
+    this code with a reason.
+
+    Two optional fields appear in `to_dict()` only when set: `cause`, the
+    plain-language reason a kernel op failed (spec §5.5; the message already
+    ends with it), and `detail`, the formatted exception chain behind an
+    error, which only a `debug=True` build records."""
 
     level: str
     code: str
@@ -63,6 +68,8 @@ class Diagnostic:
     expected: object = None
     location: tuple[float, float, float] | None = None
     suppressed_reason: str | None = None
+    cause: str | None = None
+    detail: str | None = None
 
     def __post_init__(self):
         if self.level not in LEVELS:
@@ -72,7 +79,7 @@ class Diagnostic:
             )
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "level": self.level,
             "code": self.code,
             "path": self.path,
@@ -83,6 +90,11 @@ class Diagnostic:
             "location": _plain(self.location),
             "suppressed_reason": self.suppressed_reason,
         }
+        if self.cause is not None:
+            out["cause"] = self.cause
+        if self.detail is not None:
+            out["detail"] = self.detail
+        return out
 
 
 # --- text form (spec §4.3) ----------------------------------------------------------------
@@ -128,7 +140,10 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     The last line is `ok — 2 checks passed, 3 warnings` or `FAILED — 1 error,
     1 failed check, 2 checks passed, 3 warnings`: zero counts are left out,
     except checks passed, which is always shown (`0 checks passed` means no
-    checks ran). Allowed diagnostics and info are listed but not counted."""
+    checks ran). Allowed diagnostics and info are listed but not counted.
+
+    A diagnostic's `detail` (only a debug build records one) follows its
+    row, each line indented by four spaces."""
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passed = len(result.checks) - len(failed)
@@ -146,17 +161,20 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
             message += f" (×{n})"
         return (_display_source(d.source, root), d.path, d.level, d.code, message)
 
-    rows = [diag_row(d, n) for d, n in merged.values() if d.level == ERROR]
-    rows += [(_display_source(c.source, root), c.path, "FAIL", c.name, c.message) for c in failed]
-    rows += [diag_row(d, n) for d, n in merged.values() if d.level != ERROR]
-    rows = [tuple(_one_line(cell) for cell in row) for row in rows]
+    # (row, detail) pairs: the detail is printed under its row, unaligned
+    rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
+    rows += [((_display_source(c.source, root), c.path, "FAIL", c.name, c.message), None) for c in failed]
+    rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
+    rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 
     lines = []
     if rows:
-        widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]) - 1)]
-        for row in rows:
+        widths = [max(len(row[i]) for row, _ in rows) for i in range(len(rows[0][0]) - 1)]
+        for row, detail in rows:
             cells = [cell.ljust(width) for cell, width in zip(row, widths)] + [row[-1]]
             lines.append("  ".join(cells).rstrip())
+            if detail:
+                lines.extend("    " + line for line in detail.rstrip("\n").splitlines())
 
     unsuppressed = [d for d in diags if d.suppressed_reason is None]
     errors = sum(d.level == ERROR for d in unsuppressed)

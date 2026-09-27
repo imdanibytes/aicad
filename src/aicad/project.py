@@ -46,7 +46,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from aicad._build import BuildResult, _classify, _exception_text, _kind, build, exit_text
+from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
 from aicad.catalog.data import ITEMS
 from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
@@ -474,18 +474,21 @@ def _param_paths(part: Part) -> list[str]:
 # --- build_file ----------------------------------------------------------------------------------
 
 
-def _load_error(err: BaseException, file: str) -> Diagnostic | None:
+def _load_error(err: BaseException, file: str, debug: bool = False) -> Diagnostic | None:
     """The single error diagnostic for a failure before building, or None
-    for an aicad bug."""
+    for an aicad bug. With `debug` it carries `detail` (`detail_of`)."""
+    detail = detail_of(err, debug)
     if isinstance(err, SystemExit):  # sys.exit() while the part file was imported or its part constructed
         _, user_source, _ = _classify(err)
-        return Diagnostic(ERROR, "user-code-error", file, exit_text(err, "a part file"), source=user_source)
+        return Diagnostic(ERROR, "user-code-error", file, exit_text(err, "a part file"), source=user_source,
+                          detail=detail)
     if isinstance(err, AicadError):
-        return Diagnostic(ERROR, err.code, err.path or file, err.message, source=err.source)
+        return Diagnostic(ERROR, err.code, err.path or file, err.message, source=err.source,
+                          cause=getattr(err, "cause", None), detail=detail)
     is_user, user_source, _ = _classify(err)
     if not is_user:
         return None
-    return Diagnostic(ERROR, "user-code-error", file, _exception_text(err), source=user_source)
+    return Diagnostic(ERROR, "user-code-error", file, _exception_text(err), source=user_source, detail=detail)
 
 
 def build_file(
@@ -495,6 +498,7 @@ def build_file(
     profile: Profile | None = None,
     root: str | os.PathLike | None = None,
     cache=None,
+    debug: bool = False,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
@@ -502,7 +506,9 @@ def build_file(
     registered. Never raises for an `AicadError`: loading errors, a bad
     `project.toml` or a bad override are error diagnostics in the result,
     and so is user code calling `sys.exit()` (`user-code-error`).
-    `cache` (an `aicad.cache.BuildCache`) is passed on to `aicad.build()`."""
+    `cache` (an `aicad.cache.BuildCache`) and `debug` (error diagnostics
+    carry `detail`, the formatted exception chain) are passed on to
+    `aicad.build()`; with `debug` a loading error carries a `detail` too."""
     caller = sys._getframe(1)
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
@@ -522,8 +528,8 @@ def build_file(
                     err.source = call_source
                 raise
         except (Exception, SystemExit) as err:  # not KeyboardInterrupt: Ctrl-C still stops it
-            diagnostic = _load_error(err, file)
+            diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
                 raise
             return BuildResult(None, [diagnostic], [])
-        return build(part, profile, overrides=plan, cache=cache)
+        return build(part, profile, overrides=plan, cache=cache, debug=debug)

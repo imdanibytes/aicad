@@ -14,6 +14,7 @@ from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.profile import active_profile
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
 from aicad.refs.tags import Tag
 
@@ -220,17 +221,46 @@ def _port_frame(built: Built, port: Port) -> Frame:
         raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
 
 
-def evaluate(part: Part) -> Built:
-    part.record()
+def _own_body(part: Part) -> TaggedShape | None:
+    """`part`'s own features, run in timeline order: its local body."""
     body = None
     for feature in part.features:
         try:
             body = _apply(feature, body)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
+    return body
+
+
+def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedShape | None:
+    """`part`'s local body from `cache` if its key hits, else evaluated and
+    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`."""
+    key = cache.key(part, active_profile(), memo)
+    hit, body = cache.load(part, key) if key is not None else (False, None)
+    if not hit:
+        body = _own_body(part)
+        if key is not None:
+            cache.store(part, key, body)
+    if stats is not None:
+        stats["hits" if hit else "misses"].append(part.path)
+    return body
+
+
+def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
+    """Evaluate `part` and its descendants. With a `cache` (an
+    `aicad.cache.BuildCache`), each part whose key hits takes its local body
+    from the cache instead of running its features; `stats` (a dict of
+    `"hits"`/`"misses"` lists) then receives each part's path. Mates are
+    always re-applied."""
+    part.record()
+    if cache is None:
+        body = _own_body(part)
+    else:
+        _memo = {} if _memo is None else _memo
+        body = _cached_body(part, cache, stats, _memo)
     built = Built(part, body)
     for name, child in part.children.items():
-        built.children[name] = evaluate(child)
+        built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for m in _mate_order(part):
         moving_child = mate_target(part, m.moving)
         moving_built = built.children[moving_child.name]

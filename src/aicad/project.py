@@ -394,12 +394,14 @@ def build_file(
     overrides: dict[str, str] | None = None,
     profile: Profile | None = None,
     root: str | os.PathLike | None = None,
+    cache=None,
 ) -> BuildResult:
     """Load `target` (see `load_part_class`), construct its part with the
     root's `overrides`, and `aicad.build()` it under `profile` (default:
     `find_profile(root)`), children picking up their overrides as they are
     registered. Never raises for an `AicadError`: loading errors, a bad
-    `project.toml` or a bad override are error diagnostics in the result."""
+    `project.toml` or a bad override are error diagnostics in the result.
+    `cache` (an `aicad.cache.BuildCache`) is passed on to `aicad.build()`."""
     caller = sys._getframe(1)
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
@@ -423,4 +425,4 @@ def build_file(
             if diagnostic is None:
                 raise
             return BuildResult(None, [diagnostic], [])
-        return build(part, profile, overrides=plan)
+        return build(part, profile, overrides=plan, cache=cache)

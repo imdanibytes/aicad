@@ -46,11 +46,14 @@ USER_CODE_ERROR = "user-code-error"
 class BuildResult:
     """The outcome of `build()`. `built` is None when evaluation failed.
     `ok` is True when there is no unsuppressed error diagnostic and no
-    failed check; warnings and info never fail a build."""
+    failed check; warnings and info never fail a build. `cache` is
+    `{"hits": [part paths], "misses": [part paths]}` for a build given a
+    cache, else None."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
+    cache: dict | None = None
 
     @property
     def ok(self) -> bool:
@@ -60,12 +63,16 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready: diagnostics errors first (as in the text form), every
-        check result (passed ones too), sources as recorded (absolute paths)."""
-        return {
+        check result (passed ones too), sources as recorded (absolute paths),
+        and the cache hits and misses when the build used a cache."""
+        out = {
             "ok": self.ok,
             "diagnostics": [d.to_dict() for d in sort_diagnostics(self.diagnostics)],
             "checks": [c.to_dict() for c in self.checks],
         }
+        if self.cache is not None:
+            out["cache"] = {"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
+        return out
 
     def __str__(self) -> str:
         return format_result(self)
@@ -74,7 +81,7 @@ class BuildResult:
 BuildResult.__module__ = "aicad"
 
 
-def build(part: Part, profile: Profile | None = None, *, overrides=None) -> BuildResult:
+def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=None) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
     single error diagnostic; an error while checking is added to the lint
@@ -88,25 +95,38 @@ def build(part: Part, profile: Profile | None = None, *, overrides=None) -> Buil
     with the root's own overrides already applied when it constructed
     `part`): each child part picks up its overrides as it is registered on
     its parent, and an override that matched no parameter once the whole
-    tree is recorded is an `unknown-param` error."""
+    tree is recorded is an `unknown-param` error.
+
+    `cache` is an `aicad.cache.BuildCache`: each part whose key hits takes
+    its local body from it, and `BuildResult.cache` lists the hits and misses.
+
+    A part already recorded under another profile (an earlier `build()`
+    with different fits), or recorded before these overrides applied, is
+    not re-recorded in place: the build records a fresh copy of it
+    (`_fresh_copy()`), so an older `BuildResult` keeps its feature graph
+    and its references keep resolving."""
     profile = profile if profile is not None else Profile()
     with using(profile):
+        if part._recorded and (overrides is not None or not part.recorded_under(profile)):
+            part = _fresh_copy(part)
         if overrides is None:
-            return _build(part, profile)
-        if part._recorded:
-            part._reset()  # children recorded without the overrides
+            return _build(part, profile, cache=cache)
         token = _overrides.set(overrides)
         try:
-            return _build(part, profile, overrides)
+            return _build(part, profile, overrides, cache=cache)
         finally:
             _overrides.reset(token)
 
 
-def _record_fresh(part: Part, profile: Profile) -> None:
-    """A part already recorded under another profile (an earlier `build()`
-    with different fits) is re-recorded, so catalog values follow `profile`."""
-    if part._recorded and not part.recorded_under(profile):
-        part._reset()
+def _fresh_copy(part: Part) -> Part:
+    """An unrecorded copy of `part`: the same class and params
+    (`type(part)(**part.params())`, so root overrides already applied carry
+    over), under the same name and owner, so its paths read the same. Child
+    overrides are re-applied as the copy records (see `build()`)."""
+    copy = type(part)(**part.params())
+    object.__setattr__(copy, "_name", part._name)
+    object.__setattr__(copy, "_owner", part._owner)
+    return copy
 
 
 def _record_tree(part: Part) -> None:
@@ -114,18 +134,18 @@ def _record_tree(part: Part) -> None:
         _record_tree(child)
 
 
-def _build(part: Part, profile: Profile, overrides=None) -> BuildResult:
+def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildResult:
+    stats = {"hits": [], "misses": []} if cache is not None else None
     try:
-        _record_fresh(part, profile)
         if overrides is not None:
             _record_tree(part)
             overrides.check_unused(part)
-        built = evaluate(part)  # records first
+        built = evaluate(part, cache, stats=stats)  # records first
     except Exception as err:
         diagnostic = _diagnostic(err, part)
         if diagnostic is None:
             raise
-        return BuildResult(None, [diagnostic], [])
+        return BuildResult(None, [diagnostic], [], stats)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -138,7 +158,7 @@ def _build(part: Part, profile: Profile, overrides=None) -> BuildResult:
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part))
-    return BuildResult(built, _apply_allows(part, diagnostics), checks)
+    return BuildResult(built, _apply_allows(part, diagnostics), checks, stats)
 
 
 def _diagnostic_or_raise(err: Exception, root: Part) -> Diagnostic:

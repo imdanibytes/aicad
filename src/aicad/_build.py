@@ -152,6 +152,9 @@ def _record_tree(part: Part) -> None:
 
 def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool = False) -> BuildResult:
     stats = {"hits": [], "misses": []} if cache is not None else None
+    kept = getattr(overrides, "kept", None)
+    if kept is not None:
+        kept.clear()
     try:
         if overrides is not None:
             _record_tree(part)
@@ -178,7 +181,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
-    return BuildResult(built, _apply_allows(part, diagnostics + uncacheable, report_unused=linted), checks, stats)
+    diagnostics += uncacheable + list(kept or ())
+    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats)
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:

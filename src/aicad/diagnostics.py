@@ -39,10 +39,12 @@ STOPPING = frozenset({
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
 })
-# Info diagnostics about `allow()` itself (`unused-allow`: an allow that
-# suppressed nothing in its scope during a build). They never stop the build,
-# and `allow()` refuses them: allowing one would only hide a stale allow.
-ADVISORY = frozenset({"unused-allow"})
+# Info diagnostics that advise and never stop the build, and that `allow()`
+# refuses: `unused-allow` (an allow that suppressed nothing in its scope
+# during a build; allowing it would only hide a stale allow) and
+# `override-kept` (a parent set a param an override had set; the override
+# stayed, see `aicad.project.Overrides.keep`).
+ADVISORY = frozenset({"unused-allow", "override-kept"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

@@ -48,10 +48,11 @@ from pathlib import Path
 
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
 from aicad.catalog.data import ITEMS
+from aicad.core.graph import ModelError
 from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
-from aicad.diagnostics import ERROR, Diagnostic
-from aicad.errors import _PACKAGE, AicadError
+from aicad.diagnostics import ERROR, INFO, Diagnostic
+from aicad.errors import _PACKAGE, AicadError, _text, caller_source
 from aicad.profile import Profile, expected_quantity, find_profile, parse_quantity
 
 PROJECT_FILE = "project.toml"
@@ -421,30 +422,52 @@ class Overrides:
         self.raw = dict(raw or {})
         self.root_path = root_path
         self.used: set[str] = set()
+        # Info `override-kept` diagnostics of the running build (`keep()`).
+        self.kept: list[Diagnostic] = []
 
     def _full(self, key: str) -> str:
         return key if "." in key else f"{self.root_path}.{key}"
 
-    def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
-        out = {}
+    def _matches(self, part_path: str, cls: type[Part]) -> list[tuple[str, str, object]]:
+        """`(param, key, value)` for each override of the part at `part_path`."""
+        out = []
         for key, text in self.raw.items():
             owner, _, param = self._full(key).rpartition(".")
             if owner == part_path and param in cls._param_specs:
-                out[param] = _parse_value(key, text, cls._param_specs[param])
+                out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
                 self.used.add(key)
         return out
+
+    def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
+        return {param: value for param, _, value in self._matches(part_path, cls)}
 
     def construct(self, cls: type[Part]) -> Part:
         return cls(**self.values_for(self.root_path, cls))
 
     def apply(self, child: Part) -> None:
-        values = self.values_for(child.path, type(child))
-        if not values:
+        """Set `child`'s overridden params, and note them on it
+        (`_overridden`, param -> key): a later `setattr` of one from outside
+        its `build()` keeps the override (`keep()`). A child already recorded
+        (used before it was assigned to its parent) cannot take an override:
+        that is a `frozen-part` error."""
+        matches = self._matches(child.path, type(child))
+        if not matches:
             return
-        if child._recorded:  # recorded before it was registered: redo it with the new values
-            child._reset()
-        for name, value in values.items():
-            object.__setattr__(child, name, value)
+        if child._recorded:
+            raise _used_before_assigned(child, matches[0][1])
+        for param, key, value in matches:
+            object.__setattr__(child, param, value)
+            child._overridden[param] = key
+
+    def keep(self, child: Part, param: str, value, source: str | None) -> None:
+        """`child.param = value` from outside its `build()`, for an
+        overridden param: the override stays, and an info `override-kept`
+        at `source` says so."""
+        self.kept.append(Diagnostic(
+            INFO, "override-kept", child.path,
+            f"{child.path}.{param}: kept override {_text(getattr(child, param))}; build() set {_text(value)}",
+            source=source,
+        ))
 
     def check_unused(self, root: Part) -> None:
         unused = [key for key in self.raw if key not in self.used]
@@ -462,6 +485,17 @@ class Overrides:
         else:
             message = f"unknown parameter (parameters: {', '.join(valid) or 'none'})"
         raise ParamError(message, path=key)
+
+
+def _used_before_assigned(child: Part, key: str) -> ModelError:
+    used_at = child.__dict__.get("_recorded_at")
+    used = f"was used at {used_at}" if used_at else "was used"
+    name, cls = child._name, type(child).__name__
+    return ModelError(
+        f"{child.path}: {used} before being assigned to self.{name}, so the override {key} can't apply; "
+        f"assign it first (self.{name} = {cls}(...)) and use it afterwards",
+        path=child.path, code="frozen-part", source=used_at or caller_source(),
+    )
 
 
 def _param_paths(part: Part) -> list[str]:

@@ -167,6 +167,9 @@ class Part(Node):
         # `(path, sha256)` of each project data file `read_project_file()`
         # read while this part recorded.
         object.__setattr__(self, "_data_deps", [])
+        # `param -> override key` of the params an override set (see
+        # `aicad.project.Overrides.apply`): they keep the override value.
+        object.__setattr__(self, "_overridden", {})
         for name, (kind, meta, default) in self._param_specs.items():
             value = overrides.get(name, default)
             what = f"{type(self).__name__}.{name}"
@@ -298,6 +301,14 @@ class Part(Node):
         # graph (and cache key) came from the values it had then.
         if not name.startswith("_") and self.__dict__.get("_recorded") and _recording.get() is not self:
             raise self._frozen_error(name, value)
+        # An overridden param set from outside this part's build() (a
+        # parent's `self.child.thickness = ...`): the override wins, as it
+        # does over a constructor keyword, and the build says so.
+        if name in self.__dict__.get("_overridden", ()) and _recording.get() is not self:
+            overrides = _overrides.get()
+            if overrides is not None:
+                overrides.keep(self, name, value, caller_source())
+            return
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
@@ -394,8 +405,10 @@ class Part(Node):
         if not isinstance(code, str) or code not in ALLOWABLE:
             if isinstance(code, str) and code in STOPPING:
                 why = f"'{code}': it is an error that stops the build; fix the model instead"
-            elif isinstance(code, str) and code in ADVISORY:
+            elif code == "unused-allow":
                 why = f"'{code}': it reports on allow() itself; remove the allow it names instead"
+            elif isinstance(code, str) and code in ADVISORY:
+                why = f"'{code}': it is advice that never fails the build; act on it instead"
             else:
                 why = f"{code!r}: not a diagnostic code that can be allowed"
             raise ModelError(

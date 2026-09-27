@@ -196,6 +196,7 @@ class Shelf(Part):
 
 *Advisory* (never stops the build, and cannot itself be allowed):
 - `unused-allow` (info): an `allow(code, …)` that suppressed nothing in its scope during a build (including one shadowed by an inner allow of the same code). Its path is the allowing part, its source the `allow()` line, and the message names the code. It is only reported when the lints ran.
+- `override-kept` (info): a parent's `build()` set a child's param after an override had set it (`self.lid.thickness = 4 * mm` under the override `enclosure.lid.thickness=3mm`). The override wins, as it does over a constructor keyword (`Lid(thickness=4 * mm)`); the message names both values (`enclosure.lid.thickness: kept override 3mm; build() set 4mm`), at the `setattr` line. An override cannot apply to a child that was already used (recorded) before it was assigned to its parent: that is a `frozen-part` error naming the line that used it.
 
 *Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`; the build cache's own `cache-corrupt` and `cache-mismatch`, which only ever become a cache miss; and `worker-error` (the build worker failed to start, broke the protocol, or hit an aicad bug). A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL`, `ADVISORY` in `aicad.diagnostics`), and another keeps every code in those lists named in this section.
 

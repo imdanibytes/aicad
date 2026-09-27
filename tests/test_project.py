@@ -347,6 +347,123 @@ def test_parse_quantity_helper():
     assert parse_quantity("abc") is None
 
 
+# --- overrides meeting the parent's own use of a child (m1c final review, items 1 and 2) ---------
+
+LID_PARTS = textwrap.dedent("""
+    from aicad import Box, Length, Part, mate, mm
+
+
+    class Lid(Part):
+        thickness: Length = 2 * mm
+
+        def build(self):
+            self.plate = Box(20 * mm, 20 * mm, self.thickness)
+            self.port("under", self.plate.bottom)
+
+
+    class PreRecorded(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, 5 * mm)
+            self.port("top", self.base.top)
+            lid = Lid()
+            under = lid.under  # marker: used-early
+            self.lid = lid  # marker: assigned-late
+            mate(self.top, under)
+
+
+    class SetAfter(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, 5 * mm)
+            self.port("top", self.base.top)
+            self.lid = Lid()
+            self.lid.thickness = 4 * mm  # marker: set-after
+            mate(self.top, self.lid.under)
+
+
+    class Kwarg(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, 5 * mm)
+            self.port("top", self.base.top)
+            self.lid = Lid(thickness=4 * mm)
+            mate(self.top, self.lid.under)
+""")
+
+
+@pytest.fixture
+def lids(tmp_path) -> Path:
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "lids.py").write_text(LID_PARTS)
+    return tmp_path
+
+
+def _lid_volume(result) -> float:
+    from aicad.kernel.faces import volume
+
+    return round(volume(result.built.children["lid"].body.shape), 6)
+
+
+def test_an_override_on_a_child_used_before_it_was_assigned_is_frozen_part(lids):
+    file = lids / "parts" / "lids.py"
+    result = build_file("parts/lids.py:PreRecorded", root=lids, overrides={"pre_recorded.lid.thickness": "3mm"})
+    d = only(result, "frozen-part")
+    used = f"{file}:{line_of(file, 'marker: used-early')}"
+    assert d.path == "pre_recorded.lid"
+    assert d.source == used
+    assert d.message == (
+        f"pre_recorded.lid: was used at {used} before being assigned to self.lid, so the override "
+        "pre_recorded.lid.thickness can't apply; assign it first (self.lid = Lid(...)) and use it afterwards"
+    )
+
+
+def test_a_child_used_before_it_was_assigned_still_builds_without_an_override(lids):
+    result = build_file("parts/lids.py:PreRecorded", root=lids)
+    assert result.ok, str(result)
+    assert _lid_volume(result) == pytest.approx(20 * 20 * 2)
+
+
+@pytest.mark.parametrize("cls", ["SetAfter", "Kwarg"])
+def test_an_override_wins_over_the_parents_own_value(lids, cls):
+    """Set by constructor keyword or by a later `self.lid.thickness = ...`,
+    the override is what the child is built with."""
+    key = f"{'set_after' if cls == 'SetAfter' else 'kwarg'}.lid.thickness"
+    result = build_file(f"parts/lids.py:{cls}", root=lids, overrides={key: "3mm"})
+    assert result.ok, str(result)
+    assert _lid_volume(result) == pytest.approx(20 * 20 * 3)
+    assert result.built.part.lid.thickness == 3 * mm
+
+
+def test_an_override_kept_over_a_later_setattr_is_reported(lids):
+    file = lids / "parts" / "lids.py"
+    result = build_file("parts/lids.py:SetAfter", root=lids, overrides={"set_after.lid.thickness": "3mm"})
+    [d] = [d for d in result.diagnostics if d.code == "override-kept"]
+    assert d.level == "info" and d.path == "set_after.lid"
+    assert d.message == "set_after.lid.thickness: kept override 3mm; build() set 4mm"
+    assert d.source == f"{file}:{line_of(file, 'marker: set-after')}"
+    assert result.ok
+
+
+def test_without_an_override_a_later_setattr_applies(lids):
+    result = build_file("parts/lids.py:SetAfter", root=lids)
+    assert result.ok, str(result)
+    assert _lid_volume(result) == pytest.approx(20 * 20 * 4)
+    assert not [d for d in result.diagnostics if d.code == "override-kept"]
+
+
+def test_override_kept_is_advisory():
+    from aicad.diagnostics import ADVISORY
+
+    assert "override-kept" in ADVISORY
+
+    class Hush(Part):
+        def build(self):
+            self.body = Box(5 * mm, 5 * mm, 5 * mm)
+            self.allow("override-kept", reason="shh")
+
+    d = only(aicad.build(Hush()), "cannot-allow")
+    assert "'override-kept': it is advice that never fails the build" in d.message
+
+
 # --- lazy package --------------------------------------------------------------------------------
 
 

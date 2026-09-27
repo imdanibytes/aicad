@@ -20,3 +20,7 @@ packages = ["src/aicad"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `crash` tests deliberately segfault a subprocess (known OCCT crash), which
+# pops up the macOS crash reporter. Opt in with: uv run pytest -m crash
+markers = ["crash: runs an input that crashes OpenCascade in a subprocess (opt-in)"]
+addopts = "-m 'not crash'"

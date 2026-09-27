@@ -17,6 +17,9 @@ from pathlib import Path
 
 import pytest
 
+# Opt-in only (see pyproject.toml): each test crashes a subprocess on purpose.
+pytestmark = pytest.mark.crash
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Found by fuzzing (random seed 41): fillet on a thin-walled shell with a

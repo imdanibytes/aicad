@@ -1,0 +1,141 @@
+"""The build worker (spec §5.6): `python -m aicad.worker`.
+
+OpenCascade can crash the whole process, so a long-lived front end (the MCP
+server) never evaluates geometry itself: it runs builds here, through
+`aicad.client.WorkerClient`, and restarts the worker when it dies.
+
+Protocol: JSON lines. Requests are read from stdin; replies are written to
+stdout, one JSON object per line, each flushed at once.
+
+- On start, once aicad is imported: `{"ready": true, "pid": <pid>}`.
+- `{"id": n, "action": "ping"}` -> `{"id": n, "pong": true, "pid": <pid>}`.
+- `{"id": n, "action": "build", "target": str, "overrides": {...} | null,
+  "root": str | null, "cwd": str | null}` -> before each part
+  `{"id": n, "progress": {"part": path, "source": src}}`, before each
+  feature `{"id": n, "progress": {"feature": path, "source": src}}`, then
+  `{"id": n, "result": BuildResult.to_dict(), "text": format_result(result,
+  root=root), "cache": {"dir", "entries", "memory_bytes"}}`. A relative
+  target is relative to `root`, else to `cwd` (the client's working
+  directory; the worker changes to it);
+  `root` defaults to `find_root()` of the target (as in `build_file`).
+- A request that cannot be served (not JSON, an unknown action, a bug in
+  aicad raising out of `build_file`) -> `{"id": n | null, "error": {"type",
+  "message", "traceback"}}`; the worker carries on.
+
+Stdout carries nothing but protocol lines: at start the real stdout file
+descriptor is duplicated for the protocol, and fd 1 (and `sys.stdout`) is
+pointed at stderr, so a `print()` in a part's `build()`, or a C library
+writing to fd 1, goes to stderr instead. Likewise requests are read from a
+private duplicate of stdin, and fd 0 reads /dev/null. `faulthandler` is on, so a crash
+dumps the Python stack to stderr.
+
+The worker keeps one `BuildCache` for its lifetime: its memory store
+(an LRU bounded by bytes) is shared by every project, since keys include the
+project root, and its disk directory is switched to `<root>/.aicad/cache`
+for each build. It exits at EOF on stdin."""
+import faulthandler
+import json
+import os
+import sys
+import traceback
+
+from aicad.client import WorkerError
+
+
+def _protocol_streams():
+    """Private text streams on the real stdin and stdout. From now on fd 1
+    and `sys.stdout` go to stderr, and fd 0 and `sys.stdin` read /dev/null,
+    so user code can neither write into nor read from the protocol."""
+    sys.stdout.flush()
+    out_fd, in_fd = os.dup(1), os.dup(0)
+    os.dup2(2, 1)
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+    sys.stdout = sys.stderr
+    sys.stdin = open(os.devnull, encoding="utf-8")  # noqa: SIM115 - lives as long as the process
+    return os.fdopen(in_fd, "r", encoding="utf-8"), os.fdopen(out_fd, "w", encoding="utf-8", buffering=1)
+
+
+class Worker:
+    def __init__(self, out):
+        from aicad.cache import BuildCache
+
+        self.out = out
+        self.cache = BuildCache(None)
+
+    def send(self, message: dict) -> None:
+        self.out.write(json.dumps(message, separators=(",", ":")) + "\n")
+        self.out.flush()
+
+    def handle(self, line: str) -> None:
+        request_id = None
+        try:
+            request = json.loads(line)
+            if not isinstance(request, dict):
+                raise WorkerError("a request must be a JSON object")
+            request_id = request.get("id")
+            action = request.get("action")
+            if action == "ping":
+                self.send({"id": request_id, "pong": True, "pid": os.getpid()})
+            elif action == "build":
+                self.build(request_id, request)
+            else:
+                raise WorkerError(f"unknown action {action!r} (expected 'build' or 'ping')")
+        except Exception as err:  # a bad request or an aicad bug: answered, and the worker carries on
+            self.send({
+                "id": request_id,
+                "error": {"type": type(err).__name__, "message": str(err), "traceback": traceback.format_exc()},
+            })
+
+    def build(self, request_id, request: dict) -> None:
+        from aicad.diagnostics import format_result
+        from aicad.kernel.evaluate import on_feature, on_part
+        from aicad.project import _resolve, build_file
+
+        target = request.get("target")
+        if not isinstance(target, str):
+            raise WorkerError("build needs a 'target' string")
+        overrides = request.get("overrides") or None
+        if request.get("cwd"):
+            os.chdir(request["cwd"])
+        root = _resolve(target, request.get("root"))[3]
+        self.cache.dir = root / ".aicad" / "cache"
+
+        def progress(kind: str, node) -> None:
+            self.send({"id": request_id, "progress": {kind: node.path, "source": node._source}})
+
+        part_token = on_part.set(lambda part: progress("part", part))
+        feature_token = on_feature.set(lambda feature: progress("feature", feature))
+        try:
+            result = build_file(target, overrides=overrides, root=root, cache=self.cache)
+        finally:
+            on_feature.reset(feature_token)
+            on_part.reset(part_token)
+        self.send({
+            "id": request_id,
+            "result": result.to_dict(),
+            "text": format_result(result, root=root),
+            "cache": {
+                "dir": str(self.cache.dir),
+                "entries": self.cache.memory_entries,
+                "memory_bytes": self.cache.memory_bytes,
+            },
+        })
+
+
+def main() -> None:
+    requests, out = _protocol_streams()
+    faulthandler.enable(file=sys.stderr)
+    import aicad._build  # noqa: F401 - load the kernel before announcing readiness
+    import aicad.project  # noqa: F401
+
+    worker = Worker(out)
+    worker.send({"ready": True, "pid": os.getpid()})
+    for line in requests:
+        if line.strip():
+            worker.handle(line)
+
+
+if __name__ == "__main__":
+    main()

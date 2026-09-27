@@ -32,13 +32,17 @@ STOPPING = frozenset({
     "reserved-name", "bad-project-path", "frozen-part",
     # the determinism check (`aicad.determinism`, spec §5.4)
     "nondeterministic-build",
+    # the build worker (`aicad.client`, spec §5.6): OpenCascade crashed, or a build took too long
+    "kernel-crash", "kernel-timeout",
 })
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;
 # also the build cache's own errors (`aicad.kernel.serialize`), which only
-# ever turn into a cache miss.
-INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch"})
+# ever turn into a cache miss, and `worker-error` (`aicad.client`: the build
+# worker failed to start, broke the protocol or hit an aicad bug).
+INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch",
+                      "worker-error"})
 
 
 @dataclass(frozen=True)

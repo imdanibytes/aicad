@@ -2,7 +2,16 @@
 
 Each part's features run in timeline order against its body; child parts are
 evaluated on their own and then placed by the parent's mates. Tags point at
-feature-graph nodes, so references resolve by identity, never by name."""
+feature-graph nodes, so references resolve by identity, never by name.
+
+Progress hooks: `on_part` and `on_feature` are ContextVars holding a
+callback (or None): `on_part(part)` is called before each part is evaluated
+(its own body, from the cache or not, then its children), and
+`on_feature(feature)` just before each feature is applied. The build worker
+(`aicad.worker`) reports them, so a crash inside OpenCascade can name the
+feature it happened in (spec §5.6)."""
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
@@ -18,6 +27,9 @@ from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
 from aicad.refs.tags import Tag
+
+on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
+on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
 
 
 @dataclass
@@ -225,7 +237,10 @@ def _port_frame(built: Built, port: Port) -> Frame:
 def _own_body(part: Part) -> TaggedShape | None:
     """`part`'s own features, run in timeline order: its local body."""
     body = None
+    hook = on_feature.get()
     for feature in part.features:
+        if hook is not None:
+            hook(feature)
         try:
             body = _apply(feature, body)
         except ReferenceDiagnostic as err:
@@ -268,6 +283,9 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     `"hits"`/`"misses"` lists) then receives each part's path. Mates are
     always re-applied."""
     part.record()
+    hook = on_part.get()
+    if hook is not None:
+        hook(part)
     if cache is None:
         body = _own_body(part)
     else:

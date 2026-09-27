@@ -45,7 +45,10 @@ place after it was recorded (`Part.inputs_changed()`), or when an import that lo
 importer) cannot be resolved.
 
 `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as
-`<dir>/<key>.aicb`, written atomically. `BuildCache.for_root(root)` uses
+`<dir>/<key>.aicb`, written atomically. The memory store is an LRU bounded
+by the total bytes of its entries (`max_memory_bytes`, default 256 MB), so
+a long-lived process (the build worker) never grows without limit; an
+evicted entry is read back from disk when it is needed again. `BuildCache.for_root(root)` uses
 `<root>/.aicad/cache`. A corrupt or unreadable entry is deleted and is a
 miss; the cache never raises."""
 import ast
@@ -55,6 +58,7 @@ import json
 import os
 import sys
 import tempfile
+from collections import OrderedDict
 from dataclasses import fields
 from functools import lru_cache
 from importlib import metadata
@@ -69,6 +73,7 @@ from aicad.profile import Profile
 from aicad.project import _file_data, _protected, _under, find_root
 
 SUFFIX = ".aicb"
+MAX_MEMORY_BYTES = 256 * 1024 * 1024
 
 
 class _Uncacheable(AicadError):
@@ -322,11 +327,41 @@ def part_key(part: Part, profile: Profile, memo: dict | None = None) -> str | No
 
 class BuildCache:
     """Cached local bodies by part key: in memory, and on disk under `dir`
-    when one is given (`None`: memory only)."""
+    when one is given (`None`: memory only). The memory store keeps the
+    most recently used entries up to `max_memory_bytes` in total; an entry
+    larger than that is only kept on disk."""
 
-    def __init__(self, dir: str | os.PathLike | None = None):
+    def __init__(self, dir: str | os.PathLike | None = None, *, max_memory_bytes: int = MAX_MEMORY_BYTES):
         self.dir = Path(dir) if dir is not None else None
-        self._memory: dict[str, bytes] = {}
+        self.max_memory_bytes = max_memory_bytes
+        self._memory: OrderedDict[str, bytes] = OrderedDict()
+        self._memory_bytes = 0
+
+    @property
+    def memory_bytes(self) -> int:
+        """The total size of the entries held in memory."""
+        return self._memory_bytes
+
+    @property
+    def memory_entries(self) -> int:
+        """The number of entries held in memory. (Not `__len__`: an empty
+        cache must stay truthy.)"""
+        return len(self._memory)
+
+    def _remember(self, key: str, data: bytes) -> None:
+        self._forget(key)
+        if len(data) > self.max_memory_bytes:
+            return
+        self._memory[key] = data
+        self._memory_bytes += len(data)
+        while self._memory_bytes > self.max_memory_bytes:
+            _, old = self._memory.popitem(last=False)
+            self._memory_bytes -= len(old)
+
+    def _forget(self, key: str) -> None:
+        old = self._memory.pop(key, None)
+        if old is not None:
+            self._memory_bytes -= len(old)
 
     @classmethod
     def for_root(cls, root: str | os.PathLike) -> "BuildCache":
@@ -343,8 +378,11 @@ class BuildCache:
         """The entry's bytes, from memory or else from disk; None if absent
         or unreadable (an unreadable file is deleted)."""
         data = self._memory.get(key)
-        if data is not None or self.dir is None:
+        if data is not None:
+            self._memory.move_to_end(key)
             return data
+        if self.dir is None:
+            return None
         try:
             data = self._file(key).read_bytes()
         except FileNotFoundError:
@@ -352,13 +390,13 @@ class BuildCache:
         except OSError:
             self.discard(key)
             return None
-        self._memory[key] = data
+        self._remember(key, data)
         return data
 
     def put(self, key: str, data: bytes) -> None:
         """Keep `data` in memory and, with a `dir`, write it atomically (a
         temp file, then `os.replace`). A failed write is ignored."""
-        self._memory[key] = data
+        self._remember(key, data)
         if self.dir is None:
             return
         temp = None
@@ -380,7 +418,7 @@ class BuildCache:
 
     def discard(self, key: str) -> None:
         """Forget the entry, in memory and on disk."""
-        self._memory.pop(key, None)
+        self._forget(key)
         if self.dir is not None:
             try:
                 self._file(key).unlink()

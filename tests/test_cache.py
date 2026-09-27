@@ -350,6 +350,51 @@ def test_a_disk_cache_survives_a_new_process(project, tmp_path):
     assert report["fingerprint"] == fingerprint(first.built)
 
 
+
+# --- the memory bound ----------------------------------------------------------------------------
+
+
+def test_the_memory_store_is_an_lru_bounded_by_total_bytes():
+    cache = BuildCache(None, max_memory_bytes=100)
+    cache.put("a", b"x" * 40)
+    cache.put("b", b"x" * 40)
+    assert cache.get("a") is not None  # a is now the most recently used
+    cache.put("c", b"x" * 40)  # 120 bytes > 100: evicts the least recently used, b
+    assert cache.get("b") is None and cache.get("a") is not None and cache.get("c") is not None
+    assert cache.memory_bytes == 80 and cache.memory_entries == 2
+    cache.put("a", b"y" * 10)  # replacing an entry recounts its bytes
+    assert cache.memory_bytes == 50
+
+
+def test_an_entry_larger_than_the_bound_is_not_kept_in_memory():
+    cache = BuildCache(None, max_memory_bytes=100)
+    cache.put("small", b"x" * 10)
+    cache.put("huge", b"x" * 101)
+    assert cache.get("huge") is None and cache.get("small") is not None
+    assert cache.memory_bytes == 10
+
+
+def test_an_evicted_entry_comes_back_from_disk(tmp_path):
+    cache = BuildCache(tmp_path, max_memory_bytes=50)
+    cache.put("a", b"x" * 40)
+    cache.put("b", b"y" * 40)  # evicts a from memory, not from disk
+    assert cache.memory_entries == 1
+    assert cache.get("a") == b"x" * 40  # read back from disk, and kept in memory again
+    assert cache.get("b") == b"y" * 40
+    assert cache.memory_bytes <= 50
+
+
+def test_the_default_memory_bound_is_256_mb():
+    assert BuildCache().max_memory_bytes == 256 * 1024 * 1024
+
+
+def test_discard_forgets_the_bytes_too():
+    cache = BuildCache(None)
+    cache.put("a", b"x" * 40)
+    cache.discard("a")
+    assert cache.memory_bytes == 0 and cache.memory_entries == 0
+
+
 # --- re-recording under another profile ------------------------------------------------------------
 
 

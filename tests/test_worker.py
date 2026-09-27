@@ -1,0 +1,199 @@
+"""The build worker and its client (plan 1c Task 4, spec §5.6): builds run in
+a subprocess speaking JSON lines, with progress before each feature, so an
+OpenCascade segfault or a hang becomes a `kernel-crash` / `kernel-timeout`
+result naming the feature, and the next request gets a fresh worker."""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from aicad.cache import BuildCache
+from aicad.diagnostics import format_result
+from aicad.project import build_file
+
+FIXTURES = Path(__file__).parent / "fixtures" / "projects"
+
+
+@pytest.fixture
+def enclosure(tmp_path) -> Path:
+    """A copy of the enclosure project (the worker writes its disk cache there)."""
+    return Path(shutil.copytree(FIXTURES / "enclosure", tmp_path / "enclosure"))
+
+
+@pytest.fixture
+def worker_project(tmp_path) -> Path:
+    return Path(shutil.copytree(FIXTURES / "worker", tmp_path / "worker"))
+
+
+@pytest.fixture(scope="module")
+def client():
+    from aicad.client import WorkerClient
+
+    with WorkerClient() as c:
+        yield c
+
+
+# --- the progress hooks ---------------------------------------------------------------------------
+
+
+def test_evaluate_calls_the_progress_hooks_before_each_part_and_feature(enclosure):
+    from aicad.kernel.evaluate import on_feature, on_part
+
+    seen = []
+    feature_token = on_feature.set(lambda f: seen.append(("feature", f.path, f._source)))
+    part_token = on_part.set(lambda p: seen.append(("part", p.path)))
+    try:
+        result = build_file("parts/enclosure.py", root=enclosure)
+    finally:
+        on_feature.reset(feature_token)
+        on_part.reset(part_token)
+    assert result.ok, str(result)
+    assert [s[:2] for s in seen] == [
+        ("part", "enclosure"), ("feature", "enclosure.floor"), ("feature", "enclosure.holes"),
+        ("part", "enclosure.lid"), ("feature", "enclosure.lid.plate"),
+        ("part", "enclosure.pcb"), ("feature", "enclosure.pcb.board"),
+    ]
+    assert seen[1][2].endswith("enclosure.py:21")
+
+
+def test_the_hooks_default_to_none():
+    from aicad.kernel.evaluate import on_feature, on_part
+
+    assert on_feature.get() is None and on_part.get() is None
+
+
+# --- builds through the worker --------------------------------------------------------------------
+
+
+def test_ping(client):
+    reply = client.ping()
+    assert reply["pong"] is True and reply["pid"] == client.pid
+
+
+@pytest.mark.parametrize("overrides", [None, {"wall": "3mm", "pcb.thickness": "2mm"}])
+def test_a_worker_build_equals_the_in_process_build(client, enclosure, overrides):
+    local = build_file("parts/enclosure.py", root=enclosure, overrides=overrides, cache=BuildCache(None))
+    remote = client.build("parts/enclosure.py", overrides=overrides, root=str(enclosure))
+    assert remote["result"] == local.to_dict()
+    assert remote["text"] == format_result(local, root=enclosure)
+    assert remote["cache"]["dir"] == str(enclosure / ".aicad" / "cache")
+
+
+def test_a_worker_build_of_a_broken_part_equals_the_in_process_build(client, tmp_path):
+    root = Path(shutil.copytree(FIXTURES / "errors", tmp_path / "errors"))
+    local = build_file("parts/two.py", root=root, cache=BuildCache(None))
+    remote = client.build("parts/two.py", root=str(root))
+    assert remote["result"] == local.to_dict() and not remote["result"]["ok"]
+    assert remote["text"] == format_result(local, root=root)
+
+
+def test_the_worker_keeps_its_cache_between_requests(client, enclosure):
+    first = client.build("parts/enclosure.py", root=str(enclosure))
+    second = client.build("parts/enclosure.py", root=str(enclosure))
+    assert first["result"]["cache"]["misses"] == ["enclosure", "enclosure.lid", "enclosure.pcb"]
+    assert second["result"]["cache"] == {"hits": ["enclosure", "enclosure.lid", "enclosure.pcb"], "misses": []}
+    assert list((enclosure / ".aicad" / "cache").glob("*.aicb"))
+    assert second["cache"]["entries"] >= 3 and second["cache"]["memory_bytes"] > 0
+
+
+def test_a_relative_target_without_a_root_resolves_against_the_working_directory(client, enclosure):
+    target = str(enclosure / "parts" / "enclosure.py")
+    reply = client.build(target)
+    assert reply["result"]["ok"], reply["text"]
+    assert reply["cache"]["dir"] == str(enclosure / ".aicad" / "cache")
+
+
+def test_user_prints_never_corrupt_the_protocol(client, worker_project):
+    reply = client.build("parts/noisy.py", root=str(worker_project))
+    assert reply["result"]["ok"], reply["text"]
+    assert reply["text"].startswith("ok")
+    assert client.ping()["pong"] is True  # still in step
+
+
+def test_progress_lines_come_before_the_result(worker_project, enclosure):
+    """Raw protocol: one progress line per feature, then the result."""
+    request = {"id": 7, "action": "build", "target": "parts/enclosure.py", "overrides": {}, "root": str(enclosure)}
+    proc = subprocess.run(
+        [sys.executable, "-m", "aicad.worker"], input=json.dumps(request) + "\n", capture_output=True, text=True,
+        timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    lines = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert lines[0]["ready"] is True
+    progress = [m["progress"] for m in lines if "progress" in m]
+    assert all(m["id"] == 7 for m in lines[1:])
+    features = [p for p in progress if "feature" in p]
+    assert [p["feature"] for p in features] == [
+        "enclosure.floor", "enclosure.holes", "enclosure.lid.plate", "enclosure.pcb.board",
+    ]
+    assert features[1]["source"].endswith("parts/enclosure.py:22")
+    assert progress[0]["part"] == "enclosure" and "feature" not in progress[0]
+    assert "result" in lines[-1] and lines[-1]["result"]["ok"]
+
+
+def test_a_bad_request_is_answered_and_the_worker_carries_on():
+    requests = ["not json", json.dumps({"id": 1, "action": "fly"}), json.dumps({"id": 2, "action": "ping"})]
+    proc = subprocess.run(
+        [sys.executable, "-m", "aicad.worker"], input="\n".join(requests) + "\n", capture_output=True, text=True,
+        timeout=300,
+    )
+    lines = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert lines[1]["id"] is None and "error" in lines[1]
+    assert lines[2]["id"] == 1 and "unknown action" in lines[2]["error"]["message"]
+    assert lines[3] == {"id": 2, "pong": True, "pid": lines[0]["pid"]}
+
+
+# --- timeouts and crashes -------------------------------------------------------------------------
+
+
+def test_a_timeout_kills_the_worker_and_the_next_request_succeeds(worker_project, enclosure):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=2) as client:
+        client.ping()  # started (startup is not timed)
+        first_pid = client.pid
+        reply = client.build("parts/sleepy.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert not reply["result"]["ok"]
+        assert d["code"] == "kernel-timeout" and d["level"] == "error"
+        assert d["path"] == "parts/sleepy.py"  # no progress yet: the target
+        assert "2s" in d["message"] and "restarted" in d["message"]
+        assert reply["text"].startswith("-  parts/sleepy.py  error  kernel-timeout")
+        client.timeout = 300
+        again = client.build("parts/enclosure.py", root=str(enclosure))
+        assert again["result"]["ok"], again["text"]
+        assert client.pid != first_pid
+
+
+def test_close_stops_the_worker():
+    from aicad.client import WorkerClient
+
+    client = WorkerClient()
+    client.ping()
+    proc = client._proc
+    client.close()
+    assert proc.poll() is not None
+    client.close()  # idempotent
+
+
+@pytest.mark.crash
+def test_an_occt_segfault_is_a_kernel_crash_naming_the_feature(worker_project, enclosure):
+    from aicad.client import WorkerClient
+
+    with WorkerClient() as client:
+        reply = client.build("parts/crash.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert not reply["result"]["ok"]
+        assert d["code"] == "kernel-crash" and d["level"] == "error"
+        assert d["path"] == "thin_shell_fillet.round"
+        assert d["source"] == f"{worker_project / 'parts' / 'crash.py'}:15"
+        assert d["message"] == (
+            "OpenCascade crashed while evaluating thin_shell_fillet.round (SIGSEGV); the worker was restarted. "
+            "Try different dimensions for this feature."
+        )
+        assert reply["text"].splitlines()[0].startswith("parts/crash.py:15  thin_shell_fillet.round  error")
+        again = client.build("parts/enclosure.py", root=str(enclosure))
+        assert again["result"]["ok"], again["text"]

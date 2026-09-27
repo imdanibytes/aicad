@@ -233,7 +233,7 @@ class _Evaluator:
             except AicadError as err:
                 raise _at(err, path.column) from None
             if not faces:
-                raise NotMeasurable(f"{name} resolves to no faces", column=path.column)
+                raise NotMeasurable(self.built.no_face_message(found, name), column=path.column)
             return _Target(name, None, faces, _compound(faces))
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
 

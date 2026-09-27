@@ -100,7 +100,8 @@ class Built:
         faces = self.faces(ref)
         feature, cause = ref.node, faces.cause
         placed_on = getattr(feature, "on_ref", None)
-        if cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None:
+        merged = cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None
+        if merged:
             # a placed primitive's bottom lies on the face it was placed on, and fused into it
             why = f"it was merged into {placed_on.node.path} when the feature was placed"
         elif cause is not None and cause is not feature:
@@ -109,7 +110,11 @@ class Built:
             why = f"it was consumed when {feature} was added"
         else:
             why = "it was consumed"
-        sibling = _OPPOSITE.get(ref.role) if ref.source is None else None
+        # Only a face fused away on placement suggests its opposite: the role
+        # names followed the placement, so the face the user meant (the one
+        # pointing the way they expected) is most likely the other one. A face
+        # a later feature consumed was there once; its opposite is no answer.
+        sibling = _OPPOSITE.get(ref.role) if merged else None
         if sibling in type(feature).ROLES:
             other = Ref(feature, sibling)
             try:

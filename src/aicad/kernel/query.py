@@ -26,12 +26,14 @@ A selector is either
 
 The selector is read by a small tokenizer, never evaluated. The reply is
 `{"selector", "faces": [{"part", "index", "tags", "type", "area", "center",
-"normal"?}], "png"?}`: faces in tree order (by distance for `near`),
+"normal"?}], "note"?, "png"?}`: faces in tree order (by distance for `near`),
 `index` the face's position in its part body's `faces_of()` (as placed),
 `tags` every tag on it (sorted), `area` and `center` quantities, `normal`
 the outward unit normal of a planar face. With `render=True`, `png` is a
 render (`aicad.kernel.render`, one `view`) of the whole tree with the
-matched faces in red.
+matched faces in red. A face ref that resolves to no faces adds a `note`
+saying why (`Built.no_face_message`: what consumed it, and for a face
+fused away on placement, which role was probably meant).
 
 A user mistake is never raised: the reply is `{"selector", "error": {"code",
 "message"}}` with code `bad-query` (a malformed selector or filter),
@@ -278,6 +280,14 @@ def _by_path(built: Built, text: str) -> list[_Face]:
     return _faces(_nodes(part_node(built, found, BAD_QUERY_CODE)))
 
 
+def _no_face_note(built: Built, text: str) -> str | None:
+    """Why the face ref (or port) at path `text` has no face, if it is one."""
+    name, found = resolve_path(built, text)
+    if isinstance(found, Port):
+        found = found.ref
+    return built.no_face_message(found, name) if isinstance(found, Ref) else None
+
+
 def _surface_type(face) -> str:
     return TYPES.get(BRepAdaptor_Surface(face).GetType(), "other")
 
@@ -411,6 +421,9 @@ def query(result, selector: str, *, render: bool = False, view: str = "iso", siz
                 raise AicadError(f"{node.part.path}: no part in it has a body", code="needs-body")
             found = _filter(_faces(nodes), args)
         out = {"selector": selector, "faces": [_entry(f) for f in found]}
+        note = _no_face_note(built, path) if kind == "path" and not found else None
+        if note is not None:
+            out["note"] = note
         if render:
             out["png"] = _png(result, found, view, size)
     except AicadError as err:

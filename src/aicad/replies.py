@@ -203,6 +203,8 @@ def query_text(out: dict) -> list[str]:
         cells += [f"{k} {fmt(v)}" for k, v in face.items() if k not in skip]
         cells.append(f"tags {', '.join(face.get('tags') or []) or '-'}")
         lines.append("  " + "  ".join(cells))
+    if out.get("note"):
+        lines.append(f"  {out['note']}")
     return lines
 
 

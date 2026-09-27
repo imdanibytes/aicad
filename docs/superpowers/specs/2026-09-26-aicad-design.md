@@ -336,6 +336,7 @@ load file → create the root `Part` with params and overrides → run `build()`
   - **Split:** the face becomes several faces, all carrying the tag, and the set grows. This is valid.
   - **Merge:** the resulting face carries every source tag. This is valid.
   - **Deleted:** the reference resolves to an empty set. That is an error naming the feature that consumed the face.
+    - `measure`, `query` and `inspect` of such a ref say why (`Built.no_face_message`), keeping their codes (`measure`: `not-measurable`; `query`: an empty `faces` with a `note`; `inspect`: a `note`). A placed primitive's `bottom` fused into the face it was placed on reads `bookshelf.foot1.bottom has no face in the result: it was merged into bookshelf.shelf1 when the feature was placed; did you mean bookshelf.foot1.top?`: the opposite role is suggested when it has a face, since role names follow the placement (the face table above). A face a later feature consumed reads `... it was consumed by a later feature, <feature>`, with no suggestion.
 - Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
 - **Anchoring uses nominal frames (decided during milestone 1a).**
   - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.

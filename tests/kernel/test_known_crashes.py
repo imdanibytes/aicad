@@ -8,6 +8,7 @@ translates a fuzz program (kept here, as found) into DSL features that make
 the same kernel calls. `tests/test_worker.py` checks the full crash result
 (the feature named, its source line, the next request succeeding).
 """
+import re
 import shutil
 from pathlib import Path
 
@@ -40,4 +41,5 @@ def test_fillet_on_thin_shell_is_a_kernel_crash(tmp_path):
         reply = client.build("parts/crash.py", root=str(root))
     codes = [d["code"] for d in reply["result"]["diagnostics"]]
     assert codes == ["kernel-crash"], reply["text"]
-    assert "(SIG" in reply["result"]["diagnostics"][0]["message"]  # any fatal signal (SIGSEGV on macOS)
+    # any fatal signal (SIGSEGV on macOS), including one Python has no name for
+    assert re.search(r"\((SIG[A-Z0-9]+|signal \d+)\)", reply["result"]["diagnostics"][0]["message"])

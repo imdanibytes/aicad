@@ -3,9 +3,13 @@ a subprocess speaking JSON lines, with progress before each feature, so an
 OpenCascade segfault or a hang becomes a `kernel-crash` / `kernel-timeout`
 result naming the feature, and the next request gets a fresh worker."""
 import json
+import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -179,6 +183,48 @@ def test_close_stops_the_worker():
     client.close()  # idempotent
 
 
+# Any fatal signal: SIGSEGV on macOS, but other systems may abort instead,
+# and `signal_name` falls back to `signal N` for one Python has no name for.
+FATAL_SIGNAL = re.compile(r"\((SIG[A-Z0-9]+|signal \d+)\)")
+
+
+@pytest.mark.parametrize("returncode, name", [(-11, "SIGSEGV"), (-6, "SIGABRT"), (-9, "SIGKILL"), (-200, "signal 200")])
+def test_any_negative_return_code_is_named_as_a_fatal_signal(returncode, name):
+    from aicad.client import signal_name
+
+    assert signal_name(returncode) == name
+    assert FATAL_SIGNAL.search(f"crashed ({signal_name(returncode)}); restarted")
+
+
+def test_signal_name_of_an_ordinary_exit():
+    from aicad.client import signal_name
+
+    assert signal_name(3) == "exit code 3"
+    assert not FATAL_SIGNAL.search(f"({signal_name(3)})")
+
+
+def test_a_worker_killed_mid_build_is_a_kernel_crash_with_its_signal(worker_project, enclosure):
+    """The crash path without crashing OpenCascade (no crash dialog): the
+    worker is killed from outside while it sleeps in `build()`."""
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=120) as client:
+        client.ping()
+        pid = client.pid
+        killer = threading.Timer(2.0, os.kill, (pid, signal.SIGKILL))
+        killer.start()
+        try:
+            reply = client.build("parts/sleepy.py", root=str(worker_project))
+        finally:
+            killer.cancel()
+        [d] = reply["result"]["diagnostics"]
+        assert d["code"] == "kernel-crash" and d["level"] == "error"
+        assert FATAL_SIGNAL.search(d["message"]), d["message"]
+        again = client.build("parts/enclosure.py", root=str(enclosure))
+        assert again["result"]["ok"], again["text"]
+        assert client.pid != pid
+
+
 @pytest.mark.crash
 def test_an_occt_segfault_is_a_kernel_crash_naming_the_feature(worker_project, enclosure):
     from aicad.client import WorkerClient
@@ -190,8 +236,9 @@ def test_an_occt_segfault_is_a_kernel_crash_naming_the_feature(worker_project, e
         assert d["code"] == "kernel-crash" and d["level"] == "error"
         assert d["path"] == "thin_shell_fillet.round"
         assert d["source"] == f"{worker_project / 'parts' / 'crash.py'}:15"
-        assert d["message"] == (
-            "OpenCascade crashed while evaluating thin_shell_fillet.round (SIGSEGV); the worker was restarted. "
+        assert FATAL_SIGNAL.search(d["message"]), d["message"]
+        assert FATAL_SIGNAL.sub("(SIG)", d["message"]) == (
+            "OpenCascade crashed while evaluating thin_shell_fillet.round (SIG); the worker was restarted. "
             "Try different dimensions for this feature."
         )
         assert reply["text"].splitlines()[0].startswith("parts/crash.py:15  thin_shell_fillet.round  error")

@@ -29,8 +29,8 @@ def test_to_dict_has_every_field_and_renders_quantities():
         "path": "shelf.wall",
         "source": "shelf.py:3",
         "message": "wall too thin",
-        "measured": "1.5mm",
-        "expected": "2mm",
+        "measured": {"value": 1.5, "unit": "mm"},
+        "expected": {"value": 2.0, "unit": "mm"},
     }
 
 

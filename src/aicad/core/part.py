@@ -32,8 +32,8 @@ _overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
 
 
 # A progress hook (or None): `on_stage(stage, part)` is called as `part`
-# starts to record (`"record"`, and again for the outer part when a nested
-# record returns), as the tree is linted (`"lint"`, the root) and before each
+# starts to record (`"record"`, once per part: not again when a nested
+# record returns to its parent), as the tree is linted (`"lint"`, the root) and before each
 # part's `checks()` (`"checks"`). With `aicad.kernel.evaluate`'s `on_part`
 # and `on_feature` (the `"evaluate"` stage), the build worker reports them so
 # a crash or timeout can say what was running (spec §5.6).
@@ -227,7 +227,6 @@ class Part(Node):
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
-            outer = _recording.get()
             _stage("record", self)
             token = _recording.set(self)
             try:
@@ -243,8 +242,6 @@ class Part(Node):
                 raise
             finally:
                 _recording.reset(token)
-                if outer is not None:
-                    _stage("record", outer)  # back in the outer part's build()
         return self
 
     def _inputs(self) -> tuple:

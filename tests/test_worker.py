@@ -148,7 +148,7 @@ def test_a_bad_request_is_answered_and_the_worker_carries_on():
     assert lines[1]["id"] is None and lines[1]["error"]["code"] == "worker-error"
     assert lines[1]["error"]["message"].startswith("a request must be JSON")
     assert lines[2]["id"] == 1 and "unknown action" in lines[2]["error"]["message"]
-    assert lines[3] == {"id": 2, "pong": True, "pid": lines[0]["pid"]}
+    assert lines[3] == {"schema": 1, "id": 2, "pong": True, "pid": lines[0]["pid"]}
 
 
 # --- timeouts and crashes -------------------------------------------------------------------------
@@ -299,7 +299,8 @@ def test_sys_exit_through_the_worker_is_the_same_user_code_error_without_a_resta
         reply = client.build(target, root=str(worker_project))
         codes = [d["code"] for d in reply["result"]["diagnostics"]] + [c["code"] for c in reply["result"]["checks"]]
         assert "kernel-crash" not in codes and "user-code-error" in codes
-        assert {k: v for k, v in reply["result"].items() if k != "cache"} == local.to_dict()
+        assert {k: v for k, v in reply["result"].items() if k != "cache"} == {
+            k: v for k, v in local.to_dict().items() if k != "cache"}
         assert client.pid == pid
 
 
@@ -487,7 +488,8 @@ def test_a_project_target_still_caches_on_disk(worker, enclosure):
 def test_a_malformed_build_request_is_a_structured_worker_error(worker, enclosure, field, value, message):
     request = {"id": 4, "action": "build", "target": "parts/enclosure.py", "root": str(enclosure), field: value}
     reply = _handle(worker, request)
-    assert reply == {"id": 4, "error": {"type": "WorkerError", "code": "worker-error", "message": message}}
+    assert reply == {"schema": 1, "id": 4,
+                     "error": {"type": "WorkerError", "code": "worker-error", "message": message, "traceback": None}}
     assert _handle(worker, {"id": 5, "action": "ping"})["pong"] is True
 
 

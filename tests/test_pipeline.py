@@ -183,7 +183,7 @@ def test_to_dict_is_strict_json(result):
     assert out["ok"] is False
     failed = [c for c in out["checks"] if c["status"] == "fail"]
     assert [(c["name"], c["measured"], c["expected"], c["code"]) for c in failed] == [
-        ("pcb headroom", "8.4mm", ">= 12mm", None),
+        ("pcb headroom", {"value": 8.4, "unit": "mm"}, ">= 12mm", None),
     ]
     fit = next(c for c in out["checks"] if c["name"] == "fits(pcb, case)")
-    assert fit["measured"] == "5mm" and len(fit["location"]) == 3
+    assert fit["measured"] == {"value": pytest.approx(5.0), "unit": "mm"} and len(fit["location"]) == 3

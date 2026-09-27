@@ -36,7 +36,7 @@ from functools import lru_cache
 
 from aicad.checks import CheckResult
 from aicad.core.part import Part, _overrides, _stage
-from aicad.diagnostics import ALLOWABLE, ERROR, INFO, Diagnostic, format_result, sort_diagnostics
+from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -53,12 +53,15 @@ class BuildResult:
     failed check; warnings and info never fail a build. `cache` is
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
     cache (empty lists when it failed before evaluating anything, e.g. a
-    loading error; a part whose own body failed is a miss), else None."""
+    loading error; a part whose own body failed is a miss), else None.
+    `root` is the project root (`build_file()` sets it): the text form shows
+    sources relative to it, or to the working directory when it is None."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
     cache: dict | None = None
+    root: str | os.PathLike | None = None
 
     @property
     def ok(self) -> bool:
@@ -67,17 +70,19 @@ class BuildResult:
         )
 
     def to_dict(self) -> dict:
-        """JSON-ready: diagnostics errors first (as in the text form), every
-        check result (passed ones too), sources as recorded (absolute paths),
-        and the cache hits and misses when the build used a cache."""
-        out = {
+        """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
+        "checks", "cache"}`. Diagnostics errors first (as in the text form),
+        every check result (passed ones too), sources as recorded (absolute
+        paths), and `cache` the hits and misses, or None for a build without
+        a cache."""
+        return {
+            "schema": SCHEMA,
             "ok": self.ok,
             "diagnostics": [d.to_dict() for d in sort_diagnostics(self.diagnostics)],
             "checks": [c.to_dict() for c in self.checks],
+            "cache": ({"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
+                      if self.cache is not None else None),
         }
-        if self.cache is not None:
-            out["cache"] = {"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
-        return out
 
     def __str__(self) -> str:
         return format_result(self)
@@ -337,7 +342,7 @@ def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic |
         d = err.to_dict()
         return Diagnostic(
             ERROR, d["code"], d["path"] or part_path or root.path, d["message"],
-            source=d["source"] or user_source or root._source, measured=d["measured"], expected=d["expected"],
+            source=d["source"] or user_source or root._source, measured=err.measured, expected=err.expected,
             cause=d.get("cause"), detail=detail,
         )
     if not is_user:

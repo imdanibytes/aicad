@@ -35,7 +35,7 @@ from OCP.GProp import GProp_GProps
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.part import Part, _stage
-from aicad.core.units import Quantity, mm
+from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal
@@ -221,7 +221,7 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
     thickness, so a passing check still reports it). No wall found (no
     opposite flat faces) passes with nothing measured."""
     limit = decl.t if decl.t is not None else profile.min_wall
-    expected = f">= {limit}"
+    expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
     for built, shape in _local_bodies(node):
         for thickness, _a, _b, mid in thin_walls(shape, math.inf):
@@ -242,7 +242,7 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     subtree, each as modelled and on its own plate. No downward face
     measures 0deg."""
     limit = decl.a if decl.a is not None else profile.max_overhang
-    expected = f"<= {limit}"
+    expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
         for angle, face in overhangs(shape, profile.print_direction, -1.0):
@@ -353,14 +353,15 @@ def _named_faces(built: Built, body):
         yield face, " / ".join(sorted(map(str, tags))) if tags else built.part.path
 
 
-def _volume_text(v: float) -> str:
-    return f"{0.0 if v <= _EPS else v:g}mm³"
+def _volume(v: float) -> Quantity:
+    """An overlap volume in mm³, 0 below `_EPS`."""
+    return Quantity(0.0 if v <= _EPS else float(v), "volume")
 
 
 def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
     sa, sb = _shape(a), _shape(b)
     overlap, where = _common(sa, sb)
-    measured, expected = _volume_text(overlap), "0mm³"
+    measured, expected = _volume(overlap), Quantity(0.0, "volume")
     if overlap > _EPS:
         return _result(node, decl, FAIL, f"{a.part.path} and {b.part.path} overlap by {measured}", measured, expected,
                        location=where)
@@ -378,13 +379,13 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
     clear = _clearance(xs, faces, _mated_faces(node, x, inside))
     measured = clear[0] * mm if clear is not None else None
-    expected = f">= {decl.margin}"
+    expected = Bound(">=", decl.margin)
     location = where if where is not None else clear[2] if clear is not None else None
     problems = []
     if outside:
         problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
     if overlap > _EPS:
-        problems.append(f"interferes with {inside.part.path} by {_volume_text(overlap)}")
+        problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
     if clear is not None and clear[0] < decl.margin.value - _EPS:
         problems.append(f"is {measured} from {clear[1]}, expected {expected}")
     if problems:

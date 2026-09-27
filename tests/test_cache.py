@@ -86,7 +86,7 @@ def test_the_same_instance_hits_too():
 def test_without_a_cache_the_result_has_no_cache_stats():
     result = build(Cap())
     assert result.cache is None
-    assert "cache" not in result.to_dict()
+    assert result.to_dict()["cache"] is None
     cached = build(Cap(), cache=BuildCache(None))
     assert cached.to_dict()["cache"] == {"hits": [], "misses": ["cap"]}
 

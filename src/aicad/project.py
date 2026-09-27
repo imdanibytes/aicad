@@ -53,9 +53,7 @@ from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
-from aicad.profile import Profile, expected_quantity, find_profile, parse_quantity
-
-PROJECT_FILE = "project.toml"
+from aicad.profile import PROJECT_FILE, Profile, expected_quantity, find_profile, find_root, parse_quantity
 
 
 class ProjectError(AicadError):
@@ -70,17 +68,6 @@ class OverrideError(AicadError):
     parameter's kind."""
 
     code = "bad-override"
-
-
-def find_root(start: str | os.PathLike) -> Path:
-    """The nearest ancestor of `start` (a file or directory; itself
-    included) holding a `project.toml`, or `start`'s directory if none does."""
-    start = Path(start).resolve()
-    first = start if start.is_dir() else start.parent
-    for directory in (first, *first.parents):
-        if (directory / PROJECT_FILE).is_file():
-            return directory
-    return first
 
 
 # --- loading -------------------------------------------------------------------------------------
@@ -542,7 +529,9 @@ def build_file(
     and so is user code calling `sys.exit()` (`user-code-error`).
     `cache` (an `aicad.cache.BuildCache`) and `debug` (error diagnostics
     carry `detail`, the formatted exception chain) are passed on to
-    `aicad.build()`; with `debug` a loading error carries a `detail` too."""
+    `aicad.build()`; with `debug` a loading error carries a `detail` too.
+    The result's `root` is the project root, so its text form (`str()`)
+    shows sources relative to it."""
     caller = sys._getframe(1)
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
@@ -565,5 +554,8 @@ def build_file(
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
                 raise
-            return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None)
-        return build(part, profile, overrides=plan, cache=cache, debug=debug)
+            return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
+                               root=root)
+        result = build(part, profile, overrides=plan, cache=cache, debug=debug)
+        result.root = root
+        return result

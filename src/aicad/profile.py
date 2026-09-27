@@ -2,8 +2,11 @@
 
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
 `project.toml` next to the user's part files; missing keys fall back to
-defaults that suit a generic 0.4 mm FDM printer."""
+defaults that suit a generic 0.4 mm FDM printer. `find_root(start)` finds
+the project root (the directory holding `project.toml`); it lives here,
+not in `aicad.project`, so the pure client can find it too."""
 import math
+import os
 import re
 import tomllib
 from contextlib import contextmanager
@@ -192,6 +195,20 @@ def load_profile(path: Path | None) -> Profile:
         kwargs["fits"] = fits
 
     return Profile(**kwargs)
+
+
+PROJECT_FILE = "project.toml"
+
+
+def find_root(start: str | os.PathLike) -> Path:
+    """The nearest ancestor of `start` (a file or directory; itself
+    included) holding a `project.toml`, or `start`'s directory if none does."""
+    start = Path(start).resolve()
+    first = start if start.is_dir() else start.parent
+    for directory in (first, *first.parents):
+        if (directory / PROJECT_FILE).is_file():
+            return directory
+    return first
 
 
 def find_profile(start: Path) -> Profile:

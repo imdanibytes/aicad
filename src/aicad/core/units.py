@@ -1,5 +1,6 @@
 """Unit-carrying quantities. Lengths are stored in millimetres, angles in
-degrees. Bare numbers are never silently treated as lengths: `40` is an
+degrees, areas in mm² and volumes in mm³ (the last two are measured, never
+parameters). Bare numbers are never silently treated as lengths: `40` is an
 error where a length is expected, `40*mm` is not.
 
 Arithmetic errors are aicad errors or Python's own: dividing by zero (a
@@ -20,13 +21,18 @@ class UnitError(AicadError, TypeError):
     code = "unit-mismatch"
 
 
-_SYMBOL = {"length": "mm", "angle": "deg"}
+_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³"}
+# the unit in structured output (`to_plain()`): ASCII, so a client can match it
+_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3"}
 
 
 @dataclass(frozen=True)
 class Quantity:
+    """`str()` reads `3mm`, `1000mm³`; `to_plain()` gives the structured
+    form `{"value": 3.0, "unit": "mm"}` (units `mm`, `deg`, `mm2`, `mm3`)."""
+
     value: float
-    dim: str  # "length" | "angle"
+    dim: str  # "length" | "angle" | "area" | "volume"
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:
@@ -85,6 +91,34 @@ class Quantity:
     def __str__(self) -> str:
         return f"{self.value:g}{_SYMBOL[self.dim]}"
 
+    def to_plain(self) -> dict:
+        return {"value": float(self.value), "unit": _UNIT[self.dim]}
+
+
+OPS = ("<", "<=", ">", ">=", "==")
+
+
+@dataclass(frozen=True)
+class Bound:
+    """An expected value that is a limit: `Bound(">=", 4*mm)` reads
+    `>= 4mm` and is `{"op": ">=", "value": {"value": 4.0, "unit": "mm"}}`
+    in structured output. `value` is a Quantity, a number, or a tuple of
+    Quantities (a size, read `220mm x 220mm x 250mm`)."""
+
+    op: str
+    value: object
+
+    def __post_init__(self):
+        if self.op not in OPS:
+            raise AicadError(f"a bound's op must be one of {', '.join(OPS)}, got {self.op!r}", code="bad-diagnostic")
+
+    def __str__(self) -> str:
+        value = " x ".join(map(str, self.value)) if isinstance(self.value, tuple) else str(self.value)
+        return f"{self.op} {value}"
+
+    def to_plain(self) -> dict:
+        return {"op": self.op, "value": self.value}  # `_plain` renders the value
+
 
 def _number(k: object) -> bool:
     """A plain real number (not a bool, not a Quantity)."""
@@ -129,6 +163,7 @@ def positive(value: object, what: str, source: str | None = None) -> float:
     mm_value = to_mm(value, what, source)
     if not mm_value > 0:
         raise UnitError(
-            f"{what}: must be > 0, got {value}", code="invalid-size", source=source, measured=value, expected="> 0"
+            f"{what}: must be > 0, got {value}", code="invalid-size", source=source, measured=value,
+            expected=Bound(">", 0),
         )
     return mm_value

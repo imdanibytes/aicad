@@ -37,7 +37,7 @@ from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.core.part import Part, Port
-from aicad.core.units import Quantity, deg, mm
+from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
@@ -224,7 +224,7 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
             WARNING, "thin-wall", part,
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
             f"(min {profile.min_wall}; heuristic: opposite flat faces)",
-            source(face_a, face_b), measured=sep, expected=f">= {profile.min_wall}", location=mid,
+            source(face_a, face_b), measured=sep, expected=Bound(">=", profile.min_wall), location=mid,
         ))
     return diags
 
@@ -286,7 +286,7 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
             WARNING, "potential-overhang", part,
             f"{name(face)} overhangs {measured} from vertical "
             f"(max {profile.max_overhang}; heuristic: ignores bridges/supports)",
-            source(face), measured=measured, expected=f"<= {profile.max_overhang}", location=centroid(face),
+            source(face), measured=measured, expected=Bound("<=", profile.max_overhang), location=centroid(face),
         ))
     return diags
 
@@ -303,12 +303,13 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
     over = [axis for axis, s, lim in zip("xyz", size, limit) if s > lim + _EPS]
     if not over:
         return []
-    measured = " x ".join(str(s * mm) for s in size)
-    expected = " x ".join(str(q) for q in profile.build_volume)
+    measured = tuple(s * mm for s in size)
+    expected = Bound("<=", tuple(profile.build_volume))
     return [_diag(
         WARNING, "exceeds-build-volume", part,
-        f"body is {measured}, larger than the build volume {expected} along {', '.join(over)}",
-        measured=measured, expected=f"<= {expected}", location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+        f"body is {' x '.join(map(str, measured))}, larger than the build volume "
+        f"{' x '.join(map(str, profile.build_volume))} along {', '.join(over)}",
+        measured=measured, expected=expected, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
     )]
 
 

@@ -5,33 +5,35 @@ server) never evaluates geometry itself: it runs builds here, through
 `aicad.client.WorkerClient`, and restarts the worker when it dies.
 
 Protocol: JSON lines. Requests are read from stdin; replies are written to
-stdout, one JSON object per line, each flushed at once.
+stdout, one JSON object per line, each flushed at once. Every reply carries
+`"schema": 1` (spec §5.6 has the full schema):
 
-- On start, once aicad is imported: `{"ready": true, "pid": <pid>}`.
-- `{"id": n, "action": "ping"}` -> `{"id": n, "pong": true, "pid": <pid>}`.
+- On start, once aicad is imported: `{"schema": 1, "ready": true, "pid": <pid>}`.
+- `{"id": n, "action": "ping"}` -> `{"schema": 1, "id": n, "pong": true, "pid": <pid>}`.
 - `{"id": n, "action": "build", "target": str, "overrides": {...} | null,
   "root": str | null, "cwd": str | null, "debug": bool (optional, default
-  false)}` -> progress lines `{"id": n, "progress": {"stage": stage,
-  "part": path, "feature": path (evaluate only), "source": src}}`: stage
-  `record` as each part starts its `build()` (and again for the outer part
-  when a nested record returns), `evaluate` before each part's body and
-  before each feature, `lint` once (the root), `checks` before each part's
-  `checks()`; then
-  `{"id": n, "result": BuildResult.to_dict(), "text": format_result(result,
-  root=root), "cache": {"dir", "entries", "memory_bytes"}}`. A relative
-  target is relative to `root`, else to `cwd` (the client's working
-  directory; the worker changes to it);
-  `debug` is passed to `build_file` (error diagnostics carry `detail`);
-  `root` defaults to `find_root()` of the target (as in `build_file`).
+  false)}` -> progress lines `{"schema": 1, "id": n, "progress": {"stage":
+  stage, "part": path, "feature": path (evaluate only), "source": src}}`:
+  stage `record` once as each part starts its `build()`, `evaluate` before
+  each part's body and before each feature, `lint` once (the root),
+  `checks` before each part's `checks()`; then
+  `{"schema": 1, "id": n, "result": BuildResult.to_dict(), "text":
+  format_result(result, root=root), "cache": {"dir", "entries",
+  "memory_bytes"}}`. A relative target is relative to `root`, else to `cwd`
+  (the client's working directory; the worker changes to it); `debug` is
+  passed to `build_file` (error diagnostics carry `detail`); `root`
+  defaults to `find_root()` of the target (as in `build_file`), and the
+  text shows sources relative to it.
 - User code calling `sys.exit()` is a `user-code-error` in the result
   (`build_file` turns it into one; the worker guards against one escaping
   anyway), so user code never ends the worker.
-- A malformed request (not JSON, not an object, an unknown action, a field
-  of the wrong type: `overrides` not an object, `root`/`cwd` not a string,
-  `cwd` not a directory, `debug` not a bool) -> `{"id": n | null, "error":
-  {"type": "WorkerError", "code": "worker-error", "message"}}`. A bug in
-  aicad raising out of `build_file` -> `{"id": n, "error": {"type",
-  "message", "traceback"}}`. Either way the worker carries on.
+- A request that cannot be served -> `{"schema": 1, "id": n | null,
+  "error": {"type", "code": "worker-error", "message", "traceback"}}`: a
+  malformed one (not JSON, not an object, an unknown action, a field of the
+  wrong type: `overrides` not an object, `root`/`cwd` not a string, `cwd`
+  not a directory, `debug` not a bool) has `type` `WorkerError` and
+  `traceback` null; a bug in aicad raising out of `build_file` has the
+  exception's type and its traceback. Either way the worker carries on.
 
 Stdout carries nothing but protocol lines: at start the real stdout file
 descriptor is duplicated for the protocol, and fd 1 (and `sys.stdout`) is
@@ -52,6 +54,7 @@ import sys
 import traceback
 
 from aicad.client import WorkerError
+from aicad.diagnostics import SCHEMA
 
 
 def _protocol_streams():
@@ -77,7 +80,8 @@ class Worker:
         self.cache = BuildCache(None)
 
     def send(self, message: dict) -> None:
-        self.out.write(json.dumps(message, separators=(",", ":")) + "\n")
+        """Write one protocol line: `message` with `"schema"` first."""
+        self.out.write(json.dumps({"schema": SCHEMA, **message}, separators=(",", ":"), allow_nan=False) + "\n")
         self.out.flush()
 
     def handle(self, line: str) -> None:
@@ -98,12 +102,9 @@ class Worker:
             else:
                 raise WorkerError(f"unknown action {action!r} (expected 'build' or 'ping')")
         except WorkerError as err:  # a malformed request: answered plainly
-            self.send({"id": request_id, "error": {"type": type(err).__name__, "code": err.code, "message": str(err)}})
+            self.send({"id": request_id, "error": _error(err, None)})
         except Exception as err:  # an aicad bug: answered with its traceback, and the worker carries on
-            self.send({
-                "id": request_id,
-                "error": {"type": type(err).__name__, "message": str(err), "traceback": traceback.format_exc()},
-            })
+            self.send({"id": request_id, "error": _error(err, traceback.format_exc())})
 
     def build(self, request_id, request: dict) -> None:
         import aicad.project
@@ -135,7 +136,7 @@ class Worker:
                                               debug=debug)
         except SystemExit as err:  # second guard: user code must never end the worker
             result = _exit_result(err, target)
-            result.cache = {"hits": [], "misses": []}
+            result.cache, result.root = {"hits": [], "misses": []}, root
         finally:
             on_feature.reset(feature_token)
             on_part.reset(part_token)
@@ -150,6 +151,14 @@ class Worker:
                 "memory_bytes": self.cache.memory_bytes,
             },
         })
+
+
+def _error(err: Exception, trace: str | None) -> dict:
+    """An `error` reply's body: always a `worker-error` (for the client,
+    a `WorkerError`); `type` is the exception's class (`WorkerError` for a
+    malformed request, e.g. `RuntimeError` for an aicad bug), `traceback`
+    None for a malformed request."""
+    return {"type": type(err).__name__, "code": WorkerError.code, "message": str(err), "traceback": trace}
 
 
 def _build_request(request: dict) -> tuple:

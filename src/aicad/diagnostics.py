@@ -9,6 +9,10 @@ from dataclasses import dataclass
 
 from aicad.errors import AicadError, _plain
 
+# The version of the structured output (`BuildResult.to_dict()` and every
+# worker message carry it as `"schema"`); spec §4.3, §5.6.
+SCHEMA = 1
+
 ERROR = "error"
 WARNING = "warning"
 INFO = "info"
@@ -143,7 +147,9 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     """The compact text form of a `BuildResult`: one line per item, errors,
     then failed checks, then warnings, then info (passed checks are only
     counted), columns separated by two spaces and left-aligned. Sources are
-    shown relative to `root` (default: the working directory) when under it.
+    shown relative to `root` when under it: by default the result's own
+    `root` (the project root `build_file()` found), else the working
+    directory.
     Newlines in a cell read ` ⏎ `; identical diagnostics (same level, code,
     path, source and message) share one row with a ` (×N)` suffix.
 
@@ -154,6 +160,8 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
 
     A diagnostic's `detail` (only a debug build records one) follows its
     row, each line indented by four spaces."""
+    if root is None:
+        root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passed = len(result.checks) - len(failed)

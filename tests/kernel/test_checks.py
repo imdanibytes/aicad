@@ -12,7 +12,7 @@ from aicad.checks import CheckResult, check, fits, max_overhang, min_wall, no_in
 from aicad.core.features import Box, Shell
 from aicad.core.graph import EncapsulationError
 from aicad.core.part import Part, mate
-from aicad.core.units import Length, deg, mm
+from aicad.core.units import Length, Quantity, deg, mm
 from aicad.errors import AicadError
 from aicad.kernel import measure
 from aicad.kernel.evaluate import evaluate
@@ -75,7 +75,7 @@ def test_check_result_to_dict():
         "path": "shelf",
         "source": "parts/shelf.py:9",
         "message": "measured 3.1mm, expected >= 4mm",
-        "measured": "3.1mm",
+        "measured": {"value": 3.1, "unit": "mm"},
         "expected": ">= 4mm",
         "code": None,
         "location": None,
@@ -119,7 +119,7 @@ def test_min_wall_passes_with_thinnest_wall_measured():
     r = only(run(Plate(t=2 * mm)), "min_wall")
     assert r.status == "pass" and r.path == "plate"
     assert r.measured.value == pytest.approx(2.0) and r.measured.dim == "length"
-    assert r.expected == ">= 0.8mm"
+    assert str(r.expected) == ">= 0.8mm"
     assert r.source.endswith(f"{HERE}:{Plate.checks.__code__.co_firstlineno + 1}")
 
 
@@ -127,13 +127,13 @@ def test_min_wall_fails_on_thin_plate():
     r = only(run(Plate(t=0.5 * mm)), "min_wall")
     assert r.status == "fail"
     assert r.measured.value == pytest.approx(0.5)
-    assert r.expected == ">= 0.8mm"
+    assert str(r.expected) == ">= 0.8mm"
     assert "0.5mm" in r.message
 
 
 def test_min_wall_uses_explicit_limit_over_profile():
     r = only(run(StrictPlate(t=2 * mm)), "min_wall")
-    assert r.status == "fail" and r.expected == ">= 3mm"
+    assert r.status == "fail" and str(r.expected) == ">= 3mm"
     assert r.measured.value == pytest.approx(2.0)
 
 
@@ -164,7 +164,7 @@ def test_max_overhang_fails_on_bridge():
     r = only(run(TBridge()), "max_overhang")
     assert r.status == "fail" and r.path == "t_bridge"
     assert r.measured.value == pytest.approx(90.0) and r.measured.dim == "angle"
-    assert r.expected == "<= 45deg"
+    assert str(r.expected) == "<= 45deg"
     assert "90deg" in r.message
 
 
@@ -172,7 +172,7 @@ def test_max_overhang_passes_on_plate_resting_on_the_bed():
     r = only(run(FlatPlate()), "max_overhang")
     assert r.status == "pass"
     assert r.measured.value == pytest.approx(0.0) and r.measured.dim == "angle"
-    assert r.expected == "<= 30deg"
+    assert str(r.expected) == "<= 30deg"
 
 
 def test_max_overhang_follows_profile():
@@ -222,14 +222,14 @@ class Stack(Part):
 def test_no_interference_fails_with_overlap_volume():
     r = only(run(Clash()), "no_interference(a, b)")
     assert r.status == "fail" and r.path == "clash"
-    assert r.measured == "1000mm³"
-    assert r.expected == "0mm³"
+    assert r.measured.dim == "volume" and str(r.measured) == "1000mm³"
+    assert r.expected == Quantity(0.0, "volume")
 
 
 def test_no_interference_passes_for_flush_contact_on_placed_solids():
     r = only(run(Stack()), "no_interference(a, b)")
     assert r.status == "pass"
-    assert r.measured == "0mm³"
+    assert r.measured == Quantity(0.0, "volume")
 
 
 # --- fits ----------------------------------------------------------------------------
@@ -279,7 +279,7 @@ def test_fits_ignores_the_faces_the_board_rests_on():
     r = only(run(Device()), "fits(pcb, shell)")
     assert r.status == "pass" and r.path == "device"
     assert r.measured.value == pytest.approx(5.0) and r.measured.dim == "length"
-    assert r.expected == ">= 2mm"
+    assert str(r.expected) == ">= 2mm"
     assert r.message == (
         "device.pcb fits inside device.shell, 5mm clear of device.shell.hollow.inner[device.shell.body.back]"
     )
@@ -496,7 +496,7 @@ def test_check_fails_with_measured_and_expected():
     assert r.status == "fail"
     assert r.measured == 3.1 * mm
     assert r.message == "measured 3.1mm, expected >= 4mm"
-    assert r.to_dict()["measured"] == "3.1mm"
+    assert r.to_dict()["measured"] == {"value": 3.1, "unit": "mm"}
 
 
 # --- recursion, encapsulation, errors ------------------------------------------------

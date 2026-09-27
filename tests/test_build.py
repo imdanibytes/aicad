@@ -705,7 +705,7 @@ def test_text_form_renders_values_like_to_dict():
     [r] = result.checks
     assert r.message == "measured (10mm, 20mm), expected sized.body"
     out = json.loads(json.dumps(result.to_dict()))
-    assert out["checks"][0]["measured"] == ["10mm", "20mm"]
+    assert out["checks"][0]["measured"] == [{"value": 10.0, "unit": "mm"}, {"value": 20.0, "unit": "mm"}]
     assert out["checks"][0]["expected"] == "sized.body"
 
 
@@ -730,7 +730,7 @@ def test_to_dict_is_json_serialisable():
     for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
         out = result.to_dict()
         json.loads(json.dumps(out, allow_nan=False))
-        assert set(out) == {"ok", "diagnostics", "checks"}
+        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache"}
         assert out["ok"] is result.ok
 
 
@@ -744,8 +744,8 @@ def test_to_dict_is_json_safe_for_any_measured_value():
         for out in (d.to_dict(), c.to_dict()):
             json.dumps(out)
     d = Diagnostic("warning", "thin-wall", "block", "m", measured=values[0], expected=values[2])
-    assert d.to_dict()["measured"] == ["10mm", "20mm"]
-    assert d.to_dict()["expected"] == {"a": "1mm", "3": ["2mm"]}
+    assert d.to_dict()["measured"] == [{"value": 10.0, "unit": "mm"}, {"value": 20.0, "unit": "mm"}]
+    assert d.to_dict()["expected"] == {"a": {"value": 1.0, "unit": "mm"}, "3": [{"value": 2.0, "unit": "mm"}]}
     assert Diagnostic("info", "x", "b", "m", measured=part.body).to_dict()["measured"] == "block.body"
     assert Diagnostic("info", "x", "b", "m", measured=[1, 2.5, None, True]).to_dict()["measured"] == [1, 2.5, None, True]
 

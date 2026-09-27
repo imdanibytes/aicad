@@ -6,8 +6,9 @@ build that hangs, costs one worker process and never the caller:
 
     with WorkerClient() as client:
         reply = client.build("parts/enclosure.py", overrides={"wall": "3mm"}, root=".")
+        reply["schema"]   # 1
         reply["result"]   # BuildResult.to_dict()
-        reply["text"]     # format_result(result, root=root)
+        reply["text"]     # format_result(result, root=<the project root>)
         reply["cache"]    # the worker's cache: dir, entries, memory_bytes
 
 - The worker starts lazily, on the first request, and is reused.
@@ -32,8 +33,9 @@ import threading
 import time
 from pathlib import Path
 
-from aicad.diagnostics import ERROR, Diagnostic, format_result
+from aicad.diagnostics import ERROR, SCHEMA, Diagnostic, format_result
 from aicad.errors import AicadError
+from aicad.profile import find_root
 
 KERNEL_CRASH = "kernel-crash"
 KERNEL_TIMEOUT = "kernel-timeout"
@@ -218,10 +220,11 @@ class WorkerClient:
               root: str | os.PathLike | None = None, *, debug: bool = False) -> dict:
         """Build `target` in the worker, as `aicad.project.build_file` would
         (a relative `target` is relative to `root`, else to the current
-        directory): `{"result": BuildResult.to_dict(), "text": str, "cache":
-        dict | None}`. A crash, exit or timeout is a result with a single
-        `kernel-crash` / `worker-exit` / `kernel-timeout` error
-        (`failure_diagnostic`), and `"cache": None`.
+        directory): `{"schema": 1, "result": BuildResult.to_dict(), "text":
+        str, "cache": dict | None}`, the text relative to the project root.
+        A crash, exit or timeout is a result with a single `kernel-crash` /
+        `worker-exit` / `kernel-timeout` error (`failure_diagnostic`), and
+        `"cache": None`.
         With `debug`, error diagnostics carry `detail` (see `aicad.build`)."""
         with self._lock:
             request = {
@@ -239,7 +242,7 @@ class WorkerClient:
             else:
                 code = self._stop(kill=False)
                 diagnostic = failure_diagnostic(progress=last, target=target, returncode=code)
-            return _synthetic(diagnostic, root)
+            return _synthetic(diagnostic, root, target)
 
 
 _EOF = object()
@@ -319,9 +322,27 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
     return Diagnostic(ERROR, code, _where(progress, target), message, source=source)
 
 
-def _synthetic(diagnostic: Diagnostic, root) -> dict:
+def _display_root(root, target: str | None) -> Path | None:
+    """The root the text form is relative to, as the worker would find it:
+    `root` if given, else the project root above `target` (relative to the
+    working directory), else None (the working directory)."""
+    if root is not None:
+        return Path(root).resolve()
+    if target is None:
+        return None
+    file, sep, name = target.rpartition(":")
+    path = Path(file if sep and name.isidentifier() else target)
+    return find_root(path if path.is_absolute() else Path.cwd() / path)
+
+
+def _synthetic(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
+    """The reply for a build the worker never answered: the shape of a
+    worker `result` reply (`BuildResult.to_dict()` with the one error, no
+    cache), its text relative to the project root."""
     return {
-        "result": {"ok": False, "diagnostics": [diagnostic.to_dict()], "checks": []},
-        "text": format_result(_Result(diagnostic), root=root),
+        "schema": SCHEMA,
+        "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
+                   "cache": None},
+        "text": format_result(_Result(diagnostic), root=_display_root(root, target)),
         "cache": None,
     }

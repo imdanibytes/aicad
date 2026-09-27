@@ -2,7 +2,7 @@
 parent's own body."""
 import pytest
 
-from aicad.core.features import Box
+from aicad.core.features import Box, Shell
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, mate
 from aicad.core.units import mm
@@ -209,3 +209,56 @@ def test_two_level_forwarding_in_one_call():
     hinge = one(built, e.lid_hinge.ref)
     assert centroid(hinge) == pytest.approx(centroid(rim))
     assert plane_normal(hinge) == pytest.approx(tuple(-n for n in plane_normal(rim)))
+
+
+# --- mate reference errors name the port (final review item 9) ---------------------------------
+
+
+class Hollow(Part):
+    """A shelled box whose `rim` port wrongly names the consumed `body.top`."""
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 10 * mm)
+        self.cavity = Shell(self.body.top, 2 * mm)
+        self.port("rim", self.body.top)  # marker: stale-port
+
+
+class Closed(Part):
+    def build(self):
+        self.hollow = Hollow()
+        self.lid = Lid()
+        mate(self.hollow.rim, self.lid.mount)
+
+
+def test_a_mate_reference_error_names_the_port_and_its_source():
+    from aicad.refs.faceset import ReferenceCardinalityError
+
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(Closed())
+    err = exc.value
+    assert err.path == "closed.hollow.rim"
+    assert str(err) == (
+        "closed.hollow.rim: closed.hollow.body.top: expected 1 face, got 0 (consumed by 'closed.hollow.cavity')"
+    )
+    line = next(i for i, text in enumerate(open(__file__), 1) if "marker: stale-port" in text)
+    assert err.source == f"{__file__}:{line}"
+
+
+def test_a_curved_mate_port_names_the_port():
+    from aicad.core.features import Cylinder
+    from aicad.kernel.tagged import KernelOpError
+
+    class Rod(Part):
+        def build(self):
+            self.body = Cylinder(2 * mm, 10 * mm)
+            self.port("side", self.body.side)
+            self.port("end", self.body.top)
+
+    class Pair(Part):
+        def build(self):
+            self.a, self.b = Rod(), Rod()
+            mate(self.a.side, self.b.end)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Pair())
+    assert str(exc.value) == "pair.a.side: pair.a.body.side is curved; this needs a flat face"

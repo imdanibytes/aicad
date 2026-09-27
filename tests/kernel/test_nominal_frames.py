@@ -237,7 +237,7 @@ def test_mate_on_a_primitive_face_without_a_frame_is_a_missing_frame_error(monke
     with pytest.raises(AicadError) as exc:
         evaluate(stack(False))
     assert exc.value.code == "missing-frame"
-    assert exc.value.path == "stack"
+    assert exc.value.path == "stack.plate.top"  # the mate's port
 
 
 def test_shell_rim_is_derived_and_uses_its_centroid_frame():

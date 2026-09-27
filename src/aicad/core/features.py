@@ -1,7 +1,7 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import Feature, ModelError, Ref
-from aicad.core.part import Port
+from aicad.core.graph import EncapsulationError, Feature, ModelError, Ref
+from aicad.core.part import Port, _recording
 from aicad.core.units import Quantity, mm, positive, to_mm
 
 Offset = tuple[Quantity, Quantity]
@@ -9,12 +9,20 @@ Offset = tuple[Quantity, Quantity]
 
 def _face_refs(feature: Feature, value: object) -> list[Ref]:
     """`value.refs()` for a face reference; a clear ModelError for anything
-    else, above all a Port (whose face is `port.ref`)."""
+    else, above all a Port. A port of the part being recorded has its face
+    at `port.ref`; a child's port cannot be used by a feature at all (its
+    `.ref` is internal to the child), so the advice there is `mate()`."""
     if isinstance(value, Ref):
         return value.refs()
     if isinstance(value, Port):
-        raise ModelError(
-            f"{value} is a port; use {value}.ref for its face, or mate() to join parts",
+        part = feature._owner if feature._owner is not None else _recording.get()
+        if part is None or value.owner is part:
+            raise ModelError(
+                f"{value} is a port; use {value}.ref for its face", path=feature.path, source=feature._source
+            )
+        raise EncapsulationError(
+            f"{value} is a port of the child part {value.owner.path}; a feature can only use {part.path}'s own "
+            f"faces: place {value.owner.path} with mate() instead",
             path=feature.path, source=feature._source,
         )
     raise ModelError(

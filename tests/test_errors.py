@@ -100,10 +100,38 @@ def test_port_passed_to_on():
 
     with pytest.raises(ModelError) as exc:
         Perched().record()
-    assert exc.value.code == "model-error"
+    assert exc.value.code == "encapsulation"
     assert str(exc.value) == (
-        "perched.cap: perched.left.top is a port; use perched.left.top.ref for its face, or mate() to join parts"
+        "perched.cap: perched.left.top is a port of the child part perched.left; a feature can only use "
+        "perched's own faces: place perched.left with mate() instead"
     )
+
+
+def test_own_port_passed_to_on_suggests_ref():
+    class Perched(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.port("top", self.base.top)
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.top)
+
+    with pytest.raises(ModelError) as exc:
+        Perched().record()
+    assert exc.value.code == "model-error"
+    assert str(exc.value) == "perched.cap: perched.top is a port; use perched.top.ref for its face"
+
+
+def test_following_the_port_advice_does_not_loop():
+    """The advice for a child's port is mate(), never `.ref`, which would
+    only be refused as internal to the child."""
+
+    class Perched(Part):
+        def build(self):
+            self.left = Plate()
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.left.top)
+
+    with pytest.raises(ModelError) as exc:
+        Perched().record()
+    assert ".ref" not in str(exc.value) and "mate()" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -122,7 +150,7 @@ def test_port_passed_where_a_face_is_expected(make):
             self.left = Plate()
             self.op = make(self.left.top)
 
-    with pytest.raises(ModelError, match=r"^uses\.op: uses\.left\.top is a port; use uses\.left\.top\.ref for its face"):
+    with pytest.raises(ModelError, match=r"^uses\.op: uses\.left\.top is a port of the child part uses\.left; .* mate\(\)"):
         Uses().record()
 
 
@@ -246,19 +274,20 @@ def test_mate_reference_error_names_the_mating_part():
         def build(self):
             self.body = Box(30 * mm, 20 * mm, 10 * mm)
             self.rib = Box(30 * mm, 4 * mm, 5 * mm).on(self.body.top)
-            self.port("top", self.body.top)
+            self.port("top", self.body.top); Ribbed.line = inspect.currentframe().f_lineno  # noqa: E702
 
     class Rack(Part):
         def build(self):
             self.a, self.b = Ribbed(), Plate()
-            mate(self.a.top, self.b.bottom); Rack.line = inspect.currentframe().f_lineno  # noqa: E702
+            mate(self.a.top, self.b.bottom)
 
     rack = Rack().record()
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(rack)
-    assert str(exc.value) == "rack: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib')"
-    assert exc.value.used_by is rack
-    assert exc.value.source.endswith(f"{HERE}:{Rack.line}")
+    # Named on the port (and the line declaring it), not the assembly.
+    assert str(exc.value) == "rack.a.top: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib')"
+    assert exc.value.used_by is rack.a.top
+    assert exc.value.source.endswith(f"{HERE}:{Ribbed.line}")
 
 
 # --- source locations -------------------------------------------------------------

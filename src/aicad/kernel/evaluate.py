@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
-from aicad.core.part import Mate, Part, mate_target
+from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
@@ -185,6 +185,17 @@ def _mate_order(part: Part) -> list[Mate]:
     return order
 
 
+def _port_frame(built: Built, port: Port) -> Frame:
+    """The flat frame of a mate's port face. A reference error (the port's
+    face was consumed, split, ...) or a curved face is reported on the port
+    itself: its path (`enc.case.rim: ...`) and the line that declared it."""
+    try:
+        faces = built.faces(port.ref)
+        return _flat_frame(built.body_of(port.ref), faces, port.ref, port, port._source)
+    except ReferenceDiagnostic as err:
+        raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
+
+
 def evaluate(part: Part) -> Built:
     part.record()
     body = None
@@ -199,12 +210,7 @@ def evaluate(part: Part) -> Built:
     for m in _mate_order(part):
         moving_child = mate_target(part, m.moving)
         moving_built = built.children[moving_child._name]
-        try:
-            anchor_faces = built.faces(m.anchor.ref)
-            anchor = _flat_frame(built.body_of(m.anchor.ref), anchor_faces, m.anchor.ref, part, m._source)
-            moving_faces = moving_built.faces(m.moving.ref)
-            moving = _flat_frame(moving_built.body_of(m.moving.ref), moving_faces, m.moving.ref, part, m._source)
-        except ReferenceDiagnostic as err:
-            raise err.for_consumer(part, m._source).with_traceback(err.__traceback__) from None
+        anchor = _port_frame(built, m.anchor)
+        moving = _port_frame(moving_built, m.moving)
         built.children[moving_child._name] = moving_built.moved(mate_transform(anchor, moving))
     return built

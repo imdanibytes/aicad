@@ -19,9 +19,9 @@ from OCP.gp import gp_Pnt, gp_Trsf
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
-from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
+from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
+from aicad.kernel.ops import DERIVED_ROLES, box, compound, cylinder, fillet, fuse, holes, moved, shell
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
@@ -118,13 +118,18 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     return faces
 
 
-# Roles that only derived ops produce: fillet `faces`/`face`, shell `inner`/`rim`.
-_DERIVED_ROLES = frozenset({"faces", "face", "inner", "rim"})
+# The op (a `DERIVED_ROLES` key) that evaluates each derived feature type.
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Shell: "shell"}
 
 
 def _is_derived(tag: Tag) -> bool:
-    """A face made by a derived op (fillet, shell), which has no nominal frame."""
-    return tag.source is not None or tag.role in _DERIVED_ROLES
+    """A face made by a derived op (holes, fillet, shell), which has no
+    primitive nominal frame: its feature's op lists its role in
+    `ops.DERIVED_ROLES`, or it names the faces it came from (`source`)."""
+    if tag.source is not None:
+        return True
+    op = _DERIVED_OPS.get(type(tag.feature))
+    return op is not None and tag.role in DERIVED_ROLES[op]
 
 
 def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: str | None = None) -> Frame:
@@ -171,14 +176,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
-        x0, y0, z0, x1, y1, z1 = bounds(body.shape)
-        depth = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
-        minus_n = tuple(-c for c in frame.n)
-        tools = [
-            cylinder(feature, feature.r, depth, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall")
-            for u, v in feature.at
-        ]
-        return cut(body, compound(tools), feature)
+        return holes(body, frame, feature.r, feature.at, feature)
     if isinstance(feature, Fillet):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))

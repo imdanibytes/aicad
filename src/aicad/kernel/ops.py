@@ -22,15 +22,31 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
 from aicad.kernel import explain
 from aicad.kernel.faces import (
-    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
+    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
 )
-from aicad.kernel.frames import face_frame
+from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
 
 Vec = tuple[float, float, float]
+
+# The roles of *derived* faces, by the op that makes them: faces an op
+# carves or grows out of other faces, which get no nominal frame from a
+# primitive (spec §5.2). This is the only place that says a face is derived;
+# `evaluate._is_derived` reads it. The primitives (`box`, `cylinder`) make
+# the roles of `Box.ROLES` and `Cylinder.ROLES`; `cut`, `fuse`, `compound`
+# and `moved` only carry tags. `tests/kernel/test_derived_roles.py` runs
+# every op and checks each role it makes is one or the other.
+#
+# Keyed by op, not a flat set of role names: a role name alone does not say
+# whether a face is derived (`Box.bottom` is a primitive face).
+DERIVED_ROLES: dict[str, frozenset[str]] = {
+    "holes": frozenset({"wall"}),  # hole walls
+    "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
+    "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
+}
 
 
 def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
@@ -142,9 +158,13 @@ def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0),
     return _new(shape, feature, roles)
 
 
-def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1), side_role: str = "side") -> TaggedShape:
+def cylinder(
+    feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: Vec = (0, 0, 1),
+    side_role: str = "side", bottom_role: str | None = "bottom", top_role: str | None = "top",
+) -> TaggedShape:
     """Cylinder with its base centred on `at`. Roles: `side_role` (default
-    "side"), bottom (at `at`), top."""
+    "side"), `bottom_role` (the end at `at`), `top_role`; a role of None
+    leaves that face untagged (a hole tool's ends)."""
     _require_positive(feature, r=r, h=h)
     with _kernel_errors(feature, "cylinder failed"):
         shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*at), gp_Dir(*axis)), r, h).Shape()
@@ -154,8 +174,25 @@ def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: V
                 roles[side_role] = face
             else:
                 offset = sum((c - a) * n for c, a, n in zip(centroid(face), at, axis))
-                roles["bottom" if abs(offset) < 1e-9 else "top"] = face
+                role = bottom_role if abs(offset) < 1e-9 else top_role
+                if role is not None:
+                    roles[role] = face
     return _new(shape, feature, roles)
+
+
+def holes(target: TaggedShape, frame: Frame, r: float, at: list[tuple[float, float]], feature: Hashable) -> TaggedShape:
+    """Drill through-holes of radius `r` into `target` along `-frame.n`, at
+    the offsets `at` (u, v) from `frame`'s origin. Each tool starts 1mm
+    above the face and runs past the whole body. Faces: `wall`."""
+    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+    length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
+    minus_n = tuple(-c for c in frame.n)
+    tools = [
+        cylinder(feature, r, length, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall",
+                 bottom_role=None, top_role=None)
+        for u, v in at
+    ]
+    return cut(target, compound(tools), feature)
 
 
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:

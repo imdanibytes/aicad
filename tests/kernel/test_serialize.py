@@ -21,7 +21,7 @@ from aicad.kernel.serialize import MAGIC, SerializeError, _pack, _unpack, dump_t
 class Tray(Part):
     """Every kind of tag: primitive roles, a shell's inner faces (source
     tags), a fillet face between two faces (a pair source) nested over shell
-    tags, a boss on the top, and a hole whose tool tags must be pruned."""
+    tags, a boss on the top, a hole, and a consumed opening whose frame must be pruned."""
 
     def build(self):
         self.base = Box(40 * mm, 30 * mm, 12 * mm)
@@ -117,12 +117,12 @@ def test_face_order_is_stable_across_a_round_trip():
         assert loaded.table.faces[twin] == tags
 
 
-def test_pruning_drops_tool_tags():
+def test_pruning_drops_frames_of_consumed_tags():
     part = Tray()
     body, loaded = _round_trip(part)
-    tool = {t for t in body.frames if t.feature is part.hole}
-    assert tool, "the hole's tool cylinder leaves frames for its top and bottom"
-    assert not tool & set(loaded.frames)
+    assert not {t for t in body.frames if t.feature is part.hole}, "a hole tool's ends are untagged"
+    opening = part.base.bottom.tag  # consumed by the shell, but its frame is still carried
+    assert opening in body.frames and opening not in loaded.frames
     assert set(loaded.frames) == {t for t in body.frames if t in body.table.all_tags()}
     assert part.base.top.tag in loaded.frames
 

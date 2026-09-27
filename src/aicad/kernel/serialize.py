@@ -22,7 +22,7 @@ The header is
 - `tag_json` is `{"f": feature_path, "r": role, "s": null | tag_json |
   [tag_json, ...]}`; sources nest.
 - Frames are plain floats, and only those of tags still on some face are
-  kept (`prune_frames`), which drops a hole's tool-primitive tags.
+  kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
 Feature paths come from `path_of(node)` and go back through `node_of(path)`,
 which resolves them in the freshly recorded feature graph. `graph_paths(part)`
@@ -161,7 +161,7 @@ def _read_brep(data: bytes) -> TopoDS_Shape:
 
 def prune_frames(ts: TaggedShape) -> TaggedShape:
     """`ts` with only the frames of tags still on some face: what a cache
-    entry keeps (a hole's tool-primitive tags go)."""
+    entry keeps (a consumed face's frame goes)."""
     live = ts.table.all_tags()
     frames = {tag: frame for tag, frame in ts.frames.items() if tag in live}
     return ts if len(frames) == len(ts.frames) else TaggedShape(ts.shape, ts.table, frames)

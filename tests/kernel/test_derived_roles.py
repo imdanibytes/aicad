@@ -1,0 +1,107 @@
+"""`DERIVED_ROLES` (kernel/ops.py) is the one place that says which faces
+are derived: made by an op from other faces, with no primitive nominal
+frame of their own (spec §5.2). Every role any op produces must be either a
+primitive's role (`Box.ROLES`, `Cylinder.ROLES`) or registered there."""
+import inspect
+
+import pytest
+
+from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
+from aicad.core.part import Part
+from aicad.core.units import mm
+from aicad.kernel import ops
+from aicad.kernel.evaluate import _is_derived, evaluate
+from aicad.kernel.faces import edges_of_keys
+from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
+from aicad.kernel.ops import DERIVED_ROLES, box, compound, cut, cylinder, fillet, fuse, holes, moved, shell
+from aicad.refs.tags import Tag
+
+PRIMITIVE_ROLES = {"box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES)}
+
+
+def _roles(shape, feature):
+    """Roles of the tags `feature` put on `shape`'s faces or in its history."""
+    tags = shape.table.all_tags() | set(shape.table.last_change)
+    return {t.role for t in tags if t.feature == feature}
+
+
+def _every_op():
+    """(op name, feature, result) for one run of every public op."""
+    base = box("box", 30, 20, 10)
+    top = base.ref("box", "top").one().face
+    runs = [("box", "box", base)]
+    runs.append(("cylinder", "cylinder", cylinder("cylinder", 2, 5)))
+    runs.append(("holes", "holes", holes(base, face_frame(top), 1.5, [(0, 0), (5, 0)], "holes")))
+    runs.append(("fillet", "fillet", fillet(base, edges_of_keys(base.ref("box", "top")), 1, "fillet")))
+    runs.append(("shell", "shell", shell(base, base.ref("box", "top"), 1, "shell")))
+    runs.append(("cut", "cut", cut(base, box("tool", 5, 5, 20, at=(-1, -1, -5)), "cut")))
+    runs.append(("fuse", "fuse", fuse(base, box("other", 5, 5, 5, at=(0, 0, 10)), "fuse")))
+    runs.append(("compound", "compound", compound([base, box("far", 1, 1, 1, at=(50, 0, 0))])))
+    runs.append(("moved", "moved", moved(base, _shift())))
+    return runs
+
+
+def _shift():
+    return mate_transform(Frame((1.0, 2.0, 3.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, -1.0)), WORLD)
+
+
+def test_every_public_op_is_exercised():
+    public = {
+        name for name, fn in inspect.getmembers(ops, inspect.isfunction)
+        if fn.__module__ == ops.__name__ and not name.startswith("_")
+    }
+    assert public == {name for name, _, _ in _every_op()}
+
+
+def test_every_role_an_op_produces_is_primitive_or_registered_as_derived():
+    for name, feature, result in _every_op():
+        produced = _roles(result, feature)
+        if name in PRIMITIVE_ROLES:
+            assert produced <= PRIMITIVE_ROLES[name], name
+        elif name in DERIVED_ROLES:
+            assert produced and produced <= DERIVED_ROLES[name], name
+        else:  # cut, fuse, compound, moved carry tags; they never make roles of their own
+            assert produced == set(), name
+
+
+def test_primitive_and_derived_registries_are_disjoint():
+    assert set(PRIMITIVE_ROLES).isdisjoint(DERIVED_ROLES)
+    assert all(isinstance(roles, frozenset) for roles in DERIVED_ROLES.values())
+
+
+def test_feature_roles_are_registered():
+    """Each derived feature's own roles (`holes.wall`, `hollow.rim`, ...) and
+    the ones its methods name (`round.between` -> face, `hollow.inner`)."""
+    assert set(Holes.ROLES) <= DERIVED_ROLES["holes"]
+    assert set(Fillet.ROLES) | {"face"} <= DERIVED_ROLES["fillet"]
+    assert set(Shell.ROLES) | {"inner"} <= DERIVED_ROLES["shell"]
+
+
+class Everything(Part):
+    def build(self):
+        self.base = Box(40 * mm, 30 * mm, 20 * mm)
+        self.peg = Cylinder(3 * mm, 5 * mm).on(self.base.top, offset=(10 * mm, 0 * mm))
+        self.hole = Holes(3 * mm, at=[(-10 * mm, 0 * mm)]).through(self.base.top)
+        self.round = Fillet(3 * mm, edges_between=(self.base.front, self.base.top))
+        self.hollow = Shell(self.base.bottom, 1 * mm)
+
+
+def test_is_derived_follows_the_registry_not_the_role_name():
+    """A primitive's tag is never derived, even when its role name is one a
+    derived op also uses; every tag a derived feature makes is derived."""
+    p = Everything().record()
+    built = evaluate(p)
+    tags = built.body.table.all_tags()
+    primitives = {t for t in tags if t.feature in (p.base, p.peg)}
+    derived = tags - primitives
+    assert primitives and derived
+    assert not any(_is_derived(t) for t in primitives)
+    assert all(_is_derived(t) for t in derived)
+    assert _is_derived(Tag(p.hole, "wall"))
+    assert not _is_derived(Tag(p.base, "bottom"))
+
+
+@pytest.mark.parametrize("role", sorted(set().union(*PRIMITIVE_ROLES.values())))
+def test_no_primitive_role_is_derived_on_a_primitive(role):
+    p = Everything().record()
+    assert not _is_derived(Tag(p.base, role))

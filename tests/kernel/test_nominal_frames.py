@@ -137,3 +137,68 @@ def test_moved_translates_frames():
     shifted = moved(part, rigid((1.0, 2.0, 3.0), (1.0, 0.0, 0.0)))
     assert shifted.frames[Tag("b", "top")].origin == pytest.approx((6, 12, 33), abs=1e-12)
     assert shifted.frames[Tag("b", "top")].n == pytest.approx((0, 0, 1), abs=1e-12)
+
+
+def test_moved_rotates_every_frame_axis():
+    """A rotation that is not about Z (x -> z, y -> -y, z -> x, then a shift):
+    u, v and n of every face frame turn with the part, and each moved frame
+    still sits on its moved face (same normal, origin at the face centre)."""
+    target = Frame((1.0, 2.0, 3.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0), (1.0, 0.0, 0.0))
+    trsf = mate_transform(target.flipped(), Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+
+    def turn(d):
+        return (d[2], -d[1], d[0])
+
+    part = box("b", 10, 20, 30)
+    spun = moved(part, trsf)
+    for role in ("top", "bottom", "front", "back", "left", "right"):
+        tag = Tag("b", role)
+        before, after = part.frames[tag], spun.frames[tag]
+        for axis in ("u", "v", "n"):
+            assert getattr(after, axis) == pytest.approx(turn(getattr(before, axis)), abs=1e-12), (role, axis)
+        assert after.origin == pytest.approx(tuple(t + o for t, o in zip(turn(before.origin), target.origin)))
+        face = spun.ref("b", role).one().face
+        assert plane_normal(face) == pytest.approx(after.n, abs=1e-12)
+        assert centroid(face) == pytest.approx(after.origin, abs=1e-9)
+
+
+# 7. A chained mate through a flipped middle part keeps the intrinsic twist.
+
+def test_chained_mate_through_flipped_middle_part_pins_orientation():
+    """`mid` is flipped onto `base` top-to-top (a half turn about world Y), so
+    its `front` face still faces -Y but its intrinsic v now points world -Z
+    (a frame re-derived from world "up" would say +Z). `tip` is mated to that
+    face, so its footprint follows the intrinsic frame: `tip.front` points
+    world +Z. Re-deriving mid's frame would point it at -Z instead."""
+
+    class Block(Part):
+        def build(self):
+            self.body = Box(10 * mm, 4 * mm, 20 * mm)  # distinct sizes: the footprint shows the twist
+            self.port("top", self.body.top)
+            self.port("front", self.body.front)
+            self.port("bottom", self.body.bottom)
+
+    class Chain(Part):
+        def build(self):
+            self.base, self.mid, self.tip = Block(), Block(), Block()
+            mate(self.base.top, self.mid.top)
+            mate(self.mid.front, self.tip.bottom)
+
+    chain = Chain().record()
+    built = evaluate(chain)
+    mid, tip = built.children["mid"], built.children["tip"]
+
+    mid_front = mid.body.frames[chain.mid.body.front.tag]
+    assert mid_front.n == pytest.approx((0, -1, 0), abs=1e-12)
+    assert mid_front.u == pytest.approx((-1, 0, 0), abs=1e-12)
+    assert mid_front.v == pytest.approx((0, 0, -1), abs=1e-12)
+
+    assert plane_normal(one(built, chain.tip.body.front)) == pytest.approx((0, 0, 1), abs=1e-12)
+    assert plane_normal(one(built, chain.tip.body.top)) == pytest.approx((0, -1, 0), abs=1e-12)
+    # tip's local x (10mm) runs along world x, local y (4mm) along z, local z (20mm) along y.
+    x0, y0, z0, x1, y1, z1 = bounds(tip.body.shape)
+    assert (x1 - x0, y1 - y0, z1 - z0) == pytest.approx((10, 20, 4), abs=1e-6)
+    # base spans z 0..20; mid, flipped on top, spans z 20..40 and y -2..2.
+    assert bounds(mid.body.shape) == pytest.approx((-5, -2, 20, 5, 2, 40), abs=1e-6)
+    assert (y0, y1) == pytest.approx((-22, -2), abs=1e-6)  # sticks out of mid's front
+    assert (z0, z1) == pytest.approx((28, 32), abs=1e-6)  # centred on mid's front face

@@ -124,13 +124,16 @@ class TBridge(Part):
 
 
 class RoundedBridge(Part):
-    """A deeper deck whose front-bottom edge is rounded: the fillet's mid-UV
-    normal points exactly 45deg down, i.e. at the default limit."""
+    """A deck overhanging a post on all sides, its front-bottom edge rounded:
+    the fillet's mid-UV normal points exactly 45deg down, i.e. at the default
+    limit. The 2mm radius is well inside what OCCT builds here: the deck is
+    10mm thick and its front edge is 10mm clear of the post (radii up to 8mm
+    build), so the fixture is not near a fillet failure."""
 
     def build(self):
-        self.post = Box(10 * mm, 10 * mm, 10 * mm)
-        self.deck = Box(30 * mm, 14 * mm, 4 * mm).on(self.post.top)
-        self.round = Fillet(1 * mm, edges_between=(self.deck.front, self.deck.bottom))
+        self.post = Box(20 * mm, 20 * mm, 20 * mm)
+        self.deck = Box(60 * mm, 40 * mm, 10 * mm).on(self.post.top)
+        self.round = Fillet(2 * mm, edges_between=(self.deck.front, self.deck.bottom))
 
 
 def test_overhang_fires_on_bridge_underside_only():
@@ -211,6 +214,7 @@ class Peg(Part):
     def build(self):
         self.body = Box(4 * mm, 4 * mm, 10 * mm)
         self.port("tip", self.body.top)
+        self.port("side", self.body.left)
         self.port("base", self.body.bottom)
 
 
@@ -223,13 +227,23 @@ class Board(Part):
         mate(self.socket, self.peg.base)
 
 
+def _line_of(text: str) -> str:
+    """`file.py:LINE` of the one line in this file containing `text`."""
+    lines = Path(__file__).read_text().splitlines()
+    (n,) = [i for i, line in enumerate(lines, 1) if text in line]
+    return f"{__file__}:{n}"
+
+
 def test_unused_port_fires_for_unmated_child_port_only():
     diags = of(lint(evaluate(Board()), Profile()), "unused-port")
-    assert len(diags) == 1
-    (d,) = diags
-    assert d.level == "info"
-    assert d.path == "board.peg" and d.source == Peg._source
-    assert "tip" in d.message
+    by_path = {d.path: d for d in diags}
+    assert sorted(by_path) == ["board.peg.side", "board.peg.tip"]  # not board.peg.base, nor root ports
+    for name in ("tip", "side"):
+        d = by_path[f"board.peg.{name}"]
+        assert d.level == "info"
+        assert d.source == _line_of(f'self.port("{name}", self.body.')  # the port() call, not the class
+        assert name in d.message
+    assert by_path["board.peg.tip"].source != by_path["board.peg.side"].source
 
 
 class Lid(Part):

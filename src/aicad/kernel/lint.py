@@ -2,8 +2,9 @@
 body in an evaluated part tree, returned as `Diagnostic`s.
 
 v1 lints: `thin-wall`, `potential-overhang`, `exceeds-build-volume` (all
-warnings) and `unused-port` (info). Each diagnostic's `path` and `source`
-are those of the part that owns the body (or the port).
+warnings) and `unused-port` (info). A body lint's `path` and `source` are
+those of the part that owns the body; an `unused-port` diagnostic points at
+the port itself (`part.port` and the line of its `self.port(...)` call).
 
 There is no `fragile-reference` lint yet: it flags query selectors used
 where a tagged reference exists, and query selectors don't exist yet.
@@ -307,8 +308,10 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
         for name, port in part.ports.items():
             if used(port) or id(port) in forwarded_by:
                 continue
-            diags.append(_diag(
-                INFO, "unused-port", part, f"port '{name}' is not used by any mate", location=_port_location(built, port),
+            # Points at the port itself: its path and its `self.port(...)` line.
+            diags.append(Diagnostic(
+                INFO, "unused-port", str(port), f"port '{name}' is not used by any mate",
+                source=port._source, location=_port_location(built, port),
             ))
     return diags
 

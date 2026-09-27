@@ -326,7 +326,7 @@ Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the
 - shell: walls that leave no cavity, or an earlier fillet thinner than the wall;
 - cut or fuse with no effect: the tool's and the body's bounds (the tool does not reach the body, or lies inside it).
 
-**Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain with the raw kernel exception included. The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
+**Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain. When OCCT itself raised (a `Standard_Failure` inside an op), that raw kernel exception is in the chain. When a builder merely reported it was not done (`IsDone()` false, the common case, as for the too-large fillet), OCCT raised nothing, so the detail has only aicad's frames; it does not yet say which builder status was seen (§10, 1c carry-overs into 1d). The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
 
 ### 5.6 Crash isolation
 
@@ -504,5 +504,18 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - the CLI surface for 1c's engine: `aicad test --determinism` over `check_determinism`, `--debug` over `debug=True`, and the MCP server on `WorkerClient`
   - the determinism tolerance compares faces in `describe()` order, which is sorted by rounded values: two faces whose rounded sort keys swap between builds would still be reported. Match faces by tag before comparing if this shows up
   - the cache keys values by `repr()` and cannot see dynamic loading it cannot parse (§5.3 "Not keyed"); consider a canonical value encoding for params, and an `uncacheable-part` note when a key input has a default `object.__repr__`
+
+**1c carry-overs into 1d** (from the 1c final review):
+- **builder status in the debug detail:** a not-done builder raises no OCCT exception, so `detail` shows only aicad frames (§5.5). Record the builder and its status (e.g. `BRepFilletAPI_MakeFillet: IsDone() false`, the fillet's `StripeStatus`) in the `KernelOpError` so the detail says what OCCT reported.
+- **key only on the profile fields read while recording:** the key includes a dump of the whole profile, so a change to a field only the lints read (e.g. `max_overhang`) throws away every cached body. Record which profile fields a part's recording read (catalog helpers such as `clearance()`), and key on those alone; lints and checks re-run on every build anyway.
+- **the source-path display convention:** the text form shows sources relative to the working directory in-process and relative to the project root in the worker (`format_result(root=...)`), so the same build reads differently in the CLI and over MCP. Pick one (the project root) and use it everywhere, keeping absolute paths in `to_dict()`.
+- **the 1d recommendations for the worker and MCP layer:**
+  - a worker action registry (one table of actions and their request validation) instead of the `if`/`elif` in `Worker.handle`, so `test`, `inspect`, `measure`, `render` and `export` are added the same way;
+  - build-then-act: every action other than `build` runs on the result of a build in the same request, so it never sees a stale tree;
+  - a short part tree (paths, params, ports) that survives failures: returned even when the build stops, as far as recording got, so the AI can still navigate;
+  - a dotted-path to ref/measure API: resolve `enclosure.lid.plate.top` from the MCP side to a face set and measurements, without Python;
+  - cancellation: a request can be cancelled (the worker is killed and restarted, as for a timeout) when the AI moves on;
+  - catch `WorkerError` at the MCP layer and turn it into a structured tool error, never an exception out of the server;
+  - a stable, versioned reply schema for `result`, `progress`, `cache` and `error`, documented and tested as a contract.
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

@@ -4,7 +4,7 @@ faces with the direction its normal points, so an AI can see that a box
 placed `.on(x.bottom)` has its `top` pointing down."""
 import pytest
 
-from aicad import Box, Cylinder, Part, Shell, build, mm
+from aicad import Box, Cylinder, Holes, Part, Shell, build, mm
 from aicad.actions import ACTIONS, run
 from aicad.replies import inspect_text
 
@@ -149,3 +149,69 @@ def test_cylinder_and_shell_inner_frames_match_the_spec_table(part, path, n, u, 
     assert out.ok, str(out)
     line = inspect_text(_inspect(out, path), None)[1]
     assert line.endswith(f"n {n}  u {u}  v {v}"), line
+
+
+class Split(Part):
+    """A board whose back face is split in two by a post across its full height."""
+
+    def build(self):
+        self.board = Box(40 * mm, 10 * mm, 4 * mm)
+        self.post = Box(4 * mm, 4 * mm, 20 * mm).on(self.board.back)
+
+
+def test_a_split_face_still_shows_its_nominal_frame():
+    out = build(Split())
+    assert out.ok, str(out)
+    got = _inspect(out, "split.board.back")
+    assert got["node"]["faces"] == 2
+    assert got["node"]["frame"] == {"origin": [_q(0.0), _q(5.0), _q(2.0)], "n": [0.0, 1.0, 0.0],
+                                    "u": [-1.0, 0.0, 0.0], "v": [0.0, 0.0, 1.0]}
+    assert inspect_text(got, None)[1:] == ["  2 faces", "  frame  origin (0, 5, 2)mm  n +y  u -x  v +z"]
+    lines = inspect_text(_inspect(out, "split.board"), None)
+    assert "  face split.board.back  2 faces  n +y" in lines
+
+
+class Drilled(Part):
+    def build(self):
+        self.plate = Box(20 * mm, 20 * mm, 4 * mm)
+        self.through = Holes(3 * mm).through(self.plate.top)
+        self.blind = Holes(3 * mm, 10 * mm, at=[(5 * mm, 5 * mm)]).through(self.plate.top)  # deeper than the plate
+
+
+def test_a_role_never_produced_says_so():
+    out = build(Drilled())
+    assert out.ok, str(out)
+    got = _inspect(out, "drilled.through.bottom")
+    assert got["node"]["faces"] == 0
+    assert got["node"]["note"] == ("drilled.through.bottom has no face in the result: never produced "
+                                   "(through holes have no bottom)")
+    lines = inspect_text(_inspect(out, "drilled.through"), None)
+    assert "  face drilled.through.bottom  no face: never produced (through holes have no bottom)" in lines
+    # a blind hole deep enough to go through made a bottom, and its own cut dropped it
+    lines = inspect_text(_inspect(out, "drilled.blind"), None)
+    assert ("  face drilled.blind.bottom  no face: never produced (the holes are at least as deep as the body, "
+            "so they go through)") in lines
+
+
+def test_inspect_of_a_shell_lists_its_inner_faces():
+    out = build(Hollow())
+    assert out.ok, str(out)
+    faces = {f["path"]: f for f in _inspect(out, "hollow.hollow")["node"]["faces"]}
+    assert "hollow.hollow.rim" in faces
+    assert faces["hollow.hollow.inner[hollow.base.bottom]"]["n"] == [0.0, 0.0, 1.0]
+    assert faces["hollow.hollow.inner[hollow.base.front]"]["n"] == [0.0, 1.0, 0.0]
+    lines = inspect_text(_inspect(out, "hollow.hollow"), None)
+    assert "  face hollow.hollow.inner[hollow.base.bottom]  n +z" in lines
+
+
+def test_inspect_of_a_chamfer_lists_its_between_faces():
+    from aicad import Chamfer
+
+    class Bevel(Part):
+        def build(self):
+            self.base = Box(20 * mm, 30 * mm, 10 * mm)
+            self.edge = Chamfer(2 * mm, edges_between=(self.base.top, self.base.front))
+
+    out = build(Bevel())
+    paths = [f["path"] for f in _inspect(out, "bevel.edge")["node"]["faces"]]
+    assert paths == ["bevel.edge.faces", "bevel.edge.face[bevel.base.front, bevel.base.top]"]

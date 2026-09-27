@@ -21,7 +21,7 @@ from aicad.paths import resolve
 class Bevelled(Part):
     def build(self):
         self.base = Box(20 * mm, 30 * mm, 10 * mm)
-        self.chamfer = Chamfer(2 * mm, edges_between=(self.base.top, self.base.front))
+        self.edge = Chamfer(2 * mm, edges_between=(self.base.top, self.base.front))
 
 
 class AllRound(Part):
@@ -68,17 +68,27 @@ def test_a_box_edge_chamfer_removes_a_triangular_prism():
 
 def test_the_chamfer_face_is_tagged_like_a_fillet_face():
     out = _ok(Bevelled())
-    between = "bevelled.chamfer.face[bevelled.base.front, bevelled.base.top]"
-    [face] = query(out, "faces(bevelled, tag=*chamfer*)")["faces"]
-    assert face["tags"] == ["bevelled.chamfer.face[bevelled.base.front, bevelled.base.top]", "bevelled.chamfer.faces"]
+    between = "bevelled.edge.face[bevelled.base.front, bevelled.base.top]"
+    # a tag glob matches feature paths, not op names: this feature is `edge`
+    assert query(out, "faces(bevelled, tag=*chamfer*)")["faces"] == []
+    [face] = query(out, "faces(bevelled, tag=bevelled.edge.*)")["faces"]
+    assert face["tags"] == [between, "bevelled.edge.faces"]
     assert face["type"] == "plane"
     assert face["normal"] == pytest.approx([0, -math.sqrt(0.5), math.sqrt(0.5)])
     assert face["area"]["value"] == pytest.approx(20 * 2 * math.sqrt(2))
     # the derived path resolves, as `Fillet.between` does
     p = Bevelled().record()
     assert str(resolve(p, between)) == between
-    assert str(p.chamfer.between(p.base.top, p.base.front)) == between
+    assert str(p.edge.between(p.base.top, p.base.front)) == between
     assert measure(out, f"{between}.area")["value"]["value"] == pytest.approx(40 * math.sqrt(2))
+
+
+def test_the_edge_feature_base_cannot_be_built_directly():
+    from aicad.core.features import _EdgeFeature
+
+    p = Bevelled().record()
+    with pytest.raises(ModelError, match="use Fillet or Chamfer"):
+        _EdgeFeature(p.base.top, None)
 
 
 def test_chamfer_edges_of_a_face_bevels_every_edge_of_it():

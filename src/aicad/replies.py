@@ -172,6 +172,8 @@ def inspect_text(out: dict, root) -> list[str]:
     head = f"ref {node['path']}  (role {node['role']} of {node['feature']})" if "role" in node else f"ref {node['path']}"
     lines = [head]
     if "frame" in node:
+        if node.get("faces", 1) > 1:
+            lines.append(f"  {_count(node['faces'], 'face')}")
         lines.append(f"  {_frame_text(node['frame'])}")
     elif node.get("faces") == 0:
         lines.append(f"  {node['note']}")

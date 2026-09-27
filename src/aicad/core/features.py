@@ -109,7 +109,7 @@ class Holes(Feature):
             )
 
 
-class EdgeFeature(Feature):
+class _EdgeFeature(Feature):
     """A feature on edges picked by faces: every edge of `edges_of`, or the
     edges shared by the two face refs in `edges_between`. Faces: `faces` (all
     new faces); `between(a, b)` is the new face that replaced the a|b edge."""
@@ -118,6 +118,9 @@ class EdgeFeature(Feature):
 
     def __init__(self, edges_of: Ref | None, edges_between: tuple[Ref, Ref] | None):
         super().__init__()
+        if type(self) is _EdgeFeature:
+            raise ModelError("_EdgeFeature is a base class; use Fillet or Chamfer", code="bad-feature-args",
+                             source=self._source)
         if (edges_of is None) == (edges_between is None):
             raise ModelError(
                 f"{type(self).__name__} needs exactly one of edges_of= or edges_between=", code="bad-feature-args",
@@ -133,7 +136,7 @@ class EdgeFeature(Feature):
         return [r for ref in refs for r in _face_refs(self, ref)]
 
 
-class Fillet(EdgeFeature):
+class Fillet(_EdgeFeature):
     """Round edges: every edge of `edges_of`, or the edges shared by the two
     face refs in `edges_between`. Faces: `faces` (all new faces);
     `between(a, b)` is the rounded face that replaced the a|b edge."""
@@ -143,13 +146,15 @@ class Fillet(EdgeFeature):
         self.r = positive(r, "Fillet r", self._source)
 
 
-class Chamfer(EdgeFeature):
+class Chamfer(_EdgeFeature):
     """Bevel edges by `d` on both sides (an equal-distance chamfer): every
     edge of `edges_of`, or the edges shared by the two face refs in
     `edges_between`. Faces: `faces` (all new faces); `between(a, b)` is the
     bevel that replaced the a|b edge. A countersink is a chamfer between a
     plate's face and a hole's wall: `Chamfer(d, edges_between=(plate.top,
-    holes.wall))`."""
+    holes.wall))`. `wall` is every hole of that `Holes` feature, so this
+    countersinks all of them: use one `Holes` per group of holes that should
+    be treated alike."""
 
     def __init__(self, d: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
         super().__init__(edges_of, edges_between)

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.core.features import Box, Chamfer, Cylinder, EdgeFeature, Fillet, Holes, Placed, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Placed, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
@@ -25,7 +25,7 @@ from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cylinder, fi
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
-from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
+from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError, resolve
 from aicad.refs.tags import Tag
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
@@ -96,14 +96,23 @@ class Built:
     def why_no_face(self, ref: Ref) -> str:
         """Why `ref`, a role its feature has, resolves to no faces, as the
         tail of `<ref> has no face in the result: <tail>` (see
-        `no_face_message`)."""
-        faces = self.faces(ref)
-        feature, cause = ref.node, faces.cause
+        `no_face_message`). A role its feature never made (a through
+        hole's `bottom`) is `never produced (...)`."""
+        feature = ref.node
+        try:
+            faces = self.faces(ref)
+        except UnknownReferenceError:
+            if isinstance(feature, Holes) and ref.role == "bottom" and feature.depth is None:
+                return "never produced (through holes have no bottom)"
+            return f"never produced ({feature} made no {ref.role} face)"
+        cause = faces.cause
         placed_on = getattr(feature, "on_ref", None)
         merged = cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None
         if merged:
             # a placed primitive's bottom lies on the face it was placed on, and fused into it
             why = f"it was merged into {placed_on.node.path} when the feature was placed"
+        elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
+            why = "never produced (the holes are at least as deep as the body, so they go through)"
         elif cause is not None and cause is not feature:
             why = f"it was consumed by a later feature, {cause}"
         elif cause is not None:
@@ -225,7 +234,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
         return holes(body, frame, feature.r, feature.at, feature, depth=feature.depth)
-    if isinstance(feature, EdgeFeature):
+    if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))
         else:

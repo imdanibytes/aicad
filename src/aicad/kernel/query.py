@@ -13,7 +13,9 @@ A selector is either
   - `normal=+x|-x|+y|-y|+z|-z|<x,y,z>`: planar faces whose outward normal
     is within 1e-6 of that direction (any length; `(x,y,z)` and `[x,y,z]`
     read too)
-  - `tag=<glob>`: a face with a tag the whole glob matches. Only `*` (any
+  - `tag=<glob>`: a face with a tag the whole glob matches. Tags are
+    paths (`rig.plate.sink.faces`), so a glob matches feature names, not
+    op names: `tag=*chamfer*` finds a Chamfer only if it is named so. Only `*` (any
     run of characters) and `?` (one character) are wildcards; everything
     else, brackets, commas and spaces included, is literal, so a derived tag
     pasted from a reply matches itself and `rig.plate.edge.face[*]` matches
@@ -58,8 +60,9 @@ from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
 from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
-from aicad.paths import UnknownPathError, resolve
-from aicad.refs.faceset import FaceSet
+from aicad.paths import UnknownPathError, _derived_roles, resolve
+from aicad.refs.faceset import FaceSet, UnknownReferenceError
+from aicad.refs.tags import Tag
 
 BAD_QUERY_CODE = "bad-query"
 TOL = 1e-6  # unit-normal components, mm and mm2: closer than this agree
@@ -353,14 +356,18 @@ def _unit_list(v) -> list[float]:
 
 
 def ref_detail(built: Built, ref: Ref) -> dict:
-    """What `inspect` adds to a face ref: `{"faces": count}`, plus, for one
-    planar face, its `frame` `{"origin": [quantities], "n", "u", "v"}` (the
-    nominal frame placements use, else the face's own), `"curved": true` for
-    curved faces, and for none a `note` saying why (`Built.no_face_message`).
-    `{}` when the ref does not resolve (e.g. never produced)."""
+    """What `inspect` adds to a face ref: `{"faces": count}`, plus its
+    `frame` `{"origin": [quantities], "n", "u", "v"}` when it has a nominal
+    frame (however many faces it now is: the frame placements use) or is one
+    planar face (that face's own frame); for several planar faces without
+    one, `n` when they share a normal; `"curved": true` for curved faces;
+    and for none (consumed, or never produced) a `note` saying why
+    (`Built.no_face_message`). `{}` when the ref is not this build's."""
     try:
         owner = built.owner_of(ref)
         faces = built.faces(ref)
+    except UnknownReferenceError:
+        return {"faces": 0, "note": built.no_face_message(ref)}
     except AicadError:
         return {}
     out: dict = {"faces": len(faces)}
@@ -371,8 +378,10 @@ def ref_detail(built: Built, ref: Ref) -> dict:
     if not all(is_planar(f) for f in shapes):
         out["curved"] = True
         return out
-    if len(shapes) == 1:
-        frame = owner.body.frames.get(ref.tag) or face_frame(shapes[0])
+    frame = owner.body.frames.get(ref.tag)
+    if frame is None and len(shapes) == 1:
+        frame = face_frame(shapes[0])
+    if frame is not None:
         out["frame"] = {"origin": [_q(c, "length") for c in frame.origin], "n": _unit_list(frame.n),
                         "u": _unit_list(frame.u), "v": _unit_list(frame.v)}
     else:
@@ -382,17 +391,50 @@ def ref_detail(built: Built, ref: Ref) -> dict:
     return out
 
 
+def _ref_of(tag: Tag) -> Ref | None:
+    """The DSL ref naming `tag` (sources converted too), or None when its
+    derived role takes another number of sources than `tag` has (a shell's
+    inner blend between two faces, which no path can name)."""
+    if tag.source is None:
+        return Ref(tag.feature, tag.role)
+    sources = tag.source if isinstance(tag.source, tuple) else (tag.source,)
+    if _derived_roles(tag.feature).get(tag.role) != len(sources):
+        return None
+    refs = [_ref_of(t) for t in sources]
+    if any(r is None for r in refs):
+        return None
+    return Ref(tag.feature, tag.role, refs[0] if len(refs) == 1 else tuple(refs))
+
+
+def _derived_refs(built: Built, feature: Feature) -> list[Ref]:
+    """`feature`'s derived refs in the build (`shell.inner[...]`,
+    `fillet.face[a, b]`), consumed ones included, sorted by path."""
+    if not _derived_roles(feature):
+        return []
+    try:
+        owner = built.owner_of(Ref(feature, type(feature).ROLES[0]))
+    except AicadError:
+        return []
+    if owner.body is None:
+        return []
+    table = owner.body.table
+    tags = {t for t in table.all_tags() | set(table.last_change) if t.feature is feature and t.source is not None}
+    refs = [r for r in map(_ref_of, tags) if r is not None]
+    return sorted(refs, key=str)
+
+
 def feature_faces(built: Built, feature: Feature) -> list[dict]:
-    """Each of `feature`'s roles as `{"role", "path", "faces", "n"?,
-    "curved"?, "note"?}`: `n` the outward normal of its face (or faces, when
-    they all share one)."""
+    """Each of `feature`'s roles, then its derived refs (a shell's
+    `inner[...]`, a fillet's or chamfer's `face[a, b]`), as `{"role",
+    "path", "faces", "n"?, "curved"?, "note"?}`: `n` the outward normal of
+    its face (or faces, when they share a nominal frame or one normal); a
+    role never produced has `faces` 0 and a `note`."""
     out = []
-    for role in type(feature).ROLES:
-        ref = Ref(feature, role)
+    for ref in [Ref(feature, role) for role in type(feature).ROLES] + _derived_refs(built, feature):
         detail = ref_detail(built, ref)
         if not detail:
             continue
-        entry = {"role": role, "path": str(ref), "faces": detail["faces"]}
+        entry = {"role": ref.role, "path": str(ref), "faces": detail["faces"]}
         if "frame" in detail:
             entry["n"] = detail["frame"]["n"]
         for key in ("n", "curved", "note"):

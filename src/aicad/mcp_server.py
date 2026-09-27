@@ -324,11 +324,13 @@ class AicadTools:
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
             debug: Debug = False) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
-        mates, checks and highlights).
+        mates, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
+        `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
+        why.
 
         With `render`, also a preview PNG with them highlighted, returned as an image. It is the one file
         `query` writes: an idempotent preview at <root>/out/<part>-query-<view>.png (or under `out`), which is why
-        the tool still counts as read-only. Structured: `{"selector", "faces", "path"?}`."""
+        the tool still counts as read-only. Structured: `{"selector", "faces", "note"?, "path"?}`."""
         params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size)
 
         def images(output, tree, project):

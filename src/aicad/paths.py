@@ -20,7 +20,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 import re
 
-from aicad.core.features import EdgeFeature, Shell
+from aicad.core.features import Shell, _EdgeFeature
 from aicad.core.graph import Feature, Ref
 from aicad.core.part import Part, Port
 from aicad.errors import AicadError
@@ -33,7 +33,7 @@ class UnknownPathError(AicadError):
 
 # The derived roles, by feature type: `role -> number of source refs`
 # (`Shell.inner(ref)`, `Fillet.between(a, b)` and `Chamfer.between(a, b)`).
-_DERIVED: tuple[tuple[type, dict[str, int]], ...] = ((Shell, {"inner": 1}), (EdgeFeature, {"face": 2}))
+_DERIVED: tuple[tuple[type, dict[str, int]], ...] = ((Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}))
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 

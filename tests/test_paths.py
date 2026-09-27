@@ -348,7 +348,7 @@ def _feature_classes() -> list[type]:
     while todo:
         for sub in todo.pop().__subclasses__():
             todo.append(sub)
-            if sub.__module__ == features.__name__:
+            if sub.__module__ == features.__name__ and not sub.__name__.startswith("_"):  # bases can't be built
                 out.append(sub)
     return out
 
@@ -356,7 +356,7 @@ def _feature_classes() -> list[type]:
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
     from aicad import Chamfer, Cylinder
-    from aicad.core.features import EdgeFeature, Placed
+    from aicad.core.features import Placed
 
     return {
         Placed: Placed(),
@@ -365,7 +365,6 @@ def _instances() -> dict[type, Feature]:
         Holes: Holes(1 * mm),
         Fillet: Fillet(1 * mm, edges_of=face),
         Chamfer: Chamfer(1 * mm, edges_of=face),
-        EdgeFeature: EdgeFeature(face, None),
         Shell: Shell(face, 1 * mm),
     }
 

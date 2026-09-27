@@ -5,6 +5,8 @@ evaluated on their own and then placed by the parent's mates. Tags point at
 feature-graph nodes, so references resolve by identity, never by name."""
 from dataclasses import dataclass, field
 
+from OCP.gp import gp_Pnt, gp_Trsf
+
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
@@ -18,11 +20,30 @@ from aicad.refs.tags import Tag
 
 @dataclass
 class Built:
-    """An evaluated part: its own body plus evaluated, placed children."""
+    """An evaluated part: its own body plus evaluated, placed children.
+
+    `body` is placed (in the parent's world, after every mate that moved
+    this part or an ancestor); `local_body` is the same body as modelled, in
+    the part's own frame, before any mate moved it. Each part is printed as
+    modelled, so lints and the print checks use `local_body`; interference
+    and fit use `body`. `placement` maps local to world (None: not moved)."""
 
     part: Part
     body: TaggedShape | None
     children: dict[str, "Built"] = field(default_factory=dict)
+    local_body: TaggedShape | None = None
+    placement: gp_Trsf | None = None
+
+    def __post_init__(self):
+        if self.local_body is None:
+            self.local_body = self.body
+
+    def to_world(self, point) -> tuple[float, float, float]:
+        """A point on `local_body` in world coordinates."""
+        if self.placement is None:
+            return tuple(float(c) for c in point)
+        p = gp_Pnt(*point).Transformed(self.placement)
+        return (p.X(), p.Y(), p.Z())
 
     def owner_of(self, ref: Ref) -> "Built":
         built = self._find_owner(ref)
@@ -59,10 +80,13 @@ class Built:
         return compound(self.solids()).shape
 
     def moved(self, trsf) -> "Built":
+        """This subtree moved by `trsf`; every `local_body` stays as modelled."""
         return Built(
             self.part,
             moved(self.body, trsf) if self.body is not None else None,
             {name: child.moved(trsf) for name, child in self.children.items()},
+            self.local_body,
+            trsf if self.placement is None else trsf.Multiplied(self.placement),
         )
 
 

@@ -679,6 +679,7 @@ def test_to_dict_keeps_raw_sources_and_uses_path():
     assert out["checks"][1] == {
         "status": "fail", "name": "screw reach", "path": "shelf", "source": "parts/shelf.py:9",
         "message": "measured 3.1mm, expected >= 4mm", "measured": None, "expected": None,
+        "code": None, "location": None,
     }
 
 
@@ -725,3 +726,34 @@ def test_nan_and_inf_render_as_null():
     assert c.to_dict()["measured"] == {"x": None} and c.to_dict()["expected"] is None
     json.dumps(d.to_dict(), allow_nan=False)
     json.dumps(c.to_dict(), allow_nan=False)
+
+
+def test_a_lint_error_does_not_drop_the_checks(monkeypatch):
+    def broken_lint(built, profile):
+        raise AicadError("lint blew up", code="bad-profile")
+
+    monkeypatch.setattr("aicad._build.lint", broken_lint)
+    result = build(Failing())
+    assert [c.name for c in result.checks] == ["screw reach"]
+    assert [(d.code, d.message) for d in result.diagnostics] == [("bad-profile", "lint blew up")]
+
+
+def test_a_checks_error_does_not_drop_the_lints(monkeypatch):
+    def broken_checks(built, profile, on_error=None):
+        raise AicadError("checks blew up", code="bad-check")
+
+    monkeypatch.setattr("aicad._build.run_checks", broken_checks)
+    result = build(Plate())
+    assert [d.code for d in result.diagnostics] == ["thin-wall", "bad-check"]
+
+
+def test_a_user_error_in_checks_carries_the_user_code_error_code():
+    class Oops(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+        def checks(self):
+            raise KeyError("lid")
+
+    (r,) = build(Oops()).checks
+    assert (r.name, r.code, r.message) == ("checks", "user-code-error", "KeyError: 'lid'")

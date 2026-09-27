@@ -11,17 +11,26 @@ part that is not a direct child: `EncapsulationError`) becomes a failed
 result for that check. Every other result, and every other part, still runs.
 
 Which exceptions count is decided by `on_error(err) -> (message, source) |
-None`: None means "not handled", and the exception propagates. The default
-handles `AicadError`s only. `aicad.build()` passes one that also handles
-exceptions raised by the user's own code, which the kernel cannot tell
-apart from aicad bugs.
+(message, source, code) | None`: None means "not handled", and the
+exception propagates. The default handles `AicadError`s only. `aicad.build()`
+passes one that also handles exceptions raised by the user's own code,
+which the kernel cannot tell apart from aicad bugs. A failed result carries
+the error's `code`; its message names the error's path only when the
+check's own path or the message does not already.
 
-All lengths are in mm, all points in world coordinates."""
+Printed as modelled: `min_wall` and `max_overhang` measure each body as its
+part modelled it (`Built.local_body`), before any mate moved it, like the
+lints. `no_interference` and `fits` measure the placed assembly.
+
+All lengths are in mm, all reported points in world coordinates."""
 import math
+import re
 from collections.abc import Callable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
@@ -29,24 +38,24 @@ from aicad.core.part import Part
 from aicad.core.units import Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import volume
+from aicad.kernel.faces import FaceKey, centroid, faces_of
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 
 _EPS = 1e-6  # mm and mm³: overlaps, gaps and bounding-box excess below this are zero
 
 
-OnError = Callable[[Exception], "tuple[str, str | None] | None"]
+OnError = Callable[[Exception], "tuple[str, str | None] | tuple[str, str | None, str | None] | None"]
 
 
 class _KernelFailure(Exception):
     """An OCCT call failed or did not finish; caught and turned into a result."""
 
 
-def aicad_errors_only(err: Exception) -> tuple[str, str | None] | None:
+def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | None:
     """The default `on_error`: an `AicadError` fails its check with its own
-    message and source; anything else propagates."""
-    return (str(err), err.source) if isinstance(err, AicadError) else None
+    message, source and code; anything else propagates."""
+    return (str(err), err.source, err.code) if isinstance(err, AicadError) else None
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
@@ -63,17 +72,23 @@ def _walk(built: Built):
         yield from _walk(child)
 
 
-def _handled(on_error: OnError, err: Exception) -> tuple[str, str | None]:
+def _handled(on_error: OnError, err: Exception, check_path: str) -> tuple[str, str | None, str | None]:
+    """`(message, source, code)` for a failed result, or re-raise `err` if
+    `on_error` does not handle it."""
     handled = on_error(err)
     if handled is None:
         raise err
-    return handled
+    message, source, *rest = handled
+    code = rest[0] if rest else (err.code if isinstance(err, AicadError) else None)
+    if isinstance(err, AicadError):
+        message = _own_message(err, check_path)
+    return message, source, code
 
 
 def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckResult]:
     part = node.part
     declared: list[Declaration] = []
-    error: tuple[str, str | None] | None = None
+    error: tuple[str, str | None, str | None] | None = None
     try:
         declared_by = part.checks()
         if isinstance(declared_by, Declaration):
@@ -91,11 +106,11 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
                 )
             declared.append(decl)
     except Exception as err:
-        error = _handled(on_error, err)
+        error = _handled(on_error, err, part.path)
     results = [_run_declared(node, decl, profile, on_error) for decl in declared]
     if error is not None:
-        message, source = error
-        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source))
+        message, source, code = error
+        results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
     return results
 
 
@@ -103,8 +118,8 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
     try:
         return _run_one(node, decl, profile)
     except Exception as err:
-        message, source = _handled(on_error, err)
-        return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source)
+        message, source, code = _handled(on_error, err, node.part.path)
+        return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
 
 
 def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
@@ -125,42 +140,65 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
         if isinstance(decl, Fits):
             return _fits(node, decl, *placed)
     except AicadError as err:
-        return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err)}")
+        return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
         return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
     raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, source=decl.source)
 
 
-def _own_message(err: AicadError) -> str:
-    """The error's message without its `path: ` prefix when the message
-    already names that path (`holder.a has no body to measure`), so a check
+def _names(message: str, path: str) -> bool:
+    """Whether `message` names `path` as whole path components: `holder.a`
+    is named in "holder.a has no body" and "see holder.a.", not in
+    "holder.ab ...", "xholder.a ..." or "holder.a.b ..."."""
+    return re.search(rf"(?<![\w.]){re.escape(path)}(?!\w|\.\w)", message) is not None
+
+
+def _own_message(err: AicadError, check_path: str) -> str:
+    """The error's message without its `path: ` prefix when that path is
+    the check's own (`check_path`, already a column of the result) or the
+    message already names it (`holder.a has no body to measure`), so a check
     result never repeats it; otherwise the full `path: message`."""
-    return err.message if err.path is None or err.path in err.message else str(err)
+    if err.path is None or err.path == check_path or _names(err.message, err.path):
+        return err.message
+    return str(err)
 
 
 def _child(node: Built, part: Part, decl: Declaration) -> Built:
     """The placed, evaluated subtree of `part`, which must be a direct child
-    of the checking part."""
+    of the checking part, or the checking part itself (its own body only,
+    without its children)."""
     owner = node.part
+    if part is owner:
+        return Built(owner, node.body, local_body=node.local_body, placement=node.placement)
     if part._owner is not owner or node.children.get(part._name) is None:
         raise EncapsulationError(
             f"{decl.label} uses {part.path}, which is not a direct child of {owner.path}; "
-            f"checks can only name its own children ({', '.join(node.children) or 'none'})",
+            f"checks can only name its own children ({', '.join(node.children) or 'none'}) or self",
             path=owner.path, source=decl.source,
         )
     return node.children[part._name]
 
 
-def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None) -> CheckResult:
-    return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source)
+def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
+            code: str | None = None, location=None) -> CheckResult:
+    return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
+                       code=code, location=location)
 
 
-def _bodies(node: Built):
-    """`(path, shape)` of every body in `node`'s subtree, as placed."""
+def _placed_bodies(node: Built):
+    """`(built, body)` for every body in `node`'s subtree, as placed."""
     if node.body is not None:
-        yield node.part.path, node.body.shape
+        yield node, node.body
     for child in node.children.values():
-        yield from _bodies(child)
+        yield from _placed_bodies(child)
+
+
+def _local_bodies(node: Built):
+    """`(built, shape)` for every body in `node`'s subtree, as modelled."""
+    if node.local_body is not None:
+        yield node, node.local_body.shape
+    for child in node.children.values():
+        yield from _local_bodies(child)
 
 
 def _shape(built: Built):
@@ -174,57 +212,91 @@ def _shape(built: Built):
 
 
 def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
-    """The thinnest wall of every body in the subtree (any thickness, so a
-    passing check still reports it). No wall found (no opposite flat faces)
-    passes with nothing measured."""
+    """The thinnest wall of every body in the subtree, as modelled (any
+    thickness, so a passing check still reports it). No wall found (no
+    opposite flat faces) passes with nothing measured."""
     limit = decl.t if decl.t is not None else profile.min_wall
     expected = f">= {limit}"
-    thinnest: tuple[float, str] | None = None
-    for path, shape in _bodies(node):
-        for thickness, *_ in thin_walls(shape, math.inf):
+    thinnest: tuple[float, Built, tuple] | None = None
+    for built, shape in _local_bodies(node):
+        for thickness, _a, _b, mid in thin_walls(shape, math.inf):
             if thinnest is None or thickness < thinnest[0]:
-                thinnest = (thickness, path)
+                thinnest = (thickness, built, mid)
     if thinnest is None:
         return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
-    measured = thinnest[0] * mm
-    if thinnest[0] < limit.value - _EPS:
-        return _result(node, decl, FAIL, f"thinnest wall is {measured} (in {thinnest[1]}), expected {expected}",
-                       measured, expected)
-    return _result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected)
+    thickness, built, mid = thinnest
+    measured, location = thickness * mm, built.to_world(mid)
+    if thickness < limit.value - _EPS:
+        return _result(node, decl, FAIL, f"thinnest wall is {measured} (in {built.part.path}), expected {expected}",
+                       measured, expected, location=location)
+    return _result(node, decl, PASS, f"thinnest wall is {measured}", measured, expected, location=location)
 
 
 def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResult:
     """The steepest downward face off the plate, over every body in the
-    subtree (each on its own plate). No downward face measures 0deg."""
+    subtree, each as modelled and on its own plate. No downward face
+    measures 0deg."""
     limit = decl.a if decl.a is not None else profile.max_overhang
     expected = f"<= {limit}"
-    steepest, where = 0.0, None
-    for path, shape in _bodies(node):
-        for angle, _face in overhangs(shape, profile.print_direction, -1.0):
+    steepest, where, location = 0.0, None, None
+    for built, shape in _local_bodies(node):
+        for angle, face in overhangs(shape, profile.print_direction, -1.0):
             if angle > steepest:
-                steepest, where = angle, path
+                steepest, where, location = angle, built.part.path, built.to_world(centroid(face))
     measured = Quantity(steepest, "angle")
     if steepest > limit.value + 1e-6:
         return _result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "
-                       "(heuristic: ignores bridges/supports)", measured, expected)
-    return _result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected)
+                       "(heuristic: ignores bridges/supports)", measured, expected, location=location)
+    return _result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected, location=location)
 
 
 # --- no_interference / fits ------------------------------------------------------------
 
 
-def _common_volume(a, b) -> float:
+def _common(a, b) -> tuple[float, tuple | None]:
+    """`(volume, centroid)` of the overlap of `a` and `b`; centroid None
+    when there is no overlap."""
     op = BRepAlgoAPI_Common(a, b)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
-    return max(volume(op.Shape()), 0.0)
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(op.Shape(), props)
+    v = max(props.Mass(), 0.0)
+    if v <= _EPS:
+        return 0.0, None
+    c = props.CentreOfMass()
+    return v, (c.X(), c.Y(), c.Z())
 
 
-def _distance(a, b) -> float:
+def _closest(a, b) -> tuple[float, tuple]:
+    """`(distance, point on b closest to a)`."""
     dist = BRepExtrema_DistShapeShape(a, b)
-    if not dist.IsDone():
+    if not dist.IsDone() or dist.NbSolution() < 1:
         raise _KernelFailure("distance computation did not finish")
-    return dist.Value()
+    p = dist.PointOnShape2(1)
+    return dist.Value(), (p.X(), p.Y(), p.Z())
+
+
+def _clearance(shape, faces) -> tuple[float, str, tuple] | None:
+    """The smallest distance from `shape` to one of `faces` (`(face, name)`
+    pairs) that `shape` does not touch: `(distance, name, closest point on
+    that face)`. Faces within `_EPS` are contact faces and are skipped; None
+    when every face is one."""
+    best = None
+    for face, name in faces:
+        gap, point = _closest(shape, face)
+        if gap > _EPS and (best is None or gap < best[0] - _EPS):
+            best = (gap, name, point)
+    return best
+
+
+def _named_faces(built: Built, body):
+    """`(face, name)` for each face of a placed body: its tags
+    (`enc.case.cavity.inner[enc.case.base.left]`), or the part's path."""
+    table = body.table.faces
+    for face in faces_of(body.shape):
+        tags = table.get(FaceKey(face))
+        yield face, " / ".join(sorted(map(str, tags))) if tags else built.part.path
 
 
 def _volume_text(v: float) -> str:
@@ -232,31 +304,43 @@ def _volume_text(v: float) -> str:
 
 
 def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
-    overlap = _common_volume(_shape(a), _shape(b))
+    sa, sb = _shape(a), _shape(b)
+    overlap, where = _common(sa, sb)
     measured, expected = _volume_text(overlap), "0mm³"
     if overlap > _EPS:
-        return _result(node, decl, FAIL, f"{a.part.path} and {b.part.path} overlap by {measured}", measured, expected)
-    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected)
+        return _result(node, decl, FAIL, f"{a.part.path} and {b.part.path} overlap by {measured}", measured, expected,
+                       location=where)
+    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
+                   location=_closest(sa, sb)[1])
 
 
 def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
+    """Bounding box, interference, then the clearance to the faces of
+    `inside` that `x` does not touch (see `aicad.checks.fits`)."""
     xs, ins = _shape(x), _shape(inside)
     xb, ib = _tight_bounds(xs), _tight_bounds(ins)
     outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
-    overlap = _common_volume(xs, ins)
-    gap = _distance(xs, ins)
-    measured, expected = gap * mm, f">= {decl.margin}"
+    overlap, where = _common(xs, ins)
+    faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
+    clear = _clearance(xs, faces)
+    measured = clear[0] * mm if clear is not None else None
+    expected = f">= {decl.margin}"
+    location = where if where is not None else clear[2] if clear is not None else None
     problems = []
     if outside:
         problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
     if overlap > _EPS:
         problems.append(f"interferes with {inside.part.path} by {_volume_text(overlap)}")
-    if gap < decl.margin.value - _EPS:
-        problems.append(f"is {measured} from {inside.part.path}, expected {expected}")
+    if clear is not None and clear[0] < decl.margin.value - _EPS:
+        problems.append(f"is {measured} from {clear[1]}, expected {expected}")
     if problems:
-        return _result(node, decl, FAIL, f"{x.part.path} " + "; ".join(problems), measured, expected)
-    return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear",
-                   measured, expected)
+        return _result(node, decl, FAIL, f"{x.part.path} " + "; ".join(problems), measured, expected,
+                       location=location)
+    if clear is None:
+        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, touching every face of it",
+                       None, expected)
+    return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
+                   measured, expected, location=location)
 
 
 # --- check ----------------------------------------------------------------------------------

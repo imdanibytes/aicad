@@ -77,8 +77,10 @@ def test_check_result_to_dict():
         "message": "measured 3.1mm, expected >= 4mm",
         "measured": "3.1mm",
         "expected": ">= 4mm",
+        "code": None,
+        "location": None,
     }
-    json.dumps(r.to_dict())
+    json.dumps(r.to_dict(), allow_nan=False)
 
 
 def test_check_result_rejects_unknown_status():
@@ -235,65 +237,109 @@ def test_no_interference_passes_for_flush_contact_on_placed_solids():
 
 class Enclosure(Part):
     """40 x 30 x 20 box shelled 2mm, open at the top: the cavity is
-    36 x 26 x 18 from z=2."""
+    36 x 26 x 18 from z=2. Its own 10mm standoff stands on the cavity floor,
+    1mm towards the back; the board sits on the standoff's `seat`."""
 
     def build(self):
         self.body = Box(40 * mm, 30 * mm, 20 * mm)
         self.hollow = Shell(self.body.top, 2 * mm)
-        self.port("floor", self.hollow.inner(self.body.bottom))
+        self.standoff = Box(6 * mm, 6 * mm, 10 * mm).on(self.hollow.inner(self.body.bottom), offset=(0 * mm, 1 * mm))
+        self.port("seat", self.standoff.top)
 
 
 class Board(Part):
     width: Length = 20 * mm
+    depth: Length = 14 * mm
 
     def build(self):
-        self.body = Box(self.width, 10 * mm, 2 * mm)
-        self.port("bottom", self.body.bottom)
-
-
-class Standoff(Part):
-    def build(self):
-        self.body = Box(4 * mm, 4 * mm, 3 * mm)
-        self.port("top", self.body.top)
+        self.body = Box(self.width, self.depth, 2 * mm)
         self.port("bottom", self.body.bottom)
 
 
 class Device(Part):
-    """The board rests on a 3mm standoff on the enclosure floor, so its
-    nearest approach to the enclosure is 3mm (the side walls are 8mm away)."""
+    """The board rests on the enclosure's own standoff, touching it. Its
+    clearance is to the faces it does not touch: 5mm to the back wall (8mm
+    to the sides, 7mm to the front, 10mm down to the floor)."""
 
     width: Length = 20 * mm
+    depth: Length = 14 * mm
     margin: Length = 2 * mm
 
     def build(self):
         self.shell = Enclosure()
-        self.standoff = Standoff()
-        self.pcb = Board(width=self.width)
-        mate(self.shell.floor, self.standoff.bottom)
-        mate(self.standoff.top, self.pcb.bottom)
+        self.pcb = Board(width=self.width, depth=self.depth)
+        mate(self.shell.seat, self.pcb.bottom)
 
     def checks(self):
         yield fits(self.pcb, inside=self.shell, margin=self.margin)
 
 
-def test_fits_passes_with_minimum_distance_measured():
+def test_fits_ignores_the_faces_the_board_rests_on():
     r = only(run(Device()), "fits(pcb, shell)")
     assert r.status == "pass" and r.path == "device"
-    assert r.measured.value == pytest.approx(3.0) and r.measured.dim == "length"
+    assert r.measured.value == pytest.approx(5.0) and r.measured.dim == "length"
     assert r.expected == ">= 2mm"
+    assert r.message == "device.pcb fits inside device.shell, 5mm clear of device.shell.hollow.inner[device.shell.body.back]"
+    # the closest point, on the back wall's inner face
+    assert r.location[1] == pytest.approx(13.0)
 
 
 def test_fits_fails_when_margin_not_met():
-    r = only(run(Device(margin=4 * mm)), "fits(pcb, shell)")
+    r = only(run(Device(margin=6 * mm)), "fits(pcb, shell)")
     assert r.status == "fail"
-    assert r.measured.value == pytest.approx(3.0)
-    assert r.message == "device.pcb is 3mm from device.shell, expected >= 4mm"
+    assert r.measured.value == pytest.approx(5.0)
+    assert r.message == "device.pcb is 5mm from device.shell.hollow.inner[device.shell.body.back], expected >= 6mm"
+
+
+def test_a_tight_board_fails_with_the_side_clearance_measured():
+    # 23mm deep, 1mm towards the back: 0.5mm from the back wall, 2.5mm from the front
+    r = only(run(Device(depth=23 * mm, margin=1 * mm)), "fits(pcb, shell)")
+    assert r.status == "fail"
+    assert r.measured.value == pytest.approx(0.5)
+    assert r.message == "device.pcb is 0.5mm from device.shell.hollow.inner[device.shell.body.back], expected >= 1mm"
+    assert r.location[1] == pytest.approx(13.0)
 
 
 def test_fits_fails_when_board_pokes_through_the_walls():
     r = only(run(Device(width=50 * mm, margin=0 * mm)), "fits(pcb, shell)")
     assert r.status == "fail"
     assert "bounding box of device.shell" in r.message and "interferes with device.shell" in r.message
+    assert r.location is not None  # the centroid of the overlap
+
+
+class Tray(Part):
+    """A tray whose own body is the enclosure: `fits(x, inside=self)`."""
+
+    margin: Length = 2 * mm
+
+    def build(self):
+        self.body = Box(40 * mm, 30 * mm, 20 * mm)
+        self.hollow = Shell(self.body.top, 2 * mm)
+        self.standoff = Box(6 * mm, 6 * mm, 10 * mm).on(self.hollow.inner(self.body.bottom), offset=(0 * mm, 1 * mm))
+        self.port("seat", self.standoff.top)
+        self.pcb = Board()
+        mate(self.seat, self.pcb.bottom)
+
+    def checks(self):
+        yield fits(self.pcb, inside=self, margin=self.margin)
+
+
+def test_fits_inside_self_measures_the_checking_parts_own_body():
+    r = only(run(Tray()), "fits(pcb, tray)")
+    assert r.status == "pass"
+    assert r.measured.value == pytest.approx(5.0)
+    assert r.message == "tray.pcb fits inside tray, 5mm clear of tray.hollow.inner[tray.body.back]"
+    r = only(run(Tray(margin=6 * mm)), "fits(pcb, tray)")
+    assert r.status == "fail" and r.message == "tray.pcb is 5mm from tray.hollow.inner[tray.body.back], expected >= 6mm"
+
+
+def test_clearance_is_none_when_x_touches_every_face():
+    """The margin then holds vacuously (measured: None)."""
+    from aicad.kernel.faces import faces_of
+
+    block = evaluate(Block())
+    touching = [(face, "block") for face in faces_of(block.body.shape)]
+    assert measure._clearance(block.body.shape, touching) is None
 
 
 # --- check ---------------------------------------------------------------------------
@@ -443,7 +489,7 @@ def test_kernel_failure_becomes_a_failed_result_naming_the_check(monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("Standard_Failure: BOPAlgo")  # stands in for a raw OCCT exception
 
-    monkeypatch.setattr(measure, "_common_volume", boom)
+    monkeypatch.setattr(measure, "_common", boom)
     r = only(run(Clash()), "no_interference(a, b)")
     assert r.status == "fail"
     assert "no_interference(a, b)" in r.message and "kernel" in r.message
@@ -552,3 +598,102 @@ def test_max_overhang_measures_the_steepest_face_in_the_subtree():
         "(heuristic: ignores bridges/supports)"
     )
     assert only(results, "min_wall").status == "pass"
+
+
+# --- printed as modelled (final review item 6) ---------------------------------------
+
+
+class RibbedLid(Part):
+    def build(self):
+        self.plate = Box(40 * mm, 20 * mm, 3 * mm)
+        self.rib = Box(40 * mm, 4 * mm, 4 * mm).on(self.plate.top)
+        self.port("outer", self.rib.top)
+
+
+class FlippedLid(Part):
+    """The lid mated upside down onto a base: its plate's top faces down in
+    the assembly, but the lid is printed as modelled."""
+
+    def build(self):
+        self.base = Block()
+        self.lid = RibbedLid()
+        mate(self.base.top, self.lid.outer)
+
+    def checks(self):
+        yield max_overhang()
+        yield min_wall()
+
+
+def test_print_checks_run_on_each_part_as_modelled():
+    results = run(FlippedLid())
+    r = only(results, "max_overhang")
+    assert r.status == "pass" and r.measured.value == pytest.approx(0.0)
+    assert only(results, "min_wall").status == "pass"
+
+
+# --- code and location (final review item 7) ------------------------------------------
+
+
+def test_check_result_to_dict_has_code_and_location():
+    r = CheckResult("c", "p", "fail", "m", code="model-error", location=(1.0, 2.0, 3.0))
+    assert r.to_dict()["code"] == "model-error"
+    assert r.to_dict()["location"] == [1.0, 2.0, 3.0]
+    assert CheckResult("c", "p", "pass", "m").to_dict()["code"] is None
+    assert CheckResult("c", "p", "pass", "m").to_dict()["location"] is None
+
+
+def test_min_wall_location_is_the_wall_midpoint():
+    r = only(run(Plate(t=0.5 * mm)), "min_wall")
+    assert r.location == pytest.approx((0.0, 0.0, 0.25))
+    assert r.code is None
+
+
+def test_max_overhang_location_is_on_the_overhanging_face():
+    r = only(run(TBridge()), "max_overhang")
+    assert r.location[2] == pytest.approx(10.0)
+
+
+def test_no_interference_location_is_the_overlap_centroid_or_the_closest_point():
+    assert only(run(Clash()), "no_interference(a, b)").location == pytest.approx((0.0, 0.0, 5.0))
+    assert only(run(Stack()), "no_interference(a, b)").location[2] == pytest.approx(10.0)
+
+
+def test_a_check_failed_by_an_aicad_error_carries_its_code():
+    (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
+    assert r.code == "encapsulation"
+    assert only(run(Broken()), "checks").code == "bad-check"
+    assert only(run(Junk()), "checks").code == "model-error"
+    assert only(run(Shelf()), "screw reach").code is None  # failed, but not by an error
+
+
+# --- the path once (final review item 10) ---------------------------------------------
+
+
+def test_an_error_on_the_checking_part_itself_is_not_prefixed_with_its_path():
+    class Own(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+        def checks(self):
+            raise AicadError("the lid is off", path="own")
+
+    assert only(run(Own()), "checks").message == "the lid is off"
+    (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
+    assert r.message.startswith("no_interference(a, b) uses nosy.inner.b, which is not a direct child of nosy")
+
+
+@pytest.mark.parametrize(
+    "path, message, want",
+    [
+        ("holder.a", "holder.a has no body", "holder.a has no body"),
+        ("holder.a", "holder.ab has no body", "holder.a: holder.ab has no body"),
+        ("holder.a", "xholder.a has no body", "holder.a: xholder.a has no body"),
+        ("holder.a", "holder.a.b has no body", "holder.a: holder.a.b has no body"),
+        ("holder.a", "see holder.a.", "see holder.a."),
+        ("holder", "the lid is off", "the lid is off"),
+        ("other", "the lid is off", "other: the lid is off"),
+        (None, "the lid is off", "the lid is off"),
+    ],
+)
+def test_own_message_matches_whole_path_components(path, message, want):
+    assert measure._own_message(AicadError(message, path=path), "holder") == want

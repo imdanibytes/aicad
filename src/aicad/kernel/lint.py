@@ -13,10 +13,18 @@ and the line of its `self.port(...)` call).
 There is no `fragile-reference` lint yet: it flags query selectors used
 where a tagged reference exists, and query selectors don't exist yet.
 
-All lengths are in mm, all points in world coordinates (children are
-already placed by their mates)."""
+Printed as modelled: every part is printed in the pose its own `build()`
+modelled it in, never in the pose a mate puts it in. So the body lints run
+on each part's `local_body`, before any mate moved it: a lid mated upside
+down onto its case is checked for overhangs the way it was modelled (and
+printed), and `exceeds-build-volume` measures that same body. Only
+`location`s are mapped into world coordinates, for highlighting in the
+assembly.
+
+All lengths are in mm, all reported points in world coordinates."""
 import math
 from bisect import bisect_left, bisect_right
+from dataclasses import replace
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -44,18 +52,25 @@ _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
 
 
 def lint(built: Built, profile: Profile) -> list[Diagnostic]:
-    """Run every v1 lint over `built` and its placed children, in tree order."""
+    """Run every v1 lint over `built` and its children, in tree order. Each
+    body is linted as modelled (`local_body`); locations are world points."""
     diags: list[Diagnostic] = []
     for node in _walk(built):
-        if node.body is None:
+        if node.local_body is None:
             continue
-        shape, part = node.body.shape, node.part
+        shape, part = node.local_body.shape, node.part
         names, sources = _face_names(node), _face_sources(node)
-        diags += _thin_wall(shape, part, names, sources, profile)
-        diags += _overhang(shape, part, names, sources, profile)
-        diags += _build_volume(shape, part, profile)
+        found = _thin_wall(shape, part, names, sources, profile)
+        found += _overhang(shape, part, names, sources, profile)
+        found += _build_volume(shape, part, profile)
+        diags += [_placed(d, node) for d in found]
     diags += _unused_ports(built)
     return diags
+
+
+def _placed(d: Diagnostic, node: Built) -> Diagnostic:
+    """`d` with its (local) location mapped into world coordinates."""
+    return d if d.location is None else replace(d, location=node.to_world(d.location))
 
 
 def _walk(built: Built):
@@ -66,7 +81,7 @@ def _walk(built: Built):
 
 def _face_names(built: Built):
     """`face -> display name` from the body's tag table ("deck.bottom")."""
-    table = built.body.table.faces
+    table = built.local_body.table.faces
 
     def name(face) -> str:
         tags = table.get(FaceKey(face))
@@ -79,7 +94,7 @@ def _face_sources(built: Built):
     """`(*faces) -> source`: the `_source` of the feature, among every tag
     on `faces`, that comes latest in the part's timeline; the part's own
     source if none of the tags is one of its features."""
-    table = built.body.table.faces
+    table = built.local_body.table.faces
     order = {id(f): i for i, f in enumerate(built.part.features)}
 
     def source(*faces) -> str | None:

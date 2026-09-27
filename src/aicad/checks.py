@@ -28,7 +28,11 @@ class CheckResult:
     """The outcome of one check. `path` is the part whose `checks()` declared
     it and `source` the `file.py:LINE` of the declaration. `measured` and
     `expected` may be Quantities (rendered with units by `to_dict()`) or
-    strings."""
+    strings. `code` is set when the check failed because of an error (the
+    error's code, e.g. `encapsulation`); `location` is a world-space
+    (x, y, z) point in mm for highlighting: the thinnest wall's midpoint,
+    the steepest overhang's face, the closest point for `fits` and
+    `no_interference`, or the centroid of an overlap."""
 
     name: str
     path: str
@@ -37,6 +41,8 @@ class CheckResult:
     measured: object = None
     expected: object = None
     source: str | None = None
+    code: str | None = None
+    location: tuple[float, float, float] | None = None
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -58,6 +64,8 @@ class CheckResult:
             "message": self.message,
             "measured": _plain(self.measured),
             "expected": _plain(self.expected),
+            "code": self.code,
+            "location": _plain(self.location),
         }
 
 
@@ -165,7 +173,11 @@ def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterfere
 
 def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None = None) -> Fits:
     """Direct child `x` lies within `inside`'s bounding box, does not
-    interfere with it, and stays at least `margin` away from it."""
+    interfere with it, and stays at least `margin` away from every face of
+    `inside` it does not touch. Faces within 1e-6mm of `x` are contact
+    faces (the standoff a board rests on) and are left out; if `x` touches
+    every face, the margin holds. `inside` is a direct child, or the
+    checking part itself (`inside=self`: its own body only)."""
     source = caller_source()
     require(margin, "length", "fits margin", source)
     return Fits(

@@ -97,17 +97,25 @@ def _build(part: Part, profile: Profile) -> BuildResult:
             raise
         return BuildResult(None, [diagnostic], [])
 
+    # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     try:
         diagnostics = lint(built, profile)
+    except Exception as err:
+        diagnostics.append(_diagnostic_or_raise(err, part))
+    try:
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
-        diagnostic = _diagnostic(err, part)
-        if diagnostic is None:
-            raise
-        diagnostics.append(diagnostic)
+        diagnostics.append(_diagnostic_or_raise(err, part))
     return BuildResult(built, _apply_allows(part, diagnostics), checks)
+
+
+def _diagnostic_or_raise(err: Exception, root: Part) -> Diagnostic:
+    diagnostic = _diagnostic(err, root)
+    if diagnostic is None:
+        raise err
+    return diagnostic
 
 
 # --- allow() -----------------------------------------------------------------------------
@@ -209,12 +217,12 @@ def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
     return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, _exception_text(err), source=user_source)
 
 
-def _check_error(err: Exception) -> tuple[str, str | None] | None:
-    """`run_checks`' `on_error`: `(message, source)` for the failed check, or
-    None (propagate) for an aicad bug."""
+def _check_error(err: Exception) -> tuple[str, str | None, str] | None:
+    """`run_checks`' `on_error`: `(message, source, code)` for the failed
+    check, or None (propagate) for an aicad bug."""
     is_user, user_source, _ = _classify(err)
     if isinstance(err, AicadError):
-        return str(err), err.source or user_source
+        return str(err), err.source or user_source, err.code
     if not is_user:
         return None
-    return _exception_text(err), user_source
+    return _exception_text(err), user_source, USER_CODE_ERROR

@@ -12,7 +12,7 @@ from aicad.core.units import Length, deg, mm
 from aicad.diagnostics import Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import centroid
+from aicad.kernel.faces import bounds, centroid
 from aicad.kernel.lint import lint
 from aicad.profile import Profile
 
@@ -295,3 +295,81 @@ def test_lint_runs_over_child_bodies_in_world_position():
     (d,) = diags
     assert d.path == "rack.tray" and d.source == _stmt_line("self.body = Box(20 * mm, 20 * mm, 0.5 * mm)")
     assert d.location == pytest.approx((0.0, 0.0, 5.25))  # placed on the rack's top
+
+
+# --- printed as modelled (final review item 6) ------------------------------------------------
+
+
+class RibbedLid(Part):
+    """A plate with a rib on top: clean as modelled (the plate lies on the bed)."""
+
+    def build(self):
+        self.plate = Box(40 * mm, 20 * mm, 3 * mm)
+        self.rib = Box(40 * mm, 4 * mm, 4 * mm).on(self.plate.top)
+        self.port("outer", self.rib.top)
+
+
+class Base(Part):
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 10 * mm)
+        self.port("top", self.body.top)
+
+
+class FlippedLid(Part):
+    """The lid mated upside down, rib down onto the base: in the assembly
+    pose the plate's top overhangs, but each part is printed as modelled."""
+
+    def build(self):
+        self.base = Base()
+        self.lid = RibbedLid()
+        mate(self.base.top, self.lid.outer)
+
+
+def test_a_lid_clean_on_its_own_stays_clean_when_mated_upside_down():
+    assert lint(evaluate(RibbedLid()), Profile()) == []
+    built = evaluate(FlippedLid())
+    # it really is upside down in the assembly
+    lid = built.children["lid"]
+    assert centroid(lid.faces(lid.part.plate.bottom).one().face)[2] == pytest.approx(17.0)
+    assert lint(built, Profile()) == []
+
+
+class Pole(Part):
+    """240mm tall: fits the 250mm build height as modelled."""
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 240 * mm)
+        self.port("flank", self.body.left)
+
+
+class LyingPole(Part):
+    def build(self):
+        self.base = Base()
+        self.pole = Pole()
+        mate(self.base.top, self.pole.flank)
+
+
+def test_build_volume_uses_the_part_as_modelled():
+    built = evaluate(LyingPole())
+    _, y0, _, _, y1, _ = bounds(built.children["pole"].body.shape)
+    assert y1 - y0 == pytest.approx(240.0)  # lying down in the assembly: longer than the 220mm bed
+    assert not of(lint(built, Profile()), "exceeds-build-volume")
+
+
+def test_lint_locations_stay_in_world_coordinates_for_a_flipped_part():
+    class ThinLid(RibbedLid):
+        def build(self):
+            self.plate = Box(40 * mm, 20 * mm, 0.5 * mm)
+            self.rib = Box(40 * mm, 4 * mm, 4 * mm).on(self.plate.top, offset=(0 * mm, 8 * mm))  # at the edge
+            self.port("outer", self.rib.top)
+
+    class Flipped(FlippedLid):
+        def build(self):
+            self.base = Base()
+            self.lid = ThinLid()
+            mate(self.base.top, self.lid.outer)
+
+    (d,) = of(lint(evaluate(Flipped()), Profile()), "thin-wall")
+    assert d.path == "flipped.lid"
+    # the plate hangs 4mm above the 10mm base, 0.5mm thick: its middle is at z=14.25
+    assert d.location[2] == pytest.approx(14.25)

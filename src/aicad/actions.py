@@ -25,7 +25,7 @@ flat)`:
 | `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
 | `measure` | `expr` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}` |
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
-| `render` | `part?`, `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
+| `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
@@ -224,7 +224,12 @@ def _query(result, params) -> dict:
 def _render(result, params) -> dict:
     from aicad.kernel.render import render
 
-    views = render(result, part=params["part"], views=params["views"], size=tuple(params["size"]),
+    part = params["part"]
+    if part is not None and result.tree is not None:  # full, or relative to the root (as `export` takes it)
+        root_path = result.tree["path"]
+        if part != root_path and not part.startswith(root_path + "."):
+            part = f"{root_path}.{part}"
+    views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
                    highlight=params["highlight"], labels=params["labels"], section=params["section"])
     return {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),

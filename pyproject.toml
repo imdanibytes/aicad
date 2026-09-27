@@ -9,6 +9,9 @@ dependencies = [
     "pillow>=10.1",
 ]
 
+[project.scripts]
+aicad = "aicad.cli:main"
+
 [dependency-groups]
 dev = [
     "hypothesis>=6",

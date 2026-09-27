@@ -393,10 +393,26 @@ Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes imag
 | `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree |
 | `measure` (builds) | `expr` | `{"expr", "value", "location"?}` (`aicad.kernel.measure_expr`) |
 | `query` (builds) | `selector`, `render?`, `view?` (`iso`), `size?` (`[800, 600]`) | `{"selector", "faces": [...], "png"?}` (`aicad.kernel.query`), `png` base64 |
-| `render` (builds) | `part?`, `views?` (`["iso", "front", "top"]`), `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}`, `png` base64 |
+| `render` (builds) | `part?` (full, or relative to the root), `views?` (`["iso", "front", "top"]`), `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}`, `png` base64 |
 | `export` (builds) | `format` (`stl`, `3mf`, `step`), `part?`, `out_dir?` (default `<root>/out`) | `{"format", "files": [{"path", "bytes", "format", "part"}], ...}` (`aicad.kernel.export`); paths absolute |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}`: each item's dimensions as quantities, plus a bolt's `clearance` per fit and a bearing's housing `fit` per mode under the project's profile |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
+
+**The CLI** (`aicad.cli`, console script `aicad`; milestone 1d) runs these actions in-process through `aicad.actions` (`validate`, then `build_file`, then `run`), building through the project's disk cache as the worker does. Commands and arguments:
+
+| Command | Arguments | Text output |
+|---|---|---|
+| `aicad build TARGET` | | a short part tree (a line per part: path, params with values, port count, `[incomplete]` where its `build()` stopped; shown on failure too, as far as recording got), then the text form (§4.3) |
+| `aicad inspect TARGET [PATH]` | | the part tree with params, ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH` |
+| `aicad measure TARGET EXPR` | | `EXPR = 4800mm³  at (0, 0, 1)`; a bad expression gets a caret under its column |
+| `aicad query TARGET SELECTOR` | `--render`, `--view`, `--size WxH`, `--out DIR` | `SELECTOR: N faces`, a line per face (part, index, type, area, center, normal, tags); `--render` writes `<out>/<root>-query-<view>.png` |
+| `aicad render TARGET` | `--views iso,top`, `--part`, `--size WxH`, `--highlight PATH` (repeatable), `--labels`, `--section PLANE[:OFFSET]`, `--flip`, `--out DIR` | a line per view (`iso  800x600  /abs/out/enclosure-iso.png`), with the numbered legend under it when labelled |
+| `aicad export TARGET --format stl\|3mf\|step` | `--part`, `--out DIR` | `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings, failed checks |
+| `aicad catalog QUERY` | `--root` | a line per item: dimensions, then clearance or fit sizes under the project's profile |
+| `aicad test [DIR]` | `--determinism` | a line per `parts/*.py` (`parts/a.py  ok — 2 checks passed`; a failed file's rows indented under it; `skipped (no part)` for a helper module), then the total (`FAILED — 1 of 3 parts failed, 1 skipped`) |
+| `aicad mcp serve --stdio` | | the MCP server; without the `mcp` extra it says how to install it and exits 2 |
+
+The commands that build also take `--override KEY=VALUE` (`-o`, repeatable), `--root DIR` (a relative `TARGET` is relative to it, else to the working directory), `--debug` and `--json`; `test` takes `--debug` and `--json`, and `DIR` defaults to the working directory's project. `--json` prints the structured reply on one line: `BuildResult.to_dict()` for `build`, the action's output for the others, with each PNG's base64 replaced by the absolute `path` it was written to. PNGs and exports go to `<root>/out/` (or `--out DIR`) and their absolute paths are printed. Sources in the text form are relative to the project root. When a non-`build` action's build is not ok, the build's text form follows the action's output. Exit codes: 0 ok; 1 when the build has errors or failed checks, or the action returns an `error` (printed `error: <code>: <message>`); 2 for bad usage (an unknown command or flag, a malformed `KEY=VALUE`, `WxH` or section) or a missing `mcp` extra.
 
 Replies follow schema 1: every structured reply carries `"schema": 1`; results are `BuildResult.to_dict()` (§4.3) and the worker's messages are listed in §5.6. Quantities are `{"value", "unit"}` and limits `{"op", "value"}`; sources are absolute in structured output and relative to the project root in the text form.
 

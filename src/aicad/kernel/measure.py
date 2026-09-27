@@ -125,10 +125,17 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
         if isinstance(decl, Fits):
             return _fits(node, decl, *placed)
     except AicadError as err:
-        return _result(node, decl, FAIL, f"{decl.label}: {err}")
+        return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err)}")
     except Exception as err:
         return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
     raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, source=decl.source)
+
+
+def _own_message(err: AicadError) -> str:
+    """The error's message without its `path: ` prefix when the message
+    already names that path (`holder.a has no body to measure`), so a check
+    result never repeats it; otherwise the full `path: message`."""
+    return err.message if err.path is None or err.path in err.message else str(err)
 
 
 def _child(node: Built, part: Part, decl: Declaration) -> Built:

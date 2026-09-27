@@ -480,3 +480,75 @@ def test_checks_may_return_one_declaration():
 def test_checks_returning_junk_is_an_error_result():
     r = only(run(Junk()), "checks")
     assert r.status == "fail" and "42" in r.message
+
+
+# --- messages and subtrees -----------------------------------------------------------
+
+
+def test_check_failure_message_names_the_path_once():
+    class Empty(Part):
+        def build(self):
+            pass
+
+    class Holder(Part):
+        def build(self):
+            self.a, self.b = Empty(), Board()
+
+        def checks(self):
+            yield fits(self.b, inside=self.a)
+
+    r = only(run(Holder()), "fits(b, a)")
+    assert r.status == "fail"
+    assert r.message == "fits(b, a): holder.a has no body to measure"
+
+
+class Sheet(Part):
+    """A 0.3mm sheet with no checks of its own."""
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 0.3 * mm)
+
+
+class Bridge(TBridge):
+    def checks(self):
+        return ()
+
+
+class Stand(Part):
+    """A sturdy 5mm plate whose own body passes both checks; the child does not."""
+
+    child: object = None
+
+    def build(self):
+        self.body = Box(30 * mm, 30 * mm, 5 * mm)
+        self.part = type(self).child()
+
+    def checks(self):
+        yield min_wall()
+        yield max_overhang()
+
+
+def test_min_wall_measures_the_thinnest_body_in_the_subtree():
+    class SheetStand(Stand):
+        child = Sheet
+
+    r = only(run(SheetStand()), "min_wall")
+    assert r.status == "fail" and r.path == "sheet_stand"
+    assert r.measured.value == pytest.approx(0.3) and r.measured.dim == "length"
+    assert r.message == "thinnest wall is 0.3mm (in sheet_stand.part), expected >= 0.8mm"
+    assert only(run(SheetStand()), "max_overhang").status == "pass"
+
+
+def test_max_overhang_measures_the_steepest_face_in_the_subtree():
+    class BridgeStand(Stand):
+        child = Bridge
+
+    results = run(BridgeStand())
+    r = only(results, "max_overhang")
+    assert r.status == "fail" and r.path == "bridge_stand"
+    assert r.measured.value == pytest.approx(90.0) and r.measured.dim == "angle"
+    assert r.message == (
+        "a face in bridge_stand.part overhangs 90deg from vertical, expected <= 45deg "
+        "(heuristic: ignores bridges/supports)"
+    )
+    assert only(results, "min_wall").status == "pass"

@@ -13,8 +13,12 @@ A selector is either
   - `normal=+x|-x|+y|-y|+z|-z|<x,y,z>`: planar faces whose outward normal
     is within 1e-6 of that direction (any length; `(x,y,z)` and `[x,y,z]`
     read too)
-  - `tag=<glob>`: a face with a tag matching the `fnmatch` glob (`*`, `?`;
-    `[...]` is a character set, so match a derived tag with `*`)
+  - `tag=<glob>`: a face with a tag the whole glob matches. Only `*` (any
+    run of characters) and `?` (one character) are wildcards; everything
+    else, brackets, commas and spaces included, is literal, so a derived tag
+    pasted from a reply matches itself and `rig.plate.edge.face[*]` matches
+    that fillet's derived tags. An unbalanced bracket in a value is literal
+    too (`tag=*[rig.plate.base.front*`)
   - then, in the order given, `largest` / `smallest` (by area) or
     `near=<x,y,z>` (by distance to that point, mm) keep the best face, and
     any within 1e-6 of it (ties are kept). `largest` and `smallest` exclude
@@ -34,7 +38,6 @@ A user mistake is never raised: the reply is `{"selector", "error": {"code",
 `unknown-path`, `needs-body` (the build failed, or the part has no body) or
 the code of the reference error behind a face ref that did not resolve.
 Only an aicad bug raises."""
-import fnmatch
 import math
 import re
 
@@ -129,8 +132,9 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
 
 def _value_end(text: str, i: int) -> int:
     """The end of a filter value starting at `text[i]`: the first `,` or
-    `)` outside brackets."""
-    stack = []
+    `)` outside brackets; when the brackets never balance (a literal `[` in
+    a tag glob), the first `,` or `)` at all."""
+    start, stack = i, []
     while i < len(text):
         ch = text[i]
         if ch in _CLOSE:
@@ -140,7 +144,14 @@ def _value_end(text: str, i: int) -> int:
         elif not stack and ch in ",)":
             return i
         i += 1
+    if stack:
+        return next((j for j in range(start, len(text)) if text[j] in ",)"), len(text))
     return i
+
+
+def _glob(pattern: str) -> re.Pattern:
+    """`pattern` as a regex: `*` and `?` are wildcards, all else literal."""
+    return re.compile(re.escape(pattern).replace(r"\*", ".*").replace(r"\?", "."), re.DOTALL)
 
 
 def parse_selector(selector: str) -> tuple[str, str, list[tuple[str, str | None]]]:
@@ -293,7 +304,8 @@ def _filter(found: list[_Face], args) -> list[_Face]:
             found = [f for f in found if is_planar(f.face)
                      and all(abs(a - b) <= TOL for a, b in zip(plane_normal(f.face), value))]
         elif key == "tag":
-            found = [f for f in found if any(fnmatch.fnmatchcase(t, value) for t in f.tags)]
+            pattern = _glob(value)
+            found = [f for f in found if any(pattern.fullmatch(t) for t in f.tags)]
     for key, value in args:
         if key == "largest":
             found = _best(found, lambda f: -area(f.face))

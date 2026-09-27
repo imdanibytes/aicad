@@ -182,6 +182,18 @@ def test_filter_by_tag_glob(result):
         "rig.plate.pad.back", "rig.plate.pad.front", "rig.plate.pad.left", "rig.plate.pad.right", "rig.plate.pad.top"]
     assert first_tags(result, "faces(rig.plate, tag=*.edge.*)") == [FILLET]
     assert first_tags(result, "faces(rig, tag=*rod.top)") == ["rig.post.rod.top"]
+    assert first_tags(result, "faces(rig, tag=rig.?ost.rod.top)") == ["rig.post.rod.top"]
+
+
+def test_tag_glob_brackets_are_literal(result):
+    # a derived tag pasted verbatim from a reply matches its face
+    assert first_tags(result, f"faces(rig, tag={FILLET})") == [FILLET]
+    assert first_tags(result, "faces(rig, tag=rig.plate.edge.face[*])") == [FILLET]
+    # an unbalanced bracket is literal too
+    assert first_tags(result, "faces(rig, tag=*[rig.plate.base.front*)") == [FILLET]
+    # not a character set: [b] does not match "b"
+    assert first_tags(result, "faces(rig, tag=rig.plate.[b]ase.top)") == []
+    assert first_tags(result, "faces(rig, tag=rig.plate.edge.face[rig.plate.base.left, *])") == []
 
 
 def test_filters_combine(result):

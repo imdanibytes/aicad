@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
 from aicad.core.graph import Feature, ModelError, Ref
-from aicad.core.part import Mate, Part
+from aicad.core.part import Mate, Part, mate_target
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
@@ -137,8 +137,10 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
 def _mate_order(part: Part) -> list[Mate]:
     """`part`'s mates in dependency order: a mate runs after the mate (if
     any) that places its anchor's part, so a chain lands where its anchor
-    ends up regardless of declaration order. A cycle is a ModelError."""
-    placing = {id(m.moving.owner): m for m in part.mates}
+    ends up regardless of declaration order. An anchor on `part`'s own port
+    has nothing placing it (it's `part`'s fixed body). A cycle is a
+    ModelError."""
+    placing = {id(mate_target(part, m.moving)): m for m in part.mates}
     order: list[Mate] = []
     done: set[int] = set()
 
@@ -147,9 +149,10 @@ def _mate_order(part: Part) -> list[Mate]:
             return
         if m in chain:
             loop = chain[chain.index(m):] + [m]
-            chain_text = " -> ".join(x.moving.owner.path for x in loop)
+            chain_text = " -> ".join(mate_target(part, x.moving).path for x in loop)
             raise ModelError(f"mate cycle: {chain_text}", path=part.path, source=m._source)
-        before = placing.get(id(m.anchor.owner))
+        anchor_child = mate_target(part, m.anchor)
+        before = placing.get(id(anchor_child)) if anchor_child is not None else None
         if before is not None:
             visit(before, chain + [m])
         done.add(id(m))
@@ -172,7 +175,8 @@ def evaluate(part: Part) -> Built:
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
     for m in _mate_order(part):
-        moving_built = built.children[m.moving.owner._name]
+        moving_child = mate_target(part, m.moving)
+        moving_built = built.children[moving_child._name]
         try:
             anchor_faces = built.faces(m.anchor.ref)
             anchor = _flat_frame(built.body_of(m.anchor.ref), anchor_faces, m.anchor.ref, part, m._source)
@@ -180,5 +184,5 @@ def evaluate(part: Part) -> Built:
             moving = _flat_frame(moving_built.body_of(m.moving.ref), moving_faces, m.moving.ref, part, m._source)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(part, m._source).with_traceback(err.__traceback__) from None
-        built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
+        built.children[moving_child._name] = moving_built.moved(mate_transform(anchor, moving))
     return built

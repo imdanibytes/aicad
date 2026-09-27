@@ -24,11 +24,15 @@ _recording: ContextVar["Part | None"] = ContextVar("recording", default=None)
 
 @dataclass(frozen=True, eq=False)
 class Port:
-    """A named interface a part exposes to its parent: a face ref."""
+    """A named interface a part exposes to its parent: a face ref. A
+    forwarded port (`via` set) re-exposes a direct child's own port under a
+    new name; `ref` is copied from that child port, so resolution never has
+    to know forwarding happened."""
 
     owner: "Part"
     name: str
     ref: Ref
+    via: "Port | None" = None
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -193,11 +197,20 @@ class Part(Node):
                 source=source,
             )
 
-    def port(self, name: str, ref: Ref) -> Port:
+    def port(self, name: str, ref: "Ref | Port") -> Port:
         source = caller_source()
-        self._check_local(ref, f"port {self.path}.{name} uses", source)
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
+        if isinstance(ref, Port):
+            if ref.owner._owner is not self:
+                raise EncapsulationError(
+                    f"port {self.path}.{name} uses {ref}, which is internal to {ref.owner.path}; "
+                    "only a port of a direct child can be forwarded",
+                    source=source,
+                )
+            self._ports[name] = Port(self, name, ref.ref, via=ref)
+            return self._ports[name]
+        self._check_local(ref, f"port {self.path}.{name} uses", source)
         self._ports[name] = Port(self, name, ref)
         return self._ports[name]
 
@@ -221,20 +234,49 @@ class Part(Node):
         return list(self.record()._mates)
 
 
+def mate_target(part: "Part", port: Port) -> "Part | None":
+    """Which of `part`'s direct children `port` ultimately moves, following
+    any forwarding declared at `part`'s own level (a port forwarded by
+    `self.port(name, self.child.some_port)` has `owner is part`, so it takes
+    one more hop through `via` to reach the child). `None` means `port` is
+    `part`'s own, native port: its own body, which never moves."""
+    while port.owner is part:
+        if port.via is None:
+            return None
+        port = port.via
+    return port.owner
+
+
 def mate(anchor: Port, moving: Port) -> None:
     """Inside `build()`: move `moving`'s part so its port face sits flush on
-    `anchor`'s port face (normals opposed, face centres coincident). Both must
-    be ports of direct children; each child can be moved by at most one mate."""
+    `anchor`'s port face (normals opposed, face centres coincident). `anchor`
+    is a port of `part` itself (its own body stays fixed) or of a direct
+    child; `moving` must be a port of a direct child, possibly forwarded.
+    Each child can be moved by at most one mate."""
     part, source = _recording.get(), caller_source()
     if part is None:
         raise ModelError("mate() can only be called inside build()", source=source)
     for p in (anchor, moving):
         if not isinstance(p, Port):
             raise EncapsulationError(f"mate() takes ports, got {p}", path=part.path, source=source)
-        if p.owner._owner is not part:
-            raise EncapsulationError(f"mate() needs ports of its own children, got {p}", path=part.path, source=source)
-    if anchor.owner is moving.owner:
-        raise ModelError(f"cannot mate {moving.owner.path} to itself", path=part.path, source=source)
-    if any(m.moving.owner is moving.owner for m in part._mates):
-        raise ModelError(f"{moving.owner.path} is already placed by another mate", path=part.path, source=source)
+
+    def target(port: Port) -> "Part | None":
+        owner = mate_target(part, port)
+        if owner is not None and owner._owner is not part:
+            raise EncapsulationError(
+                f"mate() needs ports of {part.path} or its children, got {port}", path=part.path, source=source
+            )
+        return owner
+
+    anchor_child, moving_child = target(anchor), target(moving)
+    if moving_child is None:
+        raise EncapsulationError(
+            f"mate() needs moving to be a port of one of {part.path}'s children, got {moving}",
+            path=part.path,
+            source=source,
+        )
+    if anchor_child is moving_child:
+        raise ModelError(f"cannot mate {moving_child.path} to itself", path=part.path, source=source)
+    if any(mate_target(part, m.moving) is moving_child for m in part._mates):
+        raise ModelError(f"{moving_child.path} is already placed by another mate", path=part.path, source=source)
     part._mates.append(Mate(anchor, moving))

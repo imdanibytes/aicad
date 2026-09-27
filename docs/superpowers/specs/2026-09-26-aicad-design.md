@@ -224,7 +224,7 @@ Every diagnostic and test result has: `level/status`, `code`, `path` (the part a
 
 A check result's `code` is set when the check failed because of an error (the error's code, e.g. `encapsulation`, or `user-code-error`); otherwise it is empty. Its `location` is the thinnest wall's midpoint (`min_wall`), a point on the steepest overhanging face (`max_overhang`), the closest point (`fits`, `no_interference`), or the centroid of the overlap when two parts interfere. In JSON (`to_dict()`), a NaN or infinite number is `null`.
 
-*Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null}`, diagnostics sorted errors first.
+*Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null, "tree": {...} | null}`, diagnostics sorted errors first.
 - A diagnostic is `{"level", "code", "path", "source", "message", "measured", "expected", "location", "suppressed_reason"}`, plus `"cause"` and `"detail"` only when set (§5.5).
 - A check result is `{"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}`.
 - `source` is `"/abs/file.py:LINE"` (absolute) or `null`; `location` is `[x, y, z]` in mm or `null`.
@@ -631,5 +631,11 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - **Wall thickness:** the `thin-wall` lint and `min_wall` measure only opposite flat faces, so a curved wall is invisible to them: the enclosure example's standoffs have 1.5mm walls round their insert holes, yet `min_wall` reports the thinnest wall as 2mm. A thin boss would pass unseen; measure cylinder-to-cylinder (and cylinder-to-plane) walls too.
 - **Mating:** `mate()` puts face centres together with no offset, so a board is centred on one support face. The enclosure example carries a centre post for this. An offset (or a hole-pattern port) would let a board be mated by its mounting holes.
 - **Values:** `Bound` is not exported from `aicad`, so a user's `check(expected=...)` stays a string; quantity arithmetic has no length × length (area) products.
+- **`out` resolution:** a relative `out` is resolved against the working directory in the CLI but against `root` in MCP, so the same relative path can land in two different places depending on which surface ran it. Align them.
+- **Overrides and root-relative paths:** `inspect`, `render` and `export` take a root-relative child path (`lid.thickness`), but overrides do not accept one, so a caller must know the override key differs from the path it navigates by elsewhere.
+- **`cache` means two things:** in one worker reply, `result.cache` holds `{hits, misses}` (the build's own cache read) while the reply's own `cache` holds `{dir, entries, memory_bytes}` (the disk cache's state). Same name, unrelated shapes, in the same JSON object.
+- **Units in `measure` vs `query` text:** the `measure` text form prints a location without units, while `query` prints it with units. Pick one.
+- **Stretched error codes:** `export-failed` is used for a PNG write failure, not just an export; `needs-body` is used for "part file did not load" as well as "no body to render/export"; `not-measurable` covers both a failed build and a request mistake (e.g. the diameter of a plane). Each could use a more specific code, or a documented note on the overload.
+- **Disk cache garbage collection:** the disk cache has no GC, so orphaned `.aicb` entries pile up after every aicad source change (the key changes, the old entry never gets cleaned up). Add eviction (LRU, or an age/size cap).
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

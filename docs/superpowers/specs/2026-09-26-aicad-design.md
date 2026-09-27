@@ -125,36 +125,70 @@ class Shelf(Part):
 | Question | "Is this geometry sane and printable?" | "Does this part do what I intended?" |
 | Levels | `error` (blocks export) / `warning` / `info` | pass / fail |
 
-**v1 diagnostics:**
-- `invalid-solid` (error): not a closed, valid manifold solid
+**v1 diagnostics.** Every code aicad reports, with its level. Errors stop the build and cannot be allowed; warnings and info are the lints, reported on geometry that built, and can be allowed (see Suppression).
+
+*Errors from the geometry:*
+- `invalid-solid` (error): not a closed, valid manifold solid, e.g. a feature that does not touch the body or splits it into pieces
 - `no-effect` (error): a feature changed nothing, e.g. a hole cut into empty space
 - `feature-failed` (error): a kernel operation failed, e.g. a fillet too large, rewritten as described in §5.5
-- `encapsulation` (error): a parent reached into a child's internals
-- `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 clearance hole
+- `not-planar` (error): a placement, hole or mate needs a flat face and its reference resolved to a curved one
+- `missing-frame` (error): a primitive face lost its nominal frame (§5.2)
+
+*Errors from references and structure:*
 - `reference-cardinality` (error): a reference resolved to a different number of faces/edges than the operation requires (§5.2)
+- `unknown-reference` (error): no feature ever produced the reference
+- `encapsulation` (error): a parent reached into a child's internals, e.g. a feature used a child's face or port
+- `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert mate
+- `unknown-role` (error): no such face role, feature, part or port
+- `duplicate-name` (error): a name assigned twice, or a node assigned under two names
+- `model-error` (error): any other modelling mistake, e.g. a mate cycle or `Holes` without `.through()`
+
+*Errors from values and inputs:*
+- `unit-mismatch` (error): a value with the wrong dimension, e.g. `40` or `30*deg` where a length is expected
+- `invalid-size` (error): a size that must be positive is not
+- `bad-arithmetic` (error): quantity arithmetic that has no answer, e.g. `10*mm / 0`
+- `unknown-param` (error): a part constructed with a parameter it does not have
+- `unknown-hardware` (error): a catalog item or fit the catalog has no data for
+- `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
+- `user-code-error` (error): an ordinary exception raised by the user's own `build()` or `checks()` code
+- `allow-needs-reason` (error): `allow()` without a reason
+- `cannot-allow` (error): `allow()` of a code that is not a lint
+
+*Lints:*
 - `thin-wall` (warning, heuristic): a wall is below the printer profile's minimum
 - `potential-overhang` (warning, heuristic): a downward face is steeper than the profile's max overhang angle, relative to the profile's print direction. This is a face-angle heuristic, not a printability verdict. It does not model bridges, local supports, or orientation choice.
-- `exceeds-build-volume` (warning)
-- `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist
-- `unused-port` (info)
+- `exceeds-build-volume` (warning): the part, as modelled, is larger than the build volume
+- `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist (not reported yet: query selectors do not exist yet)
+- `unused-port` (info): a child's port that no mate uses
+
+*Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`. A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL` in `aicad.diagnostics`).
 
 **Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output.
 
-**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants.
+**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y` that `x` does not touch. A face within 1e-6mm is a contact face, e.g. the standoff a board rests on. If `x` touches every face, the margin holds. `inside=self` measures against the checking part's own body.
 
 ### 4.3 Structured results
 
-Every diagnostic and test result has: `level/status`, `code`, `part_path`, `source (file:line)`, `message`, `measured`, `expected`, and an optional 3D `location`. `render` uses `location` to highlight failures in red.
+Every diagnostic and test result has: `level/status`, `code`, `path` (the part at fault; for a check, the part whose `checks()` declared it), `source (file:line)`, `message`, `measured`, `expected`, and an optional 3D `location` (world coordinates, mm). `render` uses `location` to highlight failures in red.
 
-Text form (CLI and compact MCP output):
+A check result's `code` is set when the check failed because of an error (the error's code, e.g. `encapsulation`, or `user-code-error`); otherwise it is empty. Its `location` is the thinnest wall's midpoint (`min_wall`), a point on the steepest overhanging face (`max_overhang`), the closest point (`fits`, `no_interference`), or the centroid of the overlap when two parts interfere. In JSON (`to_dict()`), a NaN or infinite number is `null`.
+
+Text form (CLI and compact MCP output). Errors come first, then failed checks, then warnings, then info. Passed checks are only counted. The columns are source (relative to the working directory), path, level (`FAIL` for a failed check), code (or check name), and message. They are separated by two spaces and left-aligned. An allowed diagnostic is listed with its reason and is not counted:
 ```
-parts/bracket.py:14 bracket.upright  error  feature-failed  fillet r=3mm failed — adjacent face is only 2mm wide
-parts/shelf.py:9    shelf            FAIL   screw reach     measured 3.1mm, expected >= 4mm
+parts/bracket.py:14  bracket.upright  error    feature-failed      fillet r=3mm failed
+parts/shelf.py:9     shelf            FAIL     screw reach         measured 3.1mm, expected >= 4mm
+parts/case.py:16     case             warning  potential-overhang  case.latch.front overhangs 90deg from vertical (max 45deg; heuristic: ignores bridges/supports) [allowed: printed on its back]
+FAILED — 1 error, 1 failed check, 2 checks passed
 ```
+The last line is `ok — …` or `FAILED — …`, with counts of errors, failed checks, checks passed (always shown) and warnings. Zero counts are left out.
 
 ### 4.4 Printer profile
 
 `project.toml` holds the printer and project defaults: nozzle diameter, layer height, min wall, max overhang angle, print direction (default +Z), build volume, default units, and the default fit tolerances used by the catalog.
+
+The profile passed to `build()` is the *active* profile for the whole run: recording, evaluation, lints and checks. Catalog helpers that take a profile (`clearance()`, `fit()`) default to it, and to `Profile()` outside a build.
+
+**Printed as modelled.** Each part is printed in the pose its own `build()` models it in, never in the pose a mate puts it in. The lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) and the `min_wall`/`max_overhang` checks therefore measure each part's body as modelled, before any mate moves it. A lid mated upside down onto its case is checked as it was modelled, and printed. Only reported locations are mapped into the assembly. `no_interference` and `fits` are about the assembly, so they measure the placed parts.
 
 ## 5. Engine
 
@@ -350,5 +384,22 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - prune `frames`, keeping only live tags and not tool-primitive tags, when serializing
   - a cache round-trip test must assert that frames are equal
   - accept any negative signal code in the segfault pin (other operating systems)
+
+**Milestone 1b carry-overs** (from the 1b final review):
+- **Into 1c:**
+  - tag tie-breaking and `last_change` depth
+  - an explicit derived-tag flag
+  - lazy imports in `aicad/__init__` for the worker split
+  - an `unused-allow` diagnostic
+  - blind holes (`Holes(depth=)`)
+  - the plain-language kernel causes of §5.5
+  - finer codes than `model-error`
+- **Into 1d:**
+  - structured `{value, unit}` for `measured`/`expected`
+  - a public `measure` API
+  - tuning wordy messages that name several tags
+  - `lookup("nut")`
+  - a less noisy `Bolt` repr
+  - the example should use `build()`, the catalog and `checks()`
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

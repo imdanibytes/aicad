@@ -355,12 +355,17 @@ class Part(Node):
             raise self._frozen_error(name, value)
         # An overridden param set from outside this part's build() (a
         # parent's `self.child.thickness = ...`): the override wins, as it
-        # does over a constructor keyword, and the build says so.
-        if name in self.__dict__.get("_overridden", ()) and _recording.get() is not self:
+        # does over a constructor keyword, and the build says so. Set by the
+        # part's own build() (clamping, `self.t = max(self.t, 1 * mm)`), the
+        # new value applies, and the build says that too.
+        if name in self.__dict__.get("_overridden", ()):
             overrides = _overrides.get()
+            if _recording.get() is not self:
+                if overrides is not None:
+                    overrides.keep(self, name, value, caller_source())
+                return
             if overrides is not None:
-                overrides.keep(self, name, value, caller_source())
-            return
+                overrides.overwritten(self, name, value, caller_source())
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())

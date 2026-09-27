@@ -425,8 +425,12 @@ class Overrides:
         self.raw = dict(raw or {})
         self.root_path = root_path
         self.used: set[str] = set()
-        # Info `override-kept` diagnostics of the running build (`keep()`).
+        # Info `override-kept` and `override-overwritten` diagnostics of the
+        # running build (`keep()`, `overwritten()`).
         self.kept: list[Diagnostic] = []
+        # `(part path, param) -> (index in kept, override value)` of each
+        # `override-overwritten` row, so a param set again rewrites its row.
+        self._overwritten: dict[tuple[str, str], tuple[int, object]] = {}
 
     def _full(self, key: str) -> str:
         return key if "." in key else f"{self.root_path}.{key}"
@@ -445,7 +449,11 @@ class Overrides:
         return {param: value for param, _, value in self._matches(part_path, cls)}
 
     def construct(self, cls: type[Part]) -> Part:
-        return cls(**self.values_for(self.root_path, cls))
+        matches = self._matches(self.root_path, cls)
+        part = cls(**{param: value for param, _, value in matches})
+        for param, key, _ in matches:
+            part._overridden[param] = key
+        return part
 
     def apply(self, child: Part) -> None:
         """Set `child`'s overridden params, and note them on it
@@ -471,6 +479,26 @@ class Overrides:
             f"{child.path}.{param}: kept override {_text(getattr(child, param))}; build() set {_text(value)}",
             source=source,
         ))
+
+    def overwritten(self, part: Part, param: str, value, source: str | None) -> None:
+        """`self.param = value` in `part`'s own `build()`, for an overridden
+        param: the new value applies (clamping is legitimate), and an info
+        `override-overwritten` at `source` names both values. Setting the
+        value it already has says nothing; setting it again rewrites the row."""
+        where = (part.path, param)
+        index, override = self._overwritten.get(where, (None, getattr(part, param)))
+        if index is None and value == override:
+            return
+        row = Diagnostic(
+            INFO, "override-overwritten", part.path,
+            f"{part.path}.{param}: override {_text(override)} replaced by build() ({_text(value)})",
+            source=source,
+        )
+        if index is None:
+            self._overwritten[where] = (len(self.kept), override)
+            self.kept.append(row)
+        else:
+            self.kept[index] = row
 
     def check_unused(self, root: Part) -> None:
         unused = [key for key in self.raw if key not in self.used]

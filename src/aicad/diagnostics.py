@@ -63,8 +63,9 @@ STOPPING = frozenset({
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
 # during a build; allowing it would only hide a stale allow) and
 # `override-kept` (a parent set a param an override had set; the override
-# stayed, see `aicad.project.Overrides.keep`).
-ADVISORY = frozenset({"unused-allow", "override-kept"})
+# stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
+# part's own build() replaced an override; `Overrides.overwritten`).
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

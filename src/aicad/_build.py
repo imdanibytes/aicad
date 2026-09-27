@@ -169,6 +169,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     kept = getattr(overrides, "kept", None)
     if kept is not None:
         kept.clear()
+        overrides._overwritten.clear()
     try:
         if overrides is not None:
             _record_tree(part)

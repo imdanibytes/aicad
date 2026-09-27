@@ -386,6 +386,19 @@ LID_PARTS = textwrap.dedent("""
             self.port("top", self.base.top)
             self.lid = Lid(thickness=4 * mm)
             mate(self.top, self.lid.under)
+
+
+    class Clamped(Part):
+        thickness: Length = 2 * mm
+
+        def build(self):
+            self.thickness = max(self.thickness, 4 * mm)  # marker: own-set
+            self.plate = Box(20 * mm, 20 * mm, self.thickness)
+
+
+    class HoldsClamped(Part):
+        def build(self):
+            self.lid = Clamped()
 """)
 
 
@@ -448,6 +461,44 @@ def test_without_an_override_a_later_setattr_applies(lids):
     assert result.ok, str(result)
     assert _lid_volume(result) == pytest.approx(20 * 20 * 4)
     assert not [d for d in result.diagnostics if d.code == "override-kept"]
+
+
+@pytest.mark.parametrize("target, key", [
+    ("parts/lids.py:HoldsClamped", "holds_clamped.lid.thickness"),
+    ("parts/lids.py:Clamped", "clamped.thickness"),  # the root's own override
+])
+def test_an_override_the_part_s_own_build_replaces_is_reported(lids, target, key):
+    """Clamping in the part's own build() may legitimately replace an
+    override: it applies, and an info row says so."""
+    file = lids / "parts" / "lids.py"
+    result = build_file(target, root=lids, overrides={key: "3mm"})
+    assert result.ok, str(result)
+    [d] = [d for d in result.diagnostics if d.code == "override-overwritten"]
+    path = key.rpartition(".")[0]
+    assert d.level == "info" and d.path == path
+    assert d.message == f"{key}: override 3mm replaced by build() (4mm)"
+    assert d.source == f"{file}:{line_of(file, 'marker: own-set')}"
+
+
+def test_an_override_the_part_s_own_build_keeps_is_not_reported(lids):
+    result = build_file("parts/lids.py:HoldsClamped", root=lids, overrides={"holds_clamped.lid.thickness": "5mm"})
+    assert result.ok, str(result)
+    assert not [d for d in result.diagnostics if d.code == "override-overwritten"]
+    assert build_file("parts/lids.py:HoldsClamped", root=lids).diagnostics == []
+
+
+def test_override_overwritten_is_advisory():
+    from aicad.diagnostics import ADVISORY
+
+    assert "override-overwritten" in ADVISORY
+
+    class Hush(Part):
+        def build(self):
+            self.body = Box(5 * mm, 5 * mm, 5 * mm)
+            self.allow("override-overwritten", reason="shh")
+
+    d = only(aicad.build(Hush()), "cannot-allow")
+    assert "'override-overwritten': it is advice that never fails the build" in d.message
 
 
 def test_override_kept_is_advisory():

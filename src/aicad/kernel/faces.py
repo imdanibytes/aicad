@@ -84,7 +84,7 @@ def plane_normal(face: TopoDS_Face) -> tuple[float, float, float]:
     """Outward unit normal of a planar face."""
     surface = BRepAdaptor_Surface(face)
     if surface.GetType() != GeomAbs_Plane:
-        raise AicadError("plane_normal() needs a planar face")
+        raise AicadError("plane_normal() needs a planar face", code="not-planar")
     d = surface.Plane().Axis().Direction()
     sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
     return (sign * d.X(), sign * d.Y(), sign * d.Z())

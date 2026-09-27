@@ -56,7 +56,7 @@ WORLD = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
 def face_frame(face) -> Frame:
     if not is_planar(face):
-        raise AicadError("face_frame() needs a planar face")
+        raise AicadError("face_frame() needs a planar face", code="not-planar")
     n = plane_normal(face)
     up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
     u = _unit(_cross(up, n))

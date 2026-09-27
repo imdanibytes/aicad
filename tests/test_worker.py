@@ -145,7 +145,8 @@ def test_a_bad_request_is_answered_and_the_worker_carries_on():
         timeout=300,
     )
     lines = [json.loads(line) for line in proc.stdout.splitlines()]
-    assert lines[1]["id"] is None and "error" in lines[1]
+    assert lines[1]["id"] is None and lines[1]["error"]["code"] == "worker-error"
+    assert lines[1]["error"]["message"].startswith("a request must be JSON")
     assert lines[2]["id"] == 1 and "unknown action" in lines[2]["error"]["message"]
     assert lines[3] == {"id": 2, "pong": True, "pid": lines[0]["pid"]}
 
@@ -428,3 +429,82 @@ def test_worker_exit_is_stopping():
     from aicad.diagnostics import STOPPING
 
     assert "worker-exit" in STOPPING
+
+
+# --- the worker's cache directory and request validation (m1c final review, items 7 and 8) ---------
+
+
+def _handle(worker, request) -> dict:
+    worker.out.seek(0)
+    worker.out.truncate()
+    worker.handle(request if isinstance(request, str) else json.dumps(request))
+    return json.loads(worker.out.getvalue().splitlines()[-1])
+
+
+@pytest.fixture
+def worker():
+    import io
+
+    from aicad.worker import Worker
+
+    return Worker(io.StringIO())
+
+
+LOOSE = "from aicad import Box, Part, mm\n\n\nclass Loose(Part):\n    def build(self):\n" \
+        "        self.b = Box(5 * mm, 5 * mm, 5 * mm)\n"
+
+
+def test_a_target_outside_any_project_uses_a_memory_only_cache(worker, tmp_path):
+    from aicad.project import find_root
+
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    (loose / "loose.py").write_text(LOOSE)
+    assert not (find_root(loose) / "project.toml").exists()
+    reply = _handle(worker, {"id": 1, "action": "build", "target": str(loose / "loose.py")})
+    assert reply["result"]["ok"], reply["text"]
+    assert reply["cache"]["dir"] is None
+    assert not (loose / ".aicad").exists()
+    again = _handle(worker, {"id": 2, "action": "build", "target": str(loose / "loose.py")})
+    assert again["result"]["cache"] == {"hits": ["loose"], "misses": []}  # still cached, in memory
+
+
+def test_a_project_target_still_caches_on_disk(worker, enclosure):
+    reply = _handle(worker, {"id": 1, "action": "build", "target": "parts/enclosure.py", "root": str(enclosure)})
+    assert reply["cache"]["dir"] == str(enclosure / ".aicad" / "cache")
+    assert list((enclosure / ".aicad" / "cache").glob("*.aicb"))
+
+
+@pytest.mark.parametrize("field, value, message", [
+    ("overrides", [1, 2], "overrides must be an object"),
+    ("overrides", "wall=3mm", "overrides must be an object"),
+    ("target", 3, "build needs a 'target' string"),
+    ("root", 5, "root must be a string or null"),
+    ("cwd", ["x"], "cwd must be a string or null"),
+    ("cwd", "/no/such/dir/aicad", "cwd /no/such/dir/aicad is not a directory"),
+    ("debug", "yes", "debug must be true or false"),
+])
+def test_a_malformed_build_request_is_a_structured_worker_error(worker, enclosure, field, value, message):
+    request = {"id": 4, "action": "build", "target": "parts/enclosure.py", "root": str(enclosure), field: value}
+    reply = _handle(worker, request)
+    assert reply == {"id": 4, "error": {"type": "WorkerError", "code": "worker-error", "message": message}}
+    assert _handle(worker, {"id": 5, "action": "ping"})["pong"] is True
+
+
+def test_the_client_raises_a_worker_error_for_a_malformed_request(client):
+    from aicad.client import WorkerError
+
+    with pytest.raises(WorkerError, match="overrides must be an object"):
+        client._request({"action": "build", "target": "x.py", "overrides": [1]})
+    assert client.ping()["pong"] is True
+
+
+def test_an_unexpected_error_still_carries_its_traceback(worker, monkeypatch):
+    import aicad.project
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("an aicad bug")
+
+    monkeypatch.setattr(aicad.project, "build_file", broken)
+    reply = _handle(worker, {"id": 6, "action": "build", "target": "x.py"})
+    assert reply["error"]["type"] == "RuntimeError" and "an aicad bug" in reply["error"]["traceback"]

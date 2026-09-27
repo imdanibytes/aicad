@@ -18,6 +18,9 @@ stdout, one JSON object per line, each flushed at once.
   target is relative to `root`, else to `cwd` (the client's working
   directory; the worker changes to it);
   `root` defaults to `find_root()` of the target (as in `build_file`).
+- User code calling `sys.exit()` is a `user-code-error` in the result
+  (`build_file` turns it into one; the worker guards against one escaping
+  anyway), so user code never ends the worker.
 - A request that cannot be served (not JSON, an unknown action, a bug in
   aicad raising out of `build_file`) -> `{"id": n | null, "error": {"type",
   "message", "traceback"}}`; the worker carries on.
@@ -89,9 +92,10 @@ class Worker:
             })
 
     def build(self, request_id, request: dict) -> None:
+        import aicad.project
         from aicad.diagnostics import format_result
         from aicad.kernel.evaluate import on_feature, on_part
-        from aicad.project import _resolve, build_file
+        from aicad.project import _resolve
 
         target = request.get("target")
         if not isinstance(target, str):
@@ -108,7 +112,9 @@ class Worker:
         part_token = on_part.set(lambda part: progress("part", part))
         feature_token = on_feature.set(lambda feature: progress("feature", feature))
         try:
-            result = build_file(target, overrides=overrides, root=root, cache=self.cache)
+            result = aicad.project.build_file(target, overrides=overrides, root=root, cache=self.cache)
+        except SystemExit as err:  # second guard: user code must never end the worker
+            result = _exit_result(err, target)
         finally:
             on_feature.reset(feature_token)
             on_part.reset(part_token)
@@ -122,6 +128,17 @@ class Worker:
                 "memory_bytes": self.cache.memory_bytes,
             },
         })
+
+
+def _exit_result(err: SystemExit, target: str):
+    """A result with one `user-code-error` for a SystemExit that escaped
+    `build_file`, at the user's innermost frame."""
+    from aicad._build import BuildResult, _classify, exit_text
+    from aicad.diagnostics import ERROR, Diagnostic
+
+    _, user_source, part_path = _classify(err)
+    return BuildResult(None, [Diagnostic(ERROR, "user-code-error", part_path or target, exit_text(err),
+                                         source=user_source)], [])
 
 
 def main() -> None:

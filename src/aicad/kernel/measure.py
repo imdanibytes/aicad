@@ -72,7 +72,7 @@ def _walk(built: Built):
         yield from _walk(child)
 
 
-def _handled(on_error: OnError, err: Exception, check_path: str) -> tuple[str, str | None, str | None]:
+def _handled(on_error: OnError, err: BaseException, check_path: str) -> tuple[str, str | None, str | None]:
     """`(message, source, code)` for a failed result, or re-raise `err` if
     `on_error` does not handle it."""
     handled = on_error(err)
@@ -105,7 +105,7 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
                     f"checks() must yield check declarations like min_wall(), got {decl!r}", source=part._source
                 )
             declared.append(decl)
-    except Exception as err:
+    except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
         error = _handled(on_error, err, part.path)
     results = [_run_declared(node, decl, profile, on_error) for decl in declared]
     if error is not None:
@@ -117,7 +117,7 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError) -> CheckResult:
     try:
         return _run_one(node, decl, profile)
-    except Exception as err:
+    except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
 

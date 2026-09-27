@@ -10,6 +10,9 @@ It never raises for a modelling error:
   error `Diagnostic`, and so does an ordinary exception raised by the user's
   own `build()` code (code `user-code-error`, message `"<ExcType>: <msg>"`,
   source the user's line that raised it).
+- User code calling `sys.exit()` (a `SystemExit`) is a `user-code-error`
+  too (`"SystemExit(3): build() must not exit the process"`), so a build
+  never ends the process; a KeyboardInterrupt still propagates.
 - While checking, any such error fails only the check (or the part's
   `checks()`, as a result named `checks`) it came from; every other result
   is kept.
@@ -148,7 +151,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildRes
             overrides.check_unused(part)
         built = evaluate(part, cache, stats=stats)  # records first
         uncacheable = _uncacheable(stats)
-    except Exception as err:
+    except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part)
         if diagnostic is None:
             raise
@@ -276,9 +279,17 @@ def _exception_text(err: Exception) -> str:
     return f"{type(err).__name__}: {text}" if text else type(err).__name__
 
 
+def exit_text(err: SystemExit, what: str = "build()") -> str:
+    """The message for user code that called `sys.exit()`: `"SystemExit(3):
+    build() must not exit the process"` (the exit code, or the message)."""
+    return f"SystemExit({err.code!r}): {what} must not exit the process"
+
+
 def _diagnostic(err: Exception, root: Part) -> Diagnostic | None:
     """The error diagnostic for `err`, or None if it is an aicad bug."""
     is_user, user_source, part_path = _classify(err)
+    if isinstance(err, SystemExit):  # user code ending the process: always the user's
+        return Diagnostic(ERROR, USER_CODE_ERROR, part_path or root.path, exit_text(err), source=user_source)
     if isinstance(err, AicadError):
         d = err.to_dict()
         return Diagnostic(
@@ -294,6 +305,8 @@ def _check_error(err: Exception) -> tuple[str, str | None, str] | None:
     """`run_checks`' `on_error`: `(message, source, code)` for the failed
     check, or None (propagate) for an aicad bug."""
     is_user, user_source, _ = _classify(err)
+    if isinstance(err, SystemExit):
+        return exit_text(err, "checks()"), user_source, USER_CODE_ERROR
     if isinstance(err, AicadError):
         return str(err), err.source or user_source, err.code
     if not is_user:

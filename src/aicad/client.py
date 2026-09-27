@@ -69,7 +69,11 @@ class WorkerClient:
     interpreter). `timeout` (seconds) bounds each request; the worker's
     start-up (importing aicad and OpenCascade) is bounded separately by
     `startup_timeout`. The worker's stderr (user prints, crash dumps) goes
-    to `stderr` (default: inherited). Thread-safe: requests are serialized."""
+    to `stderr` (default: inherited; any `subprocess.Popen` value). If you
+    pass `subprocess.PIPE`, you must drain `client._proc.stderr` yourself
+    (e.g. from a thread): once the pipe buffer fills, the worker blocks on
+    its next write and the request ends as a `kernel-timeout`.
+    Thread-safe: requests are serialized."""
 
     def __init__(self, python: str = sys.executable, timeout: float = 120, *, startup_timeout: float = 300,
                  stderr=None):

@@ -197,3 +197,76 @@ def test_an_occt_segfault_is_a_kernel_crash_naming_the_feature(worker_project, e
         assert reply["text"].splitlines()[0].startswith("parts/crash.py:15  thin_shell_fillet.round  error")
         again = client.build("parts/enclosure.py", root=str(enclosure))
         assert again["result"]["ok"], again["text"]
+
+
+# --- user code that exits the process -------------------------------------------------------------
+
+QUITTER = "parts/quitter.py"
+
+
+def _line(root: Path, file: str, text: str) -> str:
+    path = root / file
+    number = next(i for i, line in enumerate(path.read_text().splitlines(), 1) if text in line)
+    return f"{path}:{number}"
+
+
+def test_sys_exit_in_build_is_a_user_code_error(worker_project):
+    result = build_file(f"{QUITTER}:Quitter", root=worker_project)
+    [d] = result.diagnostics
+    assert (d.code, d.path) == ("user-code-error", "quitter")
+    assert d.message == "SystemExit(3): build() must not exit the process"
+    assert d.source == _line(worker_project, QUITTER, "sys.exit(3)")
+
+
+def test_sys_exit_in_checks_fails_the_checks(worker_project):
+    result = build_file(f"{QUITTER}:CheckQuitter", root=worker_project)
+    assert result.diagnostics == []
+    [check] = result.checks
+    assert (check.name, check.code, check.passed) == ("checks", "user-code-error", False)
+    assert check.message == "SystemExit('bye'): checks() must not exit the process"
+    assert check.source == _line(worker_project, QUITTER, 'sys.exit("bye")')
+
+
+def test_sys_exit_while_importing_a_part_file_is_a_user_code_error(worker_project):
+    result = build_file("parts/exits_on_import.py", root=worker_project)
+    [d] = result.diagnostics
+    assert (d.code, d.path) == ("user-code-error", "parts/exits_on_import.py")
+    assert d.message == "SystemExit(4): a part file must not exit the process"
+    assert d.source == _line(worker_project, "parts/exits_on_import.py", "sys.exit(4)")
+
+
+def test_keyboard_interrupt_still_propagates(worker_project):
+    with pytest.raises(KeyboardInterrupt):
+        build_file(f"{QUITTER}:Interrupted", root=worker_project)
+
+
+def test_sys_exit_through_the_worker_is_the_same_user_code_error_without_a_restart(client, worker_project):
+    pid = client.ping()["pid"]
+    for target in (f"{QUITTER}:Quitter", f"{QUITTER}:CheckQuitter", "parts/exits_on_import.py"):
+        local = build_file(target, root=worker_project)
+        reply = client.build(target, root=str(worker_project))
+        codes = [d["code"] for d in reply["result"]["diagnostics"]] + [c["code"] for c in reply["result"]["checks"]]
+        assert "kernel-crash" not in codes and "user-code-error" in codes
+        assert {k: v for k, v in reply["result"].items() if k != "cache"} == local.to_dict()
+        assert client.pid == pid
+
+
+def test_the_worker_turns_an_escaping_system_exit_into_a_user_code_error(monkeypatch, worker_project):
+    """The second guard: even if `build_file` let a SystemExit out, the
+    worker answers with a result and does not exit."""
+    import io
+
+    import aicad.project
+    from aicad.worker import Worker
+
+    def exits(*args, **kwargs):
+        sys.exit(5)
+
+    monkeypatch.setattr(aicad.project, "build_file", exits)
+    out = io.StringIO()
+    Worker(out).build(9, {"target": QUITTER, "root": str(worker_project)})
+    reply = json.loads(out.getvalue().splitlines()[-1])
+    [d] = reply["result"]["diagnostics"]
+    assert reply["id"] == 9 and not reply["result"]["ok"]
+    assert (d["code"], d["path"]) == ("user-code-error", QUITTER)
+    assert d["message"] == "SystemExit(5): build() must not exit the process"

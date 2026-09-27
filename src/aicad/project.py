@@ -46,7 +46,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from aicad._build import BuildResult, _classify, _exception_text, _kind, build
+from aicad._build import BuildResult, _classify, _exception_text, _kind, build, exit_text
 from aicad.catalog.data import ITEMS
 from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
@@ -474,9 +474,12 @@ def _param_paths(part: Part) -> list[str]:
 # --- build_file ----------------------------------------------------------------------------------
 
 
-def _load_error(err: Exception, file: str) -> Diagnostic | None:
+def _load_error(err: BaseException, file: str) -> Diagnostic | None:
     """The single error diagnostic for a failure before building, or None
     for an aicad bug."""
+    if isinstance(err, SystemExit):  # sys.exit() while the part file was imported or its part constructed
+        _, user_source, _ = _classify(err)
+        return Diagnostic(ERROR, "user-code-error", file, exit_text(err, "a part file"), source=user_source)
     if isinstance(err, AicadError):
         return Diagnostic(ERROR, err.code, err.path or file, err.message, source=err.source)
     is_user, user_source, _ = _classify(err)
@@ -497,7 +500,8 @@ def build_file(
     root's `overrides`, and `aicad.build()` it under `profile` (default:
     `find_profile(root)`), children picking up their overrides as they are
     registered. Never raises for an `AicadError`: loading errors, a bad
-    `project.toml` or a bad override are error diagnostics in the result.
+    `project.toml` or a bad override are error diagnostics in the result,
+    and so is user code calling `sys.exit()` (`user-code-error`).
     `cache` (an `aicad.cache.BuildCache`) is passed on to `aicad.build()`."""
     caller = sys._getframe(1)
     call_source = (
@@ -517,7 +521,7 @@ def build_file(
                 if err.source is None:
                     err.source = call_source
                 raise
-        except Exception as err:
+        except (Exception, SystemExit) as err:  # not KeyboardInterrupt: Ctrl-C still stops it
             diagnostic = _load_error(err, file)
             if diagnostic is None:
                 raise

@@ -508,3 +508,62 @@ def test_an_unexpected_error_still_carries_its_traceback(worker, monkeypatch):
     monkeypatch.setattr(aicad.project, "build_file", broken)
     reply = _handle(worker, {"id": 6, "action": "build", "target": "x.py"})
     assert reply["error"]["type"] == "RuntimeError" and "an aicad bug" in reply["error"]["traceback"]
+
+
+# --- edits between worker requests (m1c final review, item 9) -------------------------------------
+
+EDIT_ASM = """\
+from aicad import Box, Part, mm
+from parts.a import A
+from parts.d import D
+
+
+class Asm(Part):
+    def build(self):
+        self.floor = Box(60 * mm, 40 * mm, 3 * mm)
+        self.a = A()
+        self.d = D()
+"""
+EDIT_A = """\
+from aicad import Box, Part, mm
+
+
+class A(Part):
+    def build(self):
+        self.block = Box(10 * mm, 10 * mm, 5 * mm)
+"""
+EDIT_D = """\
+import json
+
+from aicad import Box, Part, mm, read_project_file
+
+
+class D(Part):
+    def build(self):
+        height = json.loads(read_project_file("data/d.json"))["height_mm"]
+        self.post = Box(6 * mm, 6 * mm, height * mm)
+"""
+
+
+def test_edits_between_worker_requests_miss_exactly_the_parts_they_touch(client, tmp_path):
+    root = tmp_path / "edits"
+    for rel, text in {"parts/asm.py": EDIT_ASM, "parts/a.py": EDIT_A, "parts/d.py": EDIT_D,
+                      "data/d.json": '{"height_mm": 6}\n', "project.toml": ""}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+
+    def stats() -> tuple[list[str], list[str]]:
+        reply = client.build("parts/asm.py", root=str(root))
+        assert reply["result"]["ok"], reply["text"]
+        cache = reply["result"]["cache"]
+        return sorted(cache["hits"]), sorted(cache["misses"])
+
+    assert stats() == ([], ["asm", "asm.a", "asm.d"])
+    assert stats() == (["asm", "asm.a", "asm.d"], [])
+    (root / "parts" / "a.py").write_text(EDIT_A.replace("5 * mm", "7 * mm"))
+    assert stats() == (["asm.d"], ["asm", "asm.a"])
+    (root / "data" / "d.json").write_text('{"height_mm": 8}\n')
+    assert stats() == (["asm.a"], ["asm", "asm.d"])
+    (root / "parts" / "a.py").write_text(EDIT_A)
+    (root / "data" / "d.json").write_text('{"height_mm": 6}\n')
+    assert stats() == (["asm", "asm.a", "asm.d"], [])  # the first build's entries

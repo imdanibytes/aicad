@@ -37,7 +37,7 @@ from pathlib import Path
 
 from aicad.core.units import Quantity, cm, deg, inch, mm
 from aicad.errors import AicadError
-from aicad.process import MATERIALS, PROCESSES, process_kinds
+from aicad.process import ANONYMOUS, MATERIALS, PROCESSES, process_kinds
 
 _UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg}
 _NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
@@ -165,12 +165,13 @@ def _unknown_process(kind: object) -> str:
 
 
 def _known_material(name: object, materials: dict) -> bool:
-    """Whether `name` is a project material (`materials`) or a built-in one."""
-    return isinstance(name, str) and (name in materials or name in MATERIALS)
+    """Whether `name` is a project material (`materials`), a built-in one or
+    `"default"` (the anonymous material, `[material] density`)."""
+    return isinstance(name, str) and (name in materials or name in MATERIALS or name == ANONYMOUS)
 
 
 def _unknown_material(name: object, materials: dict) -> str:
-    names = sorted(set(MATERIALS) | set(materials))
+    names = sorted(set(MATERIALS) | set(materials) | {ANONYMOUS})
     return f"unknown material {name!r} (materials: {', '.join(names)})"
 
 

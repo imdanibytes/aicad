@@ -284,7 +284,7 @@ density = "1.24g/cm3"
 - `[sls]`, `[cnc]`: those processes' settings. They have no keys yet (any key is `bad-profile`); keys arrive with their lints.
 - `[fits]`: the default fit tolerances used by the catalog, whatever the process.
 - `[materials.<name>]`: a named material, whose one key is `density`.
-- `[material] density`: the anonymous material, used by a part with no material named anywhere (default PLA's 1.24g/cm³).
+- `[material] density`: the anonymous material, used by a part with no material named anywhere (default PLA's 1.24g/cm³). It is named `"default"`, and a part or `[project] material` may name it explicitly.
 
 **The default process** is `[project] process`, else `"fdm"` when the file has an `[fdm]` or `[printer]` section (projects written before processes existed keep their lints), else `"none"`. No `project.toml` at all is `"none"`. An explicit `process = "none"` next to a `[printer]` section is fine: the printer keys are kept for the parts that are fdm.
 

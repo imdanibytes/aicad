@@ -136,6 +136,16 @@ def test_no_material_anywhere_is_the_anonymous_one():
     assert (got.value, got.origin, got.density) == ("default", "project", Quantity(0.9, "density"))
 
 
+def test_naming_the_default_material_is_the_anonymous_one():
+    class Named(Slab):
+        material = "default"
+
+    result = build(Named(), Profile(density=Quantity(0.9, "density")))
+    got = material_of(result.built.part, result.profile)
+    assert result.ok
+    assert (got.value, got.origin, got.density) == ("default", "own", Quantity(0.9, "density"))
+
+
 def test_the_builtin_materials():
     assert set(MATERIALS) == {"pla", "petg", "abs", "nylon", "pa12", "aluminium_6061", "steel", "stainless_316",
                               "pine", "oak", "plywood"}
@@ -187,7 +197,7 @@ def test_an_unknown_material_stops_the_build_listing_the_known_ones():
     [d] = result.diagnostics
     assert (d.code, d.path) == ("unknown-material", "unobtainium")
     assert d.source == f"{HERE}:{line_of('class Unobtainium(')}"
-    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, nylon, oak, ")
+    assert d.message.startswith("unknown material 'unobtainium' (materials: abs, aluminium_6061, default, nylon, oak, ")
     assert "walnut" in d.message and "[materials.<name>]" in d.message
 
 

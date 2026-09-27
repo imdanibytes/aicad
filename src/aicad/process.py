@@ -160,17 +160,19 @@ def process_of(part, profile, *, strict: bool = True) -> Resolved:
 
 def material_density(name: str, profile) -> Quantity | None:
     """The density of the material `name`: the project's entry, else the
-    built-in one, else None."""
+    built-in one, else the anonymous material's for `"default"`, else None."""
     materials = profile.materials
     if name in materials:
         return materials[name]
     if name in MATERIALS:
         return Quantity(MATERIALS[name], "density")
+    if name == ANONYMOUS:
+        return profile.density
     return None
 
 
 def material_names(profile) -> list[str]:
-    return sorted(set(MATERIALS) | set(profile.materials))
+    return sorted(set(MATERIALS) | set(profile.materials) | {ANONYMOUS})
 
 
 def material_of(part, profile, *, strict: bool = True) -> Resolved:

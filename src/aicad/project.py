@@ -53,9 +53,7 @@ from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
-from aicad.profile import Profile, expected_quantity, find_profile, parse_quantity
-
-PROJECT_FILE = "project.toml"
+from aicad.profile import PROJECT_FILE, Profile, expected_quantity, find_profile, find_root, parse_quantity
 
 
 class ProjectError(AicadError):
@@ -70,17 +68,6 @@ class OverrideError(AicadError):
     parameter's kind."""
 
     code = "bad-override"
-
-
-def find_root(start: str | os.PathLike) -> Path:
-    """The nearest ancestor of `start` (a file or directory; itself
-    included) holding a `project.toml`, or `start`'s directory if none does."""
-    start = Path(start).resolve()
-    first = start if start.is_dir() else start.parent
-    for directory in (first, *first.parents):
-        if (directory / PROJECT_FILE).is_file():
-            return directory
-    return first
 
 
 # --- loading -------------------------------------------------------------------------------------
@@ -103,6 +90,22 @@ def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | No
         path = (Path(root) if root is not None else Path.cwd()) / path
     path = path.resolve()
     return file, name, path, (Path(root).resolve() if root is not None else find_root(path))
+
+
+def resolve_target(target: str, root: str | os.PathLike | None) -> tuple[str, Path]:
+    """`(target, root)` for a front end to pass to `build_file(target,
+    root=root)`: the root found as `build_file` would find it, and the
+    target made relative to that root (kept absolute when the file lies
+    outside it), `:Class` kept. A relative `target` is relative to `root`
+    when one is given, else to the working directory, so a target given
+    from a directory above or below the root still names the same file,
+    and a load error still shows a root-relative path."""
+    _, name, path, root = _resolve(target, root)
+    try:
+        file = path.relative_to(root).as_posix()
+    except ValueError:
+        file = str(path)
+    return file + (f":{name}" if name else ""), root
 
 
 def _protected() -> tuple[str, ...]:
@@ -422,8 +425,12 @@ class Overrides:
         self.raw = dict(raw or {})
         self.root_path = root_path
         self.used: set[str] = set()
-        # Info `override-kept` diagnostics of the running build (`keep()`).
+        # Info `override-kept` and `override-overwritten` diagnostics of the
+        # running build (`keep()`, `overwritten()`).
         self.kept: list[Diagnostic] = []
+        # `(part path, param) -> (index in kept, override value)` of each
+        # `override-overwritten` row, so a param set again rewrites its row.
+        self._overwritten: dict[tuple[str, str], tuple[int, object]] = {}
 
     def _full(self, key: str) -> str:
         return key if "." in key else f"{self.root_path}.{key}"
@@ -442,7 +449,11 @@ class Overrides:
         return {param: value for param, _, value in self._matches(part_path, cls)}
 
     def construct(self, cls: type[Part]) -> Part:
-        return cls(**self.values_for(self.root_path, cls))
+        matches = self._matches(self.root_path, cls)
+        part = cls(**{param: value for param, _, value in matches})
+        for param, key, _ in matches:
+            part._overridden[param] = key
+        return part
 
     def apply(self, child: Part) -> None:
         """Set `child`'s overridden params, and note them on it
@@ -468,6 +479,26 @@ class Overrides:
             f"{child.path}.{param}: kept override {_text(getattr(child, param))}; build() set {_text(value)}",
             source=source,
         ))
+
+    def overwritten(self, part: Part, param: str, value, source: str | None) -> None:
+        """`self.param = value` in `part`'s own `build()`, for an overridden
+        param: the new value applies (clamping is legitimate), and an info
+        `override-overwritten` at `source` names both values. Setting the
+        value it already has says nothing; setting it again rewrites the row."""
+        where = (part.path, param)
+        index, override = self._overwritten.get(where, (None, getattr(part, param)))
+        if index is None and value == override:
+            return
+        row = Diagnostic(
+            INFO, "override-overwritten", part.path,
+            f"{part.path}.{param}: override {_text(override)} replaced by build() ({_text(value)})",
+            source=source,
+        )
+        if index is None:
+            self._overwritten[where] = (len(self.kept), override)
+            self.kept.append(row)
+        else:
+            self.kept[index] = row
 
     def check_unused(self, root: Part) -> None:
         unused = [key for key in self.raw if key not in self.used]
@@ -542,7 +573,9 @@ def build_file(
     and so is user code calling `sys.exit()` (`user-code-error`).
     `cache` (an `aicad.cache.BuildCache`) and `debug` (error diagnostics
     carry `detail`, the formatted exception chain) are passed on to
-    `aicad.build()`; with `debug` a loading error carries a `detail` too."""
+    `aicad.build()`; with `debug` a loading error carries a `detail` too.
+    The result's `root` is the project root, so its text form (`str()`)
+    shows sources relative to it."""
     caller = sys._getframe(1)
     call_source = (
         f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
@@ -565,5 +598,8 @@ def build_file(
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:
                 raise
-            return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None)
-        return build(part, profile, overrides=plan, cache=cache, debug=debug)
+            return BuildResult(None, [diagnostic], [], {"hits": [], "misses": []} if cache is not None else None,
+                               root=root)
+        result = build(part, profile, overrides=plan, cache=cache, debug=debug)
+        result.root = root
+        return result

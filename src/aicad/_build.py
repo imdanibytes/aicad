@@ -36,12 +36,13 @@ from functools import lru_cache
 
 from aicad.checks import CheckResult
 from aicad.core.part import Part, _overrides, _stage
-from aicad.diagnostics import ALLOWABLE, ERROR, INFO, Diagnostic, format_result, sort_diagnostics
+from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.profile import Profile, using
+from aicad.tree import part_tree
 
 USER_CODE_ERROR = "user-code-error"
 
@@ -53,12 +54,21 @@ class BuildResult:
     failed check; warnings and info never fail a build. `cache` is
     `{"hits": [part paths], "misses": [part paths]}` for a build given a
     cache (empty lists when it failed before evaluating anything, e.g. a
-    loading error; a part whose own body failed is a miss), else None."""
+    loading error; a part whose own body failed is a miss), else None.
+    `root` is the project root (`build_file()` sets it): the text form shows
+    sources relative to it, or to the working directory when it is None.
+    `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
+    recording failed; None only when no part was ever constructed (a
+    loading error). `profile` is the profile it was built under (None for
+    a result made by hand); `measure`'s `mass()` reads its density."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
     checks: list[CheckResult] = field(default_factory=list)
     cache: dict | None = None
+    root: str | os.PathLike | None = None
+    tree: dict | None = field(default=None, repr=False)
+    profile: Profile | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -67,17 +77,20 @@ class BuildResult:
         )
 
     def to_dict(self) -> dict:
-        """JSON-ready: diagnostics errors first (as in the text form), every
-        check result (passed ones too), sources as recorded (absolute paths),
-        and the cache hits and misses when the build used a cache."""
-        out = {
+        """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
+        "checks", "cache", "tree"}`. Diagnostics errors first (as in the text form),
+        every check result (passed ones too), sources as recorded (absolute
+        paths), and `cache` the hits and misses, or None for a build without
+        a cache."""
+        return {
+            "schema": SCHEMA,
             "ok": self.ok,
             "diagnostics": [d.to_dict() for d in sort_diagnostics(self.diagnostics)],
             "checks": [c.to_dict() for c in self.checks],
+            "cache": ({"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
+                      if self.cache is not None else None),
+            "tree": self.tree,
         }
-        if self.cache is not None:
-            out["cache"] = {"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
-        return out
 
     def __str__(self) -> str:
         return format_result(self)
@@ -156,6 +169,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     kept = getattr(overrides, "kept", None)
     if kept is not None:
         kept.clear()
+        overrides._overwritten.clear()
     try:
         if overrides is not None:
             _record_tree(part)
@@ -167,7 +181,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         if diagnostic is None:
             raise
         _uncacheable(stats)
-        return BuildResult(None, [diagnostic], [], stats)
+        # what recording registered before the error (`Part._partial`)
+        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part), profile=profile)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -184,21 +199,25 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += uncacheable + list(kept or ())
-    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats)
+    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
+                       tree=part_tree(part), profile=profile)
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:
-    """Info diagnostics for the parts `evaluate()` could not cache because
-    their inputs changed after recording (taken out of `stats`)."""
+    """Info diagnostics for the parts `evaluate()` could not cache: their
+    inputs changed after recording, or their state is not plain data
+    (taken out of `stats`)."""
     parts = stats.pop("uncacheable", []) if stats is not None else []
     return [
         Diagnostic(
             INFO, "uncacheable-part", p.path,
-            f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
-            "in place); set its values before it is used",
+            (f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
+             "in place); set its values before it is used") if reason is None else
+            (f"{p.path} was not cached, nor its ancestors: {reason}; pass values to a part as params (or plain "
+             "data)"),
             source=p.__dict__.get("_recorded_at") or p._source,
         )
-        for p in parts
+        for p, reason in parts
     ]
 
 
@@ -321,8 +340,14 @@ def exit_text(err: SystemExit, what: str = "build()") -> str:
 
 def detail_of(err: BaseException, debug: bool) -> str | None:
     """With `debug`, `err`'s formatted exception chain (tracebacks and all
-    the exceptions it was raised from); None otherwise."""
-    return "".join(traceback.format_exception(err)) if debug else None
+    the exceptions it was raised from), after a first line `OCCT: <status>`
+    when the kernel recorded what a builder reported (`builder_status`, e.g.
+    a fillet that is not done); None otherwise."""
+    if not debug:
+        return None
+    chain = "".join(traceback.format_exception(err))
+    status = getattr(err, "builder_status", None)
+    return f"OCCT: {status}\n{chain}" if status else chain
 
 
 def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic | None:
@@ -337,7 +362,7 @@ def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic |
         d = err.to_dict()
         return Diagnostic(
             ERROR, d["code"], d["path"] or part_path or root.path, d["message"],
-            source=d["source"] or user_source or root._source, measured=d["measured"], expected=d["expected"],
+            source=d["source"] or user_source or root._source, measured=err.measured, expected=err.expected,
             cause=d.get("cause"), detail=detail,
         )
     if not is_user:

@@ -6,10 +6,15 @@ build that hangs, costs one worker process and never the caller:
 
     with WorkerClient() as client:
         reply = client.build("parts/enclosure.py", overrides={"wall": "3mm"}, root=".")
+        reply["schema"]   # 1
         reply["result"]   # BuildResult.to_dict()
-        reply["text"]     # format_result(result, root=root)
+        reply["text"]     # format_result(result, root=<the project root>)
         reply["cache"]    # the worker's cache: dir, entries, memory_bytes
+        client.call("measure", target="parts/enclosure.py", expr="enclosure.volume")["action"]
 
+- `call(action, **params)` runs any action of `aicad.actions.ACTIONS`;
+  `build()`, `inspect()`, `measure()`, `query()`, `render()`, `export()`,
+  `catalog()`, `test()` and `ping()` are thin wrappers.
 - The worker starts lazily, on the first request, and is reused.
 - If it dies mid-request, the reply is a result with one error naming the
   last feature (or part) it reported progress on, with that line's source,
@@ -19,6 +24,8 @@ build that hangs, costs one worker process and never the caller:
   The next request starts a new worker.
 - If a request takes longer than `timeout` seconds, the worker is killed
   and the reply is a `kernel-timeout` error, named the same way.
+- `cancel()`, from any thread, kills the worker under the request in
+  flight, which returns a `cancelled` error, named the same way.
 
 This module is pure Python: it never imports OCP or the kernel, so the
 process using it (the MCP server) never loads OpenCascade itself."""
@@ -32,12 +39,14 @@ import threading
 import time
 from pathlib import Path
 
-from aicad.diagnostics import ERROR, Diagnostic, format_result
+from aicad.diagnostics import ERROR, SCHEMA, Diagnostic, format_result
 from aicad.errors import AicadError
+from aicad.profile import find_root
 
 KERNEL_CRASH = "kernel-crash"
 KERNEL_TIMEOUT = "kernel-timeout"
 WORKER_EXIT = "worker-exit"
+CANCELLED = "cancelled"
 
 
 class WorkerError(AicadError):
@@ -76,7 +85,8 @@ class WorkerClient:
     pass `subprocess.PIPE`, you must drain `client._proc.stderr` yourself
     (e.g. from a thread): once the pipe buffer fills, the worker blocks on
     its next write and the request ends as a `kernel-timeout`.
-    Thread-safe: requests are serialized."""
+    Thread-safe: requests are serialized, and `cancel()` may be called from
+    any thread while one runs."""
 
     def __init__(self, python: str = sys.executable, timeout: float = 120, *, startup_timeout: float = 300,
                  stderr=None):
@@ -88,6 +98,12 @@ class WorkerClient:
         self._lines: queue.Queue | None = None
         self._next_id = 0
         self._lock = threading.RLock()
+        # `cancel()` runs on another thread while a request holds `_lock`:
+        # it only takes this one, to read the in-flight request and mark it.
+        self._cancel_lock = threading.Lock()
+        self._inflight: int | None = None
+        self._cancelled: int | None = None
+        self._killed: subprocess.Popen | None = None  # the worker `cancel()` last killed
 
     # --- lifecycle ---------------------------------------------------------------------------------
 
@@ -120,13 +136,16 @@ class WorkerClient:
             raise WorkerError(f"the build worker {what}; see its stderr")
 
     def _ensure(self) -> None:
-        if self._proc is None or self._proc.poll() is not None:
+        # A worker `cancel()` killed is never reused, even before `poll()`
+        # sees it die.
+        if self._proc is None or self._proc is self._killed or self._proc.poll() is not None:
             self._stop(kill=True)
             self._start()
 
     def _stop(self, kill: bool) -> int | None:
         """Stop the worker (if any): kill it, or close its stdin and wait."""
         proc, self._proc, self._lines = self._proc, None, None
+        self._killed = None  # whatever `cancel()` killed is gone now
         if proc is None:
             return None
         if kill:
@@ -147,6 +166,26 @@ class WorkerClient:
         starts a new one."""
         with self._lock:
             self._stop(kill=False)
+
+    def cancel(self) -> bool:
+        """Stop the request in flight, from any thread: the worker is
+        killed, and that request returns a result with one `cancelled`
+        error ("the request was cancelled; the worker was restarted"),
+        named like a crash by the last progress line. The next request
+        starts a new worker. Returns whether a request was cancelled: with
+        none in flight (or while the worker is still starting) it does
+        nothing."""
+        with self._cancel_lock:
+            proc = self._proc
+            if self._inflight is None or proc is None:
+                return False
+            self._cancelled = self._inflight  # first, so the EOF the kill causes reads as cancelled
+            self._killed = proc
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            return True
 
     def __enter__(self) -> "WorkerClient":
         return self
@@ -181,69 +220,164 @@ class WorkerClient:
             pass  # it died; reading will see EOF
 
     def _request(self, message: dict):
-        """`(reply, last progress)`, the reply being a dict, `_EOF` or `_TIMEOUT`."""
+        """`(reply, last progress)`, the reply being a dict, `_EOF`,
+        `_TIMEOUT` or `_CANCELLED` (`cancel()` killed the worker)."""
         self._ensure()
         self._next_id += 1
         request_id = self._next_id
-        self._send({"id": request_id, **message})
-        deadline = time.monotonic() + self.timeout
-        last = None
-        while True:
-            reply = self._next_message(deadline)
-            if not isinstance(reply, dict):
+        with self._cancel_lock:
+            self._inflight, self._cancelled = request_id, None
+        try:
+            self._send({"id": request_id, **message})
+            deadline = time.monotonic() + self.timeout
+            last = None
+            while True:
+                reply = self._next_message(deadline)
+                final = not isinstance(reply, dict) or (reply.get("id") == request_id and "progress" not in reply)
+                if final:
+                    # The request ends here: from now on `cancel()` sees
+                    # nothing in flight. One that landed before (even just
+                    # as this reply arrived) has killed the worker, so the
+                    # request is cancelled whatever was read.
+                    with self._cancel_lock:
+                        self._inflight = None
+                        cancelled = self._cancelled == request_id
+                    if cancelled:
+                        return _CANCELLED, last
+                if not isinstance(reply, dict):
+                    return reply, last
+                if reply.get("id") != request_id:
+                    continue
+                if "progress" in reply:
+                    last = reply["progress"]
+                    continue
+                if "error" in reply:
+                    error = reply["error"] or {}
+                    raise WorkerError(
+                        f"the build worker failed: {error.get('type')}: {error.get('message')}\n"
+                        f"{error.get('traceback') or ''}".rstrip()
+                    )
                 return reply, last
-            if reply.get("id") != request_id:
-                continue
-            if "progress" in reply:
-                last = reply["progress"]
-                continue
-            if "error" in reply:
-                error = reply["error"] or {}
-                raise WorkerError(
-                    f"the build worker failed: {error.get('type')}: {error.get('message')}\n"
-                    f"{error.get('traceback') or ''}".rstrip()
-                )
-            return reply, last
+        finally:
+            with self._cancel_lock:
+                self._inflight = None
 
     def ping(self) -> dict:
-        """`{"pong": True, "pid": <worker pid>}`."""
+        """`{"schema": 1, "pong": True, "pid": <worker pid>}`; if `cancel()`
+        stopped it, a result with one `cancelled` error and `"action":
+        None` (as `call()` gives). A worker that died raises `WorkerError`."""
         with self._lock:
             reply, _ = self._request({"action": "ping"})
+            if reply is _CANCELLED:  # `cancel()` from another thread
+                self._stop(kill=True)
+                out = synthetic_reply(failure_diagnostic(progress=None, target="ping", cancelled=True), None)
+                out["action"] = None
+                return out
             if not isinstance(reply, dict):
                 code = self._stop(kill=True)
                 raise WorkerError(f"the build worker did not answer a ping ({signal_name(code)})")
             return {k: v for k, v in reply.items() if k != "id"}
 
+    def call(self, action: str, /, **params) -> dict:
+        """Run `action` in the worker with `params` (spec §6; the actions
+        and their params are in `aicad.actions`), and return its reply
+        without the `id`: for an action that builds, `{"schema": 1,
+        "result": BuildResult.to_dict(), "text", "cache", "action": <its
+        output>}` (`build` has no `action`); for the others `{"schema": 1,
+        "action": <its output>}`. `cwd` defaults to this process's working
+        directory, so relative paths read as they do here.
+
+        A request the worker never answered (a crash, exit, timeout, or
+        `cancel()`) is a result with a single `kernel-crash` /
+        `worker-exit` / `kernel-timeout` / `cancelled` error
+        (`failure_diagnostic`), `"cache": None` and, unless the action is
+        `build`, `"action": None`. If `cancel()` returned True for this
+        request, it returns `cancelled`, even when the worker had just
+        answered. A malformed request (or an `id` or `action` in `params`),
+        or a bug in aicad, raises `WorkerError`."""
+        for key in ("id", "action"):
+            if key in params:
+                raise WorkerError(f"{key!r} is not a param: the client sets the request's {key}")
+        with self._lock:
+            params.setdefault("cwd", os.getcwd())
+            reply, last = self._request({"action": action, **params})
+            if isinstance(reply, dict):
+                return {k: v for k, v in reply.items() if k != "id"}
+            target = params.get("target") or params.get("dir") or action
+            if reply is _TIMEOUT:
+                self._stop(kill=True)
+                diagnostic = failure_diagnostic(progress=last, target=target, timeout=self.timeout)
+            elif reply is _CANCELLED:
+                self._stop(kill=True)
+                diagnostic = failure_diagnostic(progress=last, target=target, cancelled=True)
+            else:
+                code = self._stop(kill=False)
+                diagnostic = failure_diagnostic(progress=last, target=target, returncode=code)
+            out = synthetic_reply(diagnostic, params.get("root"), target)
+            if action != "build":
+                out["action"] = None
+            return out
+
     def build(self, target: str, overrides: dict[str, str] | None = None,
               root: str | os.PathLike | None = None, *, debug: bool = False) -> dict:
         """Build `target` in the worker, as `aicad.project.build_file` would
         (a relative `target` is relative to `root`, else to the current
-        directory): `{"result": BuildResult.to_dict(), "text": str, "cache":
-        dict | None}`. A crash, exit or timeout is a result with a single
-        `kernel-crash` / `worker-exit` / `kernel-timeout` error
-        (`failure_diagnostic`), and `"cache": None`.
+        directory): `{"schema": 1, "result": BuildResult.to_dict(), "text":
+        str, "cache": dict | None}`, the text relative to the project root.
+        A crash, exit, timeout or cancel is a result with a single
+        `kernel-crash` / `worker-exit` / `kernel-timeout` / `cancelled`
+        error (`failure_diagnostic`), and `"cache": None`.
         With `debug`, error diagnostics carry `detail` (see `aicad.build`)."""
-        with self._lock:
-            request = {
-                "action": "build", "target": target, "overrides": dict(overrides or {}),
-                "root": os.fspath(root) if root is not None else None, "cwd": os.getcwd(),
-            }
-            if debug:
-                request["debug"] = True
-            reply, last = self._request(request)
-            if isinstance(reply, dict):
-                return {k: v for k, v in reply.items() if k != "id"}
-            if reply is _TIMEOUT:
-                self._stop(kill=True)
-                diagnostic = failure_diagnostic(progress=last, target=target, timeout=self.timeout)
-            else:
-                code = self._stop(kill=False)
-                diagnostic = failure_diagnostic(progress=last, target=target, returncode=code)
-            return _synthetic(diagnostic, root)
+        return self.call("build", **self._build_params(target, overrides, root, debug))
+
+    @staticmethod
+    def _build_params(target, overrides, root, debug) -> dict:
+        params = {"target": target, "overrides": dict(overrides or {}),
+                  "root": os.fspath(root) if root is not None else None}
+        if debug:
+            params["debug"] = True
+        return params
+
+    def inspect(self, target: str, path: str | None = None, *, overrides=None, root=None, debug=False) -> dict:
+        """The part tree, or what `path` names (`call("inspect", ...)`)."""
+        return self.call("inspect", path=path, **self._build_params(target, overrides, root, debug))
+
+    def measure(self, target: str, expr: str, *, overrides=None, root=None, debug=False) -> dict:
+        """Evaluate a measure expression on a fresh build."""
+        return self.call("measure", expr=expr, **self._build_params(target, overrides, root, debug))
+
+    def query(self, target: str, selector: str, *, render: bool = False, view: str = "iso", size=(800, 600),
+              overrides=None, root=None, debug=False) -> dict:
+        """The faces `selector` picks; with `render`, a base64 PNG too."""
+        return self.call("query", selector=selector, render=render, view=view, size=list(size),
+                         **self._build_params(target, overrides, root, debug))
+
+    def render(self, target: str, *, part=None, views=("iso", "front", "top"), size=(800, 600), highlight=None,
+               labels: bool = False, section=None, overrides=None, root=None, debug=False) -> dict:
+        """Base64 PNGs of a fresh build, one per view."""
+        return self.call("render", part=part, views=[views] if isinstance(views, str) else list(views),
+                         size=list(size), highlight=highlight, labels=labels, section=section,
+                         **self._build_params(target, overrides, root, debug))
+
+    def export(self, target: str, format: str, *, part=None, out_dir=None, overrides=None, root=None,
+               debug=False) -> dict:
+        """Write a fresh build as `format` (stl, 3mf, step); the reply has the paths."""
+        return self.call("export", format=format, part=part,
+                         out_dir=os.fspath(out_dir) if out_dir is not None else None,
+                         **self._build_params(target, overrides, root, debug))
+
+    def catalog(self, query: str, *, root=None) -> dict:
+        """Catalog items matching `query`, with hole sizes under the project's profile."""
+        return self.call("catalog", query=query, root=os.fspath(root) if root is not None else None)
+
+    def test(self, directory, *, debug: bool = False, determinism: bool = False) -> dict:
+        """Build every part file of a project (`aicad.actions.run_tests`)."""
+        return self.call("test", dir=os.fspath(directory), debug=debug, determinism=determinism)
 
 
 _EOF = object()
 _TIMEOUT = object()
+_CANCELLED = object()
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:
@@ -278,14 +412,17 @@ def _activity(progress: dict | None, target: str) -> tuple[str, str]:
         return stage, f"linting {part}"
     if stage == "checks":
         return stage, f"running checks() of {part}"
+    if stage == "act":
+        return stage, f"running {progress.get('action')} on {part}"
     return "evaluate", f"evaluating {_where(progress, target)}"
 
 
 def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | None = None,
-                       timeout: float | None = None) -> Diagnostic:
+                       timeout: float | None = None, cancelled: bool = False) -> Diagnostic:
     """The error for a build the worker never answered, worded by the
     stage its last `progress` line named (spec §5.6):
 
+    - `cancelled`: `cancelled` (`WorkerClient.cancel()`).
     - `timeout` given: `kernel-timeout`; only while evaluating does it
       suggest other dimensions.
     - the worker exited (`returncode >= 0`): `worker-exit`, which points at
@@ -296,7 +433,10 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
     Its path is the last feature (or part) reported, else `target`, and its
     source that line's."""
     stage, activity = _activity(progress, target)
-    if timeout is not None:
+    if cancelled:
+        code = CANCELLED
+        message = "the request was cancelled; the worker was restarted"
+    elif timeout is not None:
         code = KERNEL_TIMEOUT
         advice = ("Try different dimensions for this feature, or a longer timeout." if stage == "evaluate"
                   else "Look for a loop or a slow call there, or use a longer timeout.")
@@ -319,9 +459,28 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
     return Diagnostic(ERROR, code, _where(progress, target), message, source=source)
 
 
-def _synthetic(diagnostic: Diagnostic, root) -> dict:
+def project_root(root, target: str | None) -> Path | None:
+    """The project root of a request, as the worker would find it (the
+    root its text form is relative to):
+    `root` if given, else the project root above `target` (relative to the
+    working directory), else None (the working directory)."""
+    if root is not None:
+        return Path(root).resolve()
+    if target is None:
+        return None
+    file, sep, name = target.rpartition(":")
+    path = Path(file if sep and name.isidentifier() else target)
+    return find_root(path if path.is_absolute() else Path.cwd() / path)
+
+
+def synthetic_reply(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
+    """The reply for a build the worker never answered: the shape of a
+    worker `result` reply (`BuildResult.to_dict()` with the one error, no
+    cache), its text relative to the project root."""
     return {
-        "result": {"ok": False, "diagnostics": [diagnostic.to_dict()], "checks": []},
-        "text": format_result(_Result(diagnostic), root=root),
+        "schema": SCHEMA,
+        "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
+                   "cache": None, "tree": None},
+        "text": format_result(_Result(diagnostic), root=project_root(root, target)),
         "cache": None,
     }

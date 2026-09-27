@@ -9,6 +9,10 @@ from dataclasses import dataclass
 
 from aicad.errors import AicadError, _plain
 
+# The version of the structured output (`BuildResult.to_dict()` and every
+# worker message carry it as `"schema"`); spec §4.3, §5.6.
+SCHEMA = 1
+
 ERROR = "error"
 WARNING = "warning"
 INFO = "info"
@@ -34,23 +38,42 @@ STOPPING = frozenset({
     "nondeterministic-build",
     # the build worker (`aicad.client`, spec §5.6): it died of a signal, took too long, or exited
     "kernel-crash", "kernel-timeout", "worker-exit",
+    # `WorkerClient.cancel()` stopped the request (the worker was restarted)
+    "cancelled",
+    # the MCP server (`aicad.mcp_server`) refused a malformed tool param before asking the worker
+    "bad-request",
+    # a part's build() read its owner (values flow parent -> child through params)
+    "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
     "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
+    # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
+    "bad-render-args",
+    # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)
+    "unknown-path",
+    # a `measure` expression (`aicad.kernel.measure_expr`): malformed, naming something with no such measure,
+    # or a face set whose faces disagree on it
+    "bad-expression", "not-measurable", "ambiguous-measure",
+    # `export` (`aicad.kernel.export`): refused while the build has errors, bad arguments, a kernel write
+    # failure; and a malformed `query` selector (`aicad.kernel.query`)
+    "export-blocked", "bad-export-args", "export-failed", "bad-query",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
 # during a build; allowing it would only hide a stale allow) and
 # `override-kept` (a parent set a param an override had set; the override
-# stayed, see `aicad.project.Overrides.keep`).
-ADVISORY = frozenset({"unused-allow", "override-kept"})
+# stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
+# part's own build() replaced an override; `Overrides.overwritten`).
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;
 # also the build cache's own errors (`aicad.kernel.serialize`), which only
 # ever turn into a cache miss, and `worker-error` (`aicad.client`: the build
-# worker failed to start, broke the protocol or hit an aicad bug).
+# worker failed to start, broke the protocol or hit an aicad bug). Unlike the
+# others, `worker-error` does reach the AI: the MCP server shows it as the
+# one error of a crash-shaped reply, with `isError` set (spec §6).
 INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch",
                       "worker-error"})
 
@@ -143,7 +166,9 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     """The compact text form of a `BuildResult`: one line per item, errors,
     then failed checks, then warnings, then info (passed checks are only
     counted), columns separated by two spaces and left-aligned. Sources are
-    shown relative to `root` (default: the working directory) when under it.
+    shown relative to `root` when under it: by default the result's own
+    `root` (the project root `build_file()` found), else the working
+    directory.
     Newlines in a cell read ` ⏎ `; identical diagnostics (same level, code,
     path, source and message) share one row with a ` (×N)` suffix.
 
@@ -154,6 +179,8 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
 
     A diagnostic's `detail` (only a debug build records one) follows its
     row, each line indented by four spaces."""
+    if root is None:
+        root = getattr(result, "root", None)
     diags = sort_diagnostics(result.diagnostics)
     failed = [c for c in result.checks if not c.passed]
     passed = len(result.checks) - len(failed)

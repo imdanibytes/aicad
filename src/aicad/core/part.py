@@ -8,11 +8,11 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
+from aicad.core.graph import MEASURE_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
 from aicad.core.units import Angle, Length, Quantity, require
 from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
-from aicad.profile import active_profile
+from aicad.profile import active_profile, recording_reads
 
 
 class ParamError(ModelError):
@@ -32,8 +32,8 @@ _overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
 
 
 # A progress hook (or None): `on_stage(stage, part)` is called as `part`
-# starts to record (`"record"`, and again for the outer part when a nested
-# record returns), as the tree is linted (`"lint"`, the root) and before each
+# starts to record (`"record"`, once per part: not again when a nested
+# record returns to its parent), as the tree is linted (`"lint"`, the root) and before each
 # part's `checks()` (`"checks"`). With `aicad.kernel.evaluate`'s `on_part`
 # and `on_feature` (the `"evaluate"` stage), the build worker reports them so
 # a crash or timeout can say what was running (spec §5.6).
@@ -176,6 +176,11 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
+        # What a failed `record()` had registered before its `build()`
+        # raised: `(features, children, ports)`, kept for `aicad.tree` (the
+        # partial tree of a failed build). None when the last record did not
+        # fail; the reset itself still clears everything.
+        object.__setattr__(self, "_partial", None)
         # Public non-param attributes set from outside this part's own
         # build() (`part.extra = 4`, or a parent's `self.child.extra = 4`):
         # external state, which the build cache keys on and a fresh copy keeps.
@@ -200,6 +205,25 @@ class Part(Node):
                 object.__setattr__(self, name, value)
 
     @property
+    def owner(self) -> "Part | None":
+        """The parent part this one is assigned to, or None. A part may not
+        read it from inside its own `build()`: values flow from parent to
+        child through params (spec §3.2), which the build cache keys on;
+        what a child read from its owner would be invisible to its key, so
+        a later change could hit a stale entry. That read is an
+        `owner-read` error. (aicad itself uses `_owner`; reaching it
+        through `_owner`, `vars()` or `__dict__` bypasses this check, and
+        is not supported.)"""
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path}: build() read self.owner; a part may not read its parent while it records "
+                "(the build cache cannot see that value): pass it in as a param instead, e.g. "
+                f"{type(self).__name__}(name=value) in the parent's build()",
+                path=self.path, code="owner-read", source=caller_source(),
+            )
+        return self._owner
+
+    @property
     def path(self) -> str:
         if self._owner is None:
             return self._name or _snake(type(self).__name__)
@@ -216,7 +240,8 @@ class Part(Node):
 
     def record(self) -> "Part":
         """Run `build()` once, recording the feature graph (no geometry). If
-        it fails, nothing is kept, so the next access runs it (and fails) again."""
+        it fails, nothing is kept, so the next access runs it (and fails) again;
+        only `_partial` remembers what was registered, for `aicad.tree`."""
         if not self._recorded:
             # The user's line that first needed this part recorded (e.g. a
             # parent's `mate(...)`), for the `frozen-part` message.
@@ -224,14 +249,19 @@ class Part(Node):
             object.__setattr__(self, "_recorded_at", used_at)
             object.__setattr__(self, "_recorded", True)
             object.__setattr__(self, "_data_deps", [])
+            object.__setattr__(self, "_partial", None)
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
-            outer = _recording.get()
             _stage("record", self)
             token = _recording.set(self)
             try:
-                self.build()
+                # The profile fields this part's own build() reads (a
+                # child's recording collects its own): its cache key holds
+                # only these.
+                with recording_reads() as reads:
+                    self.build()
+                object.__setattr__(self, "_profile_reads", frozenset(reads))
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
@@ -239,12 +269,13 @@ class Part(Node):
                 # change (a list param appended to) that setattr cannot see.
                 object.__setattr__(self, "_input_snapshot", self._inputs())
             except BaseException:
+                object.__setattr__(
+                    self, "_partial", (list(self._features), dict(self._children), dict(self._ports))
+                )
                 self._reset()
                 raise
             finally:
                 _recording.reset(token)
-                if outer is not None:
-                    _stage("record", outer)  # back in the outer part's build()
         return self
 
     def _inputs(self) -> tuple:
@@ -297,6 +328,7 @@ class Part(Node):
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
+        self.__dict__.pop("_profile_reads", None)
 
     def _check_timeline(self) -> None:
         """Re-check every feature's inputs once `build()` is done: `.on()` or
@@ -323,15 +355,29 @@ class Part(Node):
             raise self._frozen_error(name, value)
         # An overridden param set from outside this part's build() (a
         # parent's `self.child.thickness = ...`): the override wins, as it
-        # does over a constructor keyword, and the build says so.
-        if name in self.__dict__.get("_overridden", ()) and _recording.get() is not self:
+        # does over a constructor keyword, and the build says so. Set by the
+        # part's own build() (clamping, `self.t = max(self.t, 1 * mm)`), the
+        # new value applies, and the build says that too.
+        if name in self.__dict__.get("_overridden", ()):
             overrides = _overrides.get()
+            if _recording.get() is not self:
+                if overrides is not None:
+                    overrides.keep(self, name, value, caller_source())
+                return
             if overrides is not None:
-                overrides.keep(self, name, value, caller_source())
-            return
+                overrides.overwritten(self, name, value, caller_source())
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
+            if name in MEASURE_NAMES:
+                raise reserved_name_error(self.path, name, caller_source())
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
+            if name in self._ports:
+                kind = "features" if isinstance(value, Feature) else "parts"
+                raise DuplicateNameError(
+                    f"'{name}' is already a port; {kind} and ports share one namespace, "
+                    f"pick another {kind[:-1]} name",
+                    path=self.path, source=caller_source(),
+                )
             if value._owner is not None:
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
@@ -389,8 +435,20 @@ class Part(Node):
 
     def port(self, name: str, ref: "Ref | Port", *, hardware: object | None = None) -> Port:
         source = caller_source()
+        if name in MEASURE_NAMES:
+            raise reserved_name_error(self.path, name, source)
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
+        # One namespace per part: `self.<name>` and a dotted path must name
+        # one thing, so a port cannot share a feature's, child's or param's name.
+        clash = next((f for f in self._features if f._name == name), None) or self._children.get(name)
+        if clash is not None or name in self._param_specs:
+            what, kind = (("a feature", "features") if isinstance(clash, Feature) else
+                          ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
+            raise DuplicateNameError(
+                f"'{name}' is already {what}; ports and {kind} share one namespace, pick another port name",
+                path=self.path, source=source,
+            )
         if isinstance(ref, Port):
             if ref.owner._owner is not self:
                 raise EncapsulationError(
@@ -475,9 +533,10 @@ def _example(value) -> str:
     return str(value)
 
 
-def class_state(cls: type) -> list[list[str]]:
-    """`[Class.name, repr]` of the public data attributes of `cls` and its
-    bases outside aicad (a `W = 5 * mm` another module may reassign)."""
+def class_state(cls: type, render=repr) -> list[list]:
+    """`[Class.name, render(value)]` (default `repr`) of the public data
+    attributes of `cls` and its bases outside aicad (a `W = 5 * mm` another
+    module may reassign)."""
     out = []
     for klass in cls.__mro__:
         module = getattr(klass, "__module__", "")
@@ -486,7 +545,7 @@ def class_state(cls: type) -> list[list[str]]:
         for name, value in sorted(vars(klass).items()):
             if name.startswith("_") or callable(value) or hasattr(type(value), "__get__"):
                 continue
-            out.append([f"{klass.__qualname__}.{name}", repr(value)])
+            out.append([f"{klass.__qualname__}.{name}", render(value)])
     return out
 
 

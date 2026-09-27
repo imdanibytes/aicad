@@ -3,10 +3,23 @@ name = "aicad"
 version = "0.0.1"
 description = "AI-native parametric CAD"
 requires-python = ">=3.12"
-dependencies = ["build123d>=0.13"]
+dependencies = [
+    "build123d>=0.13",
+    "numpy>=2",
+    "pillow>=10.1",
+]
+
+[project.scripts]
+aicad = "aicad.cli:main"
+
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.2.0",
+]
 
 [dependency-groups]
 dev = [
+    "aicad[mcp]",
     "hypothesis>=6",
     "pytest>=8",
 ]

@@ -20,7 +20,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_planar, plane_normal
-from aicad.refs.tags import Tag
+from aicad.refs.tags import Tag, most_specific
 
 _TOL = 1e-6
 _SAMPLES = 16  # points per boundary edge when measuring a face's width
@@ -44,11 +44,8 @@ def face_name(table, face) -> str | None:
     """The most specific tag on `face`: one naming its sources (a fillet or
     shell face between two faces) over a plain role, then the longest; ties
     broken alphabetically. None for an untagged face."""
-    tags = table.faces.get(FaceKey(face))
-    if not tags:
-        return None
-    best = min(tags, key=lambda t: (t.source is None, -len(str(t)), str(t)))
-    return str(best)
+    best = most_specific(table.faces.get(FaceKey(face), ()))
+    return None if best is None else str(best)
 
 
 # --- fillet ------------------------------------------------------------------------------------

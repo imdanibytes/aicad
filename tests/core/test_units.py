@@ -112,3 +112,14 @@ def test_non_numeric_operands_give_the_users_own_type_error(op):
 def test_angle_grammar():
     with pytest.raises(UnitError, match=r"^swing: expected an angle like 30\*deg, got 5$"):
         require(5, "angle", "swing")
+
+
+def test_mass_and_density_quantities():
+    from aicad.core.units import Quantity
+
+    mass = Quantity(12.5, "mass")
+    assert str(mass) == "12.5g"
+    assert mass.to_plain() == {"value": 12.5, "unit": "g"}
+    density = Quantity(1.24, "density")
+    assert str(density) == "1.24g/cm³"
+    assert density.to_plain() == {"value": 1.24, "unit": "g/cm3"}

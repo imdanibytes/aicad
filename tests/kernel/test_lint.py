@@ -8,7 +8,7 @@ import pytest
 
 from aicad.core.features import Box, Fillet, Shell
 from aicad.core.part import Part, mate
-from aicad.core.units import Length, deg, mm
+from aicad.core.units import Bound, Length, deg, mm
 from aicad.diagnostics import Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import evaluate
@@ -27,7 +27,7 @@ def of(diags, code):
 def test_to_dict_carries_every_field_with_units_rendered():
     d = Diagnostic(
         "warning", "thin-wall", "plate", "wall is 0.5mm thick",
-        source="parts/plate.py:3", measured=0.5 * mm, expected=">= 0.8mm", location=(1.0, 2.0, 3.0),
+        source="parts/plate.py:3", measured=0.5 * mm, expected=Bound(">=", 0.8 * mm), location=(1.0, 2.0, 3.0),
     )
     assert d.to_dict() == {
         "level": "warning",
@@ -35,8 +35,8 @@ def test_to_dict_carries_every_field_with_units_rendered():
         "path": "plate",
         "source": "parts/plate.py:3",
         "message": "wall is 0.5mm thick",
-        "measured": "0.5mm",
-        "expected": ">= 0.8mm",
+        "measured": {"value": 0.5, "unit": "mm"},
+        "expected": {"op": ">=", "value": {"value": 0.8, "unit": "mm"}},
         "location": [1.0, 2.0, 3.0],
         "suppressed_reason": None,
     }
@@ -97,7 +97,7 @@ def test_thin_wall_fires_on_half_millimetre_plate():
     assert d.level == "warning"
     assert d.path == "plate" and d.source == _stmt_line("self.body = Box(20 * mm, 20 * mm, self.t)")
     assert d.measured.value == pytest.approx(0.5) and d.measured.dim == "length"
-    assert d.expected == ">= 0.8mm"
+    assert str(d.expected) == ">= 0.8mm"
     assert d.location == pytest.approx((0.0, 0.0, 0.25))
     assert "0.5mm" in d.message
 
@@ -153,7 +153,7 @@ def test_overhang_fires_on_bridge_underside_only():
         assert d.source == _stmt_line("self.deck = Box(30 * mm")  # the feature that overhangs, not the class
         assert d.location[2] == pytest.approx(10.0)  # the deck underside, not the post bottom on the plate
         assert d.measured.value == pytest.approx(90.0) and d.measured.dim == "angle"
-        assert d.expected == "<= 45deg"
+        assert str(d.expected) == "<= 45deg"
         assert "heuristic" in d.message and "90deg" in d.message
 
 
@@ -208,8 +208,8 @@ def test_build_volume_fires_for_300mm():
     assert len(diags) == 1
     (d,) = diags
     assert d.level == "warning" and d.path == "bar" and d.source == Bar._source  # no one face: the part
-    assert d.measured == "300mm x 20mm x 20mm"
-    assert d.expected == "<= 220mm x 220mm x 250mm"
+    assert d.measured == (300 * mm, 20 * mm, 20 * mm)
+    assert str(d.expected) == "<= 220mm x 220mm x 250mm"
     assert d.location == pytest.approx((0.0, 0.0, 10.0))
 
 
@@ -373,3 +373,35 @@ def test_lint_locations_stay_in_world_coordinates_for_a_flipped_part():
     assert d.path == "flipped.lid"
     # the plate hangs 4mm above the 10mm base, 0.5mm thick: its middle is at z=14.25
     assert d.location[2] == pytest.approx(14.25)
+
+
+# --- faces with several tags (m1b review: wordy messages) ------------------------------------------------
+
+
+class TwinDeck(Part):
+    """Two decks side by side on a post: their undersides merge into one face
+    carrying both tags."""
+
+    def build(self):
+        self.post = Box(10 * mm, 20 * mm, 10 * mm)
+        self.deck_a = Box(30 * mm, 10 * mm, 4 * mm).on(self.post.top, offset=(0 * mm, -5 * mm))
+        self.deck_b = Box(30 * mm, 10 * mm, 4 * mm).on(self.post.top, offset=(0 * mm, 5 * mm))
+
+
+def test_a_face_with_several_tags_is_named_by_the_most_specific_plus_a_count():
+    diags = of(lint(evaluate(TwinDeck()), Profile()), "potential-overhang")
+    assert len(diags) == 2  # a wing either side of the post
+    for d in diags:
+        assert d.message.startswith("twin_deck.deck_a.bottom (+1) overhangs 90deg"), d.message
+
+
+def test_face_label():
+    from aicad.refs.tags import Tag, between, face_label
+
+    assert face_label([]) is None
+    assert face_label([Tag("p.a", "top")]) == "p.a.top"
+    assert face_label([Tag("p.b", "top"), Tag("p.a", "top")]) == "p.a.top (+1)"
+    # one naming its sources beats a plain role, then the longest
+    derived = Tag("p.round", "face", between(Tag("p.a", "top"), Tag("p.a", "front")))
+    assert face_label([Tag("p.a", "top"), derived, Tag("p.long_name", "top")]) == f"{derived} (+2)"
+    assert face_label([Tag("p.a", "top"), Tag("p.long_name", "top")]) == "p.long_name.top (+1)"

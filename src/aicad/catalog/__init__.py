@@ -4,6 +4,7 @@ insert-hole / bearing-fit helpers that turn a catalog item plus a printer
 
 Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 from aicad.core.units import Quantity, mm, require
 from aicad.errors import AicadError
@@ -28,9 +29,14 @@ class Bolt:
     nut_af: Quantity
     nut_h: Quantity
     kind: str = field(default="bolt", init=False, repr=False)
+    # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
+    aliases: ClassVar[tuple[str, ...]] = ("bolt", "screw", "cap screw", "nut", "hex nut")
 
     def __str__(self) -> str:
         return self.name
+
+    def __repr__(self) -> str:
+        return f"Bolt({self.name})"
 
 
 @dataclass(frozen=True)
@@ -43,9 +49,14 @@ class Insert:
     hole_d: Quantity
     depth: Quantity
     kind: str = field(default="insert", init=False, repr=False)
+    # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
+    aliases: ClassVar[tuple[str, ...]] = ("insert", "heat-set insert", "heatset", "threaded insert")
 
     def __str__(self) -> str:
         return self.name
+
+    def __repr__(self) -> str:
+        return f"Insert({self.name})"
 
 
 @dataclass(frozen=True)
@@ -57,9 +68,14 @@ class Bearing:
     od: Quantity
     width: Quantity
     kind: str = field(default="bearing", init=False, repr=False)
+    # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
+    aliases: ClassVar[tuple[str, ...]] = ("bearing", "ball bearing")
 
     def __str__(self) -> str:
         return self.name
+
+    def __repr__(self) -> str:
+        return f"Bearing({self.name})"
 
 
 # `data` defines the actual catalog values; it imports the classes above back
@@ -111,14 +127,15 @@ def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity
 
 
 def lookup(query: str) -> list[object]:
-    """Items whose name or kind match `query`, case-insensitively: either the
-    whole query is a substring, or every whitespace-separated word in it is
-    (so `"m3 heat"` finds `M3_HEATSET`)."""
+    """Items whose name, kind or aliases match `query`, case-insensitively:
+    either the whole query is a substring, or every whitespace-separated
+    word in it is (so `"m3 heat"` finds `M3_HEATSET`, and `"m4 nut"` the M4
+    bolt, which carries its nut's dimensions)."""
     q = query.strip().lower()
     words = q.split()
     results = []
     for item in ITEMS:
-        haystack = f"{item.kind} {item.name}".lower()
+        haystack = " ".join((item.kind, item.name, *item.aliases)).lower()
         if q in haystack or (words and all(w in haystack for w in words)):
             results.append(item)
     return results

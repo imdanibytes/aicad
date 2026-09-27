@@ -55,6 +55,23 @@ def between(a: Tag, b: Tag) -> tuple[Tag, Tag]:
     return tuple(sorted((a, b), key=_order))
 
 
+def most_specific(tags) -> Tag | None:
+    """The tag that best names a face carrying `tags`: one naming its
+    sources (a fillet or shell face between two faces) over a plain role,
+    then the longest; ties broken alphabetically. None for no tags."""
+    return min(tags, key=lambda t: (t.source is None, -len(str(t)), str(t)), default=None)
+
+
+def face_label(tags) -> str | None:
+    """A face's name in a message: its most specific tag, plus `(+N)` for
+    the N others it carries (`case.lip.back (+1)`). None for no tags."""
+    tags = list(tags)
+    best = most_specific(tags)
+    if best is None:
+        return None
+    return str(best) if len(tags) == 1 else f"{best} (+{len(tags) - 1})"
+
+
 @dataclass(frozen=True)
 class TagTable:
     """Which faces carry which tags, plus, for each tag, which features

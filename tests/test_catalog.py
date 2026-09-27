@@ -278,3 +278,23 @@ def test_forwarded_port_hardware_can_be_overridden():
 
     wrapper = Wrapper().record()
     assert wrapper.ports["mount"].hardware is M5
+
+
+@pytest.mark.parametrize("query, expected", [
+    ("nut", [M3, M4, M5]),
+    ("screw", [M3, M4, M5]),
+    ("bolt", [M3, M4, M5]),
+    ("m4 nut", [M4]),
+    ("insert", [M3_HEATSET, M4_HEATSET]),
+    ("heat-set", [M3_HEATSET, M4_HEATSET]),
+    ("bearing", [BEARING_608]),
+])
+def test_lookup_finds_items_by_their_aliases(query, expected):
+    assert lookup(query) == expected
+
+
+def test_catalog_items_have_a_compact_repr():
+    assert repr(M3) == "Bolt(M3)"
+    assert repr(M3_HEATSET) == "Insert(M3_HEATSET)"
+    assert repr(BEARING_608) == "Bearing(BEARING_608)"
+    assert repr([M3]) == "[Bolt(M3)]"

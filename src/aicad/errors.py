@@ -27,8 +27,10 @@ def _plain(value):
     """A JSON-safe form of a `measured`/`expected` value: `None`, bools,
     numbers and strings pass through, except a NaN or infinite float, which
     becomes `None` (JSON has no such numbers); lists and tuples become lists and
-    dicts become dicts with string keys (recursively); anything else,
-    including a Quantity (`2mm`) or a feature (its path), becomes `_text(value)`."""
+    dicts become dicts with string keys (recursively); a value with a
+    `to_plain()` method becomes its structured form (a Quantity `{"value": 2.0,
+    "unit": "mm"}`, a Bound `{"op": ">=", "value": ...}`); anything else,
+    such as a feature (its path), becomes `_text(value)`."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if value is None or isinstance(value, (bool, int, float, str)):
@@ -37,6 +39,9 @@ def _plain(value):
         return [_plain(v) for v in value]
     if isinstance(value, dict):
         return {k if isinstance(k, str) else _text(k): _plain(v) for k, v in value.items()}
+    to_plain = getattr(type(value), "to_plain", None)
+    if callable(to_plain):
+        return _plain(to_plain(value))
     return _text(value)
 
 

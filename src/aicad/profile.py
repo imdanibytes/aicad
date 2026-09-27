@@ -1,9 +1,18 @@
-"""The printer profile: nozzle, layers, walls, build volume and fit allowances.
+"""The printer profile: nozzle, layers, walls, build volume, fit allowances
+and the material's density.
+
+`project.toml` sections: `[printer]` (the printer's own keys), `[fits]`
+(the catalog's fit allowances) and `[material]`, whose one key is
+`density = "1.24g/cm3"` (g/cm³; `g/cm³` also reads; default PLA's 1.24).
+`measure`'s `mass()` multiplies a volume by it.
 
 Pure Python: never imports OCP or `aicad.kernel`. Loaded from an optional
 `project.toml` next to the user's part files; missing keys fall back to
-defaults that suit a generic 0.4 mm FDM printer."""
+defaults that suit a generic 0.4 mm FDM printer. `find_root(start)` finds
+the project root (the directory holding `project.toml`); it lives here,
+not in `aicad.project`, so the pure client can find it too."""
 import math
+import os
 import re
 import tomllib
 from contextlib import contextmanager
@@ -33,6 +42,41 @@ class Profile:
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+    density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
+
+    def __getattribute__(self, name):
+        # Note which field was read, for the build cache (`recording_reads`).
+        # Reads that bypass attribute access (`vars(profile)`,
+        # `profile.__dict__`, `object.__getattribute__`) are not seen: left
+        # as is on purpose, and unsupported in part code.
+        if name in _FIELDS:
+            reads = _reads.get()
+            if reads is not None:
+                reads.add(name)
+        return object.__getattribute__(self, name)
+
+
+_FIELDS = frozenset(f.name for f in fields(Profile))
+
+# The profile fields read while a part records (`Part.record()`): its cache
+# key holds only these (spec §5.3).
+_reads: ContextVar["set[str] | None"] = ContextVar("profile_reads", default=None)
+
+
+@contextmanager
+def recording_reads():
+    """Inside the `with` block, collect the name of every `Profile` field
+    read (of any profile: `active_profile()`'s, or one passed to a catalog
+    helper) into the yielded set. Blocks nest: an inner block collects its
+    own reads, which the outer one does not see. `Part.record()` wraps each
+    part's `build()` in one, so a part's cache key holds only the fields
+    its own recording read."""
+    reads: set[str] = set()
+    token = _reads.set(reads)
+    try:
+        yield reads
+    finally:
+        _reads.reset(token)
 
 
 _active: ContextVar["Profile | None"] = ContextVar("active_profile", default=None)
@@ -58,7 +102,9 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density"}
+_MATERIAL_KEYS = ("density",)
+_DENSITY = re.compile(rf"({_NUMBER})\s*g/cm(?:3|³)")
 
 
 class ProfileError(AicadError):
@@ -153,7 +199,7 @@ def load_profile(path: Path | None) -> Profile:
     """Load a `Profile` from a `project.toml`-shaped file. `None` or a missing
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
     `bad-profile`) on malformed TOML, an unknown section or key (in
-    `[printer]` or `[fits]`), a bad unit, a wrong dimension, or a zero
+    `[printer]`, `[fits]` or `[material]`), a bad unit, a wrong dimension, or a zero
     `print_direction`: the file is its `source`, the key its `path`."""
     if path is None or not Path(path).exists():
         return Profile()
@@ -162,7 +208,7 @@ def load_profile(path: Path | None) -> Profile:
     data = _read_toml(Path(path), filename)
 
     for section in data:
-        if section not in ("printer", "fits"):
+        if section not in ("printer", "fits", "material"):
             raise _bad(filename, section, "unknown section")
         if not isinstance(data[section], dict):
             raise _bad(filename, section, f"expected a table like [{section}], got {data[section]!r}")
@@ -191,7 +237,37 @@ def load_profile(path: Path | None) -> Profile:
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits
 
+    for key, raw in data.get("material", {}).items():
+        if key not in _MATERIAL_KEYS:
+            raise _bad(filename, f"material.{key}", f"unknown key (keys: {', '.join(_MATERIAL_KEYS)})")
+        kwargs["density"] = _parse_density(raw, filename, f"material.{key}")
+
     return Profile(**kwargs)
+
+
+def _parse_density(raw: object, filename: str, key: str) -> Quantity:
+    """`"1.24g/cm3"` (or `g/cm³`) as a density Quantity in g/cm³; > 0."""
+    match = _DENSITY.fullmatch(raw.strip()) if isinstance(raw, str) else None
+    if match is None:
+        raise _bad(filename, key, f"expected a density like 1.24g/cm3, got {raw!r}")
+    value = float(match.group(1))
+    if not (value > 0 and math.isfinite(value)):
+        raise _bad(filename, key, f"must be > 0, got {raw!r}")
+    return Quantity(value, "density")
+
+
+PROJECT_FILE = "project.toml"
+
+
+def find_root(start: str | os.PathLike) -> Path:
+    """The nearest ancestor of `start` (a file or directory; itself
+    included) holding a `project.toml`, or `start`'s directory if none does."""
+    start = Path(start).resolve()
+    first = start if start.is_dir() else start.parent
+    for directory in (first, *first.parents):
+        if (directory / PROJECT_FILE).is_file():
+            return directory
+    return first
 
 
 def find_profile(start: Path) -> Profile:

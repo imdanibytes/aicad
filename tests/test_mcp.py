@@ -298,7 +298,11 @@ def test_an_action_refused_because_the_build_failed_is_not_an_error(tools, enclo
     assert result.structured_content["build"]["ok"] is False
 
 
-@pytest.mark.parametrize("overrides, code", [({"wall": "banana"}, "bad-override"), ({"nope": "3mm"}, "unknown-param")])
+@pytest.mark.parametrize("overrides, code", [
+    ({"wall": "banana"}, "bad-override"),
+    ({"nope": "3mm"}, "unknown-param"),
+    ({"wall": "3deg"}, "unit-mismatch"),
+])
 def test_a_bad_override_is_an_error(tools, enclosure, overrides, code):
     result = call(tools.build, file="parts/enclosure.py", overrides=overrides)
     assert result.is_error and result.structured_content["diagnostics"][0]["code"] == code

@@ -24,7 +24,7 @@ Every reply is a `CallToolResult`:
 `isError` is set for an invalid request or an aicad-internal failure, and
 only then (`REQUEST_ERRORS`, `_request_error`): a malformed param
 (`bad-request`), an unknown file, class or part (`bad-target`), a refused
-override (`bad-override`, or `unknown-param` naming an override key), a bad
+override (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key), a bad
 expression, selector, path, view or export argument, a write failure under
 the request's own `out`, or `worker-error` (the worker would not start, or
 an aicad bug; the reply still carries the `build` block). A failed build or
@@ -77,7 +77,7 @@ INTERNAL_CODE = WorkerError.code  # the worker could not serve the request: it w
 REQUEST_ERRORS = frozenset({"bad-expression", "bad-query", "unknown-path", "bad-render-args", "bad-export-args",
                             "bad-target", BAD_REQUEST_CODE})
 # Build errors that are the request's when they name one of its `overrides`.
-OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param"})
+OVERRIDE_ERRORS = frozenset({"bad-override", "unknown-param", "unit-mismatch"})
 WRITE_FAILED = "export-failed"  # the request's when it names the directory (`out`)
 
 INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.py in a project holding project.toml).
@@ -455,7 +455,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     the `out` it gave; or the build could not load the target
     (`bad-target` with no tree: raised by the part's own code, a tree was
     recorded and it is the model's failure), or refused one of its
-    `overrides` (`bad-override`, or `unknown-param` naming an override key)."""
+    `overrides` (`bad-override`, `unknown-param`, or `unit-mismatch` naming an override key)."""
     if code in REQUEST_ERRORS or (code == WRITE_FAILED and out_given):
         return True
     overrides = params.get("overrides") or {}

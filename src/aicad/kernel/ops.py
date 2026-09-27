@@ -68,12 +68,16 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
         if build:
             op.Build()
         if is_done is not None and not is_done():
-            raise KernelOpError(feature, message)
+            err = KernelOpError(feature, message)
+            err.builder_status = builder_status(op)
+            raise err
         shape = op.Shape()
     except KernelOpError:
         raise
     except Exception as err:
-        raise KernelOpError(feature, message) from err
+        failed = KernelOpError(feature, message)
+        failed.builder_status = builder_status(op)
+        raise failed from err
     if check and (not is_valid(shape) or volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
@@ -87,6 +91,25 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
             reason = f"result is not a single solid ({n} solids)"
         raise KernelOpError(feature, reason, code="invalid-solid")
     return shape
+
+
+def builder_status(op) -> str | None:
+    """What the OCCT builder `op` reports about itself, for the debug detail:
+    `BRepFilletAPI_MakeFillet: IsDone()=False`, plus a fillet's faulty
+    contours and the `StripeStatus` of each. None when it cannot say
+    (querying never raises)."""
+    try:
+        parts = [f"IsDone()={bool(op.IsDone())}"] if hasattr(op, "IsDone") else []
+        if isinstance(op, BRepFilletAPI_MakeFillet):
+            faulty = op.NbFaultyContours()
+            parts.append(f"NbFaultyContours()={faulty}")
+            for i in range(1, faulty + 1):
+                ic = op.FaultyContour(i)
+                status = op.StripeStatus(ic)
+                parts.append(f"StripeStatus({ic})={getattr(status, 'name', status)}")
+    except Exception:
+        return None
+    return f"{type(op).__name__}: {', '.join(parts)}" if parts else None
 
 
 @contextmanager

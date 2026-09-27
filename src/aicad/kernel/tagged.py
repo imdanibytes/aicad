@@ -23,10 +23,16 @@ class KernelOpError(AicadError):
 
     `cause` is the plain-language reason, when one could be found (spec
     §5.5, `aicad.kernel.explain`); the message then ends with it, and
-    `to_dict()` carries it as `"cause"`."""
+    `to_dict()` carries it as `"cause"`.
+
+    `builder_status` is what the OCCT builder reported when it was not done
+    (`BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=2, ...`):
+    such a builder raises no exception, so this is the only trace of it. A
+    debug build shows it in the diagnostic's `detail` (spec §5.5)."""
 
     code = "feature-failed"
     cause: str | None = None
+    builder_status: str | None = None
 
     def __init__(self, feature: Hashable, message: str, code: str = "feature-failed", *, source: str | None = None):
         self.feature = feature

@@ -147,13 +147,36 @@ def test_debug_adds_a_detail_absent_by_default():
     assert debug.to_dict()["diagnostics"][0]["detail"] == d.detail
 
 
+def test_the_debug_detail_says_what_the_builder_reported():
+    """A builder that is not done raises no OCCT exception: the detail
+    names the builder and its status, the fillet's faulty contours too."""
+    [d] = build(ThinPlateFillet(), debug=True).diagnostics
+    first = d.detail.splitlines()[0]
+    assert re.fullmatch(
+        r"OCCT: BRepFilletAPI_MakeFillet: IsDone\(\)=False, NbFaultyContours\(\)=[1-9]\d*, "
+        r"StripeStatus\(\d+\)=ChFiDS_\w+(, StripeStatus\(\d+\)=ChFiDS_\w+)*", first), first
+    assert "Traceback" in d.detail
+
+
+def test_the_builder_status_is_kept_on_the_error():
+    from aicad import evaluate
+
+    try:
+        evaluate(ThinPlateFillet())
+    except KernelOpError as err:
+        assert err.builder_status.startswith("BRepFilletAPI_MakeFillet: IsDone()=False")
+    else:
+        raise AssertionError("the fillet should fail")
+
+
 def test_the_text_form_shows_the_detail_indented_under_the_row_only_in_debug():
     plain = format_result(build(ThinPlateFillet()))
     assert len(plain.splitlines()) == 2  # the row and the summary
 
     lines = format_result(build(ThinPlateFillet(), debug=True)).splitlines()
     assert "feature-failed" in lines[0]
-    assert lines[1].startswith("    Traceback")
+    assert lines[1].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
+    assert lines[2].startswith("    Traceback")
     assert all(line.startswith("    ") for line in lines[1:-1])
     assert lines[-1] == "FAILED — 1 error, 0 checks passed"
 

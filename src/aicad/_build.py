@@ -340,8 +340,14 @@ def exit_text(err: SystemExit, what: str = "build()") -> str:
 
 def detail_of(err: BaseException, debug: bool) -> str | None:
     """With `debug`, `err`'s formatted exception chain (tracebacks and all
-    the exceptions it was raised from); None otherwise."""
-    return "".join(traceback.format_exception(err)) if debug else None
+    the exceptions it was raised from), after a first line `OCCT: <status>`
+    when the kernel recorded what a builder reported (`builder_status`, e.g.
+    a fillet that is not done); None otherwise."""
+    if not debug:
+        return None
+    chain = "".join(traceback.format_exception(err))
+    status = getattr(err, "builder_status", None)
+    return f"OCCT: {status}\n{chain}" if status else chain
 
 
 def _diagnostic(err: Exception, root: Part, debug: bool = False) -> Diagnostic | None:

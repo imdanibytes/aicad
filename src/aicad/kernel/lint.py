@@ -119,10 +119,13 @@ def _tight_bounds(shape, loc: TopLoc_Location | None = None):
 # --- thin-wall ------------------------------------------------------------------
 
 
-def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
-    """Heuristic: two planar faces with opposite outward normals that face
+def thin_walls(shape, limit: float):
+    """Yield `(thickness_mm, face_a, face_b, midpoint)` for every wall of
+    `shape` thinner than `limit` mm (`math.inf` finds every wall).
+
+    Heuristic: two planar faces with opposite outward normals that face
     *away* from each other (so the material lies between them), closer than
-    `min_wall` along the normal, whose projections onto the shared plane
+    `limit` along the normal, whose projections onto the shared plane
     overlap. Faces facing each other across a gap are a slot, not a wall.
 
     Limits (v1): the overlap test uses each face's axis-aligned 2D bounding
@@ -133,8 +136,7 @@ def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
 
     Cost: faces are grouped by normal and, within an opposite pair of
     groups, matched through a sorted plane offset, so only faces already
-    within `min_wall` of each other are compared: O(n log n + k)."""
-    min_wall = profile.min_wall.value
+    within `limit` of each other are compared: O(n log n + k)."""
     groups: dict[tuple, list] = {}
     for face in faces_of(shape):
         if not is_planar(face) or area(face) <= _EPS:
@@ -143,7 +145,6 @@ def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
         key = tuple(round(c * _OPPOSITE_BINS) for c in n)
         groups.setdefault(key, []).append((face, n))
 
-    diags = []
     for key in sorted(groups):
         opposite = tuple(-k for k in key)
         if key <= opposite or opposite not in groups:
@@ -162,8 +163,8 @@ def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
         outward, inward = local(groups[key]), local(groups[opposite])
         offsets = [w for w, _, _ in inward]
         for w_a, (ax0, ay0, ax1, ay1), face_a in outward:
-            # an inward face below face_a by (0, min_wall): material in between
-            lo, hi = bisect_left(offsets, w_a - min_wall + _EPS), bisect_right(offsets, w_a - _EPS)
+            # an inward face below face_a by (0, limit): material in between
+            lo, hi = bisect_left(offsets, w_a - limit + _EPS), bisect_right(offsets, w_a - _EPS)
             for w_b, (bx0, by0, bx1, by1), face_b in inward[lo:hi]:
                 ox0, ox1, oy0, oy1 = max(ax0, bx0), min(ax1, bx1), max(ay0, by0), min(ay1, by1)
                 if ox1 - ox0 <= _EPS or oy1 - oy0 <= _EPS:
@@ -172,13 +173,20 @@ def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
                 mid = tuple(mu * a + mv * b + mw * c for a, b, c in zip(u, v, axis))
                 if BRepClass3d_SolidClassifier(shape, gp_Pnt(*mid), _EPS).State() != TopAbs_IN:
                     continue
-                sep = (w_a - w_b) * mm
-                diags.append(_diag(
-                    WARNING, "thin-wall", part,
-                    f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
-                    f"(min {profile.min_wall}; heuristic: opposite flat faces)",
-                    measured=sep, expected=f">= {profile.min_wall}", location=mid,
-                ))
+                yield w_a - w_b, face_a, face_b, mid
+
+
+def _thin_wall(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
+    """`thin-wall` warnings: every wall `thin_walls` finds under `min_wall`."""
+    diags = []
+    for thickness, face_a, face_b, mid in thin_walls(shape, profile.min_wall.value):
+        sep = thickness * mm
+        diags.append(_diag(
+            WARNING, "thin-wall", part,
+            f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
+            f"(min {profile.min_wall}; heuristic: opposite flat faces)",
+            measured=sep, expected=f">= {profile.min_wall}", location=mid,
+        ))
     return diags
 
 
@@ -199,22 +207,21 @@ def _outward_normal(face) -> Vec | None:
     return (sign * d.X(), sign * d.Y(), sign * d.Z())
 
 
-def _overhang(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
-    """Heuristic: a face whose outward normal points down (against
-    `print_direction`) more than `max_overhang` from vertical, and whose
-    lowest point is above the body's lowest point (so it is not resting on
-    the plate). The angle is asin(-n.d): 0deg for a vertical wall, 90deg for
-    a flat ceiling.
+def overhangs(shape, direction, limit: float):
+    """Yield `(angle_deg, face)` for every face of `shape` whose outward
+    normal points down (against `direction`) more than `limit` degrees from
+    vertical, and whose lowest point is above the body's lowest point (so it
+    is not resting on the plate). The angle is asin(-n.d): 0deg for a
+    vertical wall, 90deg for a flat ceiling. A negative `limit` yields every
+    downward face off the plate.
 
     Limits (v1): one normal per face (a curved face uses its UV mid-point
     normal, so the steep bottom of a fillet can pass); bridges, supports,
     and the body's orientation on the plate are not modelled; each body is
     checked on its own plate."""
-    d = _unit(profile.print_direction)
+    d = _unit(direction)
     loc = _to_local(d, _basis(d)[0])
     floor = _tight_bounds(shape, loc)[2]
-    limit = profile.max_overhang.value
-    diags = []
     for face in faces_of(shape):
         n = _outward_normal(face)
         if n is None:
@@ -227,6 +234,14 @@ def _overhang(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
             continue
         if _tight_bounds(face, loc)[2] - floor <= _EPS:
             continue  # on the build plate
+        yield angle, face
+
+
+def _overhang(shape, part: Part, name, profile: Profile) -> list[Diagnostic]:
+    """`potential-overhang` warnings: every face `overhangs` finds past
+    `max_overhang` along `print_direction`."""
+    diags = []
+    for angle, face in overhangs(shape, profile.print_direction, profile.max_overhang.value):
         measured = Quantity(angle, "angle")
         diags.append(_diag(
             WARNING, "potential-overhang", part,

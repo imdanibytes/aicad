@@ -136,6 +136,12 @@ class Part(Node):
     def build(self) -> None:
         raise ModelError(f"{type(self).__name__} must define build()", source=self._source)
 
+    def checks(self):
+        """Part tests (spec §4.2): override to yield declarations from
+        `aicad.checks` (`min_wall()`, `no_interference(self.lid, self.body)`,
+        `check("reach", ok)`, ...). Runs after evaluation; the default has none."""
+        return ()
+
     def record(self) -> "Part":
         """Run `build()` once, recording the feature graph (no geometry). If
         it fails, nothing is kept, so the next access runs it (and fails) again."""

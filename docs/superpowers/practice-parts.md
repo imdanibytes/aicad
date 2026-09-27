@@ -1,0 +1,65 @@
+# Practice parts
+
+These are objects with a well-known conventional design. Each one is modelled with aicad and scored on two things: whether it builds and passes its checks, and whether its structure follows the conventional design for its material and process. Friction goes into `friction-log.md`. The list doubles as seed tasks for the AI evals (spec §8.5).
+
+For each entry: **process / material** — the conventional design — **what it tests**.
+
+## Tier 1: single parts, basic features
+
+1. **Wall hook** (fdm, PETG)
+   - Conventional design: a back plate with two countersunk screw holes, and a curved arm with a lip, printed on its side for strength.
+   - Tests: countersinks, curves or fillets, print orientation vs layer strength.
+2. **Cable clip for a desk edge** (fdm, PETG)
+   - Conventional design: a C-shaped clamp for a given desk thickness, plus a round channel with a snap-in slot narrower than the cable.
+   - Tests: fits (a slot narrower than the cable), flexing features, param-driven sizes.
+3. **Hex-key / screwdriver organizer** (fdm, PLA)
+   - Conventional design: a block with a row of holes sized to each tool, labelled by depth or size, with chamfered hole entries.
+   - Tests: patterns, chamfers, many similar features.
+4. **Gridfinity bin, 1×2×3u** (fdm, PLA)
+   - Conventional design: the published standard base profile with a stacking lip, on a 42 mm grid.
+   - Tests: working to an external standard, stepped/tapered profiles (this needs a sketch+extrude or loft).
+5. **Knob with a D-shaft bore** (fdm, PLA)
+   - Conventional design: a revolved body with grip knurls or ribs, a D-profile bore at the shaft size with a press fit, and a pointer mark.
+   - Tests: revolve, radial patterns, a non-circular bore, fits.
+
+## Tier 2: parts that need a real design choice
+
+6. **Shelf bracket** (sls nylon, or cnc aluminium)
+   - Conventional design: an L with a diagonal gusset, slotted screw holes on the wall leg, and load along the gusset.
+   - Tests: an angled feature, slots, a structural check (later).
+7. **Pipe flange, DN25** (cnc, steel)
+   - Conventional design: a revolved hub and disc, a bolt circle to the standard's dimensions, a raised face, chamfers.
+   - Tests: revolve, circular patterns, dimensions from a standard.
+8. **Pillow-block bearing housing for a 608** (cnc, aluminium 6061)
+   - Conventional design: a base with two slotted mounting holes, a boss with the bearing bore at a press fit, and a shoulder to locate the bearing.
+   - Tests: the catalog (`BEARING_608`), press fits, a stepped bore, what CNC can reach.
+9. **Picture frame, 5×7 in** (woodwork, oak)
+   - Conventional design: four mitred rails, a rebate (rabbet) for glass, backing and print, and a hanging slot.
+   - Tests: angled cuts (45° mitres), rebates, several parts mated at corners.
+10. **Box with a sliding lid** (woodwork, plywood; or fdm)
+   - Conventional design: four walls with a groove near the top on three of them, a lid sliding in the grooves with a clearance fit, and a finger notch.
+   - Tests: grooves, fits, and the lid as a separate part mated with an offset.
+
+## Tier 3: assemblies
+
+11. **Butt hinge** (fdm print-in-place, or two leaves plus a pin)
+   - Conventional design: two leaves with alternating knuckles on a shared axis, a knuckle clearance, and countersunk screw holes.
+   - Tests: patterns along an axis, a revolute relationship, clearances between moving parts.
+12. **Side table** (woodwork, pine)
+   - Conventional design: four legs, a mortise-and-tenon apron between them, a top overhanging the apron, and optionally tapered legs on the inside faces.
+   - Tests: continuous legs first, then the apron at a named height; tapers; joinery; mating the top with an offset.
+13. **Raspberry Pi 4 case** (fdm, PETG)
+   - Conventional design: a base with standoffs on the Pi's hole pattern (58×49 mm), side cutouts for the ports, vents, and a snap-fit or screwed lid.
+   - Tests: a board mated by its hole pattern, cutouts placed from a datasheet, vents as a pattern.
+14. **Three-legged stool** (woodwork, oak)
+   - Conventional design: a round seat and three splayed, raked legs in angled holes, joined by stretchers.
+   - Tests: compound angles, placing features along an axis. This is the hard one.
+
+## Scoring notes
+
+For each part, record:
+- builds (yes/no);
+- checks passing;
+- the number of edits needed;
+- whether the structure follows the conventional design, and if not, why (the language, the author, or the guidance);
+- friction items, numbered into `friction-log.md`.

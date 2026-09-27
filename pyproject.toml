@@ -12,8 +12,14 @@ dependencies = [
 [project.scripts]
 aicad = "aicad.cli:main"
 
+[project.optional-dependencies]
+mcp = [
+    "mcp>=2.2.0",
+]
+
 [dependency-groups]
 dev = [
+    "aicad[mcp]",
     "hypothesis>=6",
     "pytest>=8",
 ]

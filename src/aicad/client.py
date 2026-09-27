@@ -459,8 +459,9 @@ def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | 
     return Diagnostic(ERROR, code, _where(progress, target), message, source=source)
 
 
-def _display_root(root, target: str | None) -> Path | None:
-    """The root the text form is relative to, as the worker would find it:
+def project_root(root, target: str | None) -> Path | None:
+    """The project root of a request, as the worker would find it (the
+    root its text form is relative to):
     `root` if given, else the project root above `target` (relative to the
     working directory), else None (the working directory)."""
     if root is not None:
@@ -480,6 +481,6 @@ def _synthetic(diagnostic: Diagnostic, root, target: str | None = None) -> dict:
         "schema": SCHEMA,
         "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
                    "cache": None, "tree": None},
-        "text": format_result(_Result(diagnostic), root=_display_root(root, target)),
+        "text": format_result(_Result(diagnostic), root=project_root(root, target)),
         "cache": None,
     }

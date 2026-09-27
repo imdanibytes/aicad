@@ -251,6 +251,19 @@ def test_inspect_works_on_a_failed_build(mixed, capsys):
     assert "  port bad.top -> bad.body.top  parts/bad.py:7" in out
 
 
+def test_json_of_a_non_build_command_carries_the_build_block(mixed, capsys):
+    """A successful action on a failed build must not read as success: its
+    JSON carries the build's status and counts next to the output."""
+    code, reply = _json(capsys, "inspect", "parts/bad.py")
+    assert code == 1
+    assert reply["kind"] == "part" and "error" not in reply
+    assert reply["build"] == {"ok": False, "errors": 1, "warnings": 0, "failed_checks": 0}
+    code, reply = _json(capsys, "export", "parts/bad.py", "--format", "stl")
+    assert reply["error"]["code"] == "export-blocked" and reply["build"]["ok"] is False
+    code, reply = _json(capsys, "catalog", "m3")
+    assert "build" not in reply  # catalog does not build
+
+
 # --- measure and query --------------------------------------------------------------------------------
 
 
@@ -266,7 +279,8 @@ def test_measure_json(enclosure, capsys):
     code, reply = _json(capsys, "measure", "parts/enclosure.py", "enclosure.lid.volume")
     assert code == 0
     assert reply == {"schema": 1, "expr": "enclosure.lid.volume", "value": {"value": 4800.0, "unit": "mm3"},
-                     "location": [0.0, 0.0, 1.0]}
+                     "location": [0.0, 0.0, 1.0],
+                     "build": {"ok": True, "errors": 0, "warnings": 0, "failed_checks": 0}}
 
 
 def test_a_bad_measure_expression_exits_1_and_points_at_the_column(enclosure, capsys):

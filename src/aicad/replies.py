@@ -1,0 +1,291 @@
+"""The pure shaping of action replies, shared by the CLI (`aicad.cli`) and
+the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
+
+- the text form of each action's output (`inspect_text`, `measure_text`,
+  `query_text`, `catalog_text`, `export_text`, `test_text`, `error_text`,
+  the short part tree `short_tree`, render legends), concise and with
+  sources relative to the project root;
+- `build_summary`, the `build` block every building action's structured
+  reply carries next to its output (`{"ok", "errors", "warnings",
+  "failed_checks"}`), and `build_status`, the one-line status the MCP text
+  starts with when the build is not ok;
+- where files go: `part_path` names PNGs, `write_png` writes one,
+  `test_dir` picks the project `aicad test` runs, `parse_section` reads
+  `PLANE[:OFFSET]`.
+
+Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
+import base64
+import os
+from pathlib import Path
+
+from aicad.diagnostics import ERROR, WARNING, _display_source
+from aicad.profile import find_root
+
+_SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³"}
+
+
+def _num(value) -> str:
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, float):
+        return f"{value + 0.0:g}"  # + 0.0: -0.0 reads 0
+    return str(value)
+
+
+def _is_quantity(value) -> bool:
+    return isinstance(value, dict) and set(value) == {"value", "unit"}
+
+
+def fmt(value) -> str:
+    """A structured value as text: a quantity `3mm`, a vector `(0, 0, 1)`, a
+    dict `min (…)  max (…)`, None `-`."""
+    if value is None:
+        return "-"
+    if _is_quantity(value):
+        return f"{_num(value['value'])}{_SYMBOL.get(value['unit'], value['unit'])}"
+    if isinstance(value, dict):
+        return "  ".join(f"{k} {fmt(v)}" for k, v in value.items())
+    if isinstance(value, (list, tuple)):
+        return "(" + ", ".join(fmt(v) for v in value) + ")"
+    return _num(value)
+
+
+def _params(params: dict) -> str:
+    return " ".join(f"{name}={fmt(value)}" for name, value in params.items())
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def short_tree(node: dict, depth: int = 0) -> list[str]:
+    """The short part tree `build` starts with: a line per part, its path,
+    params and port count, `[incomplete]` where its `build()` stopped."""
+    cells = [node["path"]]
+    if node["params"]:
+        cells.append(_params(node["params"]))
+    cells.append(_count(len(node["ports"]), "port"))
+    if node.get("incomplete"):
+        cells.append("[incomplete]")
+    lines = ["  " * depth + "  ".join(cells)]
+    for child in node["children"]:
+        lines += short_tree(child, depth + 1)
+    return lines
+
+
+def _port_line(port: dict, root) -> str:
+    line = f"port {port['path']} -> {port['face']}"
+    if port.get("via"):
+        line += f" via {port['via']}"
+    if port.get("hardware"):
+        line += f" hardware {port['hardware']}"
+    return f"{line}  {_display_source(port.get('source'), root)}"
+
+
+def _feature_line(feature: dict, root) -> str:
+    return f"feature {feature['path']} ({feature['type']})  {_display_source(feature['source'], root)}"
+
+
+def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
+    pad = "  " * depth
+    head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
+    lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
+    if node["params"]:
+        lines.append(f"{pad}  params  {_params(node['params'])}")
+    lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
+    lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
+    for child in node["children"]:
+        lines += _part_lines(child, root, depth + 1)
+    return lines
+
+
+def inspect_text(out: dict, root) -> list[str]:
+    kind, node = out["kind"], out["node"]
+    if kind == "part":
+        return _part_lines(node, root)
+    if kind == "feature":
+        return [_feature_line(node, root), f"  roles  {', '.join(node['roles']) or '-'}"]
+    if kind == "port":
+        return [_port_line(node, root)]
+    if "role" in node:
+        return [f"ref {node['path']}  (role {node['role']} of {node['feature']})"]
+    return [f"ref {node['path']}"]
+
+
+def measure_text(out: dict) -> list[str]:
+    line = f"{out['expr']} = {fmt(out['value'])}"
+    if out.get("location") is not None:
+        line += f"  at {fmt(out['location'])}"
+    return [line]
+
+
+_FACE_KEYS = ("type", "area", "center", "normal")
+
+
+def query_text(out: dict) -> list[str]:
+    faces = out["faces"]
+    lines = [f"{out['selector']}: {_count(len(faces), 'face')}"]
+    for face in faces:
+        cells = [f"{face['part']} #{face['index']}"]
+        cells += [face["type"]] if "type" in face else []
+        cells += [f"{k} {fmt(face[k])}" for k in _FACE_KEYS[1:] if k in face]
+        skip = {"part", "index", "tags", *_FACE_KEYS}
+        cells += [f"{k} {fmt(v)}" for k, v in face.items() if k not in skip]
+        cells.append(f"tags {', '.join(face.get('tags') or []) or '-'}")
+        lines.append("  " + "  ".join(cells))
+    return lines
+
+
+def catalog_text(out: dict) -> list[str]:
+    if not out["items"]:
+        return [f"no catalog item matches {out['query']!r}"]
+    lines = []
+    for item in out["items"]:
+        flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
+            isinstance(v, dict) and not _is_quantity(v))}
+        nested = {k: v for k, v in item.items() if isinstance(v, dict) and not _is_quantity(v) and v}
+        cells = [f"{item['kind']} {item['name']}"]
+        if flat:
+            cells.append(_params(flat))
+        cells += [f"{k} {_params(v)}" for k, v in nested.items()]
+        lines.append("  ".join(cells))
+    return lines
+
+
+def legend_text(legend: list[str]) -> list[str]:
+    """A view's legend, indented: its numbered markers, then how many
+    labelled faces are not visible in this view (`--json` lists them)."""
+    hidden = [entry for entry in legend if entry.startswith("\u2013 ")]
+    lines = [f"  {entry}" for entry in legend if entry not in hidden]
+    if hidden:
+        lines.append(f"  (+{_count(len(hidden), 'labelled face')} not visible in this view)")
+    return lines
+
+
+def export_text(out: dict) -> list[str]:
+    lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
+    notes = []
+    if "triangles" in out:
+        notes.append(_count(out["triangles"], "triangle"))
+    if out.get("warnings"):
+        notes.append(_count(out["warnings"], "warning"))
+    if out.get("failed_checks"):
+        notes.append("failed checks: " + ", ".join(out["failed_checks"]))
+    if out.get("note"):
+        notes.append(out["note"])
+    if notes:
+        lines.append(", ".join(notes))
+    return lines
+
+
+def error_text(error: dict, text: str | None = None) -> list[str]:
+    """`error: <code>: <message>`, and a caret under `text` at the error's
+    1-based `column` when it has one."""
+    lines = [f"error: {error['code']}: {error['message']}"]
+    column = error.get("column")
+    if text is not None and isinstance(column, int) and column >= 1:
+        lines += [f"  {text}", "  " + " " * (column - 1) + "^"]
+    return lines
+
+
+def test_text(out: dict) -> list[str]:
+    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a
+    failed one indented under it, `skipped (no part)` for a helper module),
+    in name order, then the total."""
+    root = out["root"]
+    entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
+    lines = []
+    for target, entry in sorted(entries, key=lambda pair: pair[0]):
+        if entry is None:
+            lines.append(f"{target}  skipped (no part)")
+            continue
+        *rows, status = entry["text"].splitlines()
+        counts = status.partition(" — ")[2]
+        findings = entry.get("determinism")
+        if findings is not None:
+            counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
+        lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
+        if not entry["ok"]:
+            lines += [f"  {row}" for row in rows]
+            lines += [f"  {_display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
+                      f"{d['message']}" for d in findings or []]
+    parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
+    skipped = f", {len(out['skipped'])} skipped" if out["skipped"] else ""
+    if failed:
+        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}")
+    else:
+        lines.append(f"ok — {_count(parts, 'part')} passed{skipped}")
+    return lines
+
+test_text.__test__ = False  # not a pytest test
+
+
+# --- the build block ----------------------------------------------------------------------------------
+
+
+def build_summary(result: dict) -> dict:
+    """`{"ok", "errors", "warnings", "failed_checks"}` from
+    `BuildResult.to_dict()`: the counts the text form's status line shows
+    (allowed diagnostics are not counted)."""
+    counted = [d for d in result["diagnostics"] if d.get("suppressed_reason") is None]
+    return {
+        "ok": bool(result["ok"]),
+        "errors": sum(d["level"] == ERROR for d in counted),
+        "warnings": sum(d["level"] == WARNING for d in counted),
+        "failed_checks": sum(c["status"] != "pass" for c in result["checks"]),
+    }
+
+
+def build_status(build_text: str) -> str:
+    """`build FAILED — 1 error, 0 checks passed`: the status line (the last
+    line) of a build's text form, labelled."""
+    lines = build_text.splitlines()
+    return f"build {lines[-1]}" if lines else "build FAILED"
+
+
+# --- files --------------------------------------------------------------------------------------------
+
+
+def part_path(tree: dict | None, part: str | None) -> str:
+    """The full dotted path of `part` (full, or relative to the root part;
+    None for the root): what render PNGs are named after."""
+    root_path = tree["path"] if tree else "part"
+    if not part or part == root_path or part.startswith(root_path + "."):
+        return part or root_path
+    return f"{root_path}.{part}"
+
+
+def write_png(data: str, path: Path) -> str | None:
+    """Write a base64 PNG to `path`: None, or why it could not be written."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base64.b64decode(data))
+    except OSError as err:
+        return f"cannot write {path}: {err.strerror or err}"
+    return None
+
+
+def test_dir(directory: str | os.PathLike | None) -> Path:
+    """The project `aicad test` runs: DIR itself when it holds `parts/`,
+    else its project root (DIR defaults to the working directory)."""
+    start = Path(directory or os.getcwd()).resolve()
+    return start if (start / "parts").is_dir() else find_root(start)
+
+
+test_dir.__test__ = False  # not a pytest test
+
+
+def parse_section(text: str) -> dict | None:
+    """`"xz"` or `"xz:1.5"` / `"xz:1.5mm"` -> `{"plane", "offset"}` (mm); None
+    when the offset is malformed (`section_error(text)` says so)."""
+    plane, _, offset = text.partition(":")
+    offset = offset.strip().removesuffix("mm").strip()
+    try:
+        value = float(offset) if offset else 0.0
+    except ValueError:
+        return None
+    return {"plane": plane.strip(), "offset": value}
+
+
+def section_error(text: str) -> str:
+    return f"expected PLANE[:OFFSET] (e.g. xz or xz:5mm), got {text!r}"

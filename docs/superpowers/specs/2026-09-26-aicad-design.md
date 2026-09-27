@@ -371,7 +371,7 @@ OpenCascade can crash the whole process (a segfault was observed while fuzzing i
 
 ## 6. IDE surface (CLI + MCP)
 
-Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes images to `out/`; MCP returns them inline.
+Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes images to `out/`; MCP returns them inline and writes them to `out/` too.
 
 | Action | Returns |
 |---|---|
@@ -412,7 +412,22 @@ Each MCP tool has a matching CLI command (`aicad <action>`). The CLI writes imag
 | `aicad test [DIR]` | `--determinism` | a line per `parts/*.py` (`parts/a.py  ok — 2 checks passed`; a failed file's rows indented under it; `skipped (no part)` for a helper module), then the total (`FAILED — 1 of 3 parts failed, 1 skipped`) |
 | `aicad mcp serve --stdio` | | the MCP server; without the `mcp` extra it says how to install it and exits 2 |
 
-The commands that build also take `--override KEY=VALUE` (`-o`, repeatable), `--root DIR` (a relative `TARGET` is relative to it, else to the working directory), `--debug` and `--json`; `test` takes `--debug` and `--json`, and `DIR` defaults to the working directory's project. `--json` prints the structured reply on one line: `BuildResult.to_dict()` for `build`, the action's output for the others, with each PNG's base64 replaced by the absolute `path` it was written to. PNGs and exports go to `<root>/out/` (or `--out DIR`) and their absolute paths are printed. Sources in the text form are relative to the project root. When a non-`build` action's build is not ok, the build's text form follows the action's output. Exit codes: 0 ok; 1 when the build has errors or failed checks, or the action returns an `error` (printed `error: <code>: <message>`); 2 for bad usage (an unknown command or flag, a malformed `KEY=VALUE`, `WxH` or section) or a missing `mcp` extra.
+The commands that build also take `--override KEY=VALUE` (`-o`, repeatable), `--root DIR` (a relative `TARGET` is relative to it, else to the working directory), `--debug` and `--json`; `test` takes `--debug` and `--json`, and `DIR` defaults to the working directory's project. `--json` prints the structured reply on one line: `BuildResult.to_dict()` for `build`, the action's output for the others, with each PNG's base64 replaced by the absolute `path` it was written to. For a command that builds (all but `build`, `catalog` and `test`), the output also carries the `build` block next to it, `{"ok", "errors", "warnings", "failed_checks"}` (counts; allowed diagnostics are not counted), so an action that succeeds on a failed build never reads as success. PNGs and exports go to `<root>/out/` (or `--out DIR`) and their absolute paths are printed. Sources in the text form are relative to the project root. When a non-`build` action's build is not ok, the build's text form follows the action's output. Exit codes: 0 ok; 1 when the build has errors or failed checks, or the action returns an `error` (printed `error: <code>: <message>`); 2 for bad usage (an unknown command or flag, a malformed `KEY=VALUE`, `WxH` or section) or a missing `mcp` extra.
+
+**The MCP server** (`aicad.mcp_server`, `aicad mcp serve --stdio`; the `aicad[mcp]` extra, the official `mcp` SDK; milestone 1d) serves one tool per action. The server process owns one `WorkerClient` and never imports OCP or the kernel. The tools that build take `file` (relative to `root` if given, else to the server's working directory; `:Class` allowed), `overrides?` (`{"wall": "3mm"}`), `root?` and `debug?`, plus:
+
+| Tool | Params | Annotations |
+|---|---|---|
+| `build` | | read-only |
+| `inspect` | `path?` | read-only |
+| `measure` | `expr` | read-only |
+| `query` | `selector`, `render?`, `view?` (`iso`), `size?` (`[w, h]`), `out?` | read-only |
+| `render` | `views?` (`["iso", "front", "top"]`), `part?`, `size?`, `highlight?` (list), `labels?`, `section?` (`PLANE[:OFFSET]`), `flip?`, `out?` | writes files (not read-only, not destructive, idempotent) |
+| `export` | `format` (`stl`, `3mf`, `step`), `part?`, `out?` | writes files |
+| `catalog` | `query`, `root?` (default: the server's working directory) | read-only |
+| `test` | `dir?` (default: the working directory's project), `determinism?`, `debug?` | read-only |
+
+Each reply is a `CallToolResult` whose text content is the CLI's text form (the formatters live in `aicad.replies`, shared with the CLI) and whose structured content is the CLI's `--json` payload; for a building tool it always carries the `build` block (`build` too: `BuildResult.to_dict()` plus `build`). When the build is not ok, the text starts with a one-line status (`build FAILED — 1 error, 0 checks passed`) and ends with the build's text form. `render`, and `query` with `render`, return one PNG `ImageContent` per view and also write it to `<root>/out/` (or `out`), with its path in the structured content; `export` returns absolute paths. `isError` is set only for an invalid request: a malformed param, an unknown target file (`bad-target` with no tree), or an action error caused by the input (`bad-expression`, `bad-query`, `unknown-path`, a bad view...). A failed build or failed checks is a normal result, as are `export-blocked` and a worker that never answered (`kernel-crash`, `kernel-timeout`, `worker-exit`, `cancelled`: `{"schema": 1, "error": {"code", "message"}, "build"}`); nothing raises out of the server. Requests run one at a time; when the client cancels one, the handler calls `WorkerClient.cancel()` (as soon as the worker call is in flight, if it is still waiting or the worker is starting), which kills the worker, and the next request starts a new one. Logs go to stderr; stdout carries only the protocol. With `AICAD_MCP_DEBUG=1` an extra `aicad_debug` tool reports the server's pid, its worker's pid and whether OCP or the kernel is loaded in the server process.
 
 Replies follow schema 1: every structured reply carries `"schema": 1`; results are `BuildResult.to_dict()` (§4.3) and the worker's messages are listed in §5.6. Quantities are `{"value", "unit"}` and limits `{"op", "value"}`; sources are absolute in structured output and relative to the project root in the text form.
 

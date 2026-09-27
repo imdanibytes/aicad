@@ -20,7 +20,10 @@ cache, `<root>/.aicad/cache`, as the worker does.
 Output: the text form is concise and deterministic, with sources relative
 to the project root. `--json` prints the action's structured reply on one
 line: `BuildResult.to_dict()` for `build`, the action's output (`"schema":
-1`) for the others, with each PNG replaced by the `path` it was written to.
+1`) for the others, with each PNG replaced by the `path` it was written to;
+a command that builds adds the `build` block next to its output (`{"ok",
+"errors", "warnings", "failed_checks"}`). The text formatters live in
+`aicad.replies`, shared with the MCP server.
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
@@ -33,17 +36,16 @@ Importing this module never loads the kernel or OCP: the building modules
 are imported by the commands that need them, so `aicad mcp serve` stays
 kernel-free."""
 import argparse
-import base64
 import json
-import os
 import sys
 from pathlib import Path
 
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.diagnostics import _display_source
-
-_SYMBOL = {"mm2": "mm²", "mm3": "mm³", "g/cm3": "g/cm³"}
+from aicad.replies import (build_summary, catalog_text, error_text, export_text, inspect_text, legend_text,
+                           measure_text, part_path, query_text, short_tree, test_dir, test_text, write_png)
+from aicad.replies import parse_section as _parse_section
+from aicad.replies import section_error
 
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
 
@@ -70,13 +72,10 @@ def parse_size(text: str) -> list[int]:
 
 def parse_section(text: str) -> dict:
     """`"xz"` or `"xz:1.5"` / `"xz:1.5mm"` -> `{"plane", "offset"}` (mm)."""
-    plane, _, offset = text.partition(":")
-    offset = offset.strip().removesuffix("mm").strip()
-    try:
-        value = float(offset) if offset else 0.0
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"expected PLANE[:OFFSET] (e.g. xz or xz:5mm), got {text!r}") from None
-    return {"plane": plane.strip(), "offset": value}
+    section = _parse_section(text)
+    if section is None:
+        raise argparse.ArgumentTypeError(section_error(text))
+    return section
 
 
 def _views(text: str) -> list[str]:
@@ -84,173 +83,6 @@ def _views(text: str) -> list[str]:
     if not views:
         raise argparse.ArgumentTypeError("expected view names, e.g. iso,front,top")
     return views
-
-
-# --- the text form ----------------------------------------------------------------------------------
-
-
-def _num(value) -> str:
-    if isinstance(value, bool):
-        return str(value).lower()
-    if isinstance(value, float):
-        return f"{value + 0.0:g}"  # + 0.0: -0.0 reads 0
-    return str(value)
-
-
-def _is_quantity(value) -> bool:
-    return isinstance(value, dict) and set(value) == {"value", "unit"}
-
-
-def fmt(value) -> str:
-    """A structured value as text: a quantity `3mm`, a vector `(0, 0, 1)`, a
-    dict `min (…)  max (…)`, None `-`."""
-    if value is None:
-        return "-"
-    if _is_quantity(value):
-        return f"{_num(value['value'])}{_SYMBOL.get(value['unit'], value['unit'])}"
-    if isinstance(value, dict):
-        return "  ".join(f"{k} {fmt(v)}" for k, v in value.items())
-    if isinstance(value, (list, tuple)):
-        return "(" + ", ".join(fmt(v) for v in value) + ")"
-    return _num(value)
-
-
-def _params(params: dict) -> str:
-    return " ".join(f"{name}={fmt(value)}" for name, value in params.items())
-
-
-def _count(n: int, noun: str) -> str:
-    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
-
-
-def short_tree(node: dict, depth: int = 0) -> list[str]:
-    """The short part tree `build` starts with: a line per part, its path,
-    params and port count, `[incomplete]` where its `build()` stopped."""
-    cells = [node["path"]]
-    if node["params"]:
-        cells.append(_params(node["params"]))
-    cells.append(_count(len(node["ports"]), "port"))
-    if node.get("incomplete"):
-        cells.append("[incomplete]")
-    lines = ["  " * depth + "  ".join(cells)]
-    for child in node["children"]:
-        lines += short_tree(child, depth + 1)
-    return lines
-
-
-def _port_line(port: dict, root) -> str:
-    line = f"port {port['path']} -> {port['face']}"
-    if port.get("via"):
-        line += f" via {port['via']}"
-    if port.get("hardware"):
-        line += f" hardware {port['hardware']}"
-    return f"{line}  {_display_source(port.get('source'), root)}"
-
-
-def _feature_line(feature: dict, root) -> str:
-    return f"feature {feature['path']} ({feature['type']})  {_display_source(feature['source'], root)}"
-
-
-def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
-    pad = "  " * depth
-    head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
-    lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
-    if node["params"]:
-        lines.append(f"{pad}  params  {_params(node['params'])}")
-    lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
-    lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
-    for child in node["children"]:
-        lines += _part_lines(child, root, depth + 1)
-    return lines
-
-
-def inspect_text(out: dict, root) -> list[str]:
-    kind, node = out["kind"], out["node"]
-    if kind == "part":
-        return _part_lines(node, root)
-    if kind == "feature":
-        return [_feature_line(node, root), f"  roles  {', '.join(node['roles']) or '-'}"]
-    if kind == "port":
-        return [_port_line(node, root)]
-    if "role" in node:
-        return [f"ref {node['path']}  (role {node['role']} of {node['feature']})"]
-    return [f"ref {node['path']}"]
-
-
-def measure_text(out: dict) -> list[str]:
-    line = f"{out['expr']} = {fmt(out['value'])}"
-    if out.get("location") is not None:
-        line += f"  at {fmt(out['location'])}"
-    return [line]
-
-
-_FACE_KEYS = ("type", "area", "center", "normal")
-
-
-def query_text(out: dict) -> list[str]:
-    faces = out["faces"]
-    lines = [f"{out['selector']}: {_count(len(faces), 'face')}"]
-    for face in faces:
-        cells = [f"{face['part']} #{face['index']}"]
-        cells += [face["type"]] if "type" in face else []
-        cells += [f"{k} {fmt(face[k])}" for k in _FACE_KEYS[1:] if k in face]
-        skip = {"part", "index", "tags", *_FACE_KEYS}
-        cells += [f"{k} {fmt(v)}" for k, v in face.items() if k not in skip]
-        cells.append(f"tags {', '.join(face.get('tags') or []) or '-'}")
-        lines.append("  " + "  ".join(cells))
-    return lines
-
-
-def catalog_text(out: dict) -> list[str]:
-    if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}"]
-    lines = []
-    for item in out["items"]:
-        flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
-            isinstance(v, dict) and not _is_quantity(v))}
-        nested = {k: v for k, v in item.items() if isinstance(v, dict) and not _is_quantity(v) and v}
-        cells = [f"{item['kind']} {item['name']}"]
-        if flat:
-            cells.append(_params(flat))
-        cells += [f"{k} {_params(v)}" for k, v in nested.items()]
-        lines.append("  ".join(cells))
-    return lines
-
-
-def legend_text(legend: list[str]) -> list[str]:
-    """A view's legend, indented: its numbered markers, then how many
-    labelled faces are not visible in this view (`--json` lists them)."""
-    hidden = [entry for entry in legend if entry.startswith("\u2013 ")]
-    lines = [f"  {entry}" for entry in legend if entry not in hidden]
-    if hidden:
-        lines.append(f"  (+{_count(len(hidden), 'labelled face')} not visible in this view)")
-    return lines
-
-
-def export_text(out: dict) -> list[str]:
-    lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
-    notes = []
-    if "triangles" in out:
-        notes.append(_count(out["triangles"], "triangle"))
-    if out.get("warnings"):
-        notes.append(_count(out["warnings"], "warning"))
-    if out.get("failed_checks"):
-        notes.append("failed checks: " + ", ".join(out["failed_checks"]))
-    if out.get("note"):
-        notes.append(out["note"])
-    if notes:
-        lines.append(", ".join(notes))
-    return lines
-
-
-def error_text(error: dict, text: str | None = None) -> list[str]:
-    """`error: <code>: <message>`, and a caret under `text` at the error's
-    1-based `column` when it has one."""
-    lines = [f"error: {error['code']}: {error['message']}"]
-    column = error.get("column")
-    if text is not None and isinstance(column, int) and column >= 1:
-        lines += [f"  {text}", "  " + " " * (column - 1) + "^"]
-    return lines
 
 
 # --- running ----------------------------------------------------------------------------------------
@@ -293,12 +125,13 @@ def _build(args, name: str, **extra):
 
 
 def _finish(args, result, out: dict, root, lines) -> int:
-    """Print an action's text (or its JSON) and, when the build is not ok,
-    the build's own text form after it."""
+    """Print an action's text and, when the build is not ok, the build's
+    own text form after it; or its JSON, the output with the `build` block
+    (`replies.build_summary`) next to it."""
     from aicad.diagnostics import format_result
 
     if args.json:
-        _print_json(out)
+        _print_json({**out, "build": build_summary(result.to_dict())})
     else:
         _print(lines)
         if not result.ok:
@@ -306,25 +139,8 @@ def _finish(args, result, out: dict, root, lines) -> int:
     return 1 if ("error" in out or not result.ok) else 0
 
 
-def _write_png(data: str, path: Path) -> str | None:
-    """Write a base64 PNG to `path`: None, or why it could not be written."""
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(base64.b64decode(data))
-    except OSError as err:
-        return f"cannot write {path}: {err.strerror or err}"
-    return None
-
-
 def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
-
-
-def _part_path(result, part: str | None) -> str:
-    root_path = result.tree["path"] if result.tree else "part"
-    if not part or part == root_path or part.startswith(root_path + "."):
-        return part or root_path
-    return f"{root_path}.{part}"
 
 
 def cmd_build(args) -> int:
@@ -372,8 +188,8 @@ def cmd_query(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"], args.selector))
     lines = query_text(out)
     if "png" in out:
-        path = _out_dir(args, root) / f"{_part_path(result, None)}-query-{args.view}.png"
-        failed = _write_png(out.pop("png"), path)
+        path = _out_dir(args, root) / f"{part_path(result.tree, None)}-query-{args.view}.png"
+        failed = write_png(out.pop("png"), path)
         if failed:
             out["error"] = {"code": "export-failed", "message": failed}
             return _finish(args, result, out, root, error_text(out["error"]))
@@ -395,10 +211,10 @@ def cmd_render(args) -> int:
     result, out, root, _ = built
     if "error" in out:
         return _finish(args, result, out, root, error_text(out["error"]))
-    out_dir, name, lines = _out_dir(args, root), _part_path(result, args.part), []
+    out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
         path = out_dir / f"{name}-{view['view']}.png"
-        failed = _write_png(view.pop("png"), path)
+        failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
             return _finish(args, result, out, root, error_text(out["error"]))
@@ -427,46 +243,8 @@ def cmd_catalog(args) -> int:
     return 1 if "error" in out else 0
 
 
-def _test_dir(directory: str | None) -> Path:
-    """DIR itself when it holds `parts/`, else its project root."""
-    from aicad.profile import find_root
-
-    start = Path(directory or os.getcwd()).resolve()
-    return start if (start / "parts").is_dir() else find_root(start)
-
-
-def test_text(out: dict) -> list[str]:
-    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a
-    failed one indented under it, `skipped (no part)` for a helper module),
-    in name order, then the total."""
-    root = out["root"]
-    entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
-    lines = []
-    for target, entry in sorted(entries, key=lambda pair: pair[0]):
-        if entry is None:
-            lines.append(f"{target}  skipped (no part)")
-            continue
-        *rows, status = entry["text"].splitlines()
-        counts = status.partition(" — ")[2]
-        findings = entry.get("determinism")
-        if findings is not None:
-            counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
-        lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
-        if not entry["ok"]:
-            lines += [f"  {row}" for row in rows]
-            lines += [f"  {_display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
-                      f"{d['message']}" for d in findings or []]
-    parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
-    skipped = f", {len(out['skipped'])} skipped" if out["skipped"] else ""
-    if failed:
-        lines.append(f"FAILED — {failed} of {parts} parts failed{skipped}")
-    else:
-        lines.append(f"ok — {_count(parts, 'part')} passed{skipped}")
-    return lines
-
-
 def cmd_test(args) -> int:
-    directory = _test_dir(args.dir)
+    directory = test_dir(args.dir)
     params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism}
     out = run(ACTIONS["test"], params, _cache(directory))
     if args.json:

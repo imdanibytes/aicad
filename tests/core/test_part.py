@@ -192,7 +192,7 @@ def test_params_survive_future_annotations():
 
     assert Hinge().params() == {"width": 40 * mm, "swing": 90 * deg}
     assert Hinge(width=50 * mm).width == 50 * mm
-    with pytest.raises(UnitError, match="Hinge.swing: expected a angle"):
+    with pytest.raises(UnitError, match="Hinge.swing: expected an angle"):
         Hinge(swing=5 * mm)
 
 

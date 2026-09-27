@@ -648,7 +648,7 @@ def test_ok_reflects_the_items():
 def test_to_dict_is_json_serialisable():
     for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
         out = result.to_dict()
-        json.loads(json.dumps(out))
+        json.loads(json.dumps(out, allow_nan=False))
         assert set(out) == {"ok", "diagnostics", "checks"}
         assert out["ok"] is result.ok
 
@@ -702,3 +702,26 @@ def test_exports():
         assert name in aicad.__all__, name
     assert aicad.fits is fits and aicad.max_overhang is max_overhang
 
+
+
+def test_quantity_division_by_zero_in_build_is_a_structured_error():
+    class Zero(Part):
+        def build(self):
+            self.body = Box(10 * mm / 0, 10 * mm, 10 * mm)  # marker: zero-division
+
+    result = build(Zero())
+    [d] = result.diagnostics
+    assert (d.level, d.code, d.path) == ("error", "bad-arithmetic", "zero")
+    assert d.message == "cannot divide 10mm by 0"
+    assert d.source == f"{HERE}:{line_of('marker: zero-division')}"
+
+
+def test_nan_and_inf_render_as_null():
+    nan, inf = float("nan"), float("inf")
+    d = Diagnostic("warning", "thin-wall", "a", "m", measured=nan, expected=[inf, -inf], location=(nan, 0.0, inf))
+    c = CheckResult("c", "a", "fail", "m", measured={"x": nan}, expected=inf)
+    assert d.to_dict()["measured"] is None and d.to_dict()["expected"] == [None, None]
+    assert d.to_dict()["location"] == [None, 0.0, None]
+    assert c.to_dict()["measured"] == {"x": None} and c.to_dict()["expected"] is None
+    json.dumps(d.to_dict(), allow_nan=False)
+    json.dumps(c.to_dict(), allow_nan=False)

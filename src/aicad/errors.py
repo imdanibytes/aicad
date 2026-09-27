@@ -3,6 +3,7 @@ carries a kebab-case `code`, the `path` of the thing at fault, and the
 `source` (`file.py:LINE`) in the user's part file that it came from.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 import os
 import sys
 
@@ -24,9 +25,12 @@ def caller_source() -> str | None:
 
 def _plain(value):
     """A JSON-safe form of a `measured`/`expected` value: `None`, bools,
-    numbers and strings pass through; lists and tuples become lists and
+    numbers and strings pass through, except a NaN or infinite float, which
+    becomes `None` (JSON has no such numbers); lists and tuples become lists and
     dicts become dicts with string keys (recursively); anything else,
     including a Quantity (`2mm`) or a feature (its path), becomes `_text(value)`."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, (list, tuple)):

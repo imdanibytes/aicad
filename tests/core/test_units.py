@@ -79,3 +79,30 @@ def test_positive_still_requires_a_length():
     with pytest.raises(UnitError, match="Box dx: expected a length"):
         positive(5, "Box dx")
     assert positive(5 * mm, "Box dx") == 5.0
+
+
+# --- arithmetic errors are aicad errors (final review item 4) ----------------------------------
+
+
+@pytest.mark.parametrize("divide", [lambda: (10 * mm) / 0, lambda: (10 * mm) / 0.0, lambda: (10 * mm) / (0 * mm)])
+def test_division_by_zero_is_a_bad_arithmetic_unit_error(divide):
+    with pytest.raises(UnitError, match=r"^cannot divide 10mm by 0") as exc:
+        divide()
+    assert exc.value.code == "bad-arithmetic"
+
+
+@pytest.mark.parametrize(
+    "op",
+    [lambda: (2 * mm) * "3", lambda: "3" * (2 * mm), lambda: (2 * mm) / "3", lambda: (2 * mm) * [1], lambda: (2 * mm) * None],
+)
+def test_non_numeric_operands_give_the_users_own_type_error(op):
+    with pytest.raises(TypeError) as exc:
+        op()
+    # Python's own TypeError, raised in the caller's frame, not inside aicad.
+    assert not isinstance(exc.value, UnitError)
+    assert exc.traceback[-1].path == __import__("pathlib").Path(__file__)
+
+
+def test_angle_grammar():
+    with pytest.raises(UnitError, match=r"^swing: expected an angle like 30\*deg, got 5$"):
+        require(5, "angle", "swing")

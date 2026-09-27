@@ -24,7 +24,7 @@ STOPPING = frozenset({
     "invalid-solid", "no-effect", "feature-failed", "encapsulation", "port-mismatch", "reference-cardinality",
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
-    "user-code-error", "allow-needs-reason", "cannot-allow",
+    "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
 })
 
 
@@ -63,7 +63,7 @@ class Diagnostic:
             "message": self.message,
             "measured": _plain(self.measured),
             "expected": _plain(self.expected),
-            "location": list(self.location) if self.location is not None else None,
+            "location": _plain(self.location),
             "suppressed_reason": self.suppressed_reason,
         }
 

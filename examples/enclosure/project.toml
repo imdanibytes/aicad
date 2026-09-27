@@ -1,5 +1,10 @@
+# Every part is printed unless it says otherwise (the PCB does).
+[project]
+process = "fdm"
+material = "petg"
+
 # The printer this project is designed for; every key is optional.
-[printer]
+[fdm]
 nozzle = "0.4mm"
 min_wall = "1.2mm"          # three perimeters at 0.4mm
 max_overhang = "45deg"
@@ -7,3 +12,7 @@ build_volume = ["220mm", "220mm", "250mm"]
 
 [fits]
 clearance = "0.3mm"         # added to every clearance() hole
+
+# Glass-epoxy circuit board.
+[materials.fr4]
+density = "1.85g/cm3"

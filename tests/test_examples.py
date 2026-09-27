@@ -135,3 +135,46 @@ def test_the_enclosure_renders_and_exports_through_the_cli(capsys, enclosure, tm
         assert code == 0, out
         assert (out_dir / f"enclosure.lid.{fmt}").stat().st_size > 0
     assert not (enclosure / "out").exists()
+
+
+# --- the bookshelf project -------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bookshelf(tmp_path) -> Path:
+    return Path(shutil.copytree(EXAMPLES / "bookshelf", tmp_path / "bookshelf",
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+
+
+def test_the_bookshelf_is_furniture_not_a_print():
+    text = (EXAMPLES / "bookshelf" / "project.toml").read_text()
+    assert 'process = "none"' in text and 'material = "pine"' in text
+    assert "allow(" not in (EXAMPLES / "bookshelf" / "parts" / "bookshelf.py").read_text()
+
+
+def test_the_bookshelf_builds_clean_through_the_cli(capsys, bookshelf):
+    code, out = run(capsys, "build", "parts/bookshelf.py", "--root", str(bookshelf))
+    assert code == 0, out
+    assert out.splitlines()[-1] == "ok — 1 check passed"  # no warnings: 1.6m tall, yet no build-volume lint
+
+
+def test_the_bookshelf_has_no_diagnostics_and_weighs_as_pine(capsys, bookshelf):
+    code, out = run(capsys, "build", "parts/bookshelf.py", "--root", str(bookshelf), "--json")
+    assert code == 0, out
+    result = json.loads(out)
+    assert result["ok"] and result["diagnostics"] == []
+    assert result["profile"] == {"process": "none", "material": "pine"}
+    code, out = run(capsys, "measure", "parts/bookshelf.py", "bookshelf", "--root", str(bookshelf), "--json")
+    value = json.loads(out)["value"]
+    assert (value["process"], value["material"]) == ("none", "pine")
+    assert value["mass"]["value"] == pytest.approx(value["volume"]["value"] / 1000 * 0.55)
+
+
+def test_the_enclosure_mixes_a_printed_case_and_a_bought_board(capsys, enclosure):
+    code, out = run(capsys, "measure", "parts/enclosure.py", "enclosure.pcb", "--root", str(enclosure), "--json")
+    assert code == 0, out
+    value = json.loads(out)["value"]
+    assert (value["process"], value["material"]) == ("none", "fr4")
+    code, out = run(capsys, "measure", "parts/enclosure.py", "enclosure.case", "--root", str(enclosure), "--json")
+    value = json.loads(out)["value"]
+    assert (value["process"], value["material"]) == ("fdm", "petg")

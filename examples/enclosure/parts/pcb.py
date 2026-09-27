@@ -8,6 +8,8 @@ def corners(dx, dy):
 
 
 class Pcb(Part):
+    process = "none"  # bought in, not printed: no printing lints
+    material = "fr4"  # defined in project.toml
     width: Length = 50 * mm
     depth: Length = 30 * mm
     thickness: Length = 1.6 * mm

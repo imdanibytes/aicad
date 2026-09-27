@@ -34,6 +34,10 @@ class Built:
                 continue
         raise KeyError(str(ref))
 
+    def body_of(self, ref: Ref) -> TaggedShape | None:
+        """The body of the part in this tree that owns `ref`."""
+        return self.owner_of(ref).body
+
     def faces(self, ref: Ref) -> FaceSet:
         """Resolve a reference anywhere in this part tree to its faces."""
         built = self.owner_of(ref)
@@ -71,19 +75,23 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     return faces
 
 
-def _flat_frame(faces: FaceSet, ref: Ref, owner) -> Frame:
-    """Frame of the single flat face `ref` resolves to. Placement, holes and
-    mates need a flat face; a curved one is a `not-planar` error naming `ref`."""
+def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner) -> Frame:
+    """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
+    holes and mates need a flat face; a curved one is a `not-planar` error
+    naming `ref`. A primitive's face anchors at its nominal frame, so edits
+    elsewhere on the face never shift it (spec §5.2); a derived face (fillet,
+    shell wall) has none and anchors at its current centroid frame."""
     face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar")
-    return face_frame(face)
+    nominal = tagged.frames.get(ref.tag)
+    return nominal if nominal is not None else face_frame(face)
 
 
 def _placement(body: TaggedShape | None, feature: Placed) -> Frame:
     if feature.on_ref is None:
         return WORLD
-    return _flat_frame(_face(body, feature.on_ref, feature), feature.on_ref, feature)
+    return _flat_frame(body, _face(body, feature.on_ref, feature), feature.on_ref, feature)
 
 
 def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
@@ -98,7 +106,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         new = cylinder(feature, feature.r, feature.h, at=frame.point(*feature.offset), axis=frame.n)
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
-        frame = _flat_frame(_face(body, feature.face, feature), feature.face, feature)
+        frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
         x0, y0, z0, x1, y1, z1 = bounds(body.shape)
         depth = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
         minus_n = tuple(-c for c in frame.n)
@@ -156,8 +164,10 @@ def evaluate(part: Part) -> Built:
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
     for m in _mate_order(part):
-        anchor = _flat_frame(built.faces(m.anchor.ref), m.anchor.ref, part)
+        anchor_faces = built.faces(m.anchor.ref)
+        anchor = _flat_frame(built.body_of(m.anchor.ref), anchor_faces, m.anchor.ref, part)
         moving_built = built.children[m.moving.owner._name]
-        moving = _flat_frame(moving_built.faces(m.moving.ref), m.moving.ref, part)
+        moving_faces = moving_built.faces(m.moving.ref)
+        moving = _flat_frame(moving_built.body_of(m.moving.ref), moving_faces, m.moving.ref, part)
         built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
     return built

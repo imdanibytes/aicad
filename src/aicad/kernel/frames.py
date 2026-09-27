@@ -42,6 +42,13 @@ class Frame:
         """Same origin, facing the other way (normal and u reversed)."""
         return Frame(self.origin, tuple(-x for x in self.u), self.v, tuple(-x for x in self.n))
 
+    def transformed(self, trsf: gp_Trsf) -> "Frame":
+        """This frame carried by the rigid motion `trsf`: the origin moves as
+        a point, u, v and n turn as directions."""
+        p = gp_Pnt(*self.origin).Transformed(trsf)
+        u, v, n = (gp_Dir(*d).Transformed(trsf) for d in (self.u, self.v, self.n))
+        return Frame((p.X(), p.Y(), p.Z()), (u.X(), u.Y(), u.Z()), (v.X(), v.Y(), v.Z()), (n.X(), n.Y(), n.Z()))
+
 
 WORLD = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 

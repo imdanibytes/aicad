@@ -23,6 +23,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 from aicad.kernel.faces import (
     FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
 )
+from aicad.kernel.frames import face_frame
 from aicad.kernel.history import propagate
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
@@ -89,10 +90,14 @@ def _require_positive(feature: Hashable, **sizes: float) -> None:
 
 
 def _new(shape, feature: Hashable, roles: dict) -> TaggedShape:
+    """Tag each role face; record the nominal frame of every planar one."""
     faces = {FaceKey(f): frozenset() for f in faces_of(shape)}
+    frames = {}
     for role, face in roles.items():
         faces[FaceKey(face)] = frozenset({Tag(feature, role)})
-    return TaggedShape(shape, TagTable(faces))
+        if is_planar(face):
+            frames[Tag(feature, role)] = face_frame(face)
+    return TaggedShape(shape, TagTable(faces), frames)
 
 
 def box(feature: Hashable, dx: float, dy: float, dz: float, at: Vec = (0, 0, 0), frame: gp_Ax2 | None = None) -> TaggedShape:
@@ -135,7 +140,7 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False)
         _require_effect(target.shape, shape, feature, "cut")
         table = propagate(target.table.union(tool.table), op, shape, feature)
-        return TaggedShape(shape, table)
+        return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
 
 def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
@@ -146,11 +151,12 @@ def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False)
         _require_effect(a.shape, shape, feature, "fuse")
         table = propagate(a.table.union(b.table), op, shape, feature)
+        frames = {**a.frames, **b.frames}
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
         unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
         if not is_valid(unified):
-            return TaggedShape(shape, table)
-        return TaggedShape(unified, propagate(table, unify.History(), unified, feature))
+            return TaggedShape(shape, table, frames)
+        return TaggedShape(unified, propagate(table, unify.History(), unified, feature), frames)
 
 
 def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[FaceKey, set[Tag]]:
@@ -194,7 +200,7 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
         for tags in extra.values():
             tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
             tags.add(Tag(feature, "faces"))
-        return TaggedShape(shape, propagate(target.table, op, shape, feature, extra))
+        return TaggedShape(shape, propagate(target.table, op, shape, feature, extra), target.frames)
 
 
 def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Hashable) -> TaggedShape:
@@ -234,22 +240,25 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                 if image.ShapeType() == TopAbs_FACE:
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
-        return TaggedShape(shape, table)
+        return TaggedShape(shape, table, target.frames)
 
 
 def compound(parts: list[TaggedShape]) -> TaggedShape:
     """Several disjoint tagged solids as one shape (e.g. a set of hole tools)."""
     builder, result = BRep_Builder(), TopoDS_Compound()
     builder.MakeCompound(result)
-    table = TagTable()
+    table, frames = TagTable(), {}
     for part in parts:
         builder.Add(result, part.shape)
         table = table.union(part.table)
-    return TaggedShape(result, table)
+        frames.update(part.frames)
+    return TaggedShape(result, table, frames)
 
 
 def moved(part: TaggedShape, trsf) -> TaggedShape:
-    """Rigidly move a tagged shape; tags follow their (relocated) faces."""
+    """Rigidly move a tagged shape; tags follow their (relocated) faces and
+    nominal frames move with them."""
     loc = TopLoc_Location(trsf)
     faces = {FaceKey(TopoDS.Face(k.face.Moved(loc))): tags for k, tags in part.table.faces.items()}
-    return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change))
+    frames = {tag: frame.transformed(trsf) for tag, frame in part.frames.items()}
+    return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change), frames)

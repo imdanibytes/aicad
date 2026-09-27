@@ -1,9 +1,10 @@
 """A kernel shape together with its tag table."""
-from collections.abc import Hashable
-from dataclasses import dataclass
+from collections.abc import Hashable, Mapping
+from dataclasses import dataclass, field
 
 from OCP.TopoDS import TopoDS_Shape
 
+from aicad.kernel.frames import Frame
 from aicad.refs.faceset import FaceSet, resolve
 from aicad.refs.tags import Tag, TagTable
 
@@ -21,8 +22,15 @@ class KernelOpError(Exception):
 
 @dataclass(frozen=True)
 class TaggedShape:
+    """`frames` holds each primitive face's *nominal* frame, keyed by its
+    role tag: the frame the face had when its primitive created it, carried
+    unchanged through every op and transformed by moves. Anchoring uses it so
+    unrelated edits to a face never shift what is placed on it (spec §5.2).
+    Derived faces (fillet, shell, blend faces; curved sides) have none."""
+
     shape: TopoDS_Shape
     table: TagTable
+    frames: Mapping[Tag, Frame] = field(default_factory=dict)
 
     def ref(self, feature: Hashable, role: str, source: "Tag | tuple[Tag, ...] | None" = None) -> FaceSet:
         return resolve(self.table, Tag(feature, role, source))

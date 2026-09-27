@@ -92,6 +92,22 @@ def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | No
     return file, name, path, (Path(root).resolve() if root is not None else find_root(path))
 
 
+def resolve_target(target: str, root: str | os.PathLike | None) -> tuple[str, Path]:
+    """`(target, root)` for a front end to pass to `build_file(target,
+    root=root)`: the root found as `build_file` would find it, and the
+    target made relative to that root (kept absolute when the file lies
+    outside it), `:Class` kept. A relative `target` is relative to `root`
+    when one is given, else to the working directory, so a target given
+    from a directory above or below the root still names the same file,
+    and a load error still shows a root-relative path."""
+    _, name, path, root = _resolve(target, root)
+    try:
+        file = path.relative_to(root).as_posix()
+    except ValueError:
+        file = str(path)
+    return file + (f":{name}" if name else ""), root
+
+
 def _protected() -> tuple[str, ...]:
     """Directories whose modules are never purged or served fresh: aicad
     itself, the standard library and installed packages (also a `.venv`

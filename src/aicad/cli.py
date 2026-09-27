@@ -276,10 +276,9 @@ def _build(args, name: str, **extra):
     """Validate the request, build its target and run the action on the
     result: `(result, output, root, params)`, or an exit code for a request
     `validate` refuses."""
-    from aicad.project import _resolve, build_file
+    from aicad.project import build_file, resolve_target
 
-    _, cls, path, root = _resolve(args.target, args.root)
-    target = str(path) + (f":{cls}" if cls else "")
+    target, root = resolve_target(args.target, args.root)
     request = {"target": target, "overrides": dict(args.override) or None, "root": str(root),
                "debug": args.debug, **extra}
     action = ACTIONS[name]

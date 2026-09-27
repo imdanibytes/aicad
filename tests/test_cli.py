@@ -468,3 +468,12 @@ def test_mcp_serve_runs_the_server(capsys, monkeypatch):
     monkeypatch.setitem(sys.modules, "aicad.mcp_server", server)
     code, _, _ = _run(capsys, "mcp", "serve", "--stdio")
     assert code == 0 and called == [True]
+
+
+def test_a_target_above_the_root_and_a_missing_one(enclosure, capsys, monkeypatch):
+    monkeypatch.chdir(enclosure.parent)
+    code, out, _ = _run(capsys, "build", "enclosure/parts/enclosure.py")
+    assert code == 0, out
+    monkeypatch.chdir(enclosure / "parts")
+    code, out, _ = _run(capsys, "build", "nope.py")
+    assert code == 1 and "  parts/nope.py  error  bad-target" in out

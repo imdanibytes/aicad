@@ -29,7 +29,8 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   "id": n, "result": BuildResult.to_dict(), "text": format_result(result,
   root=root), "cache": {"dir", "entries", "memory_bytes"}, "action":
   <output>}`, with no `action` for `build`. A relative target is relative
-  to `root`, else to `cwd`; `debug` is passed to `build_file` (error
+  to `root`, else to `cwd` (above or below the root alike;
+  `aicad.project.resolve_target`); `debug` is passed to `build_file` (error
   diagnostics carry `detail`); `root` defaults to `find_root()` of the
   target (as in `build_file`), and the text shows sources relative to it.
 - Any other action (`test`, `catalog`) -> `{"schema": 1, "id": n,
@@ -178,10 +179,10 @@ class Worker:
         import aicad.project
         from aicad.actions import run
         from aicad.diagnostics import format_result
-        from aicad.project import _resolve
+        from aicad.project import resolve_target
 
-        target = params["target"]
-        root = _resolve(target, params["root"])[3]
+        # relative to `root`, else to the request's cwd (already changed to)
+        target, root = resolve_target(params["target"], params["root"])
         self._use_cache_of(root)
         with self._progress(request_id):
             try:

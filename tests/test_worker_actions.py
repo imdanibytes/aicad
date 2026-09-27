@@ -935,3 +935,34 @@ def test_address_free_value_types_are_plain():
     assert plain_key(Path("a/b"), "x") != plain_key("a/b", "x")
     assert plain_key(Decimal("1.10"), "x") != plain_key(Decimal("1.1"), "x")
     assert plain_key(range(3), "x") != plain_key(range(4), "x")
+
+
+# --- a relative target is relative to the request's cwd -----------------------------------------------
+
+
+@pytest.fixture
+def restore_cwd():
+    import os
+
+    before = os.getcwd()
+    yield
+    os.chdir(before)
+
+
+@pytest.mark.parametrize("cwd, target", [
+    ("parts", "enclosure.py"),  # below the root
+    ("..", "enclosure/parts/enclosure.py"),  # above it
+    (".", "parts/enclosure.py"),
+])
+def test_a_relative_target_is_resolved_against_the_cwd(worker, enclosure, restore_cwd, cwd, target):
+    reply = _handle(worker, {"id": 1, "action": "measure", "target": target, "cwd": str((enclosure / cwd).resolve()),
+                             "expr": "enclosure.lid.volume"})
+    assert reply["result"]["ok"] is True, reply["text"]
+    assert reply["action"]["value"] == {"value": 4800.0, "unit": "mm3"}
+    assert "parts/enclosure.py:" in reply["text"] and str(enclosure) not in reply["text"]
+
+
+def test_a_missing_relative_target_keeps_its_root_relative_path(worker, enclosure, restore_cwd):
+    reply = _handle(worker, {"id": 1, "action": "build", "target": "nope.py", "cwd": str(enclosure / "parts")})
+    (diagnostic,) = reply["result"]["diagnostics"]
+    assert diagnostic["code"] == "bad-target" and diagnostic["path"] == "parts/nope.py"

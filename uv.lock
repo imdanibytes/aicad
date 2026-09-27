@@ -8,6 +8,8 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "build123d" },
+    { name = "numpy" },
+    { name = "pillow" },
 ]
 
 [package.dev-dependencies]
@@ -17,7 +19,11 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "build123d", specifier = ">=0.13" }]
+requires-dist = [
+    { name = "build123d", specifier = ">=0.13" },
+    { name = "numpy", specifier = ">=2" },
+    { name = "pillow", specifier = ">=10.1" },
+]
 
 [package.metadata.requires-dev]
 dev = [

@@ -1,0 +1,721 @@
+"""Headless PNG rendering: pictures the AI looks at to check its geometry.
+
+`render(result, ...)` draws the evaluated part tree of a `BuildResult` (or a
+`Built`) from named orthographic cameras and returns one `RenderedView` (PNG
+bytes) per view. No display, GPU or OpenGL: the shapes are tessellated with
+`BRepMesh_IncrementalMesh` and rasterised by a vectorised numpy z-buffer.
+
+What a picture shows:
+
+- Each body (the root's own, then each child's, in tree order) in its own
+  muted colour, flat Lambert shading from one key light (fixed relative to
+  the camera) plus ambient light.
+- The BRep edges (seams and degenerate edges left out), projected and
+  depth-tested so only visible edges show, plus the outline where a body
+  meets the background, another body, or a big jump in depth.
+- A small X/Y/Z triad in the bottom-left corner and the view name top left.
+- `highlight`: faces drawn in red. Refs, ports, features, parts, `FaceSet`s,
+  dotted path strings (when `aicad.paths.resolve` is available), or
+  `"diagnostics"`: every unsuppressed error or warning and every failed
+  check with a `location` gets a red marker there, and the faces nearest
+  that location are drawn red.
+- `labels`: each visible face's tag (`bracket.base.top`) near its middle.
+- `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body with
+  a half-space before tessellating: the side of the plane toward +Z, +X or
+  +Y is removed (`"flip": True` removes the other side), so the `iso`,
+  `top`, `right` and `back` cameras look at the cut. Cut faces are a flat
+  hatch colour with diagonal lines.
+
+Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
+(from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
+`top` down -Z, `bottom` up +Z. Z is up on screen except in `top` and
+`bottom`, where +Y is up. Each view is fitted to what it shows with a margin.
+
+The same build gives byte-identical PNGs: meshing is serial, every order is
+the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
+carries no timestamp. The build's own shapes are never meshed: a copy is,
+so no triangulation is left on them to change later bounding boxes."""
+from dataclasses import dataclass, field
+from io import BytesIO
+
+import numpy as np
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.gp import gp_Pnt
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED
+from OCP.TopExp import TopExp
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
+from PIL import Image, ImageDraw, ImageFont
+
+from aicad.core.graph import Feature, Ref
+from aicad.core.part import Part, Port
+from aicad.core.units import Quantity
+from aicad.diagnostics import ERROR, WARNING
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import Built
+from aicad.kernel.faces import FaceKey, bounds, faces_of
+from aicad.kernel.ops import _shape_or_raise
+from aicad.refs.faceset import FaceSet
+
+# --- look ---------------------------------------------------------------------------------------
+
+BACKGROUND = (246, 246, 244)
+EDGE = (38, 40, 46)
+HIGHLIGHT = (226, 36, 36)
+HATCH = (236, 196, 84)
+HATCH_LINE = (150, 112, 30)
+# Muted body colours, one per body in tree order (cycling).
+PALETTE = (
+    (148, 168, 196),  # slate blue
+    (196, 176, 142),  # sand
+    (146, 184, 154),  # sage
+    (188, 150, 172),  # mauve
+    (168, 168, 168),  # grey
+    (130, 176, 184),  # teal
+    (200, 164, 128),  # clay
+    (160, 150, 196),  # lavender
+)
+AMBIENT = 0.4
+MARGIN = 0.08  # of the image size, each side
+TRIAD = ((1, 0, 0, (200, 60, 60), "X"), (0, 1, 0, (40, 150, 60), "Y"), (0, 0, 1, (50, 90, 210), "Z"))
+
+# view name -> (direction the camera looks, world vector that is up on screen)
+VIEWS = {
+    "iso": ((-1.0, -1.0, -1.0), (0.0, 0.0, 1.0)),
+    "front": ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    "back": ((0.0, -1.0, 0.0), (0.0, 0.0, 1.0)),
+    "left": ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    "right": ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    "top": ((0.0, 0.0, -1.0), (0.0, 1.0, 0.0)),
+    "bottom": ((0.0, 0.0, 1.0), (0.0, 1.0, 0.0)),
+}
+PLANES = {"xy": 2, "yz": 0, "xz": 1}  # section plane -> the axis it is normal to
+
+BAD_ARGS = "bad-feature-args"
+_FLAT_CUT = -2  # face index of a section cut face
+
+
+@dataclass(frozen=True)
+class RenderedView:
+    """One rendered picture: `png` is the encoded image, `width` x `height`
+    pixels. `to_pixel(point)` maps a world point (mm) to its image position."""
+
+    view: str
+    png: bytes = field(repr=False)
+    width: int
+    height: int
+    _camera: tuple = field(default=None, repr=False, compare=False)
+
+    def to_pixel(self, point) -> tuple[float, float]:
+        """`(x, y)` image coordinates of a world point, with pixel centres at
+        whole numbers (`round()` gives the pixel it falls in)."""
+        right, up, cx, cy, scale = self._camera
+        p = np.asarray(point, dtype=float)
+        return (
+            float(self.width / 2 + (p @ right - cx) * scale - 0.5),
+            float(self.height / 2 - (p @ up - cy) * scale - 0.5),
+        )
+
+
+# --- scene --------------------------------------------------------------------------------------
+
+
+@dataclass
+class _Face:
+    body: int  # index into the scene's bodies
+    source: int  # index into the body's original faces, or _FLAT_CUT
+    colour: tuple
+    flat: bool = False  # drawn unshaded (hatch)
+    label: str | None = None
+
+
+@dataclass
+class _Scene:
+    vertices: np.ndarray  # (N, 3)
+    triangles: np.ndarray  # (M, 3) vertex indices, outward winding
+    tri_face: np.ndarray  # (M,) face index
+    faces: list
+    segments: np.ndarray  # (S, 2, 3) edge polyline segments
+    markers: list  # world points
+
+
+def _unit(v) -> np.ndarray:
+    v = np.asarray(v, dtype=float)
+    return v / np.linalg.norm(v)
+
+
+def _bodies(built: Built) -> list[tuple[Built, object]]:
+    """`(node, TaggedShape)` for every body in the subtree, own body first,
+    then each child's, in tree order (as `Built.solids()`)."""
+    own = [(built, built.body)] if built.body is not None else []
+    return own + [pair for child in built.children.values() for pair in _bodies(child)]
+
+
+def _find(built: Built, part) -> Built | None:
+    if built.part is part or (isinstance(part, str) and built.part.path == part):
+        return built
+    for child in built.children.values():
+        found = _find(child, part)
+        if found is not None:
+            return found
+    return None
+
+
+def _section_args(section) -> tuple[int, float, bool]:
+    if not isinstance(section, dict) or section.get("plane") not in PLANES:
+        raise AicadError(
+            f"section needs a plane, one of {', '.join(PLANES)}, and an offset in mm, got {section!r}",
+            code=BAD_ARGS,
+        )
+    offset = section.get("offset", 0.0)
+    if isinstance(offset, Quantity):
+        if offset.dim != "length":
+            raise AicadError(f"section offset must be a length, got {offset}", code=BAD_ARGS)
+        offset = offset.value
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)):
+        raise AicadError(f"section offset must be a number of mm, got {offset!r}", code=BAD_ARGS)
+    return PLANES[section["plane"]], float(offset), bool(section.get("flip", False))
+
+
+def _half_space(axis: int, offset: float, flip: bool, box: tuple) -> object | None:
+    """A box covering the removed side of the plane over `box` (xmin, ymin,
+    zmin, xmax, ymax, zmax), or None if that side holds nothing."""
+    lo, hi = list(box[:3]), list(box[3:])
+    pad = 10.0 + max(h - l for l, h in zip(lo, hi))
+    lo = [c - pad for c in lo]
+    hi = [c + pad for c in hi]
+    if flip:
+        hi[axis] = offset
+    else:
+        lo[axis] = offset
+    if hi[axis] - lo[axis] <= 1e-9:
+        return None
+    return BRepPrimAPI_MakeBox(gp_Pnt(*lo), gp_Pnt(*hi)).Shape()
+
+
+def _union_bounds(shapes) -> tuple:
+    boxes = np.array([bounds(s) for s in shapes])
+    return tuple(boxes[:, :3].min(0)) + tuple(boxes[:, 3:].max(0))
+
+
+def _label(body, face) -> str | None:
+    tags = sorted(str(t) for t in body.table.faces.get(FaceKey(face), ()))
+    if not tags:
+        return None
+    return tags[0] if len(tags) == 1 else f"{tags[0]} +{len(tags) - 1}"
+
+
+def _triangles(face):
+    """`(vertices (n, 3), triangles (m, 3))` of a meshed face, triangles wound
+    so their normal points out of the solid."""
+    loc = TopLoc_Location()
+    tri = BRep_Tool.Triangulation_s(face, loc)
+    if tri is None or tri.NbTriangles() == 0:
+        return None
+    trsf = loc.Transformation()
+    nodes = []
+    for i in range(1, tri.NbNodes() + 1):
+        p = tri.Node(i).Transformed(trsf)
+        nodes.append((p.X(), p.Y(), p.Z()))
+    idx = np.array([tri.Triangle(i).Get() for i in range(1, tri.NbTriangles() + 1)], dtype=np.int64) - 1
+    if face.Orientation() == TopAbs_REVERSED:
+        idx = idx[:, [0, 2, 1]]
+    return np.array(nodes, dtype=float), idx
+
+
+def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
+    """Polyline segments `(k, 2, 3)` of every edge of `shape` that bounds two
+    faces (seams, which border one face twice, and degenerate edges are left out)."""
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    out = []
+    for i in range(1, ancestors.Extent() + 1):
+        edge = TopoDS.Edge(ancestors.FindKey(i))
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        faces = list(ancestors.FindFromIndex(i))
+        if len(faces) < 2 or all(f.IsSame(faces[0]) for f in faces[1:]):
+            continue
+        curve = BRepAdaptor_Curve(edge)
+        sampler = GCPnts_QuasiUniformDeflection(curve, deflection)
+        if not sampler.IsDone() or sampler.NbPoints() < 2:
+            continue
+        pts = []
+        for j in range(1, sampler.NbPoints() + 1):
+            p = sampler.Value(j)
+            pts.append((p.X(), p.Y(), p.Z()))
+        pts = np.array(pts, dtype=float)
+        out.append(np.stack([pts[:-1], pts[1:]], axis=1))
+    return out
+
+
+def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
+    shapes = [body.shape for _, body in bodies]
+    box = _union_bounds(shapes)
+    diag = float(np.linalg.norm(np.subtract(box[3:], box[:3]))) or 1.0
+    deflection = max(diag * 1.5e-3, 1e-3)
+    half = None
+    if section is not None:
+        axis, offset, flip = _section_args(section)
+        half = _half_space(axis, offset, flip, box)
+
+    vertices, triangles, tri_face, faces, segments = [], [], [], [], []
+    base = 0
+    for b, (node, body) in enumerate(bodies):
+        colour = PALETTE[b % len(PALETTE)]
+        originals = faces_of(body.shape)
+        copier = BRepBuilderAPI_Copy(body.shape, True, False)
+        shape = copier.Shape()
+        # result face -> original face index
+        source = ShapeMap()
+        source_index: list[int] = []
+
+        def remember(face, j):
+            n = source.Add(face)
+            if n > len(source_index):
+                source_index.append(j)
+
+        copies = [TopoDS.Face(copier.ModifiedShape(f)) for f in originals]
+        if half is not None:
+            op = BRepAlgoAPI_Cut(shape, half)
+            shape = _shape_or_raise(op, f"{node.part.path} (section)", "section cut failed", build=False, check=False)
+            for j, cf in enumerate(copies):
+                images = [s for s in op.Modified(cf) if s.ShapeType() == TopAbs_FACE]
+                if images:
+                    for s in images:
+                        remember(s, j)
+                elif not op.IsDeleted(cf):
+                    remember(cf, j)
+        else:
+            for j, cf in enumerate(copies):
+                remember(cf, j)
+
+        BRepMesh_IncrementalMesh(shape, deflection, False, 0.35, False)
+        for face in faces_of(shape):
+            mesh = _triangles(face)
+            if mesh is None:
+                continue
+            k = source.FindIndex(face)
+            j = source_index[k - 1] if k else _FLAT_CUT
+            if j == _FLAT_CUT:
+                record = _Face(b, j, HATCH, flat=True)
+            else:
+                lit = (b, j) in highlighted
+                record = _Face(b, j, HIGHLIGHT if lit else colour)
+                if labels:
+                    record.label = _label(body, originals[j])
+            nodes, idx = mesh
+            vertices.append(nodes)
+            triangles.append(idx + base)
+            tri_face.append(np.full(len(idx), len(faces)))
+            faces.append(record)
+            base += len(nodes)
+        segments += _edge_segments(shape, deflection)
+
+    return _Scene(
+        np.concatenate(vertices) if vertices else np.zeros((0, 3)),
+        np.concatenate(triangles) if triangles else np.zeros((0, 3), dtype=np.int64),
+        np.concatenate(tri_face) if tri_face else np.zeros(0, dtype=np.int64),
+        faces,
+        np.concatenate(segments) if segments else np.zeros((0, 2, 3)),
+        [],
+    )
+
+
+# --- highlight ----------------------------------------------------------------------------------
+
+
+def _face_maps(bodies) -> list[ShapeMap]:
+    maps = []
+    for _, body in bodies:
+        m = ShapeMap()
+        for f in faces_of(body.shape):
+            m.Add(f)
+        maps.append(m)
+    return maps
+
+
+def _resolve_path(root: Built, path: str):
+    """A dotted path (`bracket.base.top`) to what it names, through
+    `aicad.paths.resolve` when it is available."""
+    try:
+        from aicad.paths import resolve
+    except ImportError:
+        raise AicadError(
+            f"highlight {path!r}: dotted paths need aicad.paths; pass the ref itself (self.base.top)",
+            code=BAD_ARGS,
+        ) from None
+    return resolve(root.part, path)
+
+
+def _highlight(root: Built, bodies, maps, items) -> set:
+    """`{(body index, original face index)}` for the highlight items."""
+    out = set()
+    nodes = [node for node, _ in bodies]
+
+    def add_keys(node_index, keys):
+        for key in keys:
+            j = maps[node_index].FindIndex(key.face)
+            if j:
+                out.add((node_index, j - 1))
+
+    for item in items:
+        if isinstance(item, str):
+            item = _resolve_path(root, item)
+        if isinstance(item, Port):
+            item = item.ref
+        if isinstance(item, Ref):
+            owner = root.owner_of(item)
+            if owner.body is None or not any(owner is n for n in nodes):
+                continue
+            add_keys(next(i for i, n in enumerate(nodes) if n is owner), root.faces(item))
+        elif isinstance(item, FaceSet):
+            for i in range(len(bodies)):
+                add_keys(i, item)
+        elif isinstance(item, Feature):
+            for i, (_, body) in enumerate(bodies):
+                add_keys(i, [k for k, tags in body.table.faces.items() if any(t.feature is item for t in tags)])
+        elif isinstance(item, Part):
+            for i, node in enumerate(nodes):
+                if node.part is item or item.path == node.part.path or node.part.path.startswith(item.path + "."):
+                    out.update((i, j) for j in range(maps[i].Extent()))
+        else:
+            raise AicadError(
+                f"highlight: expected refs, ports, features, parts, face sets, dotted paths or \"diagnostics\", "
+                f"got {item!r}",
+                code=BAD_ARGS,
+            )
+    return out
+
+
+def _locations(result) -> list[tuple[float, float, float]]:
+    """Where the unsuppressed errors and warnings, and the failed checks, are."""
+    points = [
+        d.location for d in getattr(result, "diagnostics", ())
+        if d.location is not None and d.level in (ERROR, WARNING) and d.suppressed_reason is None
+    ]
+    points += [c.location for c in getattr(result, "checks", ()) if not c.passed and c.location is not None]
+    return [tuple(float(c) for c in p) for p in points]
+
+
+def _nearest_faces(bodies, point, tol: float) -> set:
+    """`{(body, face)}` of the faces within `tol` of the closest one to `point`."""
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    found = []
+    for b, (_, body) in enumerate(bodies):
+        for j, face in enumerate(faces_of(body.shape)):
+            dist = BRepExtrema_DistShapeShape(vertex, face)
+            if dist.IsDone():
+                found.append((dist.Value(), b, j))
+    if not found:
+        return set()
+    best = min(d for d, _, _ in found)
+    return {(b, j) for d, b, j in found if d <= best + tol}
+
+
+# --- rasterising --------------------------------------------------------------------------------
+
+
+def _camera(name: str):
+    d, up = VIEWS[name]
+    d = _unit(d)
+    right = _unit(np.cross(d, up))
+    return d, right, np.cross(right, d)
+
+
+def _expand(counts: np.ndarray):
+    """`(owner, offset)` for `counts[i]` items per owner i: owner index of
+    each item and its position within its owner's run."""
+    total = int(counts.sum())
+    owner = np.repeat(np.arange(len(counts)), counts)
+    starts = np.cumsum(counts) - counts
+    return owner, np.arange(total) - starts[owner]
+
+
+def _rasterise(px, py, pz, tris, w: int, h: int):
+    """Z-buffer: `(depth, triangle)` per pixel (inf / -1 where empty). Each
+    triangle covers the pixels whose centres lie in it; ties go to the lower
+    triangle index."""
+    zbuf = np.full(w * h, np.inf)
+    tbuf = np.full(w * h, -1, dtype=np.int64)
+    if len(tris) == 0:
+        return zbuf, tbuf
+    x, y, z = px[tris], py[tris], pz[tris]
+    det = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
+    keep = np.abs(det) > 1e-12
+    ids = np.nonzero(keep)[0]
+    x, y, z, det = x[keep], y[keep], z[keep], det[keep]
+    # depth plane z = a*x + b*y + c (orthographic: affine in screen space)
+    a = ((z[:, 1] - z[:, 0]) * (y[:, 2] - y[:, 0]) - (z[:, 2] - z[:, 0]) * (y[:, 1] - y[:, 0])) / det
+    b = ((x[:, 1] - x[:, 0]) * (z[:, 2] - z[:, 0]) - (x[:, 2] - x[:, 0]) * (z[:, 1] - z[:, 0])) / det
+    c = z[:, 0] - a * x[:, 0] - b * y[:, 0]
+
+    # rows whose pixel centres (row + 0.5) the triangle spans
+    r0 = np.clip(np.ceil(y.min(1) - 0.5), 0, h).astype(np.int64)
+    r1 = np.clip(np.floor(y.max(1) - 0.5), -1, h - 1).astype(np.int64)
+    t, off = _expand(np.maximum(r1 - r0 + 1, 0))
+    row = r0[t] + off
+    yc = row + 0.5
+    xl = np.full(len(t), np.inf)
+    xr = np.full(len(t), -np.inf)
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        ya, yb, xa, xb = y[t, i], y[t, j], x[t, i], x[t, j]
+        cross = ((yc - ya) * (yc - yb) <= 0) & (ya != yb)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xi = xa + (yc - ya) * (xb - xa) / (yb - ya)
+        xl = np.where(cross, np.minimum(xl, xi), xl)
+        xr = np.where(cross, np.maximum(xr, xi), xr)
+    valid = np.isfinite(xl) & np.isfinite(xr)
+    c0 = np.where(valid, np.clip(np.ceil(xl - 0.5), 0, w), 0).astype(np.int64)
+    c1 = np.where(valid, np.clip(np.floor(xr - 0.5), -1, w - 1), -1).astype(np.int64)
+    span, off = _expand(np.maximum(c1 - c0 + 1, 0))
+    tri = t[span]
+    col = c0[span] + off
+    row = row[span]
+    depth = a[tri] * (col + 0.5) + b[tri] * (row + 0.5) + c[tri]
+    pix = row * w + col
+    np.minimum.at(zbuf, pix, depth)
+    win = depth <= zbuf[pix]
+    best = np.full(w * h, np.iinfo(np.int64).max, dtype=np.int64)
+    np.minimum.at(best, pix[win], ids[tri[win]])
+    hit = best != np.iinfo(np.int64).max
+    tbuf[hit] = best[hit]
+    return zbuf, tbuf
+
+
+def _neighbour_max(buf: np.ndarray) -> np.ndarray:
+    """3x3 maximum of a 2-D array (edges padded with -inf)."""
+    padded = np.pad(buf, 1, constant_values=-np.inf)
+    h, w = buf.shape
+    return np.max([padded[i:i + h, j:j + w] for i in range(3) for j in range(3)], axis=0)
+
+
+def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
+    w, h = size
+    d, right, up = _camera(name)
+    v = scene.vertices
+    sx, sy, sz = v @ right, v @ up, v @ d
+    if len(v):
+        lo = np.array([sx.min(), sy.min()])
+        hi = np.array([sx.max(), sy.max()])
+    else:
+        lo = hi = np.zeros(2)
+    cx, cy = (lo + hi) / 2
+    extent = np.maximum(hi - lo, 1e-6)
+    scale = float(min(w * (1 - 2 * MARGIN) / extent[0], h * (1 - 2 * MARGIN) / extent[1]))
+    px = w / 2 + (sx - cx) * scale
+    py = h / 2 - (sy - cy) * scale
+
+    tris = scene.triangles
+    if len(tris):
+        e1 = v[tris[:, 1]] - v[tris[:, 0]]
+        e2 = v[tris[:, 2]] - v[tris[:, 0]]
+        normals = np.cross(e1, e2)
+        lengths = np.linalg.norm(normals, axis=1)
+        normals = normals / np.where(lengths > 0, lengths, 1.0)[:, None]
+        facing = normals @ d < 0
+    else:
+        normals = np.zeros((0, 3))
+        facing = np.zeros(0, dtype=bool)
+    front = np.nonzero(facing)[0]
+    zbuf, tbuf = _rasterise(px, py, sz, tris[front], w, h)
+    covered = tbuf >= 0
+    tri = np.where(covered, front[np.maximum(tbuf, 0)] if len(front) else 0, -1)
+
+    # shading
+    light = _unit(0.25 * right + 0.5 * up - 0.83 * d)  # from over the viewer's right shoulder
+    image = np.empty((h * w, 3))
+    image[:] = BACKGROUND
+    if covered.any():
+        t = tri[covered]
+        face = scene.tri_face[t]
+        colours = np.array([f.colour for f in scene.faces], dtype=float)[face]
+        flat = np.array([f.flat for f in scene.faces])[face]
+        lit = np.array([f.colour == HIGHLIGHT for f in scene.faces])[face]
+        diffuse = np.clip(normals[t] @ light, 0.0, 1.0)
+        shade = np.where(lit, 0.8 + 0.2 * diffuse, AMBIENT + (1 - AMBIENT) * diffuse)
+        shaded = colours * np.where(flat, 1.0, shade)[:, None]
+        pix = np.nonzero(covered)[0]
+        stripes = flat & (((pix % w) + (pix // w)) % 7 == 0)
+        shaded[stripes] = HATCH_LINE
+        image[covered] = shaded
+
+    # outlines: body against background or another body, and depth jumps
+    body = np.full(h * w, -1)
+    if covered.any():
+        body[covered] = np.array([f.body for f in scene.faces])[scene.tri_face[tri[covered]]]
+    body2 = body.reshape(h, w)
+    z2 = np.where(covered, zbuf, np.inf).reshape(h, w)
+    jump = 6.0 / scale
+    outline = np.zeros((h, w), dtype=bool)
+    for axis in (0, 1):
+        for step in (1, -1):
+            nb = np.roll(body2, step, axis=axis)
+            nz = np.roll(z2, step, axis=axis)
+            with np.errstate(invalid="ignore"):  # inf - inf between two background pixels
+                edge = (body2 >= 0) & ((nb != body2) | (nz - z2 > jump))
+            if axis == 0:
+                edge[0 if step == 1 else -1, :] = body2[0 if step == 1 else -1, :] >= 0
+            else:
+                edge[:, 0 if step == 1 else -1] = body2[:, 0 if step == 1 else -1] >= 0
+            outline |= edge
+    image[outline.ravel()] = EDGE
+
+    # visible BRep edges
+    seg = scene.segments
+    if len(seg):
+        s0, s1 = seg[:, 0], seg[:, 1]
+        p0 = np.stack([w / 2 + (s0 @ right - cx) * scale, h / 2 - (s0 @ up - cy) * scale, s0 @ d], axis=1)
+        p1 = np.stack([w / 2 + (s1 @ right - cx) * scale, h / 2 - (s1 @ up - cy) * scale, s1 @ d], axis=1)
+        steps = np.ceil(np.linalg.norm(p1[:, :2] - p0[:, :2], axis=1) * 1.5).astype(np.int64) + 1
+        owner, k = _expand(steps)
+        f = (k / np.maximum(steps[owner] - 1, 1))[:, None]
+        pts = p0[owner] * (1 - f) + p1[owner] * f
+        col = np.floor(pts[:, 0]).astype(np.int64)
+        row = np.floor(pts[:, 1]).astype(np.int64)
+        inside = (col >= 0) & (col < w) & (row >= 0) & (row < h)
+        col, row, depth = col[inside], row[inside], pts[inside, 2]
+        near = _neighbour_max(np.where(np.isfinite(z2), z2, -np.inf))[row, col]
+        tol = 1.5 / scale + 1e-6
+        visible = depth <= near + tol  # an edge with no body around it lies on the outline, drawn already
+        image[row[visible] * w + col[visible]] = EDGE
+
+    picture = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8).reshape(h, w, 3), "RGB")
+    draw = ImageDraw.Draw(picture)
+    camera = (right, up, float(cx), float(cy), scale)
+    view = RenderedView(name, b"", w, h, camera)
+
+    if any(f.label for f in scene.faces) and covered.any():
+        _draw_labels(draw, scene, tri, covered, w, font)
+    for point in scene.markers:
+        x, y = view.to_pixel(point)
+        draw.ellipse((x - 10, y - 10, x + 10, y + 10), outline=(0, 0, 0), width=4)
+        draw.ellipse((x - 9, y - 9, x + 9, y + 9), outline=HIGHLIGHT, width=2)
+        draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=HIGHLIGHT, outline=(0, 0, 0))
+    _draw_triad(draw, right, up, h, font)
+    draw.text((8, 6), name, fill=EDGE, font=font)
+
+    out = BytesIO()
+    picture.save(out, format="PNG")  # PIL writes no timestamp
+    return RenderedView(name, out.getvalue(), w, h, camera)
+
+
+def _draw_labels(draw, scene: _Scene, tri, covered, w: int, font) -> None:
+    """Each labelled face's tag at the visible pixel nearest the middle of
+    its visible pixels, skipping labels that would overlap one already drawn."""
+    pix = np.nonzero(covered)[0]
+    face = scene.tri_face[tri[pix]]
+    # pixels at least 6 pixels inside their face each way: a label there reads as that face's
+    ids = np.full(covered.shape, -1)
+    ids[pix] = face
+    ids = ids.reshape(-1, w)
+    interior = ids >= 0
+    for axis in (0, 1):
+        for step in (6, -6):
+            interior &= np.roll(ids, step, axis=axis) == ids
+    interior = interior.ravel()[pix]
+    order = np.argsort(face, kind="stable")
+    face, pix, interior = face[order], pix[order], interior[order]
+    bounds_at = np.searchsorted(face, np.arange(len(scene.faces) + 1))
+    placed = []
+    for i, record in enumerate(scene.faces):
+        lo, hi = bounds_at[i], bounds_at[i + 1]
+        if not record.label or hi - lo < 30:
+            continue
+        xs, ys = pix[lo:hi] % w, pix[lo:hi] // w
+        inner = interior[lo:hi]
+        far = (xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2
+        k = int(np.argmin(np.where(inner, far, np.inf) if inner.any() else far))
+        x, y = int(xs[k]), int(ys[k])
+        box = draw.textbbox((x, y), record.label, font=font, anchor="mm")
+        box = (box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1)
+        if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in placed):
+            continue
+        placed.append(box)
+        draw.rectangle(box, fill=(255, 255, 238), outline=(120, 120, 120))
+        draw.text((x, y), record.label, fill=EDGE, font=font, anchor="mm")
+
+
+def _draw_triad(draw, right, up, h: int, font) -> None:
+    ox, oy, length = 30, h - 30, 20
+    draw.ellipse((ox - 2, oy - 2, ox + 2, oy + 2), fill=EDGE)
+    # far axes first, so the nearest is on top
+    axes = sorted(TRIAD, key=lambda a: -float(np.cross(right, up) @ np.array(a[:3], dtype=float)))
+    for x, y, z, colour, name in axes:
+        v = np.array((x, y, z), dtype=float)
+        dx, dy = float(v @ right) * length, -float(v @ up) * length
+        if abs(dx) + abs(dy) < 3:  # pointing at (or away from) the viewer
+            draw.ellipse((ox - 4, oy - 4, ox + 4, oy + 4), outline=colour, width=2)
+            draw.text((ox + 6, oy - 14), name, fill=colour, font=font)
+            continue
+        draw.line((ox, oy, ox + dx, oy + dy), fill=colour, width=2)
+        draw.text((ox + dx * 1.35, oy + dy * 1.35), name, fill=colour, font=font, anchor="mm")
+
+
+# --- entry point --------------------------------------------------------------------------------
+
+
+def render(
+    result,
+    *,
+    part=None,
+    views=("iso", "front", "top"),
+    size=(800, 600),
+    highlight=None,
+    labels: bool = False,
+    section=None,
+) -> list[RenderedView]:
+    """PNG pictures of a build: one `RenderedView` per name in `views`.
+
+    `result` is a `BuildResult` (or a `Built`); `part` narrows the picture
+    to one part of the tree (a `Part` or its dotted path) and its children.
+    See the module docstring for `highlight`, `labels` and `section`."""
+    built = result if isinstance(result, Built) else getattr(result, "built", None)
+    if built is None:
+        raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
+    root = built
+    if part is not None:
+        built = _find(root, part)
+        if built is None:
+            raise AicadError(f"{part if isinstance(part, str) else part.path}: no such part in this build",
+                             code="bad-target")
+    names = [views] if isinstance(views, str) else list(views)
+    for name in names:
+        if name not in VIEWS:
+            raise AicadError(f"unknown view {name!r}; use one of {', '.join(VIEWS)}", code=BAD_ARGS)
+    try:
+        w, h = (int(c) for c in size)
+    except (TypeError, ValueError):
+        raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS) from None
+    if not (16 <= w <= 8192 and 16 <= h <= 8192):
+        raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS)
+
+    bodies = _bodies(built)
+    if not bodies:
+        raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")
+    maps = _face_maps(bodies)
+    highlighted: set = set()
+    markers: list = []
+    if isinstance(highlight, str) and highlight == "diagnostics":
+        box = _union_bounds([body.shape for _, body in bodies])
+        tol = max(0.05, 1e-4 * float(np.linalg.norm(np.subtract(box[3:], box[:3]))))
+        for point in _locations(result):
+            markers.append(point)
+            highlighted |= _nearest_faces(bodies, point, tol)
+    elif highlight is not None:
+        items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part)) else highlight
+        highlighted = _highlight(root, bodies, maps, items)
+
+    scene = _scene(bodies, highlighted, section, labels)
+    scene.markers = markers
+    font = ImageFont.load_default()
+    return [_draw_view(scene, name, (w, h), font) for name in names]

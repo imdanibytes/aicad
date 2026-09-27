@@ -18,7 +18,8 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
         part = feature._owner if feature._owner is not None else _recording.get()
         if part is None or value.owner is part:
             raise ModelError(
-                f"{value} is a port; use {value}.ref for its face", path=feature.path, source=feature._source
+                f"{value} is a port; use {value}.ref for its face", path=feature.path, code="bad-feature-args",
+                source=feature._source,
             )
         raise EncapsulationError(
             f"{value} is a port of the child part {value.owner.path}; a feature can only use {part.path}'s own "
@@ -26,7 +27,8 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
             path=feature.path, source=feature._source,
         )
     raise ModelError(
-        f"expected a face reference like self.base.top, got {value!r}", path=feature.path, source=feature._source
+        f"expected a face reference like self.base.top, got {value!r}", path=feature.path, code="bad-feature-args",
+        source=feature._source,
     )
 
 
@@ -102,7 +104,9 @@ class Holes(Feature):
 
     def check_complete(self) -> None:
         if self.face is None:
-            raise ModelError("Holes needs .through(face)", path=self.path, source=self._source)
+            raise ModelError(
+                "Holes needs .through(face)", path=self.path, code="bad-feature-args", source=self._source
+            )
 
 
 class Fillet(Feature):
@@ -115,7 +119,10 @@ class Fillet(Feature):
     def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
         super().__init__()
         if (edges_of is None) == (edges_between is None):
-            raise ModelError("Fillet needs exactly one of edges_of= or edges_between=", source=self._source)
+            raise ModelError(
+                "Fillet needs exactly one of edges_of= or edges_between=", code="bad-feature-args",
+                source=self._source,
+            )
         self.r = positive(r, "Fillet r", self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
 

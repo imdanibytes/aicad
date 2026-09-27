@@ -62,7 +62,9 @@ class Built:
     def owner_of(self, ref: Ref) -> "Built":
         built = self._find_owner(ref)
         if built is None:
-            raise ModelError(f"not part of {self.part.path}", path=str(ref), source=ref.node._source)
+            raise ModelError(
+                f"not part of {self.part.path}", path=str(ref), code="foreign-reference", source=ref.node._source
+            )
         return built
 
     def _find_owner(self, ref: Ref) -> "Built | None":
@@ -82,7 +84,7 @@ class Built:
         """Resolve a reference anywhere in this part tree to its faces."""
         built = self.owner_of(ref)
         if built.body is None:
-            raise ModelError(f"{built.part.path} has no body", path=str(ref), source=ref.node._source)
+            raise ModelError(f"{built.part.path} has no body", path=str(ref), code="needs-body", source=ref.node._source)
         return resolve(built.body.table, ref.tag)
 
     def solids(self) -> list[TaggedShape]:
@@ -106,7 +108,9 @@ class Built:
 
 def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
     if body is None:
-        raise ModelError(f"needs an existing body to use {ref}", path=feature.path, source=feature._source)
+        raise ModelError(
+            f"needs an existing body to use {ref}", path=feature.path, code="needs-body", source=feature._source
+        )
     return resolve(body.table, ref.tag)
 
 
@@ -191,7 +195,10 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)
-    raise ModelError(f"unsupported feature type {type(feature).__name__}", path=feature.path, source=feature._source)
+    raise ModelError(
+        f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
+        source=feature._source,
+    )
 
 
 def _mate_order(part: Part) -> list[Mate]:
@@ -210,7 +217,7 @@ def _mate_order(part: Part) -> list[Mate]:
         if m in chain:
             loop = chain[chain.index(m):] + [m]
             chain_text = " -> ".join(mate_target(part, x.moving).path for x in loop)
-            raise ModelError(f"mate cycle: {chain_text}", path=part.path, source=m._source)
+            raise ModelError(f"mate cycle: {chain_text}", path=part.path, code="mate-cycle", source=m._source)
         anchor_child = mate_target(part, m.anchor)
         before = placing.get(id(anchor_child)) if anchor_child is not None else None
         if before is not None:

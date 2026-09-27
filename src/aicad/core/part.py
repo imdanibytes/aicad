@@ -186,7 +186,7 @@ class Part(Node):
         return f"{self._owner.path}.{self._name}"
 
     def build(self) -> None:
-        raise ModelError(f"{type(self).__name__} must define build()", source=self._source)
+        raise ModelError(f"{type(self).__name__} must define build()", code="missing-build", source=self._source)
 
     def checks(self):
         """Part tests (spec §4.2): override to yield declarations from
@@ -285,7 +285,8 @@ class Part(Node):
                 self._check_local(ref, f"{feature.path} uses", feature._source)
                 if position.get(id(ref.node), i) >= i:
                     raise ModelError(
-                        f"{feature.path} uses {ref}, which is not earlier in the timeline", source=feature._source
+                        f"{feature.path} uses {ref}, which is not earlier in the timeline", code="timeline-order",
+                        source=feature._source,
                     )
 
     def __setattr__(self, name: str, value) -> None:
@@ -334,7 +335,9 @@ class Part(Node):
     def _check_local(self, ref: Ref, what: str, source: str | None) -> None:
         owner = ref.node._owner
         if owner is None:
-            raise ModelError(f"{what} {ref}: assign that feature to self.<name> first", source=source)
+            raise ModelError(
+                f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
+            )
         if owner is not self:
             port = next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
             if port is not None and owner._owner is self:
@@ -382,7 +385,7 @@ class Part(Node):
             raise ModelError(
                 "allow() can only be called inside build(), on the part being built (self.allow(...)); "
                 "an allow covers that part and its descendants",
-                path=self.path, source=source,
+                path=self.path, code="bad-allow", source=source,
             )
         if not isinstance(code, str) or code not in ALLOWABLE:
             why = (
@@ -482,10 +485,10 @@ def mate(anchor: Port, moving: Port) -> None:
     M3_HEATSET insert), or it is a `port-mismatch`."""
     part, source = _recording.get(), caller_source()
     if part is None:
-        raise ModelError("mate() can only be called inside build()", source=source)
+        raise ModelError("mate() can only be called inside build()", code="bad-mate", source=source)
     for p in (anchor, moving):
         if not isinstance(p, Port):
-            raise EncapsulationError(f"mate() takes ports, got {p}", path=part.path, source=source)
+            raise ModelError(f"mate() takes ports, got {p}", path=part.path, code="bad-mate", source=source)
 
     def target(port: Port) -> "Part | None":
         owner = mate_target(part, port)
@@ -503,9 +506,14 @@ def mate(anchor: Port, moving: Port) -> None:
             source=source,
         )
     if anchor_child is moving_child:
-        raise ModelError(f"cannot mate {moving_child.path} to itself", path=part.path, source=source)
+        raise ModelError(
+            f"cannot mate {moving_child.path} to itself", path=part.path, code="bad-mate", source=source
+        )
     if any(mate_target(part, m.moving) is moving_child for m in part._mates):
-        raise ModelError(f"{moving_child.path} is already placed by another mate", path=part.path, source=source)
+        raise ModelError(
+            f"{moving_child.path} is already placed by another mate", path=part.path, code="bad-mate",
+            source=source,
+        )
     if anchor.hardware is not None and moving.hardware is not None and _bolt(anchor.hardware) != _bolt(moving.hardware):
         raise ModelError(
             f"{anchor} ({_hardware_text(anchor.hardware)}) mated to {moving} ({_hardware_text(moving.hardware)})",

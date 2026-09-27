@@ -34,6 +34,10 @@ STOPPING = frozenset({
     "nondeterministic-build",
     # the build worker (`aicad.client`, spec §5.6): OpenCascade crashed, or a build took too long
     "kernel-crash", "kernel-timeout",
+    # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
+    "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
+    "not-a-check", "unsupported-check",
 })
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and

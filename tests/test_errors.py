@@ -116,7 +116,7 @@ def test_own_port_passed_to_on_suggests_ref():
 
     with pytest.raises(ModelError) as exc:
         Perched().record()
-    assert exc.value.code == "model-error"
+    assert exc.value.code == "bad-feature-args"
     assert str(exc.value) == "perched.cap: perched.top is a port; use perched.top.ref for its face"
 
 
@@ -178,7 +178,7 @@ def test_holes_without_through():
 
     with pytest.raises(ModelError) as exc:
         Bare().record()
-    assert exc.value.code == "model-error"
+    assert exc.value.code == "bad-feature-args"
     assert str(exc.value) == "bare.hole: Holes needs .through(face)"
 
 

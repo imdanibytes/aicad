@@ -119,7 +119,7 @@ def test_mate_requires_child_ports():
             self.right = Plate()
             mate(self.left.base.top, self.right.bottom)
 
-    with pytest.raises(EncapsulationError, match="mate\\(\\) takes ports"):
+    with pytest.raises(ModelError, match="mate\\(\\) takes ports"):
         Bad().record()
 
 

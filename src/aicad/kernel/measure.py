@@ -97,12 +97,14 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
             declared_by = []
         elif not hasattr(declared_by, "__iter__"):
             raise ModelError(
-                f"checks() must yield check declarations like min_wall(), got {declared_by!r}", source=part._source
+                f"checks() must yield check declarations like min_wall(), got {declared_by!r}", code="not-a-check",
+                source=part._source,
             )
         for decl in declared_by:
             if not isinstance(decl, Declaration):
                 raise ModelError(
-                    f"checks() must yield check declarations like min_wall(), got {decl!r}", source=part._source
+                    f"checks() must yield check declarations like min_wall(), got {decl!r}", code="not-a-check",
+                    source=part._source,
                 )
             declared.append(decl)
     except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
@@ -143,7 +145,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
         return _result(node, decl, FAIL, f"{decl.label}: the kernel failed to measure this check ({err})")
-    raise ModelError(f"unsupported check {type(decl).__name__}", path=node.part.path, source=decl.source)
+    raise ModelError(
+        f"unsupported check {type(decl).__name__}", path=node.part.path, code="unsupported-check", source=decl.source
+    )
 
 
 def _names(message: str, path: str) -> bool:
@@ -204,7 +208,7 @@ def _local_bodies(node: Built):
 def _shape(built: Built):
     solids = built.solids()
     if not solids:
-        raise ModelError(f"{built.part.path} has no body to measure", path=built.part.path)
+        raise ModelError(f"{built.part.path} has no body to measure", path=built.part.path, code="needs-body")
     return built.shape
 
 

@@ -89,7 +89,7 @@ def test_mate_still_requires_ports_of_self_or_its_children():
             self.right = Pin()
             mate(self.left.body.top, self.right.tip)
 
-    with pytest.raises(EncapsulationError, match=r"mate\(\) takes ports"):
+    with pytest.raises(ModelError, match=r"mate\(\) takes ports"):
         Bad().record()
 
 

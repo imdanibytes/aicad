@@ -792,7 +792,7 @@ def test_a_check_failed_by_an_aicad_error_carries_its_code():
     (r,) = [r for r in run(Nosy()) if r.path == "nosy"]
     assert r.code == "encapsulation"
     assert only(run(Broken()), "checks").code == "bad-check"
-    assert only(run(Junk()), "checks").code == "model-error"
+    assert only(run(Junk()), "checks").code == "not-a-check"
     assert only(run(Shelf()), "screw reach").code is None  # failed, but not by an error
 
 

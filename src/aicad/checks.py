@@ -139,7 +139,9 @@ class Check(Declaration):
 
 def _part(value: object, what: str, source: str | None) -> Part:
     if not isinstance(value, Part):
-        raise ModelError(f"{what}: expected a child Part like self.lid, got {value!r}", source=source)
+        raise ModelError(
+            f"{what}: expected a child Part like self.lid, got {value!r}", code="not-a-child", source=source
+        )
     return value
 
 
@@ -192,5 +194,5 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     """A custom test: passes when `ok` is truthy."""
     source = caller_source()
     if not isinstance(name, str) or not name:
-        raise ModelError(f"check() needs a non-empty name, got {name!r}", source=source)
+        raise ModelError(f"check() needs a non-empty name, got {name!r}", code="bad-check-args", source=source)
     return Check(bool(ok), measured, expected, name=name, source=source)

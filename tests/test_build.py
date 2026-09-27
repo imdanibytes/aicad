@@ -476,7 +476,7 @@ def test_allow_raises_model_error_directly():
     part.record()
     with pytest.raises(AicadError) as exc:
         part.allow("thin-wall", reason="later")
-    assert exc.value.code == "model-error"
+    assert exc.value.code == "bad-allow"
     assert "inside build()" in str(exc.value)
 
 

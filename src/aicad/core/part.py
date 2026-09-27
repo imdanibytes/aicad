@@ -123,6 +123,10 @@ class Part(Node):
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         cls._source = _class_source(cls)
+        # The module object the class was defined in, while it runs: the
+        # build cache keys on the bytes that module executed, and refuses a
+        # class whose module a later load has replaced.
+        cls._defining_module = sys.modules.get(cls.__module__)
         specs = dict(cls._param_specs)
         for name, annotation in _annotations(cls).items():
             if annotation in (Length, Angle):
@@ -155,6 +159,13 @@ class Part(Node):
         object.__setattr__(self, "_mates", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_recorded", False)
+        # Public non-param attributes set from outside this part's own
+        # build() (`part.extra = 4`, or a parent's `self.child.extra = 4`):
+        # external state, which the build cache keys on and a fresh copy keeps.
+        object.__setattr__(self, "_external", {})
+        # `(path, sha256)` of each project data file `read_project_file()`
+        # read while this part recorded.
+        object.__setattr__(self, "_data_deps", [])
         for name, (kind, meta, default) in self._param_specs.items():
             value = overrides.get(name, default)
             what = f"{type(self).__name__}.{name}"
@@ -188,6 +199,7 @@ class Part(Node):
         it fails, nothing is kept, so the next access runs it (and fails) again."""
         if not self._recorded:
             object.__setattr__(self, "_recorded", True)
+            object.__setattr__(self, "_data_deps", [])
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
@@ -222,6 +234,7 @@ class Part(Node):
         object.__setattr__(self, "_mates", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_recorded", False)
+        object.__setattr__(self, "_data_deps", [])
 
     def _check_timeline(self) -> None:
         """Re-check every feature's inputs once `build()` is done: `.on()` or
@@ -259,6 +272,9 @@ class Part(Node):
                 overrides = _overrides.get()
                 if overrides is not None:
                     overrides.apply(value)
+        elif (not name.startswith("_") and name not in self._param_specs and not isinstance(value, Node)
+              and _recording.get() is not self):
+            self._external[name] = value
         object.__setattr__(self, name, value)
 
     def __getattr__(self, name: str):

@@ -13,6 +13,7 @@ from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
+from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
@@ -234,11 +235,18 @@ def _own_body(part: Part) -> TaggedShape | None:
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedShape | None:
     """`part`'s local body from `cache` if its key hits, else evaluated and
-    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`."""
-    key = cache.key(part, active_profile(), memo)
+    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`.
+
+    The key uses the profile `part` was recorded under; a part recorded
+    under another profile than the active one is evaluated, never cached.
+    A miss returns its frames pruned as a hit's are, so both look alike."""
+    recorded = part.__dict__.get("_profile")
+    key = cache.key(part, recorded, memo) if recorded == active_profile() else None
     hit, body = cache.load(part, key) if key is not None else (False, None)
     if not hit:
         body = _own_body(part)
+        if body is not None:
+            body = prune_frames(body)
         if key is not None:
             cache.store(part, key, body)
     if stats is not None:

@@ -8,19 +8,39 @@ mates are re-applied on every build, which is cheap. Entries are
 `part_key(part, profile)` is a sha256 over `key_material()`:
 
 - `class`: the part class's qualname;
-- `module`: its module file (relative to the project root when under it);
-- `sources`: `[path, sha256]` of the module file and of every file under
-  the project root it imports, transitively (an AST scan of `import` and
-  `from` statements, wherever they appear in the file);
+- `root`: the load root (`__aicad_root__` of the module, as `build_file` /
+  `load_part_class` loaded it; else `find_root()` of the module file);
+- `module`: the module file (relative to the root when under it);
+- `sources`: `[path, sha256]` of the module file and of every project
+  file it imports, transitively. Import statements are found by an AST
+  scan (anywhere in the file, function bodies too) and each imported name
+  is resolved to its real file through `sys.modules`, else by looking for
+  the file; a file counts when it lies under the root or next to the
+  importing file (a script-style `import dims`), never in the standard
+  library or installed packages. The digest is of the bytes the module
+  executed (`__aicad_sha256__`), which must still match the file on disk;
+- `class_state`: `[Class.name, repr]` of the public data attributes of the
+  part's own classes (not aicad's), e.g. a `W = 5 * mm` another module
+  may have reassigned;
 - `params`: the resolved params, `[name, repr(value)]` sorted by name
   (`repr`, not `str`: `str(1.6000001 * mm)` is `"1.6mm"`);
-- `profile`: a canonical dump of the profile's fields;
-- `versions`: aicad, build123d and OCP, a digest of the catalog data, and
+- `external`: `[name, repr(value)]` of the part's external state, the
+  public non-param attributes set on it from outside its own `build()`;
+- `data`: `[path, sha256]` of project data files read with
+  `aicad.read_project_file()`, by the part while it recorded or by one of
+  its source modules at import time;
+- `profile`: a canonical dump of the profile the part was recorded under;
+- `versions`: aicad's version and a digest of the source bytes of the whole
+  aicad package (engine and catalog), build123d's and OCP's versions, and
   the entry format;
 - `children`: `[name, key]` of each child part, sorted by name.
 
-A part whose class has no source file (defined by `exec`, or at a REPL) has
-no key (`None`) and is never cached, nor is any ancestor of it.
+A part has no key (`None`, never cached, nor is any ancestor of it) when
+its class has no source file (defined by `exec`, or at a REPL), when its
+module was replaced by a later load, when a source file changed on disk
+since it was executed, or when an import that looks like a project module
+(its first name is a file or directory under the root or next to the
+importer) cannot be resolved.
 
 `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as
 `<dir>/<key>.aicb`, written atomically. `BuildCache.for_root(root)` uses
@@ -28,6 +48,7 @@ no key (`None`) and is never cached, nor is any ancestor of it.
 miss; the cache never raises."""
 import ast
 import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -37,13 +58,21 @@ from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
 
+from aicad.core.graph import Node
 from aicad.core.part import Part
+from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_tagged
 from aicad.kernel.tagged import TaggedShape
 from aicad.profile import Profile
-from aicad.project import find_root
+from aicad.project import _file_data, _protected, _under, find_root
 
 SUFFIX = ".aicb"
+
+
+class _Uncacheable(AicadError):
+    """Internal: this part cannot be keyed safely; it is built, not cached."""
+
+    code = "cache-mismatch"
 
 
 # --- versions ------------------------------------------------------------------------------------
@@ -56,34 +85,31 @@ def _version(dist: str) -> str:
         return "unknown"
 
 
+def _package_sources() -> list[tuple[str, bytes]]:
+    """`(relative path, bytes)` of every file of the aicad package."""
+    base = Path(_PACKAGE)
+    files = [p for p in base.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    return sorted((p.relative_to(base).as_posix(), p.read_bytes()) for p in files)
+
+
 @lru_cache(maxsize=1)
 def _versions() -> dict[str, object]:
+    """Computed once per process."""
     import OCP
 
-    from aicad.catalog.data import ITEMS
-
+    digest = hashlib.sha256()
+    for rel, data in _package_sources():
+        digest.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
     return {
         "aicad": _version("aicad"),
+        "aicad_source": digest.hexdigest(),
         "build123d": _version("build123d"),
         "OCP": getattr(OCP, "__version__", "unknown"),
-        "catalog": hashlib.sha256(repr(ITEMS).encode()).hexdigest(),
         "format": FORMAT,
     }
 
 
 # --- source files --------------------------------------------------------------------------------
-
-
-def _class_file(cls: type) -> Path | None:
-    """The file `cls` was defined in, or None if it has no real one."""
-    module = sys.modules.get(cls.__module__)
-    file = getattr(module, "__file__", None)
-    if not file:
-        source = vars(cls).get("_source")
-        file = source.rpartition(":")[0] if isinstance(source, str) else None
-    if not file or not os.path.isfile(file):
-        return None
-    return Path(file).resolve()
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -94,74 +120,112 @@ def _within(path: Path, root: Path) -> bool:
     return True
 
 
-def _module_files(names: list[str], base: Path) -> list[Path]:
-    """Files importing the dotted `names` from directory `base` runs: each
-    package's `__init__.py` along the way, and the module file itself."""
-    out, directory = [], base
-    for i, name in enumerate(names):
-        package = directory / name
-        if (package / "__init__.py").is_file():
-            out.append(package / "__init__.py")
-        if i == len(names) - 1 and (directory / f"{name}.py").is_file():
-            out.append(directory / f"{name}.py")
-        directory = package
-    return out
-
-
-def _imported_files(file: Path, text: bytes, root: Path) -> list[Path]:
-    """The files under `root` that `file`'s import statements can load."""
-    try:
-        tree = ast.parse(text, filename=str(file))
-    except (SyntaxError, ValueError):
-        return []  # it cannot have been imported either; its bytes are still hashed
-    found: list[Path] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                found += _module_files(alias.name.split("."), root)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = file.parent
-                for _ in range(node.level - 1):
-                    base = base.parent
-            else:
-                base = root
-            module = node.module.split(".") if node.module else []
-            if module:
-                found += _module_files(module, base)
-            for alias in node.names:
-                if alias.name != "*":
-                    found += _module_files(module + [alias.name], base)
-    return [f.resolve() for f in found if _within(f.resolve(), root)]
-
-
-_scans: dict[tuple[str, str], tuple[Path, ...]] = {}
-
-
-def _sources(file: Path, root: Path) -> list[list[str]] | None:
-    """`[path, sha256]` for `file` and every project file it imports,
-    transitively, sorted by path. None if one cannot be read."""
-    digests: dict[Path, str] = {}
-    todo = [file]
-    while todo:
-        current = todo.pop()
-        if current in digests:
-            continue
-        try:
-            text = current.read_bytes()
-        except OSError:
-            return None
-        digest = hashlib.sha256(text).hexdigest()
-        digests[current] = digest
-        scan = _scans.get((str(current), digest))
-        if scan is None:
-            scan = _scans[(str(current), digest)] = tuple(_imported_files(current, text, root))
-        todo += [f for f in scan if f not in digests]
-    return sorted([_display(f, root), d] for f, d in digests.items())
-
-
 def _display(file: Path, root: Path) -> str:
     return file.relative_to(root).as_posix() if _within(file, root) else file.as_posix()
+
+
+class _Scan:
+    """The project files one module pulls in, for one key computation."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.protected = _protected()
+
+    def project_file(self, file: str | os.PathLike | None, importer_dir: Path) -> Path | None:
+        """`file` resolved, if it is a project Python file: under the root or
+        next to the importer, and not in the standard library, an installed
+        package or aicad."""
+        if not file or not str(file).endswith(".py"):
+            return None
+        path = Path(file).resolve()
+        if _under(str(path), self.protected):
+            return None
+        return path if _within(path, self.root) or path.parent == importer_dir else None
+
+    def lookup(self, name: str | None, parts: list[str], dirs: list[Path], required: bool,
+               importer_dir: Path) -> list[tuple[Path, object]]:
+        """The project file `name` imports: its module in `sys.modules`, else
+        the file `parts` names in one of `dirs`. An unresolvable `required`
+        name that looks like a project module (its first part is a file or
+        directory in `dirs`) makes the part uncacheable."""
+        module = sys.modules.get(name) if name else None
+        if module is not None:
+            path = self.project_file(getattr(module, "__file__", None), importer_dir)
+            return [(path, module)] if path is not None else []
+        for directory in dirs:
+            *packages, last = parts
+            base = directory.joinpath(*packages)
+            for candidate in (base / f"{last}.py", base / last / "__init__.py"):
+                if candidate.is_file():
+                    path = self.project_file(candidate, importer_dir)
+                    return [(path, None)] if path is not None else []
+        first = parts[0]
+        if required and any((d / first).is_dir() or (d / f"{first}.py").is_file() for d in dirs):
+            raise _Uncacheable(f"cannot resolve the project import {name or '.'.join(parts)}")
+        return []
+
+    def imports(self, file: Path, text: bytes, module) -> list[tuple[Path, object]]:
+        try:
+            tree = ast.parse(text, filename=str(file))
+        except (SyntaxError, ValueError):
+            return []  # it cannot have been imported either; its bytes are still hashed
+        here = file.parent
+        top = [self.root, here]
+        found: list[tuple[Path, object]] = []
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    names = alias.name.split(".")
+                    for i in range(1, len(names) + 1):
+                        found += self.lookup(".".join(names[:i]), names[:i], top, True, here)
+            elif isinstance(node, ast.ImportFrom):
+                wanted = node.module.split(".") if node.module else []
+                aliases = [a.name for a in node.names if a.name != "*"]
+                if node.level == 0:
+                    for i in range(1, len(wanted) + 1):
+                        found += self.lookup(".".join(wanted[:i]), wanted[:i], top, True, here)
+                    for alias in aliases:
+                        found += self.lookup(".".join(wanted + [alias]), wanted + [alias], top, False, here)
+                    continue
+                base = here
+                for _ in range(node.level - 1):
+                    base = base.parent
+                absolute = None
+                package = getattr(module, "__package__", None) if module is not None else None
+                if package:
+                    try:
+                        absolute = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+                    except ImportError:
+                        absolute = None
+                if wanted:
+                    found += self.lookup(absolute, wanted, [base], True, here)
+                for alias in aliases:
+                    name = f"{absolute}.{alias}" if absolute else None
+                    found += self.lookup(name, wanted + [alias], [base], False, here)
+        return found
+
+    def sources(self, module) -> tuple[list[list[str]], dict[str, str]]:
+        """`[path, sha256]` of `module`'s file and every project file it
+        imports, transitively, and the data files those read at import."""
+        digests: dict[Path, str] = {}
+        data: dict[str, str] = {}
+        todo: list[tuple[Path, object]] = [(Path(module.__file__).resolve(), module)]
+        while todo:
+            file, mod = todo.pop()
+            if file in digests:
+                continue
+            try:
+                text = file.read_bytes()
+            except OSError as err:
+                raise _Uncacheable(f"cannot read {file}") from err
+            digest = hashlib.sha256(text).hexdigest()
+            executed = getattr(mod, "__aicad_sha256__", None) if mod is not None else None
+            if executed is not None and executed != digest:
+                raise _Uncacheable(f"{file} changed on disk since it was executed")
+            digests[file] = digest
+            data.update(_file_data.get(os.path.realpath(file), {}))
+            todo += [(f, m) for f, m in self.imports(file, text, mod) if f not in digests]
+        return sorted([_display(f, self.root), d] for f, d in digests.items()), data
 
 
 # --- the key -------------------------------------------------------------------------------------
@@ -177,29 +241,62 @@ def _profile_dump(profile: Profile) -> list[list[object]]:
     return [[f.name, _canonical(getattr(profile, f.name))] for f in sorted(fields(profile), key=lambda f: f.name)]
 
 
+def _class_state(cls: type) -> list[list[str]]:
+    """Public data attributes of `cls` and its bases outside aicad."""
+    out = []
+    for klass in cls.__mro__:
+        module = getattr(klass, "__module__", "")
+        if klass is object or module == "aicad" or module.startswith("aicad."):
+            continue
+        for name, value in sorted(vars(klass).items()):
+            if name.startswith("_") or callable(value) or hasattr(type(value), "__get__"):
+                continue
+            out.append([f"{klass.__qualname__}.{name}", repr(value)])
+    return out
+
+
+def _defining_module(cls: type):
+    """The module `cls` was defined in, if it is still the live one."""
+    module = vars(cls).get("_defining_module")
+    if module is None or sys.modules.get(cls.__module__) is not module:
+        return None
+    file = getattr(module, "__file__", None)
+    return module if file and os.path.isfile(file) else None
+
+
 def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict | None:
     """Everything `part_key()` hashes, JSON-ready (see the module
-    docstring), or None if `part` or a descendant has no source file."""
+    docstring), or None if `part` or a descendant cannot be keyed."""
     memo = {} if memo is None else memo
     cls = type(part)
-    file = _class_file(cls)
-    if file is None:
+    module = _defining_module(cls)
+    if module is None:
         return None
-    root = find_root(file)
-    sources = _sources(file, root)
-    if sources is None:
+    part.record()
+    file = Path(module.__file__).resolve()
+    root_text = getattr(module, "__aicad_root__", None)
+    root = Path(root_text).resolve() if root_text else find_root(file)
+    try:
+        sources, data = _Scan(root).sources(module)
+    except _Uncacheable:
         return None
+    data.update(dict(part.__dict__.get("_data_deps", ())))
     children = []
     for name, child in sorted(part.children.items()):
         key = part_key(child, profile, memo)
         if key is None:
             return None
         children.append([name, key])
+    external = part.__dict__.get("_external", {})
     return {
         "class": cls.__qualname__,
+        "root": str(root),
         "module": _display(file, root),
         "sources": sources,
+        "class_state": _class_state(cls),
         "params": sorted([name, repr(value)] for name, value in part.params().items()),
+        "external": sorted([name, repr(value)] for name, value in external.items() if not isinstance(value, Node)),
+        "data": sorted([path, digest] for path, digest in data.items()),
         "profile": _profile_dump(profile),
         "versions": _versions(),
         "children": children,

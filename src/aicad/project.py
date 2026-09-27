@@ -21,6 +21,14 @@ Relative imports inside the target file (`from . import pcb`) are not
 supported: its synthetic parent package is never registered. Import other
 project modules absolutely, from the root (`from parts.pcb import Pcb`).
 
+Each module this loader executes carries `__aicad_sha256__` (the sha256
+of the exact bytes it ran) and `__aicad_root__` (the load root), which the
+build cache keys on (`aicad.cache`).
+
+`read_project_file(path)`: read a data file of the project, recorded as a
+dependency of the part recording (or, at import time, of the module
+reading it), so the build cache sees it change (spec §5.4).
+
 Overrides: keys are dotted parameter paths from the root part,
 `enclosure.lid.thickness`, or a bare name for a root parameter (`wall`).
 Values are strings: a quantity (`"3mm"`, `"30deg"`) or a catalog item name
@@ -35,11 +43,12 @@ import site
 import sys
 import sysconfig
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build
 from aicad.catalog.data import ITEMS
-from aicad.core.part import ParamError, Part, _snake
+from aicad.core.part import ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.errors import _PACKAGE, AicadError
@@ -136,14 +145,32 @@ def _purge() -> None:
         if module is not None and not any(_under(f, protected) for f in _module_files(module)):
             del sys.modules[name]
     _loaded.clear()
+    _file_data.clear()
 
 
 class _FreshLoader(importlib.machinery.SourceFileLoader):
     """Compiles from source every time: no bytecode cache read or written,
-    so an edit is seen even within the same second and at the same size."""
+    so an edit is seen even within the same second and at the same size.
+    The module gets `__aicad_sha256__` (of the bytes it executed) and
+    `__aicad_root__` (the load root) before it runs."""
+
+    root: Path | None = None
 
     def get_code(self, fullname):
         return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+
+    def exec_module(self, module):
+        data = self.get_data(self.path)
+        module.__aicad_sha256__ = hashlib.sha256(data).hexdigest()
+        if self.root is not None:
+            module.__aicad_root__ = str(self.root)
+        exec(compile(data, self.path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102 - the user's module
+
+
+def _fresh_loader(name: str, path: str, root: Path) -> _FreshLoader:
+    loader = _FreshLoader(name, path)
+    loader.root = root
+    return loader
 
 
 class _ProjectFinder(importlib.abc.MetaPathFinder):
@@ -166,7 +193,7 @@ class _ProjectFinder(importlib.abc.MetaPathFinder):
         if any(_under(p, self.protected) for p in locations):
             return None
         if isinstance(spec.loader, importlib.machinery.SourceFileLoader):
-            spec.loader = _FreshLoader(spec.loader.name, spec.loader.path)
+            spec.loader = _fresh_loader(spec.loader.name, spec.loader.path, self.root)
         _loaded.add(fullname)
         return spec
 
@@ -181,9 +208,11 @@ def _project_imports(root: Path):
     finder = _ProjectFinder(root)
     sys.path.insert(0, str(root))
     sys.meta_path.insert(0, finder)
+    token = _project_root.set(root)
     try:
         yield
     finally:
+        _project_root.reset(token)
         if finder in sys.meta_path:
             sys.meta_path.remove(finder)
         if str(root) in sys.path:
@@ -211,7 +240,7 @@ def _import_error(err: BaseException, file: str) -> ProjectError:
 
 def _import(path: Path, root: Path, file: str):
     name = _module_name(path, root)
-    loader = _FreshLoader(name, str(path))
+    loader = _fresh_loader(name, str(path), root)
     spec = importlib.util.spec_from_file_location(name, path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
@@ -282,6 +311,74 @@ def load_part_class(target: str, root: str | os.PathLike | None = None) -> type[
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
         return _load(file, name, path, root)
+
+
+# --- project data files --------------------------------------------------------------------------
+
+# The root of the load running now (`build_file`, `load_part_class`).
+_project_root: ContextVar[Path | None] = ContextVar("project_root", default=None)
+
+# Data files read at import time: `module file -> {path: sha256}`, for the
+# build cache to key on alongside that module's source. Cleared by `_purge()`.
+_file_data: dict[str, dict[str, str]] = {}
+
+
+class ProjectPathError(AicadError):
+    """`read_project_file()` of a path outside the project root, or of a
+    file that cannot be read."""
+
+    code = "bad-project-path"
+
+
+def _reading_root(caller_globals: dict, caller_file: str | None) -> Path:
+    """The project root for a read: that of the module reading (as loaded),
+    else of the running load, else `find_root()` of the reading file."""
+    root = caller_globals.get("__aicad_root__")
+    if root:
+        return Path(root).resolve()
+    root = _project_root.get()
+    if root is not None:
+        return Path(root).resolve()
+    return find_root(caller_file if caller_file and not caller_file.startswith("<") else Path.cwd())
+
+
+def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | bytes:
+    """The contents of the project file `path` (relative to the project
+    root), as text (`mode="text"`, UTF-8) or bytes (`mode="bytes"`).
+
+    The read is a dependency of the part whose `build()` is running (or,
+    outside one, of the module reading it), so the build cache rebuilds
+    when the file changes. Read project data only this way: a plain
+    `open()` is invisible to the cache (spec §5.4). A path outside the
+    root, or an unreadable file, is a `bad-project-path` error."""
+    caller = sys._getframe(1)
+    caller_file = caller.f_code.co_filename
+    source = f"{caller_file}:{caller.f_lineno}"
+    if mode not in ("text", "bytes"):
+        raise ProjectPathError(f"mode must be 'text' or 'bytes', got {mode!r}", path=str(path), source=source)
+    root = _reading_root(caller.f_globals, caller_file)
+    full = (root / path).resolve()
+    try:
+        rel = full.relative_to(root).as_posix()
+    except ValueError:
+        raise ProjectPathError(f"is outside the project root {root}", path=str(path), source=source) from None
+    try:
+        data = full.read_bytes()
+    except OSError as err:
+        raise ProjectPathError(f"cannot read it ({err.strerror or type(err).__name__})", path=str(path),
+                               source=source) from None
+    digest = hashlib.sha256(data).hexdigest()
+    part = _recording.get()
+    if part is not None:
+        part._data_deps.append((rel, digest))
+    elif caller_file and not caller_file.startswith("<"):
+        _file_data.setdefault(os.path.realpath(caller_file), {})[rel] = digest
+    if mode == "bytes":
+        return data
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ProjectPathError("is not UTF-8 text; use mode='bytes'", path=str(path), source=source) from None
 
 
 # --- overrides -----------------------------------------------------------------------------------

@@ -170,10 +170,11 @@ def test_a_part_without_a_source_file_is_never_cached():
 
 def test_key_material_names_every_input():
     material = key_material(Base(), Profile())
-    assert set(material) == {"class", "module", "sources", "params", "profile", "versions", "children"}
+    assert set(material) == {"class", "root", "module", "sources", "class_state", "params", "external", "data",
+                             "profile", "versions", "children"}
     assert material["class"] == "Base"
     assert material["module"].endswith("test_cache.py")
-    assert set(material["versions"]) >= {"aicad", "build123d", "OCP", "catalog", "format"}
+    assert set(material["versions"]) >= {"aicad", "aicad_source", "build123d", "OCP", "format"}
     assert [name for name, _ in material["children"]] == ["board", "cap"]
     assert part_key(Base(), Profile()) == part_key(Base(), Profile())
     assert len(part_key(Base(), Profile())) == 64
@@ -401,3 +402,446 @@ def test_overrides_on_a_recorded_part_use_a_fresh_copy(project):
     assert width(second) == pytest.approx(25)
     assert second.built.part is not part
     assert first.built.faces(part.floor.top)  # the first result is untouched
+
+
+# --- fix round 1: stale hits -----------------------------------------------------------------------
+
+
+def _project(root: Path, files: dict[str, str], toml: bool = True) -> Path:
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text))
+    if toml:
+        (root / "project.toml").write_text("")
+    return root
+
+
+def _stats(root, target, cache, **kwargs):
+    result = build_file(target, root=root, cache=cache, **kwargs)
+    assert result.ok, str(result)
+    fresh = build_file(target, root=root, **kwargs)
+    assert fingerprint(result.built) == fingerprint(fresh.built), "a stale hit"
+    return paths(result)
+
+
+DIMS_A = """
+from aicad import Box, Part, mm
+from parts.dims import W
+
+
+class A(Part):
+    def build(self):
+        self.b = Box(W, 10 * mm, 10 * mm)
+"""
+
+
+def test_imports_resolve_against_an_explicit_root_without_project_toml(tmp_path):
+    root = _project(tmp_path / "p", {"parts/dims.py": "from aicad import mm\nW = 5 * mm\n", "parts/a.py": DIMS_A},
+                    toml=False)
+    cache = BuildCache(None)
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+    (root / "parts" / "dims.py").write_text("from aicad import mm\nW = 7 * mm\n")
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+    assert _stats(root, "parts/a.py", cache) == (["a"], [])
+
+
+def test_a_script_style_sibling_import_is_keyed(tmp_path, monkeypatch):
+    """`import cachetest_dims` next to the part file, on sys.path the way a
+    script's own directory is, below a project root that does not hold it."""
+    root = _project(tmp_path / "p", {
+        "parts/cachetest_dims.py": "from aicad import mm\nW = 5 * mm\n",
+        "parts/cachetest_sib.py": """
+            from aicad import Box, Part, mm
+            import cachetest_dims
+
+
+            class Sib(Part):
+                def build(self):
+                    self.b = Box(cachetest_dims.W, 10 * mm, 10 * mm)
+        """,
+    })
+    monkeypatch.syspath_prepend(str(root / "parts"))
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # an edit within the second must be seen
+
+    def load():
+        for name in ("cachetest_sib", "cachetest_dims"):
+            sys.modules.pop(name, None)
+        import importlib
+
+        return importlib.import_module("cachetest_sib").Sib
+
+    try:
+        cache = BuildCache(None)
+        assert paths(build(load()(), cache=cache)) == ([], ["sib"])
+        (root / "parts" / "cachetest_dims.py").write_text("from aicad import mm\nW = 7 * mm\n")
+        result = build(load()(), cache=cache)
+        assert paths(result) == ([], ["sib"])
+        assert bounds(result.built.body.shape)[3] - bounds(result.built.body.shape)[0] == pytest.approx(7)
+    finally:
+        for name in ("cachetest_sib", "cachetest_dims"):
+            sys.modules.pop(name, None)
+
+
+def test_a_function_local_import_is_keyed(tmp_path):
+    root = _project(tmp_path / "p", {
+        "lib/__init__.py": "",
+        "lib/k.py": "from aicad import mm\nW = 5 * mm\n",
+        "parts/a.py": """
+            from aicad import Box, Part, mm
+
+
+            class A(Part):
+                def build(self):
+                    from lib.k import W
+                    self.b = Box(W, 10 * mm, 10 * mm)
+        """,
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/a.py", cache)
+    (root / "lib" / "k.py").write_text("from aicad import mm\nW = 7 * mm\n")
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+
+
+def test_an_unresolvable_project_import_is_not_cached(tmp_path):
+    root = _project(tmp_path / "p", {
+        "lib/__init__.py": "",
+        "parts/a.py": """
+            from aicad import Box, Part, mm
+            try:
+                from lib.missing import W
+            except ImportError:
+                W = 5 * mm
+
+
+            class A(Part):
+                def build(self):
+                    self.b = Box(W, 10 * mm, 10 * mm)
+        """,
+    })
+    cache = BuildCache(None)
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+
+
+def test_a_class_attribute_set_by_another_module_is_keyed(tmp_path):
+    asm = """
+        from aicad import Part, mm
+        from parts.a import A
+        A.W = {w} * mm
+
+
+        class Asm(Part):
+            def build(self):
+                self.a = A()
+    """
+    root = _project(tmp_path / "p", {
+        "parts/a.py": """
+            from aicad import Box, Part, mm
+
+
+            class A(Part):
+                W = 5 * mm
+
+                def build(self):
+                    self.b = Box(self.W, 10 * mm, 10 * mm)
+        """,
+        "parts/asm.py": asm.format(w=5),
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/asm.py", cache)
+    (root / "parts" / "asm.py").write_text(textwrap.dedent(asm.format(w=9)))
+    assert _stats(root, "parts/asm.py", cache) == ([], ["asm", "asm.a"])
+
+
+def test_the_aicad_package_source_is_keyed(monkeypatch):
+    import aicad.cache as cache_module
+
+    before = part_key(Cap(), Profile())
+    real = cache_module._package_sources()
+    edited = [(rel, data + b"\n# CLEARANCE edited\n" if rel == "catalog/data.py" else data) for rel, data in real]
+    assert edited != real
+    monkeypatch.setattr(cache_module, "_package_sources", lambda: edited)
+    cache_module._versions.cache_clear()
+    try:
+        assert part_key(Cap(), Profile()) != before
+    finally:
+        monkeypatch.undo()
+        cache_module._versions.cache_clear()
+    assert part_key(Cap(), Profile()) == before
+
+
+A5 = """
+from aicad import Box, Part, mm
+
+
+class A(Part):
+    def build(self):
+        self.b = Box(5 * mm, 10 * mm, 10 * mm)
+"""
+
+
+def test_a_source_edited_after_loading_is_not_cached(tmp_path):
+    from aicad.project import load_part_class
+
+    root = _project(tmp_path / "p", {"parts/a.py": A5})
+    directory = tmp_path / "cache"
+    cls = load_part_class("parts/a.py", root=root)
+    (root / "parts" / "a.py").write_text(A5.replace("5 * mm", "9 * mm"))
+    cache = BuildCache(directory)
+    stale = build(cls(), cache=cache)
+    assert paths(stale) == ([], ["a"])
+    assert part_key(cls(), Profile()) is None
+    assert not directory.exists() or not list(directory.iterdir())
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])  # nothing poisoned
+
+
+def test_a_class_from_an_earlier_load_is_not_cached(tmp_path):
+    from aicad.project import load_part_class
+
+    root = _project(tmp_path / "p", {"parts/a.py": DIMS_A, "parts/dims.py": "from aicad import mm\nW = 5 * mm\n"})
+    old = load_part_class("parts/a.py", root=root)
+    (root / "parts" / "dims.py").write_text("from aicad import mm\nW = 7 * mm\n")
+    load_part_class("parts/a.py", root=root)  # a newer load of the same files
+    assert part_key(old(), Profile()) is None
+
+
+EXTRA_A = """
+from aicad import Box, Part, mm
+
+
+class A(Part):
+    extra = 0
+
+    def build(self):
+        self.b = Box((5 + self.extra) * mm, 10 * mm, 10 * mm)
+"""
+
+
+def test_an_attribute_a_parent_sets_on_a_child_is_keyed(tmp_path):
+    asm = """
+        from aicad import Part
+        from parts.a import A
+
+
+        class Asm(Part):
+            def build(self):
+                self.a = A()
+                self.a.extra = {extra}
+    """
+    root = _project(tmp_path / "p", {"parts/a.py": EXTRA_A, "parts/asm.py": asm.format(extra=1)})
+    cache = BuildCache(None)
+    _stats(root, "parts/asm.py", cache)
+    (root / "parts" / "asm.py").write_text(textwrap.dedent(asm.format(extra=4)))
+    assert _stats(root, "parts/asm.py", cache) == ([], ["asm", "asm.a"])
+
+
+def test_an_attribute_set_on_the_root_is_keyed(tmp_path):
+    from aicad.project import load_part_class
+
+    root = _project(tmp_path / "p", {"parts/a.py": EXTRA_A})
+    cls = load_part_class("parts/a.py", root=root)
+    cache = BuildCache(None)
+    build(cls(), cache=cache)
+    part = cls()
+    part.extra = 4
+    result = build(part, cache=cache)
+    assert paths(result) == ([], ["a"])
+    assert bounds(result.built.body.shape)[3] - bounds(result.built.body.shape)[0] == pytest.approx(9)
+    again = cls()
+    again.extra = 4
+    assert paths(build(again, cache=cache)) == (["a"], [])
+
+
+def test_attributes_set_inside_build_are_not_keyed():
+    class Helper(Part):
+        def build(self):
+            self.note = object()  # a different repr every time
+            self.b = Box(5 * mm, 5 * mm, 5 * mm)
+
+    cache = BuildCache(None)
+    build(Helper(), cache=cache)
+    assert paths(build(Helper(), cache=cache)) == (["helper"], [])
+
+
+def test_a_fresh_copy_keeps_attributes_set_from_outside(tmp_path):
+    from aicad.project import load_part_class
+
+    root = _project(tmp_path / "p", {"parts/a.py": EXTRA_A})
+    cls = load_part_class("parts/a.py", root=root)
+    part = cls()
+    part.extra = 4
+    first = build(part, Profile())
+    second = build(part, Profile(min_wall=1 * mm))
+    assert second.built.part is not part
+    for result in (first, second):
+        assert bounds(result.built.body.shape)[3] - bounds(result.built.body.shape)[0] == pytest.approx(9)
+
+
+def test_a_part_recorded_under_another_profile_is_not_cached():
+    tight = Profile(fits={"clearance": 0 * mm, "close": 0 * mm, "press": 0 * mm})
+    loose = Profile(fits={"clearance": 1 * mm, "close": 0 * mm, "press": 0 * mm})
+    from aicad.profile import using
+
+    cache = BuildCache(None)
+    part = Drilled()
+    with using(tight):
+        part.record()
+    with using(loose):
+        stats = {"hits": [], "misses": []}
+        evaluate(part, cache, stats=stats)
+    assert stats["misses"] == ["drilled"]
+    result = build(Drilled(), loose, cache=cache)
+    assert paths(result) == ([], ["drilled"])
+    assert _hole_d(result, result.built.part) == pytest.approx(4.4)
+
+
+def test_a_miss_prunes_frames_like_a_hit():
+    cache = BuildCache(None)
+    miss = build(Drilled(), cache=cache)
+    hit = build(Drilled(), cache=cache)
+    assert paths(hit) == (["drilled"], [])
+    names = lambda r: {(t.feature.name, t.role) for t in r.built.local_body.frames}  # noqa: E731
+    assert names(miss) == names(hit)
+    assert not any(t.feature is miss.built.part.hole for t in miss.built.local_body.frames)
+
+
+def test_a_tampered_header_frame_is_a_miss(project, tmp_path):
+    directory = tmp_path / "cache"
+    first = _build(project, BuildCache(directory))
+    entry = directory / f"{part_key(first.built.part, find_profile(project))}.aicb"
+    data = entry.read_bytes()
+    old = b"4.0]"  # the floor's top frame origin z
+    assert old in data
+    entry.write_bytes(data.replace(old, b"5.0]"))
+    result = _build(project, BuildCache(directory))
+    assert paths(result) == (["asm.a", "asm.b"], ["asm"])
+    assert fingerprint(result.built) == fingerprint(first.built)
+
+
+def test_a_cached_child_is_reused_under_another_parent(tmp_path):
+    root = _project(tmp_path / "p", {"parts/lib.py": """
+        from aicad import Box, Cylinder, Holes, Length, Part, Shell, mate, mm
+
+
+        class Cup(Part):
+            w: Length = 20 * mm
+
+            def build(self):
+                self.base = Box(self.w, 20 * mm, 10 * mm)
+                self.boss = Cylinder(2 * mm, 3 * mm).on(self.base.top, (5 * mm, 5 * mm))
+                self.hole = Holes(3 * mm, at=[(-5 * mm, -5 * mm)]).through(self.base.top)
+                self.shell = Shell(self.base.bottom, 1 * mm)
+                self.port("top", self.base.top)
+
+
+        class One(Part):
+            def build(self):
+                self.cup = Cup()
+
+
+        class Two(Part):
+            def build(self):
+                self.floor = Box(50 * mm, 50 * mm, 3 * mm)
+                self.port("top", self.floor.top)
+                self.left = Cup()
+                mate(self.top, self.left.top)
+    """})
+    directory = tmp_path / "cache"
+    _stats(root, "parts/lib.py:One", BuildCache(directory))
+    cache = BuildCache(directory)
+    assert _stats(root, "parts/lib.py:Two", cache) == (["two.left"], ["two"])
+    cached = build_file("parts/lib.py:Two", root=root, cache=cache)
+    fresh = build_file("parts/lib.py:Two", root=root)
+    cup, fresh_cup = cached.built.part.left, fresh.built.part.left
+
+    def geometry(result, ref):
+        return sorted((round(a, 6), tuple(round(c, 6) for c in x)) for a, x in (
+            (__import__("aicad.kernel.faces", fromlist=["area"]).area(k.face),
+             __import__("aicad.kernel.faces", fromlist=["centroid"]).centroid(k.face))
+            for k in result.built.faces(ref)))
+
+    for name in ("top", "front"):
+        assert geometry(cached, getattr(cup.base, name)) == geometry(fresh, getattr(fresh_cup.base, name))
+    assert geometry(cached, cup.shell.inner(cup.base.front)) == geometry(
+        fresh, fresh_cup.shell.inner(fresh_cup.base.front))
+
+
+# --- project data files --------------------------------------------------------------------------
+
+
+def test_a_project_data_file_read_in_build_is_keyed(tmp_path):
+    root = _project(tmp_path / "p", {
+        "parts/dims.json": '{"w": 5}',
+        "parts/a.py": """
+            import json
+            from aicad import Box, Part, mm, read_project_file
+
+
+            class A(Part):
+                def build(self):
+                    w = json.loads(read_project_file("parts/dims.json"))["w"]
+                    self.b = Box(w * mm, 10 * mm, 10 * mm)
+        """,
+        "parts/asm.py": """
+            from aicad import Part
+            from parts.a import A
+            from parts.b import B
+
+
+            class Asm(Part):
+                def build(self):
+                    self.a = A()
+                    self.b = B()
+        """,
+        "parts/b.py": B,
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/asm.py", cache)
+    assert _stats(root, "parts/asm.py", cache) == (["asm", "asm.a", "asm.b"], [])
+    (root / "parts" / "dims.json").write_text('{"w": 9}')
+    assert _stats(root, "parts/asm.py", cache) == (["asm.b"], ["asm", "asm.a"])
+
+
+def test_a_project_data_file_read_at_import_is_keyed(tmp_path):
+    root = _project(tmp_path / "p", {
+        "parts/dims.json": '{"w": 5}',
+        "parts/a.py": """
+            import json
+            from aicad import Box, Part, mm, read_project_file
+
+            W = json.loads(read_project_file("parts/dims.json", mode="bytes"))["w"]
+
+
+            class A(Part):
+                def build(self):
+                    self.b = Box(W * mm, 10 * mm, 10 * mm)
+        """,
+    })
+    cache = BuildCache(None)
+    _stats(root, "parts/a.py", cache)
+    (root / "parts" / "dims.json").write_text('{"w": 9}')
+    assert _stats(root, "parts/a.py", cache) == ([], ["a"])
+
+
+def test_reading_outside_the_project_is_an_error(tmp_path):
+    (tmp_path / "secret.txt").write_text("x")
+    root = _project(tmp_path / "p", {"parts/a.py": """
+        from aicad import Box, Part, mm, read_project_file
+
+
+        class A(Part):
+            def build(self):
+                read_project_file("../secret.txt")
+                self.b = Box(5 * mm, 5 * mm, 5 * mm)
+    """})
+    result = build_file("parts/a.py", root=root)
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "bad-project-path"
+
+    from aicad import read_project_file
+    from aicad.errors import AicadError
+
+    with pytest.raises(AicadError) as info:
+        read_project_file(str(tmp_path / "secret.txt"))
+    assert info.value.code == "bad-project-path"

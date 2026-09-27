@@ -108,7 +108,7 @@ def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=N
     profile = profile if profile is not None else Profile()
     with using(profile):
         if part._recorded and (overrides is not None or not part.recorded_under(profile)):
-            part = _fresh_copy(part)
+            part = _fresh_copy(part, overrides)
         if overrides is None:
             return _build(part, profile, cache=cache)
         token = _overrides.set(overrides)
@@ -118,14 +118,20 @@ def build(part: Part, profile: Profile | None = None, *, overrides=None, cache=N
             _overrides.reset(token)
 
 
-def _fresh_copy(part: Part) -> Part:
+def _fresh_copy(part: Part, overrides=None) -> Part:
     """An unrecorded copy of `part`: the same class and params
     (`type(part)(**part.params())`, so root overrides already applied carry
-    over), under the same name and owner, so its paths read the same. Child
-    overrides are re-applied as the copy records (see `build()`)."""
+    over), the same external state (attributes set on it from outside its
+    `build()`), under the same name and owner, so its paths read the same.
+    `overrides` for the part itself are applied again; a child's are applied
+    as the copy records (see `build()`)."""
     copy = type(part)(**part.params())
     object.__setattr__(copy, "_name", part._name)
     object.__setattr__(copy, "_owner", part._owner)
+    for name, value in part._external.items():
+        setattr(copy, name, value)
+    if overrides is not None:
+        overrides.apply(copy)
     return copy
 
 

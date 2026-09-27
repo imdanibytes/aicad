@@ -227,19 +227,34 @@ load file → create the root `Part` with params and overrides → run `build()`
 
 ### 5.3 Caching
 
+- **What is cached:** each part's own local body (before mates). Children come from their own entries, and mates are re-applied on every build.
 - A part's cache key hashes:
-  - the source of the part's module **and its transitive project imports**
-  - the resolved param values
+  - the part class's qualname and the **load root** (the root `build_file`/`load_part_class` loaded it from)
+  - the source of the part's module **and its transitive project imports**:
+    - an AST scan of every `import`/`from` statement, including those in function bodies
+    - each name resolved to its real file (`sys.modules`, else the file on disk), under the load root or next to the importing file
+    - hashed as the **bytes the module executed**, which must still match the file on disk
+  - the class's own public data attributes (a constant another module may reassign)
+  - the resolved param values (`repr`, at full precision)
+  - the part's **external state**: public non-param attributes set on it from outside its own `build()`, by a parent or a script
+  - the **data files** it depends on: those read with `read_project_file()` while it recorded, or by one of its source modules at import
   - the cache keys of its child parts
-  - the printer profile
-  - the aicad engine version, catalog version, and kernel (build123d/OCP) version
-- The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`.
+  - the printer profile the part was recorded under
+  - a hash of the whole aicad package's source (engine and catalog), aicad's version, the kernel (build123d/OCP) versions, and the entry format
+- **Fail closed.** A part is not cached (and neither are its ancestors) when:
+  - its class has no source file;
+  - its module was replaced by a later load;
+  - a source changed on disk after it executed;
+  - a project-looking import cannot be resolved;
+  - or it was recorded under a profile other than the active one.
+- **Not keyed:** dynamic imports (`importlib.import_module`), raw `open()` reads, and runtime mutation of aicad's own tables. These break caching (see §5.4).
+- The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`. Each entry is signed with a whole-payload sha256. A corrupt entry is a miss, and it is rebuilt.
 - **Identity in memory, paths on disk.** Live tag tables hold feature-graph nodes and OCCT face handles, neither of which can be saved as-is. The disk cache stores each face as its index in a canonical face ordering (`TopExp.MapShapes`), mapped to tag *paths*. Loading resolves the paths back to nodes in the freshly recorded feature graph.
 - Editing one part rebuilds only that part and the parts that depend on it.
 
 ### 5.4 Determinism
 
-Part files are plain Python, and v1 does not sandbox them. Instead, builds are **deterministic by contract**: `build()` and `checks()` must not use randomness, the clock, network access, or file reads outside the project. Given the same inputs (§5.3), a build must produce the same geometry. `aicad test --determinism` builds each part twice and compares geometry hashes, reporting `nondeterministic-build` if they differ. This check also runs in aicad's own CI over the example parts.
+Part files are plain Python, and v1 does not sandbox them. Instead, builds are **deterministic by contract**: `build()` and `checks()` must not use randomness, the clock, network access, or file reads outside the project. Project data files must be read with `aicad.read_project_file(path, mode="text"|"bytes")`. It resolves the path against the project root, refuses paths outside it (`bad-project-path`), and records the file's hash as a dependency of the part that is recording, which puts it in that part's cache key and, through the child keys, in its ancestors' keys. Any other read, such as a raw `open()`, is invisible to the cache and breaks both caching and determinism. Given the same inputs (§5.3), a build must produce the same geometry. `aicad test --determinism` builds each part twice and compares geometry hashes, reporting `nondeterministic-build` if they differ. This check also runs in aicad's own CI over the example parts.
 
 ### 5.5 Error translation
 

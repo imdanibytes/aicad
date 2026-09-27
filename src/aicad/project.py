@@ -17,6 +17,10 @@ dropped from `sys.modules`, and project files are always compiled from
 source (never from a possibly stale `__pycache__`, which is not written
 either).
 
+Relative imports inside the target file (`from . import pcb`) are not
+supported: its synthetic parent package is never registered. Import other
+project modules absolutely, from the root (`from parts.pcb import Pcb`).
+
 Overrides: keys are dotted parameter paths from the root part,
 `enclosure.lid.thickness`, or a bare name for a root parameter (`wall`).
 Values are strings: a quantity (`"3mm"`, `"30deg"`) or a catalog item name
@@ -27,12 +31,13 @@ import importlib.abc
 import importlib.machinery
 import importlib.util
 import os
+import site
 import sys
 import sysconfig
 from contextlib import contextmanager
 from pathlib import Path
 
-from aicad._build import BuildResult, _classify, _exception_text, build
+from aicad._build import BuildResult, _classify, _exception_text, _kind, build
 from aicad.catalog.data import ITEMS
 from aicad.core.part import ParamError, Part, _snake
 from aicad.core.units import UnitError
@@ -91,11 +96,14 @@ def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | No
 
 
 def _protected() -> tuple[str, ...]:
-    """Directories whose modules are never purged, even under a root: aicad
-    itself, the standard library and installed packages (a `.venv` inside
-    the project)."""
+    """Directories whose modules are never purged or served fresh: aicad
+    itself, the standard library and installed packages (also a `.venv`
+    inside the project, and the user site-packages)."""
     paths = sysconfig.get_paths()
     dirs = {paths[k] for k in ("stdlib", "platstdlib", "purelib", "platlib") if paths.get(k)}
+    user_site = site.getusersitepackages()
+    if isinstance(user_site, str):
+        dirs.add(user_site)
     return tuple(os.path.join(os.path.realpath(d), "") for d in dirs) + (_PACKAGE,)
 
 
@@ -106,19 +114,28 @@ def _under(path: str | None, roots) -> bool:
     return any(real.startswith(os.path.join(str(r), "")) for r in roots)
 
 
-# Every root loaded from in this process: a module from any of them may
-# shadow another project's module of the same name (`parts.pcb`).
-_roots: set[Path] = set()
+def _module_files(module) -> list[str]:
+    files = [getattr(module, "__file__", None), *list(getattr(module, "__path__", None) or [])]
+    return [f for f in files if f]
 
 
-def _purge(roots) -> None:
-    """Drop every module loaded from under `roots` from `sys.modules`."""
+# Names of the modules this loader imported (target files, and the project
+# modules they imported through `_ProjectFinder`), in any project: only
+# these are ever purged, so a module imported some other way is never
+# dropped, even if its file lies under a project root. Purging all of them,
+# not just the current root's, keeps two projects that both have
+# `parts/pcb.py` apart.
+_loaded: set[str] = set()
+
+
+def _purge() -> None:
+    """Drop every module this loader imported from `sys.modules`."""
     protected = _protected()
-    for name, module in list(sys.modules.items()):
-        files = [getattr(module, "__file__", None), *list(getattr(module, "__path__", None) or [])]
-        files = [f for f in files if f]
-        if files and any(_under(f, roots) for f in files) and not any(_under(f, protected) for f in files):
+    for name in sorted(_loaded):
+        module = sys.modules.get(name)
+        if module is not None and not any(_under(f, protected) for f in _module_files(module)):
             del sys.modules[name]
+    _loaded.clear()
 
 
 class _FreshLoader(importlib.machinery.SourceFileLoader):
@@ -131,10 +148,12 @@ class _FreshLoader(importlib.machinery.SourceFileLoader):
 
 class _ProjectFinder(importlib.abc.MetaPathFinder):
     """Finds modules under `root` (with `_FreshLoader`) ahead of the
-    standard path finder, so project imports are always fresh."""
+    standard path finder, so project imports are always fresh, and records
+    their names for the next purge."""
 
     def __init__(self, root: Path):
         self.root = root
+        self.protected = _protected()
 
     def find_spec(self, fullname, path=None, target=None):
         search = list(path) if path is not None else [str(self.root)]
@@ -143,18 +162,21 @@ class _ProjectFinder(importlib.abc.MetaPathFinder):
         spec = importlib.machinery.PathFinder.find_spec(fullname, search)
         if spec is None:
             return None
+        locations = [spec.origin] if spec.has_location else list(spec.submodule_search_locations or [])
+        if any(_under(p, self.protected) for p in locations):
+            return None
         if isinstance(spec.loader, importlib.machinery.SourceFileLoader):
             spec.loader = _FreshLoader(spec.loader.name, spec.loader.path)
+        _loaded.add(fullname)
         return spec
 
 
 @contextmanager
 def _project_imports(root: Path):
     """While active, `root` is importable (first on `sys.path`) and its
-    modules are loaded fresh. On entry, modules from any project root are
-    purged."""
-    _roots.add(root)
-    _purge(_roots)
+    modules are loaded fresh. On entry, every module an earlier load
+    imported is purged."""
+    _purge()
     importlib.invalidate_caches()
     finder = _ProjectFinder(root)
     sys.path.insert(0, str(root))
@@ -193,6 +215,7 @@ def _import(path: Path, root: Path, file: str):
     spec = importlib.util.spec_from_file_location(name, path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
+    _loaded.add(name)
     try:
         loader.exec_module(module)
     except (SyntaxError, ImportError) as err:
@@ -377,13 +400,24 @@ def build_file(
     `find_profile(root)`), children picking up their overrides as they are
     registered. Never raises for an `AicadError`: loading errors, a bad
     `project.toml` or a bad override are error diagnostics in the result."""
+    caller = sys._getframe(1)
+    call_source = (
+        f"{caller.f_code.co_filename}:{caller.f_lineno}" if _kind(caller.f_code.co_filename) == "user" else None
+    )
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
         try:
             cls = _load(file, name, path, root)
             profile = profile if profile is not None else find_profile(root)
             plan = Overrides(overrides, _snake(cls.__name__))
-            part = plan.construct(cls)
+            try:
+                part = plan.construct(cls)
+            except AicadError as err:
+                # A bad root override: there is no line of the user's that
+                # made it, but the call passing the overrides may be theirs.
+                if err.source is None:
+                    err.source = call_source
+                raise
         except Exception as err:
             diagnostic = _load_error(err, file)
             if diagnostic is None:

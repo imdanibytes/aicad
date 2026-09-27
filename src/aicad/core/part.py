@@ -7,7 +7,7 @@ import sys
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref
+from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
 from aicad.core.units import Angle, Length, require
 from aicad.diagnostics import ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
@@ -133,6 +133,8 @@ class Part(Node):
                 # (str, int, a user class with no `kind`) is left alone: not
                 # a param, just a class attribute.
                 specs[name] = ("hardware", annotation, cls.__dict__.get(name))
+        for name in sorted(set(specs) & cls._reserved):
+            raise reserved_name_error(cls.__name__, name, cls._source)
         cls._param_specs = specs
 
     def __init__(self, **overrides):
@@ -237,6 +239,8 @@ class Part(Node):
                     )
 
     def __setattr__(self, name: str, value) -> None:
+        if name in self._reserved:
+            raise reserved_name_error(self.path, name, caller_source())
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())

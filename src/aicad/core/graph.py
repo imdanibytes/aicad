@@ -1,6 +1,7 @@
 """Feature-graph nodes and lazy references. Pure Python: nothing here
 touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
+import sys
 from dataclasses import dataclass
 
 from aicad.errors import AicadError, UnknownRoleError, caller_source
@@ -15,13 +16,56 @@ class EncapsulationError(ModelError):
     code = "encapsulation"
 
 
+class ReservedNameError(AicadError, AttributeError):
+    """An attribute that aicad itself defines on every node (`name`, `owner`,
+    `path`, and a Part's `features`, `children`, ...) was assigned, or
+    declared as a param or class attribute. Also an `AttributeError`, as
+    assigning a read-only property is in plain Python."""
+
+    code = "reserved-name"
+
+
+_WHY = {
+    "name": ("it is the node's own name", "label"),
+    "owner": ("it is the part the node belongs to", "holder"),
+    "path": ("it is the node's dotted path", "route"),
+}
+
+
+def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:
+    why, alternative = _WHY.get(name, ("it is a read-only property of every part", f"my_{name}"))
+    return ReservedNameError(
+        f"'{name}' is reserved by aicad ({why}); use a different attribute, e.g. '{alternative}'",
+        path=path, source=source,
+    )
+
+
+def _reserved_names(cls: type) -> frozenset[str]:
+    """The public read-only properties `cls` inherits or defines."""
+    return frozenset(
+        n for klass in cls.__mro__ for n, v in vars(klass).items() if isinstance(v, property) and not n.startswith("_")
+    )
+
+
 class Node:
     """Anything that gets a name by assignment to `self.<name>` in a Part.
-    Identity (not name) is what tags point at; the path is for display."""
+    Identity (not name) is what tags point at; the path is for display.
+
+    Its public read-only properties (`owner`, `name`, `path`, and those a
+    subclass adds) are reserved: assigning one, or shadowing one with a
+    class attribute, raises `reserved-name`."""
 
     _name: str | None = None
     _owner: "Node | None" = None
     _source: str | None = None  # "file.py:LINE" where the user created it
+    _reserved: frozenset[str] = frozenset()
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls._reserved = _reserved_names(cls)
+        for name in sorted(cls._reserved):
+            if name in vars(cls) and not isinstance(vars(cls)[name], property):
+                raise reserved_name_error(cls.__name__, name, _definition_source(cls))
 
     def __init__(self):
         self._source = caller_source()
@@ -44,6 +88,17 @@ class Node:
 
     def __str__(self) -> str:
         return self.path
+
+
+Node._reserved = _reserved_names(Node)
+
+
+def _definition_source(cls: type) -> str | None:
+    """`file.py:LINE` of `cls`'s `class` statement, if known."""
+    line = vars(cls).get("__firstlineno__")
+    module = sys.modules.get(cls.__module__)
+    file = getattr(module, "__file__", None)
+    return f"{file}:{line}" if file and line else caller_source()
 
 
 @dataclass(frozen=True, eq=False)
@@ -89,6 +144,8 @@ class Feature(Node):
             )
 
     def __setattr__(self, name: str, value) -> None:
+        if name in self._reserved:
+            raise reserved_name_error(self.path, name, caller_source())
         self._check_mutable()
         object.__setattr__(self, name, value)
 

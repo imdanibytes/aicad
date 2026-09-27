@@ -13,6 +13,7 @@ import pytest
 import aicad
 from aicad import M3, M4, Box, Part, mm
 from aicad.core.graph import ModelError
+from aicad.core.graph import ReservedNameError
 from aicad.errors import AicadError
 from aicad.profile import Profile, parse_quantity
 from aicad.project import build_file, find_root, load_part_class
@@ -21,6 +22,9 @@ FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 ENCLOSURE = FIXTURES / "enclosure"
 ERRORS = FIXTURES / "errors"
 SRC = Path(__file__).parents[1] / "src" / "aicad"
+TESTS = Path(__file__).parent
+NOROOT = TESTS / "fixtures" / "noroot"
+HERE = str(Path(__file__).resolve())
 
 
 def line_of(path: Path, marker: str) -> int:
@@ -211,6 +215,20 @@ def test_projects_with_the_same_package_names_do_not_mix(project, tmp_path):
     assert load_part_class("parts/main.py", root=other)().pcb.thickness == 9 * mm
 
 
+def test_loading_never_purges_modules_it_did_not_load():
+    import tests.conftest
+    import tests.test_project
+
+    before = {name: sys.modules[name] for name in sys.modules if name == "tests" or name.startswith("tests.")}
+    assert "tests.test_project" in before
+    # The tests directory as the root, as the no-project.toml fallback would give for a file there.
+    assert load_part_class("fixtures/noroot/solo.py", root=TESTS).__name__ == "Solo"
+    assert load_part_class(str(NOROOT / "solo.py")).__name__ == "Solo"  # root: its own directory
+    assert find_root(NOROOT / "solo.py") == NOROOT.resolve()
+    for name, module in before.items():
+        assert sys.modules.get(name) is module, name
+
+
 # --- build_file and overrides --------------------------------------------------------------------
 
 
@@ -283,6 +301,12 @@ def test_override_with_the_wrong_unit():
     assert d.message == "expected a length like 30mm, got '30deg'"
     d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "3"}), "unit-mismatch")
     assert d.message == "expected a length like 3mm, got '3'"
+
+
+def test_root_override_errors_point_at_the_build_file_call():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "abc"})  # marker: root-override
+    d = only(result, "bad-override")
+    assert d.source == f"{HERE}:{line_of(Path(HERE), 'marker: root-override')}"
 
 
 def test_child_override_with_the_wrong_unit():
@@ -418,8 +442,57 @@ def test_node_owner_and_name_are_public_and_read_only():
     part = Stack().record()
     assert part.cap.owner is part and part.cap.name == "cap"
     assert part.owner is None and part.name is None
-    with pytest.raises(AttributeError):
-        Box(1 * mm, 1 * mm, 1 * mm).name = "x"
+    box = Box(1 * mm, 1 * mm, 1 * mm)
+    with pytest.raises(ReservedNameError) as exc:
+        box.name = "x"  # marker: feature-name
+    assert isinstance(exc.value, AttributeError) and exc.value.code == "reserved-name"
+    assert exc.value.source == f"{HERE}:{line_of(Path(HERE), 'marker: feature-name')}"
+    with pytest.raises(ReservedNameError):
+        box.owner = None
+
+
+class Labelled(Part):
+    def build(self):
+        self.body = Box(5 * mm, 5 * mm, 5 * mm)
+        self.name = "x"  # marker: part-name
+
+
+def test_assigning_a_reserved_name_in_build_is_a_diagnostic():
+    result = aicad.build(Labelled())
+    d = only(result, "reserved-name")
+    assert d.path == "labelled"
+    assert d.message == (
+        "'name' is reserved by aicad (it is the node's own name); use a different attribute, e.g. 'label'"
+    )
+    assert d.source == f"{HERE}:{line_of(Path(HERE), 'marker: part-name')}"
+
+
+def test_every_public_read_only_node_property_is_reserved():
+    class Owned(Part):
+        def build(self):
+            self.owner = Box(5 * mm, 5 * mm, 5 * mm)
+
+    class Pathed(Part):
+        def build(self):
+            self.path = 3
+
+    assert only(aicad.build(Owned()), "reserved-name").message.startswith("'owner' is reserved by aicad")
+    assert only(aicad.build(Pathed()), "reserved-name").message.startswith("'path' is reserved by aicad")
+
+
+def test_a_param_with_a_reserved_name_is_rejected_at_class_definition():
+    with pytest.raises(ReservedNameError) as exc:
+        class Named(Part):
+            name: aicad.Length = 2 * mm
+
+    assert exc.value.code == "reserved-name"
+    assert str(exc.value).startswith("Named: 'name' is reserved by aicad")
+    with pytest.raises(ReservedNameError):
+        class Owner(Part):
+            owner: aicad.Length  # no default: still rejected
+    with pytest.raises(ReservedNameError):
+        class Shadow(Part):
+            path = "x"  # a plain class attribute would shadow the property
 
 
 def test_kernel_never_reads_private_owner_or_name():

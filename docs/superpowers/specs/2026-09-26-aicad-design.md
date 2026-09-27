@@ -396,6 +396,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - finer codes than `model-error`
   - nominal frames for shell inner faces: a derived face anchors at its current centroid, so editing one feature placed on it moves another (moving one standoff shifts another by 0.6mm, see the reviewer's `probe_drift.py`)
   - `fits`' coplanar-contact rule relies on OCCT's closest-point solutions: a face touching `x` both in the mate plane and elsewhere counts only if OCCT reports a point in the other region
+  - rebuilding the same Part instance under a different profile re-records it in place, so an older `BuildResult` can no longer look up that part's features (`unknown-reference`). Fix this with per-build copies of the part tree, or with results that carry their own feature handles, as part of caching.
 - **Into 1d:**
   - structured `{value, unit}` for `measured`/`expected`
   - a public `measure` API

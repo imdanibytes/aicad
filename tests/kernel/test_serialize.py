@@ -56,7 +56,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 1
+    assert header["format"] == 2
     assert {"faces", "frames", "last_change"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]

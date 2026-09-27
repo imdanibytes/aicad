@@ -8,7 +8,7 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 1,
+    {"format": 2,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -52,7 +52,7 @@ from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 MAGIC = b"AICB"
-FORMAT = 1
+FORMAT = 2
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 

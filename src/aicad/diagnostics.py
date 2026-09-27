@@ -17,7 +17,8 @@ LEVELS = (ERROR, WARNING, INFO)
 # Codes `Part.allow()` may suppress: the lints, which report on geometry that
 # still built. Every other code (an error raised while recording or
 # evaluating, e.g. `invalid-solid`) stops the build and cannot be allowed.
-ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port")
+ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
+             "uncacheable-part")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({
@@ -28,7 +29,7 @@ STOPPING = frozenset({
     # loading a part file and applying overrides (`aicad.project`), and
     # changing a feature after its part was recorded
     "bad-target", "ambiguous-part", "no-part", "import-error", "bad-override", "frozen-feature",
-    "reserved-name", "bad-project-path",
+    "reserved-name", "bad-project-path", "frozen-part",
     # the determinism check (`aicad.determinism`, spec §5.4)
     "nondeterministic-build",
 })

@@ -246,8 +246,17 @@ load file → create the root `Part` with params and overrides → run `build()`
   - its module was replaced by a later load;
   - a source changed on disk after it executed;
   - a project-looking import cannot be resolved;
+  - a source module imports dynamically (`importlib.import_module`, `__import__`);
+  - a param, external attribute or class data attribute was changed in place after the part was recorded (an info `uncacheable-part` diagnostic says so);
   - or it was recorded under a profile other than the active one.
-- **Not keyed:** dynamic imports (`importlib.import_module`), raw `open()` reads, and runtime mutation of aicad's own tables. These break caching (see §5.4).
+- **Recorded parts are frozen.** Once a part has been recorded, setting a param or any public attribute on it from outside its own `build()` is a `frozen-part` error. Set values when constructing the part, or before anything uses it.
+- **Not keyed:**
+  - raw `open()` reads;
+  - module globals of a part's module reassigned from another module (`km.W = 9 * mm` in the parent's file);
+  - runtime mutation of aicad's own tables.
+
+  All of these break caching (see §5.4).
+- **Entries are not shared across checkout paths:** the key includes the absolute load root.
 - The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`. Each entry is signed with a whole-payload sha256. A corrupt entry is a miss, and it is rebuilt.
 - **Identity in memory, paths on disk.** Live tag tables hold feature-graph nodes and OCCT face handles, neither of which can be saved as-is. The disk cache stores each face as its index in a canonical face ordering (`TopExp.MapShapes`), mapped to tag *paths*. Loading resolves the paths back to nodes in the freshly recorded feature graph.
 - Editing one part rebuilds only that part and the parts that depend on it.

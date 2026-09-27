@@ -465,11 +465,17 @@ def test_a_script_style_sibling_import_is_keyed(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "dont_write_bytecode", True)  # an edit within the second must be seen
 
     def load():
+        # Imported by file rather than `importlib.import_module`: a dynamic
+        # import in this module would make every part defined here uncacheable.
+        import importlib.util
+
         for name in ("cachetest_sib", "cachetest_dims"):
             sys.modules.pop(name, None)
-        import importlib
-
-        return importlib.import_module("cachetest_sib").Sib
+        spec = importlib.util.spec_from_file_location("cachetest_sib", root / "parts" / "cachetest_sib.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules["cachetest_sib"] = module
+        spec.loader.exec_module(module)
+        return module.Sib
 
     try:
         cache = BuildCache(None)
@@ -755,11 +761,12 @@ def test_a_cached_child_is_reused_under_another_parent(tmp_path):
     fresh = build_file("parts/lib.py:Two", root=root)
     cup, fresh_cup = cached.built.part.left, fresh.built.part.left
 
+    from aicad.kernel.faces import area, centroid
+
     def geometry(result, ref):
-        return sorted((round(a, 6), tuple(round(c, 6) for c in x)) for a, x in (
-            (__import__("aicad.kernel.faces", fromlist=["area"]).area(k.face),
-             __import__("aicad.kernel.faces", fromlist=["centroid"]).centroid(k.face))
-            for k in result.built.faces(ref)))
+        return sorted(
+            (round(area(k.face), 6), tuple(round(c, 6) for c in centroid(k.face))) for k in result.built.faces(ref)
+        )
 
     for name in ("top", "front"):
         assert geometry(cached, getattr(cup.base, name)) == geometry(fresh, getattr(fresh_cup.base, name))
@@ -845,3 +852,157 @@ def test_reading_outside_the_project_is_an_error(tmp_path):
     with pytest.raises(AicadError) as info:
         read_project_file(str(tmp_path / "secret.txt"))
     assert info.value.code == "bad-project-path"
+
+
+# --- fix round 2: frozen parts, changed inputs, dynamic imports -------------------------------------
+
+
+KID = """
+from aicad import Box, Length, Part, mm
+
+
+class Kid(Part):
+    t: Length = 0 * mm
+    extra = 0
+    sizes = (5,)
+
+    def build(self):
+        self.b = Box(sum(self.sizes) * mm + self.t + self.extra * mm, 10 * mm, 10 * mm)
+        self.port("bottom", self.b.bottom)
+"""
+
+
+def _asm(body: str) -> str:
+    return "from aicad import Box, Part, mate, mm\nfrom parts.kid import Kid\n\n\n" + textwrap.dedent(body)
+
+
+def _kid_width(result) -> float:
+    x0, _, _, x1, _, _ = bounds(result.built.children["k"].local_body.shape)
+    return round(x1 - x0, 6)
+
+
+def _error(result):
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    return error
+
+
+def test_setting_a_param_after_the_child_was_recorded_is_frozen_part(tmp_path):
+    root = _project(tmp_path / "p", {"parts/kid.py": KID, "parts/asm.py": _asm("""
+        class Asm(Part):
+            def build(self):
+                self.b = Box(40 * mm, 40 * mm, 2 * mm)
+                self.port("top", self.b.top)
+                self.k = Kid()
+                mate(self.top, self.k.bottom)
+                self.k.t = 4 * mm  # too late
+    """)})
+    error = _error(build_file("parts/asm.py", root=root, cache=BuildCache(None)))
+    assert error.code == "frozen-part"
+    assert error.path == "asm.k"
+    assert error.source.endswith(f"asm.py:{line_of(root / 'parts' / 'asm.py', 'too late')}")
+    assert "cannot change t after asm.k was recorded" in error.message
+    assert f"asm.py:{line_of(root / 'parts' / 'asm.py', 'mate(')}" in error.message  # what recorded it
+    assert "Kid(t=4*mm)" in error.message
+
+
+def test_setting_an_attribute_after_the_child_was_recorded_is_frozen_part(tmp_path):
+    root = _project(tmp_path / "p", {"parts/kid.py": KID, "parts/asm.py": _asm("""
+        class Asm(Part):
+            def build(self):
+                self.b = Box(40 * mm, 40 * mm, 2 * mm)
+                self.port("top", self.b.top)
+                self.k = Kid()
+                mate(self.top, self.k.bottom)
+                self.k.extra = 4
+    """)})
+    error = _error(build_file("parts/asm.py", root=root, cache=BuildCache(None)))
+    assert error.code == "frozen-part"
+    assert "cannot change extra after asm.k was recorded" in error.message
+
+
+def test_setting_an_attribute_before_recording_builds_and_caches(tmp_path):
+    root = _project(tmp_path / "p", {"parts/kid.py": KID, "parts/asm.py": _asm("""
+        class Asm2(Part):
+            def build(self):
+                self.b = Box(40 * mm, 40 * mm, 2 * mm)
+                self.port("top", self.b.top)
+                self.k = Kid()
+                self.k.extra = 4
+                mate(self.top, self.k.bottom)
+    """)})
+    cache = BuildCache(None)
+    assert _stats(root, "parts/asm.py", cache) == ([], ["asm2", "asm2.k"])
+    assert _stats(root, "parts/asm.py", cache) == (["asm2", "asm2.k"], [])
+    assert _kid_width(build_file("parts/asm.py", root=root, cache=cache)) == pytest.approx(9)
+
+
+def test_a_recorded_root_is_frozen_outside_build():
+    from aicad.core.graph import ModelError
+
+    part = Board()
+    build(part)
+    with pytest.raises(ModelError) as info:
+        part.thickness = 3 * mm
+    assert info.value.code == "frozen-part"
+    assert info.value.source.endswith(f"test_cache.py:{line_of(Path(__file__), 'part.thickness = 3 * mm')}")
+    with pytest.raises(ModelError):
+        part.note = "x"
+    unrecorded = Board()
+    unrecorded.note = "fine"  # nothing recorded yet
+
+
+def test_a_list_mutated_after_recording_is_not_cached(tmp_path):
+    root = _project(tmp_path / "p", {"parts/kid.py": KID, "parts/asm.py": _asm("""
+        class Asm(Part):
+            def build(self):
+                self.b = Box(40 * mm, 40 * mm, 2 * mm)
+                self.port("top", self.b.top)
+                self.k = Kid()
+                self.k.sizes = [5]
+                mate(self.top, self.k.bottom)
+                self.k.sizes.append(3)  # in place: cannot be intercepted
+    """)})
+    directory = tmp_path / "cache"
+    result = build_file("parts/asm.py", root=root, cache=BuildCache(directory))
+    assert result.ok, str(result)
+    assert paths(result) == ([], ["asm", "asm.k"])
+    assert not directory.exists() or not list(directory.iterdir())
+    [info] = [d for d in result.diagnostics if d.code == "uncacheable-part"]
+    assert info.level == "info" and info.path == "asm.k"
+    assert "changed after it was built" in info.message
+    assert _kid_width(result) == pytest.approx(5)  # recorded with [5]: geometry and key agree with that
+
+
+def test_a_dynamic_import_is_not_cached(tmp_path):
+    root = _project(tmp_path / "p", {
+        "lib/__init__.py": "",
+        "lib/k.py": "from aicad import mm\nW = 5 * mm\n",
+        "parts/a.py": """
+            import importlib
+            from aicad import Box, Part, mm
+
+
+            class A(Part):
+                def build(self):
+                    self.b = Box(importlib.import_module("lib.k").W, 10 * mm, 10 * mm)
+        """,
+        "parts/b.py": """
+            from aicad import Box, Part, mm
+
+
+            class B(Part):
+                def build(self):
+                    self.b = Box(__import__("lib.k", fromlist=["W"]).W, 10 * mm, 10 * mm)
+        """,
+    })
+    for target in ("parts/a.py", "parts/b.py"):
+        cache = BuildCache(None)
+        _stats(root, target, cache)
+        assert _stats(root, target, cache)[0] == []
+
+
+def line_of(path: Path, marker: str) -> int:
+    for number, text in enumerate(path.read_text().splitlines(), start=1):
+        if marker in text:
+            return number
+    raise LookupError(marker)

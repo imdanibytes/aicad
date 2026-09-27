@@ -38,7 +38,9 @@ mates are re-applied on every build, which is cheap. Entries are
 A part has no key (`None`, never cached, nor is any ancestor of it) when
 its class has no source file (defined by `exec`, or at a REPL), when its
 module was replaced by a later load, when a source file changed on disk
-since it was executed, or when an import that looks like a project module
+since it was executed, when a source module imports dynamically
+(`importlib.import_module`, `__import__`), when its inputs changed in
+place after it was recorded (`Part.inputs_changed()`), or when an import that looks like a project module
 (its first name is a file or directory under the root or next to the
 importer) cannot be resolved.
 
@@ -59,7 +61,7 @@ from importlib import metadata
 from pathlib import Path
 
 from aicad.core.graph import Node
-from aicad.core.part import Part
+from aicad.core.part import Part, class_state
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_tagged
 from aicad.kernel.tagged import TaggedShape
@@ -124,6 +126,13 @@ def _display(file: Path, root: Path) -> str:
     return file.relative_to(root).as_posix() if _within(file, root) else file.as_posix()
 
 
+def _is_dynamic_import(func: ast.expr) -> bool:
+    """`importlib.import_module(...)`, `import_module(...)` or `__import__(...)`."""
+    if isinstance(func, ast.Name):
+        return func.id in ("__import__", "import_module")
+    return isinstance(func, ast.Attribute) and func.attr in ("import_module", "__import__")
+
+
 class _Scan:
     """The project files one module pulls in, for one key computation."""
 
@@ -173,6 +182,8 @@ class _Scan:
         top = [self.root, here]
         found: list[tuple[Path, object]] = []
         for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and _is_dynamic_import(node.func):
+                raise _Uncacheable(f"{file} imports dynamically; its dependencies cannot be known")
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     names = alias.name.split(".")
@@ -241,20 +252,6 @@ def _profile_dump(profile: Profile) -> list[list[object]]:
     return [[f.name, _canonical(getattr(profile, f.name))] for f in sorted(fields(profile), key=lambda f: f.name)]
 
 
-def _class_state(cls: type) -> list[list[str]]:
-    """Public data attributes of `cls` and its bases outside aicad."""
-    out = []
-    for klass in cls.__mro__:
-        module = getattr(klass, "__module__", "")
-        if klass is object or module == "aicad" or module.startswith("aicad."):
-            continue
-        for name, value in sorted(vars(klass).items()):
-            if name.startswith("_") or callable(value) or hasattr(type(value), "__get__"):
-                continue
-            out.append([f"{klass.__qualname__}.{name}", repr(value)])
-    return out
-
-
 def _defining_module(cls: type):
     """The module `cls` was defined in, if it is still the live one."""
     module = vars(cls).get("_defining_module")
@@ -273,6 +270,8 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     if module is None:
         return None
     part.record()
+    if part.inputs_changed():
+        return None
     file = Path(module.__file__).resolve()
     root_text = getattr(module, "__aicad_root__", None)
     root = Path(root_text).resolve() if root_text else find_root(file)
@@ -293,7 +292,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "root": str(root),
         "module": _display(file, root),
         "sources": sources,
-        "class_state": _class_state(cls),
+        "class_state": class_state(cls),
         "params": sorted([name, repr(value)] for name, value in part.params().items()),
         "external": sorted([name, repr(value)] for name, value in external.items() if not isinstance(value, Node)),
         "data": sorted([path, digest] for path, digest in data.items()),

@@ -32,7 +32,7 @@ from functools import lru_cache
 
 from aicad.checks import CheckResult
 from aicad.core.part import Part, _overrides
-from aicad.diagnostics import ALLOWABLE, ERROR, Diagnostic, format_result, sort_diagnostics
+from aicad.diagnostics import ALLOWABLE, ERROR, INFO, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
@@ -147,10 +147,12 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildRes
             _record_tree(part)
             overrides.check_unused(part)
         built = evaluate(part, cache, stats=stats)  # records first
+        uncacheable = _uncacheable(stats)
     except Exception as err:
         diagnostic = _diagnostic(err, part)
         if diagnostic is None:
             raise
+        _uncacheable(stats)
         return BuildResult(None, [diagnostic], [], stats)
 
     # Lints and checks fail separately: an error in one keeps the other.
@@ -164,7 +166,22 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None) -> BuildRes
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part))
-    return BuildResult(built, _apply_allows(part, diagnostics), checks, stats)
+    return BuildResult(built, _apply_allows(part, diagnostics + uncacheable), checks, stats)
+
+
+def _uncacheable(stats: dict | None) -> list[Diagnostic]:
+    """Info diagnostics for the parts `evaluate()` could not cache because
+    their inputs changed after recording (taken out of `stats`)."""
+    parts = stats.pop("uncacheable", []) if stats is not None else []
+    return [
+        Diagnostic(
+            INFO, "uncacheable-part", p.path,
+            f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
+            "in place); set its values before it is used",
+            source=p.__dict__.get("_recorded_at") or p._source,
+        )
+        for p in parts
+    ]
 
 
 def _diagnostic_or_raise(err: Exception, root: Part) -> Diagnostic:

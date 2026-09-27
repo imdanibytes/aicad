@@ -8,7 +8,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
-from aicad.core.units import Angle, Length, require
+from aicad.core.units import Angle, Length, Quantity, require
 from aicad.diagnostics import ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile
@@ -198,6 +198,10 @@ class Part(Node):
         """Run `build()` once, recording the feature graph (no geometry). If
         it fails, nothing is kept, so the next access runs it (and fails) again."""
         if not self._recorded:
+            # The user's line that first needed this part recorded (e.g. a
+            # parent's `mate(...)`), for the `frozen-part` message.
+            used_at = caller_source() if _recording.get() is not None else None
+            object.__setattr__(self, "_recorded_at", used_at)
             object.__setattr__(self, "_recorded", True)
             object.__setattr__(self, "_data_deps", [])
             # Catalog helpers read the active profile while recording, so the
@@ -209,12 +213,45 @@ class Part(Node):
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
+                # What the recorded graph was made from, to spot an in-place
+                # change (a list param appended to) that setattr cannot see.
+                object.__setattr__(self, "_input_snapshot", self._inputs())
             except BaseException:
                 self._reset()
                 raise
             finally:
                 _recording.reset(token)
         return self
+
+    def _inputs(self) -> tuple:
+        """`repr()`s of what recording read besides the source: params,
+        external state and the class's own data attributes."""
+        external = self.__dict__.get("_external", {})
+        return (
+            tuple(sorted((name, repr(value)) for name, value in self.params().items())),
+            tuple(sorted((name, repr(value)) for name, value in external.items() if not isinstance(value, Node))),
+            tuple(tuple(entry) for entry in class_state(type(self))),
+        )
+
+    def inputs_changed(self) -> bool:
+        """Whether a param, external attribute or class data attribute now
+        reads differently than when this part was recorded (changed in
+        place, e.g. a list appended to): the recorded graph no longer
+        matches the part, so it must not be cached."""
+        snapshot = self.__dict__.get("_input_snapshot")
+        return self._recorded and snapshot is not None and snapshot != self._inputs()
+
+    def _frozen_error(self, name: str, value) -> ModelError:
+        used_at = self.__dict__.get("_recorded_at")
+        used = f" (it was used at {used_at})" if used_at else ""
+        if name in self._param_specs:
+            hint = f"set it when constructing, e.g. {type(self).__name__}({name}={_example(value)})"
+        else:
+            hint = f"set it before anything uses {self.path}"
+        return ModelError(
+            f"cannot change {name} after {self.path} was recorded{used}; {hint}",
+            path=self.path, code="frozen-part", source=caller_source(),
+        )
 
     def recorded_under(self, profile) -> bool:
         """Whether this part and every recorded descendant were recorded with
@@ -254,6 +291,10 @@ class Part(Node):
     def __setattr__(self, name: str, value) -> None:
         if name in self._reserved:
             raise reserved_name_error(self.path, name, caller_source())
+        # Once recorded, a part only changes inside its own build(): its
+        # graph (and cache key) came from the values it had then.
+        if not name.startswith("_") and self.__dict__.get("_recorded") and _recording.get() is not self:
+            raise self._frozen_error(name, value)
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
@@ -383,6 +424,28 @@ class Part(Node):
     @property
     def mates(self) -> list[Mate]:
         return list(self.record()._mates)
+
+
+def _example(value) -> str:
+    """A param value as it reads in code: `4*mm`, `M4`."""
+    if isinstance(value, Quantity):
+        return f"{value.value:g}*{'mm' if value.dim == 'length' else 'deg'}"
+    return str(value)
+
+
+def class_state(cls: type) -> list[list[str]]:
+    """`[Class.name, repr]` of the public data attributes of `cls` and its
+    bases outside aicad (a `W = 5 * mm` another module may reassign)."""
+    out = []
+    for klass in cls.__mro__:
+        module = getattr(klass, "__module__", "")
+        if klass is object or module == "aicad" or module.startswith("aicad."):
+            continue
+        for name, value in sorted(vars(klass).items()):
+            if name.startswith("_") or callable(value) or hasattr(type(value), "__get__"):
+                continue
+            out.append([f"{klass.__qualname__}.{name}", repr(value)])
+    return out
 
 
 def mate_target(part: "Part", port: Port) -> "Part | None":

@@ -72,8 +72,15 @@ def test_every_named_view_renders(bracket):
 
 
 def test_unknown_view_is_an_aicad_error(bracket):
-    with pytest.raises(AicadError, match="sideways"):
+    with pytest.raises(AicadError, match="sideways") as err:
         render(bracket, views=("sideways",))
+    assert err.value.code == "bad-render-args"
+    with pytest.raises(AicadError) as err:
+        render(bracket, size=(2, 2))
+    assert err.value.code == "bad-render-args"
+    with pytest.raises(AicadError) as err:
+        render(bracket, highlight=[42])
+    assert err.value.code == "bad-render-args"
 
 
 def test_highlighted_face_is_red_at_its_projected_centroid(bracket):
@@ -84,6 +91,12 @@ def test_highlighted_face_is_red_at_its_projected_centroid(bracket):
     centroid = (0.0, 15.0, 27.0)
     assert _red_near(_pixels(lit), lit.to_pixel(centroid))
     assert not _red_near(_pixels(plain), plain.to_pixel(centroid))
+
+
+def test_highlight_takes_dotted_paths(bracket):
+    (by_ref,) = render(bracket, views=("iso",), size=(200, 150), highlight=[bracket.built.part.upright.back])
+    (by_path,) = render(bracket, views=("iso",), size=(200, 150), highlight=["wall_bracket.upright.back"])
+    assert by_path.png == by_ref.png
 
 
 def test_iso_and_top_silhouettes_differ(bracket):
@@ -100,8 +113,9 @@ def test_section_view_shows_the_hatch_colour(bracket):
 
 
 def test_bad_section_is_an_aicad_error(bracket):
-    with pytest.raises(AicadError, match="plane"):
+    with pytest.raises(AicadError, match="plane") as err:
         render(bracket, section={"plane": "ab", "offset": 0})
+    assert err.value.code == "bad-render-args"
 
 
 def test_diagnostics_highlight_marks_the_thin_wall_location():
@@ -139,6 +153,68 @@ def test_same_build_gives_byte_identical_pngs(bracket):
     second = render(bracket, **kwargs)
     again = render(build(WallBracket()), **kwargs)
     assert [v.png for v in first] == [v.png for v in second] == [v.png for v in again]
+
+
+# --- labels: numbered markers plus a legend -------------------------------------------------
+
+L_FACE = "wall_bracket.base.right"  # merged with upright.right: an L-shaped face
+FILLET = "wall_bracket.corner.face[wall_bracket.base.top, wall_bracket.upright.front]"
+
+
+def _marker(view, text):
+    (m,) = [m for m in view.markers if m.text == text]
+    return m
+
+
+def test_label_markers_sit_on_their_own_faces(bracket):
+    for view in render(bracket, views=("iso", "top", "front", "right"), labels=True, debug=True):
+        assert view.markers, view.view
+        for m in view.markers:
+            assert view.face_ids[m.y, m.x] == m.face, (view.view, m)
+
+
+def test_l_shaped_and_fillet_faces_get_markers_inside_them(bracket):
+    # the L face shows from the iso camera; the fillet (hidden behind the upright there) from the top
+    iso, top = render(bracket, views=("iso", "top"), labels=True, debug=True)
+    for view, text in ((iso, L_FACE + " (+1)"), (top, FILLET + " (+1)")):
+        m = _marker(view, text)
+        assert view.face_ids[m.y, m.x] == m.face
+        # well inside: every pixel 6px away along each axis is the same face
+        for dx, dy in ((6, 0), (-6, 0), (0, 6), (0, -6)):
+            assert view.face_ids[m.y + dy, m.x + dx] == m.face, (text, dx, dy)
+
+
+def test_legend_lists_exact_tag_strings(bracket):
+    iso, top = render(bracket, views=("iso", "top"), labels=True)
+    for view in (iso, top):
+        assert [m.number for m in view.markers] == list(range(1, len(view.markers) + 1))
+        assert list(view.legend[:len(view.markers)]) == [f"{m.number}  {m.text}" for m in view.markers]
+    assert f"{_marker(iso, L_FACE + ' (+1)').number}  {L_FACE} (+1)" in iso.legend
+    assert f"{_marker(top, FILLET + ' (+1)').number}  {FILLET} (+1)" in top.legend
+    assert f"\u2013 {FILLET} (+1) (not visible in this view)" in iso.legend
+
+
+def test_hidden_faces_are_listed_as_not_visible(bracket):
+    (top,) = render(bracket, views=("top",), labels=True)
+    assert "\u2013 wall_bracket.base.bottom (not visible in this view)" in top.legend
+    assert not any(m.text.startswith("wall_bracket.base.bottom") for m in top.markers)
+    # the upright's 4mm side is edge-on from the top: no marker, listed as not visible
+    (front,) = render(bracket, views=("front",), labels=True, size=(400, 300))
+    hidden = [line for line in front.legend if line.endswith("(not visible in this view)")]
+    assert hidden and all(line.startswith("\u2013 ") for line in hidden)
+
+
+def test_label_markers_do_not_overlap(bracket):
+    for view in render(bracket, views=("iso", "top"), labels=True):
+        points = [(m.x, m.y) for m in view.markers]
+        for i, (x0, y0) in enumerate(points):
+            for x1, y1 in points[i + 1:]:
+                assert (x0 - x1) ** 2 + (y0 - y1) ** 2 >= 14 ** 2
+
+
+def test_no_labels_means_no_legend(bracket):
+    (view,) = render(bracket, views=("iso",))
+    assert view.markers == () and view.legend == ()
 
 
 def test_labels_change_the_image(bracket):

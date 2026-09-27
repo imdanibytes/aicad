@@ -42,6 +42,8 @@ STOPPING = frozenset({
     "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
+    # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
+    "bad-render-args",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)
     "unknown-path",
 })

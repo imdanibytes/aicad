@@ -19,7 +19,10 @@ What a picture shows:
   `"diagnostics"`: every unsuppressed error or warning and every failed
   check with a `location` gets a red marker there, and the faces nearest
   that location are drawn red.
-- `labels`: each visible face's tag (`bracket.base.top`) near its middle.
+- `labels`: a small numbered marker on each face with room for one (at
+  its pixel deepest inside its own outline), and a legend panel on the
+  right listing `N  <tag> (+k)` per marker, then every other labelled face
+  as `\u2013 <tag> (not visible in this view)`.
 - `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body with
   a half-space before tessellating: the side of the plane toward +Z, +X or
   +Y is removed (`"flip": True` removes the other side), so the `iso`,
@@ -100,28 +103,57 @@ VIEWS = {
 }
 PLANES = {"xy": 2, "yz": 0, "xz": 1}  # section plane -> the axis it is normal to
 
-BAD_ARGS = "bad-feature-args"
+BAD_ARGS_CODE = "bad-render-args"
+FONT_SIZE = 12
+MARKER_RADIUS = 8  # label markers: circles about 16px across
+MARKER_GAP = 2 * MARKER_RADIUS + 1  # the least distance between two marker centres
+LABEL_MIN_PIXELS = 40  # a face needs this many visible pixels for a marker...
+LABEL_MIN_DEPTH = 6  # ...and a pixel at least this far (px) inside its outline
+NOT_VISIBLE = "(not visible in this view)"
 _FLAT_CUT = -2  # face index of a section cut face
+
+
+@dataclass(frozen=True)
+class LabelMarker:
+    """A numbered label marker: `number` in the legend, `text` the face's tag
+    (`bracket.base.right (+1)`: its first tag, and how many more it has),
+    drawn centred on pixel (`x`, `y`), which shows face `face`."""
+
+    number: int
+    text: str
+    x: int
+    y: int
+    face: int
 
 
 @dataclass(frozen=True)
 class RenderedView:
     """One rendered picture: `png` is the encoded image, `width` x `height`
-    pixels. `to_pixel(point)` maps a world point (mm) to its image position."""
+    pixels. `to_pixel(point)` maps a world point (mm) to its image position.
+
+    With `labels`, `markers` are the numbered markers drawn on faces and
+    `legend` the lines of the legend panel, as drawn: `"3  bracket.base.top"`
+    per marker, then `"\u2013 <tag> (not visible in this view)"` for each
+    labelled face that got no marker. With `debug`, `face_ids` is the
+    (height, width) array of which face each pixel shows (-1: background),
+    in the numbering `LabelMarker.face` uses."""
 
     view: str
     png: bytes = field(repr=False)
     width: int
     height: int
     _camera: tuple = field(default=None, repr=False, compare=False)
+    markers: tuple = ()
+    legend: tuple = ()
+    face_ids: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     def to_pixel(self, point) -> tuple[float, float]:
         """`(x, y)` image coordinates of a world point, with pixel centres at
         whole numbers (`round()` gives the pixel it falls in)."""
-        right, up, cx, cy, scale = self._camera
+        right, up, cx, cy, scale, ox = self._camera
         p = np.asarray(point, dtype=float)
         return (
-            float(self.width / 2 + (p @ right - cx) * scale - 0.5),
+            float(ox + (p @ right - cx) * scale - 0.5),
             float(self.height / 2 - (p @ up - cy) * scale - 0.5),
         )
 
@@ -174,15 +206,15 @@ def _section_args(section) -> tuple[int, float, bool]:
     if not isinstance(section, dict) or section.get("plane") not in PLANES:
         raise AicadError(
             f"section needs a plane, one of {', '.join(PLANES)}, and an offset in mm, got {section!r}",
-            code=BAD_ARGS,
+            code=BAD_ARGS_CODE,
         )
     offset = section.get("offset", 0.0)
     if isinstance(offset, Quantity):
         if offset.dim != "length":
-            raise AicadError(f"section offset must be a length, got {offset}", code=BAD_ARGS)
+            raise AicadError(f"section offset must be a length, got {offset}", code=BAD_ARGS_CODE)
         offset = offset.value
     if isinstance(offset, bool) or not isinstance(offset, (int, float)):
-        raise AicadError(f"section offset must be a number of mm, got {offset!r}", code=BAD_ARGS)
+        raise AicadError(f"section offset must be a number of mm, got {offset!r}", code=BAD_ARGS_CODE)
     return PLANES[section["plane"]], float(offset), bool(section.get("flip", False))
 
 
@@ -211,7 +243,7 @@ def _label(body, face) -> str | None:
     tags = sorted(str(t) for t in body.table.faces.get(FaceKey(face), ()))
     if not tags:
         return None
-    return tags[0] if len(tags) == 1 else f"{tags[0]} +{len(tags) - 1}"
+    return tags[0] if len(tags) == 1 else f"{tags[0]} (+{len(tags) - 1})"
 
 
 def _triangles(face):
@@ -352,7 +384,7 @@ def _resolve_path(root: Built, path: str):
     except ImportError:
         raise AicadError(
             f"highlight {path!r}: dotted paths need aicad.paths; pass the ref itself (self.base.top)",
-            code=BAD_ARGS,
+            code=BAD_ARGS_CODE,
         ) from None
     return resolve(root.part, path)
 
@@ -392,7 +424,7 @@ def _highlight(root: Built, bodies, maps, items) -> set:
             raise AicadError(
                 f"highlight: expected refs, ports, features, parts, face sets, dotted paths or \"diagnostics\", "
                 f"got {item!r}",
-                code=BAD_ARGS,
+                code=BAD_ARGS_CODE,
             )
     return out
 
@@ -499,8 +531,10 @@ def _neighbour_max(buf: np.ndarray) -> np.ndarray:
     return np.max([padded[i:i + h, j:j + w] for i in range(3) for j in range(3)], axis=0)
 
 
-def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
+def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool = False) -> RenderedView:
+    """One view. `panel` px on the right are kept free for the legend."""
     w, h = size
+    wm = w - panel  # the model's share of the width
     d, right, up = _camera(name)
     v = scene.vertices
     sx, sy, sz = v @ right, v @ up, v @ d
@@ -511,8 +545,9 @@ def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
         lo = hi = np.zeros(2)
     cx, cy = (lo + hi) / 2
     extent = np.maximum(hi - lo, 1e-6)
-    scale = float(min(w * (1 - 2 * MARGIN) / extent[0], h * (1 - 2 * MARGIN) / extent[1]))
-    px = w / 2 + (sx - cx) * scale
+    scale = float(min(wm * (1 - 2 * MARGIN) / extent[0], h * (1 - 2 * MARGIN) / extent[1]))
+    ox = wm / 2
+    px = ox + (sx - cx) * scale
     py = h / 2 - (sy - cy) * scale
 
     tris = scene.triangles
@@ -574,8 +609,8 @@ def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
     seg = scene.segments
     if len(seg):
         s0, s1 = seg[:, 0], seg[:, 1]
-        p0 = np.stack([w / 2 + (s0 @ right - cx) * scale, h / 2 - (s0 @ up - cy) * scale, s0 @ d], axis=1)
-        p1 = np.stack([w / 2 + (s1 @ right - cx) * scale, h / 2 - (s1 @ up - cy) * scale, s1 @ d], axis=1)
+        p0 = np.stack([ox + (s0 @ right - cx) * scale, h / 2 - (s0 @ up - cy) * scale, s0 @ d], axis=1)
+        p1 = np.stack([ox + (s1 @ right - cx) * scale, h / 2 - (s1 @ up - cy) * scale, s1 @ d], axis=1)
         steps = np.ceil(np.linalg.norm(p1[:, :2] - p0[:, :2], axis=1) * 1.5).astype(np.int64) + 1
         owner, k = _expand(steps)
         f = (k / np.maximum(steps[owner] - 1, 1))[:, None]
@@ -591,11 +626,18 @@ def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
 
     picture = Image.fromarray(np.clip(np.rint(image), 0, 255).astype(np.uint8).reshape(h, w, 3), "RGB")
     draw = ImageDraw.Draw(picture)
-    camera = (right, up, float(cx), float(cy), scale)
+    camera = (right, up, float(cx), float(cy), scale, ox)
     view = RenderedView(name, b"", w, h, camera)
 
-    if any(f.label for f in scene.faces) and covered.any():
-        _draw_labels(draw, scene, tri, covered, w, font)
+    ids = np.full(h * w, -1)
+    if covered.any():
+        ids[covered] = scene.tri_face[tri[covered]]
+    ids = ids.reshape(h, w)
+    markers, legend = (), ()
+    if any(f.label for f in scene.faces):
+        markers, legend = _labels(scene, ids)
+        _draw_markers(draw, markers, font)
+        _draw_legend(draw, legend, (w - panel, 0, w, h), font)
     for point in scene.markers:
         x, y = view.to_pixel(point)
         draw.ellipse((x - 10, y - 10, x + 10, y + 10), outline=(0, 0, 0), width=4)
@@ -606,43 +648,117 @@ def _draw_view(scene: _Scene, name: str, size, font) -> RenderedView:
 
     out = BytesIO()
     picture.save(out, format="PNG")  # PIL writes no timestamp
-    return RenderedView(name, out.getvalue(), w, h, camera)
+    return RenderedView(name, out.getvalue(), w, h, camera, markers, legend, ids if debug else None)
 
 
-def _draw_labels(draw, scene: _Scene, tri, covered, w: int, font) -> None:
-    """Each labelled face's tag at the visible pixel nearest the middle of
-    its visible pixels, skipping labels that would overlap one already drawn."""
-    pix = np.nonzero(covered)[0]
-    face = scene.tri_face[tri[pix]]
-    # pixels at least 6 pixels inside their face each way: a label there reads as that face's
-    ids = np.full(covered.shape, -1)
-    ids[pix] = face
-    ids = ids.reshape(-1, w)
-    interior = ids >= 0
-    for axis in (0, 1):
-        for step in (6, -6):
-            interior &= np.roll(ids, step, axis=axis) == ids
-    interior = interior.ravel()[pix]
+def _inside_depth(ids: np.ndarray, limit: int = 64) -> np.ndarray:
+    """For each pixel, how many 4-neighbour erosion steps its face survives:
+    a pixel at depth k has only its own face within k pixels (city-block)
+    of it, the image border counting as outside. Background is 0."""
+    depth = np.zeros(ids.shape, dtype=np.int64)
+    inside = ids >= 0
+    padded_ids = np.pad(ids, 1, constant_values=-2)
+    same = inside.copy()
+    for di, dj in ((0, 1), (2, 1), (1, 0), (1, 2)):
+        same &= padded_ids[di:di + ids.shape[0], dj:dj + ids.shape[1]] == ids
+    inside = same
+    for _ in range(limit):
+        if not inside.any():
+            break
+        depth += inside
+        padded = np.pad(inside, 1, constant_values=False)
+        inside = (
+            inside & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
+        )
+    return depth
+
+
+def _labels(scene: _Scene, ids: np.ndarray) -> tuple[tuple, tuple]:
+    """`(markers, legend)`: a numbered marker for each labelled face with
+    room for one, at its visible pixel deepest inside its own outline (the
+    next deepest if that would overlap an earlier marker), in face order;
+    then a `not visible` legend line for each other labelled tag."""
+    h, w = ids.shape
+    depth = _inside_depth(ids).ravel()
+    flat = ids.ravel()
+    pix = np.nonzero(flat >= 0)[0]
+    face = flat[pix]
     order = np.argsort(face, kind="stable")
-    face, pix, interior = face[order], pix[order], interior[order]
-    bounds_at = np.searchsorted(face, np.arange(len(scene.faces) + 1))
-    placed = []
+    face, pix = face[order], pix[order]
+    at = np.searchsorted(face, np.arange(len(scene.faces) + 1))
+    markers: list[LabelMarker] = []
+    hidden: list[str] = []
     for i, record in enumerate(scene.faces):
-        lo, hi = bounds_at[i], bounds_at[i + 1]
-        if not record.label or hi - lo < 30:
+        if not record.label:
             continue
-        xs, ys = pix[lo:hi] % w, pix[lo:hi] // w
-        inner = interior[lo:hi]
-        far = (xs - xs.mean()) ** 2 + (ys - ys.mean()) ** 2
-        k = int(np.argmin(np.where(inner, far, np.inf) if inner.any() else far))
-        x, y = int(xs[k]), int(ys[k])
-        box = draw.textbbox((x, y), record.label, font=font, anchor="mm")
-        box = (box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1)
-        if any(box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in placed):
+        cand = pix[at[i]:at[i + 1]]
+        dd = depth[cand]
+        ok = dd >= LABEL_MIN_DEPTH
+        if len(cand) < LABEL_MIN_PIXELS or not ok.any():
+            hidden.append(record.label)
             continue
-        placed.append(box)
-        draw.rectangle(box, fill=(255, 255, 238), outline=(120, 120, 120))
-        draw.text((x, y), record.label, fill=EDGE, font=font, anchor="mm")
+        xs, ys = cand % w, cand // w
+        for m in markers:
+            ok &= (xs - m.x) ** 2 + (ys - m.y) ** 2 >= MARKER_GAP ** 2
+        if not ok.any():
+            hidden.append(record.label)
+            continue
+        # of the deepest pixels (a strip's whole centre line), the one nearest their middle
+        deepest = ok & (dd == dd[ok].max())
+        mx, my = xs[deepest].mean(), ys[deepest].mean()
+        k = int(np.argmin(np.where(deepest, (xs - mx) ** 2 + (ys - my) ** 2, np.inf)))
+        markers.append(LabelMarker(len(markers) + 1, record.label, int(xs[k]), int(ys[k]), i))
+    shown = {m.text for m in markers}
+    unseen = list(dict.fromkeys(t for t in hidden if t not in shown))
+    legend = [f"{m.number}  {m.text}" for m in markers] + [f"\u2013 {t} {NOT_VISIBLE}" for t in unseen]
+    return tuple(markers), tuple(legend)
+
+
+def _draw_markers(draw, markers, font) -> None:
+    r = MARKER_RADIUS
+    for m in markers:
+        draw.ellipse((m.x - r, m.y - r, m.x + r, m.y + r), fill=(255, 255, 238), outline=EDGE, width=1)
+        draw.text((m.x + 0.5, m.y + 0.5), str(m.number), fill=EDGE, font=font, anchor="mm")
+
+
+def _wrap(draw, text: str, width: float, font) -> list[str]:
+    """`text` broken into lines no wider than `width` (continuations indented)."""
+    lines, line = [], ""
+    for ch in text:
+        if line and draw.textlength(line + ch, font=font) > width:
+            lines.append(line)
+            line = "    "
+        line += ch
+    return lines + [line]
+
+
+def _draw_legend(draw, legend, box, font) -> None:
+    if not legend:
+        return
+    x0, y0, x1, y1 = box
+    step = FONT_SIZE + 4
+    rows = [row for line in legend for row in _wrap(draw, line, x1 - x0 - 16, font)]
+    fit = max(1, (y1 - y0 - 16) // step)
+    if len(rows) > fit:
+        rows = rows[:fit - 1] + [f"\u2026 {len(rows) - fit + 1} more lines"]
+    draw.rectangle((x0 + 2, y0 + 2, x1 - 3, y0 + 10 + step * len(rows)), fill=(255, 255, 250), outline=(150, 150, 150))
+    for n, row in enumerate(rows):
+        # the bundled font has no en dash: draw it as a hyphen (`legend` keeps the real text)
+        draw.text((x0 + 8, y0 + 7 + n * step), row.replace("\u2013", "-"), fill=EDGE, font=font)
+
+
+def _legend_width(scene: _Scene, w: int, font) -> int:
+    """Pixels to keep free on the right for the legend: wide enough for its
+    longest possible line, at most 40% of the image."""
+    texts = [f.label for f in scene.faces if f.label]
+    if not texts:
+        return 0
+    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    longest = max(
+        max(probe.textlength(f"{len(texts)}  {t}", font=font), probe.textlength(f"\u2013 {t} {NOT_VISIBLE}", font=font))
+        for t in texts
+    )
+    return int(min(0.4 * w, longest + 20))
 
 
 def _draw_triad(draw, right, up, h: int, font) -> None:
@@ -673,12 +789,14 @@ def render(
     highlight=None,
     labels: bool = False,
     section=None,
+    debug: bool = False,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
     `result` is a `BuildResult` (or a `Built`); `part` narrows the picture
     to one part of the tree (a `Part` or its dotted path) and its children.
-    See the module docstring for `highlight`, `labels` and `section`."""
+    See the module docstring for `highlight`, `labels` and `section`;
+    `debug` adds each view's `face_ids`."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -691,13 +809,13 @@ def render(
     names = [views] if isinstance(views, str) else list(views)
     for name in names:
         if name not in VIEWS:
-            raise AicadError(f"unknown view {name!r}; use one of {', '.join(VIEWS)}", code=BAD_ARGS)
+            raise AicadError(f"unknown view {name!r}; use one of {', '.join(VIEWS)}", code=BAD_ARGS_CODE)
     try:
         w, h = (int(c) for c in size)
     except (TypeError, ValueError):
-        raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS) from None
+        raise AicadError(f"size must be (width, height) in pixels, got {size!r}", code=BAD_ARGS_CODE) from None
     if not (16 <= w <= 8192 and 16 <= h <= 8192):
-        raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS)
+        raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
 
     bodies = _bodies(built)
     if not bodies:
@@ -717,5 +835,6 @@ def render(
 
     scene = _scene(bodies, highlighted, section, labels)
     scene.markers = markers
-    font = ImageFont.load_default()
-    return [_draw_view(scene, name, (w, h), font) for name in names]
+    font = ImageFont.load_default(size=FONT_SIZE)  # Pillow's bundled scalable font: no system lookup
+    panel = _legend_width(scene, w, font) if labels else 0
+    return [_draw_view(scene, name, (w, h), font, panel, debug) for name in names]

@@ -141,6 +141,7 @@ class Shelf(Part):
 - `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert mate
 - `unknown-role` (error): no such face role, feature, part or port
 - `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches
+- `bad-render-args` (error): `render()` given an unknown view, a bad image size, a malformed section (`{"plane": "xy"|"yz"|"xz", "offset": mm}`) or something it cannot highlight
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names
 - `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`

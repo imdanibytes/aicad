@@ -137,7 +137,7 @@ def test_wrong_dimension_raises_bad_profile(tmp_path):
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: printer.max_overhang: expected a angle like 50deg, got '50mm'"
+    assert str(exc.value) == "project.toml: printer.max_overhang: expected an angle like 50deg, got '50mm'"
 
 
 def test_unknown_key_in_printer_section_raises_bad_profile(tmp_path):
@@ -216,3 +216,44 @@ def test_find_profile_with_no_project_toml_anywhere_returns_defaults(tmp_path):
     nested = tmp_path / "a" / "b"
     nested.mkdir(parents=True)
     assert find_profile(nested) == Profile()
+
+
+def _load(tmp_path, body: str):
+    path = tmp_path / "project.toml"
+    path.write_text(body)
+    return load_profile(path)
+
+
+def test_bad_profile_error_carries_file_and_key_in_path(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[printer]\nmin_wall = "1.2"\n')
+    err = exc.value
+    assert err.path == "project.toml: printer.min_wall"
+    assert err.message == "expected a length like 1.2mm, got '1.2'"
+    assert str(err) == "project.toml: printer.min_wall: expected a length like 1.2mm, got '1.2'"
+    assert err.to_dict()["path"] == "project.toml: printer.min_wall"
+
+
+def test_unknown_section_carries_file_and_section_in_path(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, "[slicer]\nspeed = 1\n")
+    assert exc.value.path == "project.toml: slicer"
+    assert str(exc.value) == "project.toml: slicer: unknown section"
+
+
+@pytest.mark.parametrize(
+    "raw, want",
+    [("1.2 mm", 1.2 * mm), ("1e-1mm", 0.1 * mm), ("1.5E+1 mm", 15 * mm), (" 0.12cm ", 1.2 * mm), (".8mm", 0.8 * mm)],
+)
+def test_values_may_have_a_space_or_scientific_notation(tmp_path, raw, want):
+    assert _load(tmp_path, f'[printer]\nmin_wall = "{raw}"\n').min_wall == pytest.approx(want)
+
+
+@pytest.mark.parametrize(
+    "raw, example",
+    [("1e-1parsecs", "1e-1mm"), ("2.5.1mm", "1.2mm"), ("12 furlongs", "12mm"), ("abc", "1.2mm")],
+)
+def test_unparseable_value_is_echoed_whole(tmp_path, raw, example):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f'[printer]\nmin_wall = "{raw}"\n')
+    assert exc.value.message == f"expected a length like {example}, got {raw!r}"

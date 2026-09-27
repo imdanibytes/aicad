@@ -12,8 +12,11 @@ from aicad.core.units import Quantity, cm, deg, inch, mm
 from aicad.errors import AicadError
 
 _UNIT = {"mm": mm, "cm": cm, "in": inch, "deg": deg}
-_NUMBER = re.compile(r"^[+-]?\d+(?:\.\d+)?")
-_VALUE = re.compile(r"^([+-]?\d+(?:\.\d+)?)(mm|cm|in|deg)$")
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_VALUE = re.compile(rf"({_NUMBER})\s*(mm|cm|in|deg)")
+# A number followed only by a (possibly unknown) unit word: its number is
+# reused in the "like ..." example. Anything else gets the default example.
+_NUMBER_AND_WORD = re.compile(rf"({_NUMBER})\s*[A-Za-z]*")
 
 
 @dataclass(frozen=True)
@@ -35,25 +38,29 @@ _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits"}
 
 
 def _bad(filename: str, key: str, message: str) -> AicadError:
-    return AicadError(f"{filename}: {key}: {message}", code="bad-profile")
+    """`str()` reads `"<file>: <key>: <message>"`; the file and key are the
+    error's `path`, so `to_dict()` carries the location."""
+    return AicadError(message, path=f"{filename}: {key}", code="bad-profile")
 
 
 def _parse_quantity(raw: object, dim: str, filename: str, key: str) -> Quantity:
-    """Parse a TOML string like `"1.2mm"` into a Quantity of the given dim
-    (`"length"` or `"angle"`). Raises `bad-profile` naming `filename` and `key`."""
+    """Parse a TOML string like `"1.2mm"`, `"1.2 mm"` or `"1e-1mm"` into a
+    Quantity of the given dim (`"length"` or `"angle"`). Raises `bad-profile`
+    naming `filename` and `key` and echoing the whole raw value."""
     unit_symbol = "mm" if dim == "length" else "deg"
+    example = f"1.2{unit_symbol}"
     if isinstance(raw, str):
-        match = _VALUE.match(raw.strip())
+        match = _VALUE.fullmatch(raw.strip())
         if match is not None:
             number, unit = match.groups()
             quantity = float(number) * _UNIT[unit]
             if quantity.dim == dim:
                 return quantity
-        number_match = _NUMBER.match(raw.strip())
-        example = f"{number_match.group()}{unit_symbol}" if number_match else f"1.2{unit_symbol}"
-    else:
-        example = f"1.2{unit_symbol}"
-    raise _bad(filename, key, f"expected a {dim} like {example}, got {raw!r}")
+        loose = _NUMBER_AND_WORD.fullmatch(raw.strip())
+        if loose is not None:
+            example = f"{loose.group(1)}{unit_symbol}"
+    article = "an" if dim[0] in "aeiou" else "a"
+    raise _bad(filename, key, f"expected {article} {dim} like {example}, got {raw!r}")
 
 
 def _parse_lengths(raw: object, count: int, filename: str, key: str) -> tuple:

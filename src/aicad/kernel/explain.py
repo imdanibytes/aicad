@@ -100,11 +100,12 @@ def _width_across(face, edge) -> float | None:
     return max(values) - min(values)
 
 
-def explain_fillet(target, edges, r: float) -> str | None:
-    """The narrowest planar face next to a filleted edge that `r` does not
-    fit in: `adjacent face base.front is only 3mm wide`, with `(radius must
-    be smaller)` when `r` equals the width. None if every adjacent face is
-    wider than `r`."""
+def explain_fillet(target, edges, r: float, size: str = "radius") -> str | None:
+    """The narrowest planar face next to a filleted (or chamfered) edge that
+    `r` does not fit in: `adjacent face base.front is only 3mm wide`, with
+    `(<size> must be smaller)` when `r` equals the width (`size` is
+    "radius" for a fillet, "distance" for a chamfer). None if every adjacent
+    face is wider than `r`."""
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
     worst = None  # (width, face)
@@ -123,7 +124,7 @@ def explain_fillet(target, edges, r: float) -> str | None:
     width, face = worst
     name = face_name(target.table, face) or "(untagged)"
     text = f"adjacent face {name} is only {mm(width)} wide"
-    return text + " (radius must be smaller)" if abs(r - width) <= 1e-3 else text
+    return text + f" ({size} must be smaller)" if abs(r - width) <= 1e-3 else text
 
 
 # --- shell -------------------------------------------------------------------------------------

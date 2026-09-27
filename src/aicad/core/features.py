@@ -109,21 +109,23 @@ class Holes(Feature):
             )
 
 
-class Fillet(Feature):
-    """Round edges: every edge of `edges_of`, or the edges shared by the two
-    face refs in `edges_between`. Faces: `faces` (all new faces);
-    `between(a, b)` is the rounded face that replaced the a|b edge."""
+class _EdgeFeature(Feature):
+    """A feature on edges picked by faces: every edge of `edges_of`, or the
+    edges shared by the two face refs in `edges_between`. Faces: `faces` (all
+    new faces); `between(a, b)` is the new face that replaced the a|b edge."""
 
     ROLES = ("faces",)
 
-    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+    def __init__(self, edges_of: Ref | None, edges_between: tuple[Ref, Ref] | None):
         super().__init__()
+        if type(self) is _EdgeFeature:
+            raise ModelError("_EdgeFeature is a base class; use Fillet or Chamfer", code="bad-feature-args",
+                             source=self._source)
         if (edges_of is None) == (edges_between is None):
             raise ModelError(
-                "Fillet needs exactly one of edges_of= or edges_between=", code="bad-feature-args",
+                f"{type(self).__name__} needs exactly one of edges_of= or edges_between=", code="bad-feature-args",
                 source=self._source,
             )
-        self.r = positive(r, "Fillet r", self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
 
     def between(self, a: Ref, b: Ref) -> Ref:
@@ -132,6 +134,31 @@ class Fillet(Feature):
     def inputs(self) -> list[Ref]:
         refs = [self.edges_of] if self.edges_of is not None else list(self.edges_between)
         return [r for ref in refs for r in _face_refs(self, ref)]
+
+
+class Fillet(_EdgeFeature):
+    """Round edges: every edge of `edges_of`, or the edges shared by the two
+    face refs in `edges_between`. Faces: `faces` (all new faces);
+    `between(a, b)` is the rounded face that replaced the a|b edge."""
+
+    def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+        super().__init__(edges_of, edges_between)
+        self.r = positive(r, "Fillet r", self._source)
+
+
+class Chamfer(_EdgeFeature):
+    """Bevel edges by `d` on both sides (an equal-distance chamfer): every
+    edge of `edges_of`, or the edges shared by the two face refs in
+    `edges_between`. Faces: `faces` (all new faces); `between(a, b)` is the
+    bevel that replaced the a|b edge. A countersink is a chamfer between a
+    plate's face and a hole's wall: `Chamfer(d, edges_between=(plate.top,
+    holes.wall))`. `wall` is every hole of that `Holes` feature, so this
+    countersinks all of them: use one `Holes` per group of holes that should
+    be treated alike."""
+
+    def __init__(self, d: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+        super().__init__(edges_of, edges_between)
+        self.d = positive(d, "Chamfer d", self._source)
 
 
 class Shell(Feature):

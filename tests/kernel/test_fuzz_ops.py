@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 
 from aicad.kernel.faces import bounds, edges_of_keys, is_planar, is_valid
 from aicad.kernel.frames import Frame, mate_transform
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, moved, shell
+from aicad.kernel.ops import box, chamfer, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_nominal_frames_preserved, assert_planes_preserved,
@@ -29,7 +29,7 @@ _SPIN = mate_transform(
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
-op_choice = st.sampled_from(["hole", "boss", "fillet", "shell"])
+op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell"])
 
 
 def planar_tags(part):
@@ -68,6 +68,8 @@ def apply(part, i, op, u, v, amount, pick):
     faces = part.ref(tag.feature, tag.role, tag.source)
     if op == "fillet":
         return fillet(part, edges_of_keys(faces), amount / 2, name), "changed"  # concave edges add material
+    if op == "chamfer":
+        return chamfer(part, edges_of_keys(faces), amount / 2, name), "changed"  # as a fillet: concave edges add
     return shell(part, faces, amount / 2, name), "down"
 
 
@@ -124,7 +126,11 @@ REGRESSIONS = {
         (10.0, 10.0, 10.0),
         [("shell", 0.5, 0.5, 2.0, 0), ("fillet", 0.5, 0.5, 1.0, -1), ("shell", 0.5, 0.5, 1.0, -1)],
     ),
-    # Not a bug: a baseline that must complete (see test_some_regressions_complete).
+    # Not bugs: baselines that must complete (see test_some_regressions_complete).
+    "boss_hole_chamfer_baseline": (
+        (20.0, 20.0, 20.0),
+        [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 0)],
+    ),
     "boss_hole_fillet_baseline": (
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("fillet", 0.5, 0.5, 1.0, 0)],
@@ -133,7 +139,8 @@ REGRESSIONS = {
 
 # Programs whose every step must succeed: if an op started failing always,
 # every other program would still pass by skipping it.
-COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline"]
+COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
+            "boss_hole_chamfer_baseline"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -151,7 +158,8 @@ def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():
     base = box("base", 10, 10, 10)
     hollow = shell(base, base.ref("base", "top"), 1, "s0")
     assert [str(t) for t in consumed_tags(hollow)] == ["base.top"]
-    for op, problem in [("fillet", "needs at least one edge"), ("shell", "needs at least one opening")]:
+    for op, problem in [("fillet", "needs at least one edge"), ("chamfer", "needs at least one edge"),
+                        ("shell", "needs at least one opening")]:
         with pytest.raises(KernelOpError, match=problem) as exc:
             apply(hollow, 1, op, 0.5, 0.5, 1.0, -1)
         assert exc.value.code == "feature-failed"

@@ -120,6 +120,7 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - **Ports** are named interfaces declared with `self.port(name, ref)`: a face, frame, or hole pattern. `mate(a, b)` positions parts by connecting ports and checks compatibility.
 - **Convention:** one top-level part per file; plain Python imports between files.
 - `build()` records a **feature graph** and does not compute geometry directly. The engine evaluates the graph (§5).
+- **Features.** `Box(dx, dy, dz)` and `Cylinder(r, h)` add material, on the world XY plane or `.on(face, offset=(u, v))` (face frames: §5.2); `Holes(diameter, depth=None, at=[(u, v)]).through(face)` drills; `Fillet(r, edges_of=face | edges_between=(a, b))` rounds edges; `Chamfer(d, edges_of=face | edges_between=(a, b))` bevels them by `d` on both faces (an equal-distance chamfer; a countersink is `Chamfer(d, edges_between=(plate.top, holes.wall))`, which applies to every hole of that `Holes` feature, so use one `Holes` per group); `Shell(openings, thickness)` hollows. `Fillet` and `Chamfer` take the same arguments and tag their faces the same way: `<feature>.faces`, and `<feature>.between(a, b)` for the face that replaced the a|b edge (§5.2).
 
 ## 4. Intent, diagnostics, and tests
 
@@ -142,7 +143,7 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 *Errors from the geometry:*
 - `invalid-solid` (error): not a closed, valid manifold solid, e.g. a feature that does not touch the body or splits it into pieces
 - `no-effect` (error): a feature changed nothing, e.g. a hole cut into empty space
-- `feature-failed` (error): a kernel operation failed, e.g. a fillet too large, rewritten as described in §5.5
+- `feature-failed` (error): a kernel operation failed, e.g. a fillet or chamfer too large, rewritten as described in §5.5
 - `not-planar` (error): a placement, hole or mate needs a flat face and its reference resolved to a curved one
 - `missing-frame` (error): a primitive face lost its nominal frame (§5.2)
 
@@ -181,7 +182,7 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `bad-arithmetic` (error): quantity arithmetic that has no answer, e.g. `10*mm / 0`
 - `unknown-param` (error): a part constructed with a parameter it does not have
 - `unknown-hardware` (error): a catalog item or fit the catalog has no data for
-- `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, or `Holes` without `.through()`
+- `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` or `Chamfer` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, or `Holes` without `.through()`
 - `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
 - `unknown-process` (error): a part's `process` is not one of the kinds (`fdm`, `sls`, `cnc`, `none`), which the message lists; at the line of the class that set it (§3.1)
 - `unknown-material` (error): a part's `material` is neither built in nor defined as `[materials.<name>]` in `project.toml`; the message lists the known ones, at the line of the class that set it (§3.1)
@@ -318,7 +319,7 @@ load file → create the root `Part` with params and overrides → run `build()`
 **This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
 
 - Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall` (every hole wall) and, for blind holes, `bottom`.
-- **Derived roles are registered by op (decided in milestone 1c).** `ops.DERIVED_ROLES` maps each op that makes derived faces to its roles: `holes` → `{wall, bottom}`, `fillet` → `{faces, face}`, `shell` → `{inner, rim}`. It is keyed by op, not a flat set of role names, because a role name alone does not say whether a face is derived: a blind hole's `bottom` is derived, `Box.bottom` is a primitive face. A tag is derived when its feature's op lists its role, or when it has a `source`. A meta-test runs every public op and checks that each role it produces is a primitive's or registered for that op.
+- **Derived roles are registered by op (decided in milestone 1c).** `ops.DERIVED_ROLES` maps each op that makes derived faces to its roles: `holes` → `{wall, bottom}`, `fillet` → `{faces, face}`, `chamfer` → `{faces, face}`, `shell` → `{inner, rim}`. It is keyed by op, not a flat set of role names, because a role name alone does not say whether a face is derived: a blind hole's `bottom` is derived, `Box.bottom` is a primitive face. A tag is derived when its feature's op lists its role, or when it has a `source`. A meta-test runs every public op and checks that each role it produces is a primitive's or registered for that op.
 - **Blind holes (milestone 1c).** `Holes(diameter, depth=None, at=None)`. With `depth=None` a hole goes through the body. With a `depth` it ends `depth` below the face in a flat face tagged `bottom`, a derived face. A depth that reaches the far side of the body (equal to its thickness or beyond) is a through hole there: the cut drops the tool's end, so that hole has no `bottom` face (`holes.bottom` then resolves to an empty set, naming the Holes feature). `depth` comes second, so `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
 - **How tags are represented (decided after milestone 0):**
   - **Tags point at feature-graph objects, not names:** `Tag(feature=<node>, role, source=None)`. The feature is its node in the feature graph (§3.2), compared by identity. Renaming an attribute never re-keys internal tracking, and paths are never parsed.
@@ -336,6 +337,7 @@ load file → create the root `Part` with params and overrides → run `build()`
   - **Split:** the face becomes several faces, all carrying the tag, and the set grows. This is valid.
   - **Merge:** the resulting face carries every source tag. This is valid.
   - **Deleted:** the reference resolves to an empty set. That is an error naming the feature that consumed the face.
+    - `measure`, `query` and `inspect` of such a ref say why (`Built.no_face_message`), keeping their codes (`measure`: `not-measurable`; `query`: an empty `faces` with a `note`; `inspect`: a `note`). A placed primitive's `bottom` fused into the face it was placed on reads `bookshelf.foot1.bottom has no face in the result: it was merged into bookshelf.shelf1 when the feature was placed; did you mean bookshelf.foot1.top?`: the opposite role is suggested when it has a face, since role names follow the placement (the face table above). A face a later feature consumed reads `... it was consumed by a later feature, <feature>`, with no suggestion.
 - Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
 - **Anchoring uses nominal frames (decided during milestone 1a).**
   - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
@@ -345,6 +347,27 @@ load file → create the root `Part` with params and overrides → run `build()`
   - Consequence: an inner side wall anchors at the *outer* wall's mid-height, not the cavity's. With a floor and an open top, an inner wall spans z = t..h, but its anchor sits at h/2, not (h+t)/2.
   - A face grown by a merge (e.g. two flush boxes fused) keeps each source tag's own nominal frame, so `.on(a.top)` and `.on(b.top)` anchor at the centres of `a` and `b` respectively, not at the merged face's centre.
   - Frames move rigidly with their part. After a mate, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up".
+- **Face frames (documented after the Tier 1 practice parts).** A planar face's frame is `(origin, n, u, v)`: n is the outward normal, and the rule is **u is to your right as you face the face, v is up** (world +Z; world +Y for a horizontal face). So `u = v × n`, and (u, v, n) is right-handed (`kernel.frames.face_frame`). `.on(face, offset=(u, v))` and `Holes(at=[(u, v)])` offset along u and v from the origin (the nominal centre). The frames of each primitive's roles, for a feature in the default pose (no `.on()`, standing on the world XY plane):
+
+  | feature | role | n | u | v |
+  |---|---|---|---|---|
+  | Box | top | +z | +x | +y |
+  | Box | bottom | −z | −x | +y |
+  | Box | front | −y | +x | +z |
+  | Box | back | +y | −x | +z |
+  | Box | right | +x | +y | +z |
+  | Box | left | −x | −y | +z |
+  | Cylinder | top | +z | +x | +y |
+  | Cylinder | bottom | −z | −x | +y |
+  | Cylinder | side | curved: no frame | | |
+  | Shell | inner(top) | −z | −x | +y |
+  | Shell | inner(bottom) | +z | +x | +y |
+  | Shell | inner(front) | +y | −x | +z |
+  | Shell | inner(back) | −y | +x | +z |
+  | Shell | inner(right) | −x | −y | +z |
+  | Shell | inner(left) | +x | +y | +z |
+
+  A shell's inner face faces into the cavity, so its n and u are its outer face's reversed and its v is kept. **The frame, and so the role names, come from the feature's placed orientation, not the world.** A feature placed `.on(face)` is built in that face's frame: its `bottom` sits on the face and its `top` points along the face's n. So a Box placed `.on(x.bottom)` has its `top` pointing down (−z), and its `bottom` is fused into `x`. `inspect` shows this: a face ref gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists each role with the direction it points (`face foot1.top  n -z`), or why it has no face (§6).
 
 ### 5.3 Caching
 
@@ -406,7 +429,7 @@ Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the
 - shell: walls that leave no cavity, or an earlier fillet thinner than the wall;
 - cut or fuse with no effect: the tool's and the body's bounds (the tool does not reach the body, or lies inside it).
 
-**Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain. When OCCT itself raised (a `Standard_Failure` inside an op), that raw kernel exception is in the chain. When a builder merely reported it was not done (`IsDone()` false, the common case, as for the too-large fillet), OCCT raised nothing, so the `KernelOpError` records the builder and its status (`builder_status`), and the detail starts with it: `OCCT: BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=4, StripeStatus(1)=ChFiDS_StartsolFailure, ...` (a fillet's faulty contours and each one's `StripeStatus`). The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
+**Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain. When OCCT itself raised (a `Standard_Failure` inside an op), that raw kernel exception is in the chain. When a builder merely reported it was not done (`IsDone()` false, the common case, as for the too-large fillet), OCCT raised nothing, so the `KernelOpError` records the builder and its status (`builder_status`), and the detail starts with it: `OCCT: BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=4, StripeStatus(1)=ChFiDS_StartsolFailure, ...` (a fillet's faulty contours and each one's `StripeStatus`; a chamfer's builder reports `BRepFilletAPI_MakeChamfer: IsDone()=False`). The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
 
 ### 5.6 Crash isolation
 
@@ -464,7 +487,7 @@ test         {"schema": 1, "root", "ok", "parts": [...], "skipped": [...]}
 |---|---|---|
 | `build` (builds) | | none: the reply is the build |
 | `test` | `dir`, `debug?`, `determinism?` | `{"root", "ok", "parts": [{"target", "file", "ok", "result", "text", "determinism"?}], "skipped": [target]}`: every `parts/*.py` main part built; helper modules (no part defined) skipped; an ambiguous file is its `ambiguous-part` error (`aicad.actions.run_tests`, which the CLI reuses) |
-| `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree |
+| `inspect` (builds) | `path?` (full, or relative to the root) | `{"path", "kind": "part"\|"feature"\|"port"\|"ref", "node"}`: the part tree (`aicad.tree.part_tree`) or the node at `path`; works on a failed build's partial tree. When the build evaluated, a feature's node adds `"faces": [{"role", "path", "faces" (count), "n"?, "curved"?, "note"?}]` (its roles, then its derived refs) and a face ref's adds `"faces"` (count) and, when it has a nominal frame or is one planar face, `"frame": {"origin": [quantities], "n", "u", "v"}` (the nominal frame, §5.2); a ref with no face has a `note` saying why (§5.2, "Deleted") |
 | `measure` (builds) | `expr` | `{"expr", "value", "location"?}` (`aicad.kernel.measure_expr`) |
 | `query` (builds) | `selector`, `render?`, `view?` (`iso`), `size?` (`[800, 600]`) | `{"selector", "faces": [...], "png"?}` (`aicad.kernel.query`), `png` base64 |
 | `render` (builds) | `part?` (full, or relative to the root), `views?` (`["iso", "front", "top"]`), `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}`, `png` base64 |
@@ -477,7 +500,7 @@ test         {"schema": 1, "root", "ok", "parts": [...], "skipped": [...]}
 | Command | Arguments | Text output |
 |---|---|---|
 | `aicad build TARGET` | | a short part tree (a line per part: path, params with values, port count, `[incomplete]` where its `build()` stopped; shown on failure too, as far as recording got), then the text form (§4.3) |
-| `aicad inspect TARGET [PATH]` | | the part tree with params, each part's process and material (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`), ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH` |
+| `aicad inspect TARGET [PATH]` | | the part tree with params, each part's process and material (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`), ports (`port a.top -> a.floor.top`) and features, each with its source line; or the feature, port or face ref at `PATH`. A feature lists each role's face, then its derived faces (a shell's `inner[...]`, a fillet's or chamfer's `face[a, b]`), with the direction each points (`face a.foot.top  n -z`), or why it has none (consumed, or `never produced (through holes have no bottom)`); a face ref with a nominal frame shows it however many faces it now is (`2 faces`, then the frame); a face ref gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`, §5.2): an axis-aligned direction as a signed axis, any other as a rounded vector |
 | `aicad measure TARGET EXPR` | | `EXPR = 4800mm³  at (0, 0, 1)`; a bad expression gets a caret under its column |
 | `aicad query TARGET SELECTOR` | `--render`, `--view`, `--size WxH`, `--out DIR` | `SELECTOR: N faces`, a line per face (part, index, type, area, center, normal, tags); `--render` writes `<out>/<root>-query-<view>.png` |
 | `aicad render TARGET` | `--views iso,top`, `--part`, `--size WxH`, `--highlight PATH` (repeatable), `--labels`, `--section PLANE[:OFFSET]`, `--flip`, `--out DIR` | a line per view (`iso  800x600  /abs/out/enclosure-iso.png`), with the numbered legend under it when labelled |

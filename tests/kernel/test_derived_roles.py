@@ -6,14 +6,14 @@ import inspect
 
 import pytest
 
-from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Shell
 from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.kernel import ops
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import DERIVED_ROLES, box, compound, cut, cylinder, fillet, fuse, holes, moved, shell
+from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cut, cylinder, fillet, fuse, holes, moved, shell
 from aicad.refs.tags import Tag
 
 PRIMITIVE_ROLES = {"box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES)}
@@ -34,6 +34,7 @@ def _every_op():
     runs.append(("holes", "holes", holes(base, face_frame(top), 1.5, [(0, 0), (5, 0)], "holes")))
     runs.append(("holes", "blind", holes(base, face_frame(top), 1.5, [(0, 0)], "blind", depth=4)))
     runs.append(("fillet", "fillet", fillet(base, edges_of_keys(base.ref("box", "top")), 1, "fillet")))
+    runs.append(("chamfer", "chamfer", chamfer(base, edges_of_keys(base.ref("box", "top")), 1, "chamfer")))
     runs.append(("shell", "shell", shell(base, base.ref("box", "top"), 1, "shell")))
     runs.append(("cut", "cut", cut(base, box("tool", 5, 5, 20, at=(-1, -1, -5)), "cut")))
     runs.append(("fuse", "fuse", fuse(base, box("other", 5, 5, 5, at=(0, 0, 10)), "fuse")))
@@ -75,6 +76,7 @@ def test_feature_roles_are_registered():
     the ones its methods name (`round.between` -> face, `hollow.inner`)."""
     assert set(Holes.ROLES) <= DERIVED_ROLES["holes"]
     assert set(Fillet.ROLES) | {"face"} <= DERIVED_ROLES["fillet"]
+    assert set(Chamfer.ROLES) | {"face"} <= DERIVED_ROLES["chamfer"]
     assert set(Shell.ROLES) | {"inner"} <= DERIVED_ROLES["shell"]
 
 
@@ -84,6 +86,7 @@ class Everything(Part):
         self.peg = Cylinder(3 * mm, 5 * mm).on(self.base.top, offset=(10 * mm, 0 * mm))
         self.hole = Holes(3 * mm, at=[(-10 * mm, 0 * mm)]).through(self.base.top)
         self.round = Fillet(3 * mm, edges_between=(self.base.front, self.base.top))
+        self.bevel = Chamfer(2 * mm, edges_between=(self.base.back, self.base.top))
         self.hollow = Shell(self.base.bottom, 1 * mm)
 
 

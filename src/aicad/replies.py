@@ -120,17 +120,68 @@ def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     return lines
 
 
+_AXES = {0: "x", 1: "y", 2: "z"}
+
+
+def direction_text(v) -> str:
+    """A unit direction: a signed axis (`+z`, `-x`) when it is one, else a
+    rounded vector `(0.707, 0, 0.707)`."""
+    for i, c in enumerate(v):
+        if abs(abs(c) - 1) <= 1e-6 and all(abs(o) <= 1e-6 for j, o in enumerate(v) if j != i):
+            return ("+" if c > 0 else "-") + _AXES[i]
+    return "(" + ", ".join(_num(round(c, 3) + 0.0) for c in v) + ")"
+
+
+def _frame_text(frame: dict) -> str:
+    origin = ", ".join(_num(c["value"]) for c in frame["origin"])
+    unit = frame["origin"][0]["unit"] if frame["origin"] else "mm"
+    axes = "  ".join(f"{k} {direction_text(frame[k])}" for k in ("n", "u", "v"))
+    return f"frame  origin ({origin}){unit}  {axes}"
+
+
+def _face_state(detail: dict) -> str | None:
+    """How an inspected face ref (or a feature's role) stands: `n -z`,
+    `curved`, `no face: <why>`, `2 faces  n +z`; None when unknown."""
+    if "faces" not in detail:
+        return None
+    count = detail["faces"]
+    if count == 0:
+        note = detail.get("note", "")
+        return "no face" + (f": {note.split(': ', 1)[1]}" if ": " in note else "")
+    cells = [] if count == 1 else [_count(count, "face")]
+    if detail.get("curved"):
+        cells.append("curved")
+    n = detail["frame"]["n"] if "frame" in detail else detail.get("n")
+    if n is not None:
+        cells.append(f"n {direction_text(n)}")
+    return "  ".join(cells) or None
+
+
 def inspect_text(out: dict, root) -> list[str]:
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)
     if kind == "feature":
-        return [_feature_line(node, root), f"  roles  {', '.join(node['roles']) or '-'}"]
+        lines = [_feature_line(node, root), f"  roles  {', '.join(node['roles']) or '-'}"]
+        for face in node.get("faces", []):
+            state = _face_state(face)
+            lines.append(f"  face {face['path']}" + (f"  {state}" if state else ""))
+        return lines
     if kind == "port":
         return [_port_line(node, root)]
-    if "role" in node:
-        return [f"ref {node['path']}  (role {node['role']} of {node['feature']})"]
-    return [f"ref {node['path']}"]
+    head = f"ref {node['path']}  (role {node['role']} of {node['feature']})" if "role" in node else f"ref {node['path']}"
+    lines = [head]
+    if "frame" in node:
+        if node.get("faces", 1) > 1:
+            lines.append(f"  {_count(node['faces'], 'face')}")
+        lines.append(f"  {_frame_text(node['frame'])}")
+    elif node.get("faces") == 0:
+        lines.append(f"  {node['note']}")
+    else:
+        state = _face_state(node)
+        if state:
+            lines.append(f"  {state}")
+    return lines
 
 
 def measure_text(out: dict) -> list[str]:
@@ -154,6 +205,8 @@ def query_text(out: dict) -> list[str]:
         cells += [f"{k} {fmt(v)}" for k, v in face.items() if k not in skip]
         cells.append(f"tags {', '.join(face.get('tags') or []) or '-'}")
         lines.append("  " + "  ".join(cells))
+    if out.get("note"):
+        lines.append(f"  {out['note']}")
     return lines
 
 

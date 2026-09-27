@@ -296,7 +296,13 @@ class AicadTools:
         Returns a part's class, source line, its process and material with where each comes from
         (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`; each part is linted for its
         own process), params with values, ports (`port a.top -> a.floor.top`), features
-        and sub-parts; a feature's roles; a port's face. Structured: `{"path", "kind", "node"}`."""
+        and sub-parts; a feature's roles, each with the direction its face points (`face foot.top  n -z`), or
+        why it has no face; a port's face. A face gives its frame, the one `.on(face, offset=(u, v))` and `Holes`
+        use: `frame  origin (0, 120, 18)mm  n +z  u +x  v +y`. n is the outward normal; u is to your right as you
+        face the face and v is up (world +Z; world +Y for a horizontal face). Role names follow the feature's
+        placed orientation, not the world: a Box placed `.on(x.bottom)` has its `top` pointing down (-z).
+        Structured: `{"path", "kind", "node"}`; a face's node has `"frame": {"origin": [quantities], "n", "u",
+        "v"}`, a feature's `"faces": [{"role", "path", "faces", "n"?, "curved"?, "note"?}]`."""
         params = self._params(file, overrides, root, debug, path=path)
         return await self._building("inspect", file, root, params, inspect_text)
 
@@ -318,11 +324,13 @@ class AicadTools:
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
             debug: Debug = False) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
-        mates, checks and highlights).
+        mates, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
+        `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
+        why.
 
         With `render`, also a preview PNG with them highlighted, returned as an image. It is the one file
         `query` writes: an idempotent preview at <root>/out/<part>-query-<view>.png (or under `out`), which is why
-        the tool still counts as read-only. Structured: `{"selector", "faces", "path"?}`."""
+        the tool still counts as read-only. Structured: `{"selector", "faces", "note"?, "path"?}`."""
         params = self._params(file, overrides, root, debug, selector=selector, render=render, view=view, size=size)
 
         def images(output, tree, project):

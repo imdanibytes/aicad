@@ -13,7 +13,9 @@ A selector is either
   - `normal=+x|-x|+y|-y|+z|-z|<x,y,z>`: planar faces whose outward normal
     is within 1e-6 of that direction (any length; `(x,y,z)` and `[x,y,z]`
     read too)
-  - `tag=<glob>`: a face with a tag the whole glob matches. Only `*` (any
+  - `tag=<glob>`: a face with a tag the whole glob matches. Tags are
+    paths (`rig.plate.sink.faces`), so a glob matches feature names, not
+    op names: `tag=*chamfer*` finds a Chamfer only if it is named so. Only `*` (any
     run of characters) and `?` (one character) are wildcards; everything
     else, brackets, commas and spaces included, is literal, so a derived tag
     pasted from a reply matches itself and `rig.plate.edge.face[*]` matches
@@ -26,12 +28,14 @@ A selector is either
 
 The selector is read by a small tokenizer, never evaluated. The reply is
 `{"selector", "faces": [{"part", "index", "tags", "type", "area", "center",
-"normal"?}], "png"?}`: faces in tree order (by distance for `near`),
+"normal"?}], "note"?, "png"?}`: faces in tree order (by distance for `near`),
 `index` the face's position in its part body's `faces_of()` (as placed),
 `tags` every tag on it (sorted), `area` and `center` quantities, `normal`
 the outward unit normal of a planar face. With `render=True`, `png` is a
 render (`aicad.kernel.render`, one `view`) of the whole tree with the
-matched faces in red.
+matched faces in red. A face ref that resolves to no faces adds a `note`
+saying why (`Built.no_face_message`: what consumed it, and for a face
+fused away on placement, which role was probably meant).
 
 A user mistake is never raised: the reply is `{"selector", "error": {"code",
 "message"}}` with code `bad-query` (a malformed selector or filter),
@@ -54,9 +58,11 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
-from aicad.paths import UnknownPathError, resolve
-from aicad.refs.faceset import FaceSet
+from aicad.paths import UnknownPathError, _derived_roles, resolve
+from aicad.refs.faceset import FaceSet, UnknownReferenceError
+from aicad.refs.tags import Tag
 
 BAD_QUERY_CODE = "bad-query"
 TOL = 1e-6  # unit-normal components, mm and mm2: closer than this agree
@@ -277,6 +283,14 @@ def _by_path(built: Built, text: str) -> list[_Face]:
     return _faces(_nodes(part_node(built, found, BAD_QUERY_CODE)))
 
 
+def _no_face_note(built: Built, text: str) -> str | None:
+    """Why the face ref (or port) at path `text` has no face, if it is one."""
+    name, found = resolve_path(built, text)
+    if isinstance(found, Port):
+        found = found.ref
+    return built.no_face_message(found, name) if isinstance(found, Ref) else None
+
+
 def _surface_type(face) -> str:
     return TYPES.get(BRepAdaptor_Surface(face).GetType(), "other")
 
@@ -334,6 +348,102 @@ def _entry(f: _Face) -> dict:
     return out
 
 
+# --- frames, for inspect ------------------------------------------------------------------------------
+
+
+def _unit_list(v) -> list[float]:
+    return [round(c, 9) + 0.0 for c in v]
+
+
+def ref_detail(built: Built, ref: Ref) -> dict:
+    """What `inspect` adds to a face ref: `{"faces": count}`, plus its
+    `frame` `{"origin": [quantities], "n", "u", "v"}` when it has a nominal
+    frame (however many faces it now is: the frame placements use) or is one
+    planar face (that face's own frame); for several planar faces without
+    one, `n` when they share a normal; `"curved": true` for curved faces;
+    and for none (consumed, or never produced) a `note` saying why
+    (`Built.no_face_message`). `{}` when the ref is not this build's."""
+    try:
+        owner = built.owner_of(ref)
+        faces = built.faces(ref)
+    except UnknownReferenceError:
+        return {"faces": 0, "note": built.no_face_message(ref)}
+    except AicadError:
+        return {}
+    out: dict = {"faces": len(faces)}
+    if not faces:
+        out["note"] = built.no_face_message(ref)
+        return out
+    shapes = [key.face for key in faces]
+    if not all(is_planar(f) for f in shapes):
+        out["curved"] = True
+        return out
+    frame = owner.body.frames.get(ref.tag)
+    if frame is None and len(shapes) == 1:
+        frame = face_frame(shapes[0])
+    if frame is not None:
+        out["frame"] = {"origin": [_q(c, "length") for c in frame.origin], "n": _unit_list(frame.n),
+                        "u": _unit_list(frame.u), "v": _unit_list(frame.v)}
+    else:
+        normals = [_unit_list(plane_normal(f)) for f in shapes]
+        if all(all(abs(a - b) <= TOL for a, b in zip(n, normals[0])) for n in normals):
+            out["n"] = normals[0]
+    return out
+
+
+def _ref_of(tag: Tag) -> Ref | None:
+    """The DSL ref naming `tag` (sources converted too), or None when its
+    derived role takes another number of sources than `tag` has (a shell's
+    inner blend between two faces, which no path can name)."""
+    if tag.source is None:
+        return Ref(tag.feature, tag.role)
+    sources = tag.source if isinstance(tag.source, tuple) else (tag.source,)
+    if _derived_roles(tag.feature).get(tag.role) != len(sources):
+        return None
+    refs = [_ref_of(t) for t in sources]
+    if any(r is None for r in refs):
+        return None
+    return Ref(tag.feature, tag.role, refs[0] if len(refs) == 1 else tuple(refs))
+
+
+def _derived_refs(built: Built, feature: Feature) -> list[Ref]:
+    """`feature`'s derived refs in the build (`shell.inner[...]`,
+    `fillet.face[a, b]`), consumed ones included, sorted by path."""
+    if not _derived_roles(feature):
+        return []
+    try:
+        owner = built.owner_of(Ref(feature, type(feature).ROLES[0]))
+    except AicadError:
+        return []
+    if owner.body is None:
+        return []
+    table = owner.body.table
+    tags = {t for t in table.all_tags() | set(table.last_change) if t.feature is feature and t.source is not None}
+    refs = [r for r in map(_ref_of, tags) if r is not None]
+    return sorted(refs, key=str)
+
+
+def feature_faces(built: Built, feature: Feature) -> list[dict]:
+    """Each of `feature`'s roles, then its derived refs (a shell's
+    `inner[...]`, a fillet's or chamfer's `face[a, b]`), as `{"role",
+    "path", "faces", "n"?, "curved"?, "note"?}`: `n` the outward normal of
+    its face (or faces, when they share a nominal frame or one normal); a
+    role never produced has `faces` 0 and a `note`."""
+    out = []
+    for ref in [Ref(feature, role) for role in type(feature).ROLES] + _derived_refs(built, feature):
+        detail = ref_detail(built, ref)
+        if not detail:
+            continue
+        entry = {"role": ref.role, "path": str(ref), "faces": detail["faces"]}
+        if "frame" in detail:
+            entry["n"] = detail["frame"]["n"]
+        for key in ("n", "curved", "note"):
+            if key in detail:
+                entry[key] = detail[key]
+        out.append(entry)
+    return out
+
+
 def query(result, selector: str, *, render: bool = False, view: str = "iso", size=(800, 600)) -> dict:
     """The faces `selector` picks on `result` (a `BuildResult`); see the
     module docstring. Never raises for a user mistake."""
@@ -353,6 +463,9 @@ def query(result, selector: str, *, render: bool = False, view: str = "iso", siz
                 raise AicadError(f"{node.part.path}: no part in it has a body", code="needs-body")
             found = _filter(_faces(nodes), args)
         out = {"selector": selector, "faces": [_entry(f) for f in found]}
+        note = _no_face_note(built, path) if kind == "path" and not found else None
+        if note is not None:
+            out["note"] = note
         if render:
             out["png"] = _png(result, found, view, size)
     except AicadError as err:

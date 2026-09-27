@@ -16,20 +16,26 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.core.features import Box, Cylinder, Fillet, Holes, Placed, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Placed, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import DERIVED_ROLES, box, compound, cylinder, fillet, fuse, holes, moved, shell
+from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cylinder, fillet, fuse, holes, moved, shell
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.profile import active_profile
-from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
+from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError, resolve
 from aicad.refs.tags import Tag
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
+
+
+# A primitive's roles that face each other: the sibling a missing face's
+# "did you mean" names (a placed box's `bottom` is fused away; its `top` is
+# the face on the far side).
+_OPPOSITE = {"top": "bottom", "bottom": "top", "front": "back", "back": "front", "left": "right", "right": "left"}
 
 
 @dataclass
@@ -87,6 +93,51 @@ class Built:
             raise ModelError(f"{built.part.path} has no body", path=str(ref), code="needs-body", source=ref.node._source)
         return resolve(built.body.table, ref.tag)
 
+    def why_no_face(self, ref: Ref) -> str:
+        """Why `ref`, a role its feature has, resolves to no faces, as the
+        tail of `<ref> has no face in the result: <tail>` (see
+        `no_face_message`). A role its feature never made (a through
+        hole's `bottom`) is `never produced (...)`."""
+        feature = ref.node
+        try:
+            faces = self.faces(ref)
+        except UnknownReferenceError:
+            if isinstance(feature, Holes) and ref.role == "bottom" and feature.depth is None:
+                return "never produced (through holes have no bottom)"
+            return f"never produced ({feature} made no {ref.role} face)"
+        cause = faces.cause
+        placed_on = getattr(feature, "on_ref", None)
+        merged = cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None
+        if merged:
+            # a placed primitive's bottom lies on the face it was placed on, and fused into it
+            why = f"it was merged into {placed_on.node.path} when the feature was placed"
+        elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
+            why = "never produced (the holes are at least as deep as the body, so they go through)"
+        elif cause is not None and cause is not feature:
+            why = f"it was consumed by a later feature, {cause}"
+        elif cause is not None:
+            why = f"it was consumed when {feature} was added"
+        else:
+            why = "it was consumed"
+        # Only a face fused away on placement suggests its opposite: the role
+        # names followed the placement, so the face the user meant (the one
+        # pointing the way they expected) is most likely the other one. A face
+        # a later feature consumed was there once; its opposite is no answer.
+        sibling = _OPPOSITE.get(ref.role) if merged else None
+        if sibling in type(feature).ROLES:
+            other = Ref(feature, sibling)
+            try:
+                if self.faces(other):
+                    why += f"; did you mean {other}?"
+            except ReferenceDiagnostic:
+                pass
+        return why
+
+    def no_face_message(self, ref: Ref, name: str | None = None) -> str:
+        """`<name> has no face in the result: <why>` for a `ref` that
+        resolves to no faces; `name` defaults to `str(ref)`."""
+        return f"{name or ref} has no face in the result: {self.why_no_face(ref)}"
+
     def solids(self) -> list[TaggedShape]:
         own = [self.body] if self.body is not None else []
         return own + [s for child in self.children.values() for s in child.solids()]
@@ -123,11 +174,11 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 
 
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type.
-_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Shell: "shell"}
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell"}
 
 
 def _is_derived(tag: Tag) -> bool:
-    """A face made by a derived op (holes, fillet, shell), which has no
+    """A face made by a derived op (holes, fillet, chamfer, shell), which has no
     primitive nominal frame: its feature's op lists its role in
     `ops.DERIVED_ROLES`, or it names the faces it came from (`source`)."""
     if tag.source is not None:
@@ -183,7 +234,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
         return holes(body, frame, feature.r, feature.at, feature, depth=feature.depth)
-    if isinstance(feature, Fillet):
+    if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))
         else:
@@ -192,6 +243,8 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
+        if isinstance(feature, Chamfer):
+            return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)

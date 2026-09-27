@@ -188,6 +188,8 @@ load file → create the root `Part` with params and overrides → run `build()`
   - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
   - Unrelated edits to the same face (a boss elsewhere on `base.top`, a hole, a fillet) therefore never shift existing holes or placements. This is exactly what the §8.5 modification tasks test.
   - Derived faces (fillet faces, shell walls, blends) have no nominal frame and fall back to the current face's centroid frame.
+  - A face grown by a merge (e.g. two flush boxes fused) keeps each source tag's own nominal frame, so `.on(a.top)` and `.on(b.top)` anchor at the centres of `a` and `b` respectively, not at the merged face's centre.
+  - Frames move rigidly with their part. After a mate, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up".
 
 ### 5.3 Caching
 
@@ -331,5 +333,22 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - `TagTable.advance()` must re-attribute tags that reappear after being consumed
 - validate the `UnifySameDomain` result
 - reject duplicate feature identities on `union()`
+
+**Milestone 1a carry-overs** (from the 1a reviews; 1a merged 2026-09-27):
+- **Into 1b's error base:**
+  - a non-positive size must use its own code (e.g. `invalid-size`), not `unit-mismatch`
+  - single-solid errors should say what happened ("does not touch the body", "splits the body into N pieces") and map to `invalid-solid`
+  - an empty-set reference error should say "expected ≥1"
+- **Into 1b tests:**
+  - a rotation test for `moved()` frames (`u`)
+  - a chained-mate twist test
+  - strengthen the fuzz frame invariant: every surviving frame must lie in its face's plane
+  - mark derived tags explicitly rather than "no frame ⇒ derived"
+  - use `annotationlib` FORWARDREF for `TYPE_CHECKING`-only annotations on Python 3.14, or correct the docstring
+- **Into 1c:**
+  - freeze features after `record()` (cache-key integrity)
+  - prune `frames`, keeping only live tags and not tool-primitive tags, when serializing
+  - a cache round-trip test must assert that frames are equal
+  - accept any negative signal code in the segfault pin (other operating systems)
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

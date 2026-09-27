@@ -93,7 +93,13 @@ def test_division_by_zero_is_a_bad_arithmetic_unit_error(divide):
 
 @pytest.mark.parametrize(
     "op",
-    [lambda: (2 * mm) * "3", lambda: "3" * (2 * mm), lambda: (2 * mm) / "3", lambda: (2 * mm) * [1], lambda: (2 * mm) * None],
+    [
+        lambda: (2 * mm) * "3",
+        lambda: "3" * (2 * mm),
+        lambda: (2 * mm) / "3",
+        lambda: (2 * mm) * [1],
+        lambda: (2 * mm) * None,
+    ],
 )
 def test_non_numeric_operands_give_the_users_own_type_error(op):
     with pytest.raises(TypeError) as exc:

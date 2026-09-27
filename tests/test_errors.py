@@ -150,7 +150,8 @@ def test_port_passed_where_a_face_is_expected(make):
             self.left = Plate()
             self.op = make(self.left.top)
 
-    with pytest.raises(ModelError, match=r"^uses\.op: uses\.left\.top is a port of the child part uses\.left; .* mate\(\)"):
+    child_port = r"^uses\.op: uses\.left\.top is a port of the child part uses\.left; .* mate\(\)"
+    with pytest.raises(ModelError, match=child_port):
         Uses().record()
 
 

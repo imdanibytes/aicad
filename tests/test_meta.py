@@ -35,8 +35,9 @@ def _codes(tree: ast.AST) -> set[str]:
                 found.add(_const(node.value))
         elif isinstance(node, ast.keyword) and node.arg == "code":
             found.add(_const(node.value))
-        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "_diag") and len(node.args) > 1:
-            found.add(_const(node.args[1]))
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("Diagnostic", "_diag"):
+            if len(node.args) > 1:
+                found.add(_const(node.args[1]))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             args = node.args.args + node.args.kwonlyargs
             defaults = [None] * (len(node.args.args) - len(node.args.defaults)) + node.args.defaults

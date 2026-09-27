@@ -279,7 +279,9 @@ def test_fits_ignores_the_faces_the_board_rests_on():
     assert r.status == "pass" and r.path == "device"
     assert r.measured.value == pytest.approx(5.0) and r.measured.dim == "length"
     assert r.expected == ">= 2mm"
-    assert r.message == "device.pcb fits inside device.shell, 5mm clear of device.shell.hollow.inner[device.shell.body.back]"
+    assert r.message == (
+        "device.pcb fits inside device.shell, 5mm clear of device.shell.hollow.inner[device.shell.body.back]"
+    )
     # the closest point, on the back wall's inner face
     assert r.location[1] == pytest.approx(13.0)
 

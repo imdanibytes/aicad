@@ -102,3 +102,18 @@ def test_pure_layers_never_import_ocp_or_the_kernel(module, path):
     imported = _imports(ast.parse(path.read_text()), module)
     bad = {m for m in imported if m == "OCP" or m.startswith(("OCP.", "aicad.kernel")) or m == "aicad.kernel"}
     assert not bad, f"{module} imports {sorted(bad)}"
+
+
+# --- the spec -------------------------------------------------------------------------------------
+
+SPEC = Path(__file__).parents[1] / "docs" / "superpowers" / "specs" / "2026-09-26-aicad-design.md"
+
+
+def test_spec_4_2_lists_every_code():
+    """§4.2 names every code aicad reports (spec §4.2: "Every code aicad
+    reports, with its level"), and the internal ones."""
+    text = SPEC.read_text()
+    section = text[text.index("### 4.2 Two tiers of feedback"):text.index("### 4.3 Structured results")]
+    listed = set(re.findall(r"`([a-z]+(?:-[a-z]+)*)`", section))
+    missing = (set(ALLOWABLE) | STOPPING | INTERNAL | ADVISORY) - listed
+    assert missing == set(), f"add these codes to spec §4.2: {sorted(missing)}"

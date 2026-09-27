@@ -125,7 +125,7 @@ class Shelf(Part):
 | Question | "Is this geometry sane and printable?" | "Does this part do what I intended?" |
 | Levels | `error` (blocks export) / `warning` / `info` | pass / fail |
 
-**v1 diagnostics.** Every code aicad reports, with its level. Errors stop the build and cannot be allowed; warnings and info are the lints, reported on geometry that built, and can be allowed (see Suppression).
+**v1 diagnostics.** Every code aicad reports, with its level. Errors stop the build and cannot be allowed; warnings and info are the lints, reported on geometry that built, and can be allowed (see Suppression). `model-error` is only the default of the `ModelError` class: every place aicad raises one names a specific code below.
 
 *Errors from the geometry:*
 - `invalid-solid` (error): not a closed, valid manifold solid, e.g. a feature that does not touch the body or splits it into pieces
@@ -141,7 +141,18 @@ class Shelf(Part):
 - `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert mate
 - `unknown-role` (error): no such face role, feature, part or port
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names
-- `model-error` (error): any other modelling mistake, e.g. a mate cycle or `Holes` without `.through()`
+- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
+- `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
+- `timeline-order` (error): a feature uses a face of a feature that is not earlier in the timeline
+- `foreign-reference` (error): a reference resolved against a part tree it does not belong to
+- `bad-mate` (error): `mate()` outside `build()`, of something that is not a port, of a part to itself, or of a part another mate already places
+- `mate-cycle` (error): mates that place each other in a loop
+- `frozen-feature` (error): a feature changed (`.on()`, `.through()`, an attribute) after its part was recorded
+- `frozen-part` (error): a param or public attribute set on a recorded part from outside its own `build()` (§5.3)
+- `missing-build` (error): a `Part` subclass that does not define `build()`
+- `needs-body` (error): a feature, or a check, needs a body that the part does not have
+- `unsupported-feature` (error): a feature type the kernel does not know how to evaluate
+- `model-error` (error): the `ModelError` default; no aicad raise site uses it
 
 *Errors from values and inputs:*
 - `unit-mismatch` (error): a value with the wrong dimension, e.g. `40` or `30*deg` where a length is expected
@@ -149,10 +160,31 @@ class Shelf(Part):
 - `bad-arithmetic` (error): quantity arithmetic that has no answer, e.g. `10*mm / 0`
 - `unknown-param` (error): a part constructed with a parameter it does not have
 - `unknown-hardware` (error): a catalog item or fit the catalog has no data for
+- `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, or `Holes` without `.through()`
 - `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
 - `user-code-error` (error): an ordinary exception raised by the user's own `build()` or `checks()` code
 - `allow-needs-reason` (error): `allow()` without a reason
 - `cannot-allow` (error): `allow()` of a code that is not a lint
+- `bad-allow` (error): `allow()` called outside `build()`, or on a part other than the one being built
+
+*Errors from checks* (a failed check carries the code):
+- `not-a-child` (error): a check helper (`no_interference`, `fits`) given something that is not a `Part`
+- `bad-check-args` (error): `check()` without a non-empty name
+- `not-a-check` (error): `checks()` returned or yielded something that is not a check declaration
+- `unsupported-check` (error): a check declaration type aicad does not know how to run
+
+*Errors from loading a project* (`aicad.project`, §5.3–5.4):
+- `bad-target` (error): no such part file or class
+- `ambiguous-part` (error): the file defines several `Part` subclasses and no `__main_part__`
+- `no-part` (error): the file defines no `Part` subclass
+- `import-error` (error): the part file, or a module it imports, fails to import (a `SyntaxError` or `ImportError`, at the user's line)
+- `bad-override` (error): an override value that is not a quantity or catalog item of the parameter's kind
+- `bad-project-path` (error): `read_project_file()` of a path outside the project root, or of a file that cannot be read
+
+*Errors from the engine* (§5.4, §5.6):
+- `nondeterministic-build` (error): two builds of the same part disagree (`aicad test --determinism`)
+- `kernel-crash` (error): OpenCascade crashed the build worker; names the part and the last feature being evaluated
+- `kernel-timeout` (error): a build took longer than the worker's timeout; named the same way
 
 *Lints:*
 - `thin-wall` (warning, heuristic): a wall is below the printer profile's minimum
@@ -160,10 +192,14 @@ class Shelf(Part):
 - `exceeds-build-volume` (warning): the part, as modelled, is larger than the build volume
 - `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist (not reported yet: query selectors do not exist yet)
 - `unused-port` (info): a child's port that no mate uses
+- `uncacheable-part` (info): a part could not be cached because a param, external attribute or class data attribute changed in place after it was recorded (§5.3)
 
-*Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`. A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL` in `aicad.diagnostics`).
+*Advisory* (never stops the build, and cannot itself be allowed):
+- `unused-allow` (info): an `allow(code, …)` that suppressed nothing in its scope during a build (including one shadowed by an inner allow of the same code). Its path is the allowing part, its source the `allow()` line, and the message names the code. It is only reported when the lints ran.
 
-**Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output.
+*Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`; the build cache's own `cache-corrupt` and `cache-mismatch`, which only ever become a cache miss; and `worker-error` (the build worker failed to start, broke the protocol, or hit an aicad bug). A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL`, `ADVISORY` in `aicad.diagnostics`), and another keeps every code in those lists named in this section.
+
+**Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output. An allow covers its part and its descendants; the innermost allow of a code wins.
 
 **Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the printer profile default is used. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board resting on four standoffs is mated to one, and the tops of the other three, plus the standoffs' sides where they meet those tops at the top edge, are left out too. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
 
@@ -200,7 +236,9 @@ load file → create the root `Part` with params and overrides → run `build()`
 
 **This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
 
-- Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall/rim_entry/rim_exit` for each hole.
+- Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall` (every hole wall) and, for blind holes, `bottom`.
+- **Derived roles are registered by op (decided in milestone 1c).** `ops.DERIVED_ROLES` maps each op that makes derived faces to its roles: `holes` → `{wall, bottom}`, `fillet` → `{faces, face}`, `shell` → `{inner, rim}`. It is keyed by op, not a flat set of role names, because a role name alone does not say whether a face is derived: a blind hole's `bottom` is derived, `Box.bottom` is a primitive face. A tag is derived when its feature's op lists its role, or when it has a `source`. A meta-test runs every public op and checks that each role it produces is a primitive's or registered for that op.
+- **Blind holes (milestone 1c).** `Holes(diameter, depth=None, at=None)`. With `depth=None` a hole goes through the body. With a `depth` it ends `depth` below the face in a flat face tagged `bottom`, a derived face. A depth that reaches the far side of the body (equal to its thickness or beyond) is a through hole there: the cut drops the tool's end, so that hole has no `bottom` face (`holes.bottom` then resolves to an empty set, naming the Holes feature). `depth` comes second, so `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
 - **How tags are represented (decided after milestone 0):**
   - **Tags point at feature-graph objects, not names:** `Tag(feature=<node>, role, source=None)`. The feature is its node in the feature graph (§3.2), compared by identity. Renaming an attribute never re-keys internal tracking, and paths are never parsed.
   - **Derived faces record where they came from in `source`,** which holds a tag, or a tuple of tags for faces between two others. Faces are never named by concatenating strings. Examples:
@@ -221,15 +259,19 @@ load file → create the root `Part` with params and overrides → run `build()`
 - **Anchoring uses nominal frames (decided during milestone 1a).**
   - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
   - Unrelated edits to the same face (a boss elsewhere on `base.top`, a hole, a fillet) therefore never shift existing holes or placements. This is exactly what the §8.5 modification tasks test.
-  - Derived faces (fillet faces, shell walls, blends) have no nominal frame and fall back to the current face's centroid frame.
+  - Derived faces (fillet faces, hole walls and bottoms, shell rims and blends) have no nominal frame and fall back to the current face's centroid frame.
+  - **Shell inner faces are the exception (milestone 1c).** An inner face offset from a single face with a nominal frame, `Tag(<shell>, "inner", source=<tag>)`, gets a nominal frame of its own: the source face's frame moved by the thickness along −n, then flipped so that n points out of the inner face (into the cavity). v is kept and u is reversed with n, so the frame stays right-handed; this matches the centroid frame's axes, so offsets on `inner(...)` read the same as before. Editing one feature placed on an inner face therefore no longer moves another one. Inner faces offset from a curved face, or blending between two faces, keep the centroid fallback.
+  - Consequence: an inner side wall anchors at the *outer* wall's mid-height, not the cavity's. With a floor and an open top, an inner wall spans z = t..h, but its anchor sits at h/2, not (h+t)/2.
   - A face grown by a merge (e.g. two flush boxes fused) keeps each source tag's own nominal frame, so `.on(a.top)` and `.on(b.top)` anchor at the centres of `a` and `b` respectively, not at the merged face's centre.
   - Frames move rigidly with their part. After a mate, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up".
 
 ### 5.3 Caching
 
-- **What is cached:** each part's own local body (before mates). Children come from their own entries, and mates are re-applied on every build.
-- A part's cache key hashes:
-  - the part class's qualname and the **load root** (the root `build_file`/`load_part_class` loaded it from)
+*As built in milestone 1c (`aicad.cache`).*
+
+- **What is cached:** each part's own **local body**: its `TaggedShape` as modelled, before any mate moves it. Children come from their own entries, and mates are re-applied on every build, so moving a child re-runs no geometry. `build(part, cache=BuildCache(...))` and `build_file(..., cache=...)` use a cache; `BuildResult.cache` lists the hits and misses by part path.
+- A part's cache key is a sha256 over JSON **key material** (`key_material()`), which holds:
+  - the part class's qualname and the **load root** (the root `build_file`/`load_part_class` loaded it from, else `find_root()` of its file)
   - the source of the part's module **and its transitive project imports**:
     - an AST scan of every `import`/`from` statement, including those in function bodies
     - each name resolved to its real file (`sys.modules`, else the file on disk), under the load root or next to the importing file
@@ -242,38 +284,59 @@ load file → create the root `Part` with params and overrides → run `build()`
   - the printer profile the part was recorded under
   - a hash of the whole aicad package's source (engine and catalog), aicad's version, the kernel (build123d/OCP) versions, and the entry format
 - **Fail closed.** A part is not cached (and neither are its ancestors) when:
-  - its class has no source file;
+  - its class has no source file (defined by `exec`, or at a REPL);
   - its module was replaced by a later load;
   - a source changed on disk after it executed;
   - a project-looking import cannot be resolved;
-  - a source module imports dynamically (`importlib.import_module`, `__import__`);
+  - a source module may import dynamically: it imports `importlib` or `runpy` (or a submodule, or a name from one), or uses `exec`, `eval`, `__import__` or `import_module` in any form: a call, an alias (`from importlib import import_module as im`, `load = __import__`) or an attribute (`builtins.exec`);
   - a param, external attribute or class data attribute was changed in place after the part was recorded (an info `uncacheable-part` diagnostic says so);
   - or it was recorded under a profile other than the active one.
-- **Recorded parts are frozen.** Once a part has been recorded, setting a param or any public attribute on it from outside its own `build()` is a `frozen-part` error. Set values when constructing the part, or before anything uses it.
+- **Recorded parts are frozen.** Once a part has been recorded, setting a param or any public attribute on it from outside its own `build()` is a `frozen-part` error, and changing a recorded feature is `frozen-feature`. Set values when constructing the part, or before anything uses it.
+- **Rebuilding under another profile never re-records in place.** `build()` of a part already recorded under a different profile, or before these overrides applied, records a fresh copy of it (same class, params, external state, name and owner), so an older `BuildResult` keeps its feature graph and its references keep resolving.
 - **Not keyed:**
   - raw `open()` reads;
   - module globals of a part's module reassigned from another module (`km.W = 9 * mm` in the parent's file);
+  - values whose `repr()` hides their contents: params, external attributes and class data are keyed by `repr()`, so a dataclass field marked `repr=False`, a truncated numpy array (`[0. 0. ... 0.]`) or any object with a lossy `__repr__` can change without changing the key;
+  - dynamic loading the AST scan cannot see (`getattr(builtins, "exec")`, a module fetched from `sys.modules` by name);
+  - installed packages other than aicad and the kernel;
   - runtime mutation of aicad's own tables.
 
   All of these break caching (see §5.4).
 - **Entries are not shared across checkout paths:** the key includes the absolute load root.
-- The warm MCP server keeps an in-memory cache, and there is a disk cache at `.aicad/cache/`. Each entry is signed with a whole-payload sha256. A corrupt entry is a miss, and it is rebuilt.
-- **Identity in memory, paths on disk.** Live tag tables hold feature-graph nodes and OCCT face handles, neither of which can be saved as-is. The disk cache stores each face as its index in a canonical face ordering (`TopExp.MapShapes`), mapped to tag *paths*. Loading resolves the paths back to nodes in the freshly recorded feature graph.
+- **Storage.** `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as `<dir>/<key>.aicb`, written atomically; `BuildCache.for_root(root)` uses `<root>/.aicad/cache/`. The memory store is an LRU bounded by the total bytes of its entries (256 MB by default), so the long-lived build worker never grows without limit; an evicted entry is read back from disk when needed. An entry is JSON plus an OCCT BRep, never a pickle, signed with a whole-payload sha256 and stamped with the entry format (now 3). A corrupt, unreadable or older-format entry is a miss, and it is rebuilt: the cache never raises.
+- **Identity in memory, paths on disk.** Live tag tables hold feature-graph nodes and OCCT face handles, neither of which can be saved as-is. The disk cache stores each face as its index in a canonical face ordering (`TopExp.MapShapes`), mapped to tag *paths*, with the nominal frames of live tags (tool-primitive and consumed tags are pruned) and each tag's change history. Loading resolves the paths back to nodes in the freshly recorded feature graph.
 - Editing one part rebuilds only that part and the parts that depend on it.
 
 ### 5.4 Determinism
 
-Part files are plain Python, and v1 does not sandbox them. Instead, builds are **deterministic by contract**: `build()` and `checks()` must not use randomness, the clock, network access, or file reads outside the project. Project data files must be read with `aicad.read_project_file(path, mode="text"|"bytes")`. It resolves the path against the project root, refuses paths outside it (`bad-project-path`), and records the file's hash as a dependency of the part that is recording, which puts it in that part's cache key and, through the child keys, in its ancestors' keys. Any other read, such as a raw `open()`, is invisible to the cache and breaks both caching and determinism. Given the same inputs (§5.3), a build must produce the same geometry. `aicad test --determinism` builds each part twice and compares geometry hashes, reporting `nondeterministic-build` if they differ. This check also runs in aicad's own CI over the example parts.
+Part files are plain Python, and v1 does not sandbox them. Instead, builds are **deterministic by contract**: `build()` and `checks()` must not use randomness, the clock, network access, or file reads outside the project. Project data files must be read with `aicad.read_project_file(path, mode="text"|"bytes")`. It resolves the path against the project root, refuses paths outside it (`bad-project-path`), and records the file's hash as a dependency of the part that is recording, which puts it in that part's cache key and, through the child keys, in its ancestors' keys. Any other read, such as a raw `open()`, is invisible to the cache and breaks both caching and determinism. Given the same inputs (§5.3), a build must produce the same geometry.
+
+`aicad.determinism.check_determinism(target)` (behind `aicad test --determinism`) loads the target and builds it twice, each a fresh import, and compares **geometry fingerprints**: a sha256 over `describe(built)`, a canonical description of every solid (part path, volume, bounds, and each face's surface type, area, centroid, planar normal and tag paths), with every float rounded to 1e-6. If either build fails, its own diagnostics are returned. If the fingerprints match, the build is deterministic. If they differ, the two descriptions are compared again with a tolerance (`abs(a - b) <= 1e-6 * max(1, |a|)` per float), so values that merely straddle a rounding boundary are not a false alarm. Only a difference beyond it is a `nondeterministic-build` error, at the part's source, naming the first differing entry (e.g. `volume differs between two builds (1500.2 vs 1612.9)`). This check also runs in aicad's own CI over the example parts.
 
 ### 5.5 Error translation
 
-Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined. Raw kernel tracebacks are only shown with `--debug`.
+Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined.
 
 Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success), `no-effect` (the op ran but changed nothing), or `not-planar` (a placement, hole or mate reference resolved to a curved face where a flat one is needed). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
 
+**Plain-language causes** (`aicad.kernel.explain`, milestone 1c). When an op fails, heuristics look at the input geometry for the likely reason and append it to the message; the diagnostic also carries it as `cause`. They name faces by their most specific tag and lengths with units, and they never raise (an explainer that fails gives no cause, and the message is unchanged):
+- fillet: an adjacent face narrower than the radius (`fillet r=5mm failed: adjacent face plate.left is only 3mm wide`);
+- shell: walls that leave no cavity, or an earlier fillet thinner than the wall;
+- cut or fuse with no effect: the tool's and the body's bounds (the tool does not reach the body, or lies inside it).
+
+**Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain with the raw kernel exception included. The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
+
 ### 5.6 Crash isolation
 
-OpenCascade can crash the whole process (a segfault was observed while fuzzing in milestone 1a). The warm MCP server must therefore never evaluate geometry in its own process. It runs builds in a worker subprocess, restarts the worker if it dies, and reports a `kernel-crash` diagnostic naming the part and the last feature being evaluated. The CLI can run in-process, since a crash there only ends that one command.
+OpenCascade can crash the whole process (a segfault was observed while fuzzing in milestone 1a). The warm MCP server must therefore never evaluate geometry in its own process. The CLI can run in-process, since a crash there only ends that one command.
+
+*As built in milestone 1c:* `aicad.client.WorkerClient` (pure Python: it never imports OCP or the kernel) runs builds in a `python -m aicad.worker` subprocess, started lazily on the first request and reused.
+- **Protocol:** JSON lines. The worker announces `{"ready": true, "pid": P}`. A `ping` request is answered with `pong`. A `build` request (`target`, `overrides`, `root`, the client's `cwd`, optional `debug`) is answered with a progress line before each part and before each feature (`{"progress": {"part"|"feature": path, "source": src}}`), then `{"result": BuildResult.to_dict(), "text": ..., "cache": {...}}`. A request that cannot be served (bad JSON, an unknown action, an aicad bug) gets an `error` reply, and the worker carries on.
+- **Isolation:** the protocol runs on private duplicates of stdin and stdout; fd 1 and `sys.stdout` point at stderr and fd 0 at `/dev/null`, so user code can neither write into nor read from it. `sys.exit()` in user code is a `user-code-error`, never the end of the worker. `faulthandler` dumps a crashing worker's Python stack to stderr.
+- **`kernel-crash`:** if the worker dies mid-request, the reply is a result with one error naming the last part or feature it reported progress on, at that feature's source line, and the fatal signal (`SIGSEGV`, or any other; `signal N` for one without a name). The next request starts a new worker.
+- **`kernel-timeout`:** if a request takes longer than the client's `timeout` (120s by default), the worker is killed and the reply is a `kernel-timeout` error, named the same way.
+- The worker keeps one `BuildCache` for its lifetime (§5.3); its disk directory follows each request's project root.
+- The known OCCT segfault is kept as an opt-in test (`-m crash`), since a real crash opens the macOS crash reporter; the crash path is also tested without one, by killing the worker mid-build.
 
 ## 6. IDE surface (CLI + MCP)
 
@@ -403,24 +466,24 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - strengthen the fuzz frame invariant: every surviving frame must lie in its face's plane
   - mark derived tags explicitly rather than "no frame ⇒ derived"
   - use `annotationlib` FORWARDREF for `TYPE_CHECKING`-only annotations on Python 3.14, or correct the docstring
-- **Into 1c:**
-  - freeze features after `record()` (cache-key integrity)
-  - prune `frames`, keeping only live tags and not tool-primitive tags, when serializing
-  - a cache round-trip test must assert that frames are equal
-  - accept any negative signal code in the segfault pin (other operating systems)
+- **Into 1c** (all done in 1c):
+  - ~~freeze features after `record()` (cache-key integrity)~~ done: `frozen-feature`, and recorded parts are frozen too (`frozen-part`)
+  - ~~prune `frames`, keeping only live tags and not tool-primitive tags, when serializing~~ done
+  - ~~a cache round-trip test must assert that frames are equal~~ done
+  - ~~accept any negative signal code in the segfault pin (other operating systems)~~ done: the crash tests accept any fatal signal, and a non-crash test kills the worker to cover the path
 
 **Milestone 1b carry-overs** (from the 1b final review):
-- **Into 1c:**
-  - tag tie-breaking and `last_change` depth
-  - an explicit derived-tag flag
-  - lazy imports in `aicad/__init__` for the worker split
-  - an `unused-allow` diagnostic
-  - blind holes (`Holes(depth=)`)
-  - the plain-language kernel causes of §5.5
-  - finer codes than `model-error`
-  - nominal frames for shell inner faces: a derived face anchors at its current centroid, so editing one feature placed on it moves another (moving one standoff shifts another by 0.6mm, see the reviewer's `probe_drift.py`)
-  - `fits`' coplanar-contact rule relies on OCCT's closest-point solutions: a face touching `x` both in the mate plane and elsewhere counts only if OCCT reports a point in the other region
-  - rebuilding the same Part instance under a different profile re-records it in place, so an older `BuildResult` can no longer look up that part's features (`unknown-reference`). Fix this with per-build copies of the part tree, or with results that carry their own feature handles, as part of caching.
+- **Into 1c** (done in 1c, except the one moved to 1d):
+  - ~~tag tie-breaking and `last_change` depth~~ done: ties broken by tag structure, never `id()`; `TagTable.history` keeps every cause (§5.2)
+  - ~~an explicit derived-tag flag~~ done: `ops.DERIVED_ROLES`, keyed by op (§5.2)
+  - ~~lazy imports in `aicad/__init__` for the worker split~~ done (PEP 562)
+  - ~~an `unused-allow` diagnostic~~ done (§4.2)
+  - ~~blind holes (`Holes(depth=)`)~~ done (§5.2)
+  - ~~the plain-language kernel causes of §5.5~~ done, with `debug` (§5.5)
+  - ~~finer codes than `model-error`~~ done (§4.2)
+  - ~~nominal frames for shell inner faces~~ done (§5.2): moving one standoff on a shelled floor no longer moves another
+  - `fits`' coplanar-contact rule relies on OCCT's closest-point solutions: a face touching `x` both in the mate plane and elsewhere counts only if OCCT reports a point in the other region. *Not done in 1c: moved into 1d.*
+  - ~~rebuilding the same Part instance under a different profile re-records it in place~~ done: `build()` records a fresh copy (§5.3)
 - **Into 1d:**
   - structured `{value, unit}` for `measured`/`expected`
   - a public `measure` API
@@ -428,5 +491,14 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - `lookup("nut")`
   - a less noisy `Bolt` repr
   - the example should use `build()`, the catalog and `checks()`
+
+**Milestone 1c: done** (2026-09-27). The pipeline, caching, determinism, error translation and crash isolation are built as §5.1–5.6 describe.
+
+**Milestone 1c carry-overs** (from the 1c reviews):
+- **Into 1d:**
+  - `fits`' coplanar-contact rule (carried over from 1b, above)
+  - the CLI surface for 1c's engine: `aicad test --determinism` over `check_determinism`, `--debug` over `debug=True`, and the MCP server on `WorkerClient`
+  - the determinism tolerance compares faces in `describe()` order, which is sorted by rounded values: two faces whose rounded sort keys swap between builds would still be reported. Match faces by tag before comparing if this shows up
+  - the cache keys values by `repr()` and cannot see dynamic loading it cannot parse (§5.3 "Not keyed"); consider a canonical value encoding for params, and an `uncacheable-part` note when a key input has a default `object.__repr__`
 
 **Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs.

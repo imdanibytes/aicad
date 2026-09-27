@@ -8,7 +8,7 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from aicad.core.graph import MEASURE_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
+from aicad.core.graph import MEASURE_NAMES, PART_ATTRIBUTES, EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
 from aicad.core.units import Angle, Length, Quantity, require
 from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING
 from aicad.errors import UnknownRoleError, caller_source
@@ -132,6 +132,12 @@ def _class_source(cls) -> str | None:
 
 
 class Part(Node):
+    # How the part is made and what of (`aicad.process`, spec §3.1): plain
+    # class attributes, not params. None defers to the nearest ancestor that
+    # sets one, then to the project default (`[project]` in project.toml).
+    process: str | None = None  # one of `aicad.process.PROCESSES`
+    material: str | None = None  # a built-in material or a `[materials.<name>]`
+
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.
     _param_specs: dict[str, tuple[str, object, object]] = {}
@@ -153,7 +159,7 @@ class Part(Node):
                 # (str, int, a user class with no `kind`) is left alone: not
                 # a param, just a class attribute.
                 specs[name] = ("hardware", annotation, cls.__dict__.get(name))
-        for name in sorted(set(specs) & cls._reserved):
+        for name in sorted(set(specs) & (cls._reserved | PART_ATTRIBUTES)):
             raise reserved_name_error(cls.__name__, name, cls._source)
         cls._param_specs = specs
 
@@ -367,7 +373,7 @@ class Part(Node):
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
-            if name in MEASURE_NAMES:
+            if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
@@ -435,7 +441,7 @@ class Part(Node):
 
     def port(self, name: str, ref: "Ref | Port", *, hardware: object | None = None) -> Port:
         source = caller_source()
-        if name in MEASURE_NAMES:
+        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
             raise reserved_name_error(self.path, name, source)
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)

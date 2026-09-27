@@ -1,11 +1,11 @@
-"""Printer profile: defaults, TOML loading, and walking up to find `project.toml`.
+"""Project profile: process, defaults, TOML loading, and walking up to find `project.toml`.
 
 Pure Python: `aicad.profile` must not import OCP or `aicad.kernel`."""
 import re
 
 import pytest
 
-from aicad.core.units import cm, deg, mm
+from aicad.core.units import Quantity, cm, deg, mm
 from aicad.errors import AicadError
 from aicad.profile import Profile, find_profile, load_profile
 
@@ -62,6 +62,7 @@ def test_full_toml_round_trip(tmp_path):
         print_direction=(0, 0, 1),
         build_volume=(256 * mm, 256 * mm, 256 * mm),
         fits={"clearance": 0.25 * mm, "close": 0.1 * mm, "press": -0.05 * mm},
+        process="fdm",  # a [printer] section with no [project] process is FDM
     )
 
 
@@ -165,7 +166,10 @@ def test_unknown_section_raises_bad_profile(tmp_path):
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert exc.value.code == "bad-profile"
-    assert str(exc.value) == "project.toml: nozzle_settings: unknown section"
+    assert str(exc.value) == (
+        "project.toml: nozzle_settings: unknown section "
+        "(sections: project, fdm, printer, sls, cnc, fits, materials, material)"
+    )
 
 
 def test_build_volume_wrong_dimension_count_raises_bad_profile(tmp_path):
@@ -239,7 +243,7 @@ def test_unknown_section_carries_the_file_in_source_and_the_section_in_path(tmp_
     with pytest.raises(AicadError) as exc:
         _load(tmp_path, "[slicer]\nspeed = 1\n")
     assert (exc.value.path, exc.value.source) == ("slicer", "project.toml")
-    assert str(exc.value) == "project.toml: slicer: unknown section"
+    assert str(exc.value).startswith("project.toml: slicer: unknown section (sections: project, fdm, ")
 
 
 # --- final review: malformed TOML, print_direction, [fits] keys ---------------------------------
@@ -349,3 +353,135 @@ def test_unknown_material_key_is_a_bad_profile(tmp_path):
     with pytest.raises(AicadError) as exc:
         load_profile(path)
     assert str(exc.value) == "project.toml: material.name: unknown key (keys: density)"
+
+
+# --- [project]: the default process and material; [fdm], [materials.*] ----------------------
+
+
+def test_processes_are_a_closed_set():
+    from aicad.process import PROCESSES
+
+    assert set(PROCESSES) == {"fdm", "sls", "cnc", "none"}
+    assert PROCESSES["fdm"].settings == "fdm"
+    assert PROCESSES["fdm"].lints == ("thin-wall", "potential-overhang", "exceeds-build-volume")
+    assert PROCESSES["sls"].lints == PROCESSES["cnc"].lints == PROCESSES["none"].lints == ()
+
+
+def test_default_profile_declares_no_process_and_no_material():
+    assert Profile().process == "none"
+    assert Profile().material is None
+    assert Profile().materials == {}
+
+
+def test_no_project_toml_means_no_process(tmp_path):
+    assert load_profile(None).process == "none"
+    assert load_profile(tmp_path / "project.toml").process == "none"
+    assert find_profile(tmp_path).process == "none"
+
+
+def test_a_file_without_a_printer_or_a_project_process_means_no_process(tmp_path):
+    assert _load(tmp_path, '[material]\ndensity = "0.6g/cm3"\n').process == "none"
+    assert _load(tmp_path, "").process == "none"
+
+
+@pytest.mark.parametrize("section", ["printer", "fdm"])
+def test_a_printer_section_alone_means_fdm(tmp_path, section):
+    assert _load(tmp_path, f'[{section}]\nmin_wall = "1.2mm"\n').process == "fdm"
+
+
+@pytest.mark.parametrize("kind", ["fdm", "sls", "cnc", "none"])
+def test_the_project_process_is_read(tmp_path, kind):
+    assert _load(tmp_path, f'[project]\nprocess = "{kind}"\n').process == kind
+
+
+def test_an_explicit_process_wins_over_a_printer_section(tmp_path):
+    profile = _load(tmp_path, '[project]\nprocess = "none"\n\n[printer]\nmin_wall = "1.2mm"\n')
+    assert profile.process == "none"
+    assert profile.min_wall == 1.2 * mm  # kept, for the parts that are fdm
+
+
+def test_fdm_is_the_printer_section(tmp_path):
+    profile = _load(tmp_path, '[fdm]\nmin_wall = "1.2mm"\nbuild_volume = ["300mm", "300mm", "300mm"]\n')
+    assert profile.min_wall == 1.2 * mm
+    assert profile.build_volume == (300 * mm, 300 * mm, 300 * mm)
+
+
+def test_fdm_errors_name_the_fdm_section(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[fdm]\nnozle = "0.4mm"\n')
+    assert str(exc.value) == "project.toml: fdm.nozle: unknown key"
+
+
+def test_fdm_and_printer_together_are_bad_profile(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[fdm]\nnozzle = "0.4mm"\n\n[printer]\nnozzle = "0.6mm"\n')
+    assert (exc.value.code, exc.value.path) == ("bad-profile", "printer")
+    assert "[printer] is the old name of [fdm]" in exc.value.message
+
+
+@pytest.mark.parametrize("section", ["sls", "cnc"])
+def test_sls_and_cnc_sections_may_be_empty_but_have_no_keys_yet(tmp_path, section):
+    assert _load(tmp_path, f"[{section}]\n").process == "none"
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f'[{section}]\ntool = "3mm"\n')
+    assert (exc.value.code, exc.value.path) == ("bad-profile", f"{section}.tool")
+
+
+@pytest.mark.parametrize("raw", ['"laser"', '"FDM"', '""', "3", '["fdm"]'])
+def test_an_unknown_project_process_is_bad_profile_listing_the_kinds(tmp_path, raw):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f"[project]\nprocess = {raw}\n")
+    assert (exc.value.code, exc.value.path) == ("bad-profile", "project.process")
+    assert str(exc.value) == f"project.toml: project.process: unknown process {eval(raw)!r} (kinds: fdm, sls, cnc, none)"
+
+
+def test_an_unknown_project_key_is_bad_profile(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[project]\nprocess = "fdm"\nkind = "fdm"\n')
+    assert str(exc.value) == "project.toml: project.kind: unknown key (keys: process, material)"
+
+
+def test_the_project_material_may_be_built_in_or_defined(tmp_path):
+    assert _load(tmp_path, '[project]\nmaterial = "pine"\n').material == "pine"
+    profile = _load(tmp_path, '[project]\nmaterial = "walnut"\n\n[materials.walnut]\ndensity = "0.65g/cm3"\n')
+    assert profile.material == "walnut"
+    assert profile.materials == {"walnut": Quantity(0.65, "density")}
+
+
+def test_a_project_material_overrides_a_built_in_one(tmp_path):
+    from aicad.process import material_density
+
+    profile = _load(tmp_path, '[materials.pine]\ndensity = "0.45g/cm3"\n')
+    assert material_density("pine", profile) == Quantity(0.45, "density")
+    assert material_density("pine", Profile()) == Quantity(0.55, "density")
+
+
+def test_an_unknown_project_material_is_bad_profile(tmp_path):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, '[project]\nmaterial = "unobtainium"\n')
+    assert (exc.value.code, exc.value.path) == ("bad-profile", "project.material")
+    assert "unknown material 'unobtainium' (materials: abs, aluminium_6061," in exc.value.message
+
+
+@pytest.mark.parametrize("body, key, message", [
+    ('[materials.oak]\ncolour = "brown"\n', "materials.oak.colour", "unknown key (keys: density)"),
+    ("[materials.oak]\n", "materials.oak", 'missing density, like density = "1.2g/cm3"'),
+    ('[materials.oak]\ndensity = "0.7"\n', "materials.oak.density", "expected a density like 1.24g/cm3, got '0.7'"),
+    ('[materials]\noak = "0.7g/cm3"\n', "materials.oak", None),
+])
+def test_bad_material_entries_are_bad_profile(tmp_path, body, key, message):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, body)
+    assert (exc.value.code, exc.value.path) == ("bad-profile", key)
+    if message is not None:
+        assert exc.value.message == message
+
+
+def test_profile_rejects_an_unknown_process_or_material():
+    with pytest.raises(AicadError) as exc:
+        Profile(process="laser")
+    assert exc.value.code == "bad-profile"
+    with pytest.raises(AicadError) as exc:
+        Profile(material="unobtainium")
+    assert exc.value.code == "bad-profile"
+    assert Profile(material="oak", materials={}).material == "oak"

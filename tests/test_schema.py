@@ -89,7 +89,7 @@ def test_a_bad_bound_operator_is_an_aicad_error():
 DIAGNOSTIC_KEYS = {"level", "code", "path", "source", "message", "measured", "expected", "location",
                    "suppressed_reason"}
 CHECK_KEYS = {"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}
-RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree"}
+RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile"}
 
 
 def test_diagnostic_to_dict_keys():
@@ -117,6 +117,7 @@ def test_build_result_to_dict_carries_the_schema_and_every_key():
     out = build(Plain()).to_dict()
     assert set(out) == RESULT_KEYS
     assert out["schema"] == 1 and out["cache"] is None
+    assert out["profile"] == {"process": "none", "material": None}
     cached = build(Plain(), cache=BuildCache(None)).to_dict()
     assert set(cached["cache"]) == {"hits", "misses"}
 
@@ -139,6 +140,8 @@ def test_measured_and_expected_are_structured_in_a_real_build(rig):
 
 def test_overhang_and_build_volume_are_structured():
     class Tower(Part):
+        process = "fdm"
+
         def build(self):
             self.body = Box(300 * mm, 20 * mm, 20 * mm)
 
@@ -163,6 +166,8 @@ def test_build_file_text_is_relative_to_the_project_root_from_any_cwd(rig, tmp_p
 
 def test_without_a_root_sources_read_relative_to_the_cwd():
     class Thin(Part):
+        process = "fdm"
+
         def build(self):
             self.body = Box(20 * mm, 20 * mm, 0.5 * mm)
 

@@ -39,6 +39,15 @@ MEASURE_NAMES = frozenset(PROPERTIES)
 for _name in MEASURE_NAMES:
     _WHY[_name] = (f"measure reads it as a property, as in part.{_name}", f"my_{_name}")
 
+# A part's manufacturing process and material (`aicad.process`): string
+# class attributes only, so no feature, child, port or param may take them.
+# (Not in `_reserved`, which would refuse the class attribute itself.)
+PART_ATTRIBUTES = frozenset({"process", "material"})
+_WHY["process"] = ("it is the part's manufacturing process: set it as a string class attribute, "
+                   'e.g. process = "fdm"', "my_process")
+_WHY["material"] = ("it is the part's material: set it as a string class attribute, e.g. material = \"pla\"",
+                    "my_material")
+
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:
     why, alternative = _WHY.get(name, ("it is a read-only property of every part", f"my_{name}"))

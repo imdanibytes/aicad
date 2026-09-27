@@ -41,6 +41,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
+from aicad.process import check_parts
 from aicad.profile import Profile, using
 from aicad.tree import part_tree
 
@@ -60,7 +61,7 @@ class BuildResult:
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
     recording failed; None only when no part was ever constructed (a
     loading error). `profile` is the profile it was built under (None for
-    a result made by hand); `measure`'s `mass()` reads its density."""
+    a result made by hand); `measure`'s `mass()` reads its materials."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -78,10 +79,11 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree", "profile"}`. Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
-        paths), and `cache` the hits and misses, or None for a build without
-        a cache."""
+        paths), `cache` the hits and misses, or None for a build without
+        a cache, and `profile` the project defaults a part falls back to,
+        `{"process", "material"}` (None for a result made by hand)."""
         return {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -90,6 +92,8 @@ class BuildResult:
             "cache": ({"hits": list(self.cache["hits"]), "misses": list(self.cache["misses"])}
                       if self.cache is not None else None),
             "tree": self.tree,
+            "profile": ({"process": self.profile.process, "material": self.profile.material}
+                        if self.profile is not None else None),
         }
 
     def __str__(self) -> str:
@@ -171,10 +175,11 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         kept.clear()
         overrides._overwritten.clear()
     try:
+        _record_tree(part)
         if overrides is not None:
-            _record_tree(part)
             overrides.check_unused(part)
-        built = evaluate(part, cache, stats=stats)  # records first
+        check_parts(part, profile)  # unknown-process, unknown-material: before any geometry
+        built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part, debug)
@@ -182,7 +187,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
             raise
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
-        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part), profile=profile)
+        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part, profile), profile=profile)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -200,7 +205,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += uncacheable + list(kept or ())
     return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                       tree=part_tree(part), profile=profile)
+                       tree=part_tree(part, profile), profile=profile)
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:

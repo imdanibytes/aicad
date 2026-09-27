@@ -1,8 +1,13 @@
-"""Geometric lints (spec §4.2): heuristic printability checks over every
-body in an evaluated part tree, returned as `Diagnostic`s.
+"""Geometric lints (spec §4.2): heuristic manufacturability checks over
+every body in an evaluated part tree, returned as `Diagnostic`s.
 
 v1 lints: `thin-wall`, `potential-overhang`, `exceeds-build-volume` (all
-warnings) and `unused-port` (info). A body lint's `path` is the part that
+warnings, FDM only) and `unused-port` (info, every process). Each part's
+body gets the body lints of its own effective process
+(`aicad.process.process_of`): `PROCESSES[kind].lints` names them and
+`BODY_LINTS` runs them, so a part whose process is `"none"`, `"sls"` or
+`"cnc"` gets none yet, while an FDM sibling of the same shape gets all
+three. A body lint's `path` is the part that
 owns the body. Its `source` is the line that created the feature behind the
 flagged face(s), e.g. `self.lip = Box(...)`: of every tag on those faces, the
 feature latest in the part's timeline (so a shell's thin walls point at the
@@ -42,6 +47,7 @@ from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.process import PROCESSES, process_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
 
@@ -53,17 +59,21 @@ _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
 
 
 def lint(built: Built, profile: Profile) -> list[Diagnostic]:
-    """Run every v1 lint over `built` and its children, in tree order. Each
-    body is linted as modelled (`local_body`); locations are world points."""
+    """Run every v1 lint over `built` and its children, in tree order: each
+    body gets its own process's body lints (`BODY_LINTS`), and the whole
+    tree the process-independent ones (`unused-port`). Each body is linted
+    as modelled (`local_body`); locations are world points. A part with an
+    unknown process raises `unknown-process`."""
     diags: list[Diagnostic] = []
     for node in _walk(built):
         if node.local_body is None:
             continue
+        codes = PROCESSES[process_of(node.part, profile).value].lints
+        if not codes:
+            continue
         shape, part = node.local_body.shape, node.part
         names, sources = _face_names(node), _face_sources(node)
-        found = _thin_wall(shape, part, names, sources, profile)
-        found += _overhang(shape, part, names, sources, profile)
-        found += _build_volume(shape, part, profile)
+        found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
         diags += [_placed(d, node) for d in found]
     diags += _unused_ports(built)
     return diags
@@ -311,6 +321,15 @@ def _build_volume(shape, part: Part, profile: Profile) -> list[Diagnostic]:
         f"{' x '.join(map(str, profile.build_volume))} along {', '.join(over)}",
         measured=measured, expected=expected, location=((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
     )]
+
+
+# The body lints, by code: `(shape, part, names, sources, profile) -> diagnostics`.
+# `aicad.process.PROCESSES` says which process runs which.
+BODY_LINTS = {
+    "thin-wall": _thin_wall,
+    "potential-overhang": _overhang,
+    "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
+}
 
 
 # --- unused-port -------------------------------------------------------------------------

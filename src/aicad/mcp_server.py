@@ -271,7 +271,8 @@ class AicadTools:
         Returns the short part tree (a line per part: path, params with values, port count), then one row per
         error, failed check, warning and info (`source  path  level  code  message`), then the status line
         (`ok — 2 checks passed` or `FAILED — 1 error, ...`). Structured: `BuildResult.to_dict()` (`ok`,
-        `diagnostics`, `checks`, `tree`, `cache`) plus the `build` counts. No images: use `render`."""
+        `diagnostics`, `checks`, `tree`, `cache`, and `profile`: the project's default `process` and `material`)
+        plus the `build` counts. No images: use `render`."""
         params = self._params(file, overrides, root, debug)
         try:
             _validate("build", params)
@@ -292,7 +293,9 @@ class AicadTools:
         """The part tree, or the part, feature, port or face at `path`. Use it to learn the names to measure,
         query, highlight or override. Works on a failed build (the tree as far as it was recorded).
 
-        Returns a part's class, source line, params with values, ports (`port a.top -> a.floor.top`), features
+        Returns a part's class, source line, its process and material with where each comes from
+        (`process fdm (own)  material petg 1.27g/cm³ (inherited from enclosure)`; each part is linted for its
+        own process), params with values, ports (`port a.top -> a.floor.top`), features
         and sub-parts; a feature's roles; a port's face. Structured: `{"path", "kind", "node"}`."""
         params = self._params(file, overrides, root, debug, path=path)
         return await self._building("inspect", file, root, params, inspect_text)

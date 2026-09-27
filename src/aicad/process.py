@@ -1,0 +1,206 @@
+"""Manufacturing processes and materials, per part (spec §3.1, §4.4).
+
+A part declares how it is made and what it is made of with two plain class
+attributes, `process` and `material` (`Part.process = None` and
+`Part.material = None` by default):
+
+    class Lid(Part):
+        process = "fdm"
+        material = "petg"
+
+Neither is a param: they are not overridable from the command line.
+
+**Effective value.** A part's effective process is its own `process`, else
+the nearest ancestor's, else the project default (`[project] process` in
+`project.toml`, i.e. `Profile.process`). The same goes for `material`
+(`[project] material`, `Profile.material`); with no material named
+anywhere, the part is the project's anonymous material, `"default"`,
+whose density is `[material] density` (`Profile.density`, default PLA's).
+
+**Processes** are a closed set, `PROCESSES`: each names its settings
+section in `project.toml` and the lints its parts get (`aicad.kernel.lint`
+runs them). Adding a process is one entry here plus its lints there.
+
+**Materials** are the built-in `MATERIALS` plus the project's own
+`[materials.<name>] density = "..."` entries (`Profile.materials`), which
+override a built-in of the same name.
+
+An unknown process on a part is `unknown-process`, an unknown material
+`unknown-material`; both stop the build, at the line of the class that set
+the attribute.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.core.units import Quantity
+from aicad.errors import AicadError, _plain
+
+
+@dataclass(frozen=True)
+class Process:
+    """A manufacturing process: `settings` is its `project.toml` section
+    (None: it has none), `lints` the codes of the body lints its parts get."""
+
+    kind: str
+    description: str
+    settings: str | None
+    lints: tuple[str, ...] = ()
+
+
+PROCESSES = {
+    "fdm": Process("fdm", "FDM 3D printing (fused filament)", "fdm",
+                   ("thin-wall", "potential-overhang", "exceeds-build-volume")),
+    "sls": Process("sls", "powder-bed sintering (SLS, MJF, DMLS)", "sls"),
+    "cnc": Process("cnc", "CNC machining (metal or wood)", "cnc"),
+    "none": Process("none", "no process: only the lints that are not about a process", None),
+}
+
+# Built-in materials: name -> density in g/cm³ (typical values).
+MATERIALS = {
+    "pla": 1.24,
+    "petg": 1.27,
+    "abs": 1.04,
+    "nylon": 1.01,  # PA12 as sintered (SLS/MJF); FDM PA6 is about 1.14: define your own
+    "pa12": 1.01,  # the same as nylon
+    "aluminium_6061": 2.70,
+    "steel": 7.85,
+    "stainless_316": 8.00,
+    "pine": 0.55,
+    "oak": 0.75,
+    "plywood": 0.60,
+}
+
+
+# How the anonymous material (`[material] density`) reads in the tree,
+# `inspect` and `measure`.
+ANONYMOUS = "default"
+
+
+class UnknownProcessError(AicadError):
+    """A part's `process` is not one of `PROCESSES`."""
+
+    code = "unknown-process"
+
+
+class UnknownMaterialError(AicadError):
+    """A part's `material` is neither built in nor defined in `project.toml`."""
+
+    code = "unknown-material"
+
+
+def process_kinds() -> str:
+    return ", ".join(PROCESSES)
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """A part's effective `value` and where it comes from: `"own"` (the
+    part's class sets it), an ancestor's path, or `"project"` (the project
+    default in `project.toml`, or aicad's own default without one).
+    `density` is set for a material."""
+
+    value: str | None
+    origin: str
+    density: Quantity | None = None
+
+    @property
+    def inherited(self) -> bool:
+        return self.origin != "own"
+
+    def to_dict(self) -> dict:
+        out = {"value": self.value, "inherited": self.inherited, "from": self.origin}
+        if self.density is not None:
+            out["density"] = _plain(self.density)
+        return out
+
+
+def _declared(part, attr: str):
+    """`(value, part)` of the nearest part, from `part` up through its
+    owners, whose `attr` is not None; `(None, None)` if none sets it."""
+    node = part
+    while node is not None:
+        value = getattr(node, attr, None)
+        if value is not None:
+            return value, node
+        node = node.__dict__.get("_owner")
+    return None, None
+
+
+def _shown(value) -> str:
+    """`'laser'` for a string; `(expected a string, got int)` for anything
+    else, never a repr (which may carry an address)."""
+    return repr(value) if isinstance(value, str) else f"(expected a string, got {type(value).__name__})"
+
+
+def _origin(part, where) -> str:
+    return "own" if where is part else where.path
+
+
+def _setter_source(part, attr: str) -> str | None:
+    """The class line of the class in `part`'s MRO that set `attr`."""
+    for klass in type(part).__mro__:
+        if attr in vars(klass):
+            return getattr(klass, "_source", None) or part._source
+    return part._source
+
+
+def process_of(part, profile, *, strict: bool = True) -> Resolved:
+    """`part`'s effective process under `profile`. With `strict`, an unknown
+    kind raises `unknown-process`; without, it is returned as is."""
+    value, where = _declared(part, "process")
+    if where is None:
+        return Resolved(profile.process, "project")
+    if strict and (not isinstance(value, str) or value not in PROCESSES):
+        raise UnknownProcessError(
+            f"unknown process {_shown(value)} (kinds: {process_kinds()})",
+            path=where.path, source=_setter_source(where, "process"),
+        )
+    return Resolved(value, _origin(part, where))
+
+
+def material_density(name: str, profile) -> Quantity | None:
+    """The density of the material `name`: the project's entry, else the
+    built-in one, else the anonymous material's for `"default"`, else None."""
+    materials = profile.materials
+    if name in materials:
+        return materials[name]
+    if name in MATERIALS:
+        return Quantity(MATERIALS[name], "density")
+    if name == ANONYMOUS:
+        return profile.density
+    return None
+
+
+def material_names(profile) -> list[str]:
+    return sorted(set(MATERIALS) | set(profile.materials) | {ANONYMOUS})
+
+
+def material_of(part, profile, *, strict: bool = True) -> Resolved:
+    """`part`'s effective material under `profile`, with its density. No
+    material named anywhere is the project's anonymous material (name None,
+    `profile.density`), shown as `"default"`. With `strict`, an unknown
+    name raises `unknown-material`; without, it comes back with no density."""
+    value, where = _declared(part, "material")
+    if where is None:
+        name = profile.material
+        if name is None:
+            return Resolved(ANONYMOUS, "project", profile.density)
+        return Resolved(name, "project", material_density(name, profile))
+    density = material_density(value, profile) if isinstance(value, str) else None
+    if density is None and strict:
+        raise UnknownMaterialError(
+            f"unknown material {_shown(value)} (materials: {', '.join(material_names(profile))}; "
+            f"define others in project.toml as [materials.<name>] density = \"1.2g/cm3\")",
+            path=where.path, source=_setter_source(where, "material"),
+        )
+    return Resolved(value, _origin(part, where), density)
+
+
+def check_parts(root, profile) -> None:
+    """Raise `unknown-process` or `unknown-material` for the first part in
+    `root`'s recorded tree (parents first) whose own or inherited value is
+    unknown."""
+    process_of(root, profile)
+    material_of(root, profile)
+    for child in root.__dict__.get("_children", {}).values():
+        check_parts(child, profile)

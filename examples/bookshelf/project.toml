@@ -1,0 +1,4 @@
+# Furniture, not a print: no process lints, and the parts are pine.
+[project]
+process = "none"
+material = "pine"

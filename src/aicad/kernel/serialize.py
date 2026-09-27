@@ -8,11 +8,12 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 2,
+    {"format": 3,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
-     "last_change": [[tag_json, feature_path], ...]}
+     "last_change": [[tag_json, feature_path], ...],
+     "history": [[tag_json, [feature_path, ...]], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -52,7 +53,7 @@ from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 MAGIC = b"AICB"
-FORMAT = 2
+FORMAT = 3  # 3: adds "history"
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -172,7 +173,7 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
     of its own) is stored too. Raises `cache-mismatch` if a tag's feature
     has no path, or the tag table does not cover exactly the shape's faces."""
     if ts is None:
-        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": []}, b"")
+        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -190,6 +191,7 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
         if tag in live
     ]
     last_change = [[_tag_json(tag, path_of), path_of(feature)] for tag, feature in ts.table.last_change.items()]
+    history = [[_tag_json(tag, path_of), [path_of(f) for f in features]] for tag, features in ts.table.history.items()]
     brep = _write_brep(ts.shape)
     header = {
         "format": FORMAT,
@@ -197,6 +199,7 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
         "faces": entries,
         "frames": sorted(frames, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
+        "history": sorted(history, key=lambda e: json.dumps(e[0], sort_keys=True)),
     }
     return _pack(header, brep)
 
@@ -252,6 +255,7 @@ def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape 
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
         faces_json, frames_json, changes_json = header["faces"], header["frames"], header["last_change"]
+        history_json = header["history"]
     except KeyError as err:
         raise SerializeError(f"header lacks {err}") from err
     shape = _read_brep(brep)
@@ -268,8 +272,13 @@ def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape 
         for tag, (origin, u, v, n) in frames_json:
             frames[_tag(tag, node_of)] = Frame(*(_floats(x, 3) for x in (origin, u, v, n)))
         last_change = {_tag(tag, node_of): node_of(path) for tag, path in changes_json}
+        history = {}
+        for tag, paths in history_json:
+            if not isinstance(paths, list) or not paths:
+                raise SerializeError(f"malformed history: {paths!r}")
+            history[_tag(tag, node_of)] = tuple(node_of(path) for path in paths)
     except (TypeError, ValueError) as err:
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return TaggedShape(shape, TagTable(faces, last_change), frames)
+    return TaggedShape(shape, TagTable(faces, last_change, history), frames)

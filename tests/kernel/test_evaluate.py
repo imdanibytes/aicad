@@ -320,3 +320,18 @@ def test_evaluate_keeps_failing_after_a_failed_build():
         evaluate(part)
     with pytest.raises(UnitError):
         evaluate(part)
+
+
+def test_a_reference_error_names_every_feature_that_split_the_face():
+    class Grooved(Part):
+        def build(self):
+            self.base = Box(40 * mm, 30 * mm, 10 * mm)
+            self.a = Holes(6 * mm, at=[(0 * mm, 5 * mm)]).through(self.base.front)  # a groove across the top
+            self.b = Holes(6 * mm, at=[(0 * mm, 5 * mm)]).through(self.base.left)  # and one the other way
+            self.pad = Box(2 * mm, 2 * mm, 2 * mm).on(self.base.top)
+
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(Grooved())
+    assert str(exc.value) == (
+        "grooved.pad: grooved.base.top: expected 1 face, got 4 (split by 'grooved.b', earlier by 'grooved.a')"
+    )

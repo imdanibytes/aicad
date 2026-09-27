@@ -25,17 +25,47 @@ class Tag:
         return f"{base}[{', '.join(map(str, sources))}]"
 
 
+def _structure(tag: Tag) -> tuple:
+    """An id-independent key for `tag`: its feature's path and kind, its
+    role, and its source's keys, recursively. It tells apart tags whose
+    strings are equal (a string feature and a node with the same path; a
+    source `t` and a source `(t,)`), and never depends on object identity."""
+    feature = tag.feature
+    path = getattr(feature, "path", feature)
+    kind = f"{type(feature).__module__}.{type(feature).__qualname__}"
+    source = tag.source
+    if source is None:
+        src = (0,)
+    elif isinstance(source, tuple):
+        src = (2, tuple(_structure(s) for s in source))
+    else:
+        src = (1, _structure(source))
+    return (str(path), kind, tag.role, src)
+
+
+def _order(tag: Tag) -> tuple:
+    return (str(tag), _structure(tag))
+
+
 def between(a: Tag, b: Tag) -> tuple[Tag, Tag]:
-    """Canonical (order-independent) source for a face lying between two faces."""
-    return tuple(sorted((a, b), key=str))
+    """Canonical (order-independent) source for a face lying between two
+    faces: sorted by their strings, then, where the strings are equal, by
+    their structure (`_structure`), so the order never depends on which of
+    the two came first."""
+    return tuple(sorted((a, b), key=_order))
 
 
 @dataclass(frozen=True)
 class TagTable:
-    """Which faces carry which tags, plus which feature last changed each tag's face count."""
+    """Which faces carry which tags, plus, for each tag, which features
+    changed its face count: `history[tag]` lists them oldest first, and
+    `last_change[tag]` is the most recent (`history[tag][-1]`). A table
+    built with a `last_change` but no `history` (e.g. in tests) treats that
+    one feature as the whole history (`history_of`)."""
 
     faces: Mapping[Hashable, frozenset[Tag]] = field(default_factory=dict)
     last_change: Mapping[Tag, Hashable] = field(default_factory=dict)
+    history: Mapping[Tag, tuple[Hashable, ...]] = field(default_factory=dict)
 
     def faces_with(self, tag: Tag) -> list[Hashable]:
         return [key for key, tags in self.faces.items() if tag in tags]
@@ -49,16 +79,31 @@ class TagTable:
     def is_known(self, tag: Tag) -> bool:
         return tag in self.all_tags() or tag in self.last_change
 
+    def history_of(self, tag: Tag) -> tuple[Hashable, ...]:
+        """Every feature that changed `tag`'s face count, oldest first."""
+        if tag in self.history:
+            return tuple(self.history[tag])
+        return (self.last_change[tag],) if tag in self.last_change else ()
+
     def union(self, other: "TagTable") -> "TagTable":
-        return TagTable({**self.faces, **other.faces}, {**self.last_change, **other.last_change})
+        return TagTable(
+            {**self.faces, **other.faces},
+            {**self.last_change, **other.last_change},
+            {**self.history, **other.history},
+        )
 
     def advance(self, new_faces: Mapping[Hashable, frozenset[Tag]], feature: Hashable) -> "TagTable":
         """Return the table after `feature` ran, recording `feature` for every
         already-known tag whose face count changed (split, merge-away,
-        consumed, or reappearing after being consumed)."""
+        consumed, or reappearing after being consumed). A feature that
+        changes a count twice in a row (a fuse, then its coplanar merge) is
+        recorded once."""
         after = TagTable(dict(new_faces))
         last_change = dict(self.last_change)
+        history = dict(self.history)
         for tag in self.all_tags() | set(self.last_change):
             if after.count(tag) != self.count(tag):
                 last_change[tag] = feature
-        return TagTable(after.faces, last_change)
+                past = self.history_of(tag)
+                history[tag] = past if past and past[-1] == feature else past + (feature,)
+        return TagTable(after.faces, last_change, history)

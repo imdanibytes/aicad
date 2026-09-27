@@ -33,19 +33,28 @@ class UnknownReferenceError(ReferenceDiagnostic):
 
 
 class ReferenceCardinalityError(ReferenceDiagnostic):
-    """`expected` is an exact count (`1`) or a minimum (`">=1"`)."""
+    """`expected` is an exact count (`1`) or a minimum (`">=1"`). `cause` is
+    the feature that last changed the face count; `history` every feature
+    that did, oldest first. The message names the cause and, when there
+    were others, them too, newest first: `(split by 'b', earlier by 'a')`."""
 
     code = "reference-cardinality"
 
-    def __init__(self, ref: Tag, expected: int | str, actual: int, cause: Hashable | None):
+    def __init__(self, ref: Tag, expected: int | str, actual: int, cause: Hashable | None,
+                 history: tuple[Hashable, ...] = ()):
         self.ref, self.actual, self.cause = ref, actual, cause
+        self.history = tuple(history) if history else ((cause,) if cause is not None else ())
         exact = not isinstance(expected, str)
         count = expected if exact else int(expected.removeprefix(">="))
         noun = "face" if count == 1 else "faces"
         msg = f"{ref}: expected {'' if exact else 'at least '}{count} {noun}, got {actual}"
         if cause is not None:
             verb = "consumed by" if actual == 0 else "split by" if exact and actual > count else "changed by"
-            msg += f" ({verb} '{cause}')"
+            msg += f" ({verb} '{cause}'"
+            earlier = self.history[:-1] if self.history[-1:] == (cause,) else ()
+            if earlier:
+                msg += ", earlier by " + ", ".join(f"'{f}'" for f in reversed(earlier))
+            msg += ")"
         super().__init__(msg, measured=actual, expected=expected)
 
 
@@ -54,6 +63,7 @@ class FaceSet:
     ref: Tag
     keys: tuple[Hashable, ...]
     cause: Hashable | None
+    history: tuple[Hashable, ...] = ()  # every feature that changed the count, oldest first
 
     def __len__(self) -> int:
         return len(self.keys)
@@ -63,11 +73,11 @@ class FaceSet:
 
     def one(self) -> Hashable:
         if len(self.keys) != 1:
-            raise ReferenceCardinalityError(self.ref, 1, len(self.keys), self.cause)
+            raise ReferenceCardinalityError(self.ref, 1, len(self.keys), self.cause, self.history)
         return self.keys[0]
 
 
 def resolve(table: TagTable, ref: Tag) -> FaceSet:
     if not table.is_known(ref):
         raise UnknownReferenceError(ref)
-    return FaceSet(ref, tuple(table.faces_with(ref)), table.last_change.get(ref))
+    return FaceSet(ref, tuple(table.faces_with(ref)), table.last_change.get(ref), table.history_of(ref))

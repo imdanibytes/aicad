@@ -30,3 +30,31 @@ def test_one_on_consumed_names_cause():
     with pytest.raises(ReferenceCardinalityError) as err:
         resolve(table, TOP).one()
     assert str(err.value) == "base.top: expected 1 face, got 0 (consumed by 'slab')"
+
+
+def _split_twice():
+    t = TagTable({"f": frozenset({TOP})})
+    t = t.advance({"a": frozenset({TOP}), "b": frozenset({TOP})}, "a")
+    return t.advance({k: frozenset({TOP}) for k in "abcd"}, "b")
+
+
+def test_one_names_the_most_recent_cause_and_the_earlier_ones():
+    with pytest.raises(ReferenceCardinalityError) as err:
+        resolve(_split_twice(), TOP).one()
+    assert str(err.value) == "base.top: expected 1 face, got 4 (split by 'b', earlier by 'a')"
+    assert err.value.cause == "b"
+    assert err.value.history == ("a", "b")
+
+
+def test_earlier_causes_are_listed_newest_first():
+    t = _split_twice().advance({}, "c")
+    with pytest.raises(ReferenceCardinalityError) as err:
+        resolve(t, TOP).one()
+    assert str(err.value) == "base.top: expected 1 face, got 0 (consumed by 'c', earlier by 'b', 'a')"
+
+
+def test_a_single_cause_has_no_earlier_part():
+    t = TagTable({"f": frozenset({TOP})}).advance({}, "slab")
+    with pytest.raises(ReferenceCardinalityError) as err:
+        resolve(t, TOP).one()
+    assert str(err.value) == "base.top: expected 1 face, got 0 (consumed by 'slab')"

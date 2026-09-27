@@ -114,7 +114,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     """Edge and opening sets need at least one face; an empty one (the tag
     was consumed earlier) would otherwise reach OCCT as "no input"."""
     if not faces:
-        raise ReferenceCardinalityError(faces.ref, ">=1", 0, faces.cause)
+        raise ReferenceCardinalityError(faces.ref, ">=1", 0, faces.cause, faces.history)
     return faces
 
 

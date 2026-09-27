@@ -35,6 +35,16 @@ def _geometry(face) -> tuple:
     return (round(area(face), 6), tuple(round(c, 6) for c in centroid(face)))
 
 
+class Grooved(Part):
+    """`base.top` split twice: by groove `a` (a hole along y poking out of
+    the top), then by groove `b` (along x)."""
+
+    def build(self):
+        self.base = Box(40 * mm, 30 * mm, 10 * mm)
+        self.a = Holes(6 * mm, at=[(0 * mm, 5 * mm)]).through(self.base.front)
+        self.b = Holes(6 * mm, at=[(0 * mm, 5 * mm)]).through(self.base.left)
+
+
 def _round_trip(part: Part, body=None):
     body = body if body is not None else evaluate(part).body
     path_of, node_of = graph_paths(part)
@@ -56,8 +66,8 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 2
-    assert {"faces", "frames", "last_change"} <= set(header)
+    assert header["format"] == 3
+    assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
     assert set(first_tag) == {"f", "r", "s"} and isinstance(first_tag["f"], str)
@@ -82,10 +92,16 @@ def test_round_trip_keeps_fingerprint_tags_frames_and_last_change():
     # every tag, including nested sources, comes back as the same Tag object value
     assert loaded.table.all_tags() == body.table.all_tags()
     assert dict(loaded.table.last_change) == dict(body.table.last_change)
+    assert dict(loaded.table.history) == dict(body.table.history)
     live = body.table.all_tags()
     assert dict(loaded.frames) == {tag: frame for tag, frame in body.frames.items() if tag in live}
     inner = part.shell.inner(part.base.front).tag  # a shell inner face's nominal frame (a source tag)
     assert inner in loaded.frames and loaded.frames[inner] == body.frames[inner]
+
+    grooved = Grooved()
+    body, loaded = _round_trip(grooved)
+    assert loaded.table.history_of(grooved.base.top.tag) == (grooved.a, grooved.b)  # not just the last one
+    assert dict(loaded.table.history) == dict(body.table.history)
 
 
 def test_nested_source_tags_round_trip():

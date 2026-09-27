@@ -375,4 +375,4 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
     loc = TopLoc_Location(trsf)
     faces = {FaceKey(TopoDS.Face(k.face.Moved(loc))): tags for k, tags in part.table.faces.items()}
     frames = {tag: frame.transformed(trsf) for tag, frame in part.frames.items()}
-    return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change), frames)
+    return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change, part.table.history), frames)

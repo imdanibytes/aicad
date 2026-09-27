@@ -91,3 +91,19 @@ def test_mate_still_requires_ports_of_self_or_its_children():
 
     with pytest.raises(EncapsulationError, match=r"mate\(\) takes ports"):
         Bad().record()
+
+
+def test_own_native_port_cannot_be_the_moving_part():
+    """`moving` must belong to a direct child (`mate_target` returning
+    `None` means the port is the recording part's own, native port — its
+    own body, which never moves)."""
+
+    class Bad(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.a = Pin()
+            self.port("top", self.body.top)
+            mate(self.a.tip, self.top)
+
+    with pytest.raises(EncapsulationError, match=r"mate\(\) needs moving to be a port of one of bad's children, got bad\.top"):
+        Bad().record()

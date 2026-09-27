@@ -17,6 +17,7 @@ from aicad.catalog import (
 )
 from aicad.core.graph import ModelError
 from aicad.core.part import ParamError, mate
+from aicad.core.units import UnitError
 from aicad.kernel.faces import bounds
 from aicad.profile import Profile
 
@@ -34,17 +35,21 @@ def test_m3_clearance_with_profile_adds_the_printing_allowance():
     assert clearance(M3, "loose", profile) == 3.6 * mm + profile.fits["clearance"]
 
 
-def test_insert_hole_returns_diameter_and_depth():
+def test_insert_hole_defaults_to_the_catalog_value_unchanged():
     diameter, depth = insert_hole(M3_HEATSET)
     assert diameter == 4.0 * mm
     assert depth == 5.7 * mm
 
 
-def test_insert_hole_with_profile_adds_the_printing_allowance():
-    profile = Profile()
-    diameter, depth = insert_hole(M4_HEATSET, profile)
-    assert diameter == 5.6 * mm + profile.fits["clearance"]
+def test_insert_hole_adds_an_explicit_allowance():
+    diameter, depth = insert_hole(M4_HEATSET, allowance=0.2 * mm)
+    assert diameter == 5.6 * mm + 0.2 * mm
     assert depth == 8.1 * mm
+
+
+def test_insert_hole_allowance_must_be_a_length():
+    with pytest.raises(UnitError):
+        insert_hole(M3_HEATSET, allowance=0.2)
 
 
 def test_bearing_press_and_clearance_fit():
@@ -91,6 +96,31 @@ def test_holes_with_clearance_builds_and_matches_wall_diameter():
     lo = bounds(wall.face)
     diameter = lo[3] - lo[0]
     assert diameter == pytest.approx(clearance(M3).value)
+
+
+class Labeled(Part):
+    label: str = "x"
+    count: int = 3
+    bolt: Bolt = M3
+
+    def build(self):
+        self.base = Box(20 * mm, 20 * mm, 5 * mm)
+
+
+def test_plain_annotations_are_not_captured_as_params():
+    part = Labeled()
+    assert "label" not in part.params()
+    assert "count" not in part.params()
+    assert part.label == "x"
+    assert part.count == 3
+
+
+def test_plain_annotations_still_work_as_ordinary_class_attributes():
+    part = Labeled(bolt=M4)
+    assert part.label == "x"
+    assert part.count == 3
+    assert part.bolt is M4
+    assert part.params() == {"bolt": M4}
 
 
 def test_hardware_param_exports_from_top_level():
@@ -141,6 +171,23 @@ def test_forwarded_port_carries_the_forwarded_hardware():
 
     wrapper = Wrapper().record()
     assert wrapper.ports["mount"].hardware is M4
+
+
+class Bare(Part):
+    def build(self):
+        self.base = Box(20 * mm, 20 * mm, 5 * mm)
+        self.port("mount", self.base.top)
+
+
+def test_mate_is_allowed_when_only_one_port_declares_hardware():
+    class Assy(Part):
+        def build(self):
+            self.left = Plate(bolt=M3)
+            self.right = Bare()
+            mate(self.left.mount, self.right.mount)
+
+    assy = Assy().record()
+    assert len(assy.mates) == 1
 
 
 def test_forwarded_port_hardware_can_be_overridden():

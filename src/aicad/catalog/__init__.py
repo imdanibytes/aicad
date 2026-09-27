@@ -5,7 +5,7 @@ insert-hole / bearing-fit helpers that turn a catalog item plus a printer
 Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
 from dataclasses import dataclass, field
 
-from aicad.core.units import Quantity
+from aicad.core.units import Quantity, mm, require
 from aicad.errors import AicadError
 from aicad.profile import Profile
 
@@ -90,14 +90,14 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
     return diameter
 
 
-def insert_hole(insert: Insert, profile: Profile | None = None) -> tuple[Quantity, Quantity]:
-    """The hole `(diameter, depth)` to print for `insert`. With a `profile`,
-    the diameter gets its printing clearance allowance; the depth is the
-    insert's own (a heat-set insert is pressed in hot, not clearance-fit)."""
-    diameter = insert.hole_d
-    if profile is not None:
-        diameter = diameter + profile.fits["clearance"]
-    return diameter, insert.depth
+def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity, Quantity]:
+    """The hole `(diameter, depth)` to print for `insert`. The catalog's
+    `hole_d` is already the designed melt-in size (undersized on purpose, so
+    the insert grips) — unlike `clearance()`, no printing allowance is added
+    by default. `allowance` (a length) is added to the diameter only if the
+    caller passes one explicitly; `depth` is always the insert's own."""
+    allowance = require(allowance, "length", "insert_hole allowance")
+    return insert.hole_d + allowance, insert.depth
 
 
 def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity:

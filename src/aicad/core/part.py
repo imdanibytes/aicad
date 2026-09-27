@@ -93,7 +93,11 @@ class Part(Node):
         for name, annotation in _annotations(cls).items():
             if annotation in (Length, Angle):
                 specs[name] = ("quantity", annotation.dim, cls.__dict__.get(name))
-            elif isinstance(annotation, type):
+            elif isinstance(annotation, type) and "kind" in vars(annotation):
+                # A catalog item type (Bolt, Insert, Bearing, ...): these
+                # carry a class-level `kind` marker. An ordinary annotation
+                # (str, int, a user class with no `kind`) is left alone: not
+                # a param, just a class attribute.
                 specs[name] = ("hardware", annotation, cls.__dict__.get(name))
         cls._param_specs = specs
 

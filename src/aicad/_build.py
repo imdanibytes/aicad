@@ -35,7 +35,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from aicad.checks import CheckResult
-from aicad.core.part import Part, _overrides
+from aicad.core.part import Part, _overrides, _stage
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
@@ -173,6 +173,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     checks: list[CheckResult] = []
     linted = True
     try:
+        _stage("lint", part)
         diagnostics = lint(built, profile)
     except Exception as err:
         linted = False

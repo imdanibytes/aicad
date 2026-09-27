@@ -11,9 +11,12 @@ stdout, one JSON object per line, each flushed at once.
 - `{"id": n, "action": "ping"}` -> `{"id": n, "pong": true, "pid": <pid>}`.
 - `{"id": n, "action": "build", "target": str, "overrides": {...} | null,
   "root": str | null, "cwd": str | null, "debug": bool (optional, default
-  false)}` -> before each part
-  `{"id": n, "progress": {"part": path, "source": src}}`, before each
-  feature `{"id": n, "progress": {"feature": path, "source": src}}`, then
+  false)}` -> progress lines `{"id": n, "progress": {"stage": stage,
+  "part": path, "feature": path (evaluate only), "source": src}}`: stage
+  `record` as each part starts its `build()` (and again for the outer part
+  when a nested record returns), `evaluate` before each part's body and
+  before each feature, `lint` once (the root), `checks` before each part's
+  `checks()`; then
   `{"id": n, "result": BuildResult.to_dict(), "text": format_result(result,
   root=root), "cache": {"dir", "entries", "memory_bytes"}}`. A relative
   target is relative to `root`, else to `cwd` (the client's working
@@ -96,6 +99,7 @@ class Worker:
     def build(self, request_id, request: dict) -> None:
         import aicad.project
         from aicad.diagnostics import format_result
+        from aicad.core.part import on_stage
         from aicad.kernel.evaluate import on_feature, on_part
         from aicad.project import _resolve
 
@@ -108,11 +112,16 @@ class Worker:
         root = _resolve(target, request.get("root"))[3]
         self.cache.dir = root / ".aicad" / "cache"
 
-        def progress(kind: str, node) -> None:
-            self.send({"id": request_id, "progress": {kind: node.path, "source": node._source}})
+        def progress(stage: str, part, feature=None) -> None:
+            message = {"stage": stage, "part": part.path}
+            if feature is not None:
+                message["feature"] = feature.path
+            message["source"] = (feature if feature is not None else part)._source
+            self.send({"id": request_id, "progress": message})
 
-        part_token = on_part.set(lambda part: progress("part", part))
-        feature_token = on_feature.set(lambda feature: progress("feature", feature))
+        stage_token = on_stage.set(progress)
+        part_token = on_part.set(lambda part: progress("evaluate", part))
+        feature_token = on_feature.set(lambda feature: progress("evaluate", feature.owner, feature))
         try:
             result = aicad.project.build_file(target, overrides=overrides, root=root, cache=self.cache,
                                               debug=request.get("debug") is True)
@@ -121,6 +130,7 @@ class Worker:
         finally:
             on_feature.reset(feature_token)
             on_part.reset(part_token)
+            on_stage.reset(stage_token)
         self.send({
             "id": request_id,
             "result": result.to_dict(),

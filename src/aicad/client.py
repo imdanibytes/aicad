@@ -11,10 +11,12 @@ build that hangs, costs one worker process and never the caller:
         reply["cache"]    # the worker's cache: dir, entries, memory_bytes
 
 - The worker starts lazily, on the first request, and is reused.
-- If it dies mid-request, the reply is a result with one `kernel-crash`
-  error naming the last feature (or part) it reported progress on, with that
-  feature's source line, and the signal. The next request starts a new
-  worker.
+- If it dies mid-request, the reply is a result with one error naming the
+  last feature (or part) it reported progress on, with that line's source,
+  worded by the stage it was in (running `build()`, evaluating, linting,
+  running `checks()`; see `failure_diagnostic`): `kernel-crash` for a
+  signal, `worker-exit` for an ordinary exit (`os._exit()` in user code).
+  The next request starts a new worker.
 - If a request takes longer than `timeout` seconds, the worker is killed
   and the reply is a `kernel-timeout` error, named the same way.
 
@@ -35,6 +37,7 @@ from aicad.errors import AicadError
 
 KERNEL_CRASH = "kernel-crash"
 KERNEL_TIMEOUT = "kernel-timeout"
+WORKER_EXIT = "worker-exit"
 
 
 class WorkerError(AicadError):
@@ -216,8 +219,9 @@ class WorkerClient:
         """Build `target` in the worker, as `aicad.project.build_file` would
         (a relative `target` is relative to `root`, else to the current
         directory): `{"result": BuildResult.to_dict(), "text": str, "cache":
-        dict | None}`. A crash or timeout is a result with a single
-        `kernel-crash` / `kernel-timeout` error, and `"cache": None`.
+        dict | None}`. A crash, exit or timeout is a result with a single
+        `kernel-crash` / `worker-exit` / `kernel-timeout` error
+        (`failure_diagnostic`), and `"cache": None`.
         With `debug`, error diagnostics carry `detail` (see `aicad.build`)."""
         with self._lock:
             request = {
@@ -231,18 +235,11 @@ class WorkerClient:
                 return {k: v for k, v in reply.items() if k != "id"}
             if reply is _TIMEOUT:
                 self._stop(kill=True)
-                where = _where(last, target)
-                message = (
-                    f"the build timed out after {self.timeout:g}s while evaluating {where}; the worker was stopped "
-                    "and restarted. Try different dimensions for this feature, or a longer timeout."
-                )
-                return _synthetic(KERNEL_TIMEOUT, last, target, message, root)
-            code = self._stop(kill=False)
-            message = (
-                f"OpenCascade crashed while evaluating {_where(last, target)} ({signal_name(code)}); "
-                "the worker was restarted. Try different dimensions for this feature."
-            )
-            return _synthetic(KERNEL_CRASH, last, target, message, root)
+                diagnostic = failure_diagnostic(progress=last, target=target, timeout=self.timeout)
+            else:
+                code = self._stop(kill=False)
+                diagnostic = failure_diagnostic(progress=last, target=target, returncode=code)
+            return _synthetic(diagnostic, root)
 
 
 _EOF = object()
@@ -266,12 +263,65 @@ def _where(progress: dict | None, target: str) -> str:
     return target
 
 
-def _synthetic(code: str, progress: dict | None, target: str, message: str, root) -> dict:
+def _activity(progress: dict | None, target: str) -> tuple[str, str]:
+    """`(stage, what the worker was doing)` from its last progress line:
+    `("evaluate", "evaluating box.round")`, `("checks", "running checks() of
+    box")`; `("load", "loading <target>")` before any progress. Progress
+    without a stage (older workers) reads as evaluating."""
+    if not progress:
+        return "load", f"loading {target}"
+    stage = progress.get("stage") or "evaluate"
+    part = progress.get("part") or target
+    if stage == "record":
+        return stage, f"running build() of {part}"
+    if stage == "lint":
+        return stage, f"linting {part}"
+    if stage == "checks":
+        return stage, f"running checks() of {part}"
+    return "evaluate", f"evaluating {_where(progress, target)}"
+
+
+def failure_diagnostic(*, progress: dict | None, target: str, returncode: int | None = None,
+                       timeout: float | None = None) -> Diagnostic:
+    """The error for a build the worker never answered, worded by the
+    stage its last `progress` line named (spec §5.6):
+
+    - `timeout` given: `kernel-timeout`; only while evaluating does it
+      suggest other dimensions.
+    - the worker exited (`returncode >= 0`): `worker-exit`, which points at
+      `os._exit()` or a native abort in user code, not at OpenCascade.
+    - a signal (`returncode < 0`, or unknown): `kernel-crash`, blaming
+      OpenCascade only while evaluating.
+
+    Its path is the last feature (or part) reported, else `target`, and its
+    source that line's."""
+    stage, activity = _activity(progress, target)
+    if timeout is not None:
+        code = KERNEL_TIMEOUT
+        advice = ("Try different dimensions for this feature, or a longer timeout." if stage == "evaluate"
+                  else "Look for a loop or a slow call there, or use a longer timeout.")
+        message = (f"the build timed out after {timeout:g}s while {activity}; the worker was stopped and "
+                   f"restarted. {advice}")
+    elif returncode is not None and returncode >= 0:
+        code = WORKER_EXIT
+        message = (f"the build worker exited ({signal_name(returncode)}) while {activity}; this usually means "
+                   "os._exit() or a native library abort in user code")
+    else:
+        code = KERNEL_CRASH
+        if stage == "evaluate":
+            message = (f"OpenCascade crashed while {activity} ({signal_name(returncode)}); the worker was "
+                       "restarted. Try different dimensions for this feature.")
+        else:
+            message = (f"the build worker crashed while {activity} ({signal_name(returncode)}); the worker was "
+                       "restarted. Look for native code this stage calls (OpenCascade measuring the geometry, "
+                       "or a native library the part uses).")
     source = progress.get("source") if progress else None
-    diagnostic = Diagnostic(ERROR, code, _where(progress, target), message, source=source)
-    result = _Result(diagnostic)
+    return Diagnostic(ERROR, code, _where(progress, target), message, source=source)
+
+
+def _synthetic(diagnostic: Diagnostic, root) -> dict:
     return {
         "result": {"ok": False, "diagnostics": [diagnostic.to_dict()], "checks": []},
-        "text": format_result(result, root=root),
+        "text": format_result(_Result(diagnostic), root=root),
         "cache": None,
     }

@@ -34,7 +34,7 @@ from OCP.GProp import GProp_GProps
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part
+from aicad.core.part import Part, _stage
 from aicad.core.units import Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -62,6 +62,7 @@ def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_
     """Every part's `checks()`, parent before children, in tree order."""
     results: list[CheckResult] = []
     for node in _walk(built):
+        _stage("checks", node.part)
         results += _run_part(node, profile, on_error)
     return results
 

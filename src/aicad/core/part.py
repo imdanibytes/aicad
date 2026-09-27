@@ -4,6 +4,7 @@ assigning them to `self.<name>` inside `build()`, in timeline order."""
 import inspect
 import re
 import sys
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -28,6 +29,21 @@ _recording: ContextVar["Part | None"] = ContextVar("recording", default=None)
 # object with `apply(child)`, called when a child part is registered on its
 # parent, before the child records. None outside a build with overrides.
 _overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
+
+
+# A progress hook (or None): `on_stage(stage, part)` is called as `part`
+# starts to record (`"record"`, and again for the outer part when a nested
+# record returns), as the tree is linted (`"lint"`, the root) and before each
+# part's `checks()` (`"checks"`). With `aicad.kernel.evaluate`'s `on_part`
+# and `on_feature` (the `"evaluate"` stage), the build worker reports them so
+# a crash or timeout can say what was running (spec §5.6).
+on_stage: ContextVar[Callable[[str, "Part"], None] | None] = ContextVar("on_stage", default=None)
+
+
+def _stage(stage: str, part: "Part") -> None:
+    hook = on_stage.get()
+    if hook is not None:
+        hook(stage, part)
 
 
 @dataclass(frozen=True, eq=False)
@@ -211,6 +227,8 @@ class Part(Node):
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
+            outer = _recording.get()
+            _stage("record", self)
             token = _recording.set(self)
             try:
                 self.build()
@@ -225,6 +243,8 @@ class Part(Node):
                 raise
             finally:
                 _recording.reset(token)
+                if outer is not None:
+                    _stage("record", outer)  # back in the outer part's build()
         return self
 
     def _inputs(self) -> tuple:

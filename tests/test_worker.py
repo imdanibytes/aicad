@@ -163,9 +163,13 @@ def test_a_timeout_kills_the_worker_and_the_next_request_succeeds(worker_project
         [d] = reply["result"]["diagnostics"]
         assert not reply["result"]["ok"]
         assert d["code"] == "kernel-timeout" and d["level"] == "error"
-        assert d["path"] == "parts/sleepy.py"  # no progress yet: the target
-        assert "2s" in d["message"] and "restarted" in d["message"]
-        assert reply["text"].startswith("-  parts/sleepy.py  error  kernel-timeout")
+        assert d["path"] == "sleepy"  # the part whose build() was running
+        assert d["source"] == f"{worker_project / 'parts' / 'sleepy.py'}:7"
+        assert d["message"] == (
+            "the build timed out after 2s while running build() of sleepy; the worker was stopped and restarted. "
+            "Look for a loop or a slow call there, or use a longer timeout."
+        )
+        assert reply["text"].startswith("parts/sleepy.py:7  sleepy  error  kernel-timeout")
         client.timeout = 300
         again = client.build("parts/enclosure.py", root=str(enclosure))
         assert again["result"]["ok"], again["text"]
@@ -317,3 +321,110 @@ def test_the_worker_turns_an_escaping_system_exit_into_a_user_code_error(monkeyp
     assert reply["id"] == 9 and not reply["result"]["ok"]
     assert (d["code"], d["path"]) == ("user-code-error", QUITTER)
     assert d["message"] == "SystemExit(5): build() must not exit the process"
+
+
+# --- stages: what the worker was doing when it died (m1c final review, item 4) -----------------------
+
+
+def test_progress_names_the_stage(enclosure):
+    """Raw protocol: record, evaluate (per part and per feature), lint, and
+    checks (per part), each with the part."""
+    request = {"id": 3, "action": "build", "target": "parts/enclosure.py", "root": str(enclosure)}
+    proc = subprocess.run(
+        [sys.executable, "-m", "aicad.worker"], input=json.dumps(request) + "\n", capture_output=True, text=True,
+        timeout=300,
+    )
+    progress = [json.loads(line)["progress"] for line in proc.stdout.splitlines() if '"progress"' in line]
+    assert {p["stage"] for p in progress} == {"record", "evaluate", "lint", "checks"}
+    assert progress[0] == {"stage": "record", "part": "enclosure", "source": progress[0]["source"]}
+    assert progress[0]["source"].endswith("parts/enclosure.py:16")
+    floor = next(p for p in progress if p.get("feature") == "enclosure.floor")
+    assert floor["stage"] == "evaluate" and floor["part"] == "enclosure"
+    assert [p["part"] for p in progress if p["stage"] == "lint"] == ["enclosure"]
+    assert [p["part"] for p in progress if p["stage"] == "checks"] == ["enclosure", "enclosure.lid", "enclosure.pcb"]
+
+
+def test_os_exit_in_build_is_a_worker_exit_not_a_kernel_crash(worker_project, enclosure):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=120) as client:
+        reply = client.build("parts/exits_hard.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert (d["code"], d["level"], d["path"]) == ("worker-exit", "error", "exits_hard")
+        assert d["message"] == (
+            "the build worker exited (exit code 3) while running build() of exits_hard; "
+            "this usually means os._exit() or a native library abort in user code"
+        )
+        assert client.build("parts/enclosure.py", root=str(enclosure))["result"]["ok"]
+
+
+def test_a_hang_in_checks_is_a_timeout_naming_checks(worker_project):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=2) as client:
+        client.ping()
+        reply = client.build("parts/slow_checks.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert (d["code"], d["path"]) == ("kernel-timeout", "slow_checks")
+        assert d["message"].startswith("the build timed out after 2s while running checks() of slow_checks; ")
+        assert "dimensions" not in d["message"]
+
+
+def _failure(**kwargs):
+    from aicad.client import failure_diagnostic
+
+    return failure_diagnostic(**kwargs)
+
+
+EVALUATING = {"stage": "evaluate", "part": "box", "feature": "box.round", "source": "parts/box.py:9"}
+
+
+def test_a_signal_while_evaluating_keeps_the_kernel_crash_wording():
+    d = _failure(progress=EVALUATING, target="parts/box.py", returncode=-11)
+    assert (d.code, d.path, d.source) == ("kernel-crash", "box.round", "parts/box.py:9")
+    assert d.message == (
+        "OpenCascade crashed while evaluating box.round (SIGSEGV); the worker was restarted. "
+        "Try different dimensions for this feature."
+    )
+    # progress from before stages were reported reads the same
+    old = _failure(progress={"feature": "box.round", "source": "parts/box.py:9"}, target="t.py", returncode=-11)
+    assert old.message == d.message
+
+
+@pytest.mark.parametrize("stage, part, activity", [
+    ("record", "box", "running build() of box"),
+    ("lint", "box", "linting box"),
+    ("checks", "box.lid", "running checks() of box.lid"),
+    (None, None, "loading parts/box.py"),
+])
+def test_crash_exit_and_timeout_messages_name_the_stage(stage, part, activity):
+    progress = {"stage": stage, "part": part, "source": "parts/box.py:3"} if stage else None
+    crash = _failure(progress=progress, target="parts/box.py", returncode=-6)
+    assert crash.code == "kernel-crash"
+    assert crash.message.startswith(f"the build worker crashed while {activity} (SIGABRT); the worker was restarted.")
+    assert "OpenCascade crashed" not in crash.message and "dimensions" not in crash.message
+    exited = _failure(progress=progress, target="parts/box.py", returncode=3)
+    assert exited.code == "worker-exit"
+    assert exited.message == (
+        f"the build worker exited (exit code 3) while {activity}; "
+        "this usually means os._exit() or a native library abort in user code"
+    )
+    timeout = _failure(progress=progress, target="parts/box.py", timeout=2.5)
+    assert timeout.code == "kernel-timeout"
+    assert timeout.message.startswith(f"the build timed out after 2.5s while {activity}; ")
+    assert "dimensions" not in timeout.message
+    assert crash.path == exited.path == timeout.path == (part or "parts/box.py")
+
+
+def test_a_timeout_while_evaluating_suggests_other_dimensions():
+    d = _failure(progress=EVALUATING, target="parts/box.py", timeout=2)
+    assert d.message == (
+        "the build timed out after 2s while evaluating box.round; the worker was stopped and restarted. "
+        "Try different dimensions for this feature, or a longer timeout."
+    )
+
+
+def test_worker_exit_is_stopping():
+    from aicad.diagnostics import STOPPING
+
+    assert "worker-exit" in STOPPING

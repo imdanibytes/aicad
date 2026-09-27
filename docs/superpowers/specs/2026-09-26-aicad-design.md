@@ -628,6 +628,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - **Cancellation:** `WorkerClient.cancel()` is a no-op during a cold start (the worker is still starting, so nothing is in flight to kill). The MCP server's helper thread retries until the call is in flight, but a direct `WorkerClient` caller gets `False` and the request runs on.
 - **`fits`:** the coplanar-contact rule still relies on OCCT's closest-point solutions (1b, above).
 - **Determinism:** the tolerance still compares faces in `describe()` order (1c, above).
+- **Wall thickness:** the `thin-wall` lint and `min_wall` measure only opposite flat faces, so a curved wall is invisible to them: the enclosure example's standoffs have 1.5mm walls round their insert holes, yet `min_wall` reports the thinnest wall as 2mm. A thin boss would pass unseen; measure cylinder-to-cylinder (and cylinder-to-plane) walls too.
 - **Mating:** `mate()` puts face centres together with no offset, so a board is centred on one support face. The enclosure example carries a centre post for this. An offset (or a hole-pattern port) would let a board be mated by its mounting holes.
 - **Values:** `Bound` is not exported from `aicad`, so a user's `check(expected=...)` stays a string; quantity arithmetic has no length × length (area) products.
 

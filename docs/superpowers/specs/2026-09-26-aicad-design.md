@@ -145,6 +145,10 @@ class Shelf(Part):
 - `bad-expression` (error): a `measure` expression that does not parse (`distance(a.top`), names an unknown function, or passes a function something other than a path; the reply carries the 1-based column
 - `not-measurable` (error): a `measure` expression asks for a measure its target does not have: the diameter of a planar face, the normal of a curved one, the volume of a face set, the angle between a plane and a cylinder, anything of a failed build
 - `ambiguous-measure` (error): a `measure` face set whose faces disagree: `.diameter` of cylinders with different radii (listed), `.normal` of planes facing different ways
+- `export-blocked` (error): `export` refused because the build has unsuppressed errors, which the reply lists; failed checks and warnings do not block an export
+- `bad-export-args` (error): `export` given an unknown format (`stl`, `3mf`, `step`) or a `part` that is not a part of the build
+- `export-failed` (error): the kernel failed to mesh or write the export file
+- `bad-query` (error): a `query` selector that does not parse (`faces(a.plate, normal=+q)`), names an unknown filter, or passes `faces()` something other than a part
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
 - `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`

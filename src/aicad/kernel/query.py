@@ -1,0 +1,356 @@
+"""`query(result, selector)` (plan 1d Task 5): which faces a selector
+picks, so the AI can see what a path names or find a face by its geometry.
+
+A selector is either
+
+- a dotted path (`aicad.paths`): a face ref (derived refs included:
+  `rig.plate.edge.face[rig.plate.base.front, rig.plate.base.left]`) or a
+  port gives its faces; a feature, every face carrying one of its tags; a
+  part, every face of its subtree. Full, or relative to the root; or
+- `faces(<part path>, filter, ...)`: the faces of that part's subtree (its
+  own body, then its children's, as placed) that pass every filter:
+  - `type=plane|cylinder|cone|sphere|torus|bezier|bspline|revolution|extrusion|offset|other`
+  - `normal=+x|-x|+y|-y|+z|-z|<x,y,z>`: planar faces whose outward normal
+    is within 1e-6 of that direction (any length; `(x,y,z)` and `[x,y,z]`
+    read too)
+  - `tag=<glob>`: a face with a tag matching the `fnmatch` glob (`*`, `?`;
+    `[...]` is a character set, so match a derived tag with `*`)
+  - then, in the order given, `largest` / `smallest` (by area) or
+    `near=<x,y,z>` (by distance to that point, mm) keep the best face, and
+    any within 1e-6 of it (ties are kept). `largest` and `smallest` exclude
+    each other.
+
+The selector is read by a small tokenizer, never evaluated. The reply is
+`{"selector", "faces": [{"part", "index", "tags", "type", "area", "center",
+"normal"?}], "png"?}`: faces in tree order (by distance for `near`),
+`index` the face's position in its part body's `faces_of()` (as placed),
+`tags` every tag on it (sorted), `area` and `center` quantities, `normal`
+the outward unit normal of a planar face. With `render=True`, `png` is a
+render (`aicad.kernel.render`, one `view`) of the whole tree with the
+matched faces in red.
+
+A user mistake is never raised: the reply is `{"selector", "error": {"code",
+"message"}}` with code `bad-query` (a malformed selector or filter),
+`unknown-path`, `needs-body` (the build failed, or the part has no body) or
+the code of the reference error behind a face ref that did not resolve.
+Only an aicad bug raises."""
+import fnmatch
+import math
+import re
+
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.GeomAbs import GeomAbs_SurfaceType as S
+from OCP.gp import gp_Pnt
+
+from aicad.core.graph import Feature, Ref
+from aicad.core.part import Part, Port
+from aicad.core.units import Quantity
+from aicad.diagnostics import INTERNAL
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import Built
+from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.render import render as _render
+from aicad.paths import UnknownPathError, resolve
+from aicad.refs.faceset import FaceSet
+
+BAD_QUERY_CODE = "bad-query"
+TOL = 1e-6  # unit-normal components, mm and mm2: closer than this agree
+
+TYPES = {
+    S.GeomAbs_Plane: "plane", S.GeomAbs_Cylinder: "cylinder", S.GeomAbs_Cone: "cone",
+    S.GeomAbs_Sphere: "sphere", S.GeomAbs_Torus: "torus", S.GeomAbs_BezierSurface: "bezier",
+    S.GeomAbs_BSplineSurface: "bspline", S.GeomAbs_SurfaceOfRevolution: "revolution",
+    S.GeomAbs_SurfaceOfExtrusion: "extrusion", S.GeomAbs_OffsetSurface: "offset",
+    S.GeomAbs_OtherSurface: "other",
+}
+AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+FILTERS = ("type", "normal", "tag")  # key=value, all must pass
+PICKERS = ("largest", "smallest", "near")  # keep the best, in the order given
+FLAGS = ("largest", "smallest")  # take no value
+
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_VECTOR = re.compile(rf"[<(\[]\s*({_NUMBER})\s*,\s*({_NUMBER})\s*,\s*({_NUMBER})\s*[>)\]]")
+_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_CLOSE = {"(": ")", "[": "]", "<": ">"}
+
+
+class BadQuery(AicadError):
+    code = BAD_QUERY_CODE
+
+
+# --- paths ------------------------------------------------------------------------------------------------
+
+
+def resolve_path(built: Built, text: str) -> tuple[str, object]:
+    """`(full path, the part, feature, ref or port)` of `text`: a full path
+    under the build's root, else one relative to the root."""
+    root = built.part
+    try:
+        return text, resolve(root, text)
+    except UnknownPathError:
+        if isinstance(text, str) and text != root.path and not text.startswith(root.path + "."):
+            try:
+                full = f"{root.path}.{text}"
+                return full, resolve(root, full)
+            except UnknownPathError:
+                pass
+        raise
+
+
+def find_node(built: Built, part: Part) -> Built | None:
+    """The evaluated node of `part` in `built`'s tree, or None."""
+    if built.part is part:
+        return built
+    for child in built.children.values():
+        found = find_node(child, part)
+        if found is not None:
+            return found
+    return None
+
+
+def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
+    """The evaluated subtree of `part` (a `Part`, or its path); an error
+    with `code` when the path names something else."""
+    if isinstance(part, Part):
+        name, found = part.path, part
+    else:
+        name, found = resolve_path(built, part)
+    node = find_node(built, found) if isinstance(found, Part) else None
+    if node is None:
+        what = "a part outside this build" if isinstance(found, Part) else f"a {type(found).__name__.lower()}"
+        raise AicadError(f"{name}: is {what}, not a part of this build; give a part's path", code=code)
+    return node
+
+
+# --- the selector -----------------------------------------------------------------------------------------
+
+
+def _value_end(text: str, i: int) -> int:
+    """The end of a filter value starting at `text[i]`: the first `,` or
+    `)` outside brackets."""
+    stack = []
+    while i < len(text):
+        ch = text[i]
+        if ch in _CLOSE:
+            stack.append(_CLOSE[ch])
+        elif stack and ch == stack[-1]:
+            stack.pop()
+        elif not stack and ch in ",)":
+            return i
+        i += 1
+    return i
+
+
+def parse_selector(selector: str) -> tuple[str, str, list[tuple[str, str | None]]]:
+    """`("path", path, [])` or `("faces", part path, [(key, value or None)])`."""
+    if not isinstance(selector, str):
+        raise BadQuery(f"a selector is a string, got {type(selector).__name__}")
+    text = selector.strip()
+    if not text:
+        raise BadQuery("empty selector: give a path (rig.plate.base.top) or faces(<part path>, filters...)")
+    match = re.match(r"faces\s*\(", text)
+    if match is None:
+        return "path", text, []
+    i = match.end()
+    end = _value_end(text, i)
+    path = text[i:end].strip()
+    if not path:
+        raise BadQuery(f"faces(): expected a part path at character {i + 1}")
+    args: list[tuple[str, str | None]] = []
+    i = end
+    while True:
+        if i >= len(text):
+            raise BadQuery(f"faces(): expected ',' or ')' at character {i + 1}")
+        if text[i] == ")":
+            i += 1
+            break
+        i += 1  # the ','
+        end = _value_end(text, i)
+        arg = text[i:end].strip()
+        key, eq, value = arg.partition("=")
+        key = key.strip()
+        if not _KEY.fullmatch(key):
+            raise BadQuery(f"faces(): expected a filter name at character {i + 1}, got {arg!r}")
+        args.append((key, value.strip() if eq else None))
+        i = end
+    if text[i:].strip():
+        raise BadQuery(f"unexpected {text[i:].strip()!r} after faces(...)")
+    return "faces", path, args
+
+
+def _vector(key: str, value: str) -> tuple[float, float, float]:
+    match = _VECTOR.fullmatch(value)
+    if match is None:
+        raise BadQuery(f"{key}={value}: expected 3 numbers, like <0, 0, 1>")
+    return tuple(float(v) for v in match.groups())
+
+
+def _direction(value: str) -> tuple[float, float, float]:
+    if value.lower() in AXES:
+        return AXES[value.lower()]
+    if value[:1] not in _CLOSE:
+        raise BadQuery(f"normal={value}: expected one of {', '.join(AXES)} or a direction <x,y,z>")
+    v = _vector("normal", value)
+    length = math.sqrt(sum(c * c for c in v))
+    if length == 0:
+        raise BadQuery(f"normal={value}: a direction cannot be zero")
+    return tuple(c / length for c in v)
+
+
+def _checked(args):
+    """`args` validated: `[(key, parsed value)]`."""
+    seen, out = set(), []
+    for key, value in args:
+        if key not in FILTERS + PICKERS:
+            raise BadQuery(f"faces(): unknown filter {key}; use {', '.join(FILTERS + PICKERS)}")
+        if key in seen:
+            raise BadQuery(f"faces(): {key} given twice")
+        seen.add(key)
+        if key in FLAGS:
+            if value is not None:
+                raise BadQuery(f"faces(): {key} takes no value")
+        elif not value:
+            raise BadQuery(f"faces(): {key} needs a value ({key}=...)")
+        elif key == "type" and value not in TYPES.values():
+            raise BadQuery(f"type={value}: use one of {', '.join(TYPES.values())}")
+        elif key == "normal":
+            value = _direction(value)
+        elif key == "near":
+            value = _vector(key, value)
+        out.append((key, value))
+    if {"largest", "smallest"} <= seen:
+        raise BadQuery("faces(): largest and smallest exclude each other")
+    return out
+
+
+# --- faces ------------------------------------------------------------------------------------------------
+
+
+class _Face:
+    __slots__ = ("node", "index", "face", "tags")
+
+    def __init__(self, node: Built, index: int, face, tags: list[str]):
+        self.node, self.index, self.face, self.tags = node, index, face, tags
+
+
+def _nodes(built: Built) -> list[Built]:
+    """Every node of the subtree with a body, own first, in tree order."""
+    own = [built] if built.body is not None else []
+    return own + [n for child in built.children.values() for n in _nodes(child)]
+
+
+def _faces(nodes, keep=lambda tags: True) -> list[_Face]:
+    out = []
+    for node in nodes:
+        table = node.body.table.faces
+        for i, face in enumerate(faces_of(node.body.shape)):
+            tags = table.get(FaceKey(face), ())
+            if keep(tags):
+                out.append(_Face(node, i, face, sorted(str(t) for t in tags)))
+    return out
+
+
+def _by_path(built: Built, text: str) -> list[_Face]:
+    name, found = resolve_path(built, text)
+    if isinstance(found, Port):
+        found = found.ref
+    if isinstance(found, Ref):
+        owner = built.owner_of(found)
+        keys = built.faces(found)
+        wanted = [k.face for k in keys]
+        return [f for f in _faces([owner]) if any(f.face.IsSame(w) for w in wanted)]
+    if isinstance(found, Feature):
+        return _faces(_nodes(built), lambda tags: any(t.feature is found for t in tags))
+    return _faces(_nodes(part_node(built, found, BAD_QUERY_CODE)))
+
+
+def _surface_type(face) -> str:
+    return TYPES.get(BRepAdaptor_Surface(face).GetType(), "other")
+
+
+def _distance(face, point) -> float:
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    dist = BRepExtrema_DistShapeShape(vertex, face)
+    return dist.Value() if dist.IsDone() else math.inf
+
+
+def _best(found: list[_Face], score) -> list[_Face]:
+    """The faces scoring within TOL of the lowest, lowest first (stable)."""
+    if not found:
+        return found
+    scored = sorted(((score(f), n, f) for n, f in enumerate(found)), key=lambda s: (s[0], s[1]))
+    best = scored[0][0]
+    return [f for s, _, f in scored if s <= best + TOL]
+
+
+def _filter(found: list[_Face], args) -> list[_Face]:
+    for key, value in args:
+        if key == "type":
+            found = [f for f in found if _surface_type(f.face) == value]
+        elif key == "normal":
+            found = [f for f in found if is_planar(f.face)
+                     and all(abs(a - b) <= TOL for a, b in zip(plane_normal(f.face), value))]
+        elif key == "tag":
+            found = [f for f in found if any(fnmatch.fnmatchcase(t, value) for t in f.tags)]
+    for key, value in args:
+        if key == "largest":
+            found = _best(found, lambda f: -area(f.face))
+        elif key == "smallest":
+            found = _best(found, lambda f: area(f.face))
+        elif key == "near":
+            found = _best(found, lambda f, p=value: _distance(f.face, p))
+    return found
+
+
+def _q(value: float, dim: str) -> dict:
+    return Quantity(round(value, 9) + 0.0, dim).to_plain()
+
+
+def _entry(f: _Face) -> dict:
+    out = {
+        "part": f.node.part.path,
+        "index": f.index,
+        "tags": f.tags,
+        "type": _surface_type(f.face),
+        "area": _q(area(f.face), "area"),
+        "center": [_q(c, "length") for c in centroid(f.face)],
+    }
+    if is_planar(f.face):
+        out["normal"] = [round(c, 9) + 0.0 for c in plane_normal(f.face)]
+    return out
+
+
+def query(result, selector: str, *, render: bool = False, view: str = "iso", size=(800, 600)) -> dict:
+    """The faces `selector` picks on `result` (a `BuildResult`); see the
+    module docstring. Never raises for a user mistake."""
+    try:
+        kind, path, args = parse_selector(selector)
+        args = _checked(args)
+        built = result.built
+        if built is None:
+            raise AicadError("the build failed, so nothing was evaluated to query; fix its errors first",
+                             code="needs-body")
+        if kind == "path":
+            found = _by_path(built, path)
+        else:
+            node = part_node(built, path, BAD_QUERY_CODE)
+            nodes = _nodes(node)
+            if not nodes:
+                raise AicadError(f"{node.part.path}: no part in it has a body", code="needs-body")
+            found = _filter(_faces(nodes), args)
+        out = {"selector": selector, "faces": [_entry(f) for f in found]}
+        if render:
+            out["png"] = _png(result, found, view, size)
+    except AicadError as err:
+        if err.code in INTERNAL:  # an aicad bug, not the user's mistake
+            raise
+        return {"selector": selector, "error": {"code": err.code, "message": str(err)}}
+    return out
+
+
+def _png(result, found: list[_Face], view: str, size) -> bytes:
+    highlight = FaceSet(None, tuple(FaceKey(f.face) for f in found), None) if found else None
+    [picture] = _render(result, views=(view,), size=size, highlight=highlight)
+    return picture.png

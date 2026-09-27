@@ -49,6 +49,9 @@ STOPPING = frozenset({
     # a `measure` expression (`aicad.kernel.measure_expr`): malformed, naming something with no such measure,
     # or a face set whose faces disagree on it
     "bad-expression", "not-measurable", "ambiguous-measure",
+    # `export` (`aicad.kernel.export`): refused while the build has errors, bad arguments, a kernel write
+    # failure; and a malformed `query` selector (`aicad.kernel.query`)
+    "export-blocked", "bad-export-args", "export-failed", "bad-query",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

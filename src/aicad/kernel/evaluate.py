@@ -12,7 +12,7 @@ from aicad.kernel.faces import bounds, edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, compound, cut, cylinder, fillet, fuse, moved, shell
 from aicad.kernel.tagged import KernelOpError, TaggedShape
-from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, resolve
+from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, resolve
 
 
 @dataclass
@@ -24,15 +24,19 @@ class Built:
     children: dict[str, "Built"] = field(default_factory=dict)
 
     def owner_of(self, ref: Ref) -> "Built":
-        owner = ref.node._owner
-        if owner is self.part:
+        built = self._find_owner(ref)
+        if built is None:
+            raise ModelError(f"not part of {self.part.path}", path=str(ref), source=ref.node._source)
+        return built
+
+    def _find_owner(self, ref: Ref) -> "Built | None":
+        if ref.node._owner is self.part:
             return self
         for child in self.children.values():
-            try:
-                return child.owner_of(ref)
-            except KeyError:
-                continue
-        raise KeyError(str(ref))
+            found = child._find_owner(ref)
+            if found is not None:
+                return found
+        return None
 
     def body_of(self, ref: Ref) -> TaggedShape | None:
         """The body of the part in this tree that owns `ref`."""
@@ -42,7 +46,7 @@ class Built:
         """Resolve a reference anywhere in this part tree to its faces."""
         built = self.owner_of(ref)
         if built.body is None:
-            raise ModelError(f"{ref}: {built.part.path} has no body")
+            raise ModelError(f"{built.part.path} has no body", path=str(ref), source=ref.node._source)
         return resolve(built.body.table, ref.tag)
 
     def solids(self) -> list[TaggedShape]:
@@ -63,7 +67,7 @@ class Built:
 
 def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
     if body is None:
-        raise ModelError(f"{feature}: needs an existing body to use {ref}")
+        raise ModelError(f"needs an existing body to use {ref}", path=feature.path, source=feature._source)
     return resolve(body.table, ref.tag)
 
 
@@ -71,11 +75,11 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     """Edge and opening sets need at least one face; an empty one (the tag
     was consumed earlier) would otherwise reach OCCT as "no input"."""
     if not faces:
-        raise ReferenceCardinalityError(faces.ref, 1, 0, faces.cause)
+        raise ReferenceCardinalityError(faces.ref, ">=1", 0, faces.cause)
     return faces
 
 
-def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner) -> Frame:
+def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: str | None = None) -> Frame:
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
     naming `ref`. A primitive's face anchors at its nominal frame, so edits
@@ -83,7 +87,7 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner) -> Frame:
     shell wall) has none and anchors at its current centroid frame."""
     face = faces.one().face
     if not is_planar(face):
-        raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar")
+        raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
     nominal = tagged.frames.get(ref.tag)
     return nominal if nominal is not None else face_frame(face)
 
@@ -127,7 +131,7 @@ def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)
-    raise ModelError(f"{feature}: unsupported feature type {type(feature).__name__}")
+    raise ModelError(f"unsupported feature type {type(feature).__name__}", path=feature.path, source=feature._source)
 
 
 def _mate_order(part: Part) -> list[Mate]:
@@ -143,7 +147,8 @@ def _mate_order(part: Part) -> list[Mate]:
             return
         if m in chain:
             loop = chain[chain.index(m):] + [m]
-            raise ModelError(f"{part.path}: mate cycle: {' -> '.join(x.moving.owner.path for x in loop)}")
+            chain_text = " -> ".join(x.moving.owner.path for x in loop)
+            raise ModelError(f"mate cycle: {chain_text}", path=part.path, source=m._source)
         before = placing.get(id(m.anchor.owner))
         if before is not None:
             visit(before, chain + [m])
@@ -159,15 +164,21 @@ def evaluate(part: Part) -> Built:
     part.record()
     body = None
     for feature in part.features:
-        body = _apply(feature, body)
+        try:
+            body = _apply(feature, body)
+        except ReferenceDiagnostic as err:
+            raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     built = Built(part, body)
     for name, child in part.children.items():
         built.children[name] = evaluate(child)
     for m in _mate_order(part):
-        anchor_faces = built.faces(m.anchor.ref)
-        anchor = _flat_frame(built.body_of(m.anchor.ref), anchor_faces, m.anchor.ref, part)
         moving_built = built.children[m.moving.owner._name]
-        moving_faces = moving_built.faces(m.moving.ref)
-        moving = _flat_frame(moving_built.body_of(m.moving.ref), moving_faces, m.moving.ref, part)
+        try:
+            anchor_faces = built.faces(m.anchor.ref)
+            anchor = _flat_frame(built.body_of(m.anchor.ref), anchor_faces, m.anchor.ref, part, m._source)
+            moving_faces = moving_built.faces(m.moving.ref)
+            moving = _flat_frame(moving_built.body_of(m.moving.ref), moving_faces, m.moving.ref, part, m._source)
+        except ReferenceDiagnostic as err:
+            raise err.for_consumer(part, m._source).with_traceback(err.__traceback__) from None
         built.children[m.moving.owner._name] = moving_built.moved(mate_transform(anchor, moving))
     return built

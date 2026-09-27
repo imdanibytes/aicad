@@ -1,9 +1,25 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import Feature, Ref
-from aicad.core.units import Quantity, mm, positive, require, to_mm
+from aicad.core.graph import Feature, ModelError, Ref
+from aicad.core.part import Port
+from aicad.core.units import Quantity, mm, positive, to_mm
 
 Offset = tuple[Quantity, Quantity]
+
+
+def _face_refs(feature: Feature, value: object) -> list[Ref]:
+    """`value.refs()` for a face reference; a clear ModelError for anything
+    else, above all a Port (whose face is `port.ref`)."""
+    if isinstance(value, Ref):
+        return value.refs()
+    if isinstance(value, Port):
+        raise ModelError(
+            f"{value} is a port; use {value}.ref for its face, or mate() to join parts",
+            path=feature.path, source=feature._source,
+        )
+    raise ModelError(
+        f"expected a face reference like self.base.top, got {value!r}", path=feature.path, source=feature._source
+    )
 
 
 class Placed(Feature):
@@ -13,16 +29,17 @@ class Placed(Feature):
     the face frame (see `kernel.frames.face_frame`)."""
 
     def __init__(self):
+        super().__init__()
         self.on_ref: Ref | None = None
         self.offset: tuple[float, float] = (0.0, 0.0)
 
     def on(self, face: Ref, offset: Offset = (0 * mm, 0 * mm)) -> "Placed":
         self.on_ref = face
-        self.offset = (to_mm(offset[0], "offset u"), to_mm(offset[1], "offset v"))
+        self.offset = (to_mm(offset[0], "offset u", self._source), to_mm(offset[1], "offset v", self._source))
         return self
 
     def inputs(self) -> list[Ref]:
-        return self.on_ref.refs() if self.on_ref else []
+        return _face_refs(self, self.on_ref) if self.on_ref is not None else []
 
 
 class Box(Placed):
@@ -30,7 +47,8 @@ class Box(Placed):
 
     def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
         super().__init__()
-        self.size = (positive(dx, "Box dx"), positive(dy, "Box dy"), positive(dz, "Box dz"))
+        src = self._source
+        self.size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
 
 
 class Cylinder(Placed):
@@ -38,7 +56,7 @@ class Cylinder(Placed):
 
     def __init__(self, r: Quantity, h: Quantity):
         super().__init__()
-        self.r, self.h = positive(r, "Cylinder r"), positive(h, "Cylinder h")
+        self.r, self.h = positive(r, "Cylinder r", self._source), positive(h, "Cylinder h", self._source)
 
 
 class Holes(Feature):
@@ -48,8 +66,10 @@ class Holes(Feature):
     ROLES = ("wall",)
 
     def __init__(self, diameter: Quantity, at: list[Offset] | None = None):
-        self.r = positive(diameter, "Holes diameter") / 2
-        self.at = [(to_mm(u, "hole u"), to_mm(v, "hole v")) for u, v in (at or [(0 * mm, 0 * mm)])]
+        super().__init__()
+        src = self._source
+        self.r = positive(diameter, "Holes diameter", src) / 2
+        self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
         self.face: Ref | None = None
 
     def through(self, face: Ref) -> "Holes":
@@ -58,8 +78,8 @@ class Holes(Feature):
 
     def inputs(self) -> list[Ref]:
         if self.face is None:
-            raise ValueError(f"Holes '{self}' needs .through(face)")
-        return self.face.refs()
+            raise ModelError("Holes needs .through(face)", path=self.path, source=self._source)
+        return _face_refs(self, self.face)
 
 
 class Fillet(Feature):
@@ -70,17 +90,18 @@ class Fillet(Feature):
     ROLES = ("faces",)
 
     def __init__(self, r: Quantity, edges_of: Ref | None = None, edges_between: tuple[Ref, Ref] | None = None):
+        super().__init__()
         if (edges_of is None) == (edges_between is None):
-            raise ValueError("Fillet needs exactly one of edges_of= or edges_between=")
-        self.r = positive(r, "Fillet r")
+            raise ModelError("Fillet needs exactly one of edges_of= or edges_between=", source=self._source)
+        self.r = positive(r, "Fillet r", self._source)
         self.edges_of, self.edges_between = edges_of, edges_between
 
     def between(self, a: Ref, b: Ref) -> Ref:
         return Ref(self, "face", (a, b))
 
     def inputs(self) -> list[Ref]:
-        refs = [self.edges_of] if self.edges_of else list(self.edges_between)
-        return [r for ref in refs for r in ref.refs()]
+        refs = [self.edges_of] if self.edges_of is not None else list(self.edges_between)
+        return [r for ref in refs for r in _face_refs(self, ref)]
 
 
 class Shell(Feature):
@@ -90,11 +111,12 @@ class Shell(Feature):
     ROLES = ("rim",)
 
     def __init__(self, openings: Ref, thickness: Quantity):
+        super().__init__()
         self.openings = openings
-        self.thickness = positive(thickness, "Shell thickness")
+        self.thickness = positive(thickness, "Shell thickness", self._source)
 
     def inner(self, ref: Ref) -> Ref:
         return Ref(self, "inner", ref)
 
     def inputs(self) -> list[Ref]:
-        return self.openings.refs()
+        return _face_refs(self, self.openings)

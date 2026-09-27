@@ -131,7 +131,7 @@ def test_split_reference_error_names_paths():
 
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(Ribbed())
-    assert str(exc.value) == "ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib')"
+    assert str(exc.value) == "ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib')"
 
 
 class Plate(Part):
@@ -234,8 +234,8 @@ def test_shell_with_consumed_opening_is_cardinality_error():
 
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(Cup())
-    assert (exc.value.expected, exc.value.actual) == (1, 0)
-    assert str(exc.value) == "cup.body.top: expected 1 face, got 0 (consumed by 'cup.cap')"
+    assert (exc.value.expected, exc.value.actual) == (">=1", 0)
+    assert str(exc.value) == "cup.hollow: cup.body.top: expected at least 1 face, got 0 (consumed by 'cup.cap')"
 
 
 def test_fillet_edges_of_consumed_face_is_cardinality_error():
@@ -254,7 +254,7 @@ def test_fillet_edges_between_consumed_face_is_cardinality_error():
             super().build()
             self.round = Fillet(1 * mm, edges_between=(self.body.front, self.body.top))
 
-    with pytest.raises(ReferenceCardinalityError, match=r"rounded.body.top: expected 1 face, got 0"):
+    with pytest.raises(ReferenceCardinalityError, match=r"rounded.body.top: expected at least 1 face, got 0"):
         evaluate(Rounded())
 
 
@@ -264,9 +264,9 @@ def test_cylinder_off_the_part_is_not_a_single_solid():
             self.body = Box(20 * mm, 20 * mm, 10 * mm)
             self.peg = Cylinder(3 * mm, 5 * mm).on(self.body.top, offset=(40 * mm, 0 * mm))
 
-    with pytest.raises(KernelOpError, match="result is not a single solid") as exc:
+    with pytest.raises(KernelOpError, match=r"^split.peg: does not touch the body \(result would be 2 separate solids\)$") as exc:
         evaluate(Split())
-    assert exc.value.code == "feature-failed"
+    assert exc.value.code == "invalid-solid"
 
 
 def test_cut_that_splits_the_body_is_not_a_single_solid():
@@ -276,9 +276,9 @@ def test_cut_that_splits_the_body_is_not_a_single_solid():
             self.body = Box(40 * mm, 4 * mm, 4 * mm)
             self.slot = Holes(10 * mm).through(self.body.top)
 
-    with pytest.raises(KernelOpError, match="result is not a single solid") as exc:
+    with pytest.raises(KernelOpError, match=r"^bar.slot: splits the body into 2 pieces$") as exc:
         evaluate(Bar())
-    assert exc.value.code == "feature-failed"
+    assert exc.value.code == "invalid-solid"
 
 
 def test_mates_apply_in_dependency_order_not_declaration_order():

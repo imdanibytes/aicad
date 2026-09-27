@@ -1,0 +1,323 @@
+"""One error base (`AicadError`) with codes, paths and source locations."""
+import inspect
+import re
+from pathlib import Path
+
+import pytest
+
+import aicad
+from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
+from aicad.core.graph import EncapsulationError, ModelError
+from aicad.core.part import DuplicateNameError, ParamError, Part, mate
+from aicad.core.units import UnitError, mm
+from aicad.errors import AicadError, UnknownRoleError
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.tagged import KernelOpError
+from aicad.refs.faceset import ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError
+
+HERE = Path(__file__).name
+
+
+def test_to_dict_has_every_field_and_renders_quantities():
+    err = AicadError(
+        "wall too thin", path="shelf.wall", code="thin-wall", source="shelf.py:3", measured=1.5 * mm, expected=2 * mm
+    )
+    assert str(err) == "shelf.wall: wall too thin"
+    assert err.to_dict() == {
+        "level": "error",
+        "code": "thin-wall",
+        "path": "shelf.wall",
+        "source": "shelf.py:3",
+        "message": "wall too thin",
+        "measured": "1.5mm",
+        "expected": "2mm",
+    }
+
+
+def test_defaults_without_path_or_code():
+    err = AicadError("boom")
+    assert str(err) == "boom"
+    assert err.code == "error"
+    assert err.to_dict() == {
+        "level": "error", "code": "error", "path": None, "source": None,
+        "message": "boom", "measured": None, "expected": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [
+        ModelError, EncapsulationError, ParamError, DuplicateNameError, UnitError, UnknownRoleError,
+        ReferenceDiagnostic, UnknownReferenceError, ReferenceCardinalityError, KernelOpError,
+    ],
+)
+def test_every_error_class_is_an_aicad_error(cls):
+    assert issubclass(cls, AicadError)
+
+
+def test_builtin_bases_are_kept_where_python_needs_them():
+    assert issubclass(UnitError, TypeError)
+    assert issubclass(UnknownRoleError, AttributeError)
+
+
+# --- codes and messages -------------------------------------------------------
+
+
+class Plate(Part):
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 3 * mm)
+        self.port("top", self.base.top)
+        self.port("bottom", self.base.bottom)
+
+
+def test_unknown_role():
+    plate = Plate().record()
+    with pytest.raises(UnknownRoleError) as exc:
+        plate.base.tpo
+    assert exc.value.code == "unknown-role"
+    assert str(exc.value) == "plate.base: Box has no face 'tpo' (faces: top, bottom, front, back, left, right)"
+    assert not hasattr(plate.base, "tpo")
+
+
+def test_unknown_part_attribute_lists_features_parts_and_ports():
+    class Shelf(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 3 * mm)
+            self.left, self.right = Plate(), Plate()
+
+    with pytest.raises(UnknownRoleError) as exc:
+        Shelf().lft
+    assert exc.value.code == "unknown-role"
+    assert str(exc.value) == "shelf has no feature, part, or port 'lft' (features: base; parts: left, right; ports: none)"
+    assert not hasattr(Shelf(), "lft")
+
+
+def test_port_passed_to_on():
+    class Perched(Part):
+        def build(self):
+            self.left = Plate()
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.left.top)
+
+    with pytest.raises(ModelError) as exc:
+        Perched().record()
+    assert exc.value.code == "model-error"
+    assert str(exc.value) == (
+        "perched.cap: perched.left.top is a port; use perched.left.top.ref for its face, or mate() to join parts"
+    )
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda port: Holes(2 * mm).through(port),
+        lambda port: Shell(port, 1 * mm),
+        lambda port: Fillet(1 * mm, edges_of=port),
+        lambda port: Fillet(1 * mm, edges_between=(port, port)),
+    ],
+    ids=["holes", "shell", "fillet-edges-of", "fillet-edges-between"],
+)
+def test_port_passed_where_a_face_is_expected(make):
+    class Uses(Part):
+        def build(self):
+            self.left = Plate()
+            self.op = make(self.left.top)
+
+    with pytest.raises(ModelError, match=r"^uses\.op: uses\.left\.top is a port; use uses\.left\.top\.ref for its face"):
+        Uses().record()
+
+
+def test_holes_without_through():
+    class Bare(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.hole = Holes(3 * mm)
+
+    with pytest.raises(ModelError) as exc:
+        Bare().record()
+    assert exc.value.code == "model-error"
+    assert str(exc.value) == "bare.hole: Holes needs .through(face)"
+
+
+def test_fillet_needs_exactly_one_edge_selection():
+    with pytest.raises(ModelError, match=r"^Fillet needs exactly one of edges_of= or edges_between=$"):
+        Fillet(1 * mm)
+
+
+def test_non_positive_size():
+    class Cup(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.hollow = Shell(self.body.top, -2 * mm)
+
+    with pytest.raises(UnitError) as exc:
+        Cup().record()
+    assert exc.value.code == "invalid-size"
+    assert str(exc.value) == "Shell thickness: must be > 0, got -2mm"
+
+
+def test_wrong_dimension_keeps_unit_mismatch():
+    with pytest.raises(UnitError) as exc:
+        Box(10, 10 * mm, 10 * mm)
+    assert exc.value.code == "unit-mismatch"
+
+
+def test_fuse_that_does_not_touch_the_body():
+    class Split(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.peg = Cylinder(3 * mm, 5 * mm).on(self.body.top, offset=(40 * mm, 0 * mm))
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Split())
+    assert exc.value.code == "invalid-solid"
+    assert str(exc.value) == "split.peg: does not touch the body (result would be 2 separate solids)"
+
+
+def test_cut_that_splits_the_body_in_two():
+    class Bar(Part):
+        def build(self):
+            self.body = Box(40 * mm, 4 * mm, 4 * mm)
+            self.slot = Holes(10 * mm).through(self.body.top)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Bar())
+    assert exc.value.code == "invalid-solid"
+    assert str(exc.value) == "bar.slot: splits the body into 2 pieces"
+
+
+def test_consumed_opening_expects_at_least_one_face():
+    class Cup(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.cap = Box(20 * mm, 20 * mm, 5 * mm).on(self.body.top)
+            self.hollow = Shell(self.body.top, 2 * mm)
+
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(Cup())
+    assert exc.value.code == "reference-cardinality"
+    assert (exc.value.expected, exc.value.actual) == (">=1", 0)
+    assert str(exc.value) == "cup.hollow: cup.body.top: expected at least 1 face, got 0 (consumed by 'cup.cap')"
+
+
+def test_kernel_messages_show_sizes_with_units():
+    class Rounded(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.round = Fillet(15 * mm, edges_of=self.body.top)
+
+    with pytest.raises(KernelOpError, match=r"^rounded\.round: fillet r=15mm failed"):
+        evaluate(Rounded())
+
+
+def test_ref_outside_the_built_tree():
+    class Other(Part):
+        def build(self):
+            self.body = Box(5 * mm, 5 * mm, 5 * mm)
+
+    built = evaluate(Plate())
+    other = Other().record()
+    with pytest.raises(ModelError, match=r"^other\.body\.top: not part of plate$"):
+        built.faces(other.body.top)
+
+
+# --- reference errors name their consumer --------------------------------------
+
+
+def test_split_reference_error_names_its_consumer():
+    class Ribbed(Part):
+        def build(self):
+            self.body = Box(30 * mm, 20 * mm, 10 * mm)
+            self.rib = Box(30 * mm, 4 * mm, 5 * mm).on(self.body.top)  # splits body.top in two
+            self.cap = Box(5 * mm, 5 * mm, 2 * mm).on(self.body.top)
+
+    part = Ribbed().record()
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(part)
+    err = exc.value
+    assert str(err) == "ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib')"
+    assert err.path == "ribbed.cap"
+    assert err.used_by is part.cap
+    assert (err.ref, err.expected, err.actual, err.cause) == (part.body.top.tag, 1, 2, part.rib)
+    assert err.to_dict()["measured"] == 2 and err.to_dict()["expected"] == 1
+
+
+def test_mate_reference_error_names_the_mating_part():
+    class Ribbed(Part):
+        def build(self):
+            self.body = Box(30 * mm, 20 * mm, 10 * mm)
+            self.rib = Box(30 * mm, 4 * mm, 5 * mm).on(self.body.top)
+            self.port("top", self.body.top)
+
+    class Rack(Part):
+        def build(self):
+            self.a, self.b = Ribbed(), Plate()
+            mate(self.a.top, self.b.bottom); Rack.line = inspect.currentframe().f_lineno  # noqa: E702
+
+    rack = Rack().record()
+    with pytest.raises(ReferenceCardinalityError) as exc:
+        evaluate(rack)
+    assert str(exc.value) == "rack: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib')"
+    assert exc.value.used_by is rack
+    assert exc.value.source.endswith(f"{HERE}:{Rack.line}")
+
+
+# --- source locations -------------------------------------------------------------
+
+
+def test_source_points_at_the_feature_construction_line():
+    class Split(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 10 * mm)
+            self.peg = Cylinder(3 * mm, 5 * mm).on(self.body.top, offset=(40 * mm, 0 * mm)); Split.line = inspect.currentframe().f_lineno  # noqa: E702,E501
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Split())
+    assert exc.value.source.endswith(f"{HERE}:{Split.line}")
+    assert exc.value.to_dict()["source"] == exc.value.source
+
+
+def test_constructor_errors_carry_the_construction_line():
+    with pytest.raises(UnitError) as exc:
+        line = inspect.currentframe().f_lineno; Box(10, 10 * mm, 10 * mm)  # noqa: E702
+    assert exc.value.source.endswith(f"{HERE}:{line}")
+
+
+def test_model_errors_carry_the_feature_source():
+    class Bare(Part):
+        def build(self):
+            Bare.line = inspect.currentframe().f_lineno; self.hole = Holes(3 * mm)  # noqa: E702
+
+    with pytest.raises(ModelError) as exc:
+        Bare().record()
+    assert exc.value.source.endswith(f"{HERE}:{Bare.line}")
+
+
+def test_ports_mates_and_parts_record_their_source():
+    line = inspect.currentframe().f_lineno + 2
+
+    class Pair(Part):
+        def build(self):
+            self.a, self.b = Plate(), Plate()
+            self.base = Box(5 * mm, 5 * mm, 5 * mm)
+            self.port("top", self.base.top); Pair.port_line = inspect.currentframe().f_lineno  # noqa: E702
+            mate(self.a.top, self.b.bottom); Pair.mate_line = inspect.currentframe().f_lineno  # noqa: E702
+
+    pair = Pair().record()
+    assert pair._source.endswith(f"{HERE}:{line}")
+    assert pair.ports["top"]._source.endswith(f"{HERE}:{Pair.port_line}")
+    assert pair.mates[0]._source.endswith(f"{HERE}:{Pair.mate_line}")
+
+
+# --- no stray built-in exceptions ---------------------------------------------------
+
+
+def test_no_stray_builtin_exceptions_in_the_library():
+    pattern = re.compile(r"raise (ValueError|KeyError|TypeError|AttributeError)\(")
+    src = Path(aicad.__file__).parent
+    hits = [
+        f"{path.relative_to(src)}:{n}: {line.strip()}"
+        for path in sorted(src.rglob("*.py"))
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if pattern.search(line) and "# builtin-ok" not in line
+    ]
+    assert hits == []

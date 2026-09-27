@@ -110,9 +110,9 @@ def test_checked_result_must_be_a_single_solid():
     from aicad.kernel.ops import _shape_or_raise, compound
 
     two = compound([box("a", 10, 10, 10), box("b", 10, 10, 10, at=(20, 0, 0))]).shape
-    with pytest.raises(KernelOpError, match="op failed: result is not a single solid") as exc:
+    with pytest.raises(KernelOpError, match=r"^f: result is not a single solid \(2 solids\)$") as exc:
         _shape_or_raise(ShapeOp(two), "f", "op failed", build=False)
-    assert exc.value.code == "feature-failed"
+    assert exc.value.code == "invalid-solid"
 
 
 def test_checked_result_may_be_a_compound_of_one_solid():
@@ -126,7 +126,7 @@ def test_fuse_of_disjoint_solids_raises():
     from aicad.kernel.ops import fuse
 
     a = box("a", 10, 10, 10)
-    with pytest.raises(KernelOpError, match="result is not a single solid"):
+    with pytest.raises(KernelOpError, match=r"^join: does not touch the body \(result would be 2 separate solids\)$"):
         fuse(a, box("b", 10, 10, 10, at=(20, 0, 0)), "join")
 
 

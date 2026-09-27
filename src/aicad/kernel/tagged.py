@@ -4,20 +4,30 @@ from dataclasses import dataclass, field
 
 from OCP.TopoDS import TopoDS_Shape
 
+from aicad.errors import AicadError
 from aicad.kernel.frames import Frame
 from aicad.refs.faceset import FaceSet, resolve
 from aicad.refs.tags import Tag, TagTable
 
 
-class KernelOpError(Exception):
+class KernelOpError(AicadError):
     """A kernel op failed or had no effect. `code` is the diagnostic code:
     "feature-failed" (the kernel could not do it), "no-effect" (it ran but
-    changed nothing, e.g. a hole cut into empty space), or "not-planar" (a
-    placement, hole or mate reference resolved to a curved face)."""
+    changed nothing, e.g. a hole cut into empty space), "not-planar" (a
+    placement, hole or mate reference resolved to a curved face), or
+    "invalid-solid" (the result is not one single solid).
 
-    def __init__(self, feature: Hashable, message: str, code: str = "feature-failed"):
-        self.feature, self.code = feature, code
-        super().__init__(f"{feature}: {message}")
+    `feature` is a feature-graph node (its path becomes `path`, its source
+    `source`) or, in kernel-level tests, a plain string."""
+
+    code = "feature-failed"
+
+    def __init__(self, feature: Hashable, message: str, code: str = "feature-failed", *, source: str | None = None):
+        self.feature = feature
+        super().__init__(
+            message, path=str(feature), code=code,
+            source=source if source is not None else getattr(feature, "_source", None),
+        )
 
 
 @dataclass(frozen=True)

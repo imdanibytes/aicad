@@ -3,10 +3,11 @@ touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
 from dataclasses import dataclass
 
+from aicad.errors import AicadError, UnknownRoleError, caller_source
 from aicad.refs.tags import Tag, between
 
 
-class ModelError(Exception):
+class ModelError(AicadError):
     code = "model-error"
 
 
@@ -20,6 +21,10 @@ class Node:
 
     _name: str | None = None
     _owner: "Node | None" = None
+    _source: str | None = None  # "file.py:LINE" where the user created it
+
+    def __init__(self):
+        self._source = caller_source()
 
     @property
     def path(self) -> str:
@@ -66,7 +71,9 @@ class Feature(Node):
         if name in type(self).ROLES:
             return Ref(self, name)
         roles = ", ".join(type(self).ROLES) or "none"
-        raise AttributeError(f"{type(self).__name__} '{self}' has no face '{name}' (faces: {roles})")
+        raise UnknownRoleError(
+            f"{type(self).__name__} has no face '{name}' (faces: {roles})", path=self.path, source=caller_source()
+        )
 
     def inputs(self) -> list[Ref]:
         """Refs this feature consumes; they must belong to the same part."""

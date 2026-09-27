@@ -7,7 +7,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Node, Ref
-from aicad.core.units import Angle, Length, UnitError, require
+from aicad.core.units import Angle, Length, require
+from aicad.errors import UnknownRoleError, caller_source
 
 
 class ParamError(ModelError):
@@ -29,6 +30,9 @@ class Port:
     name: str
     ref: Ref
 
+    def __post_init__(self):
+        object.__setattr__(self, "_source", caller_source())
+
     def __str__(self) -> str:
         return f"{self.owner.path}.{self.name}"
 
@@ -39,6 +43,9 @@ class Mate:
 
     anchor: Port
     moving: Port
+
+    def __post_init__(self):
+        object.__setattr__(self, "_source", caller_source())
 
 
 def _snake(name: str) -> str:
@@ -59,11 +66,21 @@ def _annotations(cls) -> dict[str, object]:
         return {n: _MARKERS.get(a.rsplit(".", 1)[-1], a) if isinstance(a, str) else a for n, a in raw.items()}
 
 
+def _class_source(cls) -> str | None:
+    """`file.py:LINE` of `cls`'s `class` statement."""
+    try:
+        line = cls.__dict__.get("__firstlineno__") or inspect.getsourcelines(cls)[1]
+        return f"{inspect.getsourcefile(cls)}:{line}"
+    except (OSError, TypeError):
+        return None
+
+
 class Part(Node):
     _param_specs: dict[str, tuple[str, object]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        cls._source = _class_source(cls)
         specs = dict(cls._param_specs)
         for name, annotation in _annotations(cls).items():
             if annotation in (Length, Angle):
@@ -74,7 +91,10 @@ class Part(Node):
         unknown = set(overrides) - set(self._param_specs)
         if unknown:
             valid = ", ".join(sorted(self._param_specs)) or "none"
-            raise ParamError(f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid})")
+            raise ParamError(
+                f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid})",
+                source=self._source,
+            )
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
@@ -82,7 +102,7 @@ class Part(Node):
         object.__setattr__(self, "_recorded", False)
         for name, (dim, default) in self._param_specs.items():
             value = overrides.get(name, default)
-            object.__setattr__(self, name, require(value, dim, f"{type(self).__name__}.{name}"))
+            object.__setattr__(self, name, require(value, dim, f"{type(self).__name__}.{name}", self._source))
 
     @property
     def path(self) -> str:
@@ -91,7 +111,7 @@ class Part(Node):
         return f"{self._owner.path}.{self._name}"
 
     def build(self) -> None:
-        raise NotImplementedError(f"{type(self).__name__} must define build()")
+        raise ModelError(f"{type(self).__name__} must define build()", source=self._source)
 
     def record(self) -> "Part":
         """Run `build()` once, recording the feature graph (no geometry). If
@@ -125,21 +145,25 @@ class Part(Node):
         position = {id(f): i for i, f in enumerate(self._features)}
         for i, feature in enumerate(self._features):
             for ref in feature.inputs():
-                self._check_local(ref, f"{feature.path} uses")
+                self._check_local(ref, f"{feature.path} uses", feature._source)
                 if position.get(id(ref.node), i) >= i:
-                    raise ModelError(f"{feature.path} uses {ref}, which is not earlier in the timeline")
+                    raise ModelError(
+                        f"{feature.path} uses {ref}, which is not earlier in the timeline", source=feature._source
+                    )
 
     def __setattr__(self, name: str, value) -> None:
         if isinstance(value, (Feature, Part)) and not name.startswith("_"):
             if name in self.__dict__:
-                raise DuplicateNameError(f"{self.path}: '{name}' is already defined")
+                raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
             if value._owner is not None:
-                raise DuplicateNameError(f"{self.path}.{name}: already assigned as '{value.path}'")
+                raise DuplicateNameError(
+                    f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
+                )
             object.__setattr__(value, "_name", name)
             object.__setattr__(value, "_owner", self)
             if isinstance(value, Feature):
                 for ref in value.inputs():
-                    self._check_local(ref, f"{value.path} uses")
+                    self._check_local(ref, f"{value.path} uses", value._source)
                 self._features.append(value)
             else:
                 self._children[name] = value
@@ -148,29 +172,32 @@ class Part(Node):
     def __getattr__(self, name: str):
         # Only reached for missing attributes: features/ports not yet recorded.
         if name.startswith("_"):
-            raise AttributeError(name)
+            raise UnknownRoleError(f"{type(self).__name__} has no attribute '{name}'")
         self.record()
         if name in self.__dict__:
             return self.__dict__[name]
         if name in self._ports:
             return self._ports[name]
-        ports = ", ".join(self._ports) or "none"
-        raise AttributeError(f"{self.path} has no feature, part, or port '{name}' (ports: {ports})")
+        kinds = {"features": [f._name for f in self._features], "parts": self._children, "ports": self._ports}
+        listed = "; ".join(f"{kind}: {', '.join(names) or 'none'}" for kind, names in kinds.items())
+        raise UnknownRoleError(f"{self.path} has no feature, part, or port '{name}' ({listed})", source=caller_source())
 
-    def _check_local(self, ref: Ref, what: str) -> None:
+    def _check_local(self, ref: Ref, what: str, source: str | None) -> None:
         owner = ref.node._owner
         if owner is None:
-            raise ModelError(f"{what} {ref}: assign that feature to self.<name> first")
+            raise ModelError(f"{what} {ref}: assign that feature to self.<name> first", source=source)
         if owner is not self:
             ports = ", ".join(owner._ports)
             raise EncapsulationError(
-                f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})"
+                f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",
+                source=source,
             )
 
     def port(self, name: str, ref: Ref) -> Port:
-        self._check_local(ref, f"port {self.path}.{name} uses")
+        source = caller_source()
+        self._check_local(ref, f"port {self.path}.{name} uses", source)
         if name in self._ports:
-            raise DuplicateNameError(f"{self.path}: port '{name}' is already defined")
+            raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
         self._ports[name] = Port(self, name, ref)
         return self._ports[name]
 
@@ -198,16 +225,16 @@ def mate(anchor: Port, moving: Port) -> None:
     """Inside `build()`: move `moving`'s part so its port face sits flush on
     `anchor`'s port face (normals opposed, face centres coincident). Both must
     be ports of direct children; each child can be moved by at most one mate."""
-    part = _recording.get()
+    part, source = _recording.get(), caller_source()
     if part is None:
-        raise ModelError("mate() can only be called inside build()")
+        raise ModelError("mate() can only be called inside build()", source=source)
     for p in (anchor, moving):
         if not isinstance(p, Port):
-            raise EncapsulationError(f"{part.path}: mate() takes ports, got {p}")
+            raise EncapsulationError(f"mate() takes ports, got {p}", path=part.path, source=source)
         if p.owner._owner is not part:
-            raise EncapsulationError(f"{part.path}: mate() needs ports of its own children, got {p}")
+            raise EncapsulationError(f"mate() needs ports of its own children, got {p}", path=part.path, source=source)
     if anchor.owner is moving.owner:
-        raise ModelError(f"{part.path}: cannot mate {moving.owner.path} to itself")
+        raise ModelError(f"cannot mate {moving.owner.path} to itself", path=part.path, source=source)
     if any(m.moving.owner is moving.owner for m in part._mates):
-        raise ModelError(f"{part.path}: {moving.owner.path} is already placed by another mate")
+        raise ModelError(f"{moving.owner.path} is already placed by another mate", path=part.path, source=source)
     part._mates.append(Mate(anchor, moving))

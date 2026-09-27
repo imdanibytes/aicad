@@ -11,6 +11,8 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID, 
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Solid, TopoDS_Vertex
 
+from aicad.errors import AicadError
+
 
 class FaceKey:
     """Hashable face identity. Two keys are equal when the faces are the same
@@ -82,7 +84,7 @@ def plane_normal(face: TopoDS_Face) -> tuple[float, float, float]:
     """Outward unit normal of a planar face."""
     surface = BRepAdaptor_Surface(face)
     if surface.GetType() != GeomAbs_Plane:
-        raise ValueError("plane_normal() needs a planar face")
+        raise AicadError("plane_normal() needs a planar face")
     d = surface.Plane().Axis().Direction()
     sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
     return (sign * d.X(), sign * d.Y(), sign * d.Z())

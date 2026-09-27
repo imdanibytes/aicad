@@ -3,8 +3,13 @@ degrees. Bare numbers are never silently treated as lengths: `40` is an
 error where a length is expected, `40*mm` is not."""
 from dataclasses import dataclass
 
+from aicad.errors import AicadError
 
-class UnitError(TypeError):
+
+class UnitError(AicadError, TypeError):
+    """A value with the wrong dimension (`unit-mismatch`), or a size that
+    must be positive but is not (`invalid-size`)."""
+
     code = "unit-mismatch"
 
 
@@ -84,22 +89,25 @@ class Angle:
     dim = "angle"
 
 
-def require(value: object, dim: str, what: str) -> Quantity:
-    """Return `value` if it is a Quantity of `dim`, else raise UnitError."""
+def require(value: object, dim: str, what: str, source: str | None = None) -> Quantity:
+    """Return `value` if it is a Quantity of `dim`, else raise UnitError.
+    `source` is the user's `file.py:LINE` the value came from, if known."""
     if not isinstance(value, Quantity) or value.dim != dim:
         example = "40*mm" if dim == "length" else "30*deg"
         shown = str(value) if isinstance(value, Quantity) else repr(value)
-        raise UnitError(f"{what}: expected a {dim} like {example}, got {shown}")
+        raise UnitError(f"{what}: expected a {dim} like {example}, got {shown}", source=source)
     return value
 
 
-def to_mm(value: object, what: str) -> float:
-    return require(value, "length", what).value
+def to_mm(value: object, what: str, source: str | None = None) -> float:
+    return require(value, "length", what, source).value
 
 
-def positive(value: object, what: str) -> float:
+def positive(value: object, what: str, source: str | None = None) -> float:
     """A length in mm that must be > 0 (a size: width, radius, thickness)."""
-    mm_value = to_mm(value, what)
+    mm_value = to_mm(value, what, source)
     if not mm_value > 0:
-        raise UnitError(f"{what}: must be > 0, got {value}")
+        raise UnitError(
+            f"{what}: must be > 0, got {value}", code="invalid-size", source=source, measured=value, expected="> 0"
+        )
     return mm_value

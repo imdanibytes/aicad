@@ -2,13 +2,26 @@
 from collections.abc import Hashable, Iterator
 from dataclasses import dataclass
 
+from aicad.errors import AicadError
 from aicad.refs.tags import Tag, TagTable
 
 
-class ReferenceDiagnostic(Exception):
-    """Base class for reference diagnostics. `code` is the diagnostic code."""
+class ReferenceDiagnostic(AicadError):
+    """Base class for reference diagnostics. `code` is the diagnostic code.
+    Raised without a `path`; the evaluator re-raises it via `for_consumer()`
+    with `path` and `used_by` set to the feature or part that used the ref."""
 
     code = "reference"
+    used_by: Hashable | None = None
+
+    def for_consumer(self, node, source: str | None = None) -> "ReferenceDiagnostic":
+        """A copy of this error (same class and attributes) naming `node`,
+        the feature or part that used the reference, as its path."""
+        err = type(self).__new__(type(self), *self.args)
+        err.__dict__.update(self.__dict__)
+        err.path, err.used_by = str(node), node
+        err.source = source if source is not None else getattr(node, "_source", None)
+        return err
 
 
 class UnknownReferenceError(ReferenceDiagnostic):
@@ -20,16 +33,20 @@ class UnknownReferenceError(ReferenceDiagnostic):
 
 
 class ReferenceCardinalityError(ReferenceDiagnostic):
+    """`expected` is an exact count (`1`) or a minimum (`">=1"`)."""
+
     code = "reference-cardinality"
 
-    def __init__(self, ref: Tag, expected: int, actual: int, cause: Hashable | None):
-        self.ref, self.expected, self.actual, self.cause = ref, expected, actual, cause
-        noun = "face" if expected == 1 else "faces"
-        msg = f"{ref}: expected {expected} {noun}, got {actual}"
+    def __init__(self, ref: Tag, expected: int | str, actual: int, cause: Hashable | None):
+        self.ref, self.actual, self.cause = ref, actual, cause
+        exact = not isinstance(expected, str)
+        count = expected if exact else int(expected.removeprefix(">="))
+        noun = "face" if count == 1 else "faces"
+        msg = f"{ref}: expected {'' if exact else 'at least '}{count} {noun}, got {actual}"
         if cause is not None:
-            verb = "consumed by" if actual == 0 else "split by" if actual > expected else "changed by"
+            verb = "consumed by" if actual == 0 else "split by" if exact and actual > count else "changed by"
             msg += f" ({verb} '{cause}')"
-        super().__init__(msg)
+        super().__init__(msg, measured=actual, expected=expected)
 
 
 @dataclass(frozen=True)

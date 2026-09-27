@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
 
+from aicad.errors import AicadError
 from aicad.kernel.faces import centroid, is_planar, plane_normal
 
 Vec = tuple[float, float, float]
@@ -55,7 +56,7 @@ WORLD = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
 def face_frame(face) -> Frame:
     if not is_planar(face):
-        raise ValueError("face_frame() needs a planar face")
+        raise AicadError("face_frame() needs a planar face")
     n = plane_normal(face)
     up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
     u = _unit(_cross(up, n))

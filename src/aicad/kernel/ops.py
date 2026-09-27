@@ -32,7 +32,7 @@ from aicad.refs.tags import Tag, TagTable, between
 Vec = tuple[float, float, float]
 
 
-def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True):
+def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
     """Optionally run `op.Build()`, then fetch `op.Shape()`, translating a raw
     OCCT failure (not-done flag, exception, or — with `check` — an invalid
     result shape, which OCCT can return while reporting success) into
@@ -43,6 +43,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     `check`, the result must be exactly one valid solid (a compound holding
     one solid is fine) with positive volume: OCCT can hand back a bare shell
     (e.g. a thick-solid with no openings) or several disconnected solids.
+    Several solids are an `invalid-solid` error worded for the op `kind`
+    ("fuse", "cut", or None for any other op).
     Some builders (e.g. `ShapeUpgrade_UnifySameDomain`) have no `IsDone()`."""
     is_done = getattr(op, "IsDone", None)
     try:
@@ -58,8 +60,15 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     if check and (not is_valid(shape) or volume(shape) <= 0):
         # BRepCheck can pass an inside-out solid, whose volume is negative.
         raise KernelOpError(feature, f"{message}: result is not a valid solid")
-    if check and len(solids_of(shape)) != 1:
-        raise KernelOpError(feature, f"{message}: result is not a single solid", code="feature-failed")
+    n = len(solids_of(shape)) if check else 1
+    if n != 1:
+        if kind == "fuse":
+            reason = f"does not touch the body (result would be {n} separate solids)"
+        elif kind == "cut":
+            reason = f"splits the body into {n} pieces"
+        else:
+            reason = f"result is not a single solid ({n} solids)"
+        raise KernelOpError(feature, reason, code="invalid-solid")
     return shape
 
 
@@ -84,7 +93,7 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
 def _require_positive(feature: Hashable, **sizes: float) -> None:
     """OCCT raises on some bad sizes but silently builds degenerate shapes for
     others (e.g. a zero-radius cylinder), so primitives check sizes first."""
-    bad = [f"{name}={value:g}" for name, value in sizes.items() if not value > 0]
+    bad = [f"{name}={value:g}mm" for name, value in sizes.items() if not value > 0]
     if bad:
         raise KernelOpError(feature, f"sizes must be positive, got {', '.join(bad)}")
 
@@ -137,7 +146,7 @@ def cylinder(feature: Hashable, r: float, h: float, at: Vec = (0, 0, 0), axis: V
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
     with _kernel_errors(feature, "boolean cut failed"):
         op = BRepAlgoAPI_Cut(target.shape, tool.shape)
-        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False)
+        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         _require_effect(target.shape, shape, feature, "cut")
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
@@ -148,7 +157,7 @@ def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
     If the merge produces an invalid shape, keep the valid un-merged union."""
     with _kernel_errors(feature, "boolean fuse failed"):
         op = BRepAlgoAPI_Fuse(a.shape, b.shape)
-        shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False)
+        shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
         _require_effect(a.shape, shape, feature, "fuse")
         table = propagate(a.table.union(b.table), op, shape, feature)
         frames = {**a.frames, **b.frames}
@@ -191,11 +200,11 @@ def fillet(target: TaggedShape, edges: list[TopoDS_Edge], r: float, feature: Has
     also tagged `<feature>.face[A, B]` (source = `between(A, B)`)."""
     if not edges:
         raise KernelOpError(feature, "fillet needs at least one edge, got none", code="feature-failed")
-    with _kernel_errors(feature, f"fillet r={r} failed"):
+    with _kernel_errors(feature, f"fillet r={r:g}mm failed"):
         op = BRepFilletAPI_MakeFillet(target.shape)
         for edge in edges:
             op.Add(r, edge)
-        shape = _shape_or_raise(op, feature, f"fillet r={r} failed")
+        shape = _shape_or_raise(op, feature, f"fillet r={r:g}mm failed")
         extra = _blend_tags(op, target, feature, "face")
         for tags in extra.values():
             tags.discard(Tag(feature, "face"))  # a sourceless blend is only one of the `faces`
@@ -219,16 +228,16 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
-    with _kernel_errors(feature, f"shell thickness={thickness} failed"):
+    with _kernel_errors(feature, f"shell thickness={thickness:g}mm failed"):
         removed = List_TopoDS_Shape()
         for key in openings:
             removed.Append(key.face)
         op = BRepOffsetAPI_MakeThickSolid()
         op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
-        shape = _shape_or_raise(op, feature, f"shell thickness={thickness} failed")
+        shape = _shape_or_raise(op, feature, f"shell thickness={thickness:g}mm failed")
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
         if not generated_any or volume(shape) >= volume(target.shape):
-            raise KernelOpError(feature, f"shell thickness={thickness} did not hollow the solid", code="no-effect")
+            raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")
         opening_keys = set(openings)
         extra = _blend_tags(op, target, feature, "inner")
         for key, tags in target.table.faces.items():

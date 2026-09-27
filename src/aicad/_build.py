@@ -203,17 +203,20 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:
-    """Info diagnostics for the parts `evaluate()` could not cache because
-    their inputs changed after recording (taken out of `stats`)."""
+    """Info diagnostics for the parts `evaluate()` could not cache: their
+    inputs changed after recording, or their state is not plain data
+    (taken out of `stats`)."""
     parts = stats.pop("uncacheable", []) if stats is not None else []
     return [
         Diagnostic(
             INFO, "uncacheable-part", p.path,
-            f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
-            "in place); set its values before it is used",
+            (f"{p.path} was not cached: its inputs changed after it was built (e.g. a list set on it was modified "
+             "in place); set its values before it is used") if reason is None else
+            (f"{p.path} was not cached, nor its ancestors: {reason}; pass values to a part as params (or plain "
+             "data)"),
             source=p.__dict__.get("_recorded_at") or p._source,
         )
-        for p in parts
+        for p, reason in parts
     ]
 
 

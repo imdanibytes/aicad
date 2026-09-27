@@ -263,15 +263,23 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedSha
     The key uses the profile `part` was recorded under; a part recorded
     under another profile than the active one is evaluated, never cached.
     A miss returns its frames pruned as a hit's are, so both look alike.
-    A part whose inputs changed in place after it was recorded is not
-    cached either; it is listed in `stats["uncacheable"]`."""
+    A part whose inputs changed in place after it was recorded, or whose
+    external state or class data is not plain data (`cache.unkeyable`), is
+    not cached either; it is listed in `stats["uncacheable"]` as `(part,
+    reason)`, the reason None for an in-place change."""
     recorded = part.__dict__.get("_profile")
     key = None
     if part.inputs_changed():
         if stats is not None:
-            stats.setdefault("uncacheable", []).append(part)
+            stats.setdefault("uncacheable", []).append((part, None))
     elif recorded == active_profile():
-        key = cache.key(part, recorded, memo)
+        unkeyable = getattr(cache, "unkeyable", None)
+        reason = unkeyable(part) if unkeyable is not None else None
+        if reason is not None:
+            if stats is not None:
+                stats.setdefault("uncacheable", []).append((part, reason))
+        else:
+            key = cache.key(part, recorded, memo)
     hit, body = cache.load(part, key) if key is not None else (False, None)
     # Listed before its own body runs, so a part whose body fails is a miss.
     if stats is not None:

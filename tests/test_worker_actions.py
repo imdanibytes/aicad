@@ -667,3 +667,169 @@ def test_export_to_an_unwritable_out_dir_is_an_export_failed_action_error(worker
     assert out["error"]["code"] == "export-failed"
     assert str(locked.resolve() / "enclosure.3mf") in out["error"]["message"]
     assert not list(locked.iterdir())  # no temporary file left behind
+
+
+# --- fix round 2: external state is keyed only as plain data ---------------------------------------
+
+C5_HEAD = """\
+from types import SimpleNamespace
+from aicad import M3, Box, Part, clearance, mm
+
+
+class B(Part):
+    def build(self):
+        self.d = clearance(M3)
+        self.block = Box(10 * mm, 10 * mm, 5 * mm)
+
+
+class C(Part):
+    def build(self):
+        d = {read}
+        self.block = Box(d * 3, 10 * mm, 5 * mm)
+
+
+class Asm(Part):
+    def build(self):
+        {setup}
+
+
+__main_part__ = Asm
+"""
+C5_VARIANTS = {
+    "tuple": ("self.others[0].d", "self.b = B(); self.c = C(); self.c.others = (self.b,)", "others", "B"),
+    "namespace": ("self.ns.p.d", "self.d = clearance(M3); self.c = C(); self.c.ns = SimpleNamespace(p=self)",
+                  "ns", "SimpleNamespace"),
+    "lambda": ("self.get()", "self.d = clearance(M3); self.c = C(); self.c.get = lambda: self.d", "get",
+               "function"),
+}
+
+
+@pytest.mark.parametrize("variant", sorted(C5_VARIANTS))
+def test_non_plain_external_state_is_never_a_stale_hit(tmp_path, variant):
+    """The reviewer's c5 repro: state handed to a child wrapped in a tuple,
+    a namespace or a lambda was keyed by a `repr` holding memory addresses,
+    which a long-lived process reuses: a hit with stale geometry."""
+    import gc
+
+    from aicad.kernel.measure_expr import measure
+
+    read, setup, attr, kind = C5_VARIANTS[variant]
+    root = _write(tmp_path / variant, {"parts/asm.py": C5_HEAD.format(read=read, setup=setup)})
+    cache = BuildCache(None)
+    fits = ["", '[fits]\nclearance = "2mm"\n']
+    expect = [(3.4 + 0.3) * 3 * 50, (3.4 + 2) * 3 * 50]
+    for i in range(12):
+        (root / "project.toml").write_text(fits[i % 2])
+        result = build_file("parts/asm.py", root=root, cache=cache)
+        assert measure(result, "asm.c.volume")["value"]["value"] == pytest.approx(expect[i % 2]), i
+        assert "asm.c" not in result.cache["hits"] and "asm" not in result.cache["hits"]
+        [info] = [d for d in result.diagnostics if d.code == "uncacheable-part"]
+        assert info.path == "asm.c" and f"'{attr}'" in info.message and kind in info.message
+        del result
+        gc.collect()
+
+
+PLAIN = """\
+import enum
+from dataclasses import dataclass
+from aicad import M3, Box, Part, mm
+
+
+class Colour(enum.Enum):
+    RED = 1
+
+
+@dataclass(frozen=True)
+class Spec:
+    size: object
+    tags: tuple
+
+
+class Leaf(Part):
+    def build(self):
+        self.block = Box(self.spec.size, 10 * mm, 5 * mm)
+
+
+class Root(Part):
+    def build(self):
+        self.leaf = Leaf()
+        self.leaf.spec = Spec(SIZE, ("a", 1, 2.5, None, True, b"x"))
+        self.leaf.extra = {"k": [1, {2, 3}], "q": 3 * mm, "c": Colour.RED, "bolt": M3, "f": frozenset({"x"})}
+
+
+SIZE = 7 * mm
+__main_part__ = Root
+"""
+
+
+def test_plain_data_external_state_still_hits(tmp_path):
+    root = _write(tmp_path / "plain", {"project.toml": "", "parts/root.py": PLAIN})
+    cache = BuildCache(None)
+    first = build_file("parts/root.py", root=root, cache=cache)
+    assert first.ok, str(first)
+    assert not [d for d in first.diagnostics if d.code == "uncacheable-part"]
+    second = build_file("parts/root.py", root=root, cache=cache)
+    assert sorted(second.cache["hits"]) == ["root", "root.leaf"]
+
+
+def test_plain_data_external_state_is_keyed_by_value(tmp_path):
+    root = _write(tmp_path / "plain", {"project.toml": "", "parts/root.py": PLAIN})
+    cache = BuildCache(None)
+    build_file("parts/root.py", root=root, cache=cache)
+    (root / "parts" / "root.py").write_text(PLAIN.replace('"k": [1, {2, 3}]', '"k": [1, {2, 4}]'))
+    assert sorted(build_file("parts/root.py", root=root, cache=cache).cache["misses"]) == ["root", "root.leaf"]
+
+
+@pytest.mark.parametrize("value, ok", [
+    (None, True), (True, True), (3, True), (2.5, True), ("s", True), (b"b", True),
+    ((1, [2, {"a": frozenset({3})}], {4}), True),
+    (object(), False), (lambda: 1, False), (io, False), ([1, object()], False), ({"k": print}, False),
+])
+def test_plain_key_whitelist(value, ok):
+    from aicad.cache import plain_key
+
+    if ok:
+        assert json.dumps(plain_key(value, "x"))
+    else:
+        from aicad.cache import Unkeyable
+
+        with pytest.raises(Unkeyable):
+            plain_key(value, "x")
+
+
+def test_plain_key_never_holds_an_address():
+    from aicad import M3, mm
+    from aicad.cache import plain_key
+
+    text = json.dumps([plain_key(v, "x") for v in (3 * mm, M3, (1.5, "a"), {"b": {1}})])
+    assert " at 0x" not in text and "0x" not in text
+
+
+def test_plain_key_distinguishes_types():
+    from aicad.cache import plain_key
+
+    values = [1, 1.0, True, "1", b"1", (1,), [1], {1}, frozenset({1})]
+    assert len({json.dumps(plain_key(v, "x")) for v in values}) == len(values)
+
+
+def test_a_cyclic_value_is_unkeyable():
+    from aicad.cache import Unkeyable, plain_key
+
+    loop = []
+    loop.append(loop)
+    with pytest.raises(Unkeyable):
+        plain_key(loop, "x")
+
+
+def test_stop_forgets_the_killed_worker():
+    from aicad.client import WorkerClient
+
+    with WorkerClient() as client:
+        client.ping()
+        client._inflight = 1  # as if a request were in flight
+        assert client.cancel() is True
+        client._inflight = None
+        assert client._killed is not None
+        client._stop(kill=True)
+        assert client._killed is None
+        assert client.ping()["pong"] is True

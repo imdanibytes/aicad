@@ -145,6 +145,7 @@ class WorkerClient:
     def _stop(self, kill: bool) -> int | None:
         """Stop the worker (if any): kill it, or close its stdin and wait."""
         proc, self._proc, self._lines = self._proc, None, None
+        self._killed = None  # whatever `cancel()` killed is gone now
         if proc is None:
             return None
         if kill:

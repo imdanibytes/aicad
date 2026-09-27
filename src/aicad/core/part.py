@@ -524,9 +524,10 @@ def _example(value) -> str:
     return str(value)
 
 
-def class_state(cls: type) -> list[list[str]]:
-    """`[Class.name, repr]` of the public data attributes of `cls` and its
-    bases outside aicad (a `W = 5 * mm` another module may reassign)."""
+def class_state(cls: type, render=repr) -> list[list]:
+    """`[Class.name, render(value)]` (default `repr`) of the public data
+    attributes of `cls` and its bases outside aicad (a `W = 5 * mm` another
+    module may reassign)."""
     out = []
     for klass in cls.__mro__:
         module = getattr(klass, "__module__", "")
@@ -535,7 +536,7 @@ def class_state(cls: type) -> list[list[str]]:
         for name, value in sorted(vars(klass).items()):
             if name.startswith("_") or callable(value) or hasattr(type(value), "__get__"):
                 continue
-            out.append([f"{klass.__qualname__}.{name}", repr(value)])
+            out.append([f"{klass.__qualname__}.{name}", render(value)])
     return out
 
 

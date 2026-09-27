@@ -1,26 +1,26 @@
-"""aicad: AI-native parametric CAD. `from aicad import *` gives the DSL."""
-from aicad.catalog import (
-    BEARING_608,
-    M3,
-    M3_HEATSET,
-    M4,
-    M4_HEATSET,
-    M5,
-    Bearing,
-    Bolt,
-    Insert,
-    clearance,
-    fit,
-    insert_hole,
-    lookup,
-)
-from aicad._build import BuildResult, build
-from aicad.checks import CheckResult, check, fits, max_overhang, min_wall, no_interference
-from aicad.core.features import Box, Cylinder, Fillet, Holes, Shell
-from aicad.core.part import Part, mate
-from aicad.core.units import Angle, Length, cm, deg, inch, mm
-from aicad.diagnostics import Diagnostic, format_result
-from aicad.kernel.evaluate import Built, evaluate
+"""aicad: AI-native parametric CAD. `from aicad import *` gives the DSL.
+
+Names are imported lazily (PEP 562), so `import aicad` and the pure layers
+(`import aicad.core.part`) never load the kernel or OpenCascade; the first
+use of `aicad.build`, `aicad.evaluate` or `aicad.Built` does."""
+from importlib import import_module
+
+# name -> module it comes from
+_LAZY = {
+    **dict.fromkeys(
+        ("BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Bearing", "Bolt", "Insert",
+         "clearance", "fit", "insert_hole", "lookup"),
+        "aicad.catalog",
+    ),
+    **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
+    **dict.fromkeys(("CheckResult", "check", "fits", "max_overhang", "min_wall", "no_interference"), "aicad.checks"),
+    **dict.fromkeys(("Box", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
+    **dict.fromkeys(("Part", "mate"), "aicad.core.part"),
+    **dict.fromkeys(("Angle", "Length", "cm", "deg", "inch", "mm"), "aicad.core.units"),
+    **dict.fromkeys(("Diagnostic", "format_result"), "aicad.diagnostics"),
+    **dict.fromkeys(("Built", "evaluate"), "aicad.kernel.evaluate"),
+    **dict.fromkeys(("build_file", "find_root", "load_part_class"), "aicad.project"),
+}
 
 __all__ = [
     "Angle", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "CheckResult", "Cylinder",
@@ -28,3 +28,18 @@ __all__ = [
     "Shell", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "inch",
     "insert_hole", "lookup", "mate", "max_overhang", "min_wall", "mm", "no_interference",
 ]
+
+
+def __getattr__(name: str):
+    module = _LAZY.get(name)
+    if module is None:
+        from aicad.errors import UnknownRoleError  # also an AttributeError, so hasattr() works
+
+        raise UnknownRoleError(f"module 'aicad' has no attribute '{name}'")
+    value = getattr(import_module(module), name)
+    globals()[name] = value  # later lookups skip this hook
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_LAZY))

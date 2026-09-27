@@ -27,6 +27,16 @@ class Node:
         self._source = caller_source()
 
     @property
+    def owner(self) -> "Node | None":
+        """The part this node is assigned to (`self.<name> = ...`), or None."""
+        return self._owner
+
+    @property
+    def name(self) -> str | None:
+        """The attribute name it was assigned under, or None."""
+        return self._name
+
+    @property
     def path(self) -> str:
         if self._owner is None:
             return self._name or f"<unassigned {type(self).__name__}>"
@@ -66,6 +76,21 @@ class Feature(Node):
     in ROLES; `feature.<role>` returns a Ref."""
 
     ROLES: tuple[str, ...] = ()
+    # Set once the owning part's `record()` completes: from then on the
+    # feature graph is fixed, and `.on()`, `.through()` or any attribute
+    # assignment raises `frozen-feature`. `Part._reset()` clears it.
+    _frozen: bool = False
+
+    def _check_mutable(self) -> None:
+        if self._frozen:
+            raise ModelError(
+                f"cannot change after {self._owner.path} was recorded; edit build() instead",
+                path=self.path, code="frozen-feature", source=caller_source(),
+            )
+
+    def __setattr__(self, name: str, value) -> None:
+        self._check_mutable()
+        object.__setattr__(self, name, value)
 
     def __getattr__(self, name: str) -> Ref:
         if name in type(self).ROLES:

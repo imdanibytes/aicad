@@ -170,13 +170,13 @@ def _child(node: Built, part: Part, decl: Declaration) -> Built:
     owner = node.part
     if part is owner:
         return Built(owner, node.body, local_body=node.local_body, placement=node.placement)
-    if part._owner is not owner or node.children.get(part._name) is None:
+    if part.owner is not owner or node.children.get(part.name) is None:
         raise EncapsulationError(
             f"{decl.label} uses {part.path}, which is not a direct child of {owner.path}; "
             f"checks can only name its own children ({', '.join(node.children) or 'none'}) or self",
             path=owner.path, source=decl.source,
         )
-    return node.children[part._name]
+    return node.children[part.name]
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,

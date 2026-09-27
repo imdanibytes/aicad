@@ -42,6 +42,7 @@ class Placed(Feature):
         self.offset: tuple[float, float] = (0.0, 0.0)
 
     def on(self, face: Ref, offset: Offset = (0 * mm, 0 * mm)) -> "Placed":
+        self._check_mutable()
         self.on_ref = face
         self.offset = (to_mm(offset[0], "offset u", self._source), to_mm(offset[1], "offset v", self._source))
         return self
@@ -81,6 +82,7 @@ class Holes(Feature):
         self.face: Ref | None = None
 
     def through(self, face: Ref) -> "Holes":
+        self._check_mutable()
         self.face = face
         return self
 

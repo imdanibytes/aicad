@@ -1,0 +1,432 @@
+"""Project loading (plan 1c Task 1): `find_root`, `load_part_class` and
+`build_file` with overrides; the lazy `aicad` package; frozen features; and
+the kernel reading `Node.owner`/`Node.name` instead of private attributes."""
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+import aicad
+from aicad import M3, M4, Box, Part, mm
+from aicad.core.graph import ModelError
+from aicad.errors import AicadError
+from aicad.profile import Profile, parse_quantity
+from aicad.project import build_file, find_root, load_part_class
+
+FIXTURES = Path(__file__).parent / "fixtures" / "projects"
+ENCLOSURE = FIXTURES / "enclosure"
+ERRORS = FIXTURES / "errors"
+SRC = Path(__file__).parents[1] / "src" / "aicad"
+
+
+def line_of(path: Path, marker: str) -> int:
+    for number, text in enumerate(path.read_text().splitlines(), start=1):
+        if marker in text:
+            return number
+    raise LookupError(marker)
+
+
+def only(result, code):
+    assert not result.ok
+    errors = [d for d in result.diagnostics if d.level == "error"]
+    assert [d.code for d in errors] == [code], [str(d) for d in errors]
+    return errors[0]
+
+
+# --- find_root -----------------------------------------------------------------------------------
+
+
+def test_find_root_is_the_nearest_project_toml(tmp_path):
+    assert find_root(ENCLOSURE / "parts" / "enclosure.py") == ENCLOSURE.resolve()
+    assert find_root(ENCLOSURE / "parts") == ENCLOSURE.resolve()
+    lonely = tmp_path / "lonely"
+    lonely.mkdir()
+    assert find_root(lonely) == lonely.resolve()
+    assert find_root(lonely / "a.py") == lonely.resolve()
+
+
+# --- target forms --------------------------------------------------------------------------------
+
+
+def test_single_part_file():
+    cls = load_part_class("parts/pcb.py", root=ENCLOSURE)
+    assert cls.__name__ == "Pcb" and issubclass(cls, Part)
+
+
+def test_explicit_class():
+    cls = load_part_class("parts/enclosure.py:Lid", root=ENCLOSURE)
+    assert cls.__name__ == "Lid"
+
+
+def test_main_part_picks_among_several():
+    cls = load_part_class("parts/enclosure.py", root=ENCLOSURE)
+    assert cls.__name__ == "Enclosure"
+
+
+def test_absolute_target_finds_its_own_root():
+    cls = load_part_class(str(ENCLOSURE / "parts" / "enclosure.py"))
+    assert cls.__name__ == "Enclosure"
+
+
+def test_sys_path_is_restored():
+    before = list(sys.path)
+    load_part_class("parts/enclosure.py", root=ENCLOSURE)
+    assert sys.path == before
+
+
+# --- loading errors ------------------------------------------------------------------------------
+
+
+def test_ambiguous_part():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/two.py", root=ERRORS)
+    assert exc.value.code == "ambiguous-part"
+    assert str(exc.value) == (
+        "parts/two.py: several parts (Alpha, Beta); name one, e.g. parts/two.py:Alpha, or set __main_part__"
+    )
+
+
+def test_no_part():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/none.py", root=ERRORS)
+    assert exc.value.code == "no-part"
+    assert str(exc.value) == "parts/none.py: no Part subclass defined here; define one or set __main_part__"
+
+
+def test_bad_target_missing_file():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/nope.py", root=ERRORS)
+    assert exc.value.code == "bad-target"
+    assert str(exc.value) == "parts/nope.py: no such file"
+
+
+def test_bad_target_missing_class():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/two.py:Gamma", root=ERRORS)
+    assert exc.value.code == "bad-target"
+    assert str(exc.value) == "parts/two.py:Gamma: no such class (parts: Alpha, Beta)"
+
+
+def test_bad_target_not_a_part():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/two.py:helper", root=ERRORS)
+    assert exc.value.code == "bad-target"
+    assert str(exc.value) == "parts/two.py:helper: not a Part subclass"
+
+
+def test_bad_target_main_part_not_a_part():
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/mainbad.py", root=ERRORS)
+    assert exc.value.code == "bad-target"
+    assert str(exc.value) == "parts/mainbad.py: __main_part__ must be a Part subclass, got 3"
+
+
+def test_import_error_points_at_the_users_line():
+    path = ERRORS / "parts" / "badimport.py"
+    with pytest.raises(AicadError) as exc:
+        load_part_class("parts/badimport.py", root=ERRORS)
+    err = exc.value
+    assert err.code == "import-error"
+    assert err.source == f"{path.resolve()}:{line_of(path, 'marker: bad-import')}"
+    assert err.message == "ModuleNotFoundError: No module named 'parts.missing'"
+
+
+def test_syntax_error_points_at_the_users_line(tmp_path):
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "broken.py").write_text("from aicad import Part\n\n\nclass Oops(Part)\n    pass\n")
+    with pytest.raises(AicadError) as exc:
+        load_part_class("broken.py", root=tmp_path)
+    err = exc.value
+    assert err.code == "import-error"
+    assert err.source == f"{(tmp_path / 'broken.py').resolve()}:4"
+    assert err.message == "SyntaxError: expected ':'"
+
+
+def test_syntax_error_in_a_sibling_points_at_the_sibling(tmp_path):
+    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "helpers.py").write_text("X = (\n")
+    (tmp_path / "main.py").write_text("from aicad import Part\nimport helpers\n\n\nclass Main(Part):\n    pass\n")
+    with pytest.raises(AicadError) as exc:
+        load_part_class("main.py", root=tmp_path)
+    assert exc.value.code == "import-error"
+    assert exc.value.source == f"{(tmp_path / 'helpers.py').resolve()}:1"
+    assert exc.value.message.startswith("SyntaxError: ")
+
+
+# --- reload --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def project(tmp_path):
+    root = tmp_path / "enclosure"
+    shutil.copytree(ENCLOSURE, root)
+    return root
+
+
+def test_reload_picks_up_an_edited_file(project):
+    first = load_part_class("parts/pcb.py", root=project)
+    assert first().thickness == 1.6 * mm
+    pcb = project / "parts" / "pcb.py"
+    # Same size, and very likely the same second: a stale bytecode cache would hide this.
+    pcb.write_text(pcb.read_text().replace("1.6 * mm", "2.5 * mm"))
+    second = load_part_class("parts/pcb.py", root=project)
+    assert second is not first
+    assert second().thickness == 2.5 * mm
+
+
+def test_reload_picks_up_an_edited_sibling_module(project):
+    assert load_part_class("parts/enclosure.py", root=project)().pcb.thickness == 1.6 * mm
+    pcb = project / "parts" / "pcb.py"
+    pcb.write_text(pcb.read_text().replace("1.6 * mm", "2.5 * mm"))
+    assert load_part_class("parts/enclosure.py", root=project)().pcb.thickness == 2.5 * mm
+
+
+def test_projects_with_the_same_package_names_do_not_mix(project, tmp_path):
+    other = tmp_path / "other"
+    (other / "parts").mkdir(parents=True)
+    (other / "project.toml").write_text("")
+    (other / "parts" / "pcb.py").write_text(textwrap.dedent("""
+        from aicad import Box, Length, Part, mm
+
+        class Pcb(Part):
+            thickness: Length = 9 * mm
+
+            def build(self):
+                self.board = Box(40 * mm, 25 * mm, self.thickness)
+                self.port("bottom", self.board.bottom)
+    """))
+    (other / "parts" / "main.py").write_text(textwrap.dedent("""
+        from aicad import Part
+        from parts.pcb import Pcb
+
+        class Main(Part):
+            def build(self):
+                self.pcb = Pcb()
+    """))
+    assert load_part_class("parts/enclosure.py", root=project)().pcb.thickness == 1.6 * mm
+    assert load_part_class("parts/main.py", root=other)().pcb.thickness == 9 * mm
+
+
+# --- build_file and overrides --------------------------------------------------------------------
+
+
+def test_build_file_end_to_end():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE)
+    assert result.ok, str(result)
+    root = result.built.part
+    assert type(root).__name__ == "Enclosure"
+    assert set(root.children) == {"lid", "pcb"}
+    assert type(root.pcb).__module__ != type(root).__module__  # the child from another file
+    assert set(result.built.children) == {"lid", "pcb"}
+
+
+def test_build_file_uses_the_projects_profile(tmp_path):
+    root = tmp_path / "p"
+    shutil.copytree(ENCLOSURE, root)
+    (root / "project.toml").write_text('[printer]\nmin_wall = "5mm"\n')
+    result = build_file("parts/enclosure.py", root=root)
+    assert any(d.code == "thin-wall" for d in result.diagnostics)
+    # an explicit profile wins
+    result = build_file("parts/enclosure.py", root=root, profile=Profile())
+    assert not any(d.code == "thin-wall" for d in result.diagnostics)
+
+
+def test_root_overrides_short_and_full():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "3mm"})
+    assert result.ok, str(result)
+    assert result.built.part.wall == 3 * mm
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"enclosure.wall": "2.5 mm"})
+    assert result.built.part.wall == 2.5 * mm
+
+
+def test_child_overrides_in_this_and_another_file():
+    result = build_file(
+        "parts/enclosure.py", root=ENCLOSURE,
+        overrides={"enclosure.lid.thickness": "3mm", "enclosure.pcb.thickness": "1cm"},
+    )
+    assert result.ok, str(result)
+    assert result.built.part.lid.thickness == 3 * mm
+    assert result.built.part.pcb.thickness == 10 * mm
+
+
+def test_catalog_override():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"bolt": "M4"})
+    assert result.ok, str(result)
+    assert result.built.part.bolt is M4
+    assert build_file("parts/enclosure.py", root=ENCLOSURE).built.part.bolt is M3
+
+
+def test_unknown_param_suggests_the_closest_path():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"enclosure.lid.thicknes": "3mm"})
+    d = only(result, "unknown-param")
+    assert d.path == "enclosure.lid.thicknes"
+    assert d.message == "unknown parameter; did you mean enclosure.lid.thickness?"
+
+
+def test_unknown_param_without_a_close_match_lists_the_parameters():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"zzz": "3mm"})
+    d = only(result, "unknown-param")
+    assert d.path == "zzz"
+    assert d.message == (
+        "unknown parameter (parameters: enclosure.bolt, enclosure.lid.thickness, enclosure.pcb.thickness, "
+        "enclosure.wall)"
+    )
+
+
+def test_override_with_the_wrong_unit():
+    d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "30deg"}), "unit-mismatch")
+    assert d.path == "wall"
+    assert d.message == "expected a length like 30mm, got '30deg'"
+    d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "3"}), "unit-mismatch")
+    assert d.message == "expected a length like 3mm, got '3'"
+
+
+def test_child_override_with_the_wrong_unit():
+    result = build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"enclosure.pcb.thickness": "5deg"})
+    d = only(result, "unit-mismatch")
+    assert d.path == "enclosure.pcb.thickness"
+
+
+def test_bad_override_values():
+    d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"wall": "thick"}), "bad-override")
+    assert d.path == "wall"
+    assert d.message == "expected a length like 1.2mm, got 'thick'"
+    d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"bolt": "M7"}), "bad-override")
+    assert d.path == "bolt"
+    assert d.message == "expected a Bolt (M3, M4, M5), got 'M7'"
+
+
+def test_build_file_reports_loading_errors_as_diagnostics():
+    d = only(build_file("parts/two.py", root=ERRORS), "ambiguous-part")
+    assert d.path == "parts/two.py"
+    only(build_file("parts/nope.py", root=ERRORS), "bad-target")
+    d = only(build_file("parts/badimport.py", root=ERRORS), "import-error")
+    assert d.source.endswith(f"badimport.py:{line_of(ERRORS / 'parts' / 'badimport.py', 'marker: bad-import')}")
+
+
+def test_build_file_reports_a_bad_profile(tmp_path):
+    (tmp_path / "project.toml").write_text("[printer]\nnope = 1\n")
+    (tmp_path / "p.py").write_text("from aicad import Box, Part, mm\n\nclass P(Part):\n"
+                                   "    def build(self):\n        self.b = Box(5 * mm, 5 * mm, 5 * mm)\n")
+    only(build_file("p.py", root=tmp_path), "bad-profile")
+
+
+def test_parse_quantity_helper():
+    assert parse_quantity("3mm") == 3 * mm
+    assert parse_quantity(" 1.5 cm ") == 15 * mm
+    assert parse_quantity("30deg") == 30 * aicad.deg
+    assert parse_quantity("3") is None
+    assert parse_quantity("abc") is None
+
+
+# --- lazy package --------------------------------------------------------------------------------
+
+
+def test_importing_aicad_does_not_import_the_kernel():
+    code = textwrap.dedent("""
+        import sys, types
+        import aicad, aicad.core.part
+        heavy = sorted(m for m in sys.modules
+                       if m.split(".")[0] in ("OCP", "build123d") or m.startswith("aicad.kernel"))
+        assert not heavy, heavy
+        assert set(aicad.__all__) <= set(dir(aicad))
+        ns = {}
+        exec("from aicad import *", ns)
+        assert set(aicad.__all__) <= set(ns)
+        assert isinstance(aicad.build, types.FunctionType) and ns["build"] is aicad.build
+        assert "OCP" in sys.modules
+        print("ok")
+    """)
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "ok"
+
+
+def test_unknown_attribute_of_the_package():
+    with pytest.raises(AttributeError, match="no attribute 'nope'"):
+        aicad.nope  # noqa: B018
+
+
+# --- frozen features -----------------------------------------------------------------------------
+
+
+class Stack(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 10 * mm)
+        self.cap = Box(5 * mm, 5 * mm, 5 * mm).on(self.base.top)
+
+
+def test_features_are_frozen_after_record():
+    part = Stack().record()
+    with pytest.raises(ModelError) as exc:
+        part.cap.on(part.base.top)
+    assert exc.value.code == "frozen-feature"
+    assert str(exc.value) == "stack.cap: cannot change after stack was recorded; edit build() instead"
+    with pytest.raises(ModelError, match="frozen|cannot change"):
+        part.cap.size = (1, 1, 1)
+
+
+def test_holes_through_is_frozen_too():
+    class Drilled(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.hole = aicad.Holes(2 * mm).through(self.base.top)
+
+    part = Drilled().record()
+    with pytest.raises(ModelError) as exc:
+        part.hole.through(part.base.bottom)
+    assert exc.value.code == "frozen-feature"
+
+
+def test_a_parent_cannot_change_a_recorded_childs_feature():
+    class Parent(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 5 * mm)
+            self.child = Stack()
+            self.child.cap.on(self.child.base.bottom)
+
+    result = aicad.build(Parent())
+    d = only(result, "frozen-feature")
+    assert d.message == "cannot change after parent.child was recorded; edit build() instead"
+
+
+def test_reset_unfreezes():
+    part = Stack().record()
+    cap = part.cap
+    part._reset()
+    cap.on(cap.top)  # no longer frozen: its part forgot it
+
+
+def test_features_can_change_during_build():
+    class Late(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+            self.cap = Box(5 * mm, 5 * mm, 5 * mm)
+            self.cap.on(self.base.top)
+
+    assert Late().record().cap.on_ref is not None
+
+
+# --- public owner/name ---------------------------------------------------------------------------
+
+
+def test_node_owner_and_name_are_public_and_read_only():
+    part = Stack().record()
+    assert part.cap.owner is part and part.cap.name == "cap"
+    assert part.owner is None and part.name is None
+    with pytest.raises(AttributeError):
+        Box(1 * mm, 1 * mm, 1 * mm).name = "x"
+
+
+def test_kernel_never_reads_private_owner_or_name():
+    offenders = [
+        f"{path.name}:{n}: {line.strip()}"
+        for path in sorted((SRC / "kernel").rglob("*.py"))
+        for n, line in enumerate(path.read_text().splitlines(), start=1)
+        if re.search(r"\._(owner|name)\b", line)
+    ]
+    assert offenders == []

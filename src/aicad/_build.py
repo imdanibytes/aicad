@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from aicad.checks import CheckResult
-from aicad.core.part import Part
+from aicad.core.part import Part, _overrides
 from aicad.diagnostics import ALLOWABLE, ERROR, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.evaluate import Built, evaluate
@@ -74,7 +74,7 @@ class BuildResult:
 BuildResult.__module__ = "aicad"
 
 
-def build(part: Part, profile: Profile | None = None) -> BuildResult:
+def build(part: Part, profile: Profile | None = None, *, overrides=None) -> BuildResult:
     """Record, evaluate, lint and check `part` (and its descendants) against
     `profile` (default: `Profile()`). Evaluation errors stop the build with a
     single error diagnostic; an error while checking is added to the lint
@@ -82,10 +82,24 @@ def build(part: Part, profile: Profile | None = None) -> BuildResult:
 
     `profile` is the active profile for the whole run (recording,
     evaluation, lints and checks), so catalog helpers like `clearance()`
-    called in a part's `build()` use it by default."""
+    called in a part's `build()` use it by default.
+
+    `overrides` is an `aicad.project.Overrides` (as `build_file()` makes,
+    with the root's own overrides already applied when it constructed
+    `part`): each child part picks up its overrides as it is registered on
+    its parent, and an override that matched no parameter once the whole
+    tree is recorded is an `unknown-param` error."""
     profile = profile if profile is not None else Profile()
     with using(profile):
-        return _build(part, profile)
+        if overrides is None:
+            return _build(part, profile)
+        if part._recorded:
+            part._reset()  # children recorded without the overrides
+        token = _overrides.set(overrides)
+        try:
+            return _build(part, profile, overrides)
+        finally:
+            _overrides.reset(token)
 
 
 def _record_fresh(part: Part, profile: Profile) -> None:
@@ -95,9 +109,17 @@ def _record_fresh(part: Part, profile: Profile) -> None:
         part._reset()
 
 
-def _build(part: Part, profile: Profile) -> BuildResult:
+def _record_tree(part: Part) -> None:
+    for child in part.children.values():  # `.children` records
+        _record_tree(child)
+
+
+def _build(part: Part, profile: Profile, overrides=None) -> BuildResult:
     try:
         _record_fresh(part, profile)
+        if overrides is not None:
+            _record_tree(part)
+            overrides.check_unused(part)
         built = evaluate(part)  # records first
     except Exception as err:
         diagnostic = _diagnostic(err, part)

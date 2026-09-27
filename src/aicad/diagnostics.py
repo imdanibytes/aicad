@@ -25,6 +25,9 @@ STOPPING = frozenset({
     "not-planar", "model-error", "unknown-role", "unknown-param", "duplicate-name", "unit-mismatch",
     "invalid-size", "unknown-hardware", "unknown-reference", "missing-frame", "bad-profile",
     "user-code-error", "allow-needs-reason", "cannot-allow", "bad-arithmetic",
+    # loading a part file and applying overrides (`aicad.project`), and
+    # changing a feature after its part was recorded
+    "bad-target", "ambiguous-part", "no-part", "import-error", "bad-override", "frozen-feature",
 })
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and

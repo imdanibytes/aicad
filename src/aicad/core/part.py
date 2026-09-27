@@ -24,6 +24,11 @@ class DuplicateNameError(ModelError):
 
 _recording: ContextVar["Part | None"] = ContextVar("recording", default=None)
 
+# The overrides of the running `aicad.build()` (see `aicad.project`): an
+# object with `apply(child)`, called when a child part is registered on its
+# parent, before the child records. None outside a build with overrides.
+_overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
+
 
 @dataclass(frozen=True, eq=False)
 class Port:
@@ -188,6 +193,8 @@ class Part(Node):
             try:
                 self.build()
                 self._check_timeline()
+                for feature in self._features:
+                    object.__setattr__(feature, "_frozen", True)
             except BaseException:
                 self._reset()
                 raise
@@ -203,6 +210,8 @@ class Part(Node):
         return all(child.recorded_under(profile) for child in self._children.values())
 
     def _reset(self) -> None:
+        for feature in self._features:
+            object.__setattr__(feature, "_frozen", False)
         for name in [f._name for f in self._features] + list(self._children):
             self.__dict__.pop(name, None)
         object.__setattr__(self, "_features", [])
@@ -243,6 +252,9 @@ class Part(Node):
                 self._features.append(value)
             else:
                 self._children[name] = value
+                overrides = _overrides.get()
+                if overrides is not None:
+                    overrides.apply(value)
         object.__setattr__(self, name, value)
 
     def __getattr__(self, name: str):

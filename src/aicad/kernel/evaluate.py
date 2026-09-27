@@ -52,7 +52,7 @@ class Built:
         return built
 
     def _find_owner(self, ref: Ref) -> "Built | None":
-        if ref.node._owner is self.part:
+        if ref.node.owner is self.part:
             return self
         for child in self.children.values():
             found = child._find_owner(ref)
@@ -233,8 +233,8 @@ def evaluate(part: Part) -> Built:
         built.children[name] = evaluate(child)
     for m in _mate_order(part):
         moving_child = mate_target(part, m.moving)
-        moving_built = built.children[moving_child._name]
+        moving_built = built.children[moving_child.name]
         anchor = _port_frame(built, m.anchor)
         moving = _port_frame(moving_built, m.moving)
-        built.children[moving_child._name] = moving_built.moved(mate_transform(anchor, moving))
+        built.children[moving_child.name] = moving_built.moved(mate_transform(anchor, moving))
     return built

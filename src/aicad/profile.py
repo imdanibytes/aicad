@@ -77,24 +77,39 @@ def _bad(filename: str, key: str, message: str) -> ProfileError:
     return ProfileError(message, path=key, source=filename)
 
 
-def _parse_quantity(raw: object, dim: str, filename: str, key: str) -> Quantity:
-    """Parse a TOML string like `"1.2mm"`, `"1.2 mm"` or `"1e-1mm"` into a
-    Quantity of the given dim (`"length"` or `"angle"`). Raises `bad-profile`
-    naming `filename` and `key` and echoing the whole raw value."""
+def parse_quantity(text: str) -> Quantity | None:
+    """A string like `"1.2mm"`, `"1.2 mm"`, `"1e-1cm"` or `"30deg"` as a
+    Quantity (units: mm, cm, in, deg), or None if it is not one (a bare
+    number, an unknown unit, anything else)."""
+    match = _VALUE.fullmatch(text.strip()) if isinstance(text, str) else None
+    if match is None:
+        return None
+    number, unit = match.groups()
+    return float(number) * _UNIT[unit]
+
+
+def expected_quantity(raw: object, dim: str) -> str:
+    """`"expected a length like 3mm, got '3'"`: the complaint about `raw`
+    where a quantity of `dim` was expected. The example reuses `raw`'s
+    number when it has one."""
     unit_symbol = "mm" if dim == "length" else "deg"
     example = f"1.2{unit_symbol}"
     if isinstance(raw, str):
-        match = _VALUE.fullmatch(raw.strip())
-        if match is not None:
-            number, unit = match.groups()
-            quantity = float(number) * _UNIT[unit]
-            if quantity.dim == dim:
-                return quantity
         loose = _NUMBER_AND_WORD.fullmatch(raw.strip())
         if loose is not None:
             example = f"{loose.group(1)}{unit_symbol}"
     article = "an" if dim[0] in "aeiou" else "a"
-    raise _bad(filename, key, f"expected {article} {dim} like {example}, got {raw!r}")
+    return f"expected {article} {dim} like {example}, got {raw!r}"
+
+
+def _parse_quantity(raw: object, dim: str, filename: str, key: str) -> Quantity:
+    """Parse a TOML string like `"1.2mm"`, `"1.2 mm"` or `"1e-1mm"` into a
+    Quantity of the given dim (`"length"` or `"angle"`). Raises `bad-profile`
+    naming `filename` and `key` and echoing the whole raw value."""
+    quantity = parse_quantity(raw)
+    if quantity is not None and quantity.dim == dim:
+        return quantity
+    raise _bad(filename, key, expected_quantity(raw, dim))
 
 
 def _parse_lengths(raw: object, count: int, filename: str, key: str) -> tuple:

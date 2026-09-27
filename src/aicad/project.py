@@ -1,0 +1,392 @@
+"""Loading part files and building them with overrides (spec §5.1, §6).
+
+- `find_root(start)`: the project root, the nearest ancestor holding a
+  `project.toml`.
+- `load_part_class("parts/enclosure.py[:Enclosure]")`: import the file fresh
+  (edits to it and to the project modules it imports are picked up within
+  one process) and pick its part class.
+- `build_file(target, overrides=...)`: load, find the profile, apply the
+  overrides and `aicad.build()`. Never raises for an `AicadError`: a loading
+  error is the single error diagnostic of the result.
+
+Import isolation: the target file is imported under a name of its own
+(`aicad_project_<hash>.parts.enclosure`); project modules it imports keep
+their natural names (`parts.pcb`, with the root on `sys.path` while loading
+and building). Before each load, every module loaded from a project root is
+dropped from `sys.modules`, and project files are always compiled from
+source (never from a possibly stale `__pycache__`, which is not written
+either).
+
+Overrides: keys are dotted parameter paths from the root part,
+`enclosure.lid.thickness`, or a bare name for a root parameter (`wall`).
+Values are strings: a quantity (`"3mm"`, `"30deg"`) or a catalog item name
+(`"M4"`)."""
+import difflib
+import hashlib
+import importlib.abc
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import sysconfig
+from contextlib import contextmanager
+from pathlib import Path
+
+from aicad._build import BuildResult, _classify, _exception_text, build
+from aicad.catalog.data import ITEMS
+from aicad.core.part import ParamError, Part, _snake
+from aicad.core.units import UnitError
+from aicad.diagnostics import ERROR, Diagnostic
+from aicad.errors import _PACKAGE, AicadError
+from aicad.profile import Profile, expected_quantity, find_profile, parse_quantity
+
+PROJECT_FILE = "project.toml"
+
+
+class ProjectError(AicadError):
+    """A target that cannot be loaded: `bad-target` (no such file or
+    class), `ambiguous-part`, `no-part`, or `import-error`."""
+
+    code = "bad-target"
+
+
+class OverrideError(AicadError):
+    """An override value that is not a quantity or a catalog item of the
+    parameter's kind."""
+
+    code = "bad-override"
+
+
+def find_root(start: str | os.PathLike) -> Path:
+    """The nearest ancestor of `start` (a file or directory; itself
+    included) holding a `project.toml`, or `start`'s directory if none does."""
+    start = Path(start).resolve()
+    first = start if start.is_dir() else start.parent
+    for directory in (first, *first.parents):
+        if (directory / PROJECT_FILE).is_file():
+            return directory
+    return first
+
+
+# --- loading -------------------------------------------------------------------------------------
+
+
+def _split(target: str) -> tuple[str, str | None]:
+    """`"parts/a.py:Cls"` -> `("parts/a.py", "Cls")`."""
+    file, sep, name = target.rpartition(":")
+    if sep and name.isidentifier():
+        return file, name
+    return target, None
+
+
+def _resolve(target: str, root: str | os.PathLike | None) -> tuple[str, str | None, Path, Path]:
+    """`(file as given, class name, absolute file, root)`. A relative file is
+    relative to `root` when one is given, else to the working directory."""
+    file, name = _split(target)
+    path = Path(file)
+    if not path.is_absolute():
+        path = (Path(root) if root is not None else Path.cwd()) / path
+    path = path.resolve()
+    return file, name, path, (Path(root).resolve() if root is not None else find_root(path))
+
+
+def _protected() -> tuple[str, ...]:
+    """Directories whose modules are never purged, even under a root: aicad
+    itself, the standard library and installed packages (a `.venv` inside
+    the project)."""
+    paths = sysconfig.get_paths()
+    dirs = {paths[k] for k in ("stdlib", "platstdlib", "purelib", "platlib") if paths.get(k)}
+    return tuple(os.path.join(os.path.realpath(d), "") for d in dirs) + (_PACKAGE,)
+
+
+def _under(path: str | None, roots) -> bool:
+    if not path:
+        return False
+    real = os.path.join(os.path.realpath(path), "")
+    return any(real.startswith(os.path.join(str(r), "")) for r in roots)
+
+
+# Every root loaded from in this process: a module from any of them may
+# shadow another project's module of the same name (`parts.pcb`).
+_roots: set[Path] = set()
+
+
+def _purge(roots) -> None:
+    """Drop every module loaded from under `roots` from `sys.modules`."""
+    protected = _protected()
+    for name, module in list(sys.modules.items()):
+        files = [getattr(module, "__file__", None), *list(getattr(module, "__path__", None) or [])]
+        files = [f for f in files if f]
+        if files and any(_under(f, roots) for f in files) and not any(_under(f, protected) for f in files):
+            del sys.modules[name]
+
+
+class _FreshLoader(importlib.machinery.SourceFileLoader):
+    """Compiles from source every time: no bytecode cache read or written,
+    so an edit is seen even within the same second and at the same size."""
+
+    def get_code(self, fullname):
+        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+
+
+class _ProjectFinder(importlib.abc.MetaPathFinder):
+    """Finds modules under `root` (with `_FreshLoader`) ahead of the
+    standard path finder, so project imports are always fresh."""
+
+    def __init__(self, root: Path):
+        self.root = root
+
+    def find_spec(self, fullname, path=None, target=None):
+        search = list(path) if path is not None else [str(self.root)]
+        if not any(_under(p, [self.root]) for p in search):
+            return None
+        spec = importlib.machinery.PathFinder.find_spec(fullname, search)
+        if spec is None:
+            return None
+        if isinstance(spec.loader, importlib.machinery.SourceFileLoader):
+            spec.loader = _FreshLoader(spec.loader.name, spec.loader.path)
+        return spec
+
+
+@contextmanager
+def _project_imports(root: Path):
+    """While active, `root` is importable (first on `sys.path`) and its
+    modules are loaded fresh. On entry, modules from any project root are
+    purged."""
+    _roots.add(root)
+    _purge(_roots)
+    importlib.invalidate_caches()
+    finder = _ProjectFinder(root)
+    sys.path.insert(0, str(root))
+    sys.meta_path.insert(0, finder)
+    try:
+        yield
+    finally:
+        if finder in sys.meta_path:
+            sys.meta_path.remove(finder)
+        if str(root) in sys.path:
+            sys.path.remove(str(root))
+
+
+def _module_name(path: Path, root: Path) -> str:
+    try:
+        rel = path.relative_to(root).with_suffix("")
+    except ValueError:
+        rel = Path(path.stem)
+    digest = hashlib.sha1(str(root).encode()).hexdigest()[:10]
+    return f"aicad_project_{digest}." + ".".join(rel.parts)
+
+
+def _import_error(err: BaseException, file: str) -> ProjectError:
+    """`import-error` at the user's line: a SyntaxError's own file and line,
+    else the innermost user frame of the traceback."""
+    if isinstance(err, SyntaxError):
+        source = f"{err.filename}:{err.lineno}" if err.filename and err.lineno else None
+        return ProjectError(f"{type(err).__name__}: {err.msg}", path=file, code="import-error", source=source)
+    _, user_source, _ = _classify(err)
+    return ProjectError(_exception_text(err), path=file, code="import-error", source=user_source)
+
+
+def _import(path: Path, root: Path, file: str):
+    name = _module_name(path, root)
+    loader = _FreshLoader(name, str(path))
+    spec = importlib.util.spec_from_file_location(name, path, loader=loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        loader.exec_module(module)
+    except (SyntaxError, ImportError) as err:
+        sys.modules.pop(name, None)
+        raise _import_error(err, file) from err
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def _defined_parts(module) -> list[type[Part]]:
+    seen, out = set(), []
+    for value in vars(module).values():
+        if (isinstance(value, type) and issubclass(value, Part) and value is not Part
+                and value.__module__ == module.__name__ and value not in seen):
+            seen.add(value)
+            out.append(value)
+    return out
+
+
+def _pick(module, file: str, name: str | None) -> type[Part]:
+    candidates = _defined_parts(module)
+    if name is not None:
+        target = f"{file}:{name}"
+        if not hasattr(module, name):
+            listed = ", ".join(c.__name__ for c in candidates) or "none"
+            raise ProjectError(f"no such class (parts: {listed})", path=target)
+        cls = getattr(module, name)
+        if not (isinstance(cls, type) and issubclass(cls, Part)):
+            raise ProjectError("not a Part subclass", path=target)
+        return cls
+    if "__main_part__" in vars(module):
+        cls = module.__main_part__
+        if not (isinstance(cls, type) and issubclass(cls, Part) and cls is not Part):
+            raise ProjectError(f"__main_part__ must be a Part subclass, got {cls!r}", path=file)
+        return cls
+    if len(candidates) > 1:
+        names = ", ".join(c.__name__ for c in candidates)
+        raise ProjectError(
+            f"several parts ({names}); name one, e.g. {file}:{candidates[0].__name__}, or set __main_part__",
+            path=file, code="ambiguous-part",
+        )
+    if not candidates:
+        raise ProjectError("no Part subclass defined here; define one or set __main_part__", path=file, code="no-part")
+    return candidates[0]
+
+
+def _load(file: str, name: str | None, path: Path, root: Path) -> type[Part]:
+    if not path.is_file():
+        raise ProjectError("no such file", path=file)
+    return _pick(_import(path, root, file), file, name)
+
+
+def load_part_class(target: str, root: str | os.PathLike | None = None) -> type[Part]:
+    """The part class `target` names: `"parts/enclosure.py:Enclosure"`, or
+    `"parts/enclosure.py"` for its `__main_part__`, else the one `Part`
+    subclass defined in that file. The file (and the project modules it
+    imports) is imported afresh on every call; `root` (default:
+    `find_root()` of the file) is on `sys.path` meanwhile.
+
+    Raises `ProjectError`: `bad-target`, `ambiguous-part`, `no-part`, or
+    `import-error` (a SyntaxError or ImportError, at the user's line)."""
+    file, name, path, root = _resolve(target, root)
+    with _project_imports(root):
+        return _load(file, name, path, root)
+
+
+# --- overrides -----------------------------------------------------------------------------------
+
+
+def _parse_value(key: str, text: object, spec: tuple[str, object, object]):
+    kind, meta, _ = spec
+    if kind == "quantity":
+        quantity = parse_quantity(text) if isinstance(text, str) else None
+        if quantity is not None and quantity.dim == meta:
+            return quantity
+        stripped = text.strip() if isinstance(text, str) else ""
+        wrong_dim = quantity is not None or _is_number(stripped)
+        error = UnitError if wrong_dim else OverrideError
+        raise error(expected_quantity(text, meta), path=key)
+    items = [item for item in ITEMS if isinstance(item, meta)]
+    for item in items:
+        if isinstance(text, str) and item.name.lower() == text.strip().lower():
+            return item
+    listed = ", ".join(item.name for item in items) or "none in the catalog"
+    raise OverrideError(f"expected a {meta.__name__} ({listed}), got {text!r}", path=key)
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text)
+    except ValueError:
+        return False
+    return True
+
+
+class Overrides:
+    """Parameter overrides for one build: `{"enclosure.lid.thickness": "3mm"}`.
+    The root's are applied when `construct()` makes it; a child's when it is
+    registered on its parent (`Part.__setattr__` calls `apply()`, via the
+    ContextVar `aicad.build()` sets); `check_unused()` then reports the keys
+    that matched no parameter."""
+
+    def __init__(self, raw: dict[str, str] | None, root_path: str):
+        self.raw = dict(raw or {})
+        self.root_path = root_path
+        self.used: set[str] = set()
+
+    def _full(self, key: str) -> str:
+        return key if "." in key else f"{self.root_path}.{key}"
+
+    def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
+        out = {}
+        for key, text in self.raw.items():
+            owner, _, param = self._full(key).rpartition(".")
+            if owner == part_path and param in cls._param_specs:
+                out[param] = _parse_value(key, text, cls._param_specs[param])
+                self.used.add(key)
+        return out
+
+    def construct(self, cls: type[Part]) -> Part:
+        return cls(**self.values_for(self.root_path, cls))
+
+    def apply(self, child: Part) -> None:
+        values = self.values_for(child.path, type(child))
+        if not values:
+            return
+        if child._recorded:  # recorded before it was registered: redo it with the new values
+            child._reset()
+        for name, value in values.items():
+            object.__setattr__(child, name, value)
+
+    def check_unused(self, root: Part) -> None:
+        unused = [key for key in self.raw if key not in self.used]
+        if not unused:
+            return
+        valid = sorted(_param_paths(root))
+        key = unused[0]
+        # Compared below the root, since every full path shares its prefix.
+        prefix = f"{self.root_path}."
+        relative = {path.removeprefix(prefix): path for path in valid}
+        wanted = self._full(key).removeprefix(prefix)
+        close = [relative[r] for r in difflib.get_close_matches(wanted, list(relative), n=3, cutoff=0.75)]
+        if close:
+            message = f"unknown parameter; did you mean {' or '.join(close)}?"
+        else:
+            message = f"unknown parameter (parameters: {', '.join(valid) or 'none'})"
+        raise ParamError(message, path=key)
+
+
+def _param_paths(part: Part) -> list[str]:
+    paths = [f"{part.path}.{name}" for name in part._param_specs]
+    for child in part.children.values():
+        paths += _param_paths(child)
+    return paths
+
+
+# --- build_file ----------------------------------------------------------------------------------
+
+
+def _load_error(err: Exception, file: str) -> Diagnostic | None:
+    """The single error diagnostic for a failure before building, or None
+    for an aicad bug."""
+    if isinstance(err, AicadError):
+        return Diagnostic(ERROR, err.code, err.path or file, err.message, source=err.source)
+    is_user, user_source, _ = _classify(err)
+    if not is_user:
+        return None
+    return Diagnostic(ERROR, "user-code-error", file, _exception_text(err), source=user_source)
+
+
+def build_file(
+    target: str,
+    *,
+    overrides: dict[str, str] | None = None,
+    profile: Profile | None = None,
+    root: str | os.PathLike | None = None,
+) -> BuildResult:
+    """Load `target` (see `load_part_class`), construct its part with the
+    root's `overrides`, and `aicad.build()` it under `profile` (default:
+    `find_profile(root)`), children picking up their overrides as they are
+    registered. Never raises for an `AicadError`: loading errors, a bad
+    `project.toml` or a bad override are error diagnostics in the result."""
+    file, name, path, root = _resolve(target, root)
+    with _project_imports(root):
+        try:
+            cls = _load(file, name, path, root)
+            profile = profile if profile is not None else find_profile(root)
+            plan = Overrides(overrides, _snake(cls.__name__))
+            part = plan.construct(cls)
+        except Exception as err:
+            diagnostic = _load_error(err, file)
+            if diagnostic is None:
+                raise
+            return BuildResult(None, [diagnostic], [])
+        return build(part, profile, overrides=plan)

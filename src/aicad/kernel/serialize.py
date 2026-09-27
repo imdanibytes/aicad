@@ -1,0 +1,256 @@
+"""Tagged shapes to bytes and back (spec §5.3, "identity in memory, paths on
+disk"). Never pickles: the format is JSON plus OCCT's binary BRep.
+
+    MAGIC | header length (4 bytes, big-endian) | JSON header | BRep bytes
+
+The header is
+
+    {"format": 1,
+     "faces": [[face_index, [tag_json, ...]], ...],
+     "frames": [[tag_json, [origin, u, v, n]], ...],
+     "last_change": [[tag_json, feature_path], ...],
+     "brep_sha256": hex digest of the BRep bytes, or null for no body}
+
+- `face_index` is the 1-based index of the face in
+  `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
+  the read-back shape (tested in `tests/kernel/test_serialize.py`). Every
+  face of the tag table is listed, untagged ones too (with no tags).
+- `tag_json` is `{"f": feature_path, "r": role, "s": null | tag_json |
+  [tag_json, ...]}`; sources nest.
+- Frames are plain floats, and only those of tags still on some face are
+  kept, which drops a hole's tool-primitive tags.
+- `brep_sha256` guards the BRep bytes: a damaged entry is refused before
+  OCCT ever reads it (a bad read can crash OCCT, not just raise).
+
+Feature paths come from `path_of(node)` and go back through `node_of(path)`,
+which resolves them in the freshly recorded feature graph. `graph_paths(part)`
+makes the pair for one part, with paths relative to that part, so the same
+entry serves the part wherever it sits in a tree.
+
+Errors are `SerializeError`s: `cache-corrupt` (unreadable bytes) or
+`cache-mismatch` (a path the fresh graph does not have). Both are internal:
+the build cache treats them as a miss."""
+import hashlib
+import io
+import json
+import struct
+from collections.abc import Callable, Hashable
+
+from OCP.BinTools import BinTools, BinTools_FormatVersion
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.TopAbs import TopAbs_FACE
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS, TopoDS_Shape
+
+from aicad.core.part import Part
+from aicad.errors import AicadError
+from aicad.kernel.faces import FaceKey
+from aicad.kernel.frames import Frame
+from aicad.kernel.tagged import TaggedShape
+from aicad.refs.tags import Tag, TagTable
+
+MAGIC = b"AICB"
+FORMAT = 1
+_LENGTH = struct.Struct(">I")
+
+
+class SerializeError(AicadError):
+    """Bytes that are not a readable entry (`cache-corrupt`), or tags whose
+    feature path the fresh feature graph lacks (`cache-mismatch`). Internal:
+    a cache treats either as a miss."""
+
+    code = "cache-corrupt"
+
+
+def _mismatch(message: str) -> SerializeError:
+    return SerializeError(message, code="cache-mismatch")
+
+
+# --- paths <-> nodes ---------------------------------------------------------------------------
+
+
+def graph_paths(part: Part) -> tuple[Callable[[Hashable], str], Callable[[str], Hashable]]:
+    """`(path_of, node_of)` for `part`'s recorded tree: paths are relative
+    to `part` (`"base"`, `"lid.plate"`; `""` is `part` itself) and cover
+    its features and its descendant parts and their features. Either raises
+    `cache-mismatch` for a node or path outside the tree."""
+    nodes: dict[str, Hashable] = {"": part}
+
+    def walk(p: Part, prefix: str) -> None:
+        for feature in p.features:
+            nodes[prefix + feature.name] = feature
+        for name, child in p.children.items():
+            nodes[prefix + name] = child
+            walk(child, f"{prefix}{name}.")
+
+    walk(part, "")
+    paths = {id(node): path for path, node in nodes.items()}
+
+    def path_of(node: Hashable) -> str:
+        path = paths.get(id(node))
+        if path is None or nodes[path] is not node:
+            raise _mismatch(f"{node} is not in {part.path}'s feature graph")
+        return path
+
+    def node_of(path: str) -> Hashable:
+        node = nodes.get(path) if isinstance(path, str) else None
+        if node is None:
+            raise _mismatch(f"{part.path} has no feature or part at {path!r}")
+        return node
+
+    return path_of, node_of
+
+
+def _tag_json(tag: Tag, path_of) -> dict:
+    source = tag.source
+    if isinstance(source, tuple):
+        source = [_tag_json(s, path_of) for s in source]
+    elif source is not None:
+        source = _tag_json(source, path_of)
+    return {"f": path_of(tag.feature), "r": tag.role, "s": source}
+
+
+def _tag(data, node_of) -> Tag:
+    if not isinstance(data, dict) or not isinstance(data.get("r"), str):
+        raise SerializeError(f"not a tag: {data!r}")
+    source = data.get("s")
+    if isinstance(source, list):
+        source = tuple(_tag(s, node_of) for s in source)
+    elif source is not None:
+        source = _tag(source, node_of)
+    return Tag(node_of(data.get("f")), data["r"], source)
+
+
+def _sorted_tags(tags, path_of) -> list[dict]:
+    out = [_tag_json(t, path_of) for t in tags]
+    out.sort(key=lambda t: json.dumps(t, sort_keys=True))
+    return out
+
+
+# --- shapes ------------------------------------------------------------------------------------
+
+
+def _face_map(shape: TopoDS_Shape) -> ShapeMap:
+    faces = ShapeMap()
+    TopExp.MapShapes_s(shape, TopAbs_FACE, faces)
+    return faces
+
+
+def _write_brep(shape: TopoDS_Shape) -> bytes:
+    stream = io.BytesIO()
+    BinTools.Write_s(shape, stream, False, False, BinTools_FormatVersion.BinTools_FormatVersion_CURRENT)
+    return stream.getvalue()
+
+
+def _read_brep(data: bytes) -> TopoDS_Shape:
+    shape = TopoDS_Shape()
+    try:
+        BinTools.Read_s(shape, io.BytesIO(data))
+    except Exception as err:
+        raise SerializeError(f"unreadable BRep: {type(err).__name__}") from err
+    if shape.IsNull():
+        raise SerializeError("unreadable BRep: no shape")
+    return shape
+
+
+# --- dump / load -------------------------------------------------------------------------------
+
+
+def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> bytes:
+    """`ts` as bytes (see the module docstring); `None` (a part with no body
+    of its own) is stored too. Raises `cache-mismatch` if a tag's feature
+    has no path, or a tagged face is not a face of the shape."""
+    if ts is None:
+        header = {"format": FORMAT, "faces": [], "frames": [], "last_change": [], "brep_sha256": None}
+        return _pack(header, b"")
+    faces = _face_map(ts.shape)
+    entries = []
+    for key, tags in ts.table.faces.items():
+        index = faces.FindIndex(key.face)
+        if index == 0:
+            raise _mismatch("a tagged face is not a face of the shape")
+        entries.append([index, _sorted_tags(tags, path_of)])
+    entries.sort(key=lambda e: e[0])
+    live = ts.table.all_tags()
+    frames = [
+        [_tag_json(tag, path_of), [list(map(float, v)) for v in (f.origin, f.u, f.v, f.n)]]
+        for tag, f in ts.frames.items()
+        if tag in live
+    ]
+    last_change = [[_tag_json(tag, path_of), path_of(feature)] for tag, feature in ts.table.last_change.items()]
+    brep = _write_brep(ts.shape)
+    header = {
+        "format": FORMAT,
+        "faces": entries,
+        "frames": sorted(frames, key=lambda e: json.dumps(e[0], sort_keys=True)),
+        "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
+        "brep_sha256": hashlib.sha256(brep).hexdigest(),
+    }
+    return _pack(header, brep)
+
+
+def _pack(header: dict, brep: bytes) -> bytes:
+    text = json.dumps(header, sort_keys=True, separators=(",", ":")).encode()
+    return MAGIC + _LENGTH.pack(len(text)) + text + brep
+
+
+def _unpack(data: bytes) -> tuple[dict, bytes]:
+    if not isinstance(data, (bytes, bytearray)) or not data.startswith(MAGIC):
+        raise SerializeError("not an aicad cache entry")
+    start = len(MAGIC) + _LENGTH.size
+    if len(data) < start:
+        raise SerializeError("truncated entry")
+    (length,) = _LENGTH.unpack(data[len(MAGIC):start])
+    if len(data) < start + length:
+        raise SerializeError("truncated entry")
+    try:
+        header = json.loads(data[start:start + length])
+    except ValueError as err:
+        raise SerializeError("unreadable header") from err
+    if not isinstance(header, dict) or header.get("format") != FORMAT:
+        raise SerializeError(f"unknown entry format {header.get('format') if isinstance(header, dict) else None!r}")
+    brep = bytes(data[start + length:])
+    digest = header.get("brep_sha256")
+    if digest is None:
+        if brep:
+            raise SerializeError("unexpected BRep bytes")
+    elif hashlib.sha256(brep).hexdigest() != digest:
+        raise SerializeError("BRep checksum mismatch")
+    return header, brep
+
+
+def _floats(values, n: int) -> tuple[float, ...]:
+    if not isinstance(values, list) or len(values) != n:
+        raise SerializeError(f"expected {n} numbers, got {values!r}")
+    try:
+        return tuple(float(v) for v in values)
+    except (TypeError, ValueError) as err:
+        raise SerializeError(f"expected numbers, got {values!r}") from err
+
+
+def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:
+    """The `TaggedShape` `data` holds, its tags resolved through `node_of`
+    (which raises `cache-mismatch` for an unknown path). Raises
+    `cache-corrupt` for bytes that are not a readable entry."""
+    header, brep = _unpack(data)
+    if header.get("brep_sha256") is None:
+        return None
+    try:
+        faces_json, frames_json, changes_json = header["faces"], header["frames"], header["last_change"]
+    except KeyError as err:
+        raise SerializeError(f"header lacks {err}") from err
+    shape = _read_brep(brep)
+    face_map = _face_map(shape)
+    faces = {}
+    try:
+        for index, tags in faces_json:
+            if not isinstance(index, int) or not 1 <= index <= face_map.Extent():
+                raise SerializeError(f"face index {index!r} out of range")
+            faces[FaceKey(TopoDS.Face(face_map.FindKey(index)))] = frozenset(_tag(t, node_of) for t in tags)
+        frames = {}
+        for tag, (origin, u, v, n) in frames_json:
+            frames[_tag(tag, node_of)] = Frame(*(_floats(x, 3) for x in (origin, u, v, n)))
+        last_change = {_tag(tag, node_of): node_of(path) for tag, path in changes_json}
+    except (TypeError, ValueError) as err:
+        raise SerializeError(f"malformed header: {err}") from err
+    return TaggedShape(shape, TagTable(faces, last_change), frames)

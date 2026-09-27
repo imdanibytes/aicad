@@ -34,8 +34,10 @@ STOPPING = frozenset({
 })
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
-# `ReferenceDiagnostic` defaults, and the guards on building a result by hand.
-INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic"})
+# `ReferenceDiagnostic` defaults, and the guards on building a result by hand;
+# also the build cache's own errors (`aicad.kernel.serialize`), which only
+# ever turn into a cache miss.
+INTERNAL = frozenset({"error", "reference", "bad-check", "bad-diagnostic", "cache-corrupt", "cache-mismatch"})
 
 
 @dataclass(frozen=True)

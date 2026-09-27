@@ -1,0 +1,200 @@
+"""Serializing tagged shapes (plan 1c Task 3, spec §5.3 "identity in memory,
+paths on disk"): JSON header plus OCCT binary BRep, faces stored by their
+index in `TopExp.MapShapes`, tags stored as paths and resolved back to
+nodes of the freshly recorded feature graph."""
+import io
+import json
+import struct
+
+import pytest
+from OCP.BinTools import BinTools
+from OCP.TopoDS import TopoDS_Shape
+
+from aicad import Box, Cylinder, Fillet, Holes, Part, Shell, mm
+from aicad.errors import AicadError
+from aicad.kernel.evaluate import Built, evaluate
+from aicad.kernel.faces import area, centroid, faces_of
+from aicad.kernel.fingerprint import fingerprint
+from aicad.kernel.serialize import MAGIC, SerializeError, dump_tagged, graph_paths, load_tagged
+
+
+class Tray(Part):
+    """Every kind of tag: primitive roles, a shell's inner faces (source
+    tags), a fillet face between two faces (a pair source) nested over shell
+    tags, a boss on the top, and a hole whose tool tags must be pruned."""
+
+    def build(self):
+        self.base = Box(40 * mm, 30 * mm, 12 * mm)
+        self.shell = Shell(self.base.bottom, 2 * mm)
+        self.boss = Cylinder(4 * mm, 5 * mm).on(self.base.top, (8 * mm, 3 * mm))
+        self.hole = Holes(3 * mm, at=[(-9 * mm, 5 * mm)]).through(self.base.top)
+        self.round = Fillet(1 * mm, edges_between=(self.base.top, self.base.front))
+
+
+def _geometry(face) -> tuple:
+    return (round(area(face), 6), tuple(round(c, 6) for c in centroid(face)))
+
+
+def _round_trip(part: Part, body=None):
+    body = body if body is not None else evaluate(part).body
+    path_of, node_of = graph_paths(part)
+    return body, load_tagged(dump_tagged(body, path_of), node_of)
+
+
+def test_format_is_magic_header_length_json_header_and_brep():
+    part = Tray()
+    body = evaluate(part).body
+    path_of, _ = graph_paths(part)
+    data = dump_tagged(body, path_of)
+    assert data.startswith(MAGIC)
+    (length,) = struct.unpack(">I", data[len(MAGIC):len(MAGIC) + 4])
+    header = json.loads(data[len(MAGIC) + 4:len(MAGIC) + 4 + length])
+    assert header["format"] == 1
+    assert {"faces", "frames", "last_change"} <= set(header)
+    # tags are paths relative to the part, never pickled objects
+    [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
+    assert set(first_tag) == {"f", "r", "s"} and isinstance(first_tag["f"], str)
+    brep = data[len(MAGIC) + 4 + length:]
+    shape = TopoDS_Shape()
+    BinTools.Read_s(shape, io.BytesIO(brep))
+    assert len(faces_of(shape)) == len(faces_of(body.shape))
+
+
+def test_round_trip_keeps_fingerprint_tags_frames_and_last_change():
+    part = Tray()
+    body, loaded = _round_trip(part)
+    assert fingerprint(Built(part, loaded)) == fingerprint(Built(part, body))
+
+    before, after = Built(part, body), Built(part, loaded)
+    refs = [part.base.top, part.base.front, part.base.bottom, part.boss.side, part.boss.top, part.hole.wall,
+            part.shell.rim, part.shell.inner(part.base.top), part.round.faces,
+            part.round.between(part.base.top, part.base.front)]
+    for ref in refs:
+        expected = sorted(_geometry(k.face) for k in before.faces(ref))
+        assert sorted(_geometry(k.face) for k in after.faces(ref)) == expected, ref
+    # every tag, including nested sources, comes back as the same Tag object value
+    assert loaded.table.all_tags() == body.table.all_tags()
+    assert dict(loaded.table.last_change) == dict(body.table.last_change)
+    live = body.table.all_tags()
+    assert dict(loaded.frames) == {tag: frame for tag, frame in body.frames.items() if tag in live}
+
+
+def test_nested_source_tags_round_trip():
+    class Rounded(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, 10 * mm)
+            self.shell = Shell(self.base.top, 2 * mm)
+            self.round = Fillet(0.5 * mm, edges_between=(self.shell.inner(self.base.bottom),
+                                                         self.shell.inner(self.base.front)))
+
+    part = Rounded()
+    body, loaded = _round_trip(part)
+    nested = [t for t in body.table.all_tags() if isinstance(t.source, tuple) and t.source[0].source is not None]
+    assert nested, "the fixture must produce a tag whose sources have sources"
+    assert loaded.table.all_tags() == body.table.all_tags()
+    ref = part.round.between(part.shell.inner(part.base.bottom), part.shell.inner(part.base.front))
+    assert len(Built(part, loaded).faces(ref)) == len(Built(part, body).faces(ref)) >= 1
+
+
+def test_face_order_is_stable_across_a_round_trip():
+    part = Tray()
+    body = evaluate(part).body
+    path_of, node_of = graph_paths(part)
+    data = dump_tagged(body, path_of)
+    loaded = load_tagged(data, node_of)
+    original = [_geometry(f) for f in faces_of(body.shape)]
+    assert [_geometry(f) for f in faces_of(loaded.shape)] == original
+    # and each face index in the header names the same face on both sides
+    for key, tags in body.table.faces.items():
+        [twin] = [k for k in loaded.table.faces if _geometry(k.face) == _geometry(key.face)]
+        assert loaded.table.faces[twin] == tags
+
+
+def test_pruning_drops_tool_tags():
+    part = Tray()
+    body, loaded = _round_trip(part)
+    tool = {t for t in body.frames if t.feature is part.hole}
+    assert tool, "the hole's tool cylinder leaves frames for its top and bottom"
+    assert not tool & set(loaded.frames)
+    assert set(loaded.frames) == {t for t in body.frames if t in body.table.all_tags()}
+    assert part.base.top.tag in loaded.frames
+
+
+def test_loaded_faces_are_fresh_and_valid():
+    from aicad.kernel.faces import is_valid
+
+    part = Tray()
+    body, loaded = _round_trip(part)
+    assert is_valid(loaded.shape)
+    assert len(loaded.table.faces) == len(body.table.faces)
+
+
+def test_unknown_feature_path_is_a_cache_mismatch():
+    part = Tray()
+    body = evaluate(part).body
+    path_of, _ = graph_paths(part)
+    data = dump_tagged(body, path_of)
+
+    other = Tray()
+    _, node_of = graph_paths(other)
+
+    def renamed(path):
+        return node_of("gone" if path == "base" else path)
+
+    with pytest.raises(SerializeError) as info:
+        load_tagged(data, renamed)
+    assert info.value.code == "cache-mismatch"
+    assert isinstance(info.value, AicadError)
+
+
+def test_node_of_raises_cache_mismatch_for_an_unknown_path():
+    _, node_of = graph_paths(Tray())
+    assert node_of("base") is not None
+    with pytest.raises(SerializeError) as info:
+        node_of("nope")
+    assert info.value.code == "cache-mismatch"
+
+
+def test_paths_are_relative_to_the_part_so_any_parent_can_reuse_them():
+    class Holder(Part):
+        def build(self):
+            self.tray = Tray()
+
+    holder = Holder()
+    tray = holder.tray
+    body = evaluate(tray).body
+    path_of, _ = graph_paths(tray)
+    assert path_of(tray.base) == "base"
+    fresh = Tray()
+    _, node_of = graph_paths(fresh)
+    loaded = load_tagged(dump_tagged(body, path_of), node_of)
+    assert fresh.base.top.tag in loaded.table.all_tags()
+
+
+@pytest.mark.parametrize("damage", ["empty", "garbage", "truncated", "flipped", "bad-json", "bad-magic"])
+def test_corrupt_data_is_a_serialize_error(damage):
+    part = Tray()
+    body = evaluate(part).body
+    path_of, node_of = graph_paths(part)
+    data = dump_tagged(body, path_of)
+    bad = {
+        "empty": b"",
+        "garbage": b"\x00\x01garbage" * 20,
+        "truncated": data[: len(data) - 200],
+        "flipped": data[:-100] + bytes([data[-100] ^ 0xFF]) + data[-99:],
+        "bad-json": MAGIC + struct.pack(">I", 5) + b"{nope" + data[len(MAGIC) + 4:],
+        "bad-magic": b"XXXX" + data[len(MAGIC):],
+    }[damage]
+    with pytest.raises(SerializeError) as info:
+        load_tagged(bad, node_of)
+    assert info.value.code == "cache-corrupt"
+
+
+def test_a_part_without_a_body_round_trips_as_none():
+    class Empty(Part):
+        def build(self):
+            pass
+
+    part = Empty()
+    path_of, node_of = graph_paths(part)
+    assert load_tagged(dump_tagged(None, path_of), node_of) is None

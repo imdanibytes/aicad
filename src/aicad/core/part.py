@@ -130,12 +130,16 @@ class Part(Node):
         cls._param_specs = specs
 
     def __init__(self, **overrides):
+        # Parameter errors point at the construction call (`Plate(width=60)`),
+        # not the class; errors inside build() keep the class source.
+        call_source = caller_source()
+        object.__setattr__(self, "_call_source", call_source)
         unknown = set(overrides) - set(self._param_specs)
         if unknown:
             valid = ", ".join(sorted(self._param_specs)) or "none"
             raise ParamError(
                 f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid})",
-                source=self._source,
+                source=call_source,
             )
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
@@ -147,12 +151,12 @@ class Part(Node):
             value = overrides.get(name, default)
             what = f"{type(self).__name__}.{name}"
             if kind == "quantity":
-                object.__setattr__(self, name, require(value, meta, what, self._source))
+                object.__setattr__(self, name, require(value, meta, what, call_source))
             else:
                 if not isinstance(value, meta):
                     raise ParamError(
                         f"{what}: expected a {meta.__name__} like {default}, got {value}",
-                        source=self._source,
+                        source=call_source,
                     )
                 object.__setattr__(self, name, value)
 

@@ -321,3 +321,48 @@ def test_no_stray_builtin_exceptions_in_the_library():
         if pattern.search(line) and "# builtin-ok" not in line
     ]
     assert hits == []
+
+
+# --- parameter errors point at the construction call --------------------------
+
+
+class Sized(Part):
+    width: aicad.Length = 40 * mm
+
+    def build(self):
+        self.base = Box(self.width, 20 * mm, 3 * mm)
+
+
+@pytest.mark.parametrize(
+    "overrides, error",
+    [({"widht": 60 * mm}, ParamError), ({"width": 60}, UnitError)],
+    ids=["unknown-param", "bad-unit"],
+)
+def test_param_errors_carry_the_construction_line(overrides, error):
+    with pytest.raises(error) as exc:
+        line = inspect.currentframe().f_lineno; Sized(**overrides)  # noqa: E702
+    assert exc.value.source.endswith(f"{HERE}:{line}")
+
+
+def test_hardware_param_error_carries_the_construction_line():
+    from aicad.catalog import M3, M3_HEATSET, Bolt
+
+    class Bracket(Part):
+        bolt: Bolt = M3
+
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 3 * mm)
+
+    with pytest.raises(ParamError) as exc:
+        line = inspect.currentframe().f_lineno; Bracket(bolt=M3_HEATSET)  # noqa: E702
+    assert exc.value.source.endswith(f"{HERE}:{line}")
+
+
+def test_errors_inside_build_keep_the_class_source():
+    line = inspect.currentframe().f_lineno + 1
+    class Empty(Part):  # noqa: E301
+        pass
+
+    with pytest.raises(ModelError) as exc:
+        Empty().record()
+    assert exc.value.source.endswith(f"{HERE}:{line}")

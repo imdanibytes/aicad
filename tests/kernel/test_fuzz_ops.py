@@ -126,6 +126,15 @@ REGRESSIONS = {
         (10.0, 10.0, 10.0),
         [("shell", 0.5, 0.5, 2.0, 0), ("fillet", 0.5, 0.5, 1.0, -1), ("shell", 0.5, 0.5, 1.0, -1)],
     ),
+    # A fillet that fails, whose error then asked OCCT for each faulty
+    # contour's StripeStatus: that query segfaults (fuzz, 2026-09-28).
+    "stripe_status_of_failed_fillet_segfaults": (
+        (10.0, 28.885298228932417, 56.22998292069901),
+        [("boss", 0.6943043788311377, 0.21762029644497025, 3.410418081217063, 451),
+         ("boss", 0.6943043788311377, 0.21762029644497025, 3.410418081217063, 451),
+         ("fillet", 0.40227316618424863, 0.290151713351659, 0.99999, 231),
+         ("fillet", 0.6231198598639267, 0.261845585306662, 0.8589519105255565, 115)],
+    ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),

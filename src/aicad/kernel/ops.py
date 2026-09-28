@@ -97,17 +97,16 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
 def _builder_status(op) -> str | None:
     """What the OCCT builder `op` reports about itself, for the debug detail:
     `BRepFilletAPI_MakeFillet: IsDone()=False` (or `BRepFilletAPI_MakeChamfer`), plus a fillet's faulty
-    contours and the `StripeStatus` of each. None when it cannot say
-    (querying never raises)."""
+    contours. None when it cannot say (querying never raises). Not asked:
+    `StripeStatus` of a faulty contour, which can segfault inside OCCT
+    (fuzz regression `stripe_status_of_failed_fillet_segfaults`)."""
     try:
         parts = [f"IsDone()={bool(op.IsDone())}"] if hasattr(op, "IsDone") else []
         if isinstance(op, BRepFilletAPI_MakeFillet):
             faulty = op.NbFaultyContours()
             parts.append(f"NbFaultyContours()={faulty}")
-            for i in range(1, faulty + 1):
-                ic = op.FaultyContour(i)
-                status = op.StripeStatus(ic)
-                parts.append(f"StripeStatus({ic})={getattr(status, 'name', status)}")
+            if faulty:
+                parts.append(f"faulty contours {[op.FaultyContour(i) for i in range(1, faulty + 1)]}")
     except Exception:
         return None
     return f"{type(op).__name__}: {', '.join(parts)}" if parts else None

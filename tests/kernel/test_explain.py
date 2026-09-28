@@ -154,7 +154,7 @@ def test_the_debug_detail_says_what_the_builder_reported():
     first = d.detail.splitlines()[0]
     assert re.fullmatch(
         r"OCCT: BRepFilletAPI_MakeFillet: IsDone\(\)=False, NbFaultyContours\(\)=[1-9]\d*, "
-        r"StripeStatus\(\d+\)=ChFiDS_\w+(, StripeStatus\(\d+\)=ChFiDS_\w+)*", first), first
+        r"faulty contours \[\d+(, \d+)*\]", first), first
     assert "Traceback" in d.detail
 
 

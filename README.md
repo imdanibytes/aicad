@@ -210,4 +210,4 @@ tests/           uv run pytest -q
 docs/            the design spec and the milestone plans
 ```
 
-Run the tests with `uv run pytest -q`. The opt-in `-m crash` tests deliberately crash OpenCascade in a subprocess, and on macOS that opens the crash reporter.
+Run the tests with `uv run pytest -q`. The `crash` tests deliberately crash OpenCascade in a worker subprocess; the worker exits quietly on a fatal signal, so no macOS crash reporter opens. The long random fuzz run is `uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz`; a native crash there prints its stack and stops the run with the signal's number as exit code (11 for SIGSEGV), again without the crash reporter.

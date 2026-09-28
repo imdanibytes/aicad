@@ -593,3 +593,26 @@ def test_a_materials_only_change_keeps_the_cache_and_changes_the_mass(client, tm
     assert first_cache["misses"] == ["kit"]
     assert second_cache == {"hits": ["kit"], "misses": []}  # the part key does not hold materials
     assert (first, second) == (pytest.approx(2.0), pytest.approx(3.0))  # but the mass is not stale
+
+
+# On macOS a process killed by a fatal signal gets a crash report and the
+# "report a problem" dialog; the worker exits with the signal number instead.
+macos = pytest.mark.skipif(sys.platform != "darwin", reason="the quiet exit is macOS only")
+
+
+@macos
+def test_a_fatal_signal_in_the_worker_exits_quietly_with_its_number():
+    code = ("from aicad.worker import quiet_fatal_signals; quiet_fatal_signals(); "
+            "import ctypes; ctypes.string_at(0)")  # reads address 0: SIGSEGV
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60)
+    assert proc.returncode == signal.SIGSEGV, proc.stderr
+
+
+@macos
+def test_a_quiet_exit_code_reads_as_its_signal():
+    from aicad.client import worker_returncode
+
+    assert worker_returncode(int(signal.SIGSEGV)) == -signal.SIGSEGV
+    assert worker_returncode(int(signal.SIGBUS)) == -signal.SIGBUS
+    assert worker_returncode(3) == 3 and worker_returncode(0) == 0 and worker_returncode(None) is None
+    assert worker_returncode(-signal.SIGKILL) == -signal.SIGKILL

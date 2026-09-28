@@ -54,7 +54,11 @@ descriptor is duplicated for the protocol, and fd 1 (and `sys.stdout`) is
 pointed at stderr, so a `print()` in a part's `build()`, or a C library
 writing to fd 1, goes to stderr instead. Likewise requests are read from a
 private duplicate of stdin, and fd 0 reads /dev/null. `faulthandler` is on, so a crash
-dumps the Python stack to stderr.
+dumps the Python stack to stderr. On macOS a fatal signal then ends the
+worker with a plain exit whose code is the signal's number
+(`quiet_fatal_signals`): a process killed by the signal would get a crash
+report and the "report a problem" dialog. The client reads that code as the
+signal (`aicad.client.worker_returncode`).
 
 The worker keeps one `BuildCache` for its lifetime: its memory store
 (an LRU bounded by bytes) is shared by every project, since keys include the
@@ -69,7 +73,7 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 
-from aicad.client import WorkerError
+from aicad.client import QUIET_SIGNALS, WorkerError
 from aicad.diagnostics import SCHEMA
 
 
@@ -238,8 +242,27 @@ def _exit_result(err: SystemExit, target: str):
                                          source=user_source)], [])
 
 
+def quiet_fatal_signals() -> None:
+    """On macOS, route each of `QUIET_SIGNALS` straight to libc `_exit`, so
+    the process exits with the signal's number instead of dying from it (no
+    crash report, no dialog). `_exit` is async-signal-safe and takes the
+    signal number as its status. Call it before `faulthandler.enable()`,
+    which dumps the Python stack and then hands the signal on to this."""
+    if sys.platform != "darwin":
+        return
+    import ctypes
+
+    libc = ctypes.CDLL(None)
+    libc.signal.argtypes = [ctypes.c_int, ctypes.c_void_p]
+    libc.signal.restype = ctypes.c_void_p
+    _exit = ctypes.cast(libc._exit, ctypes.c_void_p)
+    for sig in QUIET_SIGNALS:
+        libc.signal(int(sig), _exit)
+
+
 def main() -> None:
     requests, out = _protocol_streams()
+    quiet_fatal_signals()
     faulthandler.enable(file=sys.stderr)
     import aicad._build  # noqa: F401 - load the kernel before announcing readiness
     import aicad.project  # noqa: F401

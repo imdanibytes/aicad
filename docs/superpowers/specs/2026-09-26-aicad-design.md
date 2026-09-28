@@ -452,7 +452,7 @@ OpenCascade can crash the whole process (a segfault was observed while fuzzing i
 - **`worker-exit`:** if the worker exits without a signal (exit code ≥ 0), the error says so and points at user code, not OpenCascade: "the build worker exited (exit code 3) while running build() of lid; this usually means os._exit() or a native library abort in user code".
 - **`kernel-timeout`:** if a request takes longer than the client's `timeout` (120s by default), the worker is killed and the reply is a `kernel-timeout` error, named the same way. Only a timeout while evaluating suggests other dimensions; in another stage it suggests looking for a loop or a slow call there.
 - The worker keeps one `BuildCache` for its lifetime (§5.3); its disk directory follows each request's project root. A target with no `project.toml` above it is cached in memory only, so no `.aicad/` appears next to loose files.
-- The known OCCT segfault is kept as an opt-in test (`-m crash`), since a real crash opens the macOS crash reporter; the crash path is also tested without one, by killing the worker mid-build.
+- The known OCCT segfault runs with the suite (marker `crash`): on macOS the worker routes fatal signals to a plain exit with the signal's number (`aicad.worker.quiet_fatal_signals`), so a crash leaves no crash report or dialog, and the client reads that exit code as the signal (`aicad.client.worker_returncode`; a part calling `os._exit(11)` itself would read as SIGSEGV). The crash path is also tested by killing the worker mid-build.
 
 ## 6. IDE surface (CLI + MCP)
 

@@ -57,6 +57,22 @@ class WorkerError(AicadError):
     code = "worker-error"
 
 
+# The fatal signals the worker turns into a plain exit with the signal's
+# number on macOS (`aicad.worker.quiet_fatal_signals`), so a crash leaves no
+# crash report and no "report a problem" dialog.
+QUIET_SIGNALS = (signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE)
+
+
+def worker_returncode(returncode: int | None) -> int | None:
+    """The worker's exit status as a signal when it was one: on macOS an
+    exit code equal to a `QUIET_SIGNALS` number is that signal (`11` reads
+    as `-11`, SIGSEGV). Every other status is returned as it is. (A part
+    calling `os._exit(11)` itself would read as SIGSEGV too.)"""
+    if sys.platform == "darwin" and returncode in {int(s) for s in QUIET_SIGNALS}:
+        return -returncode
+    return returncode
+
+
 def signal_name(returncode: int | None) -> str:
     """`SIGSEGV` for -11; `exit code 3` for an ordinary exit."""
     if returncode is not None and returncode < 0:
@@ -132,7 +148,7 @@ class WorkerClient:
         if not isinstance(message, dict) or message.get("ready") is not True:
             self._stop(kill=True)
             what = ("did not start in time" if message is _TIMEOUT
-                    else f"failed to start ({signal_name(proc.returncode)})")
+                    else f"failed to start ({signal_name(worker_returncode(proc.returncode))})")
             raise WorkerError(f"the build worker {what}; see its stderr")
 
     def _ensure(self) -> None:
@@ -156,10 +172,10 @@ class WorkerClient:
             except OSError:
                 pass
             try:
-                return proc.wait(timeout=10)
+                return worker_returncode(proc.wait(timeout=10))
             except subprocess.TimeoutExpired:
                 proc.kill()
-        return proc.wait()
+        return worker_returncode(proc.wait())
 
     def close(self) -> None:
         """Stop the worker. The client may still be used: the next request

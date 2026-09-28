@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-# Opt-in only (see pyproject.toml): each test crashes a subprocess on purpose.
+# Each test crashes a worker subprocess on purpose; the worker exits quietly
+# (no macOS crash report), so these run with the suite (see pyproject.toml).
 pytestmark = pytest.mark.crash
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "projects" / "worker"

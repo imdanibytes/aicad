@@ -9,6 +9,14 @@ default, which every other profile then inherits (e.g. derandomize=True).
 """
 from hypothesis import HealthCheck, settings
 
+from aicad.worker import quiet_fatal_signals
+
+# A native crash inside the test process (e.g. a new OCCT segfault found by
+# the fuzz profile) still prints its stack (pytest's faulthandler) and stops
+# the run with the signal's number as exit code, but on macOS without a
+# crash report or the "report a problem" dialog.
+quiet_fatal_signals()
+
 settings.register_profile(
     "ci", max_examples=25, deadline=None, derandomize=True,
     suppress_health_check=[HealthCheck.too_slow],

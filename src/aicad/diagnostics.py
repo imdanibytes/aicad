@@ -60,6 +60,8 @@ STOPPING = frozenset({
     # `export` (`aicad.kernel.export`): refused while the build has errors, bad arguments, a kernel write
     # failure; and a malformed `query` selector (`aicad.kernel.query`)
     "export-blocked", "bad-export-args", "export-failed", "bad-query",
+    # a sketch that is not one simple closed region (`aicad.core.sketch`, spec §3.4)
+    "invalid-sketch",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

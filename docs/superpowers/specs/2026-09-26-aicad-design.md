@@ -173,8 +173,8 @@ Features add to, cut from, or modify the part's one body. There is no sketch con
 | `Sketch.circle(r)` | one edge, no key | its swept face is plain `side` |
 | `Sketch.slot(length, width)` | `+u`, `-u` (the round ends), `+v`, `-v` (the flats) | overall length along u; `length > width` |
 | `Sketch.polygon(n, across_flats= \| across_corners=)` | `0` … `n-1` | regular; edge 0's outward normal is +u, numbered counterclockwise about n |
-| `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1` | edge i runs from point i to point i+1, the last closing to point 0, in the order given |
-| `Sketch.d_shape(d, across_flat)` | `arc`, `flat` | a D-shaft section; the flat faces +v; `0 < across_flat < d` |
+| `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1` | edge i runs from point i to point i+1, the last closing to point 0, in the order given; the points run counterclockwise (clockwise points are `invalid-sketch`, since edges are numbered counterclockwise) |
+| `Sketch.d_shape(d, across_flat)` | `arc`, `flat` | a D-shaft section; the flat faces +v, `across_flat` from the circle's far (−v) side; `0 < across_flat < d` |
 
 A sketch that is not one simple closed region (fewer than 3 points, self-intersecting, a zero size, a slot not longer than it is wide) is `invalid-sketch`, at the sketch's line.
 

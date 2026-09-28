@@ -59,6 +59,14 @@ class Frame:
         v = tuple(-s * x + c * y for x, y in zip(self.u, self.v))
         return Frame(self.origin, u, v, self.n)
 
+    def placed(self, offset: tuple[float, float] = (0.0, 0.0), lift: float = 0.0, turn: float = 0.0) -> "Frame":
+        """The frame a placement puts a thing in (spec §3.3): the origin
+        moved `offset` along u and v and `lift` along n, then turned `turn`
+        degrees about n (`turned`)."""
+        if offset == (0.0, 0.0) and lift == 0 and turn == 0:
+            return self
+        return Frame(self.point(offset[0], offset[1], lift), self.u, self.v, self.n).turned(turn)
+
     def transformed(self, trsf: gp_Trsf) -> "Frame":
         """This frame carried by the rigid motion `trsf`: the origin moves as
         a point, u, v and n turn as directions."""

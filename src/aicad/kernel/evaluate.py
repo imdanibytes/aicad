@@ -17,15 +17,20 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Placed, Shell, _EdgeFeature
+from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
+from aicad.core.placement import Placement
 from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cylinder, fillet, fuse, holes, moved, shell
+from aicad.kernel.ops import (
+    DERIVED_ROLES, box, chamfer, compound, cylinder, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+)
+from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
+from aicad.errors import AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError, resolve
 from aicad.refs.tags import Tag
@@ -37,7 +42,8 @@ on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_featur
 # A primitive's roles that face each other: the sibling a missing face's
 # "did you mean" names (a placed box's `bottom` is fused away; its `top` is
 # the face on the far side).
-_OPPOSITE = {"top": "bottom", "bottom": "top", "front": "back", "back": "front", "left": "right", "right": "left"}
+_OPPOSITE = {"top": "bottom", "bottom": "top", "front": "back", "back": "front", "left": "right", "right": "left",
+             "start": "end", "end": "start"}
 
 
 @dataclass
@@ -132,18 +138,30 @@ class Built:
         `no_face_message`). A role its feature never made (a through
         hole's `bottom`) is `never produced (...)`."""
         feature = ref.node
+        cut = isinstance(feature, Extrude) and feature.cut
         try:
             faces = self.faces(ref)
         except UnknownReferenceError:
             if isinstance(feature, Holes) and ref.role == "bottom" and feature.depth is None:
                 return "never produced (through holes have no bottom)"
+            if isinstance(feature, Holes) and ref.role == "start":
+                return "never produced (a hole's start is its opening, which has no face)"
+            if cut and ref.role == "start":
+                return "never produced (a cut Extrude's start is its opening, which has no face)"
             return f"never produced ({feature} made no {ref.role} face)"
         cause = faces.cause
         placed_on = getattr(feature, "on_ref", None)
-        merged = cause is feature and placed_on is not None and ref.role == "bottom" and ref.source is None
+        # the face a placed add feature stands on: a primitive's bottom, an add Extrude's start
+        base_role = "start" if isinstance(feature, Extrude) else "bottom"
+        merged = (cause is feature and placed_on is not None and ref.role == base_role and ref.source is None
+                  and not cut)
         if merged:
             # a placed primitive's bottom lies on the face it was placed on, and fused into it
             why = f"it was merged into {placed_on.node.path} when the feature was placed"
+        elif cause is feature and cut and ref.role == "end" and feature.depth is None:
+            why = "never produced (a through cut has no floor)"
+        elif cause is feature and cut and ref.role == "end":
+            why = "never produced (the cut is at least as deep as the body, so it goes through)"
         elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
             why = "never produced (the holes are at least as deep as the body, so they go through)"
         elif cause is not None and cause is not feature:
@@ -207,17 +225,27 @@ def _nonempty(faces: FaceSet) -> FaceSet:
     return faces
 
 
-# The op (a `DERIVED_ROLES` key) that evaluates each derived feature type.
-_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell"}
+# The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
+# an `Extrude` is derived only as a cut (`_derived_op`).
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut"}
+
+
+def _derived_op(feature) -> str | None:
+    """The derived op that evaluates `feature`, or None: an add `Extrude`
+    makes primitive faces, a cut one derived faces (`extrude_cut`)."""
+    if isinstance(feature, Extrude) and not feature.cut:
+        return None
+    return _DERIVED_OPS.get(type(feature))
 
 
 def _is_derived(tag: Tag) -> bool:
-    """A face made by a derived op (holes, fillet, chamfer, shell), which has no
-    primitive nominal frame: its feature's op lists its role in
-    `ops.DERIVED_ROLES`, or it names the faces it came from (`source`)."""
+    """A face made by a derived op (holes, fillet, chamfer, shell, a cut
+    extrude), which has no primitive nominal frame: its feature's op lists
+    its role in `ops.DERIVED_ROLES`, or it names the faces it came from
+    (`source`)."""
     if tag.source is not None:
         return True
-    op = _DERIVED_OPS.get(type(tag.feature))
+    op = _derived_op(tag.feature)
     return op is not None and tag.role in DERIVED_ROLES[op]
 
 
@@ -248,22 +276,64 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     return face_frame(face)
 
 
-def _placement(body: TaggedShape | None, feature: Placed) -> Frame:
-    if feature.on_ref is None:
+def placement_frame(
+    body: TaggedShape | None, datums: dict[tuple[Datum, int | None], Frame], placement: Placement | None,
+    owner: Feature,
+) -> Frame:
+    """The frame `placement` puts `owner` in, in the part's own coordinates
+    (spec §3.3): its ref's frame (the owner's origin for None or `.at()`;
+    an origin is the identity, a datum its frozen frame, a face ref its flat
+    frame on `body` as it is now: nominal, else centroid, curved
+    `not-planar`), moved `offset` along u and v and `lift` along n, then
+    turned `turn` about n. No placement is the identity."""
+    if placement is None:
         return WORLD
-    return _flat_frame(body, _face(body, feature.on_ref, feature), feature.on_ref, feature)
+    if placement.ref is None:
+        base = WORLD
+    else:
+        (ref,) = frame_refs(placement.ref, "on", owner)
+        if isinstance(ref, Ref):
+            base = _flat_frame(body, _face(body, ref, owner), ref, owner)
+        elif isinstance(ref.datum, Origin):
+            base = WORLD
+        else:
+            base = datums.get((ref.datum, ref.index))
+            if base is None:  # the timeline check at record time rules this out
+                raise ModelError(f"{owner.path} is placed on {ref}, which has no frame yet", path=owner.path,
+                                 code="timeline-order", source=owner._source)
+    return base.placed(placement.offset, placement.lift, placement.turn)
 
 
-def _apply(feature: Feature, body: TaggedShape | None) -> TaggedShape:
+def _sketch_face(feature: Extrude, frame: Frame):
+    sketch = feature.sketch
+    try:
+        return sketch_face(sketch.kind, sketch.dims, frame)
+    except AicadError as err:
+        raise KernelOpError(feature, err.message, code=err.code) from err
+
+
+def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
+    datums = {} if datums is None else datums
     if isinstance(feature, Box):
-        frame = _placement(body, feature)
+        frame = placement_frame(body, datums, feature.placement, feature)
         dx, dy, dz = feature.size
-        du, dv = feature.offset
-        new = box(feature, dx, dy, dz, frame=frame.ax2(du - dx / 2, dv - dy / 2))
+        new = box(feature, dx, dy, dz, frame=frame.ax2(-dx / 2, -dy / 2))
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Cylinder):
-        frame = _placement(body, feature)
-        new = cylinder(feature, feature.r, feature.h, at=frame.point(*feature.offset), axis=frame.n)
+        frame = placement_frame(body, datums, feature.placement, feature)
+        new = cylinder(feature, feature.r, feature.h, at=frame.origin, axis=frame.n)
+        return new if body is None else fuse(body, new, feature)
+    if isinstance(feature, Extrude):
+        frame = placement_frame(body, datums, feature.placement, feature)
+        sf = _sketch_face(feature, frame)
+        if feature.cut:
+            if body is None:
+                raise ModelError(
+                    "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
+                    source=feature._source,
+                )
+            return extrude_cut(body, sf, feature.depth, feature)
+        new = extrude(feature, sf, feature.depth)
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
@@ -359,7 +429,7 @@ def _own_body(part: Part) -> LocalBody:
                 frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature))
                 datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
             else:
-                body = _apply(feature, body)
+                body = _apply(feature, body, datums)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     return LocalBody(body, datums)

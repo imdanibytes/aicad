@@ -229,7 +229,7 @@ def test_every_model_error_raise_names_its_code():
 @pytest.mark.parametrize("code", [
     "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
-    "not-a-check", "unsupported-check",
+    "not-a-check", "unsupported-check", "invalid-sketch",
 ])
 def test_the_new_codes_stop_the_build(code):
     assert code in STOPPING

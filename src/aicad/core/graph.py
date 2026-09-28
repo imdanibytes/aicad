@@ -121,19 +121,26 @@ def _definition_source(cls: type) -> str | None:
 
 @dataclass(frozen=True, eq=False)
 class Ref:
-    """A lazy reference to faces: `self.base.top`, `self.shell.inner(ref)`."""
+    """A lazy reference to faces: `self.base.top`, `self.shell.inner(ref)`,
+    `self.pocket.side["+u"]` (`key`: a sketch edge's key) and, for a
+    pattern instance, `index`. A ref with `key` or `index` left None names
+    every key or instance (`Tag.matches`)."""
 
     node: Node
     role: str
     source: "Ref | tuple[Ref, Ref] | None" = None
+    key: str | int | None = None
+    index: int | None = None
 
     @property
     def tag(self) -> Tag:
         if self.source is None:
-            return Tag(self.node, self.role)
-        if isinstance(self.source, tuple):
-            return Tag(self.node, self.role, between(self.source[0].tag, self.source[1].tag))
-        return Tag(self.node, self.role, self.source.tag)
+            source = None
+        elif isinstance(self.source, tuple):
+            source = between(self.source[0].tag, self.source[1].tag)
+        else:
+            source = self.source.tag
+        return Tag(self.node, self.role, source, key=self.key, index=self.index)
 
     def refs(self) -> list["Ref"]:
         """This ref plus every ref it is derived from."""
@@ -142,6 +149,16 @@ class Ref:
 
     def __str__(self) -> str:
         return str(self.tag)
+
+
+@dataclass(frozen=True, eq=False)
+class SideRef(Ref):
+    """An operation's `side`: every side face, and subscriptable by a
+    sketch edge key, `feature.side["+u"]` (a `Ref` with that `key`). The
+    feature (`node`) checks the key: `node._side(key, index)`."""
+
+    def __getitem__(self, key) -> Ref:
+        return self.node._side(key, self.index)
 
 
 class Feature(Node):
@@ -178,6 +195,15 @@ class Feature(Node):
     def inputs(self) -> list[Ref]:
         """Refs this feature consumes; they must belong to the same part."""
         return []
+
+    def role_names(self) -> list[str]:
+        """Every face role of this feature by name, keyed sides spelled out
+        (`side[+u]`): `ROLES` unless a feature knows more."""
+        return list(type(self).ROLES)
+
+    def aliases(self) -> dict[str, str]:
+        """Alternative role names, alias -> canonical (none yet)."""
+        return {}
 
     def check_complete(self) -> None:
         """Raise ModelError if a required input was never given (e.g. Holes

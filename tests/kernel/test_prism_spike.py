@@ -4,6 +4,7 @@
 Every face here is found through `BRepPrimAPI_MakePrism`'s own history
 (`FirstShape`, `LastShape`, `Generated(edge)`), then checked against the
 geometry it must be, so a silently misnamed face fails loudly."""
+import dataclasses
 import math
 
 import pytest
@@ -16,7 +17,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
 from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.ops import DERIVED_ROLES, box, cut, cylinder, extrude, extrude_cut, fillet, fuse, holes, shell
-from aicad.kernel.sketch import sketch_face
+from aicad.kernel.sketch import sketch_face as _sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, between
@@ -49,6 +50,14 @@ def cylinder_axis(face):
     cyl = surface.Cylinder()
     loc, d = cyl.Location(), cyl.Axis().Direction()
     return (loc.X(), loc.Y(), loc.Z()), (d.X(), d.Y(), d.Z()), cyl.Radius()
+
+
+def sketch_face(kind, dims, frame):
+    """The sketch face with `primitive` cleared, so `extrude` sweeps it with
+    `BRepPrimAPI_MakePrism` even for a rect or circle (which the DSL builds
+    as the OCCT primitive since M2a Task 4): this spike tests the prism
+    history."""
+    return dataclasses.replace(_sketch_face(kind, dims, frame), primitive=None)
 
 
 def rect_prism(feature="p", du=30, dv=20, depth=10, frame=WORLD, index=None):

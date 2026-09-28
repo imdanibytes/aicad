@@ -348,14 +348,17 @@ def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, he
 
 def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int | None) -> tuple:
     """A rect or circle sketch swept `depth` along +n, built as the OCCT box
-    or cylinder primitive (`BRepPrimAPI_MakeBox`/`MakeCylinder`, as
-    `box`/`cylinder` build them) rather than a prism: the same geometry,
+    or cylinder primitive (`BRepPrimAPI_MakeBox`, as `box` builds it;
+    `MakeCylinder` with its seam at the frame's u, where the sketch circle
+    starts) rather than a prism: the same geometry,
     tags and frames (the Task 1 spike, kill criterion 3), and the same
     topology as a 1d `Box` or `Cylinder`, so their face order, the kernel's
     behaviour on them (fillets, exports) and cached bodies stay as they
     were (M2a Task 4). Faces are named by the sketch's roles: `start`
     (on the sketch plane), `end`, and a rect's `side[key]` by the outward
-    normal of each side in the sketch frame (`+u` along u, ...)."""
+    normal of each side in the sketch frame (`+u` along u, ...), each read
+    from the builder's own faces (`TopFace()`, `LateralFace()`, ...), so no
+    face is matched by geometry."""
     kind, dims = sf.primitive
     frame = sf.frame
     if kind == "rect":
@@ -369,15 +372,15 @@ def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int
             ("side", "+v"): mb.RightFace(), ("side", "-v"): mb.LeftFace(),
         }
     else:
-        shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), dims["r"], depth).Shape()
-        faces = {}
-        for face in faces_of(shape):
-            if not is_planar(face):
-                faces[("side", None)] = face
-            else:
-                offset = sum((c - o) * n for c, o, n in zip(centroid(face), frame.origin, frame.n))
-                faces[("start" if abs(offset) < 1e-9 else "end", None)] = face
+        # the seam at the frame's u, where the sketch circle starts (as the prism's is)
+        mc = BRepPrimAPI_MakeCylinder(frame.ax2(), dims["r"], depth)
+        shape, primitive = mc.Shape(), mc.Cylinder()
+        # the builder's own faces (the solid's, IsSame), no geometric matching
+        faces = {("end", None): primitive.TopFace(), ("start", None): primitive.BottomFace(),
+                 ("side", None): primitive.LateralFace()}
     roles = {FaceKey(face): Tag(feature, role, key=key, index=index) for (role, key), face in faces.items()}
+    if len(roles) != len(faces) or any(FaceKey(f) not in roles for f in faces_of(shape)):
+        raise KernelOpError(feature, f"the {kind} primitive's faces are not its solid's faces")
     return shape, roles
 
 

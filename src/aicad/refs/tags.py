@@ -54,8 +54,13 @@ class Tag:
         if self.source is None:
             return base
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
-        names = (s.canonical() if canonical else str(s) for s in sources)
-        return f"{base}[{', '.join(names)}]"
+        if not canonical:
+            return f"{base}[{', '.join(map(str, sources))}]"
+        # `between()` orders a pair by `str()`, which shows aliases; the
+        # canonical path re-sorts it by the canonical names, so a pair of
+        # Box faces reads as the same pair of Extrude faces
+        ordered = sorted(sources, key=lambda s: (s.canonical(), _structure(s))) if len(sources) == 2 else sources
+        return f"{base}[{', '.join(s.canonical() for s in ordered)}]"
 
     def __str__(self) -> str:
         """The path by the name the feature's class shows: the alias of a

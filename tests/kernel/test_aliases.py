@@ -12,7 +12,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad import Box, Cylinder, Extrude, Holes, Part, Shell, Sketch, deg, mm
+from aicad import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Part, Shell, Sketch, deg, mm
 from aicad.core.graph import Ref
 from aicad.errors import AicadError, UnknownRoleError
 from aicad.kernel.evaluate import evaluate
@@ -202,6 +202,22 @@ def test_a_box_placed_by_its_alias_or_canonical_name_is_the_same():
     assert fingerprint(evaluate(part(build(True)))) == fingerprint(evaluate(part(build(False))))
 
 
+@pytest.mark.parametrize("kind", ["fillet", "chamfer"])
+@pytest.mark.parametrize("pair", [("top", "front"), ("right", "top"), ("front", "right"), ("left", "bottom")])
+def test_an_edge_between_two_box_faces_fingerprints_like_the_extrude(kind, pair):
+    """A between-pair is sorted by `str()` (the alias) in the tag, and by
+    the canonical names in a fingerprint (`Tag.canonical()`)."""
+    def build(as_box):
+        def b(self):
+            self.base = Box(30 * mm, 20 * mm, 10 * mm) if as_box else Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm)
+            a, c = (getattr(self.base, n) if as_box else canonical_ref(self.base, *Box.ALIASES[n]) for n in pair)
+            self.edge = (Fillet if kind == "fillet" else Chamfer)(2 * mm, edges_between=(a, c))
+        return b
+
+    one, two = evaluate(part(build(True))), evaluate(part(build(False)))
+    assert describe(one) == describe(two)
+
+
 def test_describe_names_box_faces_canonically():
     [entry] = describe(evaluate(Plate()))
     tags = {t for face in entry["faces"] for t in face["tags"]}
@@ -230,8 +246,41 @@ def _canonical_names(golden: dict) -> list[dict]:
     out = json.loads(json.dumps(golden["describe"]))
     for solid in out:
         for face in solid["faces"]:
-            face["tags"] = sorted(rename(t) for t in face["tags"])
+            face["tags"] = sorted(_resorted_pair(rename(t)) for t in face["tags"])
     return out
+
+
+def _top_level_split(text: str) -> list[str]:
+    """`text` split at its `, ` separators outside brackets."""
+    parts, depth, start = [], 0, 0
+    for i, c in enumerate(text):
+        depth += (c == "[") - (c == "]")
+        if depth == 0 and text.startswith(", ", i):
+            parts.append(text[start:i])
+            start = i + 2
+    return parts + [text[start:]]
+
+
+def _resorted_pair(tag: str) -> str:
+    """A renamed `x.face[a, b]` with its pair re-sorted by the new names,
+    as `Tag.canonical()` sorts a between-pair (by canonical strings)."""
+    if not tag.endswith("]"):
+        return tag
+    depth = 0
+    for i in range(len(tag) - 1, -1, -1):
+        depth += (tag[i] == "]") - (tag[i] == "[")
+        if depth == 0:
+            break
+    pair = _top_level_split(tag[i + 1:-1])
+    if len(pair) != 2:
+        return tag
+    return f"{tag[:i]}[{', '.join(sorted(_resorted_pair(p) for p in pair))}]"
+
+
+def test_resorting_a_renamed_pair():
+    assert _resorted_pair("p.f.face[p.b.side[-v], p.b.end]") == "p.f.face[p.b.end, p.b.side[-v]]"
+    assert _resorted_pair("p.b.side[+u]") == "p.b.side[+u]"
+    assert _resorted_pair("p.s.inner[p.b.end]") == "p.s.inner[p.b.end]"
 
 
 def _faces_sorted(entries: list[dict]) -> list[dict]:
@@ -261,20 +310,25 @@ def test_the_golden_mapping_renames_only_box_and_cylinder_roles():
 sizes = st.integers(2, 40).map(lambda n: n * 0.5)
 offsets = st.integers(-8, 8).map(lambda n: n * 0.5)
 turns = st.sampled_from([0, 15, 30, 45, 90, 135])
+ADJACENT = [("top", "front"), ("right", "top"), ("front", "right"), ("left", "bottom"), ("back", "left")]
 
 
 @given(
     base=st.tuples(sizes, sizes, sizes), tab=st.tuples(sizes, sizes, sizes),
     offset=st.tuples(offsets, offsets), turn=turns, lift=st.sampled_from([0, 1, -0.5]),
     on=st.sampled_from(["top", "bottom", "right", "left", "back", "front", "at"]),
-    tab_box_first=st.booleans(), cylinder=st.booleans(),
+    tab_box_first=st.booleans(), cylinder=st.booleans(), edge=st.sampled_from([None, "fillet", "chamfer"]),
+    pair=st.sampled_from(ADJACENT),
 )
 def test_box_and_extrude_rect_fingerprint_alike_at_random(base, tab, offset, turn, lift, on, tab_box_first,
-                                                        cylinder):
+                                                        cylinder, edge, pair):
     def build(as_box):
         def b(self):
             dx, dy, dz = (v * mm for v in base)
             self.base = Box(dx, dy, dz) if as_box else Extrude(Sketch.rect(dx, dy), dz)
+            if edge is not None:
+                a, c = (getattr(self.base, n) if as_box else canonical_ref(self.base, *Box.ALIASES[n]) for n in pair)
+                self.edge = (Fillet if edge == "fillet" else Chamfer)(0.2 * mm, edges_between=(a, c))
             u, v = (x * mm for x in offset)
             if on == "at":
                 place = lambda s: s.at(u, v, lift * mm, turn=turn * deg)  # noqa: E731
@@ -294,7 +348,7 @@ def test_box_and_extrude_rect_fingerprint_alike_at_random(base, tab, offset, tur
         try:
             return describe(evaluate(part(build(as_box))))
         except AicadError as err:  # a tab off the base: both spellings fail alike
-            return (err.code, str(err).replace("Extrude", "Box"))
+            return err.code  # messages name faces by alias or canonical name
 
     assert outcome(True) == outcome(False)
 
@@ -306,3 +360,30 @@ def test_a_path_names_a_box_face_by_either_name():
     assert resolve(p, "plate.base.top").tag == resolve(p, "plate.base.end").tag == p.base.end.tag
     assert resolve(p, "plate.post.start").tag == p.post.bottom.tag
     assert resolve(p, "plate.base.side").tag == p.base.side.tag
+
+
+def test_box_and_cylinder_get_every_field_an_extrude_sets():
+    """`Placed` goes through `Extrude.__init__`, so a field a later task
+    adds to `Extrude` (`taper`, ...) reaches `Box` and `Cylinder` too."""
+    extrude_fields = set(vars(Extrude(Sketch.rect(1 * mm, 1 * mm), 1 * mm)))
+    assert extrude_fields <= set(vars(Box(1 * mm, 1 * mm, 1 * mm)))
+    assert extrude_fields <= set(vars(Cylinder(1 * mm, 1 * mm)))
+
+
+def test_ref_of_keeps_the_keys_of_an_extrude_chamfers_faces():
+    from aicad.kernel.query import _derived_refs, _ref_of
+
+    class P(Part):
+        def build(self):
+            self.base = Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm)
+            self.bevel = Chamfer(1 * mm, edges_between=(self.base.end, self.base.side["+u"]))
+
+    p = P()
+    built = evaluate(p)
+    [ref] = _derived_refs(built, p.bevel)
+    a, b = ref.source
+    assert {(a.role, a.key), (b.role, b.key)} == {("end", None), ("side", "+u")}
+    assert ref.tag == p.bevel.between(p.base.end, p.base.side["+u"]).tag
+    assert len(built.faces(ref)) == 1
+    plain = _ref_of(Tag(p.base, "side", key="-v", index=None))
+    assert (plain.role, plain.key) == ("side", "-v") and str(plain) == "p.base.side[-v]"

@@ -209,20 +209,10 @@ class Placed(Extrude, Placeable):
     on = Placeable.on
     at = Placeable.at
 
-    def __init__(self, sketch: Sketch | None = None, depth: float | None = None):
-        super(Extrude, self).__init__()
-        self.sketch, self.depth, self.cut = sketch, depth, False
-
-    @property
-    def placement(self) -> Placement | None:
-        return self.sketch.placement if self.sketch is not None else None
-
-    @property
-    def on_ref(self) -> Ref | None:
-        return _face_on(self.placement)
-
-    def inputs(self) -> list[Ref]:
-        return _placement_refs(self, self.placement)
+    def __init__(self, sketch: Sketch | None = None, depth: float = 1.0):
+        # through Extrude.__init__, so every field an Extrude has reaches Box and
+        # Cylinder; the bare base (no sketch) is a 1mm square, for introspection
+        super().__init__(sketch if sketch is not None else Sketch.rect(1 * mm, 1 * mm), depth * mm)
 
     def _set_placement(self, p: Placement) -> "Placed":
         self._check_mutable()
@@ -257,10 +247,10 @@ class Box(Placed):
     }
 
     def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
-        super().__init__()
-        src = self._source
-        self.size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
-        self.sketch, self.depth = Sketch.rect(self.size[0] * mm, self.size[1] * mm), self.size[2]
+        src = caller_source()
+        size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
+        super().__init__(Sketch.rect(size[0] * mm, size[1] * mm), size[2])
+        self.size = size
 
 
 class Cylinder(Placed):
@@ -271,9 +261,10 @@ class Cylinder(Placed):
     ALIASES = {"top": ("end", None), "bottom": ("start", None)}
 
     def __init__(self, r: Quantity, h: Quantity):
-        super().__init__()
-        self.r, self.h = positive(r, "Cylinder r", self._source), positive(h, "Cylinder h", self._source)
-        self.sketch, self.depth = Sketch.circle(self.r * mm), self.h
+        src = caller_source()
+        r_mm, h_mm = positive(r, "Cylinder r", src), positive(h, "Cylinder h", src)
+        super().__init__(Sketch.circle(r_mm * mm), h_mm)
+        self.r, self.h = r_mm, h_mm
 
 
 class _EdgeFeature(Feature):

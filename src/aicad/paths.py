@@ -105,8 +105,8 @@ def _walk(root: Part, names: list[str]):
                 return None
             current = found
         elif isinstance(current, Feature):
-            if name not in type(current).ROLES:
-                return None
+            if name not in type(current).ROLES and name not in getattr(type(current), "CANONICAL_ROLES", ()):
+                return None  # a Box's or Cylinder's canonical `start`/`end`/`side` names its faces too
             current = Ref(current, name)
         else:  # a ref or a port: nothing below
             return None

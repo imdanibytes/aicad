@@ -347,8 +347,8 @@ def test_role_names_for_each_sketch_kind():
 
 def test_other_features_role_names_and_aliases():
     p = Pocketed().record()
-    assert p.base.role_names() == list(Box.ROLES)
-    assert p.base.aliases() == {} and p.pocket.aliases() == {}
+    assert p.base.role_names() == ["start", "end", "side[+u]", "side[-u]", "side[+v]", "side[-v]"]  # M2a Task 4
+    assert p.base.aliases()["top"] == "end" and p.pocket.aliases() == {}
 
 
 def test_extrude_inputs_are_its_sketchs_face_refs():

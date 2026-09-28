@@ -42,21 +42,59 @@ class Tag:
             and (self.index is None or self.index == concrete.index)
         )
 
-    def _path(self, role: str) -> str:
+    def __post_init__(self):
+        role, key = canonical_role(self.feature, self.role, self.key)
+        if (role, key) != (self.role, self.key):
+            object.__setattr__(self, "role", role)
+            object.__setattr__(self, "key", key)
+
+    def _path(self, role: str, key, canonical: bool) -> str:
         feature = f"{self.feature}" if self.index is None else f"{self.feature}[{self.index}]"
-        base = f"{feature}.{role}" if self.key is None else f"{feature}.{role}[{self.key}]"
+        base = f"{feature}.{role}" if key is None else f"{feature}.{role}[{key}]"
         if self.source is None:
             return base
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
-        return f"{base}[{', '.join(map(str, sources))}]"
+        names = (s.canonical() if canonical else str(s) for s in sources)
+        return f"{base}[{', '.join(names)}]"
 
     def __str__(self) -> str:
-        return self._path(self.role)
+        """The path by the name the feature's class shows: the alias of a
+        `Box`'s or `Cylinder`'s role (`base.top`, not `base.end`; spec
+        §3.4), else the canonical role."""
+        alias = display_role(self.feature, self.role, self.key)
+        if alias is not None:
+            return self._path(alias, None, False)
+        return self._path(self.role, self.key, False)
 
     def canonical(self) -> str:
-        """The path built from the canonical role name. Until role aliases
-        exist (M2a Task 4) every role is canonical, so this is `str()`."""
-        return self._path(self.role)
+        """The path by canonical role names, sources included
+        (`base.side[+u]`, not `base.right`): what fingerprints use (§5.4)."""
+        return self._path(self.role, self.key, True)
+
+
+def _aliases(feature) -> Mapping[str, tuple[str, "str | int | None"]]:
+    """`ALIASES` of `feature`'s class (alias -> (role, key)), or none."""
+    aliases = getattr(type(feature), "ALIASES", None)
+    return aliases if isinstance(aliases, Mapping) else {}
+
+
+def canonical_role(feature, role: str, key=None) -> tuple[str, "str | int | None"]:
+    """`(role, key)` with an alias of `feature`'s class replaced by the
+    role and key it names (`top` -> `("end", None)`, `right` ->
+    `("side", "+u")`); anything else unchanged."""
+    target = _aliases(feature).get(role)
+    if target is None or (key is not None and target[1] is not None):
+        return role, key
+    return target[0], target[1] if target[1] is not None else key
+
+
+def display_role(feature, role: str, key=None) -> str | None:
+    """The alias `feature`'s class shows for the canonical `(role, key)`,
+    or None when it has none."""
+    for alias, target in _aliases(feature).items():
+        if target == (role, key) and (key is None or type(key) is type(target[1])):
+            return alias
+    return None
 
 
 def _key_structure(key) -> tuple:

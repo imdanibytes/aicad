@@ -69,7 +69,7 @@ def test_describe_lists_faces_sorted_with_surface_area_centroid_normal_and_tags(
         assert face["surface"] == "GeomAbs_Plane"
         assert face["normal"] is not None
         assert isinstance(face["tags"], list) and face["tags"] == sorted(face["tags"])
-    top = next(f for f in faces if f["tags"] == ["block.body.top"])
+    top = next(f for f in faces if f["tags"] == ["block.body.end"])  # canonical names (M2a Task 4)
     assert top["normal"] == [0.0, 0.0, 1.0]
     assert top["area"] == 40 * 20
 

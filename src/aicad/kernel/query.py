@@ -396,14 +396,14 @@ def _ref_of(tag: Tag) -> Ref | None:
     derived role takes another number of sources than `tag` has (a shell's
     inner blend between two faces, which no path can name)."""
     if tag.source is None:
-        return Ref(tag.feature, tag.role)
+        return Ref(tag.feature, tag.role, key=tag.key, index=tag.index)
     sources = tag.source if isinstance(tag.source, tuple) else (tag.source,)
     if _derived_roles(tag.feature).get(tag.role) != len(sources):
         return None
     refs = [_ref_of(t) for t in sources]
     if any(r is None for r in refs):
         return None
-    return Ref(tag.feature, tag.role, refs[0] if len(refs) == 1 else tuple(refs))
+    return Ref(tag.feature, tag.role, refs[0] if len(refs) == 1 else tuple(refs), key=tag.key, index=tag.index)
 
 
 def _derived_refs(built: Built, feature: Feature) -> list[Ref]:

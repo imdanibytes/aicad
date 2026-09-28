@@ -346,6 +346,41 @@ def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, he
     return shape, roles
 
 
+def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int | None) -> tuple:
+    """A rect or circle sketch swept `depth` along +n, built as the OCCT box
+    or cylinder primitive (`BRepPrimAPI_MakeBox`/`MakeCylinder`, as
+    `box`/`cylinder` build them) rather than a prism: the same geometry,
+    tags and frames (the Task 1 spike, kill criterion 3), and the same
+    topology as a 1d `Box` or `Cylinder`, so their face order, the kernel's
+    behaviour on them (fillets, exports) and cached bodies stay as they
+    were (M2a Task 4). Faces are named by the sketch's roles: `start`
+    (on the sketch plane), `end`, and a rect's `side[key]` by the outward
+    normal of each side in the sketch frame (`+u` along u, ...)."""
+    kind, dims = sf.primitive
+    frame = sf.frame
+    if kind == "rect":
+        du, dv = dims["du"], dims["dv"]
+        mb = BRepPrimAPI_MakeBox(frame.ax2(-du / 2, -dv / 2), du, dv, depth)
+        shape = mb.Shape()
+        # OCCT's "Front" is local +X, "Left" local -Y, "Back" local -X, "Right" local +Y
+        faces = {
+            ("end", None): mb.TopFace(), ("start", None): mb.BottomFace(),
+            ("side", "+u"): mb.FrontFace(), ("side", "-u"): mb.BackFace(),
+            ("side", "+v"): mb.RightFace(), ("side", "-v"): mb.LeftFace(),
+        }
+    else:
+        shape = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*frame.n)), dims["r"], depth).Shape()
+        faces = {}
+        for face in faces_of(shape):
+            if not is_planar(face):
+                faces[("side", None)] = face
+            else:
+                offset = sum((c - o) * n for c, o, n in zip(centroid(face), frame.origin, frame.n))
+                faces[("start" if abs(offset) < 1e-9 else "end", None)] = face
+    roles = {FaceKey(face): Tag(feature, role, key=key, index=index) for (role, key), face in faces.items()}
+    return shape, roles
+
+
 def _prism_table(shape, roles: dict[FaceKey, Tag]) -> TagTable:
     return TagTable({FaceKey(f): frozenset({roles[FaceKey(f)]}) for f in faces_of(shape)})
 
@@ -360,7 +395,10 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
     _require_positive(feature, depth=depth)
     head = f"extrude depth={depth:g}mm failed"
     with _kernel_errors(feature, head):
-        shape, roles = _prism(feature, sf, tuple(depth * c for c in sf.frame.n), index, head)
+        if sf.primitive is not None:
+            shape, roles = _primitive_prism(feature, sf, depth, index)
+        else:
+            shape, roles = _prism(feature, sf, tuple(depth * c for c in sf.frame.n), index, head)
         # frames from the solid's own faces: a Generated face can come back
         # reversed relative to its orientation in the solid
         frames = {roles[FaceKey(f)]: face_frame(f) for f in faces_of(shape) if is_planar(f)}

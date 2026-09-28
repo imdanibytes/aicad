@@ -37,6 +37,9 @@ class SketchFace:
     face: TopoDS_Face
     edges: Mapping[Key, TopoDS_Edge]
     frame: Frame
+    # `(kind, dims)` of a rect or circle, which `ops.extrude` builds as the
+    # OCCT box or cylinder primitive (M2a Task 4), else None
+    primitive: tuple[str, Mapping[str, float]] | None = None
 
     def moved(self, trsf) -> "SketchFace":
         """This sketch carried by the rigid motion `trsf`: the face and each
@@ -47,6 +50,7 @@ class SketchFace:
             TopoDS.Face(self.face.Moved(loc)),
             {k: TopoDS.Edge(e.Moved(loc)) for k, e in self.edges.items()},
             self.frame.transformed(trsf),
+            self.primitive,
         )
 
 
@@ -117,4 +121,5 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFa
         raise
     except Exception as err:
         raise AicadError(f"{kind} sketch failed: {type(err).__name__}", code="feature-failed") from err
-    return SketchFace(face, edges, frame)
+    primitive = (kind, dict(dims)) if kind in ("rect", "circle") else None
+    return SketchFace(face, edges, frame, primitive)

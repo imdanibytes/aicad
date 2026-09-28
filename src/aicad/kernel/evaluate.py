@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Shell, _EdgeFeature
+from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.placement import Placement
 from aicad.core.part import Mate, Part, Port, mate_target
@@ -25,7 +25,7 @@ from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import (
-    DERIVED_ROLES, box, chamfer, compound, cylinder, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+    DERIVED_ROLES, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
 )
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
@@ -39,11 +39,10 @@ on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", defau
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
 
 
-# A primitive's roles that face each other: the sibling a missing face's
-# "did you mean" names (a placed box's `bottom` is fused away; its `top` is
-# the face on the far side).
-_OPPOSITE = {"top": "bottom", "bottom": "top", "front": "back", "back": "front", "left": "right", "right": "left",
-             "start": "end", "end": "start"}
+# An add extrude's canonical roles that face each other: the sibling a
+# missing face's "did you mean" names (a placed box's `bottom`, its `start`,
+# is fused away; its `top`, its `end`, is the face on the far side).
+_OPPOSITE = {"start": "end", "end": "start"}
 
 
 @dataclass
@@ -138,6 +137,7 @@ class Built:
         `no_face_message`). A role its feature never made (a through
         hole's `bottom`) is `never produced (...)`."""
         feature = ref.node
+        role = ref.tag.role  # canonical: a Box's `bottom` is its `start`
         cut = isinstance(feature, Extrude) and feature.cut
         try:
             faces = self.faces(ref)
@@ -146,21 +146,20 @@ class Built:
                 return "never produced (through holes have no bottom)"
             if isinstance(feature, Holes) and ref.role == "start":
                 return "never produced (a hole's start is its opening, which has no face)"
-            if cut and ref.role == "start":
+            if cut and role == "start":
                 return "never produced (a cut Extrude's start is its opening, which has no face)"
             return f"never produced ({feature} made no {ref.role} face)"
         cause = faces.cause
         placed_on = getattr(feature, "on_ref", None)
-        # the face a placed add feature stands on: a primitive's bottom, an add Extrude's start
-        base_role = "start" if isinstance(feature, Extrude) else "bottom"
-        merged = (cause is feature and placed_on is not None and ref.role == base_role and ref.source is None
-                  and not cut)
+        # the face a placed add Extrude (a Box or Cylinder too) stands on: its start (a primitive's bottom)
+        merged = (cause is feature and placed_on is not None and isinstance(feature, Extrude) and role == "start"
+                  and ref.source is None and not cut)
         if merged:
             # a placed primitive's bottom lies on the face it was placed on, and fused into it
             why = f"it was merged into {placed_on.node.path} when the feature was placed"
-        elif cause is feature and cut and ref.role == "end" and feature.depth is None:
+        elif cause is feature and cut and role == "end" and feature.depth is None:
             why = "never produced (a through cut has no floor)"
-        elif cause is feature and cut and ref.role == "end":
+        elif cause is feature and cut and role == "end":
             why = "never produced (the cut is at least as deep as the body, so it goes through)"
         elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
             why = "never produced (the holes are at least as deep as the body, so they go through)"
@@ -174,8 +173,8 @@ class Built:
         # names followed the placement, so the face the user meant (the one
         # pointing the way they expected) is most likely the other one. A face
         # a later feature consumed was there once; its opposite is no answer.
-        sibling = _OPPOSITE.get(ref.role) if merged else None
-        if sibling in type(feature).ROLES:
+        sibling = _OPPOSITE.get(role) if merged else None
+        if sibling is not None:
             other = Ref(feature, sibling)
             try:
                 if self.faces(other):
@@ -330,17 +329,6 @@ def _placed_frames(new: TaggedShape, feature: Feature, frame: Frame, height: flo
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
     datums = {} if datums is None else datums
-    if isinstance(feature, Box):
-        frame = placement_frame(body, datums, feature.placement, feature)
-        dx, dy, dz = feature.size
-        new = box(feature, dx, dy, dz, frame=frame.ax2(-dx / 2, -dy / 2))
-        new = _placed_frames(new, feature, frame, dz, "bottom", "top")
-        return new if body is None else fuse(body, new, feature)
-    if isinstance(feature, Cylinder):
-        frame = placement_frame(body, datums, feature.placement, feature)
-        new = cylinder(feature, feature.r, feature.h, at=frame.origin, axis=frame.n)
-        new = _placed_frames(new, feature, frame, feature.h, "bottom", "top")
-        return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Extrude):
         frame = placement_frame(body, datums, feature.placement, feature)
         sf = _sketch_face(feature, frame)

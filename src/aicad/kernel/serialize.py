@@ -57,7 +57,7 @@ from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.frames import Frame
 from aicad.kernel.tagged import LocalBody, TaggedShape
-from aicad.refs.tags import Tag, TagTable
+from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
 FORMAT = 4  # 3: adds "history"; 4: adds a tag's "key" and "index"
@@ -118,9 +118,13 @@ def _tag_json(tag: Tag, path_of) -> dict:
         source = [_tag_json(s, path_of) for s in source]
     elif source is not None:
         source = _tag_json(source, path_of)
-    out = {"f": path_of(tag.feature), "r": tag.role, "s": source}
-    if tag.key is not None:
-        out["key"] = tag.key
+    # A Box's or Cylinder's role is stored by its alias (`top`, not `end`), as
+    # it was before M2a, so a header reads the same; `Tag` maps it back on load.
+    alias = display_role(tag.feature, tag.role, tag.key)
+    role, key = (alias, None) if alias is not None else (tag.role, tag.key)
+    out = {"f": path_of(tag.feature), "r": role, "s": source}
+    if key is not None:
+        out["key"] = key
     if tag.index is not None:
         out["index"] = tag.index
     return out

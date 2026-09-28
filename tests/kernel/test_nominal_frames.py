@@ -10,7 +10,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import _flat_frame, evaluate
 from aicad.kernel.faces import bounds, centroid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
-from aicad.kernel.ops import box, moved
+from aicad.kernel.ops import box, extrude, moved
 from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag
 
@@ -278,10 +278,10 @@ def _drop_frames(monkeypatch):
     import aicad.kernel.evaluate as ev
 
     def frameless(*args, **kwargs):
-        made = box(*args, **kwargs)
+        made = extrude(*args, **kwargs)
         return TaggedShape(made.shape, made.table, {})
 
-    monkeypatch.setattr(ev, "box", frameless)
+    monkeypatch.setattr(ev, "extrude", frameless)  # a Box is an Extrude (M2a Task 4)
 
 
 def test_primitive_face_without_a_frame_is_a_missing_frame_error(monkeypatch):

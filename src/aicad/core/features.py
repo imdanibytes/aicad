@@ -62,56 +62,6 @@ def _face_on(placement: Placement | None) -> Ref | None:
     return placement.ref if placement is not None and isinstance(placement.ref, Ref) else None
 
 
-class Placed(Feature, Placeable):
-    """A primitive that is added to the part's body (spec §3.3). Without a
-    placement it sits on the owner's origin (the world XY plane, centred);
-    `.on(ref, offset=(u, v), lift=h, turn=a)` builds it in `ref`'s frame (a
-    planar face's nominal frame, a datum or an origin), offset along u and
-    v, raised along n and turned about n; `.at(x, y, z, turn)` is `.on()`
-    of the owner's origin. Its own (+x, +y, +z) land on (u, v, n)."""
-
-    def __init__(self):
-        super().__init__()
-        self.placement: Placement | None = None
-
-    def _set_placement(self, p: Placement) -> "Placed":
-        self._check_mutable()
-        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again
-        if self.placement is not None and _recording.get() is not None:
-            raise ModelError(
-                f"{type(self).__name__} is already placed (at {self.placement.source}); place it once, with one "
-                ".on() or .at()",
-                path=self.path, code="bad-feature-args", source=p.source,
-            )
-        self.placement = p
-        return self
-
-    @property
-    def on_ref(self) -> Ref | None:
-        """The face this feature is placed on, if it is placed on a face."""
-        return _face_on(self.placement)
-
-    def inputs(self) -> list[Ref]:
-        return _placement_refs(self, self.placement)
-
-
-class Box(Placed):
-    ROLES = ("top", "bottom", "front", "back", "left", "right")
-
-    def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
-        super().__init__()
-        src = self._source
-        self.size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
-
-
-class Cylinder(Placed):
-    ROLES = ("side", "top", "bottom")
-
-    def __init__(self, r: Quantity, h: Quantity):
-        super().__init__()
-        self.r, self.h = positive(r, "Cylinder r", self._source), positive(h, "Cylinder h", self._source)
-
-
 class Holes(Feature):
     """Holes drilled into a planar face, at `at` offsets (u, v) from the face
     centre in the face frame, along the face's inward normal.
@@ -239,6 +189,91 @@ class Extrude(Feature):
 
     def inputs(self) -> list[Ref]:
         return _placement_refs(self, self.sketch.placement)
+
+
+class Placed(Extrude, Placeable):
+    """The shared base of `Box` and `Cylinder`: an `Extrude` of a fixed sketch, placed like a feature (spec §3.3,
+    §3.4): without a placement it sits on the owner's origin, centred;
+    `.on(ref, offset=(u, v), lift=h, turn=a)` builds it in `ref`'s frame
+    and `.at(x, y, z, turn)` on the owner's origin, as its sketch would be.
+    Its own (+x, +y, +z) land on (u, v, n).
+
+    Its old role names are permanent aliases (`ALIASES`: alias -> (role,
+    key)): one tag, two names. `Tag` normalises an alias to the canonical
+    role and shows the alias (display follows the feature class), and
+    fingerprints use the canonical name."""
+
+    ALIASES: dict[str, tuple[str, str | None]] = {}
+    CANONICAL_ROLES = ("start", "end", "side")
+
+    on = Placeable.on
+    at = Placeable.at
+
+    def __init__(self, sketch: Sketch | None = None, depth: float | None = None):
+        super(Extrude, self).__init__()
+        self.sketch, self.depth, self.cut = sketch, depth, False
+
+    @property
+    def placement(self) -> Placement | None:
+        return self.sketch.placement if self.sketch is not None else None
+
+    @property
+    def on_ref(self) -> Ref | None:
+        return _face_on(self.placement)
+
+    def inputs(self) -> list[Ref]:
+        return _placement_refs(self, self.placement)
+
+    def _set_placement(self, p: Placement) -> "Placed":
+        self._check_mutable()
+        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again
+        if self.placement is not None and _recording.get() is not None:
+            raise ModelError(
+                f"{type(self).__name__} is already placed (at {self.placement.source}); place it once, with one "
+                ".on() or .at()",
+                path=self.path, code="bad-feature-args", source=p.source,
+            )
+        self.sketch = self.sketch._set_placement(p)
+        return self
+
+    def __getattr__(self, name: str):
+        if name in ("start", "end"):
+            return Ref(self, name)
+        return super().__getattr__(name)
+
+    def aliases(self) -> dict[str, str]:
+        return {alias: role if key is None else f"{role}[{key}]" for alias, (role, key) in type(self).ALIASES.items()}
+
+
+class Box(Placed):
+    """`Box(dx, dy, dz)` is `Extrude(Sketch.rect(dx, dy), dz)` (spec §3.4).
+    Faces: `top`/`bottom` (`end`/`start`) and `right`, `left`, `back`,
+    `front` (`side[+u]`, `side[-u]`, `side[+v]`, `side[-v]`)."""
+
+    ROLES = ("top", "bottom", "front", "back", "left", "right")
+    ALIASES = {
+        "top": ("end", None), "bottom": ("start", None), "right": ("side", "+u"), "left": ("side", "-u"),
+        "back": ("side", "+v"), "front": ("side", "-v"),
+    }
+
+    def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
+        super().__init__()
+        src = self._source
+        self.size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
+        self.sketch, self.depth = Sketch.rect(self.size[0] * mm, self.size[1] * mm), self.size[2]
+
+
+class Cylinder(Placed):
+    """`Cylinder(r, h)` is `Extrude(Sketch.circle(r), h)` (spec §3.4).
+    Faces: `side`, `top`/`bottom` (`end`/`start`)."""
+
+    ROLES = ("side", "top", "bottom")
+    ALIASES = {"top": ("end", None), "bottom": ("start", None)}
+
+    def __init__(self, r: Quantity, h: Quantity):
+        super().__init__()
+        self.r, self.h = positive(r, "Cylinder r", self._source), positive(h, "Cylinder h", self._source)
+        self.sketch, self.depth = Sketch.circle(self.r * mm), self.h
 
 
 class _EdgeFeature(Feature):

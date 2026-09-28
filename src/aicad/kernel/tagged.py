@@ -77,3 +77,14 @@ class TaggedShape:
         key: str | int | None = None, index: int | None = None,
     ) -> FaceSet:
         return resolve(self.table, Tag(feature, role, source, key=key, index=index))
+
+
+@dataclass(frozen=True)
+class LocalBody:
+    """A part's own evaluation, in its own frame, before any placement: its
+    body (None: no body features) and its datum frames, keyed by
+    `(datum, index)` (`index` None for a single datum, else the instance of
+    a datum pattern). What the build cache stores for a part."""
+
+    body: TaggedShape | None
+    datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)

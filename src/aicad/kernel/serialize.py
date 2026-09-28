@@ -13,7 +13,8 @@ The header is
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
      "last_change": [[tag_json, feature_path], ...],
-     "history": [[tag_json, [feature_path, ...]], ...]}
+     "history": [[tag_json, [feature_path, ...]], ...],
+     "datums": [[datum_path, index, origin, u, v, n], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -24,6 +25,9 @@ The header is
   [tag_json, ...]}`, plus `"key"` (a sketch edge's key, a string or an
   int) and `"index"` (a pattern instance, an int), each left out when
   None; sources nest.
+- `datums` holds the part's datum frames (`LocalBody.datums`): `index` is
+  null for a single datum, else the pattern instance; a part with no body
+  keeps its datums too.
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -47,11 +51,12 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
+from aicad.core.datums import Datum
 from aicad.core.part import Part
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.frames import Frame
-from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.tagged import LocalBody, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 MAGIC = b"AICB"
@@ -180,12 +185,26 @@ def prune_frames(ts: TaggedShape) -> TaggedShape:
     return ts if len(frames) == len(ts.frames) else TaggedShape(ts.shape, ts.table, frames)
 
 
-def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> bytes:
-    """`ts` as bytes (see the module docstring); `None` (a part with no body
-    of its own) is stored too. Raises `cache-mismatch` if a tag's feature
-    has no path, or the tag table does not cover exactly the shape's faces."""
+def _frame_json(f: Frame) -> list[list[float]]:
+    return [list(map(float, v)) for v in (f.origin, f.u, f.v, f.n)]
+
+
+def _datums_json(datums, path_of) -> list:
+    rows = [[path_of(datum), index, *_frame_json(f)] for (datum, index), f in (datums or {}).items()]
+    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1]))
+
+
+def dump_tagged(
+    ts: TaggedShape | None, path_of: Callable[[Hashable], str],
+    datums: dict[tuple[Hashable, int | None], Frame] | None = None,
+) -> bytes:
+    """`ts` and the part's `datums` frames as bytes (see the module
+    docstring); `None` (a part with no body of its own) is stored too.
+    Raises `cache-mismatch` if a tag's feature or a datum has no path, or
+    the tag table does not cover exactly the shape's faces."""
     if ts is None:
-        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
+        return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                      "datums": _datums_json(datums, path_of)}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -198,7 +217,7 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
         raise _mismatch("the tag table does not list every face of the shape")
     live = ts.table.all_tags()
     frames = [
-        [_tag_json(tag, path_of), [list(map(float, v)) for v in (f.origin, f.u, f.v, f.n)]]
+        [_tag_json(tag, path_of), _frame_json(f)]
         for tag, f in ts.frames.items()
         if tag in live
     ]
@@ -212,6 +231,7 @@ def dump_tagged(ts: TaggedShape | None, path_of: Callable[[Hashable], str]) -> b
         "frames": sorted(frames, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "history": sorted(history, key=lambda e: json.dumps(e[0], sort_keys=True)),
+        "datums": _datums_json(datums, path_of),
     }
     return _pack(header, brep)
 
@@ -253,16 +273,37 @@ def _floats(values, n: int) -> tuple[float, ...]:
         raise SerializeError(f"expected numbers, got {values!r}") from err
 
 
-def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:
-    """The `TaggedShape` `data` holds, its tags resolved through `node_of`
-    (which raises `cache-mismatch` for an unknown path). Raises
-    `cache-corrupt` for bytes that are not a readable entry."""
+def _load_datums(rows, node_of) -> dict:
+    if not isinstance(rows, list):
+        raise SerializeError(f"malformed datums: {rows!r}")
+    datums = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6:
+            raise SerializeError(f"malformed datum: {row!r}")
+        path, index, *frame = row
+        if index is not None and type(index) is not int:
+            raise SerializeError(f"not a datum index: {index!r}")
+        datum = node_of(path)
+        if not isinstance(datum, Datum):
+            raise _mismatch(f"{path!r} is not a datum")
+        datums[(datum, index)] = Frame(*(_floats(x, 3) for x in frame))
+    return datums
+
+
+def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
+    """The `LocalBody` `data` holds: the body (None when the part has none)
+    and its datum frames, tags and datums resolved through `node_of` (which
+    raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
+    bytes that are not a readable entry."""
     header, brep = _unpack(data)
+    if "datums" not in header:
+        raise SerializeError("header lacks 'datums'")
+    datums = _load_datums(header["datums"], node_of)
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):
             raise SerializeError("an entry without a body has BRep bytes or faces")
-        return None
+        return LocalBody(None, datums)
     if body is not True or not brep:
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
@@ -293,4 +334,9 @@ def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape 
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return TaggedShape(shape, TagTable(faces, last_change, history), frames)
+    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums)
+
+
+def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:
+    """The body `data` holds (`load_local(data, node_of).body`)."""
+    return load_local(data, node_of).body

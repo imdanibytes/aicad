@@ -5,17 +5,12 @@ from aicad.errors import UnknownRoleError, caller_source
 
 
 class PatternMixin:
-    """A pattern of `count` instances. A subclass defines `count`,
-    `_instance(i)` (what `x[i]` returns) and `_NOUN` (`"datums"`)."""
+    """A pattern of `count` instances. A subclass defines `count` (a
+    property), `_instance(i)` (what `x[i]` returns) and `_NOUN`
+    (`"datums"`)."""
 
     _NOUN = "instances"
-
-    @property
-    def count(self) -> int:
-        raise NotImplementedError
-
-    def _instance(self, i: int):
-        raise NotImplementedError
+    count: int
 
     def indices(self) -> list[int]:
         return list(range(self.count))

@@ -16,14 +16,16 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
+from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Placed, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.part import Mate, Part, Port, mate_target
+from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cylinder, fillet, fuse, holes, moved, shell
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
 from aicad.profile import active_profile
 from aicad.refs.faceset import FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, UnknownReferenceError, resolve
 from aicad.refs.tags import Tag
@@ -46,13 +48,16 @@ class Built:
     this part or an ancestor); `local_body` is the same body as modelled, in
     the part's own frame, before any mate moved it. Each part is printed as
     modelled, so lints and the print checks use `local_body`; interference
-    and fit use `body`. `placement` maps local to world (None: not moved)."""
+    and fit use `body`. `placement` maps local to world (None: not moved).
+    `datums` holds this part's datum frames by `(datum, index)`, placed as
+    `body` is (`frame_of` finds any datum, origin or face in the tree)."""
 
     part: Part
     body: TaggedShape | None
     children: dict[str, "Built"] = field(default_factory=dict)
     local_body: TaggedShape | None = None
     placement: gp_Trsf | None = None
+    datums: dict[tuple[Datum, int | None], Frame] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -73,7 +78,7 @@ class Built:
             )
         return built
 
-    def _find_owner(self, ref: Ref) -> "Built | None":
+    def _find_owner(self, ref: "Ref | DatumRef") -> "Built | None":
         if ref.node.owner is self.part:
             return self
         for child in self.children.values():
@@ -81,6 +86,34 @@ class Built:
             if found is not None:
                 return found
         return None
+
+    def frame_of(self, ref: FrameRef) -> Frame:
+        """The placed frame of `ref`: a face ref's (its nominal frame, else
+        its centroid frame; a curved face is `not-planar`), an origin's (its
+        part's placement applied to the identity), a datum's or a datum
+        pattern instance's (`levels[2]`). A whole pattern is
+        `bad-feature-args`; a node outside this tree is `foreign-reference`."""
+        if isinstance(ref, Ref):
+            built = self.owner_of(ref)
+            return _flat_frame(built.body_of(ref), built.faces(ref), ref, ref.node)
+        refs = frame_refs(ref, "frame_of", None)
+        if len(refs) != 1:
+            hint = f"use {ref.name}[i]" if isinstance(ref, Datum) else "pass one of them"
+            raise ModelError(
+                f"{len(refs)} frames, where one is needed: {hint}", path=str(ref), code="bad-feature-args",
+            )
+        dref = refs[0]
+        built = self._find_owner(dref)
+        if built is None:
+            raise ModelError(
+                f"not part of {self.part.path}", path=str(dref), code="foreign-reference", source=dref.datum._source
+            )
+        if isinstance(dref.datum, Origin):
+            return WORLD if built.placement is None else WORLD.transformed(built.placement)
+        frame = built.datums.get((dref.datum, dref.index))
+        if frame is None:
+            raise ModelError(f"{dref} has no frame in {built.part.path}", path=str(dref), code="foreign-reference")
+        return frame
 
     def body_of(self, ref: Ref) -> TaggedShape | None:
         """The body of the part in this tree that owns `ref`."""
@@ -154,6 +187,7 @@ class Built:
             {name: child.moved(trsf) for name, child in self.children.items()},
             self.local_body,
             trsf if self.placement is None else trsf.Multiplied(self.placement),
+            {key: frame.transformed(trsf) for key, frame in self.datums.items()},
         )
 
 
@@ -294,23 +328,46 @@ def _port_frame(built: Built, port: Port) -> Frame:
         raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
 
 
-def _own_body(part: Part) -> TaggedShape | None:
-    """`part`'s own features, run in timeline order: its local body."""
+def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: Datum) -> Frame:
+    """The frame `datum` is built from, in the part's own coordinates, as
+    the part is at `datum`'s point in the timeline: an origin is the
+    identity, an earlier datum its frozen frame, a face ref its flat frame
+    on the body as it is now (nominal, else centroid; curved: `not-planar`)."""
+    if isinstance(ref, Ref):
+        return _flat_frame(body, _face(body, ref, datum), ref, datum)
+    (dref,) = frame_refs(ref, "plane", datum)
+    if isinstance(dref.datum, Origin):
+        return WORLD
+    frame = datums.get((dref.datum, dref.index))
+    if frame is None:  # the timeline check at record time rules this out
+        raise ModelError(f"{datum.path} uses {dref}, which has no frame yet", path=datum.path,
+                         code="timeline-order", source=datum._source)
+    return frame
+
+
+def _own_body(part: Part) -> LocalBody:
+    """`part`'s own features, run in timeline order: its local body, and the
+    frames of its datums, each computed when the timeline reaches it."""
     body = None
+    datums: dict[tuple[Datum, int | None], Frame] = {}
     hook = on_feature.get()
     for feature in part.features:
         if hook is not None:
             hook(feature)
         try:
-            body = _apply(feature, body)
+            if isinstance(feature, Datum):
+                frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature))
+                datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
+            else:
+                body = _apply(feature, body)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-    return body
+    return LocalBody(body, datums)
 
 
-def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedShape | None:
-    """`part`'s local body from `cache` if its key hits, else evaluated and
-    stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
+def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
+    """`part`'s local body and datum frames from `cache` if its key hits,
+    else evaluated and stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
     (a miss before its body is evaluated, so a failing part is listed).
 
     The key uses the profile `part` was recorded under; a part recorded
@@ -333,17 +390,17 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> TaggedSha
                 stats.setdefault("uncacheable", []).append((part, reason))
         else:
             key = cache.key(part, recorded, memo)
-    hit, body = cache.load(part, key) if key is not None else (False, None)
+    hit, local = cache.load(part, key) if key is not None else (False, None)
     # Listed before its own body runs, so a part whose body fails is a miss.
     if stats is not None:
         stats["hits" if hit else "misses"].append(part.path)
     if not hit:
-        body = _own_body(part)
-        if body is not None:
-            body = prune_frames(body)
+        local = _own_body(part)
+        if local.body is not None:
+            local = LocalBody(prune_frames(local.body), local.datums)
         if key is not None:
-            cache.store(part, key, body)
-    return body
+            cache.store(part, key, local)
+    return local
 
 
 def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
@@ -357,11 +414,11 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     if hook is not None:
         hook(part)
     if cache is None:
-        body = _own_body(part)
+        local = _own_body(part)
     else:
         _memo = {} if _memo is None else _memo
-        body = _cached_body(part, cache, stats, _memo)
-    built = Built(part, body)
+        local = _cached_body(part, cache, stats, _memo)
+    built = Built(part, local.body, datums=dict(local.datums))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for m in _mate_order(part):

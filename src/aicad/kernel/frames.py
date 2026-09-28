@@ -1,4 +1,5 @@
 """Local frames on planar faces, used to place features and mate parts."""
+import math
 from dataclasses import dataclass
 
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
@@ -43,6 +44,21 @@ class Frame:
         """Same origin, facing the other way (normal and u reversed)."""
         return Frame(self.origin, tuple(-x for x in self.u), self.v, tuple(-x for x in self.n))
 
+    def moved_along(self, dn: float) -> "Frame":
+        """The same axes, the origin moved `dn` along n."""
+        return Frame(self.point(dn=dn), self.u, self.v, self.n)
+
+    def turned(self, deg: float) -> "Frame":
+        """The same origin and n, u and v turned `deg` about n: right-handed,
+        counterclockwise as you face the frame from the n side."""
+        if deg == 0:
+            return self
+        a = math.radians(deg)
+        c, s = math.cos(a), math.sin(a)
+        u = tuple(c * x + s * y for x, y in zip(self.u, self.v))
+        v = tuple(-s * x + c * y for x, y in zip(self.u, self.v))
+        return Frame(self.origin, u, v, self.n)
+
     def transformed(self, trsf: gp_Trsf) -> "Frame":
         """This frame carried by the rigid motion `trsf`: the origin moves as
         a point, u, v and n turn as directions."""
@@ -54,14 +70,29 @@ class Frame:
 WORLD = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
+def _axes(n: Vec) -> tuple[Vec, Vec]:
+    """(u, v) for the unit normal `n` by the face-frame rule: v is +z
+    projected onto the plane, or +y when n is (nearly) along z; u = v x n."""
+    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
+    u = _unit(_cross(up, n))
+    return u, _cross(n, u)
+
+
 def face_frame(face) -> Frame:
     if not is_planar(face):
         raise AicadError("face_frame() needs a planar face", code="not-planar")
     n = plane_normal(face)
-    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
-    u = _unit(_cross(up, n))
-    v = _cross(n, u)
+    u, v = _axes(n)
     return Frame(centroid(face), u, v, n)
+
+
+def frame_from_normal(origin: Vec, n: Vec, turn_deg: float = 0.0) -> Frame:
+    """The frame at `origin` whose n is `n` (normalised), with u and v by the
+    face-frame rule (spec §5.2) in the node's own axes, then turned
+    `turn_deg` about n (`Datum.frame`)."""
+    n = _unit(tuple(float(c) for c in n))
+    u, v = _axes(n)
+    return Frame(tuple(float(c) for c in origin), u, v, n).turned(turn_deg)
 
 
 def mate_transform(anchor: Frame, moving: Frame) -> gp_Trsf:

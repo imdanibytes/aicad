@@ -49,7 +49,9 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
-    "extrude_cut": frozenset({"side", "end"}),  # pocket walls; a blind pocket's floor
+    # pocket walls; a blind pocket's floor; the ceiling under an overhang
+    # (a cut's `start`, M2 decision 2026-09-28)
+    "extrude_cut": frozenset({"side", "end", "start"}),
 }
 
 
@@ -321,11 +323,14 @@ def extrude_cut(
     After the cut, the tool's
     `side[key]` faces are the pocket's walls and its `end` the floor (blind
     only: a through tool's end lies outside the body and is dropped, so
-    `end` is known but has no face). Its `start` never survives, and is
-    not even known: the opening was never a face of the body. Walls have
-    no nominal frame (they are derived faces, like hole walls); the floor
-    has one (spec §5.2): the sketch frame moved `depth` along −n, n
-    unchanged (it points out of the pocket), u and v kept."""
+    `end` is known but has no face). Its `start` has a face only where
+    material stands over the opening: the pocket's ceiling under an
+    overhang, on the sketch plane facing −n; elsewhere it is never produced,
+    not even known (M2 decision, 2026-09-28). Walls have no nominal frame
+    (they are derived faces, like hole walls). The floor has one (spec
+    §5.2): the sketch frame moved `depth` along −n, n unchanged (it points
+    out of the pocket), u and v kept. A ceiling has the sketch frame
+    `flipped()`: facing −n, v kept, u reversed."""
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
@@ -348,6 +353,10 @@ def extrude_cut(
             {t: h for t, h in table.history.items() if t != opening},
         )
     frames = dict(result.frames)
+    if table.count(opening):
+        # material stands over the opening: that part of it is the pocket's
+        # ceiling, on the sketch plane facing -n (M2 decision, 2026-09-28)
+        frames[opening] = sf.frame.flipped()
     floor = Tag(feature, "end", index=index)
     if depth is not None and table.count(floor):
         f = sf.frame

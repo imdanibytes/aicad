@@ -179,7 +179,8 @@ def test_extrude_rejects_a_non_positive_depth():
 
 def test_extrude_roles_are_primitive_and_cut_roles_derived():
     assert "extrude" not in DERIVED_ROLES
-    assert DERIVED_ROLES["extrude_cut"] == frozenset({"side", "end"})
+    # start: a pocket's ceiling under an overhang (M2 decision, 2026-09-28)
+    assert DERIVED_ROLES["extrude_cut"] == frozenset({"side", "end", "start"})
 
 
 # --- cut extrude ------------------------------------------------------------------------------
@@ -430,3 +431,48 @@ def test_a_cut_tool_flush_with_the_face_leaves_no_skin():
             assert volume(p.shape) == pytest.approx(6000 - opening * (depth or 10), rel=1e-9), (kind, depth)
             assert area(one(p, "base", "top")) == pytest.approx(600 - opening, rel=1e-9), (kind, depth)
             assert not p.table.is_known(Tag("pk", "start")), (kind, depth)
+
+
+def test_an_overhang_ceiling_has_a_nominal_frame_and_takes_a_placement():
+    """A cut's `start` under an overhang (M2 decision, 2026-09-28) is a
+    registered role with a nominal frame: the sketch frame, facing -n
+    (flipped: v kept, u and n reversed). A feature placed on it builds from
+    that frame, with no `missing-frame`."""
+    b = _with_boss(base_box())
+    p = pocket(b, depth=3, du=4, dv=4)
+    frame = p.frames[Tag("pocket", "start")]
+    assert frame.origin == pytest.approx((0, 0, 10))
+    assert frame.n + frame.u + frame.v == pytest.approx(neg(Z) + neg(X) + Y)
+    ceiling = one(p, "pocket", "start")
+    assert plane_normal(ceiling) == pytest.approx(frame.n, abs=1e-9)
+    # a 1 x 1 x 1 stub hanging from the ceiling into the pocket, at (1, 0) in world
+    stub = extrude("stub", sketch_face("rect", {"du": 1, "dv": 1}, Frame(frame.point(-1.0, 0.0), frame.u, frame.v, frame.n)), 1)
+    placed = fuse(p, stub, "stub")
+    assert is_valid(placed.shape) and volume(placed.shape) == pytest.approx(volume(p.shape) + 1)
+    assert_plane(one(placed, "stub", "end"), neg(Z), 9, 2)
+    assert placed.frames[Tag("pocket", "start")] == frame
+
+
+def test_placing_on_an_overhang_ceiling_through_evaluate_has_no_missing_frame():
+    """The evaluator's anchor lookup (`_flat_frame`) takes the ceiling's
+    nominal frame; it never raises `missing-frame` for it."""
+    from aicad.kernel.evaluate import _flat_frame
+    from aicad.refs.faceset import resolve as resolve_ref
+
+    class Ref:
+        def __init__(self, tag):
+            self.tag = tag
+
+        def __str__(self):
+            return str(self.tag)
+
+    b = _with_boss(base_box())
+    p = pocket(b, depth=3, du=4, dv=4)
+    tag = Tag("pocket", "start")
+    frame = _flat_frame(p, resolve_ref(p.table, tag), Ref(tag), "stub")
+    assert frame == p.frames[tag]
+
+
+def test_a_clear_pocket_has_no_start_frame():
+    p = pocket(base_box())
+    assert Tag("pocket", "start") not in p.frames

@@ -1,0 +1,264 @@
+{
+ "describe": [
+  {
+   "bounds": [
+    -20.0,
+    -15.0,
+    0.0,
+    20.0,
+    15.0,
+    58.0
+   ],
+   "faces": [
+    {
+     "area": 60.318579,
+     "centroid": [
+      -10.0,
+      13.0,
+      33.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "wall_bracket.wall_screws.wall"
+     ]
+    },
+    {
+     "area": 60.318579,
+     "centroid": [
+      10.0,
+      13.0,
+      33.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "wall_bracket.wall_screws.wall"
+     ]
+    },
+    {
+     "area": 71.628313,
+     "centroid": [
+      -10.0,
+      -4.0,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "wall_bracket.inserts.wall"
+     ]
+    },
+    {
+     "area": 71.628313,
+     "centroid": [
+      10.0,
+      -4.0,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "wall_bracket.inserts.wall"
+     ]
+    },
+    {
+     "area": 188.495559,
+     "centroid": [
+      0.0,
+      9.909859,
+      9.090141
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "wall_bracket.corner.face[wall_bracket.base.top, wall_bracket.upright.front]",
+      "wall_bracket.corner.faces"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      -10.0,
+      -4.0,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.inserts.bottom"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      10.0,
+      -4.0,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.inserts.bottom"
+     ]
+    },
+    {
+     "area": 160.0,
+     "centroid": [
+      0.0,
+      13.0,
+      58.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.upright.top"
+     ]
+    },
+    {
+     "area": 320.0,
+     "centroid": [
+      0.0,
+      -15.0,
+      4.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.front"
+     ]
+    },
+    {
+     "area": 441.931417,
+     "centroid": [
+      -20.0,
+      5.928412,
+      17.144619
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.left",
+      "wall_bracket.upright.left"
+     ]
+    },
+    {
+     "area": 441.931417,
+     "centroid": [
+      20.0,
+      5.928412,
+      17.144619
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.right",
+      "wall_bracket.upright.right"
+     ]
+    },
+    {
+     "area": 894.867259,
+     "centroid": [
+      0.0,
+      -3.485957,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.top"
+     ]
+    },
+    {
+     "area": 1200.0,
+     "centroid": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.bottom"
+     ]
+    },
+    {
+     "area": 1843.808853,
+     "centroid": [
+      0.0,
+      11.0,
+      34.529443
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.upright.front"
+     ]
+    },
+    {
+     "area": 2283.808853,
+     "centroid": [
+      0.0,
+      15.0,
+      28.936613
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "wall_bracket.base.back",
+      "wall_bracket.upright.back"
+     ]
+    }
+   ],
+   "path": "wall_bracket",
+   "volume": 17389.235447
+  }
+ ],
+ "features": {
+  "wall_bracket.base": "Box",
+  "wall_bracket.corner": "Fillet",
+  "wall_bracket.inserts": "Holes",
+  "wall_bracket.upright": "Box",
+  "wall_bracket.wall_screws": "Holes"
+ }
+}

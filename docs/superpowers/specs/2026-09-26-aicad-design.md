@@ -1,7 +1,7 @@
 # aicad — AI-native parametric CAD: Design Spec
 
 **Date:** 2026-09-26
-**Status:** Draft for review
+**Status:** Draft for review. Revised 2026-09-28 for milestone 2 (placement and vocabulary): §1, §3, §4.2–4.4, §5.2, §6, §8, §10. Calls made while writing M2 down, beyond the design session's decisions, are marked *(M2 decision, confirmed 2026-09-28)* with their reason.
 **Name:** `aicad` is a placeholder.
 
 ## 1. Goal
@@ -14,17 +14,19 @@ The AI works on plain source files. A modeling "IDE" surface — exposed as both
 
 1. **Design intent as the vocabulary.** Parameters with units, hardware-aware helpers (`clearance(M3)`), named features. The AI edits intent, not raw coordinates.
 2. **A tight feedback loop.** Every build returns compact, structured diagnostics and test results tied to part paths and source lines. Renders highlight failures visually.
-3. **Stable semantic references (plumbing).** Faces/edges are addressed by feature + role (`self.base.top`), not indices, so edits don't silently retarget geometry.
+3. **Stable semantic references (plumbing).** Faces/edges are addressed by feature + role (`self.base.top`, `self.post.end`, `self.post.side["+u"]`), not indices, so edits don't silently retarget geometry.
 
 ### Invariants (non-negotiable)
 
 The main product risk is sliding into being "Python that makes STEP files." What makes aicad worth building is semantic intent, stable references, structured feedback, and editability by an AI. These rules protect that and must not be weakened for convenience:
 
 1. **`build()` records a feature graph; it never computes geometry directly.** The graph is what enables incremental rebuilds, diagnostics tied to features, inspection, and AI reasoning.
-2. **Strict encapsulation.** A parent uses only a child's ports and params. There is no "just this once" access to internal faces.
+2. **Strict encapsulation.** A parent uses only a child's ports and params, and places a child by its origin. There is no "just this once" access to internal faces or datums.
 3. **Feedback is structured and machine-actionable.** Every diagnostic and test result follows the schema in §4.3. Raw kernel errors never reach the agent as the primary message.
 4. **Perception tools are core, not extras.** `inspect`, `measure`, `query`, and `render` are how the AI perceives space. They get the same care as `build`.
 5. **Builds are deterministic by contract** (§5.4).
+6. **One physical piece per `Part`.** A `Part` is one body of one material made by one process; an `Assembly` has no body and only places parts. Joints position parts and never fuse them (§3.1, §3.6).
+7. **No silent geometric choice.** When a reference, placement or joint has more than one valid reading, aicad stops and lists the readings (`reference-cardinality`, `ambiguous-joint`); it never picks one.
 
 ### Success criteria
 
@@ -40,6 +42,7 @@ The main product risk is sliding into being "Python that makes STEP files." What
 - Slicing / print-time estimation
 - 2D drafting, BIM, Fusion 360 integration
 - A CLI→daemon connection (the CLI cold-starts each run)
+- A general joint solver (several port pairs solved together) and moving joints (revolute, slider): joints are rigid, one per child (§3.6)
 
 ## 2. Architecture
 
@@ -62,14 +65,17 @@ The main product risk is sliding into being "Python that makes STEP files." What
 
 ## 3. Core model
 
-### 3.1 `Part` — the single concept
+### 3.1 `Part` and `Assembly`
 
-Modeled on PyTorch's `nn.Module`. There is no separate assembly type: an assembly is a `Part` whose children are `Part`s.
+Modeled on PyTorch's `nn.Module`. There are two node kinds, both written as classes with params and a `build()` (milestone 2; before it, a `Part` could hold both features and child parts):
+
+- A **`Part`** is one physical piece: one body (a single valid solid), one material, one process. Its `build()` records features, datums and ports. It has no child parts.
+- An **`Assembly`** has no body of its own. Its `build()` records child parts and sub-assemblies, places them (§3.3) and joints them (§3.6), and may declare datums, ports and checks. It records no body features.
 
 | PyTorch | aicad |
 |---|---|
-| `nn.Module` | `Part` |
-| submodules as attributes | child parts / features as attributes, auto-named from the attribute name |
+| `nn.Module` | `Part` (a leaf with a body) or `Assembly` (a container) |
+| submodules as attributes | child parts / features / datums as attributes, auto-named from the attribute name |
 | `forward()` | `build()` |
 | `nn.Parameter` | typed, unit-aware params (`Length`, `Angle`, `Bolt`, …) |
 | `print(model)` | tree summary of parts, params, ports |
@@ -83,44 +89,274 @@ class Bracket(Part):
 
     def build(self):
         self.base = Box(self.width, 20*mm, self.wall)
-        self.upright = Box(self.width, self.wall, 30*mm).on(self.base.top, align="back")
-        self.mount = Holes(clearance(self.bolt), n=2, spacing=25*mm).through(self.base.top)
-        self.port("mount", self.base.bottom)
+        self.upright = Box(self.width, self.wall, 30*mm).on(self.base.top, offset=(0*mm, 10*mm - self.wall/2))
+        self.mount = Holes(clearance(self.bolt), at=[(-12*mm, 0*mm), (12*mm, 0*mm)]).through(self.base.top)
+        self.port("mount", self.mount, hardware=self.bolt)     # a hole-pattern port (§3.6)
         self.port("shelf", self.upright.front)
 
     def checks(self):
         yield min_wall()
 
-class Shelf(Part):
+class Shelf(Assembly):
     def build(self):
         self.left = Bracket()
-        self.right = Bracket(bolt=M4)
+        self.right = Bracket(bolt=M4).at(600*mm, 0*mm, 0*mm)
         self.board = Plank(length=600*mm)
-        mate(self.board.end_a, self.left.shelf)
-        mate(self.board.end_b, self.right.shelf)
+        joint(self.left.shelf, self.board.end_a)
 ```
+
+**What an `Assembly` may do** *(M2 decision, confirmed 2026-09-28: the list is closed, so "no body" is checkable)*:
+- declare params, `process` and `material` (defaults its children inherit; see below), and `checks()`;
+- assign child `Part`s and `Assembly`s, singly or as patterns (§3.5);
+- place a child with `.at()` or `.on()` (§3.3), or with `joint()` (§3.6); an unplaced child sits at the assembly's origin;
+- record datums (`Datum.offset`, `Datum.offsets`, `Datum.frame`), built from its own origin, its own datums, or a child's port;
+- declare ports: a datum or frame of its own, or a child's port forwarded (`self.port("mount", self.case.mount)`);
+- `allow()` lints for itself and its descendants.
+
+**What it may not do:** record a body feature (`Box`, `Cylinder`, `Extrude`, `Revolve`, `Loft`, `Holes`, `Fillet`, `Chamfer`, `Shell`, `Split`, `Draft`) (`assembly-feature`); cut or join across its children (model the hole in each part, aligned by a shared param or datum) *(M2 decision, confirmed 2026-09-28: a cross-part feature would edit a child's body from outside, which breaks encapsulation and the per-part cache)*; reference a child's faces, features or datums other than through ports (`encapsulation`). `fits(x, inside=self)` on an assembly is `needs-body`; `mass()` sums its parts; it has no lints of its own.
+
+**Migrating a `Part` with children** *(M2 decision, confirmed 2026-09-28: keep old files building through one deprecation window, then make the rule strict)*. Through M2 and M1e, a `Part` that assigns a child part still builds exactly as before (its own body, if any, stays fixed; its children are placed as in 1d), and the build reports one `deprecated` warning at its class line:
+- with no body features: `enclosure is a Part with child parts and no body: declare it class Enclosure(Assembly)`;
+- with body features too: `bracket_kit has a body and child parts: move the body into its own Part and make bracket_kit an Assembly`.
+
+From M3 it is the error `part-has-children`. The examples, README and guides use `Assembly` from M2c on.
 
 **Process and material.** A part declares how it is made and what of with two plain class attributes, `process` and `material` (both `None` by default). They are not params, so they cannot be overridden from the CLI:
 
 ```python
-class Assembly(Part):              # no process of its own: the project default applies
+class Kit(Assembly):               # no process of its own: the project default applies
     def build(self):
         self.frame = Frame()       # process = "cnc", material = "aluminium_6061"
         self.lid = Lid()           # process = "fdm", material = "petg"
         self.shelf = Shelf()       # process = "none", material = "pine"
 ```
 
-A part's *effective* process is its own `process`, else the nearest ancestor's, else the project default (`[project] process` in `project.toml`, §4.4), else `"none"`. The effective material resolves the same way (`[project] material`); with no material named anywhere, the part is the project's anonymous material (`[material] density`). The processes are a closed set, `fdm`, `sls`, `cnc` and `none` (`aicad.process.PROCESSES`); no feature, child, port or param may take either name (`reserved-name`); a part naming another kind is an `unknown-process` error, and a material that is neither built in nor defined in `project.toml` is `unknown-material` (§4.2), both at the line of the class that set it, and both checked once the tree is recorded, before any geometry is built. A value that is not a string is named by its type. The effective process picks the part's lints (§4.2) and the material its density for `mass()` (§6); `inspect` and the part tree show both for every part, and whether each is inherited (§4.3).
+A part's *effective* process is its own `process`, else the nearest ancestor's, else the project default (`[project] process` in `project.toml`, §4.4), else `"none"`. The effective material resolves the same way (`[project] material`); with no material named anywhere, the part is the project's anonymous material (`[material] density`). An `Assembly` may set both; they only pass down to its parts. The processes are a closed set, `fdm`, `sls`, `cnc` and `none` (`aicad.process.PROCESSES`); no feature, child, port or param may take either name (`reserved-name`); a part naming another kind is an `unknown-process` error, and a material that is neither built in nor defined in `project.toml` is `unknown-material` (§4.2), both at the line of the class that set it, and both checked once the tree is recorded, before any geometry is built. A value that is not a string is named by its type. The effective process picks the part's lints (§4.2) and the material its density for `mass()` (§6); `inspect` and the part tree show both for every part, and whether each is inherited (§4.3).
 
 ### 3.2 Rules
 
-- **Naming from attributes.** Assigning a feature or child part to `self.<name>` registers it with the stable path `<parent>.<name>`. The AI never invents IDs; all diagnostics, measurements, and selectors use these paths.
+- **Naming from attributes.** Assigning a feature, datum or child to `self.<name>` registers it with the stable path `<parent>.<name>`; a pattern's instances are `<parent>.<name>[i]` (§3.5). The AI never invents IDs; all diagnostics, measurements, and selectors use these paths.
 - **Params** are declared as annotated class attributes with defaults. They can be overridden at construction (`Bracket(bolt=M4)`) and addressed by path (`shelf.right.wall`). Values carry units; mixing incompatible units is an error.
-- **Encapsulation.** A parent may use only a child's **ports** and **params**, never its internal features or faces. Violations are a diagnostic error. The other way round, values flow from parent to child **only through params**: a part's `build()` may not read `self.owner` (an `owner-read` error), so everything a part's geometry depends on is in its own cache key (§5.3).
-- **Ports** are named interfaces declared with `self.port(name, ref)`: a face, frame, or hole pattern. `mate(a, b)` positions parts by connecting ports and checks compatibility.
-- **Convention:** one top-level part per file; plain Python imports between files.
+- **Encapsulation.** A parent may use only a child's **ports** and **params**, never its internal features, faces or datums; the one thing it knows about every child without a port is its origin, which `.at()` and `.on()` place *(M2 decision, confirmed 2026-09-28: placement needs a frame on every child, and the origin carries no geometry to leak; using a child's origin as a joint anchor or a datum base still needs `self.port("origin", self.origin)`)*. Violations are a diagnostic error. The other way round, values flow from parent to child **only through params**: a part's `build()` may not read `self.owner` (an `owner-read` error), so everything a part's geometry depends on is in its own cache key (§5.3).
+- **Ports** are named interfaces declared with `self.port(name, ref)`: a face, a datum, a frame, or a hole pattern (§3.6), optionally with `hardware=`. A parent sees only the ports a child declares; a child re-exposes a datum as `self.port("level3", self.levels[2])`. `joint(a, b)` positions parts by connecting ports and checks compatibility.
+- **Convention:** one top-level part or assembly per file; plain Python imports between files.
 - `build()` records a **feature graph** and does not compute geometry directly. The engine evaluates the graph (§5).
-- **Features.** `Box(dx, dy, dz)` and `Cylinder(r, h)` add material, on the world XY plane or `.on(face, offset=(u, v))` (face frames: §5.2); `Holes(diameter, depth=None, at=[(u, v)]).through(face)` drills; `Fillet(r, edges_of=face | edges_between=(a, b))` rounds edges; `Chamfer(d, edges_of=face | edges_between=(a, b))` bevels them by `d` on both faces (an equal-distance chamfer; a countersink is `Chamfer(d, edges_between=(plate.top, holes.wall))`, which applies to every hole of that `Holes` feature, so use one `Holes` per group); `Shell(openings, thickness)` hollows. `Fillet` and `Chamfer` take the same arguments and tag their faces the same way: `<feature>.faces`, and `<feature>.between(a, b)` for the face that replaced the a|b edge (§5.2).
+
+### 3.3 Origins, datums and placement
+
+**Origins.** Every `Part` and every `Assembly` has an origin datum, `self.origin`: a frame at (0, 0, 0) with u = +x, v = +y, n = +z in the node's own coordinates. `origin` is a reserved name. A part models its body around its own origin; an assembly places its children relative to its own origin, and its parent places it by that origin in turn. The root's origin is the world's.
+
+**Directions** are written as strings in the node's own axes, `"+x"`, `"-x"`, `"+y"`, `"-y"`, `"+z"`, `"-z"`, the same in Python and in paths *(M2 decision, confirmed 2026-09-28: one spelling everywhere, and axis names that never mean a face's u/v; the mirrored-offset bugs of the practice parts came from frame-relative guesses)*. A general direction is a 3-tuple in the node's axes.
+
+**Datums** are features with a frame and no geometry. They are graph nodes like any feature, in timeline order, and are the most robust reference kind: one built from params depends on no topology.
+- `Datum.offset(plane, h)`: a frame parallel to `plane` (a datum, a frame port, or one planar face by its nominal frame), moved `h` along its n; u and v as `plane`'s.
+- `Datum.offsets(plane, [h0, h1, …])`: a datum pattern, one datum per height, indexed like any pattern (`self.levels[2]`, §3.5).
+- `Datum.frame(ref=None, at=(u, v, n), normal="+z", turn=0*deg)`: a frame whose origin is `at` in `ref`'s frame (`ref` defaults to the owner's origin), whose n is `normal` in the node's axes, and whose u and v follow the face-frame rule of §5.2 in the node's axes (v is the node's +z projected onto the plane, or +y when n is ±z; u = v × n), then turned by `turn` about n. `Datum.frame(at=(0*mm, d/2, 0*mm), normal="+y")` is the frame of a box's back face: n +y, u −x, v +z.
+
+A datum based on a face uses that face's nominal frame (§5.2), so it is as stable as the face's frame; a datum on a derived face (no nominal frame) uses its centroid frame, and is as fragile as that. A datum can never be consumed or become empty.
+
+**Placement.** Features, sketches and child parts are placed by one of two methods (a feature or child with neither sits on its owner's origin, as a feature does on the world XY plane today):
+- `.on(ref, offset=(u, v), lift=0*mm, turn=0*deg)`: built in `ref`'s frame, `offset` along its u and v from its origin, raised `lift` along its n, turned `turn` about its n (right-handed: counterclockwise as you face the frame from the n side). `ref` is one planar face (its nominal frame), a datum, or, in an assembly, a child's port. The placed thing's own (+x, +y, +z) land on (u, v, n): a feature's `bottom`/`start` sits on the face and it grows along n. An assembly's `.on(ref)` of a child puts the child's origin frame onto `ref` the same way, frames co-directed, where a joint sets two faces against each other *(M2 decision, confirmed 2026-09-28: `.on()` means "build in this frame" for features and parts alike; facing is the joint's job)*. Existing `.on(face, offset=(u, v))` code is unchanged.
+- `.at(x, y, z=0*mm, turn=0*deg)`: shorthand for `.on(self.origin, offset=(x, y), lift=z, turn=turn)` of the owner. *(M2 decision, confirmed 2026-09-28: the decision's `at=(x, y, z)` is a method, not a keyword, so every placement is one chained call that reads like `.on()` and patterns chain after it.)*
+
+A child is placed once: by `.at()`/`.on()`, or by one joint (a second placement is `bad-joint`). A cut or add that `lift` leaves floating off the body is `invalid-solid`, as today.
+
+### 3.4 Features: sketches and operations
+
+Features add to, cut from, or modify the part's one body. There is no sketch constraint solver: sketches are parametric primitives with named edges.
+
+**Sketches** are 2D regions made by the `Sketch` constructors, placed like a feature (`.on()`, `.at()`, `.at_each()`), in their placement frame's (u, v) plane and centred on its origin. A sketch is a value, not a feature: it has no path, and its edges are named through the operation that sweeps them. (The name keeps them apart from the project profile of §4.4.)
+
+| sketch | edges (keys) | notes |
+|---|---|---|
+| `Sketch.rect(du, dv)` | `+u`, `-u`, `+v`, `-v` | the edge at the +u side is `+u`, and so on |
+| `Sketch.circle(r)` | one edge, no key | its swept face is plain `side` |
+| `Sketch.slot(length, width)` | `+u`, `-u` (the round ends), `+v`, `-v` (the flats) | overall length along u; `length > width` |
+| `Sketch.polygon(n, across_flats= \| across_corners=)` | `0` … `n-1` | regular; edge 0's outward normal is +u, numbered counterclockwise about n |
+| `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1` | edge i runs from point i to point i+1, the last closing to point 0, in the order given |
+| `Sketch.d_shape(d, across_flat)` | `arc`, `flat` | a D-shaft section; the flat faces +v; `0 < across_flat < d` |
+
+A sketch that is not one simple closed region (fewer than 3 points, self-intersecting, a zero size, a slot not longer than it is wide) is `invalid-sketch`, at the sketch's line.
+
+**Operations** sweep a sketch. Each names its faces in its own terms, which stay true in any orientation *(from the session: operation-relative names are history-trackable and removed the silent-orientation failures at the root)*:
+- `start`: the face at the sketch's position (OCCT `FirstShape`);
+- `end`: the far face (`LastShape`);
+- `side[key]`: the face swept by the sketch edge `key` (`Generated(edge)`); `side` alone is every side face. `self.post.side["+u"]` in Python, `post.side[+u]` in a path.
+
+| operation | makes | faces | notes |
+|---|---|---|---|
+| `Extrude(sketch, depth, taper=0*deg)` | a prism along the sketch frame's +n | `start`, `end`, `side[key]` | `taper=` arrives in M2b; `taper > 0` narrows toward `end`; a taper that closes the section before `depth` is `feature-failed`, naming the depth at which it closes |
+| `Extrude(sketch, depth=None, taper=0*deg, cut=True)` | a pocket along −n, into the material | `side[key]` (walls), `end` (floor, blind only) | `depth=None` cuts through everything; `start` (the opening) never has a face, as a through hole has no `bottom` *(M2 decision, confirmed 2026-09-28: a cut on a face goes into the material, as `Holes` does, so depths are always positive)* |
+| `Revolve(sketch, axis="v", angle=360*deg, cut=False)` | a solid of revolution about the sketch frame's u or v axis through its origin | `side[key]`; `start`, `end` only when `angle < 360deg` | the sketch must lie on one side of the axis (touching allowed), else `invalid-sketch`; an edge on the axis sweeps no face, so its `side[key]` is empty |
+| `Loft(sections, ruled=False, cut=False)` | a solid through ≥ 2 placed sketches, in order | `start` (first section), `end` (last), `side[key]` | per-key sides only when every section has the same edge keys (rect → rect); otherwise the sides are only `side`, and `side[key]` is `unknown-role` saying why *(M2 decision, confirmed 2026-09-28: a round-to-square transition is legitimate; only its per-edge names are undefined)* |
+
+**`Box` and `Cylinder`** stay, as shorthands: `Box(dx, dy, dz)` is `Extrude(Sketch.rect(dx, dy), dz)` and `Cylinder(r, h)` is `Extrude(Sketch.circle(r), h)`, with the same geometry, tags and frames. Their old role names are permanent aliases, not deprecated:
+
+| shorthand | alias | canonical |
+|---|---|---|
+| Box | `bottom`, `top` | `start`, `end` |
+| Box | `right`, `left`, `back`, `front` | `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` |
+| Cylinder | `bottom`, `top`, `side` | `start`, `end`, `side` |
+
+Both names resolve to the same faces. Messages and `inspect` name a `Box`'s or `Cylinder`'s faces by the alias, the vocabulary the author wrote *(M2 decision, confirmed 2026-09-28: a reader of `Box` code thinks in top/front; display follows the feature class)*, and list the canonical name beside it in `inspect`.
+
+**Scoped world selectors.** `feat.face("-z")` is the one face role of `feat` whose nominal normal is closest to the direction, in the part's own axes as modelled, within 45°. No such role, or two equally close, is `reference-cardinality`, listing each role with the direction it points. It resolves to a role at build time (`inspect` shows `post.face(-z) = post.start`), so it is deterministic and not a `fragile-reference`. *(M2 decision, confirmed 2026-09-28: part-local, never world-after-joints, so a joint that turns the part cannot retarget a reference inside it.)*
+
+**Holes, edges and shells** (as in milestone 1, extended):
+- `Holes(diameter, depth=None, at=[(u, v)]).through(face)` drills, through or blind. `.through()` of several faces (a pattern's `standoffs.top`) drills the `at` offsets on each face, and is itself a pattern with the same indices (`inserts[2].wall`). Overlapping holes in one `Holes` are fused into one tool before the cut, so they merge instead of failing `invalid-solid` (M2a).
+- `Fillet(r, edges_of=face | edges_between=(a, b))` rounds edges; `Chamfer(d, edges_of=… | edges_between=…)` bevels them by `d` on both faces (a countersink is `Chamfer(d, edges_between=(plate.top, holes.wall))`, applied to every hole of that `Holes` feature, so use one `Holes` per group). Both tag `<feature>.faces`, and `<feature>.between(a, b)` for the face that replaced the a|b edge (§5.2). Keyed sides work as faces: `edges_between=(post.side["+u"], post.side["+v"])`.
+- `Shell(openings, thickness)` hollows.
+
+**Split and Draft** (Fusion's face tools; they replace the furniture-specific `Taper` idea):
+- `Split(faces, at=datum)` splits each face in `faces` (a face ref, or a list of them) along the plane of `at` (a datum, or one planar face's nominal frame). The body's geometry is unchanged; only faces are added. Each face must be crossed by the plane, else `no-effect` naming the faces it misses. Each source tag keeps resolving, now to all its pieces.
+- The pieces are named by the `Split` feature, relative to the splitting plane's n *(M2 decision, confirmed 2026-09-28: named relative to the datum, not the world or the face, so they stay true in any orientation; the pieces are derived faces with a source, the same scheme as `shell.inner(...)` and `fillet.between(...)`)*: `self.split.above(ref)` is the piece(s) of `ref` on the n side of the plane, `self.split.below(ref)` the other side, and `self.split.above` / `self.split.below` all of them. Paths: `post.split.below[post.stock.side[+u]]`. A non-convex face may give several pieces on one side; the set says so.
+- `Draft(faces, angle, neutral=datum)` tilts each planar face in `faces` about the line where its plane meets the neutral plane. A positive `angle` moves the face into the material, more with distance from the neutral plane on either side, so the part narrows away from it *(M2 decision, confirmed 2026-09-28: a taper is the common case, and the rule needs no pull direction)*. A face parallel to the neutral plane, or an angle the neighbouring faces cannot follow, is `feature-failed` with the cause (§5.5). The drafted faces keep their tags and also carry `<draft>.faces`.
+
+A tapered leg is: extrude the section, `Split` the inner faces at a knee datum, `Draft` the pieces below it (§3.8).
+
+### 3.5 Patterns
+
+`.at_each(poses)` places copies of a feature, sketch or child part, in one call, as one graph node:
+- A pose is `(u, v)`, `(u, v, n)`, or `Pose(u, v, n=0*mm, turn=0*deg)`, relative to the placement it follows: after `.on(ref)`, in `ref`'s frame from the `.on()` point; alone, in the owner's origin frame. Helpers return pose lists: `grid(nu, nv, pitch_u, pitch_v)` (centred) and `polar(n, radius, start=0*deg)` (each pose turned to face out). `.on(pattern_ref)` places one instance on each element of a datum pattern or multi-face ref.
+- **Naming** *(M2 decision, confirmed 2026-09-28: 0-based in list order, Python's indexing; paths use the same index)*: the attribute names the pattern (`self.standoffs`), instances are `self.standoffs[i]` (`case.standoffs[2].top`), and a role on the pattern is the set over every instance (`self.standoffs.top`, 4 faces). Slices are allowed (`self.levels[1:]`) and read as a list; a pattern made from a slice numbers its own instances from 0. Inserting a pose shifts the later indices, as a list does; where instance identity matters, use separate attributes.
+- **Patterns of parts** share one class and one set of params: they are one cache key, so the body is built once. An override on a pattern applies to every instance (`bookshelf.posts.height=1500mm`); an indexed override (`posts[0].height`) is `bad-override` *(M2 decision, confirmed 2026-09-28: per-instance params would make instances different parts; give such a part its own attribute)*.
+- `inspect` lists a pattern once with its count, and each instance on request (`inspect … case.standoffs[2]`).
+
+### 3.6 Joints
+
+`joint(anchor, moving, offset=(u, v, n), turn=0*deg, flip=False)` (Fusion's term) positions the child that owns `moving` relative to `anchor`. It never fuses: each part keeps its own body, material and process, and checks such as `no_interference` see them apart.
+- **Where:** inside an assembly's `build()` (or, until M3, a deprecated `Part` with children). `anchor` is a datum or port of the assembly itself, or a port of a direct child; `moving` is a port of a direct child, possibly forwarded. Each child is placed at most once (`bad-joint`); chains are placed in dependency order and a loop is `joint-cycle`. There is no general solver: one joint places one child *(from the session: a multi-pair solve hides intent and can be ambiguous)*.
+- **Frames and offset** *(M2 decision, confirmed 2026-09-28: the conventions 1d's `mate` already uses, extended)*: ports are frames (a face's nominal frame, a datum, a frame, or a pattern's frame). By default the two frames face each other: the moving frame's origin lands on the anchor frame's point `offset` = (u, v, n) *in the anchor frame*, its n is the anchor's −n, its v is the anchor's v, and its u the anchor's −u. `turn` then rotates the moving part about the anchor's n (right-handed, as `.on()`); `flip=True` makes the frames coincide instead (n along the anchor's n, used to put a datum on a datum). A positive n offset leaves a gap.
+- **Compatibility:** if both ports declare hardware, they must take the same bolt (an M3 bolt joins an `M3_HEATSET` insert), or it is `port-mismatch`. A pattern port joins only a pattern port.
+
+**Hole-pattern ports.** `self.port(name, holes, face=None, hardware=None)` of a `Holes` feature is a pattern port: a frame at the centroid of the hole centres on the drilled face (the `.through()` faces, which must share one plane, else `bad-port`), with that face's u and v, plus the hole centres in that frame. `face=` puts the port on another planar face the holes pass through, parallel to the first (a through hole's far side: `face=self.board.bottom`).
+
+Joining two pattern ports aligns the frames as above and requires the moving points to land on the anchor points (within 1e-3 mm), given the facing frames:
+- The candidate `turn`s are the rotations about n that map one point set onto the other, found exactly (a rectangle has 2, a square 4, an asymmetric pattern 1).
+- None: `port-mismatch`, naming both patterns (`case.board: 4 holes 43 x 23mm; pcb.mount: 4 holes 45 x 23mm`).
+- More than one and no `turn=`: `ambiguous-joint`, listing them (`case.board and pcb.mount join at turn=0deg or turn=180deg; say which`). aicad never picks one.
+- A `turn=` that is not a candidate: `port-mismatch`, listing the candidates.
+- A pattern joint takes only an n offset (a spacer's gap); a u or v offset is `bad-joint` *(M2 decision, confirmed 2026-09-28: any in-plane offset would pull the holes out of line, which the joint exists to prevent)*.
+
+### 3.7 Compatibility and deprecations
+
+Existing code keeps building. The old spellings below are accepted and report one `deprecated` warning each (§4.2), at the line that used them, naming the new spelling:
+
+| old | new | until |
+|---|---|---|
+| `mate(anchor, moving)` | `joint(anchor, moving)` (same meaning, no offset) | removed in M3 |
+| a `Part` with child parts | `Assembly` (§3.1) | `part-has-children` error from M3 |
+| a tree port's `face` key (§4.3) | `ref` | removed with the next schema version |
+
+M3 is the first milestone after the evals (1e). *(M2 decision, confirmed 2026-09-28: one window, through M2 and 1e, removed in M3: the evals and guides use only the new names, and one window is enough for a pre-1.0 library.)* Not deprecated, and kept: `.on(face, offset=(u, v))`, every semantic tag and path, and the `Box`/`Cylinder` role names. The codes `bad-mate` and `mate-cycle` are renamed `bad-joint` and `joint-cycle` at once, with no alias *(M2 decision, confirmed 2026-09-28: a code is matched by tools that read the message too; two codes for one error would split the meta-test's lists)*.
+
+### 3.8 Examples
+
+**The bookshelf**, as an assembly of pine posts and shelves and a plywood back (replacing the 1d example's 16 leg segments):
+
+```python
+class Post(Part):
+    """A square post, floor to top. Its +u and +v faces taper over the foot;
+    the assembly turns each post so they face inward."""
+    material = "pine"
+    height: Length = 1600 * mm
+    section: Length = 40 * mm
+    foot: Length = 150 * mm           # the length of the taper
+    taper: Angle = 2 * deg
+
+    def build(self):
+        self.stock = Extrude(Sketch.rect(self.section, self.section), self.height)
+        self.knee = Datum.offset(self.origin, self.foot)
+        self.split = Split([self.stock.side["+u"], self.stock.side["+v"]], at=self.knee)
+        self.draft = Draft(self.split.below, self.taper, neutral=self.knee)
+
+
+class Shelf(Part):
+    material = "pine"
+    width: Length = 720 * mm
+    depth: Length = 300 * mm
+    thickness: Length = 18 * mm
+    cord_hole: Length = 0 * mm        # 0: no cord hole
+    cord_inset: Length = 30 * mm      # back edge to the hole's centre
+
+    def build(self):
+        self.board = Box(self.width, self.depth, self.thickness)
+        if self.cord_hole > 0 * mm:   # on top, v = +y is toward the back
+            at = (0 * mm, self.depth / 2 - self.cord_inset)
+            self.cord = Extrude(Sketch.circle(self.cord_hole / 2).on(self.board.top, offset=at), cut=True)
+            # or: Holes(self.cord_hole, at=[at]).through(self.board.top)
+
+
+class BackPanel(Part):
+    material = "plywood"
+    width: Length = 800 * mm
+    height: Length = 1450 * mm
+    thickness: Length = 6 * mm
+
+    def build(self):
+        self.sheet = Box(self.width, self.height, self.thickness)   # modelled flat; its +y ends up vertical
+        self.port("face", self.sheet.bottom)                        # n -z, u -x, v +y
+
+
+class Bookshelf(Assembly):
+    width: Length = 800 * mm
+    depth: Length = 300 * mm
+    height: Length = 1600 * mm         # floor to the top of the top shelf
+    board: Length = 18 * mm
+    post: Length = 40 * mm
+    foot: Length = 150 * mm            # floor to the bottom shelf's underside
+    SHELVES = 5
+
+    def undersides(self) -> list[Length]:
+        gap = (self.height - self.foot - self.SHELVES * self.board) / (self.SHELVES - 1)
+        return [self.foot + i * (gap + self.board) for i in range(self.SHELVES)]
+
+    def build(self):
+        u, v = self.width / 2 - self.post / 2, self.depth / 2 - self.post / 2
+        self.posts = Post(height=self.height, section=self.post, foot=self.foot).at_each([
+            Pose(-u, -v, turn=0 * deg), Pose(u, -v, turn=90 * deg),       # +u, +v faces turned to the middle
+            Pose(u, v, turn=180 * deg), Pose(-u, v, turn=270 * deg),
+        ])
+        self.levels = Datum.offsets(self.origin, self.undersides())
+        between = self.width - 2 * self.post
+        self.bottom = Shelf(width=between, depth=self.depth, thickness=self.board, cord_hole=35 * mm).on(self.levels[0])
+        self.shelves = Shelf(width=between, depth=self.depth, thickness=self.board).on(self.levels[1:])
+        self.back_plane = Datum.frame(at=(0 * mm, self.depth / 2, 0 * mm), normal="+y")   # n +y, u -x, v +z
+        span = self.height - self.foot
+        self.back = BackPanel(width=self.width, height=span)
+        joint(self.back_plane, self.back.face, offset=(0 * mm, self.foot + span / 2, 0 * mm))
+
+    def checks(self):
+        gap = self.undersides()[1] - self.undersides()[0] - self.board
+        yield check("a shelf gap takes a 300mm book", gap >= 300 * mm)
+        yield no_interference(self.back, self.posts)
+```
+
+Paths read as the design: `bookshelf.posts[2].stock.start` is a floor contact, `bookshelf.posts[0].split.below` the tapered faces, `bookshelf.levels[3]` a shelf underside, `bookshelf.back` a plywood part with its own mass and cut size.
+
+**The enclosure board, jointed by its hole pattern** (the centre post of the 1d example is gone):
+
+```python
+# Case.build: four standoffs as one pattern, an insert in each
+floor = self.cavity.inner(self.body.bottom)
+self.standoffs = Cylinder(self.boss_d / 2, self.standoff).on(floor).at_each(corners(self.hole_dx, self.hole_dy))
+self.inserts = Holes(*insert_hole(self.insert)).through(self.standoffs.top)
+self.port("board", self.inserts, hardware=self.insert)             # frame at the pattern centre, n +z
+
+# Pcb.build: the clearance holes, as a port on the board's underside
+self.mounting = Holes(clearance(self.bolt), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
+self.port("mount", self.mounting, face=self.board.bottom, hardware=self.bolt)
+
+class Enclosure(Assembly):
+    def build(self):
+        self.pcb = Pcb()
+        self.case = Case(...)                                       # sized from the pcb's params, as before
+        self.lid = Lid(...)
+        joint(self.case.board, self.pcb.mount, turn=0 * deg)        # 43 x 23mm fits at 0 or 180deg: say which
+        joint(self.case.rim, self.lid.seat)
+```
+
+With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; without `turn=`, with `ambiguous-joint`.
 
 ## 4. Intent, diagnostics, and tests
 
@@ -141,19 +377,21 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 **v1 diagnostics.** Every code aicad reports, with its level. Errors stop the build and cannot be allowed; warnings and info are the lints, reported on geometry that built, and can be allowed (see Suppression). `model-error` is only the default of the `ModelError` class: every place aicad raises one names a specific code below.
 
 *Errors from the geometry:*
-- `invalid-solid` (error): not a closed, valid manifold solid, e.g. a feature that does not touch the body or splits it into pieces
-- `no-effect` (error): a feature changed nothing, e.g. a hole cut into empty space
-- `feature-failed` (error): a kernel operation failed, e.g. a fillet or chamfer too large, rewritten as described in §5.5
-- `not-planar` (error): a placement, hole or mate needs a flat face and its reference resolved to a curved one
+- `invalid-solid` (error): not a closed, valid manifold solid, e.g. a feature that does not touch the body or splits it into pieces (a `Part` is one piece, §3.1)
+- `no-effect` (error): a feature changed nothing, e.g. a hole cut into empty space, or a `Split` whose plane misses a face it was given (the message names those faces)
+- `feature-failed` (error): a kernel operation failed, e.g. a fillet or chamfer too large, a taper that closes the section, a loft through crossing sections, a draft the neighbouring faces cannot follow; rewritten as described in §5.5
+- `not-planar` (error): a placement, hole, datum, split, draft or joint needs a flat face and its reference resolved to a curved one
 - `missing-frame` (error): a primitive face lost its nominal frame (§5.2)
 
 *Errors from references and structure:*
-- `reference-cardinality` (error): a reference resolved to a different number of faces/edges than the operation requires (§5.2)
+- `reference-cardinality` (error): a reference resolved to a different number of faces/edges than the operation requires (§5.2); also a scoped selector (`post.face("-z")`) that matches no role or two, listing each role with the direction it points
 - `unknown-reference` (error): no feature ever produced the reference
-- `encapsulation` (error): a parent reached into a child's internals, e.g. a feature used a child's face or port
-- `port-mismatch` (error): incompatible mated ports, e.g. an M4 bolt mated to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert mate
-- `unknown-role` (error): no such face role, feature, part or port
-- `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`) that names no part, feature, face or port in the recorded tree; the message suggests close matches, and for a `measure` path with brackets adds that the paths inside them must be full paths from the root
+- `encapsulation` (error): a parent reached into a child's internals, e.g. a feature used a child's face or port, or a joint or datum used a child's face, datum or origin that the child did not declare as a port
+- `port-mismatch` (error): incompatible jointed ports, e.g. an M4 bolt jointed to an M3 heat-set insert. Hardware is compared by the bolt it takes, so an M3 bolt and an `M3_HEATSET` insert join. For hole-pattern ports (§3.6): a pattern jointed to a non-pattern, two patterns whose points no turn maps onto each other (the message gives each pattern's count and spacing), or a `turn=` that is not one of the candidates (listed)
+- `ambiguous-joint` (error): a pattern joint that fits at more than one turn and was given no `turn=`; the message lists every `turn=` that fits (§3.6)
+- `bad-port` (error): `port()` of something that cannot be a port (a feature, a curved face, a part), or a hole-pattern port whose holes do not share one plane, or whose `face=` is not a planar face parallel to it
+- `unknown-role` (error): no such face role, feature, part or port; or a `side[key]` with a key the sketch does not have (the message lists its keys), or of a loft whose sections have different keys
+- `unknown-path` (error): a dotted path (`enclosure.lid.plate.top`, `enclosure.shell.inner[enclosure.base.bottom]`, `bookshelf.posts[2].stock.side[+u]`, `case.standoffs.face(-z)`) that names no part, feature, datum, face or port in the recorded tree, or an instance index past a pattern's end; the message suggests close matches, and for a `measure` path with brackets adds that the paths inside them must be full paths from the root
 - `bad-render-args` (error): `render()` given an unknown view, a bad image size, a malformed section (`{"plane": "xy"|"yz"|"xz", "offset": mm}`) or something it cannot highlight
 - `bad-expression` (error): a `measure` expression that does not parse (`distance(a.top`), names an unknown function, or passes a function something other than a path; the reply carries the 1-based column
 - `not-measurable` (error): a `measure` expression asks for a measure its target does not have: the diameter of a planar face, the normal of a curved one, the volume of a face set, the angle between a plane and a cylinder, anything of a failed build
@@ -163,16 +401,17 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `export-failed` (error): the kernel failed to mesh or write the export file
 - `bad-query` (error): a `query` selector that does not parse (`faces(a.plate, normal=+q)`), names an unknown filter, or passes `faces()` something other than a part
 - `duplicate-name` (error): a name assigned twice, or a node assigned under two names. A part's features, child parts, params and ports share one namespace, so a port cannot take a feature's, child's or param's name, nor the reverse
-- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param; or a part, feature or port was given a name `measure` reads as a property (`area`, `volume`, `mass`, `bbox`, `count`, `center`, `normal`, `diameter`, `radius`), which params and plain attributes may still use; or a feature, child part, port or param was named `process` or `material`, which a part may only set as a string class attribute (§3.1)
+- `reserved-name` (error): an attribute aicad defines on every node (`name`, `owner`, `path`, a part's `features`, ...) was assigned, or declared as a param; or a part, feature or port was given a name `measure` reads as a property (`area`, `volume`, `mass`, `bbox`, `count`, `center`, `normal`, `diameter`, `radius`), which params and plain attributes may still use; or a feature, child part, port or param was named `process` or `material`, which a part may only set as a string class attribute (§3.1); or anything was named `origin`, every node's own datum (§3.3)
 - `unassigned-feature` (error): a feature used a face of a feature not yet assigned to `self.<name>`
 - `timeline-order` (error): a feature uses a face of a feature that is not earlier in the timeline
 - `foreign-reference` (error): a reference resolved against a part tree it does not belong to
-- `bad-mate` (error): `mate()` outside `build()`, of something that is not a port, of a part to itself, or of a part another mate already places
-- `mate-cycle` (error): mates that place each other in a loop
+- `bad-joint` (error): `joint()` outside an assembly's `build()`, of something that is not a port or datum, of a part to itself, of a part already placed (by another joint, `.at()` or `.on()`), or a pattern joint with a u or v offset (§3.6). Named `bad-mate` before M2
+- `joint-cycle` (error): joints that place each other in a loop. Named `mate-cycle` before M2
+- `assembly-feature` (error): an `Assembly` recorded a body feature (§3.1); the message says to put it in a `Part`
 - `frozen-feature` (error): a feature changed (`.on()`, `.through()`, an attribute) after its part was recorded
 - `frozen-part` (error): a param or public attribute set on a recorded part from outside its own `build()` (§5.3)
 - `missing-build` (error): a `Part` subclass that does not define `build()`
-- `needs-body` (error): a feature, or a check, needs a body that the part does not have
+- `needs-body` (error): a feature, or a check, needs a body that the part does not have, e.g. `fits(x, inside=self)` in an `Assembly`
 - `unsupported-feature` (error): a feature type the kernel does not know how to evaluate
 - `model-error` (error): the `ModelError` default; no aicad raise site uses it
 
@@ -182,7 +421,8 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `bad-arithmetic` (error): quantity arithmetic that has no answer, e.g. `10*mm / 0`
 - `unknown-param` (error): a part constructed with a parameter it does not have
 - `unknown-hardware` (error): a catalog item or fit the catalog has no data for
-- `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` or `Chamfer` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, or `Holes` without `.through()`
+- `bad-feature-args` (error): a feature's arguments are wrong, e.g. `Fillet` or `Chamfer` without exactly one of `edges_of=`/`edges_between=`, a port or a non-reference where a face is expected, `Holes` without `.through()`, an add `Extrude` without a depth, a `Loft` with fewer than two sections, an empty `.at_each()`, a direction that is not one of `"+x"` … `"-z"` or a non-zero 3-tuple
+- `invalid-sketch` (error): a sketch that is not one simple closed region: fewer than 3 points, self-intersecting, a zero size, a slot not longer than it is wide, a D-shape's flat outside the circle, a revolve sketch crossing its axis (§3.4)
 - `bad-profile` (error): a malformed or invalid `project.toml`; the file is the error's `source`, the key its `path`
 - `unknown-process` (error): a part's `process` is not one of the kinds (`fdm`, `sls`, `cnc`, `none`), which the message lists; at the line of the class that set it (§3.1)
 - `unknown-material` (error): a part's `material` is neither built in nor defined as `[materials.<name>]` in `project.toml`; the message lists the known ones, at the line of the class that set it (§3.1)
@@ -202,7 +442,7 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `ambiguous-part` (error): the file defines several `Part` subclasses and no `__main_part__`
 - `no-part` (error): the file defines no `Part` subclass
 - `import-error` (error): the part file, or a module it imports, fails to import (a `SyntaxError` or `ImportError`, at the user's line)
-- `bad-override` (error): an override value that is not a quantity or catalog item of the parameter's kind
+- `bad-override` (error): an override value that is not a quantity or catalog item of the parameter's kind, or an override of one instance of a part pattern (`posts[0].height`; §3.5)
 - `bad-project-path` (error): `read_project_file()` of a path outside the project root, or of a file that cannot be read
 
 *Errors from the engine* (§5.4, §5.6):
@@ -219,19 +459,20 @@ A part's *effective* process is its own `process`, else the nearest ancestor's, 
 - `potential-overhang` (warning, heuristic, **fdm parts only**): a downward face is steeper than the `[fdm]` max overhang angle, relative to its print direction. This is a face-angle heuristic, not a printability verdict. It does not model bridges, local supports, or orientation choice.
 - `exceeds-build-volume` (warning, **fdm parts only**): the part, as modelled, is larger than the `[fdm]` build volume
 - `fragile-reference` (warning): a query selector was used where a tagged reference exists or could exist (not reported yet: query selectors do not exist yet)
-- `unused-port` (info): a child's port that no mate uses
+- `unused-port` (info): a child's port that no joint uses
 - `uncacheable-part` (info): a part could not be cached because a param, external attribute or class data attribute changed in place after it was recorded, or because a param, external or class data attribute is not plain data (the message names it) (§5.3)
 
 *Advisory* (never stops the build, and cannot itself be allowed):
+- `deprecated` (warning): an old spelling that still works (§3.7): `mate()`, or a `Part` with child parts. The message names the new spelling and the milestone that removes the old one, at the line that used it. One code for every deprecation *(M2 decision, confirmed 2026-09-28: easy to find, and one list to empty in M3)*.
 - `unused-allow` (info): an `allow(code, …)` that suppressed nothing in its scope during a build (including one shadowed by an inner allow of the same code). Its path is the allowing part, its source the `allow()` line, and the message names the code. It is only reported when the lints ran.
 - `override-kept` (info): a parent's `build()` set a child's param after an override had set it (`self.lid.thickness = 4 * mm` under the override `enclosure.lid.thickness=3mm`). The override wins, as it does over a constructor keyword (`Lid(thickness=4 * mm)`); the message names both values (`enclosure.lid.thickness: kept override 3mm; build() set 4mm`), at the `setattr` line. An override cannot apply to a child that was already used (recorded) before it was assigned to its parent: that is a `frozen-part` error naming the line that used it.
 - `override-overwritten` (info): the part's own `build()` replaced an overridden param (`self.thickness = max(self.thickness, 4 * mm)` under the override `lid.thickness=3mm`). Clamping like this is legitimate, so the new value applies; the message names both values (`enclosure.lid.thickness: override 3mm replaced by build() (4mm)`), at the `setattr` line. Setting the value the override already gave says nothing; a root part's own overrides count too.
 
-*Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`; the build cache's own `cache-corrupt` and `cache-mismatch`, which only ever become a cache miss; and `worker-error` (the build worker failed to start, broke the protocol, or hit an aicad bug). A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL`, `ADVISORY` in `aicad.diagnostics`), and another keeps every code in those lists named in this section.
+*Internal* codes mark an aicad bug or an abstract base class, never a user's modelling error: `error`, `reference`, `bad-check`, `bad-diagnostic`; the build cache's own `cache-corrupt` and `cache-mismatch`, which only ever become a cache miss; and `worker-error` (the build worker failed to start, broke the protocol, or hit an aicad bug). A meta-test keeps every code in the source in one of these lists (`ALLOWABLE`, `STOPPING`, `INTERNAL`, `ADVISORY` in `aicad.diagnostics`), and another keeps every code in those lists named in this section. From M3, `part-has-children` (error) replaces the `deprecated` warning for a `Part` with child parts (§3.7).
 
 **Suppression:** `self.allow("potential-overhang", reason="printed on its side")`. A reason is required and is shown in build output. An allow covers its part and its descendants; the innermost allow of a code wins.
 
-**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the `[fdm]` setting is used. These checks run whatever the part's process: the author asked for them. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is mated to, e.g. the standoff top a board rests on, and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board resting on four standoffs is mated to one, and the tops of the other three, plus the standoffs' sides where they meet those tops at the top edge, are left out too. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no mate joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body.
+**Part tests:** `checks()` yields checks. Built-in helpers are `min_wall(t=None)`, `max_overhang(a=None)`, `no_interference(a, b)`, `fits(x, inside=y, margin=m)`, and a generic `check(name, bool_expr)`. When an argument is omitted, the `[fdm]` setting is used. These checks run whatever the part's process: the author asked for them. Tests run recursively: testing a part tests all of its descendants. `fits(x, inside=y, margin=m)` requires `x` inside `y`'s bounding box and not interfering with it, and measures the margin as the distance from `x` to the faces of `y`, leaving out only intended contact. That is the faces of `y` that `x` is jointed to, e.g. the standoff tops a board rests on (every face of a pattern port), and faces that `x` touches only within the plane of such a face. Those are the coplanar supports: a board jointed to one standoff and resting on four leaves out the tops of the other three too, plus the standoffs' sides where they meet those tops at the top edge. Any other face that `x` touches is 0mm away, so a board pressed against a wall fails. If no joint joins `x` and `y`, nothing is left out. `inside=self` measures against the checking part's own body. `no_interference` and `fits` take a part, an assembly (all its bodies) or a part pattern (every instance).
 
 ### 4.3 Structured results
 
@@ -241,6 +482,13 @@ A check result's `code` is set when the check failed because of an error (the er
 
 *Structured form (schema 1, as built in milestone 1d):* `BuildResult.to_dict()` is `{"schema": 1, "ok": bool, "diagnostics": [...], "checks": [...], "cache": {"hits": [paths], "misses": [paths]} | null, "tree": {...} | null, "profile": {"process", "material"} | null}`, diagnostics sorted errors first. `profile` holds the project defaults a part falls back to (§4.4); it is null for a result that never loaded a profile (a loading failure the client synthesised, or a result made by hand).
 - A tree node (`aicad.tree.part_tree`) is `{path, class, source, params, process, material, ports, features, children}`. `process` and `material` are the part's effective ones, `{"value", "inherited", "from"}`, where `from` is `"own"`, the ancestor's path, or `"project"`; a material also has its `density` (left out when the name is unknown). The anonymous material (`[material] density`) reads `"default"`, as in `inspect` and `measure`.
+- *Milestone 2 adds to the tree node* (additive: the schema stays 1, and a reader of 1d's keys is unaffected) *(M2 decision, confirmed 2026-09-28: nothing is renamed or removed until the aliases go in M3, so the reply contract of §5.6 holds)*:
+  - `kind`: `"part"` or `"assembly"` (a deprecated `Part` with children reads `"part"`).
+  - `placement`: how the parent placed this node: `null` for the root; `{"by": "origin"}` (unplaced); `{"by": "at", "at": [q, q, q], "turn": q}`; `{"by": "on", "ref": path, "offset": [q, q], "lift": q, "turn": q}`; `{"by": "joint", "anchor": path, "moving": path, "offset": [q, q, q], "turn": q, "flip": bool}`; each with its `source`. `q` is a quantity.
+  - `features` include datums (`"type": "Datum"`; the implicit `origin` is not listed). A feature's `roles` are its instance's roles, keyed sides included (`["start", "end", "side[+u]", …]`), and a `Box` or `Cylinder` adds `"aliases": {"top": "end", …}`. A pattern feature adds `"count"`.
+  - A part pattern appears as one child per instance (`bookshelf.posts[0]` …), each with `"pattern": "bookshelf.posts"` and `"index"`.
+  - A port adds `"kind"` (`"face"`, `"datum"`, `"frame"`, `"pattern"`) and `"ref"` (the path it names). `"face"` keeps the same path for every kind, deprecated until the next schema version (§3.7). A pattern port adds `"count"`.
+- `BuildResult.to_dict()` adds `"guides"`: the URIs of the design guides that match the processes and materials in the tree (§6), `[]` when none do.
 - A diagnostic is `{"level", "code", "path", "source", "message", "measured", "expected", "location", "suppressed_reason"}`, plus `"cause"` and `"detail"` only when set (§5.5).
 - A check result is `{"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}`.
 - `source` is `"/abs/file.py:LINE"` (absolute) or `null`; `location` is `[x, y, z]` in mm or `null`.
@@ -306,28 +554,28 @@ The process and material affect only the lints, which are never cached, and `mas
 
 The profile passed to `build()` is the *active* profile for the whole run: recording, evaluation, lints and checks. Catalog helpers that take a profile (`clearance()`, `fit()`) default to it, and to `Profile()` outside a build.
 
-**Printed as modelled.** Each part is printed in the pose its own `build()` models it in, never in the pose a mate puts it in. The lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) and the `min_wall`/`max_overhang` checks therefore measure each part's body as modelled, before any mate moves it. A lid mated upside down onto its case is checked as it was modelled, and printed. Only reported locations are mapped into the assembly. `no_interference` and `fits` are about the assembly, so they measure the placed parts.
+**Printed as modelled.** Each part is printed in the pose its own `build()` models it in, in its own origin frame, never in the pose a placement or joint puts it in. The lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) and the `min_wall`/`max_overhang` checks therefore measure each part's body as modelled, before its assembly moves it. A lid jointed upside down onto its case is checked as it was modelled, and printed. Only reported locations are mapped into the assembly. `no_interference` and `fits` are about the assembly, so they measure the placed parts.
 
 ## 5. Engine
 
 ### 5.1 Pipeline
 
-load file → create the root `Part` with params and overrides → run `build()` recursively to produce the feature graph → evaluate features in the kernel adapter → tag topology → run diagnostics → run part tests → produce outputs (summary, renders, measurements, exports).
+load file → create the root `Part` or `Assembly` with params and overrides → run `build()` recursively to produce the feature graph → evaluate each part's features (datums included) in the kernel adapter, in its own origin frame → tag topology → place children (`.at()`, `.on()`, joints, in dependency order) → run diagnostics → run part tests → produce outputs (summary, renders, measurements, exports).
 
 ### 5.2 Stable references
 
 **This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
 
-- Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, and `Holes` produces `wall` (every hole wall) and, for blind holes, `bottom`.
-- **Derived roles are registered by op (decided in milestone 1c).** `ops.DERIVED_ROLES` maps each op that makes derived faces to its roles: `holes` → `{wall, bottom}`, `fillet` → `{faces, face}`, `chamfer` → `{faces, face}`, `shell` → `{inner, rim}`. It is keyed by op, not a flat set of role names, because a role name alone does not say whether a face is derived: a blind hole's `bottom` is derived, `Box.bottom` is a primitive face. A tag is derived when its feature's op lists its role, or when it has a `source`. A meta-test runs every public op and checks that each role it produces is a primitive's or registered for that op.
+- Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, `Holes` produces `wall` (every hole wall) and, for blind holes, `bottom`, and an `Extrude` produces `start`, `end` and `side[key]` (§3.4).
+- **Derived roles are registered by op (decided in milestone 1c).** `ops.DERIVED_ROLES` maps each op that makes derived faces to its roles: `holes` → `{wall, bottom}`, `fillet` → `{faces, face}`, `chamfer` → `{faces, face}`, `shell` → `{inner, rim}`; from M2, `extrude_cut`, `revolve_cut` and `loft_cut` → `{side, end}`, `split` → `{below, above}`, `draft` → `{faces}`. An add operation's `start`, `end` and `side` are primitive faces. It is keyed by op, not a flat set of role names, because a role name alone does not say whether a face is derived: a blind hole's `bottom` is derived, `Box.bottom` is a primitive face. A tag is derived when its feature's op lists its role, or when it has a `source`. A meta-test runs every public op and checks that each role it produces is a primitive's or registered for that op.
 - **Blind holes (milestone 1c).** `Holes(diameter, depth=None, at=None)`. With `depth=None` a hole goes through the body. With a `depth` it ends `depth` below the face in a flat face tagged `bottom`, a derived face. A depth that reaches the far side of the body (equal to its thickness or beyond) is a through hole there: the cut drops the tool's end, so that hole has no `bottom` face (`holes.bottom` then resolves to an empty set, naming the Holes feature). `depth` comes second, so `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
 - **How tags are represented (decided after milestone 0):**
-  - **Tags point at feature-graph objects, not names:** `Tag(feature=<node>, role, source=None)`. The feature is its node in the feature graph (§3.2), compared by identity. Renaming an attribute never re-keys internal tracking, and paths are never parsed.
+  - **Tags point at feature-graph objects, not names:** `Tag(feature=<node>, role, source=None, key=None, index=None)`. From M2, `key` is a sketch edge's key (`side[+u]`: `Tag(<post>, "side", key="+u")`) and `index` a pattern instance (`standoffs[2].top`: `Tag(<standoffs>, "top", index=2)`); an alias (`top` of a `Box`) is a second name for the same tag, not a second tag. The feature is its node in the feature graph (§3.2), compared by identity. Renaming an attribute never re-keys internal tracking, and paths are never parsed.
   - **Derived faces record where they came from in `source`,** which holds a tag, or a tuple of tags for faces between two others. Faces are never named by concatenating strings. Examples:
     - a shell's inner faces: `Tag(<shell>, "inner", source=Tag(<base>, "bottom"))`
     - a fillet face: `Tag(<round>, "face", source=(Tag(<base>, "top"), Tag(<base>, "front")))`
     - edges, and chamfers later, use the same pattern: an edge is where two tagged faces meet.
-  - **Paths are only a view of the tag.** The dotted path (`bracket.base.top`, `shell.inner[base.bottom]`) is computed from the graph and used only for display, for lookup (CLI/MCP arguments), and on disk. It is never used as an identity.
+  - **Paths are only a view of the tag.** The dotted path (`bracket.base.top`, `shell.inner[base.bottom]`, `standoffs[2].top`, `stock.side[+u]`) is computed from the graph and used only for display, for lookup (CLI/MCP arguments), and on disk. It is never used as an identity.
   - In the DSL, derived references read as methods: `self.shell.inner(self.base.bottom)` and `self.round.between(self.base.top, self.base.front)`.
   - An unknown reference reports the closest existing paths, to soften renames.
 - Tags are carried through booleans, fillets, chamfers, and shells using OpenCascade's modification history (Modified/Generated/Deleted).
@@ -340,13 +588,13 @@ load file → create the root `Part` with params and overrides → run `build()`
     - `measure`, `query` and `inspect` of such a ref say why (`Built.no_face_message`), keeping their codes (`measure`: `not-measurable`; `query`: an empty `faces` with a `note`; `inspect`: a `note`). A placed primitive's `bottom` fused into the face it was placed on reads `bookshelf.foot1.bottom has no face in the result: it was merged into bookshelf.shelf1 when the feature was placed; did you mean bookshelf.foot1.top?`: the opposite role is suggested when it has a face, since role names follow the placement (the face table above). A face a later feature consumed reads `... it was consumed by a later feature, <feature>`, with no suggestion.
 - Query selectors (`faces(normal=+Z, largest=True)`) are allowed as a fallback and produce `fragile-reference`.
 - **Anchoring uses nominal frames (decided during milestone 1a).**
-  - `.on()`, `Holes`, and mates locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
+  - `.on()`, `Holes`, datums and joints locate a face by its **nominal frame**: the frame (centre, u, v, n) the face had when its primitive created it. That frame is carried through every op and move.
   - Unrelated edits to the same face (a boss elsewhere on `base.top`, a hole, a fillet) therefore never shift existing holes or placements. This is exactly what the §8.5 modification tasks test.
   - Derived faces (fillet faces, hole walls and bottoms, shell rims and blends) have no nominal frame and fall back to the current face's centroid frame.
   - **Shell inner faces are the exception (milestone 1c).** An inner face offset from a single face with a nominal frame, `Tag(<shell>, "inner", source=<tag>)`, gets a nominal frame of its own: the source face's frame moved by the thickness along −n, then flipped so that n points out of the inner face (into the cavity). v is kept and u is reversed with n, so the frame stays right-handed; this matches the centroid frame's axes, so offsets on `inner(...)` read the same as before. Editing one feature placed on an inner face therefore no longer moves another one. Inner faces offset from a curved face, or blending between two faces, keep the centroid fallback.
   - Consequence: an inner side wall anchors at the *outer* wall's mid-height, not the cavity's. With a floor and an open top, an inner wall spans z = t..h, but its anchor sits at h/2, not (h+t)/2.
   - A face grown by a merge (e.g. two flush boxes fused) keeps each source tag's own nominal frame, so `.on(a.top)` and `.on(b.top)` anchor at the centres of `a` and `b` respectively, not at the merged face's centre.
-  - Frames move rigidly with their part. After a mate, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up".
+  - Frames move rigidly with their part. After a joint or placement, a child's in-plane orientation (u, v) is intrinsic to the part: it is rotated with it, not re-derived from world "up". Every frame is computed in its part's own origin frame; placing the part moves it.
 - **Face frames (documented after the Tier 1 practice parts).** A planar face's frame is `(origin, n, u, v)`: n is the outward normal, and the rule is **u is to your right as you face the face, v is up** (world +Z; world +Y for a horizontal face). So `u = v × n`, and (u, v, n) is right-handed (`kernel.frames.face_frame`). `.on(face, offset=(u, v))` and `Holes(at=[(u, v)])` offset along u and v from the origin (the nominal centre). The frames of each primitive's roles, for a feature in the default pose (no `.on()`, standing on the world XY plane):
 
   | feature | role | n | u | v |
@@ -369,11 +617,46 @@ load file → create the root `Part` with params and overrides → run `build()`
 
   A shell's inner face faces into the cavity, so its n and u are its outer face's reversed and its v is kept. **The frame, and so the role names, come from the feature's placed orientation, not the world.** A feature placed `.on(face)` is built in that face's frame: its `bottom` sits on the face and its `top` points along the face's n. So a Box placed `.on(x.bottom)` has its `top` pointing down (−z), and its `bottom` is fused into `x`. `inspect` shows this: a face ref gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists each role with the direction it points (`face foot1.top  n -z`), or why it has no face (§6).
 
+**Milestone 2 reference kinds.** Each is a new way a reference resolves; each gets the M0-style tests and fuzzing of §8.8 before anything is built on it.
+
+- **Datums** resolve to a frame, never to faces. `self.origin` is the part's own identity frame. `Datum.offset(plane, h)` is `plane`'s frame (a datum's, or a face's nominal frame) moved `h` along n; `Datum.frame(...)` is computed from its `ref`'s frame as §3.3 says. A datum is evaluated in timeline order with the features, so a face-based datum sees the face as it is at that point, and it is frozen from then on: a later feature on its face never moves it. A datum is never empty and never consumed. In a path it is `bookshelf.levels[3]`; `measure` gives its `.center` and `.normal`, `inspect` its frame.
+- **Operation tags** come from the builders' own history, as the M0 tags do:
+
+  | operation | builder (OCCT) | `start` | `end` | `side[key]` |
+  |---|---|---|---|---|
+  | `Extrude` | `BRepPrimAPI_MakePrism`; with `taper`, `LocOpe_DPrism` | `FirstShape()` | `LastShape()` | `Generated(edge)` / `Shapes(edge)` |
+  | `Revolve` | `BRepPrimAPI_MakeRevol` | `FirstShape()` (partial only) | `LastShape()` (partial only) | `Generated(edge)` |
+  | `Loft` | `BRepOffsetAPI_ThruSections` | `FirstShape()` | `LastShape()` | `GeneratedFace(edge)` of the first section's edge |
+
+  The sketch builds its wire with each edge mapped to its key before the sweep, so a side is named by key, never by edge order. For a loft, aicad orders every section's edges by key, so the builder pairs them by key. A cut operation builds the tool the same way, cuts it (`BRepAlgoAPI_Cut`), and carries the tool's tags across the cut: the tool's `side[key]` becomes the pocket wall, its `end` the floor; its `start` is left outside the body. Then booleans, fillets, chamfers and shells carry these tags as they carry any tag.
+- **Frames of operation faces.** An add operation's planar faces get nominal frames when they are made, by the face-frame rule, as a primitive's do. A cut's floor (`end`, blind) gets a nominal frame like a shell's inner face: the sketch's frame moved by the depth along −n, with n unchanged (it faces out of the pocket), so a feature placed on the floor keeps its place when an unrelated pocket changes. Pocket walls have no nominal frame (centroid fallback), like hole walls.
+- **Split pieces.** `Split` cuts each face with the datum's plane (`BOPAlgo_Splitter`, one face at a time) and reads the pieces from its `Modified(face)` history. Each piece keeps every tag of its source face (the set grows, as §5.2 "Split" says) and gains `Tag(<split>, "below" | "above", source=<the source tag>)` by which side of the plane its centroid lies. The pieces are derived faces with no nominal frame. The volume is unchanged (tested).
+- **Draft.** `BRepOffsetAPI_DraftAngle`; the drafted faces keep their tags through `Modified` and gain `Tag(<draft>, "faces")`. A tag whose every face was tilted drops its nominal frame and falls back to the centroid frame, which is not `missing-frame`: the plane really changed. A tag with an undrafted face left (a post's `side[+u]` above the knee) keeps its frame.
+- **Pattern instances.** Each instance is evaluated as its own feature application (or, for parts, its own placement of one cached body) and tagged with its `index`. `standoffs.top` is the union over instances; `standoffs[2].top` one instance. Indices come from the pose list, never from geometry, so a size change never renumbers them.
+- **Scoped selectors** (`feat.face("-z")`) resolve at build time against the nominal frames of `feat`'s own role tags, in the part's own origin frame, and are then an ordinary role reference. A role without a nominal frame takes part only through its current planar normal; curved roles never match.
+- **Port frames and joints.** A face port's frame is the face's nominal frame (or centroid frame); a datum or frame port is the datum's frame; a pattern port's frame is at the centroid of the hole centres on the drilled plane, with the drilled face's u and v. A joint moves the moving part by the rigid motion that takes its port frame onto the anchor frame turned and offset as §3.6 says (`mate_transform` of 1d, generalised: offset, turn, flip). Joint and placement transforms apply to whole parts and never touch a part's tags.
+
+Frames of the M2 roles, in the default pose (on the part's origin, no `.on()`):
+
+| feature | role | n | u | v |
+|---|---|---|---|---|
+| origin, `Datum.offset(origin, h)` | — | +z | +x | +y |
+| `Datum.frame(normal="+y")` | — | +y | −x | +z |
+| `Extrude(Sketch.rect)` | start | −z | −x | +y |
+| `Extrude(Sketch.rect)` | end | +z | +x | +y |
+| `Extrude(Sketch.rect)` | side[+u] / side[−u] | +x / −x | +y / −y | +z |
+| `Extrude(Sketch.rect)` | side[+v] / side[−v] | +y / −y | −x / +x | +z |
+| `Extrude(Sketch.circle)` | start / end | −z / +z | −x / +x | +y |
+| `Extrude(…, cut=True)` on a Box's top | end (floor) | +z | +x | +y |
+| `Extrude(…, cut=True)` on a Box's top | side[+u] (wall) | −x (into the pocket) | centroid frame | centroid frame |
+
+The `Extrude(Sketch.rect)` rows equal the `Box` rows above, since a `Box` is that extrude.
+
 ### 5.3 Caching
 
 *As built in milestone 1c (`aicad.cache`).*
 
-- **What is cached:** each part's own **local body**: its `TaggedShape` as modelled, before any mate moves it. Children come from their own entries, and mates are re-applied on every build, so moving a child re-runs no geometry. `build(part, cache=BuildCache(...))` and `build_file(..., cache=...)` use a cache; `BuildResult.cache` lists the hits and misses by part path, whenever a cache was given: a part whose own body fails is a miss, and a build that failed before evaluating (a loading error) has empty lists.
+- **What is cached:** each part's own **local body**: its `TaggedShape` as modelled, in its own origin frame, before any placement or joint moves it. Children come from their own entries, and placements and joints are re-applied on every build, so moving a child re-runs no geometry. An `Assembly` has no body; its entry is only its children's keys. The instances of a part pattern share one key, so the body is built once and placed N times. `build(part, cache=BuildCache(...))` and `build_file(..., cache=...)` use a cache; `BuildResult.cache` lists the hits and misses by part path, whenever a cache was given: a part whose own body fails is a miss, and a build that failed before evaluating (a loading error) has empty lists.
 - A part's cache key is a sha256 over JSON **key material** (`key_material()`), which holds:
   - the part class's qualname and the **load root** (the root `build_file`/`load_part_class` loaded it from, else `find_root()` of its file)
   - the source of the part's module **and its transitive project imports**:
@@ -422,12 +705,13 @@ Part files are plain Python, and v1 does not sandbox them. Instead, builds are *
 
 Kernel exceptions are caught at the feature boundary. They are rewritten to point at the part path and user source line, with a plain-language cause where one can be determined.
 
-Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success), `no-effect` (the op ran but changed nothing), or `not-planar` (a placement, hole or mate reference resolved to a curved face where a flat one is needed). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
+Kernel ops raise `KernelOpError` with a diagnostic `code`: `feature-failed` (the kernel could not do it, or returned an invalid solid while reporting success), `no-effect` (the op ran but changed nothing), or `not-planar` (a placement, hole, datum, split, draft or joint reference resolved to a curved face where a flat one is needed). Every OCCT call inside an op, including history queries made after building, is covered. Raw OCCT exceptions never escape an op.
 
 **Plain-language causes** (`aicad.kernel.explain`, milestone 1c). When an op fails, heuristics look at the input geometry for the likely reason and append it to the message; the diagnostic also carries it as `cause`. They name faces by their most specific tag and lengths with units, and they never raise (an explainer that fails gives no cause, and the message is unchanged):
 - fillet: an adjacent face narrower than the radius (`fillet r=5mm failed: adjacent face plate.left is only 3mm wide`);
 - shell: walls that leave no cavity, or an earlier fillet thinner than the wall;
 - cut or fuse with no effect: the tool's and the body's bounds (the tool does not reach the body, or lies inside it).
+- from M2b: a tapered extrude that closes (`taper 10deg closes a 40mm section 114mm from its start; depth is 150mm`); a loft whose sections cross or share a plane (naming the two); a draft face parallel to the neutral plane, or a draft angle steeper than a neighbouring face allows (naming it); a split plane that misses a face (`no-effect`, naming the face and the datum's offset from it).
 
 **Debug.** Raw kernel tracebacks are only shown on request: `build(..., debug=True)`, `build_file(..., debug=True)` and a worker request with `"debug": true` (the CLI's `--debug`, in 1d) give each error diagnostic made from an exception a `detail`, its formatted exception chain. When OCCT itself raised (a `Standard_Failure` inside an op), that raw kernel exception is in the chain. When a builder merely reported it was not done (`IsDone()` false, the common case, as for the too-large fillet), OCCT raised nothing, so the `KernelOpError` records the builder and its status (`builder_status`), and the detail starts with it: `OCCT: BRepFilletAPI_MakeFillet: IsDone()=False, NbFaultyContours()=4, faulty contours [1, 2, 3, 4]` (a fillet's faulty contours; their `StripeStatus` is not asked, because that query can segfault inside OCCT; a chamfer's builder reports `BRepFilletAPI_MakeChamfer: IsDone()=False`). The text form prints it under the row, indented. Without debug, `detail` is absent from `to_dict()` and the text form is unchanged.
 
@@ -464,12 +748,20 @@ As built in milestone 1d, the tools and commands are:
 |---|---|
 | `build(file, overrides?)` | a short part tree (as far as recording got, on failure too), diagnostics and check results. No images. |
 | `test(dir?, determinism?)` | every `parts/*.py` main part's build; a helper module with no part is skipped; the CLI exits 1 on any failure (CI-friendly) |
-| `inspect(file, path?)` | the part tree with params and their values, each part's process and material (and where each comes from), ports and features with source lines; or the part, feature, port or face at `path` |
-| `measure(file, expr)` | a value with units and where it was measured: `enclosure.lid.volume`, `enclosure.case.standoff1.top.center`, `distance(a.bottom, b.top)`, `angle(a, b)`, `bbox(x)`, `mass(x)` (per part material, §4.4); a bare part path also gives its process and material |
+| `inspect(file, path?)` | the part tree with params and their values, each part's process and material (and where each comes from), ports and features with source lines; or the part, feature, port or face at `path`. From M2a: each node's kind and placement, datums and their frames, patterns with their counts, a port's kind (and a pattern port's points), and what a scoped selector resolves to |
+| `measure(file, expr)` | a value with units and where it was measured: `enclosure.lid.volume`, `enclosure.case.standoff1.top.center`, `distance(a.bottom, b.top)`, `angle(a, b)`, `bbox(x)`, `mass(x)` (per part material, §4.4); a bare part path also gives its process and material. From M2a, paths take instances, keyed sides, selectors and datums (`case.standoffs[2].top.center`, `bookshelf.posts[0].stock.face(-z)`, `distance(bookshelf.levels[0], bookshelf.levels[1])`) |
 | `query(file, selector, render?)` | the faces a selector (`faces(enclosure.lid, normal=-z)`) matches, with their tags; with `render`, a highlighted picture |
 | `render(file, part?, views?, section?, highlight?, labels?, flip?)` | PNGs (default views: iso, front, top), diagnostics highlightable, optional numbered face labels with a legend, and section cuts |
 | `export(file, format, part?, out?)` | STL, 3MF or STEP files under `out/`; refused (`export-blocked`) while any unsuppressed `error` remains |
 | `catalog(query)` | hardware dimensions and the hole sizes to model under the project's profile; `lookup()` also matches aliases (`nut`, `screw`, `bolt`, `insert`, `heat-set`, `bearing`) |
+
+**Added in milestone 2** (M2a unless marked):
+- `render(highlight=[...])` of a datum, a frame port or a pattern port draws its frame as a triad (u red, v green, n blue) at its origin, since it has no faces to colour.
+- `aicad help features` (and the MCP resource `aicad://reference/features`) lists every feature and sketch with its arguments, its roles, their aliases and their default-pose frames, generated from the op registry and `ROLES`, so the list cannot drift from the code. The same text is in the README.
+- **Design guides (M2c).** Markdown files shipped in the package (`aicad/guides/<name>.md`), each with front matter naming the processes and materials it covers. A guide covers the structure a piece of that kind conventionally has, joinery and fasteners, rules of thumb (spans, walls, bend radii), and the idiomatic aicad pattern as code that builds (tested). The first two are `woodwork-casework` (process `none` or `cnc`; `pine`, `oak`, `plywood` and other woods) and `fdm-enclosures` (process `fdm`). Kits of process idioms (`wood.dado`) come later, as a separate package on the core vocabulary, not in core.
+  - MCP **resources**: `aicad://guides` (the index: name, title, processes, materials), `aicad://guides/<name>`, `aicad://reference/features`, and `aicad://reference/frames` (the frame conventions of §3.3 and §5.2).
+  - MCP **prompts**: `design` (`object`, `process?`, `material?`): choose the material and process, read the matching guide, decide the pieces (one `Part` per physical piece) and the `Assembly`, model, build, check and render, iterate. `review-structure` (`file`): compare a model's structure with the guides for its processes and materials, and list what departs from convention.
+  - A build reply lists the guides matching the tree's processes and materials: `"guides"` in the result (§4.3), and a last text line `guides: aicad://guides/woodwork-casework`. The CLI prints a guide with `aicad guide NAME`, and lists them with `aicad guide`.
 
 **Schema 1 at a glance** (the detail follows; §4.3 has the build result, §5.6 the worker's messages). Every structured reply carries `"schema": 1`:
 ```
@@ -552,6 +844,7 @@ my-enclosure/
 ```
 aicad/
   core/            Part, params and units, the v1 features, the feature graph   (pure Python)
+                   (M2: Assembly, datums, sketches, operations, patterns, joints)
   refs/            face tags, tag tables, face sets                                (pure Python)
   catalog/         hardware data; clearance(), insert_hole(), fit(), lookup()      (pure Python)
   kernel/          the only package importing OCP: evaluate, ops, lints, checks,
@@ -569,6 +862,7 @@ aicad/
   replies.py       the text forms the CLI and MCP share                            (pure Python)
   cli.py           the aicad command
   mcp_server.py    aicad mcp serve --stdio                                          (pure Python)
+  guides/          the design guides served as MCP resources (M2c)               (data)
 ```
 
 ## 8. Testing strategy (for aicad itself)
@@ -586,8 +880,27 @@ aicad/
      - **regression rate:** how often an edit breaks a diagnostic or test that previously passed. Tracked per edit across the run.
 6. **Front-end parity:** CLI and MCP results for the same action produce identical core results.
 7. **Property-based fuzzing (Hypothesis):** random sequences of ops at random sizes, checking after every step that the solid is valid, every face is tagged, no tag moves to another plane, and volume changes in the expected direction. A step may fail cleanly with `KernelOpError`, but nothing else. The normal suite runs a small derandomized profile. A long `fuzz` profile runs on demand, with `AICAD_FUZZ_TRACE=1` to log each program so a crash can be reproduced. Every minimized failure becomes a named regression case.
+8. **Every new reference kind gets M0-style tests and fuzzing before it is used** (milestone 2). The M0 table (§10) is the template: survive a cut, split, merge, delete, fillet, shell, and a ~20-set parameter sweep with zero silent retargets. Per kind:
+
+   | kind | reference tests (must hold across the sweep) | fuzz: added to the op pool, with invariants |
+   |---|---|---|
+   | datums (`origin`, `offset`, `offsets`, `frame`) | a datum from params moves only with its params; a face-based datum keeps its frame through later cuts, fillets and shells of that face; never empty | random datum chains; every frame is right-handed and unit; a face-based datum lies in its face's plane |
+   | `start` / `end` / `side[key]` (`Extrude`, taper, `Revolve`, `Loft`) | M0 scenarios 1–6 on each role; `side[key]` is the face whose outward normal is the key's direction, under random sizes, turns and tapers; a rect → rect loft keys its sides, a rect → circle loft gives `side` only | every face of the result tagged; each key's face lies on the plane swept by its edge; `start`/`end` on the sketch planes |
+   | cut operations | walls and floor tagged; through cuts have no `end`; the floor's nominal frame survives an unrelated pocket; overlapping `Holes` merge | volume decreases; no tool `start` tag survives in the body |
+   | `Box` / `Cylinder` aliases | `Box` and `Extrude(Sketch.rect)` give the same fingerprint (§5.4) and the same faces for each alias and canonical name | both spellings drawn at random give identical fingerprints |
+   | `Split` pieces | `below`/`above` lie on the right side of the plane under a sweep of datum heights; the source tag resolves to all pieces; volume unchanged | random splits of random faces; volume and validity unchanged; pieces cover the source face's area |
+   | `Draft` | drafted faces keep their tags and gain `draft.faces`; angle sweep of ±0.5–10°; frames dropped only for fully tilted tags | valid solid or a clean `feature-failed`; volume moves in the direction of the angle's sign |
+   | patterns | instance i keeps its index and faces across a sweep; adding a pose at the end adds only index n | random pose lists; count and index stable; the set ref is the union of instances |
+   | scoped selectors | `face(d)` resolves to the same role across a sweep and under any joint or placement turn of the part | agrees with a brute-force nominal-normal search |
+   | joints and placements | the moving port frame lands on the anchor frame at the offset, turn and flip within 1e-6 mm; chains independent of declaration order | random frames, offsets, turns and flips; the transform is rigid and proper |
+   | pattern joints | candidate turns equal a brute-force search; a spacing change is always `port-mismatch`; a rectangle without `turn=` is always `ambiguous-joint` | random point sets, including symmetric ones (square, regular polygon) |
+
+   A kind that needs geometric matching instead of history (the M0 fallback) in more than a few cases stops its milestone for review, as M0's kill criterion did.
+9. **Examples as tests.** Every example and every guide's code builds with no errors and no `deprecated` warnings in CI, and is checked for determinism (§5.4).
 
 ## 9. Decisions on the open questions
+
+- **Placement and vocabulary: settled in the design session of 2026-09-28** (`docs/superpowers/design-session-placement-briefing.md`, "Decisions"). Origins on every part and assembly, datums, operation-relative face names, `joint` with offsets and pattern ports, Fusion-style operations with `Split` and `Draft`, `Part` vs `Assembly`, and design guides as MCP resources. Specified in §3, §5.2 and §6, scheduled in §10 (milestone 2). Candidate C of the research (layout and members, process kits) is later, as a library on the core.
 
 - **Render backend: settled in milestone 1d** (`aicad.kernel.render`). OCCT tessellation (`BRepMesh_IncrementalMesh`, on a copy of each shape) plus a vectorised numpy z-buffer rasteriser, with Pillow writing the PNG. There is no VTK, OpenGL, GPU or display. The rejected option was offscreen VTK: a large dependency, and headless GL is fragile inside a worker process. The rasteriser is small, runs anywhere the worker does, and is byte-reproducible (serial meshing, a fixed order everywhere, z-buffer ties to the lower triangle, no PNG timestamp), so renders can be compared in tests. The cost is the lack of anti-aliasing, and a picture that is functional rather than pretty: flat Lambert shading, visible BRep edges, outlines, and hatched section faces. That is enough for an AI checking geometry.
 
@@ -630,7 +943,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **1b Feedback** | **first:** one error base for everything the AI sees (`code`, path, source line, measured/expected; reference errors name the feature that *used* the ref; no stray built-in exceptions). **Early:** nested assemblies (port forwarding, mating a child to the parent's own port). Then the §4.2 diagnostics, part-test helpers, structured results (§4.3), the printer profile, the catalog | `build` feedback as data |
 | **1c Engine** | the pipeline (§5.1), caching (§5.3), determinism (§5.4), error translation to source lines (§5.5), crash isolation in a worker process (§5.6) | fast, incremental, deterministic, crash-safe builds |
 | **1d IDE surface** | the CLI + MCP server: build, test, inspect, measure, query, render, export, catalog | the AI-facing tools |
-| **1e Evals** | the generation and modification tasks, and the metrics in §8.5 | evidence it works for an AI |
+| **1e Evals** | the generation and modification tasks, and the metrics in §8.5. *Runs after milestone 2* (below), against the M2 vocabulary | evidence it works for an AI |
 
 **Milestone 0 carry-overs into 1a** (from the final review):
 - chained-operation invariant tests (every face tagged, volume changes in the right direction, no tag moves to a face with a different normal or location)
@@ -703,7 +1016,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 
 **Milestone 1d: done** (2026-09-27). The CLI (`aicad`) and the MCP server (`aicad mcp serve --stdio`) serve `build`, `test`, `inspect`, `measure`, `query`, `render`, `export` and `catalog` as §6 describes, on the worker of §5.6 and reply schema 1. `README.md` covers installing aicad, a DSL example, the CLI and the Claude Code setup. `examples/` has a wall bracket and an enclosure project.
 
-**Milestone 1d carry-overs into 1e** (from the 1d reviews). 1e itself is the AI evals (§8.5); these are known gaps, none of which breaks a correct build:
+**Milestone 1d carry-overs into 1e** (from the 1d reviews). 1e itself is the AI evals (§8.5), now after milestone 2; these are known gaps, none of which breaks a correct build:
 - **The cache:**
   - mutable module globals are invisible to it. A module-level dict or list that a part reads, mutated between builds in the same worker, is not in the key (the key has the module's source bytes, not its state), so a stale body can be served. §5.3 lists this as unsupported; detect it, or key on the globals a recording reads.
   - `vars(profile)` (and `profile.__dict__`, `object.__getattribute__`) bypasses the profile-read recorder, so a field read that way is not keyed. It is documented as unsupported in part code (`aicad.profile`).
@@ -713,7 +1026,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - **`fits`:** the coplanar-contact rule still relies on OCCT's closest-point solutions (1b, above).
 - **Determinism:** the tolerance still compares faces in `describe()` order (1c, above).
 - **Wall thickness:** the `thin-wall` lint and `min_wall` measure only opposite flat faces, so a curved wall is invisible to them: the enclosure example's standoffs have 1.5mm walls round their insert holes, yet `min_wall` reports the thinnest wall as 2mm. A thin boss would pass unseen; measure cylinder-to-cylinder (and cylinder-to-plane) walls too.
-- **Mating:** `mate()` puts face centres together with no offset, so a board is centred on one support face. The enclosure example carries a centre post for this. An offset (or a hole-pattern port) would let a board be mated by its mounting holes.
+- ~~**Mating:** `mate()` puts face centres together with no offset, so a board is centred on one support face. The enclosure example carries a centre post for this. An offset (or a hole-pattern port) would let a board be mated by its mounting holes.~~ Moved into M2a: `joint()` offsets and hole-pattern ports (§3.6).
 - **Values:** `Bound` is not exported from `aicad`, so a user's `check(expected=...)` stays a string; quantity arithmetic has no length × length (area) products.
 - **`out` resolution:** a relative `out` is resolved against the working directory in the CLI but against `root` in MCP, so the same relative path can land in two different places depending on which surface ran it. Align them.
 - **Overrides and root-relative paths:** `inspect`, `render` and `export` take a root-relative child path (`lid.thickness`), but overrides do not accept one, so a caller must know the override key differs from the path it navigates by elsewhere.
@@ -726,4 +1039,35 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
   - further processes (laser cutting, woodworking) the same way: one `PROCESSES` entry plus its lints.
 - **Disk cache garbage collection:** the disk cache has no GC, so orphaned `.aicb` entries pile up after every aicad source change (the key changes, the old entry never gets cleaned up). Add eviction (LRU, or an age/size cap).
 
-**Later:** more primitives (sketch + extrude/revolve, chamfer variants, patterns), a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.
+**Milestone 2: placement and vocabulary.** The design session of 2026-09-28 (§9) turned the friction log and the practice reports into §3.1–3.8: every one of the twelve modelled objects built, but 8 of 10 practice parts could not express their conventional design (no subtractive shapes but round holes, no sketches or operations, placement only by `.on(face)`, no joint offset, no way to place a `Part`). Milestone 2 runs before the evals (1e), so they measure the vocabulary an agent will actually use. M2a comes first and includes the sketches and the cut `Extrude`, because the missing generic subtract was the most common gap (8 of 10 practice parts); `taper=` waits for M2b, since it uses a different builder (`LocOpe_DPrism`) whose history has not been checked. Each sub-milestone has its own plan, keeps every existing test passing (old spellings with `deprecated` warnings only), and adds the reference tests and fuzzing of §8.8 for each reference kind it introduces.
+
+| | Scope | Delivers |
+|---|---|---|
+| **M2a Foundation** | `Assembly` and the `Part`-with-children deprecation (§3.1); origins, `Datum.offset`/`offsets`/`frame`, `.at()`, `.on(…, lift, turn)` for features and children (§3.3); string directions; scoped selectors `feat.face(d)`; patterns `.at_each`, `Pose`, `grid`, `polar`, `.on(pattern)`, `Holes.through()` of several faces (§3.5); `joint()` with offset, turn and flip, `mate` as its deprecated alias, frame-valued and hole-pattern ports, `ambiguous-joint` (§3.6); sketches (`Sketch.rect`, `.circle`, `.slot`, `.polygon`, `.d_shape`) and `Extrude`, add and cut, without `taper=` (§3.4), after a short spike on the prism and cut histories of §5.2; `Box`/`Cylinder` as extrude shorthands with their aliases; merged overlapping `Holes`; the §4.2 codes of these (`invalid-sketch` included); the additive tree keys (§4.3); inspect/measure/render of datums, patterns and ports; `aicad help features` | parts placed by intent, assemblies of separate parts, and generic pockets, slots and sockets |
+| **M2b Shape vocabulary** | **first**, a spike on the remaining OCCT histories of §5.2 (`LocOpe_DPrism`, revol, `ThruSections`, `BOPAlgo_Splitter`, `DraftAngle`) with M0's kill criterion; then `Extrude(taper=)`, `Revolve`, `Loft` (§3.4), `Split` and `Draft`, and their §5.5 causes | the rest of the vocabulary: revolves, lofts, tapers |
+| **M2c Guides and practice** | the design guides, MCP resources and prompts, and guide pointers in build replies (§6); README and every example rewritten in the M2 vocabulary; a practice re-run | evidence the vocabulary expresses conventional designs |
+
+**M2a success criteria:**
+- The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
+- The bookshelf builds as an `Assembly` of 4 continuous `Box` posts (no taper yet), shelves `.on()` datum levels, and a plywood `BackPanel` part jointed with an offset; changing `height` moves every level and the panel with no other edit; `mass(bookshelf)` uses pine and plywood.
+- The 1d enclosure file, unchanged, still builds with `deprecated` warnings only (one for `mate`, one for the `Part` with children), and gives the same geometry fingerprint as before.
+- A 20-offset `.at_each` of a feature and of a part builds each body once (one cache miss per class).
+- The missing generic subtract is expressible, each as a test part in its conventional design: a hex socket (`Extrude(Sketch.polygon(6, across_flats=…), depth, cut=True)`, hex organizer), a snap slot and slotted holes (`Sketch.slot` cut; cable clip, shelf bracket, pillow block), a rectangular pocket and a groove (`Sketch.rect` cut; picture frame rebate, sliding box), a D-flat bore (`Sketch.d_shape` cut, knob), and a countersunk hole (`Chamfer` on `holes.wall`, wall hook).
+- Prism history spike: `start`, `end` and every `side[key]` are tagged from `MakePrism` history, not geometric matching, and a cut carries the tool's tags to its walls and floor, across the M0 scenarios; a failure stops M2a for review (M0's kill criterion).
+- `Box(…)` and `Extrude(Sketch.rect(…), …)` give identical fingerprints; every existing test and example builds unchanged.
+- The §8.8 rows for datums, patterns, scoped selectors, joints, pattern joints, operation tags of `Extrude`, cuts and the `Box`/`Cylinder` aliases pass, and the fuzz pool includes them.
+
+**M2b success criteria:**
+- Spike: every remaining role of the §5.2 builder table (tapered extrude, revolve, loft, split, draft) is tagged from history, not geometric matching, across the M0 scenarios. A failure here stops M2b for review (M0's kill criterion).
+- The bookshelf's posts are `Extrude` + `Split` + `Draft` (§3.8): each post's two inner faces taper over the foot, `posts[i].split.below` resolves to 2 faces per post, and a sweep of `foot` and `taper` keeps every reference.
+- The remaining practice-report gaps are expressible as their conventional design, each added as a test part: a chamfered stepped base (`Loft` or `Extrude(taper=)`, gridfinity), a revolved knob body with barrel ribs (`Revolve`, `polar` pattern), a tapered hub (flange), and mitred rails as four parts (picture frame).
+- The §8.8 rows for tapered extrudes, `Revolve`, `Loft`, split and draft pass, with their fuzz.
+
+**M2c success criteria:**
+- `aicad://guides`, `woodwork-casework` and `fdm-enclosures` served over MCP, with the `design` and `review-structure` prompts; each guide's code builds in CI; a build of the bookshelf lists `aicad://guides/woodwork-casework`.
+- README and `examples/` (wall bracket, enclosure, bookshelf, plus a revolved knob) use only M2 spellings: no `deprecated` warning anywhere in CI.
+- **Practice re-run:** fresh agents that see only the README, the examples, the CLI help and the MCP resources model the same ten practice parts plus the bookshelf and the enclosure, with the same report format as the tier 1 and tier 2 reports. Pass: every part builds and passes its checks; at least 9 of the 12 match their conventional design (bar confirmed by the user, 2026-09-28), and any that do not name a gap outside M2's scope (e.g. text); no silent wrong geometry from orientation; the furniture and the picture frame are assemblies of one part per piece. The reports go to `docs/superpowers/practice/m2/`, and the remaining friction feeds 1e and later work.
+
+**Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the tree port key `face` (with the next schema version).
+
+**Later:** Candidate C of the placement research (per-part layouts of named levels and grids, members along paths with end treatments), process kits (`aicad.wood`, `aicad.sheet`) as a separate package, `Sweep`, text and engraving, `Split` of a body, moving joints (revolute, slider) and a general joint solver, a cut list / bill of materials from the parts of an assembly, chamfer variants, a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.

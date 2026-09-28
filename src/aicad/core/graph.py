@@ -30,6 +30,7 @@ _WHY = {
     "name": ("it is the node's own name", "label"),
     "owner": ("it is the part the node belongs to", "holder"),
     "path": ("it is the node's dotted path", "route"),
+    "origin": ("it is every node's own origin datum", "base"),
 }
 
 # The names `measure` reads as a property at the end of a path

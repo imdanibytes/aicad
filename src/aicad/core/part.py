@@ -235,6 +235,19 @@ class Part(Node):
             return self._name or _snake(type(self).__name__)
         return f"{self._owner.path}.{self._name}"
 
+    @property
+    def origin(self):
+        """This part's origin datum (`aicad.core.datums.Origin`): the
+        identity frame in its own coordinates, path `<part>.origin`. Made
+        once, lazily; never in `features`, and `origin` is a reserved name."""
+        origin = self.__dict__.get("_origin")
+        if origin is None:
+            from aicad.core.datums import Origin  # datums imports this module
+
+            origin = Origin.of(self)
+            object.__setattr__(self, "_origin", origin)
+        return origin
+
     def build(self) -> None:
         raise ModelError(f"{type(self).__name__} must define build()", code="missing-build", source=self._source)
 
@@ -346,6 +359,8 @@ class Part(Node):
             feature.check_complete()
             for ref in feature.inputs():
                 self._check_local(ref, f"{feature.path} uses", feature._source)
+                if ref.node is self.__dict__.get("_origin"):
+                    continue  # the part's own origin precedes every feature
                 if position.get(id(ref.node), i) >= i:
                     raise ModelError(
                         f"{feature.path} uses {ref}, which is not earlier in the timeline", code="timeline-order",
@@ -424,7 +439,8 @@ class Part(Node):
                 f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
             )
         if owner is not self:
-            port = next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
+            port = (next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
+                    if isinstance(ref, Ref) else None)
             if port is not None and owner._owner is self:
                 # `self.child.port.ref`: the face of a child's port; features
                 # never use a child's faces, and `.ref` is no way around that.

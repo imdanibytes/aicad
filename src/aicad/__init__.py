@@ -15,6 +15,7 @@ _LAZY = {
     **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
     **dict.fromkeys(("CheckResult", "check", "fits", "max_overhang", "min_wall", "no_interference"), "aicad.checks"),
     **dict.fromkeys(("Box", "Chamfer", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
+    **dict.fromkeys(("Datum",), "aicad.core.datums"),
     **dict.fromkeys(("Part", "mate"), "aicad.core.part"),
     **dict.fromkeys(("Angle", "Length", "cm", "deg", "inch", "mm"), "aicad.core.units"),
     **dict.fromkeys(("Diagnostic", "format_result"), "aicad.diagnostics"),
@@ -24,7 +25,7 @@ _LAZY = {
 
 __all__ = [
     "Angle", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Cylinder",
-    "Diagnostic", "Fillet", "Holes", "Insert", "Length", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
+    "Datum", "Diagnostic", "Fillet", "Holes", "Insert", "Length", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
     "Shell", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "inch",
     "insert_hole", "lookup", "mate", "max_overhang", "min_wall", "mm", "no_interference", "read_project_file",
 ]

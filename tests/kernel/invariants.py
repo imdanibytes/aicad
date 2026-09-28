@@ -109,8 +109,12 @@ def _assert_on_plane(face, point, normal, what, tol=1e-6):
 
 def assert_keyed_sides_on_edge_planes(result, sf, feature):
     """Each planar `side[k]` face of `feature` lies in the plane its sketch
-    edge `k` sweeps: the edge's line, swept along the sketch normal n. (A
-    cut's tool is the sketch moved along n, which sweeps the same plane.)"""
+    edge `k` (the edge `sf.edges[k]` maps to) sweeps: the edge's line,
+    swept along the sketch normal n. This checks the *history*, that the
+    face tagged `side[k]` is the one swept from edge `k` and stays on its
+    plane; it does not check what a key means (that `+u` is the edge at
+    the +u side): the key → edge map is `sketch_face`'s, tested in
+    `test_prism_spike.py`."""
     from aicad.refs.tags import Tag
 
     n = sf.frame.n

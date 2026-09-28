@@ -179,8 +179,9 @@ def test_extrude_rejects_a_non_positive_depth():
 
 def test_extrude_roles_are_primitive_and_cut_roles_derived():
     assert "extrude" not in DERIVED_ROLES
-    # start: a pocket's ceiling under an overhang (M2 decision, 2026-09-28)
+    # start: a pocket's or hole's ceiling under an overhang (M2 decision, 2026-09-28)
     assert DERIVED_ROLES["extrude_cut"] == frozenset({"side", "end", "start"})
+    assert DERIVED_ROLES["holes"] == frozenset({"wall", "bottom", "start"})
 
 
 # --- cut extrude ------------------------------------------------------------------------------
@@ -228,7 +229,7 @@ def test_through_cut_has_walls_but_no_floor():
     assert p.table.is_known(Tag("slot", "end")) and p.table.count(Tag("slot", "end")) == 0
     assert p.table.count(Tag("slot", "side")) == 4
     assert_plane(one(p, "slot", "side", "+u"), neg(X), 5, 0)
-    assert Tag("slot", "end") not in p.frames or p.table.count(Tag("slot", "end")) == 0
+    assert Tag("slot", "end") not in p.frames  # a through cut has no floor, so no floor frame
     assert not any(t.feature == "slot" and t.role == "start" for t in p.table.all_tags())
 
 
@@ -390,6 +391,7 @@ def test_pocket_under_a_boss_leaves_the_boss_whole():
     b = _with_boss(base_box())
     p = pocket(b, depth=3, du=4, dv=4)
     assert is_valid(p.shape) and len(solids_of(p.shape)) == 1
+    assert all(tags for tags in p.table.faces.values())
     assert volume(b.shape) - volume(p.shape) == pytest.approx(4 * 4 * 3, rel=1e-9)
     assert_plane(one(p, "boss", "end"), Z, 12, 2)
     assert area(one(p, "boss", "end")) == pytest.approx(24)
@@ -401,12 +403,27 @@ def test_pocket_under_a_boss_leaves_the_boss_whole():
     assert area(start) == pytest.approx(2 * 4)
 
 
+def _assert_hole_ceiling(h):
+    """Every face is tagged; the part of the hole's opening the boss stands
+    over (the half x > 0 of the r=2 disc) is the holes' `start`: a ceiling on the
+    face's plane, facing -z, with the drilling frame flipped as its nominal
+    frame (M2 decision, 2026-09-28)."""
+    assert all(tags for tags in h.table.faces.values())
+    ceiling = one(h, "holes", "start")
+    assert_plane(ceiling, neg(Z), 10, 2)
+    assert area(ceiling) == pytest.approx(math.pi * 4 / 2, rel=1e-6)  # the boss covers x 0..6
+    frame = h.frames[Tag("holes", "start")]
+    assert frame.origin == pytest.approx((0, 0, 10))
+    assert frame.n + frame.u + frame.v == pytest.approx(neg(Z) + neg(X) + Y)
+
+
 def test_holes_beside_a_boss_leave_the_boss_whole():
     b = _with_boss(base_box(), at=(3.0, 0.0))
     h = holes(b, top_frame(b), 2, [(0.0, 0.0)], "holes")
     assert is_valid(h.shape) and len(solids_of(h.shape)) == 1
     assert volume(b.shape) - volume(h.shape) == pytest.approx(math.pi * 4 * 10, rel=1e-9)
     assert area(one(h, "boss", "end")) == pytest.approx(24)
+    _assert_hole_ceiling(h)
 
 
 def test_blind_holes_beside_a_boss_leave_the_boss_whole():
@@ -414,6 +431,7 @@ def test_blind_holes_beside_a_boss_leave_the_boss_whole():
     h = holes(b, top_frame(b), 2, [(0.0, 0.0)], "holes", depth=4)
     assert volume(b.shape) - volume(h.shape) == pytest.approx(math.pi * 4 * 4, rel=1e-9)
     assert_plane(one(h, "holes", "bottom"), Z, 6, 2)
+    _assert_hole_ceiling(h)
 
 
 def test_a_cut_tool_flush_with_the_face_leaves_no_skin():
@@ -476,3 +494,57 @@ def test_placing_on_an_overhang_ceiling_through_evaluate_has_no_missing_frame():
 def test_a_clear_pocket_has_no_start_frame():
     p = pocket(base_box())
     assert Tag("pocket", "start") not in p.frames
+
+
+def test_clear_holes_have_no_start():
+    """With nothing standing over them, holes never produce `start`: the
+    tag is not even known, and there is no ceiling frame."""
+    b = base_box()
+    for depth in (None, 4):
+        h = holes(b, top_frame(b), 2, [(0.0, 0.0), (8.0, 0.0)], "holes", depth=depth)
+        assert not h.table.is_known(Tag("holes", "start"))
+        assert Tag("holes", "start") not in h.frames
+
+
+# --- many holes: tools fused only where they overlap ----------------------------------------------
+
+
+def _grid(nu, nv, pitch):
+    return [(-12 + pitch * i, -7 + pitch * j) for i in range(nu) for j in range(nv)]
+
+
+@pytest.mark.parametrize("depth", [None, 4])
+def test_45_separate_holes_stay_fast_and_exact(depth):
+    """45 disjoint holes are cut from one compound of tools, as before
+    fusing existed (master: 0.15s; pairwise fusing took 7.5s)."""
+    import time
+
+    b = base_box()
+    start = time.perf_counter()
+    h = holes(b, top_frame(b), 1, _grid(9, 5, 3), "h", depth=depth)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 1.0, f"45 holes took {elapsed:.2f}s"
+    assert volume(h.shape) == pytest.approx(6000 - 45 * math.pi * (depth or 10), rel=1e-9)
+    assert len(h.ref("h", "wall")) == 45
+
+
+def test_overlapping_hole_groups_fuse_per_group():
+    """Two chains of overlapping holes and one lone hole: each chain merges
+    into one opening, the lone hole stays its own, and every wall stays
+    tagged."""
+    b = base_box()
+    chain = [(-10 + 1.5 * i, 4.0) for i in range(5)] + [(-10 + 1.5 * i, -4.0) for i in range(5)]
+    h = holes(b, top_frame(b), 1, chain + [(10.0, 0.0)], "h")
+    assert is_valid(h.shape) and len(solids_of(h.shape)) == 1
+    assert all(tags for tags in h.table.faces.values())
+    walls = h.ref("h", "wall")
+    assert all(not is_planar(k.face) for k in walls)
+    top = one(h, "base", "top")
+    # the top has 3 openings: 3 inner wires plus the outer one
+    from OCP.TopAbs import TopAbs_WIRE
+    from OCP.TopExp import TopExp_Explorer
+
+    explorer, wires = TopExp_Explorer(top, TopAbs_WIRE), 0
+    while explorer.More():
+        wires, _ = wires + 1, explorer.Next()
+    assert wires == 4

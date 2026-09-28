@@ -77,18 +77,46 @@ class FaceSet:
         return self.keys[0]
 
 
+def _merged(histories) -> tuple:
+    """Several oldest-first feature sequences as one, in feature order: a
+    feature any sequence lists after another comes after it (a topological
+    order of the sequences' precedences). Features no sequence orders
+    against each other keep their order of first appearance. So the last
+    feature is the newest whenever the histories say which one that is."""
+    histories = [tuple(h) for h in histories]
+    order = list(dict.fromkeys(f for h in histories for f in h))
+    after: dict = {f: set() for f in order}
+    before_count = dict.fromkeys(order, 0)
+    for h in histories:
+        for a, b in zip(h, h[1:]):
+            if a != b and b not in after[a]:
+                after[a].add(b)
+                before_count[b] += 1
+    out, ready = [], [f for f in order if before_count[f] == 0]
+    while ready:
+        f = ready.pop(0)
+        out.append(f)
+        for g in order:
+            if g in after[f]:
+                before_count[g] -= 1
+                if before_count[g] == 0:
+                    ready.append(g)
+                    ready.sort(key=order.index)
+    out += [f for f in order if f not in out]  # a cycle (never from one timeline): first appearance
+    return tuple(out)
+
+
 def resolve(table: TagTable, ref: Tag) -> FaceSet:
     """The faces `ref` names: those of `ref` itself or, for a query tag
     (`side` of a keyed sketch, `top` of a pattern), those of every tag it
     matches (`Tag.matches`). The set's `ref` is `ref` as asked. A query's
-    change history is that of the tags it matches: when they agree (a cut
-    that consumed every side), their shared history; otherwise every
-    feature that changed any of them, in order of first appearance."""
+    change history is every feature that changed any tag it matches, in
+    feature order (`_merged`), and its cause the newest of them."""
     if not table.is_known(ref):
         raise UnknownReferenceError(ref)
     history = table.history_of(ref)
     if not history and (ref.key is None or ref.index is None):
         matched = sorted((t for t in table.last_change if ref.matches(t)), key=str)
-        history = tuple(dict.fromkeys(f for t in matched for f in table.history_of(t)))
+        history = _merged(table.history_of(t) for t in matched)
     cause = table.last_change.get(ref, history[-1] if history else None)
     return FaceSet(ref, tuple(table.faces_with(ref)), cause, history)

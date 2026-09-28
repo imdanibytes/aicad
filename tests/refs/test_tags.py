@@ -196,3 +196,13 @@ def test_table_lookups_match_query_tags():
     assert not table.is_known(Tag("f", "side", key="+v"))
     consumed = table.advance({"c": frozenset({TOP})}, "cut")
     assert consumed.is_known(Tag("f", "side")) and consumed.count(Tag("f", "side")) == 0
+
+
+def test_key_structure_orders_integers_numerically_and_keeps_bools_apart():
+    from aicad.refs.tags import _key_structure
+
+    keys = [3, -2, -10, 0]
+    assert sorted(keys, key=_key_structure) == [-10, -2, 0, 3]
+    assert _key_structure(True) != _key_structure(1)
+    assert _key_structure(False) != _key_structure(0)
+    assert sorted([None, "a", 1, True], key=_key_structure)  # every kind sorts against every other

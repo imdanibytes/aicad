@@ -61,12 +61,16 @@ class Tag:
 
 def _key_structure(key) -> tuple:
     """`key` as a tuple that sorts against any other key's: None, then
-    strings, then integers (so `0` and `"0"`, printed alike, differ)."""
+    strings, then integers in numeric order (so `0` and `"0"`, printed
+    alike, differ), then anything else (a bool, never read as an int) by
+    its type and repr."""
     if key is None:
-        return (0, "")
+        return (0, "", 0)
     if isinstance(key, str):
-        return (1, key)
-    return (2, f"{key:020d}" if isinstance(key, int) and key >= 0 else repr(key))
+        return (1, key, 0)
+    if isinstance(key, int) and not isinstance(key, bool):
+        return (2, "", key)
+    return (3, f"{type(key).__qualname__}:{key!r}", 0)
 
 
 def _structure(tag: Tag) -> tuple:

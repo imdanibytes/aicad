@@ -45,7 +45,9 @@ Vec = tuple[float, float, float]
 # Keyed by op, not a flat set of role names: a role name alone does not say
 # whether a face is derived (`Box.bottom` is a primitive face).
 DERIVED_ROLES: dict[str, frozenset[str]] = {
-    "holes": frozenset({"wall", "bottom"}),  # hole walls; a blind hole's flat end
+    # hole walls; a blind hole's flat end; the ceiling under an overhang
+    # (the tool's face on the drilled plane, M2 decision 2026-09-28)
+    "holes": frozenset({"wall", "bottom", "start"}),
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
@@ -233,28 +235,83 @@ def holes(
     minus_n = tuple(-c for c in frame.n)
     tools = [
         cylinder(feature, r, length, at=frame.point(u, v), axis=minus_n, side_role="wall",
-                 bottom_role=None, top_role=end_role)
+                 bottom_role="start", top_role=end_role)
         for u, v in at
     ]
     # A hole's faces are derived: no nominal frame (the tool's end-face frame
     # would face the wrong way: into the hole's bottom, not out of it).
-    tool = TaggedShape(tools[0].shape, tools[0].table)
-    for other in tools[1:]:
-        tool = _fuse_tools(tool, other, feature)
-    return cut(target, tool, feature)
+    tools = [TaggedShape(t.shape, t.table) for t in tools]
+    tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    return _ceiling(cut(target, tool, feature), Tag(feature, "start"), frame)
 
 
-def _fuse_tools(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
-    """Two hole tools as one tool shape (spec §3.4, M2a): overlapping tools
-    fuse into one solid, so overlapping holes merge instead of splitting
-    the cut into an `invalid-solid`; disjoint ones stay separate solids of
-    one compound. Tags follow the fuse's history, so every wall keeps its
-    `wall` tag. The tool's own count changes are not the body's: the fused
-    tool table starts with no history, as a compound's would."""
+def _ceiling(result: TaggedShape, opening: Tag, frame: Frame) -> TaggedShape:
+    """A cut's `opening` tag (its tool's face on the drilled plane) after
+    the cut (spec §3.4, M2 decision 2026-09-28). With nothing standing over
+    the opening it has no face: it was never a face of the body, so it is
+    dropped from the history too (never produced). Where material stands
+    over it, that part is the ceiling under the overhang, on `frame`'s
+    plane facing −n; it gets `frame.flipped()` as its nominal frame."""
+    table = result.table
+    if table.count(opening):
+        return TaggedShape(result.shape, table, {**result.frames, opening: frame.flipped()})
+    table = TagTable(
+        table.faces,
+        {t: f for t, f in table.last_change.items() if t != opening},
+        {t: h for t, h in table.history.items() if t != opening},
+    )
+    return TaggedShape(result.shape, table, result.frames)
+
+
+def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
+    """`tools` split into groups whose bounding boxes overlap, transitively
+    (connected components), each in input order; groups in order of their
+    first tool. Only a group of several tools needs fusing."""
+    boxes = [bounds(t.shape) for t in tools]
+    parent = list(range(len(tools)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    eps = 1e-7
+    for i in range(len(tools)):
+        for j in range(i + 1, len(tools)):
+            a, b = boxes[i], boxes[j]
+            if all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3)):
+                parent[root(j)] = root(i)
+    groups: dict[int, list[TaggedShape]] = {}
+    for i, tool in enumerate(tools):
+        groups.setdefault(root(i), []).append(tool)
+    return list(groups.values())
+
+
+def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
+    """One group of hole tools as one tool shape (spec §3.4, M2a):
+    overlapping tools fuse into one solid, so overlapping holes merge
+    instead of splitting the cut into an `invalid-solid`. One
+    multi-argument fuse and one `propagate`, so every wall keeps its `wall`
+    tag and the cost stays linear in the group. A lone tool is returned as
+    it is. The tool's own count changes are not the body's: the fused tool
+    table starts with no history, as a compound's would."""
+    if len(group) == 1:
+        return group[0]
     with _kernel_errors(feature, "fusing hole tools failed"):
-        op = BRepAlgoAPI_Fuse(a.shape, b.shape)
+        arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+        arguments.Append(group[0].shape)
+        for tool in group[1:]:
+            others.Append(tool.shape)
+        op = BRepAlgoAPI_Fuse()
+        op.SetArguments(arguments)
+        op.SetTools(others)
+        op.Build()
         shape = _shape_or_raise(op, feature, "fusing hole tools failed", build=False, check=False)
-        table = propagate(a.table.union(b.table), op, shape, feature)
+        table = TagTable()
+        for tool in group:
+            table = table.union(tool.table)
+        table = propagate(table, op, shape, feature)
     return TaggedShape(shape, TagTable(table.faces))
 
 
@@ -341,22 +398,9 @@ def extrude_cut(
     n = sf.frame.n
     with _kernel_errors(feature, head):
         shape, roles = _prism(feature, sf, tuple(-length * c for c in n), index, head)
-    result = cut(target, TaggedShape(shape, _prism_table(shape, roles)), feature)
-    table = result.table
-    opening = Tag(feature, "start", index=index)
-    if table.count(opening) == 0:
-        # the opening lies outside the body: it was never a face of it, so
-        # it is not a tag the body "lost" (`start` is never produced)
-        table = TagTable(
-            table.faces,
-            {t: f for t, f in table.last_change.items() if t != opening},
-            {t: h for t, h in table.history.items() if t != opening},
-        )
-    frames = dict(result.frames)
-    if table.count(opening):
-        # material stands over the opening: that part of it is the pocket's
-        # ceiling, on the sketch plane facing -n (M2 decision, 2026-09-28)
-        frames[opening] = sf.frame.flipped()
+    result = _ceiling(cut(target, TaggedShape(shape, _prism_table(shape, roles)), feature),
+                      Tag(feature, "start", index=index), sf.frame)
+    table, frames = result.table, dict(result.frames)
     floor = Tag(feature, "end", index=index)
     if depth is not None and table.count(floor):
         f = sf.frame

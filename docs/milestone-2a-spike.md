@@ -12,46 +12,46 @@ None holds. **Geometric-matching fallback used: none** (0 cases). `ops._prism` h
 
 ## What each history API returned
 
-`uv run python` probe over 6 sketches × 5 sweeps (the add sweeps are 5mm along +n; the cuts go into a 30 × 20 × 10 box from its top, the tool lifted 1mm above the sketch plane as `extrude_cut` first built it; see "Fix: cut lift" below for the same probe from the sketch plane). "Generated" is `MakePrism.Generated(edge)` for each keyed edge, faces only; "named / solid" is the number of distinct faces the history named against the solid's face count. The cut columns are `BRepAlgoAPI_Cut`'s view of the tool's faces: `IsDeleted`, `Modified(face)`, or kept unchanged (same `TShape` in the result).
+`uv run python` probe over 6 sketches × 5 sweeps (the add sweeps are 5mm along +n; the cuts go into a 30 × 20 × 10 box from its top, the tool swept from the sketch plane itself, as `extrude_cut` builds it after "Fix: cut lift" below; with the original 1mm lift every row was the same except that a blind cut's sides came back `Modified`→1 instead of kept). "Generated" is `MakePrism.Generated(edge)` for each keyed edge, faces only; "named / solid" is the number of distinct faces the history named against the solid's face count. The cut columns are `BRepAlgoAPI_Cut`'s view of the tool's faces: `IsDeleted`, `Modified(face)`, or kept unchanged (same `TShape` in the result).
 
 | sketch | sweep | `FirstShape` | `LastShape` | `Generated(edge)` per key | named / solid | cut: start / end / sides |
 |---|---|---|---|---|---|---|
 | rect | add +z | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | — |
 | rect | add, frame turned 30° | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | — |
 | rect | add, tilted frame (n +x) | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | — |
-| rect | cut blind 4 | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | deleted / kept / Modified→1 |
+| rect | cut blind 4 | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | deleted / kept / kept |
 | rect | cut through | Plane | Plane | -v, +u, +v, -u: 1 Plane each | 6/6 | deleted / deleted / Modified→1 |
 | circle | add +z | Plane | Plane | None: 1 Cylinder | 3/3 | — |
 | circle | add, turned 30° | Plane | Plane | None: 1 Cylinder | 3/3 | — |
 | circle | add, tilted | Plane | Plane | None: 1 Cylinder | 3/3 | — |
-| circle | cut blind 4 | Plane | Plane | None: 1 Cylinder | 3/3 | deleted / kept / Modified→1 |
+| circle | cut blind 4 | Plane | Plane | None: 1 Cylinder | 3/3 | deleted / kept / kept |
 | circle | cut through | Plane | Plane | None: 1 Cylinder | 3/3 | deleted / deleted / Modified→1 |
 | slot | add +z | Plane | Plane | ±v: 1 Plane each; ±u: 1 Cylinder each | 6/6 | — |
 | slot | add, turned 30° | Plane | Plane | ±v: 1 Plane; ±u: 1 Cylinder | 6/6 | — |
 | slot | add, tilted | Plane | Plane | ±v: 1 Plane; ±u: 1 Cylinder | 6/6 | — |
-| slot | cut blind 4 | Plane | Plane | ±v: 1 Plane; ±u: 1 Cylinder | 6/6 | deleted / kept / Modified→1 |
+| slot | cut blind 4 | Plane | Plane | ±v: 1 Plane; ±u: 1 Cylinder | 6/6 | deleted / kept / kept |
 | slot | cut through | Plane | Plane | ±v: 1 Plane; ±u: 1 Cylinder | 6/6 | deleted / deleted / Modified→1 |
 | hexagon (points) | add +z | Plane | Plane | 0…5: 1 Plane each | 8/8 | — |
 | hexagon | add, turned 30° | Plane | Plane | 0…5: 1 Plane each | 8/8 | — |
 | hexagon | add, tilted | Plane | Plane | 0…5: 1 Plane each | 8/8 | — |
-| hexagon | cut blind 4 | Plane | Plane | 0…5: 1 Plane each | 8/8 | deleted / kept / Modified→1 |
+| hexagon | cut blind 4 | Plane | Plane | 0…5: 1 Plane each | 8/8 | deleted / kept / kept |
 | hexagon | cut through | Plane | Plane | 0…5: 1 Plane each | 8/8 | deleted / deleted / Modified→1 |
 | triangle (points) | add +z | Plane | Plane | 0…2: 1 Plane each | 5/5 | — |
 | triangle | add, turned 30° | Plane | Plane | 0…2: 1 Plane each | 5/5 | — |
 | triangle | add, tilted | Plane | Plane | 0…2: 1 Plane each | 5/5 | — |
-| triangle | cut blind 4 | Plane | Plane | 0…2: 1 Plane each | 5/5 | deleted / kept / Modified→1 |
+| triangle | cut blind 4 | Plane | Plane | 0…2: 1 Plane each | 5/5 | deleted / kept / kept |
 | triangle | cut through | Plane | Plane | 0…2: 1 Plane each | 5/5 | deleted / deleted / Modified→1 |
 | d_shape | add +z | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | — |
 | d_shape | add, turned 30° | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | — |
 | d_shape | add, tilted | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | — |
-| d_shape | cut blind 4 | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | deleted / kept / Modified→1 |
+| d_shape | cut blind 4 | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | deleted / kept / kept |
 | d_shape | cut through | Plane | Plane | arc: 1 Cylinder; flat: 1 Plane | 4/4 | deleted / deleted / Modified→1 |
 
 So, per sketch kind × role, tagged from history in every sweep case:
 
 | sketch | `start` | `end` | `side[key]` | cut walls (`side[key]`) | cut floor (`end`, blind) | cut `start` |
 |---|---|---|---|---|---|---|
-| rect | yes | yes | yes (`±u`, `±v`) | yes (Modified) | yes (kept) | deleted, never known |
+| rect | yes | yes | yes (`±u`, `±v`) | yes (blind: kept; through: Modified) | yes (kept) | deleted, never known; the ceiling under an overhang only |
 | circle | yes | yes | yes (`side`, no key) | yes | yes | deleted |
 | slot | yes | yes | yes (arcs `±u`, flats `±v`) | yes | yes | deleted |
 | polygon | yes | yes | yes (`0`…`k-1`) | yes | yes | deleted |
@@ -101,7 +101,7 @@ A through cut's `end` is deleted by the cut: the tag is known (the cut recorded 
 - `BRepBuilderAPI_MakeWire` **copies every edge after the first** as it joins it (`Edge()` is not `IsSame` the input). `sketch_face` maps each key to `MakeWire.Edge()` right after adding it; the face then holds exactly those edges.
 - `MakePrism.Generated(edge)` returns the side face in an orientation that can be the **reverse** of its orientation in the solid (every rect side came back with its normal inward). Tags use `FaceKey` (orientation-free), but frames must be computed from the solid's own face: `extrude` takes them from `faces_of(shape)`.
 - `FirstShape()` is the swept face itself; in the solid it faces −n (`start`), and `LastShape()` +n (`end`).
-- In a cut, the tool's side faces come back `Modified` (trimmed); a blind floor comes back **unchanged** (same `TShape`), which `propagate` handles through "images or the face itself"; the tool's `start` is `IsDeleted`, and so is a through tool's `end`.
+- In a cut, a through tool's side faces come back `Modified` (trimmed where they stick out of the body); a blind tool, which now lies wholly inside the body, keeps its sides and floor **unchanged** (same `TShape`), which `propagate` handles through "images or the face itself". The tool's `start` is `IsDeleted` (unless material stands over the opening: then the covered part is the ceiling), and so is a through tool's `end`. (With the original 1mm lift, blind sides were `Modified` too.)
 - A cut tool's `start` would otherwise stay *known* (the cut records it losing its face); `extrude_cut` removes it from the body's history when it has no face, so a cut's `start` is never produced where nothing stands over the opening (spec §3.4).
 
 ## Fix: cut lift
@@ -113,3 +113,8 @@ Cut tools (`extrude_cut` and `holes`) now sweep from the sketch plane itself: th
 - **An overhang keeps part of `start`.** Where material stands over the opening, that part of the opening is a real face of the body: the boss's underside over the pocket. History names it the tool's `start`; it lies on the sketch plane facing −n (`test_pocket_under_a_boss_leaves_the_boss_whole`: 2 × 4mm of the 4 × 4mm opening). The fuzz invariant `assert_no_tool_start` is unconditional again in this form: a `start` face exists only under material standing on the opening, and then only on the sketch plane facing −n; with nothing over the opening, `start` is not even known. **Decision (M2, 2026-09-28):** the ceiling keeps the name `start`; `start` is registered in `DERIVED_ROLES["extrude_cut"]`, and the ceiling gets a nominal frame, the sketch frame flipped (on the sketch plane, facing −n), so a feature placed on it takes no `missing-frame` (`test_an_overhang_ceiling_has_a_nominal_frame_and_takes_a_placement`). Spec §3.4 and §5.2 say so.
 - **Unchanged elsewhere.** The fingerprints (`describe()`: every face's surface, area, centroid, normal and tags) of every example part, `wall_bracket`, the enclosure (`Enclosure`, `Case`, `Lid`, `Pcb`) and `Bookshelf`, are byte-identical before and after.
 - **Fuzz after the fix:** the `fuzz` profile (seed 1, 1000 examples) and the prism/pocket-heavy pool (seed 7, 1500 examples) pass with the unconditional invariant.
+
+## Fix round 1 (review)
+
+- **Hole tools fuse per overlapping group.** Pairwise fusing made `holes()` quadratic (45 holes: 0.15s on master, 7.5s). Tools are now grouped by overlapping bounding boxes (connected components); each group of several tools is fused with one multi-argument `BRepAlgoAPI_Fuse` and one `propagate`, and the groups (a lone tool as it is) are cut from one compound, as on master. The reviewer's probe: 45 holes 0.14s through, 0.24s blind, same volumes; a guard test holds 45 holes under 1s. Example and practice-part `describe()` output is byte-identical to master.
+- **A hole's ceiling is tagged.** The hole tool's disc on the drilled plane is now `holes.start`, registered in `DERIVED_ROLES["holes"]`; like a cut's, it has a face only under an overhang (then with the drilling frame flipped as its nominal frame) and is otherwise never produced. Spec §3.4 says so for `Holes` too.

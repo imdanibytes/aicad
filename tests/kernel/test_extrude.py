@@ -285,5 +285,10 @@ def test_a_turned_sketch_turns_its_keys():
 
     p = Turned()
     built = evaluate(p)
-    # the slot's +u end now lies along +y
-    assert centroid(one_face(built, p.slot.side["+u"]))[1] > 3
+    # turned 90deg: the sketch's u is +y and its v is -x. The +u end is the half cylinder about (0, 3), its
+    # centroid 2r/pi beyond the axis; the +v flat faces -x from the solid, into the slot: +x.
+    r = 2.0
+    assert centroid(one_face(built, p.slot.side["+u"])) == pytest.approx((0, 3 + 2 * r / math.pi, 8.5), abs=1e-6)
+    assert centroid(one_face(built, p.slot.side["-u"])) == pytest.approx((0, -3 - 2 * r / math.pi, 8.5), abs=1e-6)
+    assert plane_normal(one_face(built, p.slot.side["+v"])) == pytest.approx((1, 0, 0), abs=1e-9)
+    assert centroid(one_face(built, p.slot.side["+v"])) == pytest.approx((-2, 0, 8.5), abs=1e-6)

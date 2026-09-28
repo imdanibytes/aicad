@@ -312,16 +312,34 @@ def _sketch_face(feature: Extrude, frame: Frame):
         raise KernelOpError(feature, err.message, code=err.code) from err
 
 
+def _placed_frames(new: TaggedShape, feature: Feature, frame: Frame, height: float, start: str, end: str) -> TaggedShape:
+    """`new` with the nominal frames of its placed ends taken from the
+    placement `frame` (M2 decision, 2026-09-28; spec §5.2): `end` is the
+    frame moved `height` along n, `start` the frame `flipped()` (n and u
+    reversed, v kept), as a cut's floor and ceiling are. So a turned
+    feature's end faces turn with it, and an offset on them runs along the
+    feature, not the world. With no turn this is the face-frame rule's
+    frame, as before. Sides keep the face-frame rule. Only a frame the op
+    made is replaced: a face the op gave no frame gets none here either."""
+    frames = dict(new.frames)
+    for tag, placed in ((Tag(feature, end), frame.moved_along(height)), (Tag(feature, start), frame.flipped())):
+        if tag in frames:
+            frames[tag] = placed
+    return TaggedShape(new.shape, new.table, frames)
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
     datums = {} if datums is None else datums
     if isinstance(feature, Box):
         frame = placement_frame(body, datums, feature.placement, feature)
         dx, dy, dz = feature.size
         new = box(feature, dx, dy, dz, frame=frame.ax2(-dx / 2, -dy / 2))
+        new = _placed_frames(new, feature, frame, dz, "bottom", "top")
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Cylinder):
         frame = placement_frame(body, datums, feature.placement, feature)
         new = cylinder(feature, feature.r, feature.h, at=frame.origin, axis=frame.n)
+        new = _placed_frames(new, feature, frame, feature.h, "bottom", "top")
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Extrude):
         frame = placement_frame(body, datums, feature.placement, feature)
@@ -333,7 +351,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
                     source=feature._source,
                 )
             return extrude_cut(body, sf, feature.depth, feature)
-        new = extrude(feature, sf, feature.depth)
+        new = _placed_frames(extrude(feature, sf, feature.depth), feature, frame, feature.depth, "start", "end")
         return new if body is None else fuse(body, new, feature)
     if isinstance(feature, Holes):
         frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)

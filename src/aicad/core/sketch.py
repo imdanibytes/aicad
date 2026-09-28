@@ -69,7 +69,8 @@ def _segments_meet(a: Point, b: Point, c: Point, d: Point, eps: float, area_eps:
 
 
 def _check_points(points: tuple[Point, ...], source: str | None) -> None:
-    """A simple, counterclockwise polygon, or `invalid-sketch` naming why."""
+    """A simple, counterclockwise polygon, or `invalid-sketch` naming why.
+    Points with no area (all on one line) always fold back: a crossing."""
     k = len(points)
     if k < 3:
         raise InvalidSketchError(f"polygon needs at least 3 points, got {k}", source=source)
@@ -93,9 +94,8 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
                 meets = _segments_meet(a, b, c, d, eps, area_eps)
             if meets:
                 raise InvalidSketchError(f"polygon points cross: edge {i} meets edge {j}", source=source)
+    # a simple polygon (no zero edge, no edges meeting) always encloses an area; its sign is its orientation
     area = sum(a[0] * b[1] - b[0] * a[1] for a, b in edges) / 2
-    if abs(area) <= area_eps:
-        raise InvalidSketchError("polygon points enclose no area", source=source)
     if area < 0:
         raise InvalidSketchError(
             "polygon points run clockwise; list them counterclockwise (edges are numbered counterclockwise)",

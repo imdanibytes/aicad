@@ -1,6 +1,7 @@
 """Sketches, `Extrude` and placement as recorded (M2a Task 3, spec §3.3,
 §3.4): pure Python, no geometry. Evaluation is in
 `tests/kernel/test_extrude.py` and `tests/kernel/test_placement.py`."""
+import dataclasses
 import math
 
 import pytest
@@ -87,10 +88,11 @@ def test_polygon_points_that_fold_back_are_invalid_sketch():
     assert str(err) == "polygon points cross: edge 0 meets edge 1"
 
 
-def test_polygon_points_with_no_area_are_invalid_sketch():
+def test_collinear_polygon_points_fold_back_and_are_invalid_sketch():
+    # no area: the closing edge 2 runs back over edges 0 and 1 (a simple polygon never has zero area)
     pts = [(0 * mm, 0 * mm), (5 * mm, 0 * mm), (10 * mm, 0 * mm)]
     err = _sketch_error(lambda: Sketch.polygon(points=pts))
-    assert "polygon points" in str(err)
+    assert str(err) == "polygon points cross: edge 0 meets edge 2"
 
 
 def test_clockwise_polygon_points_are_invalid_sketch():
@@ -181,7 +183,7 @@ def test_polygon_points_are_kept_in_the_order_given():
 
 def test_sketch_is_frozen():
     s = Sketch.rect(1 * mm, 2 * mm)
-    with pytest.raises(Exception):
+    with pytest.raises(dataclasses.FrozenInstanceError):
         s.kind = "circle"
 
 
@@ -370,3 +372,37 @@ def test_an_extrude_on_a_later_face_is_timeline_order():
 
 def test_holes_have_a_start_role():
     assert "start" in Holes.ROLES
+
+
+def test_a_second_placement_of_a_feature_is_bad_feature_args():
+    class Twice(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.base.top).at(1 * mm, 1 * mm)
+
+    with pytest.raises(ModelError) as exc:
+        Twice().record()
+    assert exc.value.code == "bad-feature-args"
+    assert "already placed" in str(exc.value)
+
+
+def test_placing_an_extrude_says_to_place_its_sketch():
+    for place in (lambda e: e.at(1 * mm, 1 * mm), lambda e: e.on(None)):
+        with pytest.raises(ModelError) as exc:
+            place(Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm))
+        assert exc.value.code == "bad-feature-args"
+        assert "place its sketch" in str(exc.value)
+        assert "Extrude(Sketch.rect(...).at(x, y), depth)" in str(exc.value)
+
+
+def test_a_feature_where_a_frame_is_needed_is_named_by_its_type():
+    class OnFeature(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.cap = Box(2 * mm, 2 * mm, 2 * mm).on(self.base)
+
+    with pytest.raises(ModelError) as exc:
+        OnFeature().record()
+    assert exc.value.code == "bad-feature-args"
+    assert str(exc.value).endswith("got a Box")
+    assert "object at 0x" not in str(exc.value)

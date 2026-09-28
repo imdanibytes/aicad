@@ -43,6 +43,14 @@ class DatumRef:
 FrameRef = Ref | Feature | DatumRef
 
 
+def _shown(value: object) -> str:
+    """A value as a message shows it: a node (a feature, a part) by its
+    type, never its repr (an object address); anything else by repr."""
+    from aicad.core.graph import Node
+
+    return f"a {type(value).__name__}" if isinstance(value, Node) else repr(value)
+
+
 def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[Ref | DatumRef]:
     """`value` as frame references: a face ref as itself, a datum as its one
     frame, a datum pattern as each of its instances, and a list (a slice,
@@ -63,7 +71,7 @@ def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[
     if isinstance(value, Port) and owner_feature is not None:
         _face_refs(owner_feature, value)  # raises: use port.ref, or encapsulation
     raise ModelError(
-        f"{what} must be a datum, an origin or a face reference like self.base.top, got {value!r}",
+        f"{what} must be a datum, an origin or a face reference like self.base.top, got {_shown(value)}",
         path=owner_feature.path if owner_feature is not None else None, code="bad-feature-args", source=source,
     )
 

@@ -25,6 +25,10 @@ class SlidingBox(Part):
     def build(self):
         self.body = Box(OUTER_W, OUTER_D, HEIGHT)
         self.hollow = Shell(self.body.top, WALL)
+        # A negative lift moves the sketch against the face's n, into the wall: the sketch plane lies
+        # WALL - GROOVE_DEPTH inside the outer face, and the cut runs on along -n (inward) through the rest of
+        # the wall into the cavity. The groove is anchored to the outer face's nominal frame, not to the
+        # shell's inner faces. (A cut sketched on the inner face itself would need no lift.)
         lift = -(WALL - GROOVE_DEPTH)
         band_v = HEIGHT / 2 - CAP - GROOVE_BAND / 2  # the groove's centre above each wall face's centre
         depth = GROOVE_DEPTH + 1 * mm  # the wall left to cut, plus 1mm into the cavity

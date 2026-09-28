@@ -76,6 +76,13 @@ class Placed(Feature, Placeable):
 
     def _set_placement(self, p: Placement) -> "Placed":
         self._check_mutable()
+        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again
+        if self.placement is not None and _recording.get() is not None:
+            raise ModelError(
+                f"{type(self).__name__} is already placed (at {self.placement.source}); place it once, with one "
+                ".on() or .at()",
+                path=self.path, code="bad-feature-args", source=p.source,
+            )
         self.placement = p
         return self
 
@@ -196,6 +203,21 @@ class Extrude(Feature):
         if name == "side":
             return SideRef(self, "side")
         return super().__getattr__(name)
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"an Extrude has no .{method}(): place its sketch instead, as in "
+            "Extrude(Sketch.rect(...).at(x, y), depth) or Extrude(Sketch.rect(...).on(face), depth)",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).at(x, y)`)."""
+        self._misplaced("at")
 
     def _side(self, key, index: int | None) -> Ref:
         """`side[key]`: the side swept by the sketch edge `key`, or

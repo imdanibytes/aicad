@@ -91,3 +91,21 @@ About 45 minutes:
 3. Answer the nine questions. The recommendations above are defaults to accept or change.
 4. Decide what goes before the evals: all of M2, or foundation plus datums plus cut-extrude first, as a smaller M2a.
 5. Update the spec (§3, §5.2, §10) and write the M2 plan.
+
+## Decisions (user, 2026-09-28)
+
+1. **Origin datum.** Every part and every assembly has an origin datum at (0, 0, 0). Positions (`at=(x, y, z)`) are relative to it. Params keep coordinates meaningful, so no named-datums-only rule is needed.
+2. **Role naming.** Operations use `start`/`end`/`side[edge]`. Box and Cylinder keep their names as aliases. Selectors are scoped world selectors.
+3. **`mate` becomes `joint`** (Fusion's term). A joint positions two separate parts and never fuses them. It takes an offset in the anchor frame, plus `turn` and `flip`. Pattern ports are included. There is no general solver.
+4. **Ambiguous pattern joints** fail with `ambiguous-joint`, which lists the `turn=` options.
+5. **Taper.** The general, Fusion-style model replaces the `Taper(faces="inner")` idea:
+   - select edges, then `Chamfer`/`Fillet` (these exist already);
+   - select faces, then `Split` at a datum and `Draft` a piece by an angle (tapered legs);
+   - profiles, then `Extrude(taper=)`, `Revolve`, `Loft`, with a cut mode.
+   Open detail: how the pieces of a split face are named (e.g. `post1.front.below` / `.above`).
+6. **Origins at every level.** Each part has its own origin; an assembly has an origin that its parts are placed and jointed relative to.
+7. **Design guides** are MCP resources now. Kits come later as a separate package.
+8. **Encapsulation.** A parent sees only the ports a child declares.
+9. **`Part` vs `Assembly`.** A `Part` is one physical piece with one material and one process. An `Assembly` has no body of its own: it places and joints parts and sub-assemblies. The bookshelf becomes an assembly of posts, shelves and a back panel, which gives cut lists and per-piece materials.
+
+**Next:** update the spec (§1, §3, §5.2, §6, §10) and write the M2 plan.

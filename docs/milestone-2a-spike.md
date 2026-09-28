@@ -12,7 +12,7 @@ None holds. **Geometric-matching fallback used: none** (0 cases). `ops._prism` h
 
 ## What each history API returned
 
-`uv run python` probe over 6 sketches × 5 sweeps (the add sweeps are 5mm along +n; the cuts go into a 30 × 20 × 10 box from its top, the tool lifted 1mm above the sketch plane as `extrude_cut` builds it). "Generated" is `MakePrism.Generated(edge)` for each keyed edge, faces only; "named / solid" is the number of distinct faces the history named against the solid's face count. The cut columns are `BRepAlgoAPI_Cut`'s view of the tool's faces: `IsDeleted`, `Modified(face)`, or kept unchanged (same `TShape` in the result).
+`uv run python` probe over 6 sketches × 5 sweeps (the add sweeps are 5mm along +n; the cuts go into a 30 × 20 × 10 box from its top, the tool lifted 1mm above the sketch plane as `extrude_cut` first built it; see "Fix: cut lift" below for the same probe from the sketch plane). "Generated" is `MakePrism.Generated(edge)` for each keyed edge, faces only; "named / solid" is the number of distinct faces the history named against the solid's face count. The cut columns are `BRepAlgoAPI_Cut`'s view of the tool's faces: `IsDeleted`, `Modified(face)`, or kept unchanged (same `TShape` in the result).
 
 | sketch | sweep | `FirstShape` | `LastShape` | `Generated(edge)` per key | named / solid | cut: start / end / sides |
 |---|---|---|---|---|---|---|
@@ -94,7 +94,7 @@ A through cut's `end` is deleted by the cut: the tag is known (the cut recorded 
 - `fuzz` profile, 1000 examples each, seeds 1 and 2: pass (after the finding below).
 - A prism/pocket-heavy pool (2 in 8 ops each, up to 6 steps), 1500 examples each, seeds 7 and 8: pass (3000 programs).
 
-**Finding — `pocket_under_a_boss_keeps_tool_start`** (fuzz, seed 1, minimised to 3 steps): a pocket sketched on a face next to a 2mm boss standing on that face. The cut tool starts 1mm *above* the sketch plane (the brief's lift, as `holes` does), so where it overlaps the boss it also removes the boss's bottom 1mm, and the tool's `start` face survives as a real face of the body (a ceiling facing −n, 1mm above the sketch plane). History reported this faithfully: it is not a tracking failure, and no fallback was involved. It is a modelling question: a cut is meant to go into the material *below* the sketch plane. The no-tool-start invariant is now checked only when no material stands within the lift (`material_above_sketch`), and the regression pins the behaviour. A probe shows the lift is not needed for robustness in the common case: sweeping the tool from the sketch plane itself (coplanar with the face) gives a valid single solid, the right volume, and a deleted `start` for all five sketch kinds. **Recommendation for Task 3:** drop the lift (tool from the sketch plane), or clip it, and decide what a surviving `start` over an overhang is (spec §3.4 says it never has a face).
+**Finding — `pocket_under_a_boss_keeps_tool_start`** (fuzz, seed 1, minimised to 3 steps): a pocket whose sketch reaches under a 2mm boss standing on the same face. The cut tool then started 1mm *above* the sketch plane (as `holes`' did), so it also removed the boss's bottom 1mm, and the tool's `start` survived 1mm up inside the boss. History reported this faithfully (not a tracking failure, no fallback), but it was a modelling bug, in `Holes` too. Fixed in this task: see below.
 
 ## OCCT behaviours worth knowing
 
@@ -103,3 +103,13 @@ A through cut's `end` is deleted by the cut: the tag is known (the cut recorded 
 - `FirstShape()` is the swept face itself; in the solid it faces −n (`start`), and `LastShape()` +n (`end`).
 - In a cut, the tool's side faces come back `Modified` (trimmed); a blind floor comes back **unchanged** (same `TShape`), which `propagate` handles through "images or the face itself"; the tool's `start` is `IsDeleted`, and so is a through tool's `end`.
 - A cut tool's `start` would otherwise stay *known* (the cut records it losing its face); `extrude_cut` removes it from the body's history when it has no face, so a cut's `start` is never produced (spec §3.4) and the derived-role meta-test sees only `{side, end}`.
+
+## Fix: cut lift
+
+Cut tools (`extrude_cut` and `holes`) now sweep from the sketch plane itself: the tool is the sketch face swept `depth` along −n (through: the bounds diagonal + 2), with no 1mm lift. A cut therefore only ever removes material below its face's plane, and material standing on the face (a boss over part of a pocket or a hole) keeps its full volume.
+
+- **Coplanar start.** The tool's `start` now lies exactly on the face it cuts. OCCT handles this cleanly with no special case: for all five sketch kinds, blind and through, the cut gives one valid solid, the exact volume, the face opened by exactly the sketch's area (no zero-thickness skin), and a deleted `start` (`test_a_cut_tool_flush_with_the_face_leaves_no_skin`). No offset below the plane was needed.
+- **History without the lift** (the probe above, re-run from the sketch plane): `start` deleted in every case; a through cut's `end` deleted and its sides `Modified`→1; in a blind cut the sides now come back *unchanged* (the tool no longer sticks out of the body, so its walls are not trimmed) and the floor unchanged, both carried by `propagate`'s "images or the face itself".
+- **An overhang keeps part of `start`.** Where material stands over the opening, that part of the opening is a real face of the body: the boss's underside over the pocket. History names it the tool's `start`; it lies on the sketch plane facing −n (`test_pocket_under_a_boss_leaves_the_boss_whole`: 2 × 4mm of the 4 × 4mm opening). The fuzz invariant `assert_no_tool_start` is unconditional again in this form: a `start` face exists only under material standing on the opening, and then only on the sketch plane facing −n; with nothing over the opening, `start` is not even known. Spec §3.4's "`start` never has a face" holds everywhere else.
+- **Unchanged elsewhere.** The fingerprints (`describe()`: every face's surface, area, centroid, normal and tags) of every example part, `wall_bracket`, the enclosure (`Enclosure`, `Case`, `Lid`, `Pcb`) and `Bookshelf`, are byte-identical before and after.
+- **Fuzz after the fix:** the `fuzz` profile (seed 1, 1000 examples) and the prism/pocket-heavy pool (seed 7, 1500 examples) pass with the unconditional invariant.

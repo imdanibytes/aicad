@@ -17,10 +17,11 @@ from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
+from aicad.refs.tags import Tag
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
-    assert_volume, material_above_sketch,
+    assert_volume, material_over_opening,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -145,8 +146,7 @@ def run_program(program) -> int:
                 assert_start_end_on_sketch_planes(after, name, sf.frame, 0.0, depth)
             else:
                 assert_start_end_on_sketch_planes(after, name, sf.frame, None, None if depth is None else -depth)
-                if not material_above_sketch(part, sf):
-                    assert_no_tool_start(after, name)
+                assert_no_tool_start(part, after, sf, name)
         part = after
         completed += 1
     return completed
@@ -186,11 +186,10 @@ REGRESSIONS = {
          ("fillet", 0.40227316618424863, 0.290151713351659, 0.99999, 231),
          ("fillet", 0.6231198598639267, 0.261845585306662, 0.8589519105255565, 115)],
     ),
-    # A pocket beside a boss on the same face: its tool, lifted 1mm above the
-    # sketch plane (as a hole tool is), also cuts the boss where it overlaps,
-    # and the tool's `start` survives there as a face of the body (fuzz, M2a
-    # Task 1). The no-tool-start invariant holds only with no material within
-    # the lift (`material_above_sketch`); `test_pocket_under_a_boss_keeps_tool_start`.
+    # A pocket reaching under a boss on the same face: its tool, then lifted
+    # 1mm above the sketch plane (as a hole tool was), also cut the boss, and
+    # the tool's `start` survived 1mm up inside it (fuzz, M2a Task 1). Tools
+    # now start on the sketch plane; `test_pocket_under_a_boss_keeps_tool_start`.
     "pocket_under_a_boss_keeps_tool_start": (
         (10.0, 10.0, 10.0),
         [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 1.0, 0), ("pocket", 0.75, 0.5, 1.0, 0)],
@@ -242,20 +241,38 @@ def test_random_op_sequences_keep_invariants(program):
 
 
 def test_pocket_under_a_boss_keeps_tool_start():
-    """Pins the lift artifact (spec §3.4 open question, M2a Task 1 report):
-    the pocket's tool starts 1mm above the sketch, inside the 2mm boss
-    beside it, so the boss loses that slab and the tool's `start` is a real
-    face of the body: history reports it faithfully, and it is where the
-    lift said. A pocket with nothing above it never keeps its `start`."""
+    """The pocket's sketch reaches under a boss standing on the same face.
+    The cut removes exactly the pocket below the sketch plane, so the boss
+    keeps all its material (the old 1mm lift took a slab of it). The only
+    `start` face left is the covered part of the opening: on the sketch
+    plane, facing −n, under the boss. A pocket with nothing over its
+    opening keeps no `start` at all."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    from aicad.kernel.faces import volume
+
     (w, d, h), steps = REGRESSIONS["pocket_under_a_boss_keeps_tool_start"]
     part = box("base", w, d, h)
     for i, step in enumerate(steps[:2]):
         part, _ = apply(part, i, *step)
-    sf, _ = sweep_of(part, "pocket", 0.75, 0.5, 1.0, 0)
-    assert material_above_sketch(part, sf)
+    sf, depth = sweep_of(part, "pocket", 0.75, 0.5, 1.0, 0)
+    assert material_over_opening(part, sf)
     after, _ = apply(part, 2, *steps[2])
+    below = extrude("below", sf.moved(_shift(sf.frame.n, -depth)), depth)  # the pocket's own volume
+    removed = volume(BRepAlgoAPI_Common(part.shape, below.shape).Shape())
+    assert volume(part.shape) - volume(after.shape) == pytest.approx(removed, rel=1e-9)
     [start] = after.ref("pocket2", "start")
     assert plane_normal(start.face) == pytest.approx(tuple(-c for c in sf.frame.n), abs=1e-9)  # a ceiling
-    assert centroid(start.face)[1] == pytest.approx(sf.frame.origin[1] + 1.0)
-    clear = sweep_of(box("base", w, d, h), "pocket", 0.75, 0.5, 1.0, 0)[0]
-    assert not material_above_sketch(box("base", w, d, h), clear)
+    assert centroid(start.face)[1] == pytest.approx(sf.frame.origin[1])  # on the sketch plane, not 1mm up
+    base = box("base", w, d, h)
+    clear = sweep_of(base, "pocket", 0.75, 0.5, 1.0, 0)[0]
+    assert not material_over_opening(base, clear)
+    assert not extrude_cut(base, clear, 1.0, "p").table.is_known(Tag("p", "start"))
+
+
+def _shift(direction, distance):
+    from OCP.gp import gp_Trsf, gp_Vec
+
+    trsf = gp_Trsf()
+    trsf.SetTranslation(gp_Vec(*(distance * c for c in direction)))
+    return trsf

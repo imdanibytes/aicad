@@ -13,7 +13,7 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -211,10 +211,12 @@ def holes(
     depth: float | None = None,
 ) -> TaggedShape:
     """Drill holes of radius `r` into `target` along `-frame.n`, at the
-    offsets `at` (u, v) from `frame`'s origin. Each tool starts 1mm above
-    the face. With `depth=None` it runs past the whole body (through holes);
-    with a `depth` it is `depth + 1` long, so each hole ends `depth` below
-    the face in a flat face tagged `bottom`. Faces: `wall`, `bottom`.
+    offsets `at` (u, v) from `frame`'s origin. Each tool starts on the
+    face's plane itself, not above it, so material standing on the face
+    (a boss over part of a hole) is never cut. With `depth=None` it runs
+    past the whole body (through holes); with a `depth` it is `depth` long,
+    so each hole ends `depth` below the face in a flat face tagged
+    `bottom`. Faces: `wall`, `bottom`.
 
     A blind hole whose depth reaches the far side of the body needs no
     special case: its tool's end face then lies on or outside the body, so
@@ -225,10 +227,10 @@ def holes(
         length, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
     else:
         _require_positive(feature, depth=depth)
-        length, end_role = depth + 1.0, "bottom"
+        length, end_role = depth, "bottom"
     minus_n = tuple(-c for c in frame.n)
     tools = [
-        cylinder(feature, r, length, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall",
+        cylinder(feature, r, length, at=frame.point(u, v), axis=minus_n, side_role="wall",
                  bottom_role=None, top_role=end_role)
         for u, v in at
     ]
@@ -312,10 +314,11 @@ def extrude_cut(
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
     deep, or through everything with `depth=None` (spec §3.4).
 
-    The tool is the sketch moved 1mm along +n, swept along −n (`depth + 1`
-    long, or, through, the target's bounds diagonal + 2, as `holes` does),
-    and tagged as `extrude` tags: its `start` is the face 1mm above the
-    sketch plane, its `end` the floor. After the cut, the tool's
+    The tool is the sketch swept along −n from its own plane (`depth` long,
+    or, through, the target's bounds diagonal + 2, as `holes` does), so the
+    cut only ever removes material below the sketch plane; it is tagged as
+    `extrude` tags: its `start` is the sketch face, its `end` the floor.
+    After the cut, the tool's
     `side[key]` faces are the pocket's walls and its `end` the floor (blind
     only: a through tool's end lies outside the body and is dropped, so
     `end` is known but has no face). Its `start` never survives, and is
@@ -328,13 +331,11 @@ def extrude_cut(
         length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
     else:
         _require_positive(feature, depth=depth)
-        length = depth + 1.0
+        length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
     n = sf.frame.n
     with _kernel_errors(feature, head):
-        lift = gp_Trsf()
-        lift.SetTranslation(gp_Vec(*n))
-        shape, roles = _prism(feature, sf.moved(lift), tuple(-length * c for c in n), index, head)
+        shape, roles = _prism(feature, sf, tuple(-length * c for c in n), index, head)
     result = cut(target, TaggedShape(shape, _prism_table(shape, roles)), feature)
     table = result.table
     opening = Tag(feature, "start", index=index)

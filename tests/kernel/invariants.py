@@ -143,23 +143,34 @@ def assert_start_end_on_sketch_planes(result, feature, frame, start_dn, end_dn):
             _assert_on_plane(key.face, point, frame.n, f"{feature}.{role}")
 
 
-def material_above_sketch(before, sf, lift=1.0) -> bool:
-    """Whether `before` has material in the slab the cut tool's 1mm lift
-    sweeps above the sketch (the sketch region, from its plane up to
-    `lift` along n). Only there can a cut tool's `start` face end up
-    inside the body (fuzz regression `pocket_under_a_boss_keeps_tool_start`)."""
+def material_over_opening(before, sf, gap=1e-3) -> bool:
+    """Whether `before` has material standing on the sketch region, just
+    above its plane (a boss over part of a pocket's opening). Only there can
+    a cut keep a face of its tool's `start`: the covered part of the
+    opening, a ceiling under the overhang (fuzz regression
+    `pocket_under_a_boss_keeps_tool_start`)."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 
     from aicad.kernel.ops import extrude
 
-    slab = extrude("probe", sf, lift + 1e-6)
+    slab = extrude("probe", sf, gap)
     return volume(BRepAlgoAPI_Common(before.shape, slab.shape).Shape()) > 1e-9
 
 
-def assert_no_tool_start(result, feature):
-    """A cut's `start` (the tool face above the opening) never survives in
-    the body, and is not even a known tag. Holds when no material stands
-    within the tool's 1mm lift above the sketch (`material_above_sketch`)."""
+def assert_no_tool_start(before, result, sf, feature):
+    """A cut removes only material below its sketch plane, so its tool's
+    `start` (the sketch face) never ends up anywhere but on that plane: any
+    face of it left is the part of the opening that material stands over,
+    lying on the sketch plane and facing −n. With nothing over the opening
+    it has no face, and is not even a known tag."""
     from aicad.refs.tags import Tag
 
-    assert not result.table.is_known(Tag(feature, "start")), f"{feature}.start survived the cut"
+    tag = Tag(feature, "start")
+    if not material_over_opening(before, sf):
+        assert not result.table.is_known(tag), f"{feature}.start survived the cut"
+        return
+    n = sf.frame.n
+    for key in result.table.faces_with(tag):
+        assert is_planar(key.face), f"{feature}.start is curved"
+        assert _dot(plane_normal(key.face), n) == pytest.approx(-1, abs=1e-6), f"{feature}.start does not face -n"
+        _assert_on_plane(key.face, sf.frame.origin, n, f"{feature}.start")

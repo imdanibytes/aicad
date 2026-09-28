@@ -370,3 +370,63 @@ def test_a_cut_start_is_never_produced():
     b = base_box()
     p = pocket(b)
     assert not p.table.is_known(Tag("pocket", "start"))
+
+
+# --- no lift: cut tools sweep from the sketch plane itself (fix: cut lift) ---------------------
+
+
+def _with_boss(b, at=(3.0, 0.0), du=6.0, dv=4.0, h=2.0):
+    """`b` with a boss standing on its top, its footprint centred at `at`."""
+    boss = extrude("boss", sketch_face("rect", {"du": du, "dv": dv}, top_frame(b, *at)), h)
+    return fuse(b, boss, "boss")
+
+
+def test_pocket_under_a_boss_leaves_the_boss_whole():
+    """The pocket's sketch reaches under a boss standing on the same face
+    (x 0..2). The cut goes only into the material below the sketch plane:
+    it removes exactly the pocket (4 x 4 x 3), and the boss keeps its
+    volume (with the old 1mm lift it also lost a 2 x 4 x 1 slab)."""
+    b = _with_boss(base_box())
+    p = pocket(b, depth=3, du=4, dv=4)
+    assert is_valid(p.shape) and len(solids_of(p.shape)) == 1
+    assert volume(b.shape) - volume(p.shape) == pytest.approx(4 * 4 * 3, rel=1e-9)
+    assert_plane(one(p, "boss", "end"), Z, 12, 2)
+    assert area(one(p, "boss", "end")) == pytest.approx(24)
+    # The boss stands over x 0..2 of the opening: that part of the opening is
+    # a real face, the boss's underside over the pocket. History names it the
+    # tool's `start`, on the sketch plane and facing -z; nothing else is.
+    start = one(p, "pocket", "start")
+    assert_plane(start, neg(Z), 10, 2)
+    assert area(start) == pytest.approx(2 * 4)
+
+
+def test_holes_beside_a_boss_leave_the_boss_whole():
+    b = _with_boss(base_box(), at=(3.0, 0.0))
+    h = holes(b, top_frame(b), 2, [(0.0, 0.0)], "holes")
+    assert is_valid(h.shape) and len(solids_of(h.shape)) == 1
+    assert volume(b.shape) - volume(h.shape) == pytest.approx(math.pi * 4 * 10, rel=1e-9)
+    assert area(one(h, "boss", "end")) == pytest.approx(24)
+
+
+def test_blind_holes_beside_a_boss_leave_the_boss_whole():
+    b = _with_boss(base_box(), at=(3.0, 0.0))
+    h = holes(b, top_frame(b), 2, [(0.0, 0.0)], "holes", depth=4)
+    assert volume(b.shape) - volume(h.shape) == pytest.approx(math.pi * 4 * 4, rel=1e-9)
+    assert_plane(one(h, "holes", "bottom"), Z, 6, 2)
+
+
+def test_a_cut_tool_flush_with_the_face_leaves_no_skin():
+    """The tool's start face lies exactly on the face it cuts: the cut must
+    open the face cleanly (no zero-thickness skin, one valid solid, no
+    `start`), for every sketch kind, blind and through."""
+    for kind, dims in [("rect", {"du": 10, "dv": 6}), ("circle", {"r": 3}), ("slot", {"length": 10, "width": 4}),
+                       ("polygon", {"points": hexagon(4)}), ("d_shape", {"d": 8, "across_flat": 6})]:
+        for depth in (4, None):
+            b = base_box()
+            sf = sketch_face(kind, dims, top_frame(b))
+            p = extrude_cut(b, sf, depth, "pk")
+            assert is_valid(p.shape) and len(solids_of(p.shape)) == 1, (kind, depth)
+            opening = area(sf.face)
+            assert volume(p.shape) == pytest.approx(6000 - opening * (depth or 10), rel=1e-9), (kind, depth)
+            assert area(one(p, "base", "top")) == pytest.approx(600 - opening, rel=1e-9), (kind, depth)
+            assert not p.table.is_known(Tag("pk", "start")), (kind, depth)

@@ -131,3 +131,68 @@ def test_union_merges_history():
     a = TagTable({"f1": frozenset({TOP})}, {TOP: "y"}, {TOP: ("x", "y")})
     u = a.union(TagTable({"f2": frozenset({SIDE})}))
     assert u.history == {TOP: ("x", "y")}
+
+
+# --- M2a: sketch-edge keys and pattern indices ----------------------------------------------
+
+
+def test_a_query_without_a_key_matches_every_keyed_side():
+    assert Tag("f", "side").matches(Tag("f", "side", key="+u"))
+    assert Tag("f", "side").matches(Tag("f", "side", key=3))
+    assert Tag("f", "side").matches(Tag("f", "side"))
+
+
+def test_a_keyed_query_matches_only_its_key():
+    assert not Tag("f", "side", key="+u").matches(Tag("f", "side", key="-u"))
+    assert not Tag("f", "side", key="+u").matches(Tag("f", "side"))
+    assert Tag("f", "side", key="+u").matches(Tag("f", "side", key="+u"))
+
+
+def test_a_query_without_an_index_matches_every_instance():
+    assert Tag("f", "top").matches(Tag("f", "top", index=2))
+    assert not Tag("f", "top", index=1).matches(Tag("f", "top", index=2))
+    assert Tag("f", "side").matches(Tag("f", "side", key="+u", index=2))
+    assert Tag("f", "side", key="+u").matches(Tag("f", "side", key="+u", index=0))
+    assert not Tag("f", "side", index=0).matches(Tag("f", "side", key="+u", index=1))
+
+
+def test_matches_never_crosses_feature_role_or_source():
+    assert not Tag("f", "side").matches(Tag("g", "side", key="+u"))
+    assert not Tag("f", "side").matches(Tag("f", "end"))
+    assert not Tag("s", "inner").matches(Tag("s", "inner", TOP))
+
+
+def test_keys_and_indices_are_part_of_the_identity():
+    assert Tag("f", "side", key="+u") != Tag("f", "side")
+    assert Tag("f", "top", index=0) != Tag("f", "top")
+    assert Tag("f", "side", key=0) != Tag("f", "side", key="0")
+
+
+def test_keyed_and_indexed_tags_print_as_paths():
+    assert str(Tag("f", "side", key="+u")) == "f.side[+u]"
+    assert str(Tag("f", "side", key=3)) == "f.side[3]"
+    assert str(Tag("f", "top", index=2)) == "f[2].top"
+    assert str(Tag("f", "side", TOP, key="+u", index=2)) == "f[2].side[+u][base.top]"
+    assert Tag("f", "side", key="+u", index=2).canonical() == "f[2].side[+u]"
+
+
+def test_between_stays_order_independent_with_keys():
+    a, b = Tag("p", "side", key="+u"), Tag("p", "side", key="-u")
+    assert between(a, b) == between(b, a)
+    c, d = Tag("p", "side", key=0), Tag("p", "side", key="0")  # equal strings, told apart by structure
+    assert str(c) == str(d)
+    assert between(c, d) == between(d, c)
+    e, f = Tag("p", "top", index=1), Tag("p", "top")
+    assert between(e, f) == between(f, e)
+
+
+def test_table_lookups_match_query_tags():
+    plus, minus = Tag("f", "side", key="+u"), Tag("f", "side", key="-u")
+    table = TagTable({"a": frozenset({plus}), "b": frozenset({minus}), "c": frozenset({TOP})})
+    assert sorted(table.faces_with(Tag("f", "side"))) == ["a", "b"]
+    assert table.faces_with(plus) == ["a"]
+    assert table.count(Tag("f", "side")) == 2
+    assert table.is_known(Tag("f", "side"))
+    assert not table.is_known(Tag("f", "side", key="+v"))
+    consumed = table.advance({"c": frozenset({TOP})}, "cut")
+    assert consumed.is_known(Tag("f", "side")) and consumed.count(Tag("f", "side")) == 0

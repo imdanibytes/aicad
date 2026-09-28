@@ -78,6 +78,17 @@ class FaceSet:
 
 
 def resolve(table: TagTable, ref: Tag) -> FaceSet:
+    """The faces `ref` names: those of `ref` itself or, for a query tag
+    (`side` of a keyed sketch, `top` of a pattern), those of every tag it
+    matches (`Tag.matches`). The set's `ref` is `ref` as asked. A query's
+    change history is that of the tags it matches: when they agree (a cut
+    that consumed every side), their shared history; otherwise every
+    feature that changed any of them, in order of first appearance."""
     if not table.is_known(ref):
         raise UnknownReferenceError(ref)
-    return FaceSet(ref, tuple(table.faces_with(ref)), table.last_change.get(ref), table.history_of(ref))
+    history = table.history_of(ref)
+    if not history and (ref.key is None or ref.index is None):
+        matched = sorted((t for t in table.last_change if ref.matches(t)), key=str)
+        history = tuple(dict.fromkeys(f for t in matched for f in table.history_of(t)))
+    cause = table.last_change.get(ref, history[-1] if history else None)
+    return FaceSet(ref, tuple(table.faces_with(ref)), cause, history)

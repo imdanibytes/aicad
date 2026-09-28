@@ -4,6 +4,7 @@ A step may legitimately fail with KernelOpError (e.g. a fillet too big for
 its edge) — that step is skipped. It must never raise anything else, and
 every successful step must keep the solid valid, every face tagged, every
 surviving tag on its original plane, and move volume the right way."""
+import math
 import os
 import sys
 
@@ -11,13 +12,15 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.faces import bounds, edges_of_keys, is_planar, is_valid
-from aicad.kernel.frames import Frame, mate_transform
-from aicad.kernel.ops import box, chamfer, cut, cylinder, fillet, fuse, moved, shell
+from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, is_valid, plane_normal
+from aicad.kernel.frames import Frame, face_frame, mate_transform
+from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
+from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import (
-    assert_all_faces_tagged, assert_frames_on_faces, assert_nominal_frames_preserved, assert_planes_preserved,
-    assert_single_solid, assert_volume,
+    assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
+    assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
+    assert_volume, material_above_sketch,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -29,7 +32,8 @@ _SPIN = mate_transform(
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
-op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell"])
+op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket"])
+SKETCHES = ("rect", "circle", "slot", "hexagon")
 
 
 def planar_tags(part):
@@ -50,9 +54,46 @@ def programs(draw):
     return base, steps
 
 
+def _sketch_dims(kind, amount):
+    if kind == "rect":
+        return "rect", {"du": 2 + amount, "dv": 1 + amount}
+    if kind == "circle":
+        return "circle", {"r": amount}
+    if kind == "slot":
+        return "slot", {"length": 2 * amount + 1, "width": amount}
+    r = amount + 0.5  # a regular hexagon, edge 0 facing +u
+    corners = [(r * math.cos(math.radians(-30 + 60 * k)), r * math.sin(math.radians(-30 + 60 * k))) for k in range(6)]
+    return "polygon", {"points": corners}
+
+
+def sweep_of(part, op, u, v, amount, pick):
+    """The sketch and depth a "prism" or "pocket" step sweeps, or None: a
+    rect, circle, slot or hexagon (by `pick`) on a planar tag's face (by
+    `pick`), at an offset (by `u`, `v`) from its nominal frame (else its
+    centroid frame). A pocket is blind `amount` deep, or through (by `pick`)."""
+    tags = planar_tags(part)
+    if not tags:
+        return None
+    tag = tags[abs(pick) % len(tags)]
+    frame = part.frames.get(tag) or face_frame(part.table.faces_with(tag)[0].face)
+    at = Frame(frame.point(10 * (u - 0.5), 10 * (v - 0.5)), frame.u, frame.v, frame.n)
+    sf = sketch_face(*_sketch_dims(SKETCHES[(abs(pick) // 7) % len(SKETCHES)], amount), at)
+    if op == "prism":
+        return sf, 1 + amount
+    return sf, (None if (abs(pick) // 3) % 2 else amount)
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
+    if op in ("prism", "pocket"):
+        sweep = sweep_of(part, op, u, v, amount, pick)
+        if sweep is None:
+            return None, None
+        sf, depth = sweep
+        if op == "prism":
+            return fuse(part, extrude(name, sf, depth), name), "up"
+        return extrude_cut(part, sf, depth, name), "down"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -96,6 +137,16 @@ def run_program(program) -> int:
         assert_frames_on_faces(after)
         assert_frames_on_faces(moved(after, _SPIN))
         assert_volume(part, after, direction)
+        if op in ("prism", "pocket"):
+            sf, depth = sweep_of(part, op, u, v, amount, pick)
+            name = f"{op}{i}"
+            assert_keyed_sides_on_edge_planes(after, sf, name)
+            if op == "prism":
+                assert_start_end_on_sketch_planes(after, name, sf.frame, 0.0, depth)
+            else:
+                assert_start_end_on_sketch_planes(after, name, sf.frame, None, None if depth is None else -depth)
+                if not material_above_sketch(part, sf):
+                    assert_no_tool_start(after, name)
         part = after
         completed += 1
     return completed
@@ -135,6 +186,15 @@ REGRESSIONS = {
          ("fillet", 0.40227316618424863, 0.290151713351659, 0.99999, 231),
          ("fillet", 0.6231198598639267, 0.261845585306662, 0.8589519105255565, 115)],
     ),
+    # A pocket beside a boss on the same face: its tool, lifted 1mm above the
+    # sketch plane (as a hole tool is), also cuts the boss where it overlaps,
+    # and the tool's `start` survives there as a face of the body (fuzz, M2a
+    # Task 1). The no-tool-start invariant holds only with no material within
+    # the lift (`material_above_sketch`); `test_pocket_under_a_boss_keeps_tool_start`.
+    "pocket_under_a_boss_keeps_tool_start": (
+        (10.0, 10.0, 10.0),
+        [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 1.0, 0), ("pocket", 0.75, 0.5, 1.0, 0)],
+    ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
@@ -149,7 +209,7 @@ REGRESSIONS = {
 # Programs whose every step must succeed: if an op started failing always,
 # every other program would still pass by skipping it.
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
-            "boss_hole_chamfer_baseline"]
+            "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -179,3 +239,23 @@ def test_random_op_sequences_keep_invariants(program):
     if os.environ.get("AICAD_FUZZ_TRACE"):  # a segfault can't be shrunk: log each program first
         print("PROGRAM", repr(program), file=sys.stderr, flush=True)
     run_program(program)
+
+
+def test_pocket_under_a_boss_keeps_tool_start():
+    """Pins the lift artifact (spec §3.4 open question, M2a Task 1 report):
+    the pocket's tool starts 1mm above the sketch, inside the 2mm boss
+    beside it, so the boss loses that slab and the tool's `start` is a real
+    face of the body: history reports it faithfully, and it is where the
+    lift said. A pocket with nothing above it never keeps its `start`."""
+    (w, d, h), steps = REGRESSIONS["pocket_under_a_boss_keeps_tool_start"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:2]):
+        part, _ = apply(part, i, *step)
+    sf, _ = sweep_of(part, "pocket", 0.75, 0.5, 1.0, 0)
+    assert material_above_sketch(part, sf)
+    after, _ = apply(part, 2, *steps[2])
+    [start] = after.ref("pocket2", "start")
+    assert plane_normal(start.face) == pytest.approx(tuple(-c for c in sf.frame.n), abs=1e-9)  # a ceiling
+    assert centroid(start.face)[1] == pytest.approx(sf.frame.origin[1] + 1.0)
+    clear = sweep_of(box("base", w, d, h), "pocket", 0.75, 0.5, 1.0, 0)[0]
+    assert not material_above_sketch(box("base", w, d, h), clear)

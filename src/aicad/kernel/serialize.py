@@ -8,7 +8,7 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 3,
+    {"format": 4,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -21,7 +21,9 @@ The header is
   face of the shape is listed, untagged ones too (with no tags); a header
   listing a different number of faces is refused.
 - `tag_json` is `{"f": feature_path, "r": role, "s": null | tag_json |
-  [tag_json, ...]}`; sources nest.
+  [tag_json, ...]}`, plus `"key"` (a sketch edge's key, a string or an
+  int) and `"index"` (a pattern instance, an int), each left out when
+  None; sources nest.
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -53,7 +55,7 @@ from aicad.kernel.tagged import TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
 MAGIC = b"AICB"
-FORMAT = 3  # 3: adds "history"
+FORMAT = 4  # 3: adds "history"; 4: adds a tag's "key" and "index"
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -111,7 +113,12 @@ def _tag_json(tag: Tag, path_of) -> dict:
         source = [_tag_json(s, path_of) for s in source]
     elif source is not None:
         source = _tag_json(source, path_of)
-    return {"f": path_of(tag.feature), "r": tag.role, "s": source}
+    out = {"f": path_of(tag.feature), "r": tag.role, "s": source}
+    if tag.key is not None:
+        out["key"] = tag.key
+    if tag.index is not None:
+        out["index"] = tag.index
+    return out
 
 
 def _tag(data, node_of) -> Tag:
@@ -122,7 +129,12 @@ def _tag(data, node_of) -> Tag:
         source = tuple(_tag(s, node_of) for s in source)
     elif source is not None:
         source = _tag(source, node_of)
-    return Tag(node_of(data.get("f")), data["r"], source)
+    key, index = data.get("key"), data.get("index")
+    if key is not None and type(key) not in (str, int):
+        raise SerializeError(f"not a tag key: {key!r}")
+    if index is not None and type(index) is not int:
+        raise SerializeError(f"not a tag index: {index!r}")
+    return Tag(node_of(data.get("f")), data["r"], source, key=key, index=index)
 
 
 def _sorted_tags(tags, path_of) -> list[dict]:

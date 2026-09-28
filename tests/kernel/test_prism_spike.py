@@ -1,0 +1,372 @@
+"""M2a Task 1 spike: prism and cut histories carry keyed face tags (spec
+§3.4, §5.2, §10 M2a; the kill criterion is in `docs/milestone-2a-spike.md`).
+
+Every face here is found through `BRepPrimAPI_MakePrism`'s own history
+(`FirstShape`, `LastShape`, `Generated(edge)`), then checked against the
+geometry it must be, so a silently misnamed face fails loudly."""
+import math
+
+import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.GeomAbs import GeomAbs_Cylinder
+
+from aicad.kernel.faces import (
+    area, bounds, centroid, edges_of_keys, faces_of, is_planar, is_valid, plane_normal, solids_of, volume,
+)
+from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
+from aicad.kernel.frames import WORLD, Frame
+from aicad.kernel.ops import DERIVED_ROLES, box, cut, cylinder, extrude, extrude_cut, fillet, fuse, holes, shell
+from aicad.kernel.sketch import sketch_face
+from aicad.kernel.tagged import KernelOpError
+from aicad.refs.faceset import resolve
+from aicad.refs.tags import Tag, between
+
+X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
+
+
+def neg(a):
+    return tuple(-c for c in a)
+
+
+def one(ts, feature, role, key=None):
+    return _resolve(ts, Tag(feature, role, key=key)).one().face
+
+
+def _resolve(ts, tag):
+    return resolve(ts.table, tag)
+
+
+def assert_plane(face, normal, point_coord=None, axis=None):
+    assert is_planar(face)
+    assert plane_normal(face) == pytest.approx(normal, abs=1e-9)
+    if point_coord is not None:
+        assert centroid(face)[axis] == pytest.approx(point_coord, abs=1e-9)
+
+
+def cylinder_axis(face):
+    surface = BRepAdaptor_Surface(face)
+    assert surface.GetType() == GeomAbs_Cylinder
+    cyl = surface.Cylinder()
+    loc, d = cyl.Location(), cyl.Axis().Direction()
+    return (loc.X(), loc.Y(), loc.Z()), (d.X(), d.Y(), d.Z()), cyl.Radius()
+
+
+def rect_prism(feature="p", du=30, dv=20, depth=10, frame=WORLD, index=None):
+    return extrude(feature, sketch_face("rect", {"du": du, "dv": dv}, frame), depth, index=index)
+
+
+# --- add extrude: each sketch kind -------------------------------------------------------------
+
+
+def test_rect_prism_roles():
+    p = rect_prism()
+    assert is_valid(p.shape) and volume(p.shape) == pytest.approx(6000)
+    assert_plane(one(p, "p", "start"), neg(Z), 0, 2)
+    assert_plane(one(p, "p", "end"), Z, 10, 2)
+    assert_plane(one(p, "p", "side", "+u"), X, 15, 0)
+    assert_plane(one(p, "p", "side", "-u"), neg(X), -15, 0)
+    assert_plane(one(p, "p", "side", "+v"), Y, 10, 1)
+    assert_plane(one(p, "p", "side", "-v"), neg(Y), -10, 1)
+    # the 6 role faces cover the solid, each face with exactly one tag
+    assert len(faces_of(p.shape)) == 6
+    assert all(len(tags) == 1 for tags in p.table.faces.values())
+    assert p.table.count(Tag("p", "side")) == 4
+
+
+def test_circle_prism_roles():
+    c = extrude("c", sketch_face("circle", {"r": 5}, WORLD), 10)
+    assert volume(c.shape) == pytest.approx(math.pi * 25 * 10)
+    assert_plane(one(c, "c", "start"), neg(Z), 0, 2)
+    assert_plane(one(c, "c", "end"), Z, 10, 2)
+    side = one(c, "c", "side")
+    origin, axis, r = cylinder_axis(side)
+    assert r == pytest.approx(5) and origin[:2] == pytest.approx((0, 0))
+    assert Tag("c", "side") in c.table.all_tags()  # a circle's one side has no key
+    assert len(faces_of(c.shape)) == 3
+
+
+def test_slot_prism_roles():
+    s = extrude("s", sketch_face("slot", {"length": 40, "width": 10}, WORLD), 10)
+    assert volume(s.shape) == pytest.approx((30 * 10 + math.pi * 25) * 10)
+    for key, u in (("+u", 15), ("-u", -15)):
+        face = one(s, "s", "side", key)
+        origin, axis, r = cylinder_axis(face)
+        assert r == pytest.approx(5)
+        assert origin[:2] == pytest.approx((u, 0), abs=1e-9)
+        assert math.copysign(1, centroid(face)[0]) == math.copysign(1, u) and abs(centroid(face)[0]) > 15
+    assert_plane(one(s, "s", "side", "+v"), Y, 5, 1)
+    assert_plane(one(s, "s", "side", "-v"), neg(Y), -5, 1)
+    assert len(faces_of(s.shape)) == 6
+
+
+def hexagon(r=10.0):
+    """Counterclockwise corners with edge 0 (corner 0 to 1) facing +u."""
+    return [(r * math.cos(math.radians(-30 + 60 * i)), r * math.sin(math.radians(-30 + 60 * i))) for i in range(6)]
+
+
+def test_polygon_prism_sides_face_their_edge_normals():
+    h = extrude("h", sketch_face("polygon", {"points": hexagon()}, WORLD), 10)
+    assert len(faces_of(h.shape)) == 8
+    for i in range(6):
+        angle = math.radians(60 * i)
+        assert_plane(one(h, "h", "side", i), (math.cos(angle), math.sin(angle), 0.0))
+    assert_plane(one(h, "h", "side", 0), X, 10 * math.cos(math.radians(30)), 0)
+
+
+def test_d_shape_prism_roles():
+    d = extrude("d", sketch_face("d_shape", {"d": 10, "across_flat": 8}, WORLD), 10)
+    assert_plane(one(d, "d", "side", "flat"), Y, 3, 1)
+    origin, axis, r = cylinder_axis(one(d, "d", "side", "arc"))
+    assert r == pytest.approx(5) and origin[:2] == pytest.approx((0, 0), abs=1e-9)
+    assert len(faces_of(d.shape)) == 4
+
+
+def turned(deg, origin=(0.0, 0.0, 0.0)):
+    a = math.radians(deg)
+    return Frame(origin, (math.cos(a), math.sin(a), 0.0), (-math.sin(a), math.cos(a), 0.0), Z)
+
+
+def test_turned_frame_turns_the_keyed_sides():
+    p = rect_prism(frame=turned(30))
+    a = math.radians(30)
+    assert plane_normal(one(p, "p", "side", "+u")) == pytest.approx((math.cos(a), math.sin(a), 0), abs=1e-9)
+    assert plane_normal(one(p, "p", "side", "+v")) == pytest.approx((-math.sin(a), math.cos(a), 0), abs=1e-9)
+
+
+def test_a_sketch_on_a_tilted_frame_sweeps_along_its_n():
+    frame = Frame((5.0, 0.0, 0.0), Y, Z, X)  # the plane x=5, n +x
+    p = rect_prism(frame=frame, depth=4)
+    assert_plane(one(p, "p", "start"), neg(X), 5, 0)
+    assert_plane(one(p, "p", "end"), X, 9, 0)
+    assert_plane(one(p, "p", "side", "+u"), Y, 15, 1)
+
+
+# spec §5.2, "Frames of the M2 roles": (n, u, v) of each face's nominal frame
+RECT_FRAMES = {
+    ("start", None): (neg(Z), neg(X), Y),
+    ("end", None): (Z, X, Y),
+    ("side", "+u"): (X, Y, Z),
+    ("side", "-u"): (neg(X), neg(Y), Z),
+    ("side", "+v"): (Y, neg(X), Z),
+    ("side", "-v"): (neg(Y), X, Z),
+}
+
+
+def test_add_face_frames_match_the_spec_table():
+    p = rect_prism()
+    for (role, key), (n, u, v) in RECT_FRAMES.items():
+        frame = p.frames[Tag("p", role, key=key)]
+        assert frame.n + frame.u + frame.v == pytest.approx(n + u + v, abs=1e-9), (role, key)
+        assert frame.origin == pytest.approx(centroid(one(p, "p", role, key)), abs=1e-9)
+    c = extrude("c", sketch_face("circle", {"r": 5}, WORLD), 10)
+    assert c.frames[Tag("c", "start")].n == pytest.approx(neg(Z)) and c.frames[Tag("c", "start")].u == pytest.approx(neg(X))
+    assert c.frames[Tag("c", "end")].n == pytest.approx(Z) and c.frames[Tag("c", "end")].u == pytest.approx(X)
+    assert Tag("c", "side") not in c.frames  # curved: no frame
+
+
+def test_extrude_carries_an_index_on_every_tag():
+    p = rect_prism(index=2)
+    assert all(t.index == 2 for t in p.table.all_tags())
+    assert str(Tag("p", "side", key="+u", index=2)) in {str(t) for t in p.table.all_tags()}
+    assert p.table.count(Tag("p", "end")) == 1  # a query without an index matches instance 2
+
+
+def test_extrude_rejects_a_non_positive_depth():
+    with pytest.raises(KernelOpError, match="depth=0mm") as exc:
+        rect_prism(depth=0)
+    assert exc.value.code == "feature-failed"
+
+
+def test_extrude_roles_are_primitive_and_cut_roles_derived():
+    assert "extrude" not in DERIVED_ROLES
+    assert DERIVED_ROLES["extrude_cut"] == frozenset({"side", "end"})
+
+
+# --- cut extrude ------------------------------------------------------------------------------
+
+
+def base_box():
+    """30 x 20 x 10, centred on x and y: its top frame's origin is (0, 0, 10)."""
+    return box("base", 30, 20, 10, at=(-15, -10, 0))
+
+
+def top_frame(b, du=0.0, dv=0.0):
+    f = b.frames[Tag("base", "top")]
+    return Frame(f.point(du, dv), f.u, f.v, f.n)
+
+
+def pocket(b, feature="pocket", depth=4, du=10, dv=6, at=(0.0, 0.0)):
+    return extrude_cut(b, sketch_face("rect", {"du": du, "dv": dv}, top_frame(b, *at)), depth, feature)
+
+
+def test_blind_cut_tags_walls_and_floor_from_the_tool():
+    b = base_box()
+    p = pocket(b)
+    assert is_valid(p.shape) and len(solids_of(p.shape)) == 1
+    assert volume(p.shape) == pytest.approx(6000 - 240)
+    assert_plane(one(p, "pocket", "side", "+u"), neg(X), 5, 0)  # the wall faces into the pocket
+    assert_plane(one(p, "pocket", "side", "-u"), X, -5, 0)
+    assert_plane(one(p, "pocket", "side", "+v"), neg(Y), 3, 1)
+    assert_plane(one(p, "pocket", "side", "-v"), Y, -3, 1)
+    floor = one(p, "pocket", "end")
+    assert_plane(floor, Z, 6, 2)
+    assert area(floor) == pytest.approx(60)
+    frame = p.frames[Tag("pocket", "end")]
+    assert frame.origin == pytest.approx((0, 0, 6)) and frame.n + frame.u + frame.v == pytest.approx(Z + X + Y)
+    assert not any(t.feature == "pocket" and t.role == "start" for t in p.table.all_tags())
+    assert not any(t.feature == "pocket" and t.role == "side" for t in p.frames)  # walls: no nominal frame
+    assert all(tags for tags in p.table.faces.values())
+    assert_plane(one(p, "base", "top"), Z, 10, 2)
+    assert area(one(p, "base", "top")) == pytest.approx(600 - 60)
+
+
+def test_through_cut_has_walls_but_no_floor():
+    b = base_box()
+    p = extrude_cut(b, sketch_face("rect", {"du": 10, "dv": 6}, top_frame(b)), None, "slot")
+    assert volume(p.shape) == pytest.approx(6000 - 600)
+    assert p.table.is_known(Tag("slot", "end")) and p.table.count(Tag("slot", "end")) == 0
+    assert p.table.count(Tag("slot", "side")) == 4
+    assert_plane(one(p, "slot", "side", "+u"), neg(X), 5, 0)
+    assert Tag("slot", "end") not in p.frames or p.table.count(Tag("slot", "end")) == 0
+    assert not any(t.feature == "slot" and t.role == "start" for t in p.table.all_tags())
+
+
+def test_cut_carries_the_index():
+    b = base_box()
+    p = extrude_cut(b, sketch_face("circle", {"r": 2}, top_frame(b)), 3, "pk", index=1)
+    assert {t.index for t in p.table.all_tags() if t.feature == "pk"} == {1}
+    assert p.frames[Tag("pk", "end", index=1)].origin == pytest.approx((0, 0, 7))
+
+
+def test_floor_frame_survives_an_unrelated_pocket():
+    b = base_box()
+    first = pocket(b)
+    frame = first.frames[Tag("pocket", "end")]
+    second = pocket(first, "other", depth=2, du=4, dv=4, at=(10.0, 0.0))
+    assert second.frames[Tag("pocket", "end")] == frame
+    assert_plane(one(second, "pocket", "end"), Z, 6, 2)
+    in_floor = Frame(frame.point(4.0, 0.0), frame.u, frame.v, frame.n)  # a pocket in the floor itself
+    third = extrude_cut(second, sketch_face("rect", {"du": 2, "dv": 2}, in_floor), 1, "inside")
+    assert third.frames[Tag("pocket", "end")] == frame
+    assert area(one(third, "pocket", "end")) == pytest.approx(60 - 4)
+
+
+def test_a_cut_that_misses_is_no_effect():
+    b = base_box()
+    far = Frame((100.0, 0.0, 10.0), X, Y, Z)
+    with pytest.raises(KernelOpError) as exc:
+        extrude_cut(b, sketch_face("rect", {"du": 2, "dv": 2}, far), 2, "miss")
+    assert exc.value.code == "no-effect"
+
+
+# --- fused hole tools ------------------------------------------------------------------------
+
+
+def _lens(r, d):
+    return 2 * r * r * math.acos(d / (2 * r)) - (d / 2) * math.sqrt(4 * r * r - d * d)
+
+
+def test_overlapping_holes_fuse_into_one_tool():
+    b = base_box()
+    h = holes(b, top_frame(b), 3, [(0, 0), (4, 0)], "holes")
+    assert is_valid(h.shape) and len(solids_of(h.shape)) == 1
+    union = 2 * math.pi * 9 - _lens(3, 4)
+    assert volume(h.shape) == pytest.approx(6000 - union * 10, rel=1e-6)
+    base_faces = {k for tag in h.table.all_tags() if tag.feature == "base" for k in h.table.faces_with(tag)}
+    walls = [k for k in h.table.faces if k not in base_faces]
+    assert walls and all(Tag("holes", "wall") in h.table.faces[k] for k in walls)
+    assert all(not is_planar(k.face) for k in walls)
+
+
+def test_overlapping_blind_holes_share_a_tagged_bottom():
+    b = base_box()
+    h = holes(b, top_frame(b), 3, [(0, 0), (4, 0)], "holes", depth=4)
+    assert is_valid(h.shape) and len(solids_of(h.shape)) == 1
+    union = 2 * math.pi * 9 - _lens(3, 4)
+    assert volume(h.shape) == pytest.approx(6000 - union * 4, rel=1e-6)
+    bottoms = h.ref("holes", "bottom")
+    assert len(bottoms) >= 1 and sum(area(k.face) for k in bottoms) == pytest.approx(union, rel=1e-6)
+
+
+def test_separate_holes_are_unchanged_by_fusing():
+    b = base_box()
+    h = holes(b, top_frame(b), 1.5, [(-8, 0), (8, 0)], "holes")
+    assert len(h.ref("holes", "wall")) == 2
+    assert volume(h.shape) == pytest.approx(6000 - 2 * math.pi * 2.25 * 10, rel=1e-9)
+
+
+# --- MakePrism rect vs MakeBox box: the same solid, faces and tags (roles renamed) ------------
+
+BOX_TO_PRISM = {
+    "top": ("end", None), "bottom": ("start", None), "right": ("side", "+u"), "left": ("side", "-u"),
+    "back": ("side", "+v"), "front": ("side", "-v"),
+}
+BODIES = ("p", "q")
+
+
+def _mapped(tag):
+    """A box tag in prism terms: body roles renamed, sources mapped, and a
+    pair source re-sorted, since `between` orders by the (new) strings."""
+    source = tag.source
+    if isinstance(source, tuple):
+        source = tuple(_mapped(s) for s in source)
+        source = between(*source) if len(source) == 2 else source
+    elif source is not None:
+        source = _mapped(source)
+    role, key = tag.role, tag.key
+    if tag.feature in BODIES and role in BOX_TO_PRISM:
+        role, key = BOX_TO_PRISM[role]
+    return Tag(tag.feature, role, source, key=key, index=tag.index)
+
+
+def describe(ts, rename=False):
+    faces = [
+        _face_description(k.face, [_mapped(t) for t in tags] if rename else tags)
+        for k, tags in ts.table.faces.items()
+    ]
+    faces.sort(key=_sort_key)
+    return {"volume": _round(volume(ts.shape)), "bounds": _round_all(bounds(ts.shape)), "faces": faces}
+
+
+def as_box(feature="p", x=0.0):
+    return box(feature, 30, 20, 10, at=(x - 15, -10, 0))
+
+
+def as_prism(feature="p", x=0.0):
+    return rect_prism(feature, frame=Frame((x, 0.0, 0.0), X, Y, Z))
+
+
+def _top(ts, feature="p"):
+    """The top face's tag in either vocabulary."""
+    return Tag(feature, "top") if Tag(feature, "top") in ts.table.all_tags() else Tag(feature, "end")
+
+
+M0_OPS = {
+    "none": lambda ts, make: ts,
+    "hole": lambda ts, make: cut(ts, cylinder("hole", 3, 12, at=(0, 0, -1)), "hole"),
+    "slot_across_end": lambda ts, make: cut(ts, box("slot_tool", 32, 4, 10, at=(-16, -2, 5)), "slot"),
+    "merge": lambda ts, make: fuse(ts, make("q", 30.0), "join"),
+    "delete": lambda ts, make: cut(ts, box("slab_tool", 32, 22, 10, at=(-16, -11, 5)), "slab"),
+    "fillet_end": lambda ts, make: fillet(ts, edges_of_keys(_resolve(ts, _top(ts))), 2, "round"),
+    "shell_open_at_end": lambda ts, make: shell(ts, _resolve(ts, _top(ts)), 2, "shell"),
+}
+
+
+@pytest.mark.parametrize("op", M0_OPS)
+def test_rect_prism_describes_as_the_box(op):
+    boxed = M0_OPS[op](as_box(), as_box)
+    prism = M0_OPS[op](as_prism(), as_prism)
+    assert describe(boxed, rename=True) == describe(prism)
+
+
+def test_the_comparison_sees_a_renamed_role():
+    """The describe comparison is not vacuous: unmapped names differ."""
+    assert describe(as_box()) != describe(as_prism())
+
+
+def test_a_cut_start_is_never_produced():
+    """The opening was never a face of the body: `start` is not a known tag
+    (unlike a through cut's `end`, which the cut dropped)."""
+    b = base_box()
+    p = pocket(b)
+    assert not p.table.is_known(Tag("pocket", "start"))

@@ -72,5 +72,8 @@ class TaggedShape:
     table: TagTable
     frames: Mapping[Tag, Frame] = field(default_factory=dict)
 
-    def ref(self, feature: Hashable, role: str, source: "Tag | tuple[Tag, ...] | None" = None) -> FaceSet:
-        return resolve(self.table, Tag(feature, role, source))
+    def ref(
+        self, feature: Hashable, role: str, source: "Tag | tuple[Tag, ...] | None" = None, *,
+        key: str | int | None = None, index: int | None = None,
+    ) -> FaceSet:
+        return resolve(self.table, Tag(feature, role, source, key=key, index=index))

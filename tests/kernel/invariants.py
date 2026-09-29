@@ -161,20 +161,51 @@ def material_over_opening(before, sf, gap=1e-3) -> bool:
     return volume(BRepAlgoAPI_Common(before.shape, slab.shape).Shape()) > 1e-9
 
 
+def material_over(part, face, direction, gap=1e-3, grid=15) -> bool:
+    """Whether `part` has material just beyond the planar `face` along
+    `direction`: some point of a `grid` x `grid` sample of the face's
+    interior, moved `gap` along `direction`, lies inside `part`. It
+    classifies points rather than intersecting a thin slab with `part`:
+    OCCT can return an empty Common for a slab that plainly overlaps it
+    (fuzz regression `ceiling_on_a_slanted_side_slab_probe_misses`)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt, gp_Pnt2d
+    from OCP.TopAbs import TopAbs_IN
+
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    surface = BRepAdaptor_Surface(face)
+    for i in range(grid):
+        for j in range(grid):
+            uv = gp_Pnt2d(u0 + (u1 - u0) * (i + 0.5) / grid, v0 + (v1 - v0) * (j + 0.5) / grid)
+            if BRepClass_FaceClassifier(face, uv, 1e-9).State() != TopAbs_IN:
+                continue
+            p = surface.Value(uv.X(), uv.Y())
+            q = gp_Pnt(p.X() + gap * direction[0], p.Y() + gap * direction[1], p.Z() + gap * direction[2])
+            if BRepClass3d_SolidClassifier(part.shape, q, 1e-7).State() == TopAbs_IN:
+                return True
+    return False
+
+
 def assert_no_tool_start(before, result, sf, feature):
     """A cut removes only material below its sketch plane, so its tool's
     `start` (the sketch face) never ends up anywhere but on that plane: any
     face of it left is the part of the opening that material stands over,
-    lying on the sketch plane and facing −n. With nothing over the opening
-    it has no face, and is not even a known tag."""
+    lying on the sketch plane, facing −n, with `before`'s material just
+    above it. With nothing over the opening it has no face, and is not even
+    a known tag. Each face is judged by itself (`material_over`), not by a
+    slab over the whole opening (`material_over_opening`), whose OCCT
+    Common can miss the material."""
     from aicad.refs.tags import Tag
 
     tag = Tag(feature, "start")
-    if not material_over_opening(before, sf):
-        assert not result.table.is_known(tag), f"{feature}.start survived the cut"
-        return
+    faces = result.table.faces_with(tag)
+    assert faces or not result.table.is_known(tag), f"{feature}.start is known but has no face"
     n = sf.frame.n
-    for key in result.table.faces_with(tag):
+    for key in faces:
         assert is_planar(key.face), f"{feature}.start is curved"
         assert _dot(plane_normal(key.face), n) == pytest.approx(-1, abs=1e-6), f"{feature}.start does not face -n"
         _assert_on_plane(key.face, sf.frame.origin, n, f"{feature}.start")
+        assert material_over(before, key.face, n), f"{feature}.start survived the cut with no material over it"

@@ -199,6 +199,18 @@ REGRESSIONS = {
         (10.0, 10.0, 10.0),
         [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 1.0, 0), ("pocket", 0.75, 0.5, 1.0, 0)],
     ),
+    # A through pocket on a hexagon prism's slanted side, where a circle
+    # prism pokes out through that side and the base box lies beyond it:
+    # its tool's `start` survives as a genuine ceiling (on the sketch plane,
+    # facing −n, under both). The invariant's 1e-3mm slab probe missed that
+    # material: OCCT's Common of the thin circular slab with this body comes
+    # back empty (fuzz profile, seed 1, M2a); the invariant now probes each
+    # surviving face; `test_ceiling_on_a_slanted_side_is_under_material`.
+    "ceiling_on_a_slanted_side_slab_probe_misses": (
+        (10.0, 10.0, 10.0),
+        [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 2.0, 990), ("pocket", 0.625, 0.515625, 3.0, 513),
+         ("prism", 0.5, 0.25, 1.0, 260), ("pocket", 0.5, 0.5, 2.0, 513)],
+    ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
@@ -213,7 +225,8 @@ REGRESSIONS = {
 # Programs whose every step must succeed: if an op started failing always,
 # every other program would still pass by skipping it.
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
-            "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start"]
+            "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
+            "ceiling_on_a_slanted_side_slab_probe_misses"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -273,6 +286,42 @@ def test_pocket_under_a_boss_keeps_tool_start():
     clear = sweep_of(base, "pocket", 0.75, 0.5, 1.0, 0)[0]
     assert not material_over_opening(base, clear)
     assert not extrude_cut(base, clear, 1.0, "p").table.is_known(Tag("p", "start"))
+
+
+def test_ceiling_on_a_slanted_side_is_under_material():
+    """A through circle pocket on a hexagon prism's slanted side, where a
+    circle prism pokes out through that side and the base box lies beyond
+    it. The pocket's tool `start` survives only as the ceiling: on the
+    sketch plane, facing −n, with the old body's material just above it.
+    OCCT's Common of this body with the 1e-3mm circular slab over the
+    opening comes back empty, so the probe must not rely on that boolean:
+    `material_over` judges each face by points just above it."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    from aicad.kernel.faces import volume
+    from tests.kernel.invariants import material_over
+
+    (w, d, h), steps = REGRESSIONS["ceiling_on_a_slanted_side_slab_probe_misses"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:4]):
+        part, _ = apply(part, i, *step)
+    sf, depth = sweep_of(part, *steps[4])
+    assert depth is None  # through
+    slab = extrude("probe", sf, 1e-3)
+    assert volume(BRepAlgoAPI_Common(part.shape, slab.shape).Shape()) == 0  # the OCCT miss this guards against
+    after, _ = apply(part, 4, *steps[4])
+    [start] = after.ref("pocket4", "start")
+    n = sf.frame.n
+    assert plane_normal(start.face) == pytest.approx(tuple(-c for c in n), abs=1e-9)  # a ceiling
+    offset = sum((c - o) * k for c, o, k in zip(centroid(start.face), sf.frame.origin, n))
+    assert offset == pytest.approx(0, abs=1e-9)  # on the sketch plane
+    assert material_over(part, start.face, n)  # the old body stands over it
+    assert material_over(after, start.face, n)  # and still does
+    assert not material_over(after, start.face, tuple(-c for c in n))  # the pocket is below it
+    top = box("t", 10, 10, 10)
+    [face] = top.ref("t", "top")
+    assert not material_over(top, face.face, (0.0, 0.0, 1.0))  # air above a box's top
+    assert material_over(top, face.face, (0.0, 0.0, -1.0))  # material below it
 
 
 def _shift(direction, distance):

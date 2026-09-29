@@ -587,7 +587,10 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     §3.5, §5.2). The instances are built one by one and, where their frames
     do not depend on each other (`_batchable`), joined to the body in one
     boolean: the same result as one fuse or cut per instance, in linear
-    rather than quadratic time."""
+    rather than quadratic time. A batch that fails `invalid-solid` is
+    applied again one instance at a time, so its diagnostic is the one-at-a-
+    time route's (an instance with no effect is not hidden by another's
+    apart solid)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
@@ -595,30 +598,14 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         )
     placed = instances(feature.placement)
     if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
-        frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
-        if feature.cut:
-            return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
-        tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
-                                feature.depth, "start", "end", i) for i, f in frames]
-        for tool in tools:  # each instance's own roles, before a fuse merges its start away
-            record_roles(roles, tool, feature)
-        # Instances that touch or overlap each other are fused one at a time, in index order, as
-        # the reference does: where their faces meet, the order decides which faces a coplanar
-        # merge joins (and so which tags a piece carries). Every other instance touches only the
-        # body, and joins it in one boolean.
-        groups = _overlapping_groups(tools)
-        alone = [g[0] for g in groups if len(g) == 1]
-        if alone:
-            body = alone[0] if body is None and len(alone) == 1 else (
-                fuse(alone[0], alone[1:], feature) if body is None else fuse(body, alone, feature))
-        for tool in (t for t in tools if not any(t is g[0] for g in groups if len(g) == 1)):
-            try:
-                body = tool if body is None else fuse(body, tool, feature)
-            except KernelOpError as err:
-                if err.code == "no-effect":
-                    err.path = f"{feature}[{next(iter(tool.table.all_tags())).index}]"
+        try:
+            return _apply_batch(feature, body, datums, roles, placed)
+        except KernelOpError as err:
+            if err.code != "invalid-solid":
                 raise
-        return body
+            # The one boolean has every instance's faults at once: several solids can hide an
+            # instance that alone has no effect. Applied one at a time, the first fault in index
+            # order is reported, as the reference reports it (only on this failing route).
     for index, placement in placed:
         frame = placement_frame(body, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
@@ -633,6 +620,35 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         except KernelOpError as err:
             if err.code == "no-effect" and index is not None:
                 err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            raise
+    return body
+
+
+def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict, placed: list) -> TaggedShape:
+    """The instances `placed` of a `_batchable` pattern joined to `body` in
+    one boolean (`_apply_extrude`)."""
+    frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+    if feature.cut:
+        return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
+    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
+                            feature.depth, "start", "end", i) for i, f in frames]
+    for tool in tools:  # each instance's own roles, before a fuse merges its start away
+        record_roles(roles, tool, feature)
+    # Instances that touch or overlap each other are fused one at a time, in index order, as
+    # the reference does: where their faces meet, the order decides which faces a coplanar
+    # merge joins (and so which tags a piece carries). Every other instance touches only the
+    # body, and joins it in one boolean.
+    groups = _overlapping_groups(tools)
+    alone = [g[0] for g in groups if len(g) == 1]
+    if alone:
+        body = alone[0] if body is None and len(alone) == 1 else (
+            fuse(alone[0], alone[1:], feature) if body is None else fuse(body, alone, feature))
+    for tool in (t for t in tools if not any(t is g[0] for g in groups if len(g) == 1)):
+        try:
+            body = tool if body is None else fuse(body, tool, feature)
+        except KernelOpError as err:
+            if err.code == "no-effect":
+                err.path = f"{feature}[{next(iter(tool.table.all_tags())).index}]"
             raise
     return body
 

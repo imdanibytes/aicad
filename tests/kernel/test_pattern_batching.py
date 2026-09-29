@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Sketch, deg, grid, mm, polar
+from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Pose, Shell, Sketch, deg, grid, mm, polar
 from aicad.kernel import evaluate as evaluate_module
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.fingerprint import describe
@@ -132,6 +132,46 @@ def test_an_instance_with_no_effect_is_no_effect_naming_it(case, where, batch, m
     assert err.code == "no-effect"
     assert err.path.endswith("[1]") and err.path == f"{p.features[-1].path}[1]"
     assert "had no effect" in err.message and where in err.message
+
+
+class InsideAndApart(Part):
+    """Instance 0 lies inside the floor (no-effect alone); instance 1 floats
+    in the cavity, apart from the body (invalid-solid alone). The batch's
+    one boolean has both faults: the instance's no-effect is reported, as
+    one at a time does, not the batch's several solids."""
+
+    def build(self):
+        self.base = Box(120 * mm, 90 * mm, 20 * mm)
+        self.cav = Shell(self.base.top, 2 * mm)
+        self.levels = Datum.offsets(self.base.bottom, [-2 * mm, -5 * mm])
+        self.ribs = Extrude(Sketch.rect(30 * mm, 2 * mm).on(self.levels, offset=(0 * mm, 38 * mm), turn=5 * deg),
+                            1 * mm)
+
+
+class MissesAndSplits(Part):
+    """Instance 0 is lifted clear of the plate (no-effect alone); instance
+    1 slots right across it (invalid-solid alone)."""
+
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 5 * mm)
+        self.slots = Extrude(Sketch.rect(60 * mm, 4 * mm).on(self.base.top).at_each(
+            [Pose(0 * mm, -10 * mm, 20 * mm), Pose(0 * mm, 10 * mm)]), 5 * mm, cut=True)
+
+
+@pytest.mark.parametrize("case, where", [(InsideAndApart, "lies inside the body"),
+                                         (MissesAndSplits, "does not reach the body")], ids=["add", "cut"])
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+def test_an_instance_with_no_effect_is_not_hidden_by_the_batchs_several_solids(case, where, batch, monkeypatch):
+    from aicad.kernel.tagged import KernelOpError
+
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = case()
+    with pytest.raises(KernelOpError) as info:
+        evaluate(p)
+    err = info.value
+    assert err.code == "no-effect", err.message
+    assert err.path == f"{p.features[-1].path}[0]"
+    assert where in err.message
 
 
 def _spy(monkeypatch):

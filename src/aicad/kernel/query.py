@@ -129,7 +129,8 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
         name, found = resolve_path(built, part)
     node = find_node(built, found) if isinstance(found, Part) else None
     if node is None:
-        raise AicadError(f"{name}: is {_what(found)}, not a part of this build; give a part's path", code=code)
+        hint = f" (one instance, as in {name}[0])" if isinstance(found, PartPattern) else ""
+        raise AicadError(f"{name}: is {_what(found)}, not a part of this build; give a part's path{hint}", code=code)
     return node
 
 
@@ -146,6 +147,8 @@ def _what(found) -> str:
     """What `found` is, in the words of the DSL (never a class name)."""
     if isinstance(found, Part):
         return "a part outside this build"
+    if isinstance(found, PartPattern):
+        return "a part pattern"
     if isinstance(found, Origin):
         return "a datum (the origin)"
     if isinstance(found, DatumPattern):

@@ -293,3 +293,14 @@ def test_faces_of_something_other_than_a_part_says_what_it_is_in_plain_words(boo
     assert err["message"] == f"{path}: is {what}, not a part of this build; give a part's path"
     for name in ("datumref", "datumpattern", "featureinstance", "partpattern", "cylinder", " ref,", " origin,"):
         assert name not in err["message"]
+
+
+def test_a_single_part_action_on_a_whole_part_pattern_names_it_in_plain_words(bookshelf):
+    from aicad.errors import AicadError
+    from aicad.kernel.query import part_node
+
+    with pytest.raises(AicadError) as err:
+        part_node(bookshelf.built, "bookshelf.posts")
+    assert str(err.value).endswith(
+        "bookshelf.posts: is a part pattern, not a part of this build; give a part's path (one instance, "
+        "as in bookshelf.posts[0])")

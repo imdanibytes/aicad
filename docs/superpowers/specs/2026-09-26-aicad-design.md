@@ -1074,6 +1074,28 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 - `Box(…)` and `Extrude(Sketch.rect(…), …)` give identical fingerprints; every existing test and example builds unchanged.
 - The §8.8 rows for datums, patterns, scoped selectors, joints, pattern joints, operation tags of `Extrude`, cuts and the `Box`/`Cylinder` aliases pass, and the fuzz pool includes them.
 
+**Milestone 2a: done** (2026-09-29, branch `m2a`). Every M2a row above is built as §3.1–3.7, §4.2, §4.3 and §6 describe, and each success criterion has its test:
+- **1, 2:** the M2 enclosure and the M2 bookshelf are fixture projects, `tests/fixtures/projects/m2a_enclosure` and `m2a_bookshelf` (`tests/test_m2a_examples.py`; renders in `docs/images/m2a/`). M2c moves them to `examples/`. The enclosure's `fits` passes with the board on all four standoff tops (it measures 3mm, to the inner wall). The bookshelf's `height` override moves every level but the bottom one, which is `foot` above the floor and so stays; the shelves stay on their levels, and the posts and the back panel reach the new top. Its mass is the pine posts and shelves at 0.55g/cm³ plus the plywood back at 0.60g/cm³. Neither project needed a change to §3.8 to build, apart from the posts, which are one `Box` each until M2b.
+- **3:** `examples/enclosure`, byte for byte the 1d files (checked by hash), builds with exactly three `deprecated` warnings: one per `mate()` call site (two) and one for the `Part` with children. Its `describe()` equals the golden captured from the 1d code, once the `Box`/`Cylinder` role names are mapped to the canonical ones (`tests/test_examples.py`).
+- **4:** `tests/test_part_pattern_cache.py`. In the bookshelf, the misses are one per distinct part (class and params), so the cord-hole shelf and the plain shelves are two misses, and `posts[1..3]` and `shelves[1..3]` hit in the first build. The enclosure's second build is all hits.
+- **5:** `tests/test_m2a_practice.py`. **6:** `tests/kernel/test_prism_spike.py` (GO). **7:** `tests/kernel/test_aliases.py`, and the whole suite.
+- **8:** the §8.8 rows each have a test file, and `test_m2a_examples.py` asserts that the fuzz pool has the prism and the pocket, and that the datum, pattern, joint, pattern-joint, alias and selector modules run Hypothesis in the `ci` profile. §8.9: both projects pass `check_determinism`.
+
+**Milestone 2a carry-overs** (from the M2a reviews; none breaks a correct build):
+- **Into M2b:**
+  - nominal and current normals cannot be told apart until `Draft` exists: before it, no M2a operation tilts a tagged face, so a test cannot show that a scoped selector (§3.4) or a face-based datum reads the nominal normal rather than the current one. Add those tests with `Draft`;
+  - the bookshelf's posts become `Extrude` + `Split` + `Draft` (§3.8); the fixture already turns each post so its +u and +v faces point inward;
+  - `Extrude(Sketch.rect/circle)` adds are built with `MakeBox`/`MakeCylinder`, not `MakePrism` (§5.2), so the prism-history spike covers adds only through its own forced route; `Extrude(taper=)` must go through `LocOpe_DPrism` and its own spike.
+- **Into M2c or 1e:**
+  - **fuzz outcomes:** where a Hypothesis test expects an error (the `Box`/`Extrude` alias draw), it compares only the error code, since the messages name faces by alias on one side and by canonical name on the other. Compare the code and the path;
+  - **patterns:** an add or cut pattern on a derived face (no nominal frame) is applied one instance at a time, so it is still quadratic (a 10 × 10 grid of boxes took about 15s); batch it once a derived face's frame is fixed for the whole pattern;
+  - **pattern joints:**
+    - a candidate turn is snapped to the roundest turn that still fits (§3.6), which can raise the worst hole error up to the 1e-3mm tolerance;
+    - `spacing_text` (`4 holes 43 x 23mm`) gives the extents along the port's own u and v, not the pattern's side lengths, so it is not rotation-invariant: a pattern drilled at an angle to its face's axes reads as its extents;
+  - **sketches:** a `Sketch.polygon(points=)` whose origin lies outside its outline anchors `end` off the face. It fails loudly (a reference error), never silently;
+  - **messages:** `bad-joint` (and a few `features` messages) embed absolute source paths, where the text form elsewhere shows paths relative to the project root (§4.3);
+  - `export --part` of a whole part pattern (`bookshelf.posts`) is an error that asks for one instance; exporting every instance is not supported.
+
 **M2b success criteria:**
 - Spike: every remaining role of the §5.2 builder table (tapered extrude, revolve, loft, split, draft) is tagged from history, not geometric matching, across the M0 scenarios. A failure here stops M2b for review (M0's kill criterion).
 - The bookshelf's posts are `Extrude` + `Split` + `Draft` (§3.8): each post's two inner faces taper over the foot, `posts[i].split.below` resolves to 2 faces per post, and a sweep of `foot` and `taper` keeps every reference.

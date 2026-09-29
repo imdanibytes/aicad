@@ -407,3 +407,80 @@ def test_an_unused_pattern_port_is_located_at_its_frame_origin():
 
     rows = {d.path: d for d in build(Loose()).diagnostics if d.code == "unused-port"}
     assert rows["loose.case.board"].location == pytest.approx((0, 0, 8), abs=TOL)
+
+
+# --- fix round 1: patterns inside the tolerance band ----------------------------------------------
+
+# probe7: a board whose holes are each within 0.64e-3 mm of the case's at turn=0 (and 180)
+NOISY = [(-21.499603444888592, -11.500203481036607), (21.499361598515762, -11.499932708119989),
+         (21.499770631418993, 11.500545890522574), (-21.499528785046163, 11.499590298634024)]
+
+
+class NoisyBoard(Board):
+    def build(self):
+        self.body = Box(55 * mm, 35 * mm, 1.6 * mm)
+        self.drill = Holes(3.2 * mm, at=[(u * mm, v * mm) for u, v in NOISY]).through(self.body.top)
+        self.port("mount", self.drill, face=self.body.bottom)
+
+
+def test_a_board_within_the_tolerance_joins_at_a_given_turn():
+    for turn in (0 * deg, 180 * deg):
+        built = evaluate(enclosure(turn=turn, board=NoisyBoard))
+        assert built.placement_of("pcb")["turn"]["value"] == turn.value
+
+
+def test_a_board_within_the_tolerance_is_ambiguous_with_round_turns():
+    err = error(enclosure(turn=_UNSET, board=NoisyBoard))
+    assert err.code == "ambiguous-joint"
+    assert err.message == "case.board and pcb.mount join at turn=0deg or turn=180deg; say which"
+
+
+def test_the_candidates_of_a_point_nudged_within_the_tolerance_are_round():
+    # probe5: one corner of the rectangle nudged 0.9e-3 mm, the set recentred
+    for k in range(4):
+        for du, dv in [(0.9e-3, 0), (0, 0.9e-3), (-0.9e-3, 0), (0, -0.9e-3), (0.6e-3, 0.6e-3)]:
+            m = list(RECT)
+            m[k] = (m[k][0] + du, m[k][1] + dv)
+            cu, cv = sum(p[0] for p in m) / 4, sum(p[1] for p in m) / 4
+            m = [(u - cu, v - cv) for u, v in m]
+            assert candidate_turns(RECT, m) == [0.0, 180.0]
+
+
+def test_turn_text_never_prints_360():
+    from aicad.kernel.frames import turn_text, turns_text
+
+    assert turn_text(359.9999999999) == "turn=0deg"
+    assert turn_text(-90.0) == "turn=270deg"
+    assert turns_text([0.0, 179.99999999]) == "turn=0deg or turn=180deg"
+
+
+def test_a_face_off_the_plane_message_formats_its_normal():
+    class Tilted(Case):
+        def build(self):
+            self.body = Box(70 * mm, 50 * mm, 20 * mm)
+            self.a = Cylinder(3 * mm, 6 * mm).on(self.body.top).at_each(corners(self.hole_dx, self.hole_dy)[:2])
+            self.inserts = Holes(2 * mm, 2 * mm).through([self.a[0].top, self.a[1].top, self.body.front])
+            self.port("board", self.inserts)
+
+    err = error(enclosure(case=Tilted))
+    assert err.code == "bad-port" and "facing -y" in err.message, err.message
+
+
+def test_a_given_turn_is_checked_before_the_candidates(monkeypatch):
+    import aicad.kernel.evaluate as ev
+
+    monkeypatch.setattr(ev, "candidate_turns", lambda *a, **k: [])  # never asked when turn= fits
+    built = evaluate(enclosure(turn=0 * deg, board=NoisyBoard))
+    assert built.placement_of("pcb")["turn"]["value"] == 0.0
+
+
+def test_an_occt_failure_in_the_face_check_is_a_kernel_error(monkeypatch):
+    import aicad.kernel.evaluate as ev
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("Standard_Failure")
+
+    monkeypatch.setattr(ev, "pierced_at", broken)
+    err = error(enclosure())
+    assert err.code == "feature-failed" and err.path == "enc.pcb.mount"
+    assert "could not tell whether the holes" in err.message

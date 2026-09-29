@@ -129,16 +129,14 @@ def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6
     """Whether a hole passes through the planar `face` at `point` (on its
     plane): `point` is off the face's material, and an edge the face shares
     with one of the hole wall faces `walls` (`FaceKey`s) runs within
-    `radius` of it. Never raises: a failed query is `False`."""
-    try:
-        p = gp_Pnt(*point)
-        if BRepClass_FaceClassifier(face, p, tol).State() != TopAbs_OUT:
-            return False
-        vertex = BRepBuilderAPI_MakeVertex(p).Vertex()
-        for edge in shared_edges([FaceKey(face)], walls):
-            dist = BRepExtrema_DistShapeShape(vertex, edge)
-            if dist.IsDone() and dist.Value() <= radius + tol:
-                return True
+    `radius` of it. An OCCT failure propagates: the caller reports it as a
+    kernel error (`KernelOpError`), not as a verdict on the face."""
+    p = gp_Pnt(*point)
+    if BRepClass_FaceClassifier(face, p, tol).State() != TopAbs_OUT:
         return False
-    except Exception:  # an OCCT failure: not shown to pass through
-        return False
+    vertex = BRepBuilderAPI_MakeVertex(p).Vertex()
+    for edge in shared_edges([FaceKey(face)], walls):
+        dist = BRepExtrema_DistShapeShape(vertex, edge)
+        if dist.IsDone() and dist.Value() <= radius + tol:
+            return True
+    return False

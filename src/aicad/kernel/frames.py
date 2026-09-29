@@ -190,14 +190,79 @@ def turn_fits(anchor_pts: list[Point2], moving_pts: list[Point2], deg: float, to
     return _matched(list(anchor_pts), turned_points(moving_pts, deg), tol)
 
 
+def _pair(anchor: list[Point2], moving: list[Point2], loose: float) -> tuple[int, ...] | None:
+    """Each of `moving` paired with its nearest anchor point, when that is
+    within `loose` (below half the smallest anchor spacing, so the pairing
+    is unambiguous) and one-to-one; else None."""
+    pairing = []
+    for p in moving:
+        best = min(range(len(anchor)), key=lambda i: math.dist(p, anchor[i]))
+        if math.dist(p, anchor[best]) > loose:
+            return None
+        pairing.append(best)
+    return tuple(pairing) if len(set(pairing)) == len(pairing) else None
+
+
+def _worst(anchor: list[Point2], moving: list[Point2], pairing: tuple[int, ...], deg: float) -> float:
+    """The largest distance from a moving point, turned `deg`, to its paired anchor point."""
+    return max(math.dist(p, anchor[i]) for p, i in zip(turned_points(moving, deg), pairing))
+
+
+def _best_turn(anchor: list[Point2], moving: list[Point2], pairing: tuple[int, ...], tol: float) -> float:
+    """The turn that best lands `moving` on its paired anchor points: the
+    closed-form least-squares turn `atan2(sum m x a, sum m . a)`, refined
+    to the minimax turn (the smallest largest error) by golden-section
+    search when the least-squares one leaves a point beyond `tol`. The
+    error of each point is `C - 2 rho cos(turn - phi)`, one-humped, so
+    their maximum is too, over any window narrower than half a turn."""
+    cross = sum(m[0] * anchor[i][1] - m[1] * anchor[i][0] for m, i in zip(moving, pairing))
+    dot = sum(m[0] * anchor[i][0] + m[1] * anchor[i][1] for m, i in zip(moving, pairing))
+    turn = math.degrees(math.atan2(cross, dot))
+    if _worst(anchor, moving, pairing, turn) <= tol:
+        return turn
+    radius = max(math.hypot(*p) for p in moving)
+    width = min(90.0, math.degrees(4 * tol / radius) + 1e-6)
+    lo, hi = turn - width, turn + width
+    g = (math.sqrt(5) - 1) / 2
+    while hi - lo > 1e-10:
+        x1, x2 = hi - g * (hi - lo), lo + g * (hi - lo)
+        if _worst(anchor, moving, pairing, x1) <= _worst(anchor, moving, pairing, x2):
+            hi = x2
+        else:
+            lo = x1
+    return (lo + hi) / 2
+
+
+def _normal(deg: float) -> float:
+    """`deg` in [0, 360); within 1e-9 below 360 is 0."""
+    deg %= 360.0
+    return 0.0 if 360.0 - deg < 1e-9 else deg + 0.0
+
+
+def _snapped(anchor: list[Point2], moving: list[Point2], pairing: tuple[int, ...], deg: float, tol: float) -> float:
+    """`deg` snapped to the roundest value that still lands every point
+    within `tol`: a whole degree, a half, then 1e-6 degrees; else as is."""
+    for step in (1.0, 0.5, 1e-6):
+        snap = round(deg / step) * step
+        if _worst(anchor, moving, pairing, snap) <= tol:
+            return snap
+    return deg
+
+
 def candidate_turns(anchor_pts: list[Point2], moving_pts: list[Point2], tol: float = PATTERN_TOL) -> list[float]:
     """Every turn (degrees in [0, 360), ascending) about the frame origin
     that maps `moving_pts` (in the anchor frame, `facing_points`) onto
     `anchor_pts`, each point within `tol` of its own anchor point (spec
-    §3.6). Found exactly: the moving point farthest from the centre is put
-    on each anchor point in turn, and each such turn is kept when every
-    point then lands. A rectangle has 2, a square 4, an asymmetric pattern
-    1; different counts, or a spacing change beyond `tol`, have none.
+    §3.6), one per way of pairing the points. A rectangle has 2, a square
+    4, an asymmetric pattern 1; different counts, or a spacing change
+    beyond what one turn can absorb, have none.
+
+    The moving point farthest from the centre is put on each anchor point
+    in turn, only to pair the points (each with its nearest anchor point,
+    within half the smallest anchor spacing). For each pairing the best
+    turn (`_best_turn`: least squares, else minimax) is kept when every
+    point lands within `tol`, and reported as the roundest turn that also
+    fits (`_snapped`: 180deg, not 179.99975deg).
 
     When every point is at the centre every turn fits (`any_turn`); this
     returns `[0.0]` then, and a caller asks `any_turn` first."""
@@ -205,24 +270,22 @@ def candidate_turns(anchor_pts: list[Point2], moving_pts: list[Point2], tol: flo
     if len(anchor) != len(moving) or not moving:
         return []
     far = max(moving, key=lambda p: math.hypot(*p))
-    radius = math.hypot(*far)
-    if radius <= tol:
+    if math.hypot(*far) <= tol:
         return [0.0] if _matched(anchor, moving, tol) else []
+    spacing = min((math.dist(p, q) for i, p in enumerate(anchor) for q in anchor[i + 1:]), default=math.inf)
+    loose = spacing / 2 * 0.999
     base = math.degrees(math.atan2(far[1], far[0]))
-    turns: list[float] = []
+    turns: dict[tuple[int, ...], float] = {}
     for a in anchor:
-        if abs(math.hypot(*a) - radius) > tol:
+        pinned = math.degrees(math.atan2(a[1], a[0])) - base
+        pairing = _pair(anchor, turned_points(moving, pinned), loose)
+        if pairing is None or pairing in turns:
             continue
-        turn = (math.degrees(math.atan2(a[1], a[0])) - base) % 360.0
-        if 360.0 - turn < 1e-9:
-            turn = 0.0
-        if not _matched(anchor, turned_points(moving, turn), tol):
+        turn = _best_turn(anchor, moving, pairing, tol)
+        if _worst(anchor, moving, pairing, turn) > tol:
             continue
-        # Two anchor points within `tol` of each other give (nearly) one turn.
-        if any(min(abs(turn - t), 360.0 - abs(turn - t)) <= math.degrees(tol / radius) for t in turns):
-            continue
-        turns.append(turn)
-    return sorted(turns)
+        turns[pairing] = _normal(_snapped(anchor, moving, pairing, turn, tol))
+    return sorted(turns.values())
 
 
 def _mm(value: float) -> str:
@@ -241,7 +304,7 @@ def spacing_text(points: list[Point2]) -> str:
 
 def turn_text(deg: float) -> str:
     """`turn=90deg`, rounded to 1e-6 degrees."""
-    return f"turn={round(deg, 6) + 0.0:g}deg"
+    return f"turn={_normal(round(_normal(deg), 6)):g}deg"
 
 
 def turns_text(turns: list[float]) -> str:

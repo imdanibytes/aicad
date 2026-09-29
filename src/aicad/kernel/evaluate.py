@@ -895,7 +895,7 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
     levels: dict[float, tuple] = {}
     for ref, frame in frames:
         if _dot(frame.n, n) < 1 - 1e-9 or abs(_dot(_sub(frame.origin, first.origin), n)) > _PLANE_TOL:
-            where = ", ".join(f"{r} at {_level_text(f, n)}" if _dot(f.n, n) >= 1 - 1e-9 else f"{r} facing {f.n}"
+            where = ", ".join(f"{r} at {_level_text(f, n)}" if _dot(f.n, n) >= 1 - 1e-9 else f"{r} facing {_shown(f.n)}"
                               for r, f in [frames[0], (ref, frame)])
             raise bad(f"the holes of {holes.path} are not on one plane ({where})")
     centres = [frame.point(u, v) for _, frame in frames for u, v in holes.at]
@@ -935,7 +935,12 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
         walls = list(resolve(local.table, holes.wall.tag))
     except ReferenceDiagnostic:
         walls = []
-    missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, holes.r)]
+    try:
+        missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, holes.r)]
+    except Exception as err:  # an OCCT failure is a kernel error, not a verdict on the face
+        raise KernelOpError(port, f"could not tell whether the holes of {holes.path} pass through {port.face}: "
+                                  f"{type(err).__name__}: {err}", code="feature-failed",
+                            source=port._source) from err
     if missed:
         raise bad(f"the holes of {holes.path} do not pass through {port.face} (hole {missed[0]} of "
                   f"{len(projected)} does not)")
@@ -958,13 +963,13 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) ->
             raise ModelError(f"{names[0]} and {names[1]} join at any turn; say which", code="ambiguous-joint",
                              **where)
         return j.turn
+    if given and turn_fits(a, m, j.turn):  # a given turn is checked directly, first
+        return j.turn
     turns = candidate_turns(a, m)
     if not turns:
         raise ModelError(f"{names[0]}: {spacing_text(anchor.points)}; {names[1]}: {spacing_text(moving.points)}",
                          code="port-mismatch", **where)
     if given:
-        if turn_fits(a, m, j.turn):
-            return j.turn
         raise ModelError(
             f"{names[0]} and {names[1]} do not join at {turn_text(j.turn)}; they join at {turns_text(turns)}",
             code="port-mismatch", **where,

@@ -5,7 +5,7 @@ Pure Python."""
 import math
 from dataclasses import dataclass
 
-from aicad.core.units import Quantity, deg, mm, require
+from aicad.core.units import Quantity, deg, mm, require, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
 
@@ -33,7 +33,7 @@ class PatternMixin:
             return [self._instance(i) for i in range(self.count)[index]]
         if isinstance(index, bool) or not isinstance(index, int):
             raise UnknownRoleError(
-                f"{self.path} is indexed by an int or a slice, got {index!r}; it has {self._range_text()}",
+                f"{self.path} is indexed by an int or a slice, got {value_text(index)}; it has {self._range_text()}",
                 source=caller_source(),
             )
         i = index + self.count if index < 0 else index
@@ -84,7 +84,7 @@ def poses(value: object, what: str, source: str | None) -> list[Pose]:
     `(u, v)`, a triple `(u, v, n)` or a `Pose`. Anything else is
     `bad-feature-args` naming the pose; a wrong unit is `unit-mismatch`."""
     if not isinstance(value, (list, tuple)):
-        raise _bad(f"{what}() needs a list of poses like [(0*mm, 0*mm), (10*mm, 0*mm)], got {value!r}", source)
+        raise _bad(f"{what}() needs a list of poses like [(0*mm, 0*mm), (10*mm, 0*mm)], got {value_text(value)}", source)
     if not value:
         raise _bad(f"{what}() needs at least one pose", source)
     out = []
@@ -96,13 +96,13 @@ def poses(value: object, what: str, source: str | None) -> list[Pose]:
                 require(c, "length", f"{what}() pose {i} {axis}", source)
             out.append(Pose(*item))
         else:
-            raise _bad(f"{what}() pose {i} must be (u, v), (u, v, n) or Pose(u, v, n, turn), got {item!r}", source)
+            raise _bad(f"{what}() pose {i} must be (u, v), (u, v, n) or Pose(u, v, n, turn), got {value_text(item)}", source)
     return out
 
 
 def _count(n: object, what: str, source: str | None) -> int:
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-        raise _bad(f"{what} must be a whole number >= 1, got {n!r}", source)
+        raise _bad(f"{what} must be a whole number >= 1, got {value_text(n)}", source)
     return n
 
 

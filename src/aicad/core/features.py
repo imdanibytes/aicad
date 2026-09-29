@@ -4,7 +4,7 @@ from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, Model
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import Sketch
-from aicad.core.units import Quantity, deg, mm, positive, require, to_mm
+from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity]
@@ -30,7 +30,7 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
             path=feature.path, source=feature._source,
         )
     raise ModelError(
-        f"expected a face reference like self.base.top, got {value!r}", path=feature.path, code="bad-feature-args",
+        f"expected a face reference like self.base.top, got {value_text(value)}", path=feature.path, code="bad-feature-args",
         source=feature._source,
     )
 
@@ -161,7 +161,7 @@ class Extrude(Feature):
         if require(taper, "angle", "Extrude taper", src).value != 0:
             raise ModelError("Extrude taper= arrives in M2b; leave it at 0*deg", code="bad-feature-args", source=src)
         if not isinstance(cut, bool):
-            raise ModelError(f"Extrude cut= must be True or False, got {cut!r}", code="bad-feature-args", source=src)
+            raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
         if depth is None and not cut:
             raise ModelError(
                 "an add Extrude needs a depth (only a cut, cut=True, goes through with depth=None)",
@@ -219,11 +219,11 @@ class Extrude(Feature):
         keys = self.sketch.keys
         if not keys:
             raise UnknownRoleError(
-                f"{self.path}.side has no key {key!r}: a circle has one side: use side", source=caller_source()
+                f"{self.path}.side has no key {value_text(key)}: a circle has one side: use side", source=caller_source()
             )
         if not any(type(k) is type(key) and k == key for k in keys):
             raise UnknownRoleError(
-                f"{self.path}.side has no key {key!r} (keys: {', '.join(map(str, keys))})", source=caller_source()
+                f"{self.path}.side has no key {value_text(key)} (keys: {', '.join(map(str, keys))})", source=caller_source()
             )
         return Ref(self, "side", key=key, index=index)
 

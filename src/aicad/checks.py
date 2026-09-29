@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
-from aicad.core.units import Quantity, mm, require
+from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, _plain, caller_source
 
 PASS = "pass"
@@ -47,7 +47,7 @@ class CheckResult:
     def __post_init__(self):
         if self.status not in STATUSES:
             raise AicadError(
-                f"check status must be one of {', '.join(STATUSES)}, got {self.status!r}",
+                f"check status must be one of {', '.join(STATUSES)}, got {value_text(self.status)}",
                 path=self.path, code="bad-check",
             )
 
@@ -142,7 +142,7 @@ def _part(value: object, what: str, source: str | None) -> "Part | PartPattern":
     instance); anything else is `not-a-child`."""
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
-            f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value!r}",
+            f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
             code="not-a-child", source=source,
         )
     return value
@@ -202,5 +202,5 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     """A custom test: passes when `ok` is truthy."""
     source = caller_source()
     if not isinstance(name, str) or not name:
-        raise ModelError(f"check() needs a non-empty name, got {name!r}", code="bad-check-args", source=source)
+        raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
     return Check(bool(ok), measured, expected, name=name, source=source)

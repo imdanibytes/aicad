@@ -15,7 +15,7 @@ from aicad.core.graph import (
 )
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
-from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm
+from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile, recording_reads
@@ -1159,11 +1159,11 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
         )
     if not isinstance(offset, (tuple, list)) or len(offset) != 3:
         raise ModelError(
-            f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {offset!r}",
+            f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {value_text(offset)}",
             path=part.path, code="bad-joint", source=source,
         )
     if not isinstance(flip, bool):
-        raise ModelError(f"{how} flip must be True or False, got {flip!r}", path=part.path, code="bad-joint",
+        raise ModelError(f"{how} flip must be True or False, got {value_text(flip)}", path=part.path, code="bad-joint",
                          source=source)
     offset = tuple(to_mm(c, f"{verb} offset {axis}", source) for c, axis in zip(offset, "uvn"))
     anchor_kind = anchor.kind if isinstance(anchor, Port) else "datum"

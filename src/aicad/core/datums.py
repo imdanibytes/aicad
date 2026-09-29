@@ -19,7 +19,7 @@ from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
 from aicad.core.part import Assembly, Port, _origin_port, _recording
-from aicad.core.units import Quantity, deg, mm, require, to_mm
+from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ def _shown(value: object) -> str:
     type, never its repr (an object address); anything else by repr."""
     from aicad.core.graph import Node
 
-    return f"a {type(value).__name__}" if isinstance(value, Node) else repr(value)
+    return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
 
 
 def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[Ref | DatumRef]:
@@ -133,7 +133,7 @@ class Datum(Feature):
         datum.plane = datum._one_frame(plane, "plane")
         if not isinstance(hs, (list, tuple)) or not hs:
             raise ModelError(
-                f"Datum.offsets needs a non-empty list of heights, like [10*mm, 20*mm], got {hs!r}",
+                f"Datum.offsets needs a non-empty list of heights, like [10*mm, 20*mm], got {value_text(hs)}",
                 code="bad-feature-args", source=datum._source,
             )
         datum.hs = tuple(to_mm(h, f"Datum.offsets height {i}", datum._source) for i, h in enumerate(hs))
@@ -155,7 +155,7 @@ class Datum(Feature):
         datum.ref = None if ref is None else datum._one_frame(ref, "ref")
         if not isinstance(at, (tuple, list)) or len(at) != 3:
             raise ModelError(
-                f"Datum.frame at must be (u, v, n), three lengths like (0*mm, 10*mm, 0*mm), got {at!r}",
+                f"Datum.frame at must be (u, v, n), three lengths like (0*mm, 10*mm, 0*mm), got {value_text(at)}",
                 code="bad-feature-args", source=source,
             )
         datum.at = tuple(to_mm(c, f"Datum.frame at {axis}", source) for c, axis in zip(at, "uvn"))
@@ -168,12 +168,18 @@ class Datum(Feature):
     def _one_frame(self, value: object, what: str) -> Ref | DatumRef:
         refs = frame_refs(value, what, self)
         if len(refs) != 1:
+            # this datum has no path yet (it is named on assignment): the pattern given, else the
+            # part being recorded
+            recording = _recording.get()
+            path = recording.path if recording is not None else None
             if isinstance(value, DatumPattern):
                 name = value.name or "the pattern"
                 hint = f"{value.path} is a pattern of {value.count} datums: use {name}[i]"
+                path = value.path
             else:
                 hint = f"got {len(refs)} frames: use one of them"
-            raise ModelError(f"{what} must be one frame; {hint}", code="bad-feature-args", source=self._source)
+            raise ModelError(f"{what} must be one frame; {hint}", path=path, code="bad-feature-args",
+                             source=self._source)
         return refs[0]
 
     def _bases(self) -> list:

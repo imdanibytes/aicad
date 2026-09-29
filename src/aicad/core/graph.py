@@ -6,6 +6,7 @@ import sys
 from dataclasses import dataclass
 
 from aicad.core.pattern import PatternMixin
+from aicad.core.units import value_text
 from aicad.errors import AicadError, UnknownRoleError, caller_source
 from aicad.measure_parse import PROPERTIES
 from aicad.refs.tags import Tag, between
@@ -296,7 +297,7 @@ class Feature(Node, PatternMixin):
     def __getitem__(self, index):
         if self.pattern_count is None:
             raise UnknownRoleError(
-                f"{self.path} is not a pattern, so it has no [{index!r}]: use its roles directly "
+                f"{self.path} is not a pattern, so it has no [{value_text(index)}]: use its roles directly "
                 f"({self.path}.<role>), or place it with .at_each() or .on(<pattern>)",
                 source=caller_source(),
             )

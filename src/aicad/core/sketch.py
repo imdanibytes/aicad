@@ -24,7 +24,7 @@ from numbers import Integral
 
 from aicad.core.graph import ModelError
 from aicad.core.placement import Placeable, Placement
-from aicad.core.units import Quantity, to_mm
+from aicad.core.units import Quantity, to_mm, value_text
 from aicad.errors import caller_source
 
 Point = tuple[float, float]
@@ -171,7 +171,7 @@ class Sketch(Placeable):
         if points is not None:
             return cls._from_points(points, source)
         if not isinstance(n, Integral) or isinstance(n, bool):
-            raise ModelError(f"Sketch.polygon n must be a whole number of sides, got {n!r}",
+            raise ModelError(f"Sketch.polygon n must be a whole number of sides, got {value_text(n)}",
                              code="bad-feature-args", source=source)
         if (across_flats is None) == (across_corners is None):
             raise ModelError(
@@ -200,7 +200,7 @@ class Sketch(Placeable):
         if not isinstance(points, (list, tuple)) or not all(
                 isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
             raise ModelError(
-                f"Sketch.polygon points must be a list of (u, v) pairs of lengths, got {points!r}",
+                f"Sketch.polygon points must be a list of (u, v) pairs of lengths, got {value_text(points)}",
                 code="bad-feature-args", source=source,
             )
         pts = tuple(

@@ -5,6 +5,7 @@ import math
 from numbers import Real
 
 from aicad.core.graph import ModelError
+from aicad.core.units import value_text
 
 Vec = tuple[float, float, float]
 
@@ -32,7 +33,7 @@ def direction(value: object, what: str, source: str | None) -> Vec:
         if length > 0:
             return tuple(float(c) / length for c in value)
     raise ModelError(
-        f"{what} must be one of {_NAMES} or a non-zero (x, y, z), got {value!r}",
+        f"{what} must be one of {_NAMES} or a non-zero (x, y, z), got {value_text(value)}",
         code="bad-feature-args", source=source,
     )
 

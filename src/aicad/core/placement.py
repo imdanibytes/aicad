@@ -29,7 +29,7 @@ from typing import Self
 
 from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.pattern import Pose, poses as _poses
-from aicad.core.units import Quantity, deg, mm, require, to_mm
+from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
 from aicad.errors import AicadError, caller_source
 
 
@@ -137,7 +137,7 @@ def pattern_targets(ref: object, source: str | None = None, what: str = "on") ->
 def _offset(offset: object, source: str | None) -> tuple[float, float]:
     if not isinstance(offset, (tuple, list)) or len(offset) != 2:
         raise ModelError(
-            f"offset must be (u, v), two lengths like (5*mm, 0*mm), got {offset!r}", code="bad-feature-args",
+            f"offset must be (u, v), two lengths like (5*mm, 0*mm), got {value_text(offset)}", code="bad-feature-args",
             source=source,
         )
     return (to_mm(offset[0], "offset u", source), to_mm(offset[1], "offset v", source))

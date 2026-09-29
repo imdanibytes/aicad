@@ -152,6 +152,23 @@ def _explained(head: str, codes: tuple[str, ...], explainer, *args):
         raise
 
 
+def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
+    """After one boolean of several pattern instances (`tools`, each tagged
+    with its own `index`), raise `no-effect` for the first instance none of
+    whose faces is left in `result`, as that instance alone would have
+    (`_require_effect`): its path names it (`feature[i]`), and its cause
+    says where its tool lies relative to the body `before` (a fuse's "lies
+    inside the body", a cut's "does not reach the body")."""
+    present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
+    for tool in tools:
+        indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
+        for i in sorted(indices - present):
+            err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+            err.path = f"{feature}[{i}]"
+            err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
+            raise err
+
+
 def _require_positive(feature: Hashable, **sizes: float) -> None:
     """OCCT raises on some bad sizes but silently builds degenerate shapes for
     others (e.g. a zero-radius cylinder), so primitives check sizes first."""
@@ -458,7 +475,8 @@ def extrude_cut(
     `target` in one boolean with one history pass, so the cost stays linear
     in the number of pockets; each pocket's ceiling and floor are then
     resolved as above."""
-    pockets = sf if isinstance(sf, list) else [(sf, index)]
+    batch = isinstance(sf, list)
+    pockets = sf if batch else [(sf, index)]
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
@@ -467,22 +485,24 @@ def extrude_cut(
         length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
     tools = []
-    for sf, index in pockets:
+    for face, i in pockets:
         with _kernel_errors(feature, head):
-            shape, roles = _prism(feature, sf, tuple(-length * c for c in sf.frame.n), index, head)
+            shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), i, head)
         tools.append(TaggedShape(shape, _prism_table(shape, roles)))
     if len(tools) == 1:
         tool = tools[0]
     else:
         tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
     result = cut(target, tool, feature)
-    for sf, index in pockets:
-        result = _ceiling(result, Tag(feature, "start", index=index), sf.frame)
+    if batch:
+        _require_each_effect(result, target.shape, tools, feature, "cut")
+    for face, i in pockets:
+        result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
-    for sf, index in pockets:
-        floor = Tag(feature, "end", index=index)
+    for face, i in pockets:
+        floor = Tag(feature, "end", index=i)
         if depth is not None and table.count(floor):
-            f = sf.frame
+            f = face.frame
             frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
     return TaggedShape(result.shape, table, frames)
 
@@ -526,6 +546,8 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             table = table.union(tool.table)
             frames.update(tool.frames)
         table = propagate(table, op, shape, feature)
+        if isinstance(b, list):
+            _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
         unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
         if not is_valid(unified):

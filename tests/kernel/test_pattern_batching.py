@@ -104,6 +104,36 @@ def test_batched_patterns_match_one_at_a_time(case, monkeypatch):
             assert x == pytest.approx(y, abs=1e-9), key
 
 
+class InsideBody(Part):
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 10 * mm)
+        # instance 0 stands on the top; instance 1 is sunk wholly inside the base
+        self.blocks = Box(4 * mm, 4 * mm, 2 * mm).on(self.base.top).at_each([(0 * mm, 0 * mm), (10 * mm, 0 * mm, -6 * mm)])
+
+
+class CutMisses(Part):
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 10 * mm)
+        self.pockets = Extrude(Sketch.rect(4 * mm, 4 * mm).on(self.base.top).at_each([(0 * mm, 0 * mm), (100 * mm, 0 * mm)]),
+                               2 * mm, cut=True)
+
+
+@pytest.mark.parametrize("case, where", [(InsideBody, "lies inside the body"), (CutMisses, "does not reach the body")],
+                         ids=["inside", "misses"])
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+def test_an_instance_with_no_effect_is_no_effect_naming_it(case, where, batch, monkeypatch):
+    from aicad.kernel.tagged import KernelOpError
+
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = case()
+    with pytest.raises(KernelOpError) as info:
+        evaluate(p)
+    err = info.value
+    assert err.code == "no-effect"
+    assert err.path.endswith("[1]") and err.path == f"{p.features[-1].path}[1]"
+    assert "had no effect" in err.message and where in err.message
+
+
 def _spy(monkeypatch):
     """Record whether `fuse` or `extrude_cut` was given a list (a batch)."""
     batches = []

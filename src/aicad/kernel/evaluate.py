@@ -382,17 +382,27 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> 
             body = alone[0] if body is None and len(alone) == 1 else (
                 fuse(alone[0], alone[1:], feature) if body is None else fuse(body, alone, feature))
         for tool in (t for t in tools if not any(t is g[0] for g in groups if len(g) == 1)):
-            body = tool if body is None else fuse(body, tool, feature)
+            try:
+                body = tool if body is None else fuse(body, tool, feature)
+            except KernelOpError as err:
+                if err.code == "no-effect":
+                    err.path = f"{feature}[{next(iter(tool.table.all_tags())).index}]"
+                raise
         return body
     for index, placement in placed:
         frame = placement_frame(body, datums, placement, feature)
         sf = _sketch_face(feature, frame)
-        if feature.cut:
-            body = extrude_cut(body, sf, feature.depth, feature, index=index)
-            continue
-        new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
-                             "start", "end", index)
-        body = new if body is None else fuse(body, new, feature)
+        try:
+            if feature.cut:
+                body = extrude_cut(body, sf, feature.depth, feature, index=index)
+                continue
+            new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
+                                 "start", "end", index)
+            body = new if body is None else fuse(body, new, feature)
+        except KernelOpError as err:
+            if err.code == "no-effect" and index is not None:
+                err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            raise
     return body
 
 

@@ -84,7 +84,12 @@ class LocalBody:
     """A part's own evaluation, in its own frame, before any placement: its
     body (None: no body features) and its datum frames, keyed by
     `(datum, index)` (`index` None for a single datum, else the instance of
-    a datum pattern). What the build cache stores for a part."""
+    a datum pattern). `roles` holds, by `(feature, index)`, `{(role, key):
+    normal | "curved" | "several normals"}` for every face role each feature
+    produced when it was applied (`evaluate.record_roles`): what scoped
+    selectors choose from, whatever later features consume. What the build
+    cache stores for a part."""
 
     body: TaggedShape | None
     datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
+    roles: Mapping[tuple[Hashable, int | None], Mapping[tuple[str, object], object]] = field(default_factory=dict)

@@ -14,7 +14,8 @@ The header is
      "frames": [[tag_json, [origin, u, v, n]], ...],
      "last_change": [[tag_json, feature_path], ...],
      "history": [[tag_json, [feature_path, ...]], ...],
-     "datums": [[datum_path, index, origin, u, v, n], ...]}
+     "datums": [[datum_path, index, origin, u, v, n], ...],
+     "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -28,6 +29,10 @@ The header is
 - `datums` holds the part's datum frames (`LocalBody.datums`): `index` is
   null for a single datum, else the pattern instance; a part with no body
   keeps its datums too.
+- `roles` holds `LocalBody.roles`: each face role a feature produced, as
+  a tag (feature, role, key, index), with the normal it had when the
+  feature was applied (what scoped selectors choose from); consumed roles
+  are kept.
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -198,17 +203,42 @@ def _datums_json(datums, path_of) -> list:
     return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1]))
 
 
+def _roles_json(roles, path_of) -> list:
+    rows = [
+        [_tag_json(Tag(feature, role, key=key, index=index), path_of),
+         normal if isinstance(normal, str) else [float(c) for c in normal]]
+        for (feature, index), entry in (roles or {}).items() for (role, key), normal in entry.items()
+    ]
+    return sorted(rows, key=lambda r: json.dumps(r[0], sort_keys=True))
+
+
+def _load_roles(rows, node_of) -> dict:
+    if not isinstance(rows, list):
+        raise SerializeError(f"malformed roles: {rows!r}")
+    roles: dict = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 2:
+            raise SerializeError(f"malformed role: {row!r}")
+        tag, normal = _tag(row[0], node_of), row[1]
+        if normal not in ("curved", "several normals"):
+            normal = _floats(normal, 3)
+        roles.setdefault((tag.feature, tag.index), {})[(tag.role, tag.key)] = normal
+    return roles
+
+
 def dump_tagged(
     ts: TaggedShape | None, path_of: Callable[[Hashable], str],
     datums: dict[tuple[Hashable, int | None], Frame] | None = None,
+    roles: dict | None = None,
 ) -> bytes:
-    """`ts` and the part's `datums` frames as bytes (see the module
-    docstring); `None` (a part with no body of its own) is stored too.
+    """`ts`, the part's `datums` frames and its selector `roles` as bytes
+    (see the module docstring); `None` (a part with no body of its own) is
+    stored too.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
     the tag table does not cover exactly the shape's faces."""
     if ts is None:
         return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
-                      "datums": _datums_json(datums, path_of)}, b"")
+                      "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of)}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -236,6 +266,7 @@ def dump_tagged(
         "last_change": sorted(last_change, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "history": sorted(history, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "datums": _datums_json(datums, path_of),
+        "roles": _roles_json(roles, path_of),
     }
     return _pack(header, brep)
 
@@ -300,14 +331,19 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
     bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    if "datums" not in header:
-        raise SerializeError("header lacks 'datums'")
+    for name in ("datums", "roles"):
+        if name not in header:
+            raise SerializeError(f"header lacks '{name}'")
     datums = _load_datums(header["datums"], node_of)
+    try:
+        roles = _load_roles(header["roles"], node_of)
+    except (TypeError, ValueError) as err:
+        raise SerializeError(f"malformed roles: {err}") from err
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):
             raise SerializeError("an entry without a body has BRep bytes or faces")
-        return LocalBody(None, datums)
+        return LocalBody(None, datums, roles)
     if body is not True or not brep:
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
@@ -338,7 +374,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums)
+    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles)
 
 
 def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:

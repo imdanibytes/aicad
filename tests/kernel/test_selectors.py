@@ -101,14 +101,16 @@ def test_concrete_ref_passes_other_refs_through():
     p = Lone()
     built = evaluate(p)
     top = p.post.top
-    assert concrete_ref(built.local_body, top) is top
-    chosen = concrete_ref(built.local_body, p.post.face("+z"))
+    assert concrete_ref(built.local_body, top, built.roles) is top
+    chosen = concrete_ref(built.local_body, p.post.face("+z"), built.roles)
     assert chosen.tag == top.tag and not isinstance(chosen, SelectorRef)
 
 
 def test_an_upside_down_box_selects_its_end_for_minus_z():
     """Friction-log item 4: a Box placed `.on(x.bottom)` hangs down, so its
-    `top` (`end`) points -z in the part."""
+    `top` (`end`) has n -z and its `bottom` (`start`) n +z in the part. The
+    choice is by those normals alone: `+z` selects `start`, which was merged
+    into `x` on placement, and says so rather than picking another role."""
 
     class Hanging(Part):
         def build(self):
@@ -119,6 +121,12 @@ def test_an_upside_down_box_selects_its_end_for_minus_z():
     built = evaluate(p)
     assert tag_of(built, p.post.face("-z")) == p.post.end.tag
     assert plane_normal(built.faces(p.post.face("-z")).one().face) == pytest.approx((0, 0, -1))
+    with pytest.raises(ReferenceDiagnostic) as info:
+        built.selected(p.post.face("+z"))
+    assert info.value.code == "reference-cardinality"
+    assert str(info.value) == (
+        "hanging.post.face(+z): selects hanging.post.bottom, which has no face in the result: it was merged into "
+        "hanging.x when the feature was placed; did you mean hanging.post.top?")
 
 
 def test_two_roles_equally_close_is_reference_cardinality_naming_both():
@@ -191,7 +199,15 @@ def test_the_cone_is_45deg():
     assert "no face role points within 45deg" in str(info.value)
 
 
-def test_a_consumed_role_is_not_a_candidate():
+def test_the_cone_includes_exactly_45deg():
+    p = Lone()
+    built = evaluate(p)
+    r = math.radians(45)
+    d = (math.sin(r) * math.sqrt(0.5), math.sin(r) * math.sqrt(0.5), math.cos(r))  # 45deg from +z, 60deg from x, y
+    assert tag_of(built, p.post.face(d)) == p.post.end.tag
+
+
+def test_a_role_merged_on_placement_is_still_the_choice():
     class Standing(Part):
         def build(self):
             self.base = Box(30 * mm, 30 * mm, 3 * mm)
@@ -201,7 +217,78 @@ def test_a_consumed_role_is_not_a_candidate():
     built = evaluate(p)
     with pytest.raises(ReferenceDiagnostic) as info:
         built.selected(p.post.face("-z"))  # its bottom is fused into base.top
-    assert "no face role points within 45deg of -z" in str(info.value)
+    assert "selects standing.post.bottom, which has no face in the result: it was merged into standing.base" in str(
+        info.value)
+
+
+# --- the choice is fixed when the feature is applied --------------------------------------------------
+
+FIVE = (math.cos(math.radians(5)), math.sin(math.radians(5)), 0)
+
+
+class Octagon(Part):
+    pad_on = False  # a flush pad over side[0] that consumes it
+
+    def build(self):
+        self.oct = Extrude(Sketch.polygon(8, across_flats=20 * mm), 10 * mm)
+        if self.pad_on:
+            self.pad = Box(14 * mm, 14 * mm, 3 * mm).on(self.oct.face(FIVE))
+
+
+class Padded(Octagon):
+    pad_on = True
+
+
+def test_a_consumed_role_is_an_error_never_the_next_role():
+    plain, padded = Octagon(), Padded()
+    b_plain, b_padded = evaluate(plain), evaluate(padded)
+    assert tag_of(b_plain, plain.oct.face(FIVE)) == plain.oct.side[0].tag
+    assert tag_of(b_plain, plain.oct.face("+x")) == plain.oct.side[0].tag
+    assert not b_padded.local_body.table.faces_with(padded.oct.side[0].tag)  # the pad covers side[0]
+    for d in (FIVE, (1, 0, 0)):
+        with pytest.raises(ReferenceDiagnostic) as info:
+            b_padded.selected(padded.oct.face(d))
+        err = str(info.value)
+        assert info.value.code == "reference-cardinality"
+        assert "selects padded.oct.side[0], which has no face in the result: it was consumed by a later feature, " \
+               "padded.pad" in err, err
+        assert "side[1]" not in err and "equally close" not in err
+
+
+def test_a_selector_in_the_timeline_and_afterwards_select_the_same_role():
+    p = Padded()
+    built = evaluate(p)
+    # the timeline resolved the pad's .on() selector to side[0]: the pad stands on it
+    pad_top = built.frame_of(p.pad.top)
+    assert pad_top.n == pytest.approx((1, 0, 0), abs=1e-9)
+    assert pad_top.origin == pytest.approx((13, 0, 5), abs=1e-9)  # side[0] is 10mm out; the pad 3mm thick
+    # afterwards, the same selector is still side[0] (consumed by the pad), never side[1] or side[7]
+    with pytest.raises(ReferenceDiagnostic) as info:
+        built.selected(p.oct.face(FIVE))
+    assert "padded.oct.side[0]" in str(info.value)
+    # a role that keeps its face: the same role as the timeline placed the foot on
+    q = OnSelector()
+    bq = evaluate(q)
+    assert bq.selected(q.post.face("-z")).tag == q.post.start.tag
+
+
+def test_selector_roles_round_trip_through_the_cache():
+    from aicad import build
+    from aicad.cache import BuildCache
+
+    cache = BuildCache(None)
+    first = build(Padded(), cache=cache)
+    second = build(Padded(), cache=cache)
+    assert second.cache["hits"] == ["padded"]
+    for result in (first, second):
+        p = result.built.part
+        assert tag_of(result.built, p.oct.face("+z")) == p.oct.end.tag
+        with pytest.raises(ReferenceDiagnostic) as info:  # side[0]'s frame was pruned, its role was not
+            result.built.selected(p.oct.face(FIVE))
+        assert "padded.oct.side[0]" in str(info.value)
+    assert second.built.roles == {
+        (second.built.part.oct if f.name == "oct" else second.built.part.pad, i): v
+        for (f, i), v in first.built.roles.items()}
 
 
 # --- operations without nominal frames ---------------------------------------------------------------
@@ -432,30 +519,38 @@ def _programs():
     )
 
 
-def _brute_force(body, feature, direction):
-    """The role tag of `feature` on the face closest in angle to
-    `direction`, face by face: each face's normal is the nominal frame of
-    one of its role tags of `feature`, else its own planar normal (curved:
-    skipped). None when no face is within 45deg; "tie" when two roles are
-    equally close."""
-    best = []
+COS_CONE = math.cos(math.radians(45))  # the oracle's own cone: cos(angle) >= cos 45deg
+
+
+def _brute_force(body, feature, direction, host_n, add):
+    """The role tag of `feature` closest in angle to `direction`, found
+    face by face and independently of the production code: each face's
+    normal is the nominal frame of one of its role tags of `feature`, else
+    its own planar normal (curved: skipped); an add feature's `start` and
+    `end` whose faces are gone (merged on placement, or consumed) point
+    -n and +n of the frame it was placed on (`host_n`). The cone is
+    `cos(angle) >= cos 45deg`. None when nothing is within 45deg, "tie"
+    when two roles are (nearly) equally close."""
+    normals = {}
     for key, tags in body.table.faces.items():
         for tag in tags:
             if tag.feature is not feature or tag.source is not None:
                 continue
             frame = body.frames.get(tag)
             if frame is not None:
-                n = frame.n
+                normals[tag] = frame.n
             elif is_planar(key.face):
-                n = plane_normal(key.face)
-            else:
-                continue
-            best.append((angle(n, direction), tag))
-    best.sort(key=lambda b: b[0])
-    if not best or best[0][0] > math.pi / 4 + 1e-9:
+                normals.setdefault(tag, plane_normal(key.face))
+    if add:
+        normals.setdefault(Ref(feature, "start").tag, tuple(-c for c in host_n))
+        normals.setdefault(Ref(feature, "end").tag, tuple(host_n))
+    cosines = sorted(((sum(a * b for a, b in zip(n, direction)), tag) for tag, n in normals.items()),
+                     key=lambda c: -c[0])
+    if not cosines or cosines[0][0] < COS_CONE - 1e-9:
         return None
-    ties = {t for a, t in best if a - best[0][0] < 1e-6}
-    return best[0][1] if len(ties) == 1 else "tie"
+    if len(cosines) > 1 and cosines[0][0] - cosines[1][0] < 1e-6:
+        return "tie"
+    return cosines[0][1]
 
 
 @given(_programs())
@@ -485,14 +580,20 @@ def test_the_selected_role_equals_a_brute_force_search(program):
         raise
     except Exception:  # a floating tool (origin inside the base) and the like: not this test's business
         assume(False)
+    host_n = (0, 0, 1) if host == "origin" else built.frame_of(getattr(p.base, host)).n
     sel = p.feat.face(direction)
-    want = _brute_force(built.local_body, p.feat, sel.direction)
+    want = _brute_force(built.local_body, p.feat, sel.direction, host_n, kind != "cut")
     assume(want != "tie")
     if want is None:
         with pytest.raises(ReferenceDiagnostic) as info:
             built.selected(sel)
         assert "no face role points within 45deg" in str(info.value)
         return
+    if not built.local_body.table.faces_with(want):  # the role it selects has no face now: an error, no fallback
+        with pytest.raises(ReferenceDiagnostic) as info:
+            built.selected(sel)
+        assert f"selects {want}, which has no face in the result" in str(info.value)
+        return
     chosen = built.selected(sel)
-    assert Ref(p.feat, chosen.role, key=chosen.key).tag == want
+    assert chosen.tag == want
     assert any(want in built.local_body.table.faces[k] for k in built.faces(sel))

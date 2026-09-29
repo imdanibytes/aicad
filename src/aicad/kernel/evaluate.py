@@ -59,7 +59,10 @@ class Built:
     modelled, so lints and the print checks use `local_body`; interference
     and fit use `body`. `placement` maps local to world (None: not moved).
     `datums` holds this part's datum frames by `(datum, index)`, placed as
-    `body` is (`frame_of` finds any datum, origin or face in the tree)."""
+    `body` is (`frame_of` finds any datum, origin or face in the tree).
+    `roles` holds, by `(feature, index)`, the normal of every face role each
+    feature produced when it was applied, in the part's own axes
+    (`record_roles`): what scoped selectors choose from."""
 
     part: Part
     body: TaggedShape | None
@@ -67,6 +70,7 @@ class Built:
     local_body: TaggedShape | None = None
     placement: gp_Trsf | None = None
     datums: dict[tuple[Datum, int | None], Frame] = field(default_factory=dict)
+    roles: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -134,7 +138,7 @@ class Built:
         if isinstance(ref, SelectorRef) and built.local_body is None:
             raise ModelError(f"{built.part.path} has no body", path=str(ref), code="needs-body",
                              source=ref.node._source)
-        return concrete_ref(built.local_body, ref)
+        return concrete_ref(built.local_body, ref, built.roles)
 
     def body_of(self, ref: Ref) -> TaggedShape | None:
         """The body of the part in this tree that owns `ref`."""
@@ -152,53 +156,9 @@ class Built:
         tail of `<ref> has no face in the result: <tail>` (see
         `no_face_message`). A role its feature never made (a through
         hole's `bottom`) is `never produced (...)`."""
-        ref = self.selected(ref)
-        feature = ref.node
-        role = ref.tag.role  # canonical: a Box's `bottom` is its `start`
-        cut = isinstance(feature, Extrude) and feature.cut
-        try:
-            faces = self.faces(ref)
-        except UnknownReferenceError:
-            if isinstance(feature, Holes) and ref.role == "bottom" and feature.depth is None:
-                return "never produced (through holes have no bottom)"
-            if isinstance(feature, Holes) and ref.role == "start":
-                return "never produced (a hole's start is its opening, which has no face)"
-            if cut and role == "start":
-                return "never produced (a cut Extrude's start is its opening, which has no face)"
-            return f"never produced ({feature} made no {ref.role} face)"
-        cause = faces.cause
-        placed_on = getattr(feature, "on_ref", None)
-        # the face a placed add Extrude (a Box or Cylinder too) stands on: its start (a primitive's bottom)
-        merged = (cause is feature and placed_on is not None and isinstance(feature, Extrude) and role == "start"
-                  and ref.source is None and not cut)
-        if merged:
-            # a placed primitive's bottom lies on the face it was placed on, and fused into it
-            why = f"it was merged into {placed_on.node.path} when the feature was placed"
-        elif cause is feature and cut and role == "end" and feature.depth is None:
-            why = "never produced (a through cut has no floor)"
-        elif cause is feature and cut and role == "end":
-            why = "never produced (the cut is at least as deep as the body, so it goes through)"
-        elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
-            why = "never produced (the holes are at least as deep as the body, so they go through)"
-        elif cause is not None and cause is not feature:
-            why = f"it was consumed by a later feature, {cause}"
-        elif cause is not None:
-            why = f"it was consumed when {feature} was added"
-        else:
-            why = "it was consumed"
-        # Only a face fused away on placement suggests its opposite: the role
-        # names followed the placement, so the face the user meant (the one
-        # pointing the way they expected) is most likely the other one. A face
-        # a later feature consumed was there once; its opposite is no answer.
-        sibling = _OPPOSITE.get(role) if merged else None
-        if sibling is not None:
-            other = Ref(feature, sibling)
-            try:
-                if self.faces(other):
-                    why += f"; did you mean {other}?"
-            except ReferenceDiagnostic:
-                pass
-        return why
+        if isinstance(ref, SelectorRef):  # the role it selects, whether or not that has a face now
+            ref = _choose(self.owner_of(ref).roles, ref)
+        return _why_no_face(self.faces, ref)
 
     def no_face_message(self, ref: Ref, name: str | None = None) -> str:
         """`<name> has no face in the result: <why>` for a `ref` that
@@ -222,32 +182,84 @@ class Built:
             self.local_body,
             trsf if self.placement is None else trsf.Multiplied(self.placement),
             {key: frame.transformed(trsf) for key, frame in self.datums.items()},
+            self.roles,
         )
 
 
-def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature) -> Ref:
+def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
+    """`Built.why_no_face` for a role ref, its faces found by `faces_of`."""
+    feature = ref.node
+    role = ref.tag.role  # canonical: a Box's `bottom` is its `start`
+    cut = isinstance(feature, Extrude) and feature.cut
+    try:
+        faces = faces_of(ref)
+    except UnknownReferenceError:
+        if isinstance(feature, Holes) and ref.role == "bottom" and feature.depth is None:
+            return "never produced (through holes have no bottom)"
+        if isinstance(feature, Holes) and ref.role == "start":
+            return "never produced (a hole's start is its opening, which has no face)"
+        if cut and role == "start":
+            return "never produced (a cut Extrude's start is its opening, which has no face)"
+        return f"never produced ({feature} made no {ref.role} face)"
+    cause = faces.cause
+    placed_on = getattr(feature, "on_ref", None)
+    # the face a placed add Extrude (a Box or Cylinder too) stands on: its start (a primitive's bottom)
+    merged = (cause is feature and placed_on is not None and isinstance(feature, Extrude) and role == "start"
+              and ref.source is None and not cut)
+    if merged:
+        # a placed primitive's bottom lies on the face it was placed on, and fused into it
+        why = f"it was merged into {placed_on.node.path} when the feature was placed"
+    elif cause is feature and cut and role == "end" and feature.depth is None:
+        why = "never produced (a through cut has no floor)"
+    elif cause is feature and cut and role == "end":
+        why = "never produced (the cut is at least as deep as the body, so it goes through)"
+    elif cause is feature and isinstance(feature, Holes) and ref.role == "bottom":
+        why = "never produced (the holes are at least as deep as the body, so they go through)"
+    elif cause is not None and cause is not feature:
+        why = f"it was consumed by a later feature, {cause}"
+    elif cause is not None:
+        why = f"it was consumed when {feature} was added"
+    else:
+        why = "it was consumed"
+    # Only a face fused away on placement suggests its opposite: the role
+    # names followed the placement, so the face the user meant (the one
+    # pointing the way they expected) is most likely the other one. A face
+    # a later feature consumed was there once; its opposite is no answer.
+    sibling = _OPPOSITE.get(role) if merged else None
+    if sibling is not None:
+        other = Ref(feature, sibling)
+        try:
+            if faces_of(other):
+                why += f"; did you mean {other}?"
+        except ReferenceDiagnostic:
+            pass
+    return why
+
+
+def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Ref:
     """`ref` on `body` as a feature uses it in the timeline: a selector
-    resolved to its role (`concrete_ref`), after the `needs-body` check."""
+    resolved to its role (`concrete_ref`, from the `roles` recorded so
+    far), after the `needs-body` check."""
     if body is None:
         raise ModelError(
             f"needs an existing body to use {ref}", path=feature.path, code="needs-body", source=feature._source
         )
-    return concrete_ref(body, ref)
+    return concrete_ref(body, ref, roles)
 
 
-def _face(body: TaggedShape | None, ref: Ref, feature: Feature):
-    return resolve(body.table, _concrete(body, ref, feature).tag)
+def _face(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict):
+    return resolve(body.table, _concrete(body, ref, feature, roles).tag)
 
 
-def _flat_frame_on(body: TaggedShape | None, ref: Ref, feature: Feature) -> Frame:
+def _flat_frame_on(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Frame:
     """The flat frame (`_flat_frame`) of `ref`, a selector resolved first, on `body`."""
-    ref = _concrete(body, ref, feature)
-    return _flat_frame(body, _face(body, ref, feature), ref, feature)
+    ref = _concrete(body, ref, feature, roles)
+    return _flat_frame(body, _face(body, ref, feature, roles), ref, feature)
 
 
 # --- scoped selectors (spec §3.4, §5.2) ----------------------------------------------------------------
 
-_CONE = math.pi / 4  # a selector's cone: 45deg either side of its direction
+_CONE = math.pi / 4  # a selector's cone: 45deg either side of its direction, inclusive
 _TIE = 1e-9  # radians: two roles this close in angle are equally close
 
 
@@ -276,14 +288,30 @@ def _role_normals(body: TaggedShape, feature, index: int | None) -> dict:
     for tag, keys in faces.items():
         frame = body.frames.get(tag)
         if frame is not None:
-            out[(tag.role, tag.key)] = tuple(frame.n)
+            out[(tag.role, tag.key)] = tuple(float(c) for c in frame.n)
         elif not all(is_planar(k.face) for k in keys):
             out[(tag.role, tag.key)] = "curved"
         else:
             normals = [plane_normal(k.face) for k in keys]
             one = all(_angle(n, normals[0]) < _TIE for n in normals)
-            out[(tag.role, tag.key)] = normals[0] if one else "several normals"
+            out[(tag.role, tag.key)] = tuple(float(c) for c in normals[0]) if one else "several normals"
     return out
+
+
+def record_roles(roles: dict, body: TaggedShape, feature) -> None:
+    """Add to `roles` (`{(feature, index): {(role, key): normal}}`) every
+    face role of `feature` on `body` that it has no entry for yet, with its
+    normal as `_role_normals` reads it. Called with each add tool before
+    it is fused (so a start merged on placement is still a role) and with
+    the body just after the feature is applied: the roles the feature
+    itself produced, as they were then, whatever later features consume
+    (spec §3.4, M2 decision 2026-09-29)."""
+    indices = {tag.index for tags in body.table.faces.values() for tag in tags
+               if tag.feature is feature and tag.source is None}
+    for index in indices:
+        entry = roles.setdefault((feature, index), {})
+        for rk, normal in _role_normals(body, feature, index).items():
+            entry.setdefault(rk, normal)
 
 
 def _role_name(feature, role: str, key) -> str:
@@ -304,11 +332,11 @@ def _order(feature, roles):
     return sorted(roles, key=key)
 
 
-def _select_one(body: TaggedShape, sel: SelectorRef, index: int | None, shown: str) -> tuple[str, object]:
+def _select_one(roles: dict, sel: SelectorRef, index: int | None, shown: str) -> tuple[str, object]:
     """`(role, key)` of the one role of `sel.node`'s instance `index` whose
-    normal is closest to `sel.direction` within 45deg (`shown` is the
-    selector as the message names it)."""
-    normals = _role_normals(body, sel.node, index)
+    recorded normal is closest to `sel.direction` within 45deg (inclusive;
+    `shown` is the selector as the message names it)."""
+    normals = roles.get((sel.node, index), {})
     ranked = sorted(
         ((_angle(n, sel.direction), rk) for rk, n in normals.items() if not isinstance(n, str)),
         key=lambda a: a[0],
@@ -319,7 +347,7 @@ def _select_one(body: TaggedShape, sel: SelectorRef, index: int | None, shown: s
         listed = ", ".join(
             f"{_role_name(feature, *rk)}: {n if isinstance(n, str) else _shown(n)}"
             for rk, n in ((rk, normals[rk]) for rk in _order(feature, normals))
-        ) or "it has no faces"
+        ) or "it made no faces"
         raise SelectorError(f"{shown}: no face role points within 45deg of {sel.text} ({listed})")
     close = [rk for a, rk in ranked if a - ranked[0][0] < _TIE]
     if len(close) > 1:
@@ -329,16 +357,17 @@ def _select_one(body: TaggedShape, sel: SelectorRef, index: int | None, shown: s
     return ranked[0][1]
 
 
-def _select(body: TaggedShape, sel: SelectorRef) -> Ref:
+def _choose(roles: dict, sel: SelectorRef) -> Ref:
+    """The role `sel` selects from `roles`, whether or not it has a face now."""
     feature = sel.node
     if sel.whole is not None:  # an instance of a set selector expanded by `.on(pattern)`
-        whole = _select(body, sel.whole)
+        whole = _choose(roles, sel.whole)
         return Ref(feature, whole.role, key=whole.key, index=sel.index)
     count = getattr(feature, "pattern_count", None)
     if sel.index is not None or count is None:
-        role, key = _select_one(body, sel, sel.index, str(sel))
+        role, key = _select_one(roles, sel, sel.index, str(sel))
         return Ref(feature, role, key=key, index=sel.index)
-    picks = [_select_one(body, sel, i, f"{feature}[{i}].face({sel.text})") for i in range(count)]
+    picks = [_select_one(roles, sel, i, f"{feature}[{i}].face({sel.text})") for i in range(count)]
     if any(p != picks[0] for p in picks):
         listed = ", ".join(f"[{i}] {_role_name(feature, *p)}" for i, p in enumerate(picks))
         raise SelectorError(f"{sel}: the instances select different roles: {listed}; "
@@ -346,20 +375,45 @@ def _select(body: TaggedShape, sel: SelectorRef) -> Ref:
     return Ref(feature, picks[0][0], key=picks[0][1])
 
 
-def concrete_ref(local_body: TaggedShape, ref: Ref) -> Ref:
+def _require_face(body: TaggedShape, sel: SelectorRef, chosen: Ref) -> None:
+    """A selected role (each instance's, for a whole pattern) with no face
+    in `body` is `reference-cardinality` saying why (`_why_no_face`: merged
+    on placement, consumed by a later feature, ...). It never falls through
+    to another role."""
+    count = getattr(chosen.node, "pattern_count", None)
+    each = [chosen] if chosen.index is not None or count is None else [
+        Ref(chosen.node, chosen.role, key=chosen.key, index=i) for i in range(count)]
+
+    def faces_of(ref: Ref) -> FaceSet:
+        return resolve(body.table, ref.tag)
+
+    for ref in each:
+        try:
+            if faces_of(ref):
+                continue
+        except UnknownReferenceError:
+            pass
+        raise SelectorError(f"{sel}: selects {ref}, which has no face in the result: {_why_no_face(faces_of, ref)}")
+
+
+def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
     """`ref` as a role reference: a scoped selector (`SelectorRef`)
-    resolved against `local_body`, the owning part's body as modelled
-    (never a placed one, so a joint cannot retarget it), and a derived
-    ref's selector sources likewise (`round.between(post.face("+z"), ...)`).
-    Any other ref is returned as is. A selector that selects no role, two
-    equally close, or different roles on a pattern's instances is
-    `reference-cardinality` (`SelectorError`)."""
+    resolved to the role of its feature whose normal, recorded in `roles`
+    when the feature was applied (`record_roles`, in the part's own axes,
+    never a placed body's, so a joint cannot retarget it), is closest to its
+    direction; and a derived ref's selector sources likewise
+    (`round.between(post.face("+z"), ...)`). Any other ref is returned as
+    is. A selector that selects no role, two equally close, or different
+    roles on a pattern's instances, or whose role has no face in
+    `local_body`, is `reference-cardinality` (`SelectorError`)."""
     if isinstance(ref, SelectorRef):
-        return _select(local_body, ref)
+        chosen = _choose(roles, ref)
+        _require_face(local_body, ref, chosen)
+        return chosen
     if ref.source is None:
         return ref
     sources = ref.source if isinstance(ref.source, tuple) else (ref.source,)
-    concrete = tuple(concrete_ref(local_body, s) for s in sources)
+    concrete = tuple(concrete_ref(local_body, s, roles) for s in sources)
     if all(c is s for c, s in zip(concrete, sources)):
         return ref
     return Ref(ref.node, ref.role, concrete if isinstance(ref.source, tuple) else concrete[0], ref.key, ref.index)
@@ -426,7 +480,7 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
 
 def placement_frame(
     body: TaggedShape | None, datums: dict[tuple[Datum, int | None], Frame], placement: Placement | None,
-    owner: Feature,
+    owner: Feature, roles: dict | None = None,
 ) -> Frame:
     """The frame `placement` puts `owner` in, in the part's own coordinates
     (spec §3.3): its ref's frame (the owner's origin for None or `.at()`;
@@ -441,7 +495,7 @@ def placement_frame(
     else:
         (ref,) = frame_refs(placement.ref, "on", owner)
         if isinstance(ref, Ref):
-            base = _flat_frame_on(body, ref, owner)
+            base = _flat_frame_on(body, ref, owner, {} if roles is None else roles)
         elif isinstance(ref.datum, Origin):
             base = WORLD
         else:
@@ -487,7 +541,7 @@ def _placed_frames(
 BATCH_PATTERNS = True
 
 
-def _batchable(body: TaggedShape | None, placements: list) -> bool:
+def _batchable(body: TaggedShape | None, placements: list, roles: dict) -> bool:
     """Whether every instance's frame is independent of the instances
     before it, so all can be resolved on the body as it is before the
     feature and joined in one boolean: each is on the owner's origin, a
@@ -497,12 +551,12 @@ def _batchable(body: TaggedShape | None, placements: list) -> bool:
     pattern is applied one instance at a time."""
     for placement in placements:
         ref = None if placement is None else placement.ref
-        if isinstance(ref, Ref) and (body is None or concrete_ref(body, ref).tag not in body.frames):
+        if isinstance(ref, Ref) and (body is None or concrete_ref(body, ref, roles).tag not in body.frames):
             return False
     return True
 
 
-def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> TaggedShape:
+def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
     """An `Extrude` (a `Box`, a `Cylinder`), each pattern instance its own
     application in index order, its faces tagged with its `index` (spec
     §3.5, §5.2). The instances are built one by one and, where their frames
@@ -515,12 +569,14 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> 
             source=feature._source,
         )
     placed = instances(feature.placement)
-    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed]):
-        frames = [(index, placement_frame(body, datums, p, feature)) for index, p in placed]
+    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+        frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
         if feature.cut:
             return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
         tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
                                 feature.depth, "start", "end", i) for i, f in frames]
+        for tool in tools:  # each instance's own roles, before a fuse merges its start away
+            record_roles(roles, tool, feature)
         # Instances that touch or overlap each other are fused one at a time, in index order, as
         # the reference does: where their faces meet, the order decides which faces a coplanar
         # merge joins (and so which tags a piece carries). Every other instance touches only the
@@ -539,7 +595,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> 
                 raise
         return body
     for index, placement in placed:
-        frame = placement_frame(body, datums, placement, feature)
+        frame = placement_frame(body, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
@@ -547,6 +603,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> 
                 continue
             new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
                                  "start", "end", index)
+            record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
         except KernelOpError as err:
             if err.code == "no-effect" and index is not None:
@@ -555,25 +612,27 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> 
     return body
 
 
-def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
+def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
+           roles: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
     one cut, so overlapping holes of different instances merge as a single
     face's do."""
     datums = {} if datums is None else datums
+    roles = {} if roles is None else roles
     if isinstance(feature, Extrude):
-        return _apply_extrude(feature, body, datums)
+        return _apply_extrude(feature, body, datums, roles)
     if isinstance(feature, Holes):
-        frames = [_flat_frame_on(body, face, feature) for face in feature.faces]
+        frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if not feature.pattern:
             return holes(body, frames[0], feature.r, feature.at, feature, depth=feature.depth)
         return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
-            edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))
+            edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
         else:
-            a, b = (_nonempty(_face(body, ref, feature)) for ref in feature.edges_between)
+            a, b = (_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between)
             edges = shared_edges(a, b)
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
@@ -582,7 +641,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
-        return shell(body, _nonempty(_face(body, feature.openings, feature)), feature.thickness, feature)
+        return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,
@@ -629,13 +688,13 @@ def _port_frame(built: Built, port: Port) -> Frame:
         raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
 
 
-def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: Datum) -> Frame:
+def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: Datum, roles: dict) -> Frame:
     """The frame `datum` is built from, in the part's own coordinates, as
     the part is at `datum`'s point in the timeline: an origin is the
     identity, an earlier datum its frozen frame, a face ref its flat frame
     on the body as it is now (nominal, else centroid; curved: `not-planar`)."""
     if isinstance(ref, Ref):
-        return _flat_frame_on(body, ref, datum)
+        return _flat_frame_on(body, ref, datum, roles)
     (dref,) = frame_refs(ref, "plane", datum)
     if isinstance(dref.datum, Origin):
         return WORLD
@@ -651,19 +710,21 @@ def _own_body(part: Part) -> LocalBody:
     frames of its datums, each computed when the timeline reaches it."""
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
+    roles: dict = {}
     hook = on_feature.get()
     for feature in part.features:
         if hook is not None:
             hook(feature)
         try:
             if isinstance(feature, Datum):
-                frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature))
+                frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                 datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
             else:
-                body = _apply(feature, body, datums)
+                body = _apply(feature, body, datums, roles)
+                record_roles(roles, body, feature)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-    return LocalBody(body, datums)
+    return LocalBody(body, datums, roles)
 
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
@@ -698,7 +759,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     if not hit:
         local = _own_body(part)
         if local.body is not None:
-            local = LocalBody(prune_frames(local.body), local.datums)
+            local = LocalBody(prune_frames(local.body), local.datums, local.roles)
         if key is not None:
             cache.store(part, key, local)
     return local
@@ -719,7 +780,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     else:
         _memo = {} if _memo is None else _memo
         local = _cached_body(part, cache, stats, _memo)
-    built = Built(part, local.body, datums=dict(local.datums))
+    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for m in _mate_order(part):

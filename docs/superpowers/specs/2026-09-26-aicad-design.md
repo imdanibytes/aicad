@@ -1115,3 +1115,31 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the tree port key `face` (with the next schema version).
 
 **Later:** Candidate C of the placement research (per-part layouts of named levels and grids, members along paths with end treatments), process kits (`aicad.wood`, `aicad.sheet`) as a separate package, `Sweep`, text and engraving, `Split` of a body, moving joints (revolute, slider) and a general joint solver, a cut list / bill of materials from the parts of an assembly, chamfer variants, a wider catalog, the Pi case eval, `aicad view`, and visual diffs. Also **structural simulation from material properties**: material entries would gain a stiffness (Young's modulus) and a strength (yield or bending strength), enabling an analytic `sag()` / load check first (e.g. a shelf's deflection under a distributed load, as a simply supported beam), and FEA later. The material table has neither field yet.
+
+## 11. Vision: from parts to machines
+
+The long-term aim is that an agent given an ambitious brief, such as "design a small CNC router", can produce a buildable design. That means:
+- parts and assemblies;
+- the engineering that justifies them;
+- the outputs each part's process needs.
+
+The whole loop stays checkable: every claim is a check, a measurement or a simulation result the agent can read.
+
+This section is direction, not scope. It exists so that choices made in earlier milestones leave room for these layers. Each layer builds on the ones below it and is useful on its own.
+
+| Layer | What it adds | Builds on |
+|---|---|---|
+| **1. Geometry** (M0–M2) | Parametric parts and assemblies as code, stable face names, joints, patterns, a shape vocabulary, and per-part process and material. | — |
+| **2. Guidance** (M2c) | Per-process design guides served over MCP, and process kits as a library. | 1 |
+| **3. Measured competence** (1e) | Evals of real agents on the practice set and harder briefs. Each later layer adds its own evals. | 1–2 |
+| **4. Catalog** | Real purchased parts with ports and datasheet dimensions: linear rails and carriages, ball screws and nuts, stepper and servo motors, couplers, bearings, extrusion profiles and their fasteners. Most of a machine is bought parts; designing it becomes choosing, sizing and jointing them. | 1 |
+| **5. Engineering checks** | Materials gain stiffness, strength and damping. Analytic checks run as ordinary `checks()`: beam and gantry deflection under load, bolt and pin shear, motor torque against required acceleration, and a first natural frequency for chatter and resonance. Every check says which model it used and its assumptions. | 1, 4 |
+| **6. Process outputs** | Per-part process drives its outputs. **Sheet metal** is a new process kind: bends, K-factor and bend allowance, flat patterns, DXF cut files. **Drawings**: 2D views with dimensions, tolerances, hole and thread callouts, and bills of materials. Stable face names let dimensions attach to design intent, not raw geometry. **CNC**: machining setups and features (pockets, profiles, drilling) exported for a CAM engine, and later G-code through an integrated CAM kernel rather than a home-grown one. | 1, 5 |
+| **7. Simulation** | FEA on meshed parts and assemblies with an open solver (e.g. CalculiX or FEniCS): static stress and deflection, modal analysis, and thermal where it matters. Boundary conditions come from joints and ports, so loads and fixtures are named, not picked. Results come back as fields the agent can query, with plain-language summaries and the same "every claim is checkable" rule. | 5 |
+| **8. System design** | Whole-machine trade-offs across layers, e.g. rigidity against cost against travel. Stack-ups of tolerances through joints. Motion paths checked for collisions with moving joints. | 4–7 |
+
+Principles that carry through every layer:
+- **Every answer is checkable.** A simulation or calculation is a check with its inputs, method and assumptions named. It never gives a bare number.
+- **Integrate proven engines; don't reinvent them.** That applies to OCCT for geometry, and to an FEA solver and a CAM kernel when those layers arrive. aicad's own value is the naming, the intent, the feedback loop and the agent-facing surface.
+- **Honest limits.** A layer states where its models stop being valid, e.g. an analytic beam check on a short, deep beam, or FEA without mesh-convergence evidence. It refuses, or warns, rather than giving a confident wrong answer.
+- **The flagship eval.** A small desktop CNC router exercises catalog parts, assemblies, structural checks, sheet metal and machined plates at once. When an agent can take that brief to a buildable, justified design, the vision is met.

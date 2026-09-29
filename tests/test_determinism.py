@@ -4,12 +4,15 @@ error diagnostic naming the first differing entry when the two builds
 disagree."""
 from pathlib import Path
 
+import pytest
+
 from aicad.determinism import check_determinism
 from aicad.diagnostics import STOPPING
 
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 ENCLOSURE = FIXTURES / "enclosure"
 RANDOMNESS = FIXTURES / "randomness"
+M2A_PROJECTS = [(FIXTURES / "m2a_enclosure", "parts/enclosure.py"), (FIXTURES / "m2a_bookshelf", "parts/bookshelf.py")]
 
 
 def test_nondeterministic_build_is_registered():
@@ -22,6 +25,13 @@ def test_a_deterministic_part_has_no_diagnostics():
 
 def test_a_deterministic_child_part_has_no_diagnostics():
     assert check_determinism("parts/pcb.py", root=ENCLOSURE) == []
+
+
+@pytest.mark.parametrize(("root", "target"), M2A_PROJECTS, ids=["m2a_enclosure", "m2a_bookshelf"])
+def test_the_m2a_projects_are_deterministic(root, target):
+    """§8.9: the M2a proof projects (assemblies, patterns, datums and joints)
+    build the same twice, each time from a fresh import."""
+    assert check_determinism(target, root=root) == []
 
 
 def test_random_dot_random_is_flagged():

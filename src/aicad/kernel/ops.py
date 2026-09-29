@@ -9,17 +9,13 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 
 from OCP.BRep import BRep_Builder
-from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
-from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.GProp import GProp_GProps
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -28,7 +24,8 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
 from aicad.kernel import explain
 from aicad.kernel.faces import (
-    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
+    FaceKey, bounds, centroid, edges_of, exact_volume, faces_of, is_analytic, is_planar, is_valid, solids_of,
+    vertices_of, volume,
 )
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate, shapes_of
@@ -144,40 +141,26 @@ def _kernel_errors(feature: Hashable, message: str):
 
 # Volumes for the boolean guards (M2b Task 2, fix round 2), from the
 # reviewer's probes and ours. OCCT's default-accuracy `volume()` is exact
-# on planes, cylinders, cones, spheres and tori: across a boolean the change
-# it reads on such a body was within 4e-14 of the body (to 4.8e11mm3),
-# float rounding. On a body with a freeform (BSpline) face it is not: on the
-# ops fuzz's filleted chamfer it was off by 8e-4 of the body (1.6mm3 of
-# 2026mm3), and read a fuse that added 1.209mm3 as a 0.137mm3 loss (the
-# fix round 1 regression, which was a false alarm). So a guard measures a
-# freeform body at a requested relative accuracy of 1e-10 (`_exact_volume`,
-# converged there to 1e-11mm3). Even exact, a boolean that re-trims a
-# freeform face moved the volume the wrong way by up to 3e-8 of the body
-# (a 0.01mm cube fused on that fillet: -5.6e-5mm3). So the noise on a
-# change is 1e-12 of an analytic body (25 times what was seen), 1e-6 of a
-# freeform one (30 times), and 1e-9mm3 at least.
-ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+# on analytic bodies; on a body with a freeform face it is not
+# (`faces.volume_props` has the numbers), and read a fuse that added
+# 1.209mm3 to the fuzz's filleted chamfer as a 0.137mm3 loss (the fix
+# round 1 regression, a false alarm). So a guard measures a freeform body
+# exactly (`exact_volume`). Even exact, a
+# boolean that re-trims a freeform face moved the volume the wrong way by
+# up to 3e-8 of the body (a 0.01mm cube fused on the fuzz's filleted
+# chamfer: -5.6e-5mm3). So the noise on a change is 1e-12 of an analytic
+# body (25 times what was seen), 1e-6 of a freeform one (30 times), and
+# 1e-9mm3 at least.
 ANALYTIC_NOISE = 1e-12
 FREEFORM_NOISE = 1e-6
 ABS_NOISE = 1e-9  # mm3
-EXACT_EPS = 1e-10
-
-
-def _exact_volume(shape) -> float:
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props, EXACT_EPS)
-    return props.Mass()
-
-
-def _analytic(*shapes) -> bool:
-    return all(BRepAdaptor_Surface(f).GetType() in ANALYTIC for s in shapes for f in faces_of(s))
 
 
 def _volume_change(before, after) -> tuple[float, float]:
     """The volume change from `before` to `after` and its noise (above):
     default volumes on analytic shapes, exact ones otherwise."""
-    analytic = _analytic(before, after)
-    measure = volume if analytic else _exact_volume
+    analytic = is_analytic(before, after)
+    measure = volume if analytic else exact_volume
     v0 = measure(before)
     return measure(after) - v0, max((ANALYTIC_NOISE if analytic else FREEFORM_NOISE) * abs(v0), ABS_NOISE)
 
@@ -221,7 +204,7 @@ def _require_direction(before, after, feature: Hashable, what: str, sign: int) -
     change, noise = _volume_change(before, after)
     if sign * change >= -noise:
         return
-    change = _exact_volume(after) - _exact_volume(before)
+    change = exact_volume(after) - exact_volume(before)
     if sign * change < -noise:
         lost = "less material than the body" if sign > 0 else "more material than the body"
         raise KernelOpError(feature, f"boolean {what} failed: the result has {lost} ({change:+.3g}mm3)")

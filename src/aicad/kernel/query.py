@@ -58,7 +58,7 @@ from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, area, faces_of, is_planar, plane_normal, surface_props
 from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
 from aicad.paths import UnknownPathError, _derived_roles, resolve
@@ -393,13 +393,15 @@ def _q(value: float, dim: str) -> dict:
 
 
 def _entry(f: _Face) -> dict:
+    props = surface_props(f.face)  # exact on a freeform face
+    centre = props.CentreOfMass()
     out = {
         "part": f.node.part.path,
         "index": f.index,
         "tags": f.tags,
         "type": _surface_type(f.face),
-        "area": _q(area(f.face), "area"),
-        "center": [_q(c, "length") for c in centroid(f.face)],
+        "area": _q(props.Mass(), "area"),
+        "center": [_q(c, "length") for c in (centre.X(), centre.Y(), centre.Z())],
     }
     if is_planar(f.face):
         out["normal"] = [round(c, 9) + 0.0 for c in plane_normal(f.face)]

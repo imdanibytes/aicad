@@ -8,7 +8,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.GeomAbs import GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
@@ -104,9 +104,74 @@ def is_valid(shape: TopoDS_Shape) -> bool:
 
 
 def volume(shape: TopoDS_Shape) -> float:
+    """OCCT's default-accuracy volume: fast, and exact only on an analytic
+    shape (`is_analytic`). A number the user reads comes from
+    `volume_props`."""
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props)
     return props.Mass()
+
+
+# OCCT's default-accuracy volume integration is exact on planes, cylinders,
+# cones, spheres and tori (float rounding: within 4e-14 of bodies to
+# 4.8e11mm3). On a freeform (BSpline, offset, swept...) face it is not: on
+# the ops fuzz's filleted chamfer it was off by 8e-4 of the body (1.6mm3 of
+# 2026mm3), on a filleted drafted D shape by 1.8e-8. A shape with such a
+# face is integrated at a requested relative accuracy of `EXACT_EPS`,
+# which converged there to 1e-11mm3 (about 10 times slower: 0.05-0.1s on
+# those bodies). OCCT's adaptive estimate is not a guarantee: on a box
+# with its fillets converted to BSplines it was 4.7e-10 off the closed
+# form. Used by the boolean guards (`ops._volume_change`) and by every
+# volume, mass, area and centre the user reads (`measure`, `mass`, `query`,
+# the overlaps of `no_interference` and `fits`).
+ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+EXACT_EPS = 1e-10
+
+
+# An area's default integration is exact on the same surfaces but the
+# torus: on a fillet's torus faces it was off by 1.3e-7 of the face (a
+# body's volume across them stayed within 4e-16).
+AREA_ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere)
+
+
+def is_analytic(*shapes: TopoDS_Shape, kinds=ANALYTIC) -> bool:
+    """Every face of `shapes` is a plane, cylinder, cone, sphere or torus
+    (or of `kinds`)."""
+    return all(BRepAdaptor_Surface(f).GetType() in kinds for s in shapes for f in faces_of(s))
+
+
+def exact_volume(shape: TopoDS_Shape) -> float:
+    """The volume at a requested relative accuracy of `EXACT_EPS`."""
+    return volume_props(shape, exact=True).Mass()
+
+
+def volume_props(shape: TopoDS_Shape, exact: bool | None = None) -> GProp_GProps:
+    """Volume properties (`Mass()` the volume, `CentreOfMass()`): at OCCT's
+    default accuracy on an analytic shape, else to `EXACT_EPS` (above).
+    `exact` forces one or the other."""
+    props = GProp_GProps()
+    if exact is None:
+        exact = not is_analytic(shape)
+    if exact:
+        BRepGProp.VolumeProperties_s(shape, props, EXACT_EPS)
+    else:
+        BRepGProp.VolumeProperties_s(shape, props)
+    return props
+
+
+def surface_props(shape: TopoDS_Shape) -> GProp_GProps:
+    """Area properties (`Mass()` the area, `CentreOfMass()` its centre), as
+    `volume_props`: OCCT's default accuracy is off on a freeform face by
+    about as much for an area (3e-7 of a face on the filleted D shape),
+    and on a torus too (`AREA_ANALYTIC`), so such a shape is integrated to
+    `EXACT_EPS`. For areas and centres the user reads; `area` and
+    `centroid` stay fast for the kernel's own use."""
+    props = GProp_GProps()
+    if is_analytic(shape, kinds=AREA_ANALYTIC):
+        BRepGProp.SurfaceProperties_s(shape, props)
+    else:
+        BRepGProp.SurfaceProperties_s(shape, props, EXACT_EPS)
+    return props
 
 
 def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, float]:

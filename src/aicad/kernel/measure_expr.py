@@ -60,9 +60,7 @@ from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepGProp import BRepGProp
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
-from OCP.GProp import GProp_GProps
 from OCP.Standard import Standard_Failure
 from OCP.TopoDS import TopoDS_Compound
 
@@ -74,7 +72,7 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.faces import plane_normal
+from aicad.kernel.faces import plane_normal, surface_props, volume_props
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
@@ -500,15 +498,15 @@ def _q(value: float, dim: str) -> dict:
 
 
 def _volume(shape) -> tuple[float, list]:
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props)
+    """`(volume, centre of mass)`, exact on a freeform body (`volume_props`)."""
+    props = volume_props(shape)
     c = props.CentreOfMass()
     return props.Mass(), _round([c.X(), c.Y(), c.Z()])
 
 
 def _surface(shape) -> tuple[float, list]:
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(shape, props)
+    """`(area, centre)`, exact on a freeform face (`surface_props`)."""
+    props = surface_props(shape)
     c = props.CentreOfMass()
     return props.Mass(), _round([c.X(), c.Y(), c.Z()])
 

@@ -29,8 +29,6 @@ from collections.abc import Callable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp
-from OCP.GProp import GProp_GProps
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError, Ref
@@ -38,7 +36,7 @@ from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume_props
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -283,8 +281,7 @@ def _common(a, b) -> tuple[float, tuple | None]:
     op = BRepAlgoAPI_Common(a, b)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(op.Shape(), props)
+    props = volume_props(op.Shape())  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
         return 0.0, None

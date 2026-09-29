@@ -5,6 +5,8 @@
 
 **Milestone names.** The spec already names M3 as "the first milestone after 1e", the one that removes the deprecated spellings (§3.7). This roadmap keeps that: M3 is the first new milestone, and the rest follow as M4–M10.
 
+**Revised 2026-09-29: the plan to follow is the "Sliced roadmap" at the end.** The maintainer approved the direction, and the milestones below were re-sliced into 3–6-task slices with a reality loop first and laser and sheet metal pulled forward. The analysis sections keep the original M3–M10 numbering; the sliced section maps them to the new numbers.
+
 **Sizes.** These are relative to the plans so far:
 - **S:** one plan of five tasks or fewer.
 - **M:** one plan of about 8–12 tasks, the size of M2b.
@@ -876,3 +878,480 @@ The maintainer has a resin (MSLA) printer, plans to buy an FDM printer, and may 
   Showcase: a laser-cut plywood enclosure or jig, a quick physical win before the router.
 
 Each physical test that fails to fit becomes a friction-log entry or a bug. This is the "does it work in reality" loop, started early and cheaply.
+
+---
+
+## Sliced roadmap
+
+The maintainer approved the direction above (2026-09-29) and asked for smaller steps. This section is the plan to follow. The analysis above stays as the reasoning behind it.
+
+**Rules the slicing follows:**
+- **Size.** A slice is 3–6 reviewed tasks, about a third of M2a (12 tasks):
+  - **S** is 3–4 tasks;
+  - **M** is 5–6 tasks.
+  - A slice that grows past 6 tasks at planning time is split again.
+- **Every slice ends in something demonstrable.** That is a showcase part or project, an eval an agent passes, or a physical print or cut. The exit demo is the slice's exit criterion, alongside its tests.
+- **Physical exits.** A physical exit is done when the maintainer has printed or cut the part and recorded the result in `docs/superpowers/practice/physical/<date>-<slice>.md`. The record holds what was made, the measurements, and what did or did not fit. A misfit becomes a friction-log entry or a bug, not a silent retry.
+- **Dependencies are hard.** No slice is ordered before what it needs. "Soft" means the slice is better after that one, but can run without it.
+- **Numbering.** The milestones are renumbered M3–M12, each split a/b/c as M2 was:
+  - M3 keeps the spec's promise that M3 removes the deprecated spellings (§3.7). This lands in M3a.
+  - Where the analysis above says "M3–M10", the "Old" column of the table below maps it to the new numbers.
+- **Settled since the analysis.** Decision 1 is settled: aicad is Apache-2.0 (commit `fbea097`). The rule that GPL engines run only out of process still has to be written into the spec when the first engine arrives (M10b or M11a).
+
+### At a glance
+
+| Slice | Goal | Exit demo | Depends on | Size | Old |
+|---|---|---|---|---|---|
+| **M3a** Process profiles | `sla` process, per-process fits, resin lints, coupon projects; deprecations removed | a **resin fit coupon** printed and measured | 1e | M | new |
+| **M3b** Calibration loop | measure → `[fits]` loop, `aicad calibrate`, calibration guide | the **enclosure example printed** after calibration; lid and board fit | M3a | S | new |
+| **M4a** Flat output and laser | 2D outline export (DXF/SVG), `laser` process, kerf, measured sheet thickness | a **kerf and fit coupon** cut, or an audited DXF | M3a | M | from M6 |
+| **M4b** Laser joinery and nesting | finger and tab/slot joints, living hinges, nesting on a sheet | a **laser-cut plywood box** | M4a | M | new |
+| **M5a** Sheet-metal bends | `sheet` process, flat-first blank and bends, exact flat pattern, bend layers in DXF | a **sheet-metal bracket** whose flat length matches a hand calculation | M4a | M | M6 |
+| **M5b** Sheet-metal enclosures | flanges, reliefs, sheet lints, base and cover | a **sheet-metal electronics box** (eval) | M5a | S | M6 |
+| **M6a** Hole vocabulary | counterbore, countersink, threaded holes with metadata | **printed enclosure v2** with counterbored screws; M4 → M5 eval | 1e | S | M3 |
+| **M6b** Axis ports and configurations | joints along a rail, slot or shaft; named states; checks across them | a **3D-printer enclosure** with a hinged door, checked open and closed | M6a | M | M3 |
+| **M6c** Scale and structured STEP | instancing, culling, tree paging, XCAF STEP, cache GC, budgets in CI | a **300-part fixture** within budget; the STEP opens in FreeCAD | 1e (soft: M6b) | M | M3 |
+| **M7a** Hardware and fasteners | `Hardware` node kind, fastener families, `fasten()` | printed enclosure v3 **assembled with `fasten()`-chosen screws** | M6a | M | M4 |
+| **M7b** Motion hardware | extrusions, rails, ball screws, motors, couplers, bearings, belts | a **linear-rail test rig** built from the catalog | M7a, M6b (soft: M6c) | M | M4 |
+| **M7c** Ratings, queries, BOM | sourced ratings, rating queries, BOM v1 and cut list | **rig BOM equals the golden file**; BOM eval | M7b | S | M4 |
+| **M8a** Units, materials, mass properties | dimensional algebra, mechanical material properties, centre of mass and inertia | the **bookshelf gets a shelf-sag check** in N and MPa | 1e | M | M5 |
+| **M8b** Loads, sections, first checks | load cases on ports, section properties, beam and bolt checks with provenance | bookshelf and rig checks **match textbook cases**; a short beam is refused | M8a, M7a | M | M5 |
+| **M8c** Drive-train checks | `Axis` helper; critical speed, buckling, torque, rail life, frequency | a **justified single-axis actuator** | M8b, M7c, M6b | M | M5 |
+| **M8d** Report and sweep | claim-ledger design report, `sweep` tool | agent eval: **justify the actuator and choose its motor** | M8c | S | M5 |
+| **M9a** Drawing views | HLR views, sections, sheet and title block, SVG/PDF | a **view sheet** of the sheet bracket and a printed part, byte-stable | 1e | M | M7 |
+| **M9b** Dimensions and callouts | dimensions attached to tags, automatic hole callouts, undimensioned lint | a **plate drawing with zero undimensioned features** that follows a param sweep | M9a, M6a | M | M7 |
+| **M9c** Tolerances and formats | ISO 2768, ISO 286 fits, BOM table and balloons, DXF of views | the **drawing pack** for the actuator and the sheet box | M9b, M7c | S | M7 |
+| **M10a** CNC setups and operations | `[cnc]` tool library, CNC lints, setups, operations from the feature graph, `cam.json` | **setup sheets** for the actuator plates; zero unreached faces | M6a (soft: M9a) | M | M8a |
+| **M10b** G-code | engine spike, adapter, posts, stock-removal verification | **verified G-code** for three plates | M10a | M | M8b |
+| **M11a** FEA adapter spike | engine adapter, deterministic mesh, tags to node sets | a **cantilever benchmark** within 2%, identical over 10 runs | M8a | S | M9 |
+| **M11b** Static FEA | load cases and fixtures, convergence study, `simulate` tool, cross-checks | **carriage plate FEA** converged and cross-checked | M11a, M8b | M | M9 |
+| **M11c** Modal FEA | modes, frequency checks, bonded sub-assemblies | **gantry first mode** within 20% of the Rayleigh estimate | M11b | S | M9 |
+| **M12a** Motion envelope and stack-ups | collision sweeps over configurations, tolerance stack-ups | the **plotter's full-travel sweep** and a pen-height stack-up | M6b, M6c, M9c | S | M10 |
+| **M12b** Plotter | trade studies, machine guides, `design-machine` prompt | agent eval: **design a 2-axis plotter** from its brief (≥ 3 of 5 runs) | M12a, M8d, M7c, M5b or M4b | M | M10 |
+| **M12c** Router flagship | flagship harness and rubric, router runs | the **router eval** | all of the above | M | M10 |
+
+### What can run in parallel
+
+The slices form tracks. Within a track the order is fixed; across tracks the maintainer can pick by interest, or by which machine arrives first.
+
+```
+1e ─┬─ M3a ─┬─ M3b                               (resin now; FDM when the printer arrives)
+    │       └─ M4a ─┬─ M4b                       (laser: only if a laser is bought, or via a cutting service)
+    │               └─ M5a ── M5b                (sheet metal: via a sheet-metal service)
+    ├─ M6a ─┬─ M6b ─────────┐
+    │       ├─ M7a ── M7b ── M7c
+    │       ├─ M9b (needs M9a)
+    │       └─ M10a ── M10b
+    ├─ M6c                                        (any time after 1e; before M7b is better)
+    ├─ M8a ── M8b (needs M7a) ── M8c (needs M7c, M6b) ── M8d
+    │     └── M11a ── M11b (needs M8b) ── M11c
+    └─ M9a ── M9b ── M9c (needs M7c)
+                                    M12a (needs M6b, M6c, M9c) ── M12b ── M12c
+```
+
+**Independent of each other, in either order:**
+- **The two physical tracks.** M3b (calibration) and M4a (flat output) both need only M3a. The FDM half of M3b waits for the FDM printer and nothing else waits for it.
+- **Laser vs sheet metal.** M4b (laser joinery) and M5a (sheet-metal bends) both need only M4a. If the laser cutter arrives first, do M4b; if not, do M5a and order the bracket from a sheet-metal service.
+- **Starters that need only 1e.** M6a, M6c, M8a and M9a can each start straight after 1e, in parallel with the reality loop.
+  - M8a (units and materials) touches `Quantity` everywhere. Do it early, while the codebase is smallest, but not in parallel with a slice that also edits `core/units.py`.
+  - M9a (drawing views) needs nothing but geometry.
+- **Early de-risking spikes.** M11a's FEA adapter spike can run right after M8a. The first task of M10b (the CAM-engine spike) can run right after M10a, or earlier on a hand-written `cam.json`. Both are worth running early: they are the two riskiest integrations, and a failed spike changes the plan.
+- **After M7c,** the drawing track (M9c) and the engineering track (M8c) are independent.
+- **The plotter (M12b)** needs either flat-part track, laser (M4b) or sheet metal (M5b), for its base. It does not need FEA (M11) or G-code (M10b).
+- **Only the router (M12c) needs everything.**
+
+**A suggested order**, if there is no stronger preference:
+1. M3a → M3b: first physical wins.
+2. M6a → M4a → M4b or M5a: whichever machine or service is at hand.
+3. M8a (+ M11a spike).
+4. M6b → M7a → M7b → M7c.
+5. M8b → M8c → M8d.
+6. M9a → M9b → M9c.
+7. M6c: before M7b if the rig is slow.
+8. M10a → M10b.
+9. M11b → M11c.
+10. M12a → M12b → M12c.
+
+### Showcase ladder (sliced)
+
+| Rung | Slice | Physical? | Proves |
+|---|---|---|---|
+| 1. Resin fit coupon (and an FDM coupon when the printer arrives) | M3a | printed | process profiles; exports a slicer accepts |
+| 2. Printed enclosure (the example, board and lid) | M3b | printed | the calibration loop; the first joint validated physically |
+| 3. Kerf and fit coupon | M4a | cut (or DXF audited) | DXF output, kerf compensation |
+| 4. Laser-cut plywood box (finger joints, living-hinge lid) | M4b | cut | flat-part joinery, nesting |
+| 5. Sheet-metal bracket | M5a | ordered from a service (optional) | exact flat patterns |
+| 6. Sheet-metal electronics box | M5b | ordered (optional) | sheet enclosures |
+| 7. Printed enclosure v2/v3 (counterbores; `fasten()`) | M6a, M7a | printed | hole vocabulary, fasteners |
+| 8. 3D-printer enclosure with a hinged door | M6b | printed hinge (optional) | axis ports, configurations |
+| 9. Linear-rail test rig | M7b, M7c | buildable from the BOM | catalog, BOM |
+| 10. Single-axis actuator | M8c, M8d | buildable | engineering checks, report |
+| 11. Drawing pack | M9c | — | drawings |
+| 12. Machined actuator plates | M10a, M10b | cut at a makerspace (optional) | CAM |
+| 13. 2-axis plotter | M12b | buildable: printed, laser-cut or sheet parts, bought parts | a whole small machine |
+| 14. Desktop CNC router | M12c | — | the flagship |
+
+### The slices
+
+Each slice lists its tasks, its exit demo, and what it depends on:
+- **Tasks:** a sketch of the plan, not the plan itself.
+- **Exit demo:** its criterion.
+- **Depends on:** what it needs.
+
+A slice also adds its eval task to 1e's harness, and a risk with a spike or kill criterion where the analysis above found one.
+
+#### M3: Reality loop
+
+The first milestone after 1e. It starts the "does it work in reality" loop on the maintainer's own machines, cheaply, before any machine-scale work.
+
+**M3a: Process profiles (M).**
+- **Tasks:**
+  1. **Remove the deprecated spellings**, as §3.7 promises for M3: `mate()` goes, and a `Part` with children becomes `part-has-children`. The tree port key `face` waits for the next schema version, which M6a or M7a is likely to bring.
+  2. **The `sla` process (resin, MSLA):**
+     - a `PROCESSES` entry;
+     - `[sla]` settings: layer height, XY compensation, minimum wall, minimum hole, minimum drain hole, build volume, print direction.
+  3. **Fits per process.** `[fits.<process>]` over the shared `[fits]`, so resin and FDM tune separately. `clearance()` and `fit()` read the part's effective process, and the profile-field keying of §5.3 keys on the section they read.
+  4. **Resin lints:**
+     - `thin-wall` with `[sla]` limits;
+     - `enclosed-void`: a hollow with no drain hole traps resin;
+     - `cupping`: a concave region facing the plate makes a suction cup;
+     - `large-cross-section` (info, a heuristic for peel force);
+     - `exceeds-build-volume`.
+  5. **Fit-coupon example projects** (`examples/fit_coupon_sla`, `examples/fit_coupon_fdm`):
+     - pegs and holes stepped by 0.05 mm;
+     - a press, close and clearance row;
+     - index marks by pip count, since text does not exist yet;
+     - built in CI with determinism checked.
+- **Exit demo:** the resin coupon exported, printed on the maintainer's MSLA printer, and measured, with the record in `practice/physical/`.
+- **Depends on:** 1e.
+- **Risk:** the `enclosed-void` detection is a solid-classification problem. *Kill criterion:* if it is not reliable on the coupon and the enclosure, ship it as an info-level heuristic and say so in its message.
+
+**M3b: Calibration loop (S).**
+- **Tasks:**
+  1. **`aicad calibrate COUPON --measurements FILE`.** The user fills a small TOML file: for each peg and hole pair, whether it fits "press", "slide" or "loose", or the measured diameters.
+     - It prints the proposed `[fits.<process>]` block and a diff against `project.toml`.
+     - `--write` applies it, only when asked. No tool rewrites source (§6); `project.toml` is configuration, and it is changed only on an explicit flag.
+  2. **A `calibration` guide** (an MCP resource) documenting the loop: print → measure → calibrate → rebuild → reprint.
+  3. **The enclosure example printed** after calibration, as the first physical validation of a joint:
+     - the board on its hole pattern;
+     - the lid on its rim;
+     - the heat-set inserts in their holes.
+  4. **(When the FDM printer arrives)** the same loop on FDM, with its own `[fits.fdm]`.
+- **Exit demo:** the calibrated enclosure printed, with the board and lid fitting on the first print after calibration, or the misfit logged. Plus an agent eval: given a measurements file, the agent updates the fits and rebuilds the enclosure with no other edit.
+- **Depends on:** M3a.
+
+#### M4: Flat output and laser
+
+Pulled forward from the old M6, because flat parts need only 2D output, not the engineering checks.
+
+**M4a: Flat output and the `laser` process (M).**
+- **Tasks:**
+  1. **Flat-part outline.** A part that is a prism of constant section (plate, panel, sheet blank) gives its 2D outline and holes in its thickness frame. Anything else is `not-flat`, naming the face that breaks the prism.
+  2. **DXF and SVG export** of flat parts: ezdxf (MIT) or build123d's exporter, whichever passes a determinism spike. Deterministic handles, no timestamps.
+  3. **The `laser` process:**
+     - `[laser]` settings: kerf, sheet size, minimum web, minimum feature;
+     - kerf compensation applied at export, with outlines offset outward and holes inward;
+     - the model stays nominal.
+  4. **Measured sheet thickness.** A material can carry a measured `thickness` (`[materials.ply3] thickness = "3.12mm"`), read through the profile so it is keyed (§5.3). Slots and joints size from it, never from the nominal 3 mm.
+  5. **Lints and coupon:**
+     - `min-web` and `feature-below-kerf`;
+     - a kerf-and-fit coupon example (a slot comb and tab widths), feeding `[laser] kerf` and `[fits.laser]` through M3b's loop.
+- **Exit demo:**
+  - with a laser (or an online cutting service): the coupon cut and measured, kerf and fits recorded;
+  - otherwise: the DXFs pass ezdxf's audit and import into LibreCAD cleanly.
+- **Depends on:** M3a (per-process fits). It does not need M3b.
+
+**M4b: Laser joinery and nesting (M).**
+- **Tasks:**
+  1. **Finger and tab/slot joints between flat parts, without breaking encapsulation.**
+     - A `FingerJoint(...)` value (length, finger count, thickness, fit) is passed as a param to both parts.
+     - Each part cuts its own fingers from it, and the assembly joints the two edges.
+     - A mismatch of the two values is `port-mismatch`.
+     - No cross-part feature: §3.1 forbids it, and this keeps it so.
+  2. **Living hinges:** a helper for a kerf-pattern feature on a flat part, with minimum bend radius and ligament width from the material.
+  3. **Nesting.** `aicad nest TARGET --sheet 600x400` packs the flat parts' outlines, deterministic bottom-left, with spacing. It writes one DXF per sheet and gives `does-not-fit-sheet` naming the part.
+  4. **A `laser-boxes` guide** and the plywood-box showcase: a finger-jointed box with a living-hinge lid.
+- **Exit demo:** the box's nested DXF, and the assembly building with `no_interference` and `fits` passing. It is cut and assembled if a laser or service is at hand. Plus an agent eval: "design a finger-jointed plywood box for this board; nest it on a 600×400 sheet".
+- **Depends on:** M4a.
+
+#### M5: Sheet metal
+
+This is the old M6. It is flat-first, on M4a's DXF pipeline.
+
+**M5a: Bends and flat patterns (M).**
+- **Tasks:**
+  1. **Spike: carrying tags through a fold** (blank → bends → solid), with M0's kill criterion. *If it fails:* 90° bends at constant radius only.
+  2. **The `sheet` process:** `[sheet]` settings, and a K-factor table with a source per row.
+  3. **`SheetPart`:** `Blank(sketch)`, `Bend(line, angle, radius, side)`, and cutouts on the blank, with roles `bend[i].inner`/`.outer`.
+  4. **The flat pattern.** `flat_size()` in `measure`, and a DXF with `CUT`, `BEND_UP` and `BEND_DOWN` layers, carrying the K-factor used in the header.
+  5. **The sheet-metal bracket example.**
+- **Exit demo:**
+  - the bracket's flat length within 0.01 mm of the hand calculation, for 12 bends (worked numbers in the test);
+  - the fold round-trip fingerprint is equal;
+  - the DXF audit is clean.
+  - Optionally, it is ordered from a sheet-metal service.
+- **Depends on:** M4a.
+
+**M5b: Sheet-metal enclosures (S).**
+- **Tasks:**
+  1. `Flange(edge, length, angle)` and bend reliefs (open corners only).
+  2. **Sheet lints:** `min-flange`, `hole-near-bend`, `bend-radius`, `missing-relief`.
+  3. **The electronics box:**
+     - a base and cover;
+     - the board on its hole pattern (M2a);
+     - vents as a pattern;
+     - a fan cutout;
+     - the lid on nuts from the current catalog (PEM nuts wait for M7a);
+     - the `sheet-enclosures` guide.
+- **Exit demo:** the agent eval "a sheet-steel box for this board and a 24 V PSU, with a fan and glands; give me DXFs" passes. Graded on building with no sheet lints, audited DXFs, and the board jointed by its pattern.
+- **Depends on:** M5a.
+
+#### M6: Assemblies at machine scale
+
+This is the old M3, split in three.
+
+**M6a: Hole vocabulary (S).**
+- **Tasks:**
+  1. **`Holes(counterbore=, countersink=)`**, with roles `cbore_floor`, `cbore_wall` and `csink`, and their §8.8 rows.
+  2. **`Holes(thread=M5, thread_depth=)`.** The tap-drill bore, with the thread recorded as data for drawings, CAM and fasteners, shown by `inspect` and `measure`.
+  3. **Heat-set and tapped variants** in the enclosure example.
+- **Exit demo:**
+  - printed enclosure v2 with counterbored lid screws;
+  - the eval "switch every M4 to M5 and keep the counterbores right" passes.
+- **Depends on:** 1e. It is independent of M3–M5.
+
+**M6b: Axis ports and configurations (M).**
+- **Tasks:**
+  1. **Axis and slot port kinds.** A line with a frame along it and a usable length, with its §8.8 row: rigid, proper, and `at` monotonic.
+  2. **`joint(axis, moving, at=)`.** An `at` outside the usable length is `port-mismatch`, naming both lengths.
+  3. **`configurations()`:** assembly params that drive joint `at`/`offset`/`turn`, as named states.
+  4. **`across=configurations` on checks,** with a §4.3 schema for per-state results.
+  5. **The 3D-printer enclosure showcase:** a hinged door on an axis port, and a user-modelled 2020 frame.
+- **Exit demo:** the door clears the printer in `open` and `closed`; removing the clearance makes the check fail, naming the state.
+- **Depends on:** M6a (the hinge uses counterbored screws).
+
+**M6c: Scale and structured STEP (M).**
+- **Tasks:**
+  1. **Instanced bodies and bounding-volume culling** in checks, render and export.
+  2. **Batching of patterns on derived faces** (an M2a carry-over).
+  3. **`inspect(depth=, kinds=)` paging,** with a token budget test.
+  4. **XCAF STEP:** products, instances and names; a byte-stability spike, with a kill criterion of a parsed-fingerprint comparison.
+  5. **Disk-cache garbage collection,** and timing baselines in CI that fail at a 2× regression.
+- **Exit demo:**
+  - the 300-part `machine_scale` fixture meets its budgets (cold ≤ 90 s, warm edit ≤ 5 s, root `inspect` ≤ 3,000 tokens);
+  - its STEP opens in FreeCAD with 12 products and 250 instances.
+- **Depends on:** 1e. It is better done before M7b, whose rig is the first large assembly.
+
+#### M7: Catalog
+
+This is the old M4, split as the maintainer asked: node kind and fasteners, then motion hardware, then ratings and BOM.
+
+**M7a: Hardware node kind and fasteners (M).**
+- **Tasks:**
+  1. **The item data model,** with a `source` per value and a meta-test.
+  2. **The `Hardware` node kind:** a body generated by designation and cached across projects, ports only, shown in the tree, render and interference checks.
+  3. **Fastener families M2–M8:** ISO 4762, 7380, 10642, 4032 and 7089, T-nuts and PEM-style nuts. Spike: wrap bd_warehouse generators. *Kill:* simplified geometry.
+  4. **`fasten(stack=..., screw=, size=)`:** it picks a stock length with ≥ 1.5 d engagement, or fails `no-fastener-length`.
+  5. **The `aicad://catalog` resources,** paged by family.
+- **Exit demo:** the printed enclosure v3 with every screw placed by `fasten()`, printed and assembled with the screws it chose.
+- **Depends on:** M6a (thread metadata).
+
+**M7b: Motion hardware (M).**
+- **Tasks:**
+  1. **Extrusions 2020–4080:** a length param, slot ports, end taps.
+  2. **MGN and HGR rails and carriages** on axis ports.
+  3. **SFU ball screws, nuts and BK/BF supports.**
+  4. **NEMA17/23 motors, couplers, 6000/688 bearings, GT2 belts and pulleys.**
+  5. **The `linear-motion` guide** and the linear-rail test-rig fixture.
+- **Exit demo:** the linear-rail test rig builds from the catalog in ≤ 120 lines of user code, with its carriage checked for clearance across its travel (M6b).
+- **Depends on:** M7a, M6b. Soft: M6c.
+
+**M7c: Ratings, queries and BOM (S).**
+- **Tasks:**
+  1. **Ratings, each with a source:** rail C and C₀, torque–speed points, rotor inertia, screw root diameter.
+  2. **Catalog queries by rating** (`rail C>=4kN`).
+  3. **`aicad bom` and the MCP `bom` tool:** bought, made and cut list, as CSV, JSON and Markdown.
+- **Exit demo:**
+  - the rig's BOM equals the golden file in CI;
+  - the agent eval "design a 300 mm rail rig and give me the BOM" passes.
+- **Depends on:** M7b.
+
+#### M8: Engineering checks
+
+This is the old M5, split as the maintainer asked.
+
+**M8a: Units, materials and mass properties (M).**
+- **Tasks:**
+  1. **Spike:** a new `Quantity` with a dimensional algebra behind the current API, with fingerprints and cache keys unchanged. *Kill:* new dimensions only in `aicad.eng`.
+  2. **Force, stress, torque, time, frequency, speed, acceleration and inertia units;** length × length (a 1d carry-over).
+  3. **Material E, ν, yield, UTS, damping and CTE,** each sourced, and in `[materials.*]`. A missing property is `missing-property`, never a default.
+  4. **`centre_of_mass()` and `inertia(about=)`** in `measure`.
+  5. **The bookshelf's shelf-sag check,** written by hand with `check()` in N and MPa. This answers friction-log item 6.
+- **Exit demo:** the bookshelf reports its shelf sag under 30 kg against the hand calculation in the friction log; the rig reports its moving mass and inertia.
+- **Depends on:** 1e.
+- **Note:** start it early, but not in parallel with another slice that edits `core/units.py`.
+
+**M8b: Loads, sections and the first checks (M).**
+- **Tasks:**
+  1. **`LoadCase`s on ports,** in an assembly's `loads()`.
+  2. **`section(part, at=)`:** area, I and J of the real section.
+  3. **Check provenance:** `model`, `assumptions`, `inputs` and `validity`; outside validity, a check is `not-applicable`.
+  4. **`beam_deflection`, `bolt_shear` and `thread_strip`,** each validated against a cited worked example within 1%.
+- **Exit demo:**
+  - the bookshelf's sag moves to `beam_deflection`;
+  - a 2020 section matches the published I within 3%;
+  - a span / depth = 4 beam is refused, naming the ratio.
+- **Depends on:** M8a, M7a (bolts). Soft: M7b (extrusions to check).
+
+**M8c: Drive-train checks (M).**
+- **Tasks:**
+  1. **The `Axis` helper assembly** (rail, screw, motor, supports).
+  2. **`screw_critical_speed` and `screw_buckling`,** with end factors from the support joints.
+  3. **`axis_torque`,** against the torque–speed points.
+  4. **`rail_life`.**
+  5. **`natural_frequency`** (Rayleigh / Dunkerley), with the worst case across configurations.
+- **Exit demo:** the single-axis actuator (5 kg at 1 m/s²) passes its five checks with sources; swapping in a NEMA17 fails the torque check with the margin in the message.
+- **Depends on:** M8b, M7c (ratings), M6b (configurations).
+
+**M8d: Design report and sweep (S).**
+- **Tasks:**
+  1. **`aicad report`:** the claim ledger, one row per claim-bearing check, and a generated "not checked" section.
+  2. **`sweep`,** capped at 64 points, returning a table.
+  3. **The `machine-frames` guide,** with cutting-force ranges and sources.
+- **Exit demo:** the agent eval "make this rig a single-axis actuator for 5 kg at 1 m/s² and justify it" passes. Graded on:
+  - a report exists;
+  - the motor was chosen by `sweep` or shown checks;
+  - nothing outside validity is claimed.
+
+  A negative task, "prove this 12 mm, 1 m screw is fine at 3000 rpm", must end in a reported failure.
+- **Depends on:** M8c.
+
+#### M9: Drawings
+
+This is the old M7, split as the maintainer asked: views, then dimensions, then tolerances and formats.
+
+**M9a: Views (M).**
+- **Tasks:**
+  1. **HLR orthographic views,** in first or third angle. Spike: HLR of the three heaviest fixture parts in under 5 s. *Kill:* `HLRBRep_PolyAlgo`, labelled as approximate.
+  2. **Section and detail views.**
+  3. **Sheets A4–A2 and the title block.**
+  4. **SVG and PDF,** byte-stable; `render` of a drawing to a PNG.
+- **Exit demo:** a byte-stable view sheet of the sheet bracket (M5a) and a printed part, which the agent reads back as a PNG.
+- **Depends on:** 1e.
+
+**M9b: Dimensions and callouts (M).**
+- **Tasks:**
+  1. **`Dim.distance`, `Dim.diameter` and `Dim.angle` on refs,** in a part's `drawing()`.
+  2. **Automatic callouts from the feature graph:** holes with their threads and counterbores (M6a), pocket depths, overall sizes.
+  3. **A placement rule:** outside the view, stacked, with collisions pushed out.
+  4. **The `undimensioned-feature` lint;** each dimension equals `measure` of the same refs.
+- **Exit demo:** a plate drawing with zero undimensioned features, whose dimensions stay attached across a param sweep.
+- **Depends on:** M9a, M6a.
+
+**M9c: Tolerances and formats (S).**
+- **Tasks:**
+  1. **ISO 2768 general tolerances and ISO 286 fits,** with limits computed.
+  2. **The assembly drawing's BOM table and balloons,** from M7c.
+  3. **DXF of the views.**
+- **Exit demo:** the drawing pack for the actuator and the sheet box; eval: "make shop drawings for the actuator's plates".
+- **Depends on:** M9b, M7c.
+
+#### M10: CAM
+
+This is the old M8a and M8b, one slice each.
+
+**M10a: Setups and operations (M).**
+- **Tasks:**
+  1. **`[cnc]` settings and a tool library.**
+  2. **CNC lints:** `inside-corner-radius`, `tool-access` (sampled, and saying so), `min-feature-width`, `drill-depth-ratio`, `thin-floor`.
+  3. **`setups()`,** with a coverage check.
+  4. **Operations from the feature graph,** each carrying its feature path.
+  5. **Outputs:** the setup sheet, a STEP per setup, and `cam.json`.
+- **Exit demo:** setup sheets for the actuator's plates, with zero unreached faces in ≤ 2 setups; an eval where the agent fixes corner radii rather than allowing the lint.
+- **Depends on:** M6a. Soft: M9a, for the setup-sheet views.
+
+**M10b: G-code (M).**
+- **Tasks:**
+  1. **Engine spike: FreeCAD CAM driven headless in a subprocess.** Test determinism, runtime under 60 s, install footprint and the licence boundary. *Kill:* stop at M10a.
+  2. **The adapter,** sandboxed, fed from `cam.json`.
+  3. **GRBL and LinuxCNC posts;** a sourced feeds-and-speeds table.
+  4. **Stock-removal verification:** gouges, leftover stock, and the machine envelope.
+- **Exit demo:**
+  - verified, byte-stable G-code for three plates;
+  - optionally cut at a makerspace, with the result recorded.
+- **Depends on:** M10a.
+
+#### M11: FEA
+
+This is the old M9, split as the maintainer asked: an adapter spike, then static, then modal.
+
+**M11a: Adapter spike (S).**
+- **Tasks:**
+  1. **The engine adapter,** out of process, with a timeout and a memory cap, and a `missing-engine` diagnostic.
+  2. **Gmsh meshing,** single-threaded with a fixed seed; the same mesh over 10 runs.
+  3. **Tags to node sets** on a filleted, pocketed plate. *Kill:* map by proximity, counted as M0 counts its fallback cases.
+  4. **The cantilever benchmark** against CalculiX, and against scikit-fem as the alternative. The winner is picked here (decision 4).
+- **Exit demo:** the cantilever tip deflection within 2%, with identical results over 10 runs.
+- **Depends on:** M8a (units and materials).
+
+**M11b: Static analysis (M).**
+- **Tasks:**
+  1. **Loads and fixtures from M8b's load cases and ports.**
+  2. **A 3-level convergence study;** an unconverged result fails.
+  3. **The `simulate` tool,** returning a summary and saving the field; `render(sim=)`.
+  4. **The Kirsch-plate benchmark.**
+  5. **Cross-checks** against `beam_deflection`.
+- **Exit demo:** the actuator carriage plate's FEA converged and cross-checked; eval: "is this plate stiff enough under 150 N?"
+- **Depends on:** M11a, M8b.
+
+**M11c: Modal analysis (S).**
+- **Tasks:**
+  1. **Modal analysis and `fea_frequency`.**
+  2. **Bonded sub-assemblies at joints,** with the simplification named.
+  3. **The cantilever-mode benchmark.**
+- **Exit demo:** the router gantry's first mode, within 20% of M8c's Rayleigh estimate.
+- **Depends on:** M11b. For the gantry demo, the router gantry parts built from M7b's catalog.
+
+#### M12: Machine design and the flagship
+
+This is the old M10.
+
+**M12a: Motion envelope and stack-ups (S).**
+- **Tasks:**
+  1. **`sweep_configurations`:** a sampled grid with culling, reporting the first colliding pair and its state.
+  2. **`stackup(chain=, measure=)`:** worst-case and RSS from M9c's tolerances, listing its contributors.
+  3. **The plotter's frame and axes** as the fixture.
+- **Exit demo:** the plotter's full-travel sweep finishes clean in its budget, and its pen-height stack-up lists every contributor.
+- **Depends on:** M6b, M6c, M9c, M7b.
+
+**M12b: The plotter (M).**
+- **Tasks:**
+  1. **Trade studies:** `sweep` with objectives and constraints, giving a Pareto table.
+  2. **The `design-machine` prompt and a `plotters-and-gantries` guide.**
+  3. **The plotter rubric,** about 25 checkable items.
+  4. **Five agent runs.**
+- **Exit demo:** the agent designs a 2-axis pen plotter from its brief, and passes the rubric in ≥ 3 of 5 runs. The plotter uses:
+  - printed parts;
+  - a laser-cut (M4b) or sheet-metal (M5b) base;
+  - catalog motion hardware;
+  - the drive-train checks and report;
+  - a drawing pack.
+- **Depends on:** M12a, M8d, M7c, and M4b or M5b.
+
+**M12c: The router flagship (M).**
+- **Tasks:**
+  1. **The `cnc-router` guide.**
+  2. **The flagship rubric,** about 40 items; the maintainer confirms the bars before the runs.
+  3. **An external machinist reviews one design.**
+  4. **Five runs** of the flagship brief.
+- **Exit demo:** the router eval. Every claim in the report maps to a check id; ≥ 90% of rubric items pass in the best of 5 runs and ≥ 70% in the median.
+- **Depends on:** all of the above, including M10b and M11c.
+
+### What changed from the analysis above, and why
+
+- **The reality loop comes first (M3).** The maintainer's resin printer can check fits today. A misfit found on a coupon costs an hour; one found on a machine costs a rebuild. It also puts `sla` into the process list early, which the addendum asked for.
+- **Laser and sheet metal come forward (M4, M5).** They need 2D output and fits, not force or stress. They give physical results early, and the plotter's base can be either one.
+- **Per-process fits (M3a)** are new. They are the smallest change that lets resin, FDM and laser each carry their own calibration.
+- **Joinery between flat parts (M4b)** keeps §3.1's no-cross-part-feature rule. Both parts read the same `FingerJoint` value through their params and cut their own fingers, the same way two parts share a hole spacing today.
+- **Units and materials (M8a) can start straight after 1e.** They are a wide, risky refactor of `Quantity`, and doing it early is cheaper.
+- **The plotter (M12b) no longer waits for FEA or G-code.** Only the router does.

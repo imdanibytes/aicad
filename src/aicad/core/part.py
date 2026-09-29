@@ -1,6 +1,7 @@
 """`Part`: the one modelling concept (like torch's nn.Module). Parameters are
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
+import dataclasses
 import inspect
 import re
 import sys
@@ -12,7 +13,8 @@ from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref,
     reserved_name_error,
 )
-from aicad.core.placement import Placement, _offset
+from aicad.core.pattern import PatternMixin, poses as _poses
+from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm
 from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
@@ -195,6 +197,9 @@ class Part(Node):
         # `((how, source), second source)` of a second placement made before
         # the part was assigned: `bad-joint` once assigned, naming its path.
         object.__setattr__(self, "_placed_twice", None)
+        # `(pattern, index)` for an instance of a part pattern (spec §3.5),
+        # else None.
+        object.__setattr__(self, "_pattern", None)
         # `deprecated` warnings (spec §3.7) this part's last successful
         # record() found: `aicad.build()` reports them, even on a failed build.
         object.__setattr__(self, "_deprecations", [])
@@ -296,18 +301,48 @@ class Part(Node):
         from aicad.core.datums import DatumPattern  # datums imports this module
 
         source = caller_source()
-        if ref is None or isinstance(ref, (list, tuple, DatumPattern)):
-            got = "None" if ref is None else f"{len(ref)} frames" if isinstance(ref, (list, tuple)) else (
-                f"the pattern {ref.path}: use {ref.name or 'the pattern'}[i]")
+        if ref is None:
             raise ModelError(
-                f"{self.path}.on() needs one frame (a datum, the owner's origin or a child's port), got {got}",
-                code="bad-feature-args", source=source,
+                f"{self.path}.on() needs a frame (a datum, the owner's origin or a child's port), or a pattern of "
+                "them, got None", code="bad-feature-args", source=source,
             )
+        targets = pattern_targets(list(ref) if isinstance(ref, tuple) else ref, source)
         placement = Placement(
             ref, _offset(offset, source), to_mm(lift, "lift", source), require(turn, "angle", "turn", source).value,
-            source,
+            source, targets=targets,
         )
+        if targets is not None:
+            return self._pattern_of(placement, ".on()")
         return self._place(placement, ".on()")
+
+    def at_each(self, poses: list) -> "PartPattern":
+        """A pattern of this part (spec §3.5): one instance per pose, `(u,
+        v)`, `(u, v, n)` or `Pose(u, v, n, turn)`, in the owner's origin
+        frame, or after `.on(ref)` in `ref`'s frame from the `.on()` point.
+        Assigning it (`self.posts = Post().at_each(poses)`) adds instances
+        `posts[0]` ... `posts[n-1]`, copies of this part (its prototype)."""
+        source = caller_source()
+        got = tuple(_poses(poses, "at_each", source))
+        base = self.__dict__.get("_placement") or Placement(None, source=source)
+        return self._pattern_of(dataclasses.replace(base, poses=got, source=source), ".at_each()")
+
+    def _pattern_of(self, placement: Placement, how: str) -> "PartPattern":
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
+                path=self.path, code="bad-joint", source=placement.source,
+            )
+        if self._owner is not None:
+            raise ModelError(
+                f"{self.path} is already assigned, so it cannot become a pattern; make the pattern from a new part, "
+                f"as in self.<name> = {type(self).__name__}(...){how.removesuffix('()')}(...)",
+                path=self.path, code="bad-feature-args", source=placement.source,
+            )
+        placed = self.__dict__.get("_placed_by")
+        if how == ".on()" and placed is not None:
+            raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
+                             code="bad-joint", source=placement.source)
+        return PartPattern(self, placement, how)
 
     def _place(self, placement, how: str) -> "Part":
         if _recording.get() is self:
@@ -503,7 +538,7 @@ class Part(Node):
     def _reset(self) -> None:
         for feature in self._features:
             object.__setattr__(feature, "_frozen", False)
-        for name in [f._name for f in self._features] + list(self._children):
+        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children]:
             self.__dict__.pop(name, None)
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
@@ -556,7 +591,7 @@ class Part(Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
-        if isinstance(value, (Feature, Part)) and not name.startswith("_"):
+        if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
             if name in self.__dict__:
@@ -584,6 +619,8 @@ class Part(Node):
                 for ref in value.inputs():
                     self._check_local(ref, f"{value.path} uses", value._source)
                 self._features.append(value)
+            elif isinstance(value, PartPattern):
+                self._add_instances(value)
             else:
                 twice = value.__dict__.get("_placed_twice")
                 if twice is not None:
@@ -600,6 +637,31 @@ class Part(Node):
               and _recording.get() is not self):
             self._external[name] = value
         object.__setattr__(self, name, value)
+
+    def _add_instances(self, pattern: "PartPattern") -> None:
+        """Register one child per instance of `pattern` (just assigned):
+        `<name>[i]`, a fresh copy of the prototype placed by placement i,
+        overrides applied as to any child (a whole-pattern key applies to
+        every instance)."""
+        twice = pattern.prototype.__dict__.get("_placed_twice")
+        if twice is not None:
+            (how, first), second = twice
+            raise ModelError(f"{pattern.path} is already placed (by {how} at {first})", path=pattern.path,
+                             code="bad-joint", source=second)
+        overrides = _overrides.get()
+        for i, placement in pattern.placement.instances():
+            instance = _copy_of(pattern.prototype)
+            object.__setattr__(instance, "_name", f"{pattern._name}[{i}]")
+            object.__setattr__(instance, "_owner", self)
+            object.__setattr__(instance, "_pattern", (pattern, i))
+            object.__setattr__(instance, "_placement", placement)
+            object.__setattr__(instance, "_placed_by", (pattern._how, placement.source))
+            if placement.ref is not None:
+                self._check_placement(instance)
+            self._children[instance._name] = instance
+            pattern.instances.append(instance)
+            if overrides is not None:
+                overrides.apply(instance)
 
     def __getattr__(self, name: str):
         # Only reached for missing attributes: features/ports not yet recorded.
@@ -651,7 +713,8 @@ class Part(Node):
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
         # One namespace per part: `self.<name>` and a dotted path must name
         # one thing, so a port cannot share a feature's, child's or param's name.
-        clash = next((f for f in self._features if f._name == name), None) or self._children.get(name)
+        clash = (next((f for f in self._features if f._name == name), None) or self._children.get(name)
+                 or (self.__dict__.get(name) if isinstance(self.__dict__.get(name), PartPattern) else None))
         if clash is not None or name in self._param_specs:
             what, kind = (("a feature", "features") if isinstance(clash, Feature) else
                           ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
@@ -734,6 +797,85 @@ class Part(Node):
     @property
     def mates(self) -> list[Mate]:
         return list(self.record()._mates)
+
+
+def _copy_of(part: Part) -> Part:
+    """An unassigned, unrecorded copy of `part`: same class, params and
+    external state (as `aicad._build._fresh_copy`), unplaced."""
+    copy = type(part)(**part.params())
+    object.__setattr__(copy, "_call_source", part._call_source)
+    for name, value in part._external.items():
+        setattr(copy, name, value)
+    return copy
+
+
+class PartPattern(PatternMixin):
+    """A pattern of one part class (spec §3.5), from `Part.at_each(poses)`
+    or `Part.on(pattern)`: `prototype` is the part it was made from, and
+    once assigned to `self.<name>`, `instances` are its copies `<name>[0]`
+    ... in index order (`pattern[i]`). Every instance has the prototype's
+    params: one class, one set of params, one cache key, so the body is
+    built once. `placement` is the pattern's placement (poses or targets)."""
+
+    _NOUN = "instances"
+
+    def __init__(self, prototype: Part, placement: Placement, how: str):
+        self.prototype = prototype
+        self.placement = placement
+        self._how = how
+        self._source = placement.source
+        self._name: str | None = None
+        self._owner: Part | None = None
+        self.instances: list[Part] = []
+
+    @property
+    def count(self) -> int:
+        return self.placement.count
+
+    @property
+    def name(self) -> str | None:
+        return self._name
+
+    @property
+    def owner(self) -> Part | None:
+        """The part the pattern is assigned to, or None."""
+        return self._owner
+
+    @property
+    def path(self) -> str:
+        if self._owner is None:
+            return f"{self._name or _snake(type(self.prototype).__name__)}"
+        return f"{self._owner.path}.{self._name}"
+
+    def _instance(self, i: int) -> Part:
+        if self._owner is None:
+            raise ModelError(
+                f"{self.path}: assign the pattern to self.<name> before using its instances",
+                code="unassigned-feature", source=caller_source(),
+            )
+        return self.instances[i]
+
+    def _again(self, method: str):
+        raise ModelError(
+            f"{self.path} is already a pattern (by {self._how} at {self._source}); .{method}() cannot follow it: "
+            "place the part first, then add the poses, as in Post().on(frame).at_each(poses)",
+            code="bad-feature-args", source=caller_source(),
+        )
+
+    def at_each(self, *args, **kwargs):
+        self._again("at_each")
+
+    def on(self, *args, **kwargs):
+        self._again("on")
+
+    def at(self, *args, **kwargs):
+        self._again("at")
+
+    def __str__(self) -> str:
+        return self.path
+
+    def __repr__(self) -> str:
+        return f"<PartPattern {self.path}: {self.count} x {type(self.prototype).__name__}>"
 
 
 def _example(value) -> str:

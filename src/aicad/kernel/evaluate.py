@@ -885,7 +885,15 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     `aicad.cache.BuildCache`), each part whose key hits takes its local body
     from the cache instead of running its features; `stats` (a dict of
     `"hits"`/`"misses"` lists) then receives each part's path. Mates are
-    always re-applied."""
+    always re-applied.
+
+    A part pattern's instances (`posts[0]` ...) are ordinary children, each
+    placed by its own single-frame placement (its pose or target, set when
+    the pattern was assigned). They share one class and one set of params,
+    so their cache keys are equal (key material holds no path): with a
+    cache the first instance is a miss and the rest are hits in the same
+    build, so the body is built once and placed N times. Without a cache
+    each instance's body is evaluated."""
     part.record()
     hook = on_part.get()
     if hook is not None:

@@ -34,7 +34,7 @@ from OCP.GProp import GProp_GProps
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
 from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Part, _stage
+from aicad.core.part import Assembly, Part, PartPattern, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -132,6 +132,9 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
     if isinstance(decl, (NoInterference, Fits)):
         parts = (decl.a, decl.b) if isinstance(decl, NoInterference) else (decl.x, decl.inside)
         placed = [_child(node, p, decl) for p in parts]
+        if isinstance(decl, Fits) and decl.inside is node.part and isinstance(node.part, Assembly):
+            raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
+                             code="needs-body", source=decl.source)
     else:
         placed = []
     try:
@@ -169,13 +172,22 @@ def _own_message(err: AicadError, check_path: str) -> str:
     return str(err)
 
 
-def _child(node: Built, part: Part, decl: Declaration) -> Built:
+def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
     """The placed, evaluated subtree of `part`, which must be a direct child
     of the checking part, or the checking part itself (its own body only,
-    without its children)."""
+    without its children). A part pattern is a group: a `Built` whose
+    `part` is the pattern and whose children are its instances (`_units`)."""
     owner = node.part
     if part is owner:
         return Built(owner, node.body, local_body=node.local_body, placement=node.placement)
+    if isinstance(part, PartPattern):
+        if part.owner is not owner or any(node.children.get(i.name) is None for i in part.instances):
+            raise EncapsulationError(
+                f"{decl.label} uses {part.path}, which is not a part pattern of {owner.path}; checks can only name "
+                f"its own children ({', '.join(node.children) or 'none'}) or self",
+                path=owner.path, source=decl.source,
+            )
+        return Built(part, None, {i.name: node.children[i.name] for i in part.instances})
     if part.owner is not owner or node.children.get(part.name) is None:
         raise EncapsulationError(
             f"{decl.label} uses {part.path}, which is not a direct child of {owner.path}; "
@@ -183,6 +195,12 @@ def _child(node: Built, part: Part, decl: Declaration) -> Built:
             path=owner.path, source=decl.source,
         )
     return node.children[part.name]
+
+
+def _units(built: Built) -> list[Built]:
+    """What a check measures one by one: a pattern group's instances, else
+    `built` itself (a part or an assembly, with all its bodies)."""
+    return list(built.children.values()) if isinstance(built.part, PartPattern) else [built]
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
@@ -359,38 +377,70 @@ def _volume(v: float) -> Quantity:
 
 
 def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> CheckResult:
-    sa, sb = _shape(a), _shape(b)
-    overlap, where = _common(sa, sb)
-    measured, expected = _volume(overlap), Quantity(0.0, "volume")
-    if overlap > _EPS:
-        return _result(node, decl, FAIL, f"{a.part.path} and {b.part.path} overlap by {measured}", measured, expected,
-                       location=where)
+    """Every unit of `a` against every unit of `b` (`_units`: a pattern's
+    instances; the pairs of one pattern against itself). The measured
+    volume is the total overlap, the location the first overlap's centroid,
+    else the closest point."""
+    ua, ub = _units(a), _units(b)
+    same = a.part is b.part
+    pairs = [(x, y) for i, x in enumerate(ua) for j, y in enumerate(ub) if not same or i < j]
+    shapes = {id(u): _shape(u) for u in ua + ub}
+    total, clashes, where, closest = 0.0, [], None, None
+    for x, y in pairs:
+        sx, sy = shapes[id(x)], shapes[id(y)]
+        overlap, centre = _common(sx, sy)
+        if overlap > _EPS:
+            total += overlap
+            clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}")
+            where = where or centre
+        elif not clashes:
+            gap = _closest(sx, sy)
+            closest = gap if closest is None or gap[0] < closest[0] else closest
+    measured, expected = _volume(total), Quantity(0.0, "volume")
+    if clashes:
+        message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
+        return _result(node, decl, FAIL, message, measured, expected, location=where)
     return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
-                   location=_closest(sa, sb)[1])
+                   location=closest[1] if closest is not None else None)
 
 
 def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     """Bounding box, interference, then the clearance to the faces of
-    `inside` that `x` does not touch (see `aicad.checks.fits`)."""
-    xs, ins = _shape(x), _shape(inside)
-    xb, ib = _tight_bounds(xs), _tight_bounds(ins)
-    outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
-    overlap, where = _common(xs, ins)
+    `inside` that `x` does not touch (see `aicad.checks.fits`), for each
+    unit of `x` (a pattern's instances): the measured clearance is the
+    smallest, and each unit that fails is named."""
+    ins = _shape(inside)
+    ib = _tight_bounds(ins)
     faces = [named for built, body in _placed_bodies(inside) for named in _named_faces(built, body)]
-    clear = _clearance(xs, faces, _mated_faces(node, x, inside))
-    measured = clear[0] * mm if clear is not None else None
     expected = Bound(">=", decl.margin)
-    location = where if where is not None else clear[2] if clear is not None else None
-    problems = []
-    if outside:
-        problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
-    if overlap > _EPS:
-        problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
-    if clear is not None and clear[0] < decl.margin.value - _EPS:
-        problems.append(f"is {measured} from {clear[1]}, expected {expected}")
-    if problems:
-        return _result(node, decl, FAIL, f"{x.part.path} " + "; ".join(problems), measured, expected,
-                       location=location)
+    clear, location, failures = None, None, []
+    for unit in _units(x):
+        xs = _shape(unit)
+        xb = _tight_bounds(xs)
+        outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
+        overlap, where = _common(xs, ins)
+        own = _clearance(xs, faces, _mated_faces(node, unit, inside))
+        problems = []
+        if outside:
+            problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")
+        if overlap > _EPS:
+            problems.append(f"interferes with {inside.part.path} by {_volume(overlap)}")
+        if own is not None and own[0] < decl.margin.value - _EPS:
+            problems.append(f"is {own[0] * mm} from {own[1]}, expected {expected}")
+        here = where if where is not None else own[2] if own is not None else None
+        if problems:
+            failures.append(f"{unit.part.path} " + "; ".join(problems))
+            if len(failures) == 1:  # a failure is located at the first unit that fails
+                location = here
+        if own is not None and (clear is None or own[0] < clear[0] - _EPS):
+            clear = own
+            if not failures:  # a pass, at the smallest clearance
+                location = here
+        elif clear is None and location is None and not failures:
+            location = here
+    measured = clear[0] * mm if clear is not None else None
+    if failures:
+        return _result(node, decl, FAIL, "; ".join(failures), measured, expected, location=location)
     if clear is None:
         return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, mated to every face of it",
                        None, expected)

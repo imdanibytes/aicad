@@ -39,6 +39,7 @@ import importlib.abc
 import importlib.machinery
 import importlib.util
 import os
+import re
 import site
 import sys
 import sysconfig
@@ -436,13 +437,28 @@ class Overrides:
         return key if "." in key else f"{self.root_path}.{key}"
 
     def _matches(self, part_path: str, cls: type[Part]) -> list[tuple[str, str, object]]:
-        """`(param, key, value)` for each override of the part at `part_path`."""
+        """`(param, key, value)` for each override of the part at `part_path`.
+        An instance of a part pattern (`bookshelf.posts[2]`, or a part inside
+        one) takes the keys of the pattern (`bookshelf.posts.height`): its
+        instances share one set of params (spec §3.5). A key naming one
+        instance (`bookshelf.posts[0].height`) is `bad-override`."""
+        shared = _unindexed(part_path)
         out = []
         for key, text in self.raw.items():
-            owner, _, param = self._full(key).rpartition(".")
-            if owner == part_path and param in cls._param_specs:
+            full = self._full(key)
+            owner, _, param = full.rpartition(".")
+            if param not in cls._param_specs:
+                continue
+            if owner == shared:
                 out.append((param, key, _parse_value(key, text, cls._param_specs[param])))
                 self.used.add(key)
+            elif _unindexed(owner) == shared:
+                self.used.add(key)
+                raise OverrideError(
+                    f"a pattern's instances share their params; override {shared}.{param}, or give this part its "
+                    "own attribute",
+                    path=full,
+                )
         return out
 
     def values_for(self, part_path: str, cls: type[Part]) -> dict[str, object]:
@@ -529,11 +545,22 @@ def _used_before_assigned(child: Part, key: str) -> ModelError:
     )
 
 
+# A part pattern's instance index in a part path (`posts[2]`).
+_INSTANCE = re.compile(r"\[\d+\]")
+
+
+def _unindexed(path: str) -> str:
+    """`path` with every part pattern index removed: `bookshelf.posts[2].foot`
+    -> `bookshelf.posts.foot`, the path an override of it names."""
+    return _INSTANCE.sub("", path)
+
+
 def _param_paths(part: Part) -> list[str]:
-    paths = [f"{part.path}.{name}" for name in part._param_specs]
+    """Every param's override path, a part pattern's once (by the pattern)."""
+    paths = [_unindexed(f"{part.path}.{name}") for name in part._param_specs]
     for child in part.children.values():
         paths += _param_paths(child)
-    return paths
+    return list(dict.fromkeys(paths))
 
 
 # --- build_file ----------------------------------------------------------------------------------

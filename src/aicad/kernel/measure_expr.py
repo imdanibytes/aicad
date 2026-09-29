@@ -18,18 +18,29 @@ aicad bug raises.
 
 What each name measures (all in world coordinates, as placed):
 
-- a path to a face ref, or a port (its face): `.area` (summed), `.normal`
+- a path to a face ref (a keyed side `post.stock.side[+u]`, an instance's
+  role `case.standoffs[2].top`, a selector `post.stock.face(-z)`, M2a), or
+  a face port (its face): `.area` (summed), `.normal`
   (planar faces sharing one normal), `.center` (the area centroid),
   `.diameter` / `.radius` (one cylinder, or several of the same radius
-  within 1e-6), `.count` (number of faces). The bare path gives each of
-  these that applies, as a dict.
+  within 1e-6), `.count` (number of faces: a pattern's instances are
+  counted by `inspect`, so `case.standoffs.count` is `not-measurable`
+  saying so). The bare path gives each of these that applies, as a dict.
+  A selector whose role has no face is `not-measurable` with its cause,
+  as a plain role with no face is.
+- a path to a datum (`bookshelf.levels[3]`, an origin) or a datum, frame
+  or hole-pattern port (M2a): `.center` (its origin) and `.normal` (its n);
+  the bare path gives both.
 - a path to a part: `.volume`, `.mass`, `.bbox` (`{"min", "max", "size"}`),
   over every placed solid of its subtree. The bare path gives all three,
   plus the part's effective `process` and `material` (`aicad.process`; the
   project's anonymous material reads `"default"`).
-- `distance(a, b)`: the minimum distance between two parts or face sets.
-  `angle(a, b)`: between the normals of two planar face sets (0..180deg),
-  or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face
+- `distance(a, b)`: the minimum distance between two parts or face sets;
+  of two parallel datums their separation (two that are not parallel meet:
+  `not-measurable`); of a datum and a part or face set, the distance from
+  the datum's unbounded plane (0 when it crosses the plane).
+  `angle(a, b)`: between the normals of two planar face sets or datums
+  (0..180deg), or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face
   set), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
 
@@ -54,12 +65,14 @@ from OCP.GProp import GProp_GProps
 from OCP.Standard import Standard_Failure
 from OCP.TopoDS import TopoDS_Compound
 
-from aicad.core.graph import Feature, Ref
+from aicad.core.datums import Datum, DatumPattern, DatumRef
+from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.frames import Frame
 from aicad.kernel.faces import plane_normal
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
@@ -67,6 +80,7 @@ from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Cal
 from aicad.paths import UnknownPathError, resolve
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
+from aicad.refs.faceset import SelectorError
 
 _TOL = 1e-6  # mm and unit-vector components: radii and directions closer than this agree
 _DIGITS = 9  # output is rounded to 1e-9, so 9.999999999998 reads 10.0
@@ -133,15 +147,20 @@ def _at(err: AicadError, column: int) -> AicadError:
 
 @dataclass
 class _Target:
-    """A measurable thing: a part (its placed solids) or a face set."""
+    """A measurable thing: a part (its placed solids), a face set, or a
+    frame (a datum's, or a datum, frame or hole-pattern port's)."""
 
     name: str
     part: Built | None  # a part's evaluated subtree, or None for a face set
     faces: list  # the face set's TopoDS_Faces ([] for a part)
-    shape: object  # the solids' or faces' compound
+    shape: object  # the solids' or faces' compound (None for a frame)
+    frame: Frame | None = None  # a datum's or frame port's placed frame
+    frame_kind: str = "a datum"
 
     @property
     def what(self) -> str:
+        if self.frame is not None:
+            return f"{self.frame_kind} (a frame)"
         return "a part" if self.part is not None else "a face set"
 
 
@@ -217,8 +236,25 @@ class _Evaluator:
     def target(self, path: PathExpr) -> _Target:
         name, found = self.resolve(path)
         if isinstance(found, Port):
+            if found.kind != "face":
+                frame = port_frame(self.built, found).frame
+                return _Target(name, None, [], None, frame, f"a {found.kind} port")
             found = found.ref
+        if isinstance(found, DatumPattern):
+            raise NotMeasurable(f"{name} is a pattern of {found.count} datums; measure one of them, as in {name}[i]",
+                                column=path.column)
+        if isinstance(found, (Datum, DatumRef)):
+            return _Target(name, None, [], None, self.built.frame_of(found))
+        if isinstance(found, FeatureInstance):
+            roles = ", ".join(f"{name}.{r}" for r in type(found.feature).ROLES)
+            raise NotMeasurable(f"{name} is a pattern instance; measure one of its faces: {roles}", column=path.column)
         if isinstance(found, Feature):
+            if found.pattern_count is not None:
+                roles = type(found).ROLES
+                role = "top" if "top" in roles else "end" if "end" in roles else roles[0] if roles else "<role>"
+                raise NotMeasurable(
+                    f"{name} is a feature, a pattern of {found.pattern_count} instances (inspect {name} lists them); "
+                    f"count counts faces: measure one of its faces, as in {name}.{role}.count", column=path.column)
             roles = ", ".join(f"{name}.{r}" for r in type(found).ROLES)
             raise NotMeasurable(f"{name} is a feature; measure one of its faces: {roles}", column=path.column)
         if isinstance(found, Part):
@@ -230,6 +266,10 @@ class _Evaluator:
         if isinstance(found, Ref):
             try:
                 faces = [key.face for key in self.built.faces(found)]
+            except SelectorError as err:
+                if getattr(err, "no_face", False):  # as a plain role with no face reads
+                    raise NotMeasurable(err.message, column=path.column) from None
+                raise _at(err, path.column) from None
             except AicadError as err:
                 raise _at(err, path.column) from None
             if not faces:
@@ -253,6 +293,8 @@ class _Evaluator:
         raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
 
     def bare(self, target: _Target) -> tuple[dict, object]:
+        if target.frame is not None:
+            return {name: self.frame_prop(target, name)[0] for name in FRAME_PROPERTIES}, _round(target.frame.origin)
         names = PART_PROPERTIES if target.part is not None else REF_PROPERTIES
         out, location = {}, None
         for name in names:
@@ -269,6 +311,8 @@ class _Evaluator:
 
     def prop(self, target: _Target, name: str, column: int | None) -> tuple[object, object]:
         try:
+            if target.frame is not None:
+                return self.frame_prop(target, name)
             if target.part is not None:
                 if name not in PART_PROPERTIES:
                     raise NotMeasurable(
@@ -309,6 +353,16 @@ class _Evaluator:
             moment = [m + grams * c for m, c in zip(moment, center)]
         return _q(total, "mass"), _round([m / total for m in moment]) if total else None
 
+    @staticmethod
+    def frame_prop(target: _Target, name: str) -> tuple[object, object]:
+        origin = _round(target.frame.origin)
+        if name == "center":
+            return [_q(c, "length") for c in target.frame.origin], origin
+        if name == "normal":
+            return _round(list(target.frame.n)), origin
+        raise NotMeasurable(f"{target.name} is {target.what}: measure its "
+                            f"{' or '.join(FRAME_PROPERTIES)}, as in {target.name}.center")
+
     def face_prop(self, target: _Target, name: str) -> tuple[object, object]:
         area, center = _surface(target.shape)
         if name == "area":
@@ -338,6 +392,13 @@ class _Evaluator:
             raise _at(err, node.column) from None
 
     def fn_distance(self, a: _Target, b: _Target):
+        if a.frame is not None and b.frame is not None:
+            return _datum_separation(a, b)
+        if a.frame is not None or b.frame is not None:
+            plane, other = (a, b) if a.frame is not None else (b, a)
+            value, (p, q) = _plane_distance(plane.frame, other.shape)
+            pair = [_round(list(p)), _round(list(q))]
+            return _q(value, "length"), pair if plane is a else pair[::-1]
         value, pairs = _solutions(a.shape, b.shape)
         p, q = pairs[0]
         return _q(value, "length"), [_round(list(p)), _round(list(q))]
@@ -348,7 +409,7 @@ class _Evaluator:
             shown = "; ".join(f"{t.name} is {k or t.what}" for t, k in zip((a, b), kinds))
             raise NotMeasurable(f"angle() needs two planar faces or two cylinders; {shown}")
         if kinds[0] == "planar":
-            u, v = _planes(a.faces, a.name), _planes(b.faces, b.name)
+            u, v = (t.frame.n if t.frame is not None else _planes(t.faces, t.name) for t in (a, b))
             cos = sum(x * y for x, y in zip(u, v))
         else:
             u, v = _axis(a.faces, a.name), _axis(b.faces, b.name)
@@ -356,6 +417,7 @@ class _Evaluator:
         return _q(math.degrees(math.acos(max(-1.0, min(1.0, cos)))), "angle"), None
 
     def fn_bbox(self, x: _Target):
+        self._not_a_frame("bbox", x)
         return _bbox(x.shape)
 
     def fn_volume(self, x: _Target):
@@ -367,8 +429,14 @@ class _Evaluator:
         return self.part_prop(x, "mass")
 
     def fn_area(self, x: _Target):
+        self._not_a_frame("area", x)
         area, center = _surface(x.shape)
         return _q(area, "area"), center
+
+    @staticmethod
+    def _not_a_frame(func: str, x: _Target) -> None:
+        if x.frame is not None:
+            raise NotMeasurable(f"{func}() measures parts and faces; {x.name} is {x.what}")
 
     @staticmethod
     def _part_only(func: str, x: _Target) -> None:
@@ -377,6 +445,42 @@ class _Evaluator:
 
 
 # --- geometry -----------------------------------------------------------------------------------------------
+
+FRAME_PROPERTIES = ("center", "normal")
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _datum_separation(a: _Target, b: _Target):
+    """The distance between two parallel datums (frames), along the
+    first's n, and the two closest points: the first's origin and its
+    projection on the second's plane."""
+    n = a.frame.n
+    if abs(abs(_dot(n, b.frame.n)) - 1) > _TOL:
+        raise NotMeasurable(f"{a.name} and {b.name} are not parallel; they meet")
+    d = _dot([q - p for p, q in zip(a.frame.origin, b.frame.origin)], n)
+    far = [p + d * c for p, c in zip(a.frame.origin, n)]
+    return _q(abs(d), "length"), [_round(list(a.frame.origin)), _round(far)]
+
+
+def _plane_distance(frame: Frame, shape) -> tuple[float, tuple]:
+    """The distance from `frame`'s unbounded plane to `shape` (0 when the
+    shape crosses it), and the two closest points (on the plane, on the
+    shape): measured against a square of the plane large enough that every
+    point of the shape projects inside it."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Pln
+
+    b = _tight_bounds(shape)
+    lo, hi = b[:3], b[3:]
+    centre = [(l + h) / 2 for l, h in zip(lo, hi)]
+    reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
+    value, pairs = _solutions(plane, shape)
+    return value, pairs[0]
+
 
 
 def _round(values: list) -> list:
@@ -417,7 +521,10 @@ def _surface_type(face):
 
 
 def _kind(target: _Target) -> str | None:
-    """"planar" or "cylindrical" when every face of a face set is, else None."""
+    """"planar" or "cylindrical" when every face of a face set is (a datum
+    is planar), else None."""
+    if target.frame is not None:
+        return "planar"
     if target.part is not None:
         return None
     types = {_surface_type(f) for f in target.faces}

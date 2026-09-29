@@ -1,0 +1,245 @@
+"""The features reference (spec §6): `aicad help features`, the MCP
+resource `aicad://reference/features` and the README's "Features" section.
+
+Everything but the frame table is generated from the classes themselves,
+so it cannot drift from the code: each feature's constructor signature,
+its roles (`role_names()`, keyed sides spelled out) and its aliases
+(`ALIASES`); each `Sketch` constructor's signature and edge keys; the
+derived refs `aicad.paths` reads; the placement methods' signatures.
+`DEFAULT_FRAMES` is the default-pose frame table (spec §3.3, §5.2), held
+here as data; `tests/kernel/test_reference_frames.py` evaluates every row
+and checks it against the geometry.
+
+`features_text()` is the text form (the CLI prints it, the MCP resource
+serves it); `features_markdown()` the README section. Both are
+deterministic.
+
+Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
+import inspect
+
+from aicad.core.datums import Datum
+from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Shell
+from aicad.core.graph import Feature
+from aicad.core.placement import Placeable
+from aicad.core.sketch import Sketch
+from aicad.core.units import Quantity, mm
+from aicad.paths import _derived_roles
+
+# The public features, in the order the reference lists them (`tests/test_reference.py` checks
+# that every feature `aicad` exports is here).
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Holes, Fillet, Chamfer, Shell)
+
+# What a shorthand is (spec §3.4).
+SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
+
+# The method that names each derived role, and its arguments.
+DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)"}
+
+# Other methods a feature has, as the reference lists them.
+METHODS = {Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)"}
+
+# Sample arguments: a feature or sketch built only to read its roles or keys.
+_SAMPLES = {
+    Box: (1 * mm, 1 * mm, 1 * mm), Cylinder: (1 * mm, 1 * mm),
+    "rect": ((1 * mm, 1 * mm), {}), "circle": ((1 * mm,), {}), "slot": ((2 * mm, 1 * mm), {}),
+    "polygon": ((6,), {"across_flats": 1 * mm}), "d_shape": ((2 * mm, 1.5 * mm), {}),
+}
+
+# Keys the samples cannot say in general.
+_KEY_NOTES = {"polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)"}
+
+# The default-pose frame table (spec §3.3, §5.2): (feature, role, n, u, v), for a feature on its
+# part's origin, no .on(). A datum's role is "—". `tests/kernel/test_reference_frames.py` checks
+# every row against evaluated geometry.
+DEFAULT_FRAMES: tuple[tuple[str, str, str, str, str], ...] = (
+    ("origin", "—", "+z", "+x", "+y"),
+    ("Datum.offset(origin, h)", "—", "+z", "+x", "+y"),
+    ('Datum.frame(normal="+y")', "—", "+y", "-x", "+z"),
+    ("Extrude(Sketch.rect)", "start", "-z", "-x", "+y"),
+    ("Extrude(Sketch.rect)", "end", "+z", "+x", "+y"),
+    ("Extrude(Sketch.rect)", "side[+u]", "+x", "+y", "+z"),
+    ("Extrude(Sketch.rect)", "side[-u]", "-x", "-y", "+z"),
+    ("Extrude(Sketch.rect)", "side[+v]", "+y", "-x", "+z"),
+    ("Extrude(Sketch.rect)", "side[-v]", "-y", "+x", "+z"),
+    ("Extrude(Sketch.circle)", "start", "-z", "-x", "+y"),
+    ("Extrude(Sketch.circle)", "end", "+z", "+x", "+y"),
+    ("Box", "top", "+z", "+x", "+y"),
+    ("Box", "bottom", "-z", "-x", "+y"),
+    ("Box", "front", "-y", "+x", "+z"),
+    ("Box", "back", "+y", "-x", "+z"),
+    ("Box", "right", "+x", "+y", "+z"),
+    ("Box", "left", "-x", "-y", "+z"),
+    ("Cylinder", "top", "+z", "+x", "+y"),
+    ("Cylinder", "bottom", "-z", "-x", "+y"),
+    ("Shell", "inner(top)", "-z", "-x", "+y"),
+    ("Shell", "inner(bottom)", "+z", "+x", "+y"),
+    ("Shell", "inner(front)", "+y", "-x", "+z"),
+    ("Shell", "inner(back)", "-y", "+x", "+z"),
+    ("Shell", "inner(right)", "-x", "-y", "+z"),
+    ("Shell", "inner(left)", "+x", "+y", "+z"),
+    ("Extrude(cut=True) on a Box's top", "end", "+z", "+x", "+y"),
+)
+
+_FRAME_HEAD = ("feature", "role", "n", "u", "v")
+
+
+# --- reading the classes ------------------------------------------------------------------------------
+
+
+def _value(value) -> str:
+    """A default as code writes it: `0*deg`, `None`, `"+z"`, `(0*mm, 0*mm, 0*mm)`."""
+    if isinstance(value, Quantity):
+        return f"{value.value:g}*{'mm' if value.dim == 'length' else 'deg'}"
+    if isinstance(value, str):
+        return f'"{value}"'
+    if isinstance(value, tuple):
+        return "(" + ", ".join(_value(v) for v in value) + ")"
+    return repr(value)
+
+
+def _signature(function, name: str) -> str:
+    """`name(a, b=1*mm, *, c=None)`, from `function`'s own signature (its
+    `self` or `cls` left out)."""
+    params, starred = [], False
+    for p in inspect.signature(function).parameters.values():
+        if p.name in ("self", "cls"):
+            continue
+        if p.kind is p.KEYWORD_ONLY and not starred:
+            params.append("*")
+            starred = True
+        if p.kind is p.VAR_POSITIONAL:
+            starred = True
+            params.append(f"*{p.name}")
+            continue
+        params.append(p.name if p.default is p.empty else f"{p.name}={_value(p.default)}")
+    return f"{name}({', '.join(params)})"
+
+
+def _sample(cls: type[Feature]) -> Feature:
+    """A throwaway instance, to read its instance roles."""
+    return cls(*_SAMPLES[cls])
+
+
+def _roles(cls: type[Feature]) -> list[str]:
+    """A feature's roles: canonical, keyed sides spelled out where the
+    sketch is fixed (a Box), `side[key]` where it is not (an Extrude)."""
+    if cls in _SAMPLES:
+        return _sample(cls).role_names()
+    return [f"{r}[key]" if r == "side" and issubclass(cls, Extrude) else r for r in cls.ROLES]
+
+
+def _aliases(cls: type[Feature]) -> list[tuple[str, str]]:
+    """`[(alias, canonical)]` in the class's declared order, identities left out."""
+    if not getattr(cls, "ALIASES", None):
+        return []
+    aliases = _sample(cls).aliases()
+    return [(name, aliases[name]) for name in cls.ROLES if name in aliases]
+
+
+def _derived(cls: type[Feature]) -> list[str]:
+    """`inner(ref) -> inner[<face>]`: each derived role's method and path form."""
+    out = []
+    for role, count in _derived_roles(cls.__new__(cls)).items():
+        out.append(f"{DERIVED_METHODS[role]} -> {role}[{', '.join(['<face>'] * count)}]")
+    return out
+
+
+def _sketches() -> list[tuple[str, str, str]]:
+    """`(name, signature, keys text)` of each public `Sketch` constructor."""
+    out = []
+    for name, value in vars(Sketch).items():
+        if not isinstance(value, classmethod) or name.startswith("_"):
+            continue
+        args, kwargs = _SAMPLES[name]
+        keys = getattr(Sketch, name)(*args, **kwargs).keys
+        text = _KEY_NOTES.get(name) or (", ".join(map(str, keys)) if keys else "none (its one side is side)")
+        out.append((name, _signature(getattr(Sketch, name), f"Sketch.{name}"), text))
+    return out
+
+
+def _datums() -> list[str]:
+    return [_signature(getattr(Datum, name), f"Datum.{name}") for name in ("offset", "offsets", "frame")]
+
+
+def _placement() -> list[str]:
+    return [_signature(getattr(Placeable, name), f".{name}") for name in ("on", "at", "at_each")]
+
+
+# --- the text form ------------------------------------------------------------------------------------
+
+
+def _frame_rows() -> list[str]:
+    widths = [max(len(row[i]) for row in (_FRAME_HEAD, *DEFAULT_FRAMES)) for i in range(5)]
+    return ["  " + "  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip()
+            for row in (_FRAME_HEAD, *DEFAULT_FRAMES)]
+
+
+def features_text() -> str:
+    """The reference as text (`aicad help features`,
+    `aicad://reference/features`): no trailing newline."""
+    lines = ["aicad features: arguments, roles (paths: part.feature.role), aliases, sketch keys and frames", "",
+             "Features"]
+    for cls in FEATURES:
+        head = _signature(cls.__init__, cls.__name__)
+        lines.append(f"  {head}" + (f"  = {SHORTHANDS[cls]}" if cls in SHORTHANDS else ""))
+        lines.append(f"    roles  {', '.join(_roles(cls))}")
+        aliases = _aliases(cls)
+        if aliases:
+            lines.append(f"    aliases  {', '.join(f'{a} -> {c}' for a, c in aliases)}")
+        lines += [f"    derived  {d}" for d in _derived(cls)]
+        if cls in METHODS:
+            lines.append(f"    {METHODS[cls]}")
+    lines += [
+        "  every feature: .face(direction) is its one role facing +x ... -z or (x, y, z) in the part's axes "
+        "(within 45deg); a pattern's [i] is one instance, .role every instance's",
+        "",
+        "Datums (a frame, no faces; paths: part.levels[i], part.origin)",
+        *(f"  {d}" for d in _datums()),
+        "",
+        "Sketches (keys name the side each edge sweeps: side[key])",
+        *(f"  {sig}\n    keys  {keys}" for _, sig, keys in _sketches()),
+        "",
+        "Placement (a sketch, a Box or Cylinder, a child part)",
+        *(f"  {p}" for p in _placement()),
+        "",
+        "Default-pose frames (on the part's origin, no .on())",
+        *_frame_rows(),
+    ]
+    return "\n".join(lines)
+
+
+# --- the README section -------------------------------------------------------------------------------
+
+
+def _code(text: str) -> str:
+    return f"`{text}`" if text else ""
+
+
+def features_markdown() -> str:
+    """The README's "Features" section (between `<!-- features:start -->`
+    and `<!-- features:end -->`), ending in a newline."""
+    lines = [
+        "## Features", "",
+        "<!-- generated by aicad.reference.features_markdown(), the same as `aicad help features`; "
+        "tests/test_reference.py checks it -->", "",
+        "| feature | roles | aliases |", "|---|---|---|",
+    ]
+    for cls in FEATURES:
+        head = _signature(cls.__init__, cls.__name__)
+        roles = ", ".join(_code(r) for r in _roles(cls))
+        roles += "".join(f"; `{d.split(' -> ')[1]}` from `{d.split(' -> ')[0]}`" for d in _derived(cls))
+        aliases = ", ".join(f"`{a}` = `{c}`" for a, c in _aliases(cls))
+        lines.append(f"| `{head}` | {roles} | {aliases} |")
+    lines += [
+        "", "Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the "
+        "part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every "
+        "instance's.", "",
+        "| datum (a frame, no faces) |", "|---|", *(f"| `{d}` |" for d in _datums()), "",
+        "| sketch | keys (`side[key]`) |", "|---|---|", *(f"| `{sig}` | {keys} |" for _, sig, keys in _sketches()),
+        "", "Placement of a sketch, a `Box` or `Cylinder`, or a child part: "
+        + ", ".join(f"`{p}`" for p in _placement()) + ".", "",
+        "Default-pose frames (on the part's origin, no `.on()`):", "",
+        "| " + " | ".join(_FRAME_HEAD) + " |", "|---|---|---|---|---|",
+        *("| " + " | ".join(_code(c) if c != "—" else c for c in row) + " |" for row in DEFAULT_FRAMES), "",
+    ]
+    return "\n".join(lines)

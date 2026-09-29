@@ -10,7 +10,8 @@ registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.graph import Feature
-from aicad.core.part import Part, Port
+from aicad.core.part import Joint, Part, Port, moved_child
+from aicad.core.placement import Placement
 from aicad.errors import _plain
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
@@ -29,6 +30,46 @@ def part_state(part: Part) -> tuple[list[Feature], dict[str, Part], dict[str, Po
     return [], {}, {}, False
 
 
+def _q(value: float, unit: str = "mm") -> dict:
+    return {"value": float(value), "unit": unit}
+
+
+def placement_record(placement: Placement) -> dict:
+    """The §4.3 placement record of a child placed by `.at()` (or an
+    instance of `.at_each()` alone) or by `.on()`: `{"by": "at", "at": [q,
+    q, q], "turn": q, "source"}` or `{"by": "on", "ref": path, "offset": [q,
+    q], "lift": q, "turn": q, "source"}`."""
+    if placement.ref is None:
+        return {"by": "at", "at": [_q(placement.offset[0]), _q(placement.offset[1]), _q(placement.lift)],
+                "turn": _q(placement.turn, "deg"), "source": placement.source}
+    return {"by": "on", "ref": str(placement.ref), "offset": [_q(placement.offset[0]), _q(placement.offset[1])],
+            "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
+
+
+def joint_record(j: Joint, turn: float | None = None) -> dict:
+    """The §4.3 placement record of a child placed by a joint (a 1d mate is
+    a joint with no offset, no turn, facing). `turn` is the turn applied,
+    when it is not `j.turn` (a pattern joint's one candidate, known only
+    once evaluated)."""
+    return {"by": "joint", "anchor": str(j.anchor), "moving": str(j.moving), "offset": [_q(c) for c in j.offset],
+            "turn": _q(j.turn if turn is None else turn, "deg"), "flip": j.flip, "source": j._source}
+
+
+def recorded_placement(part: Part) -> dict | None:
+    """How `part`'s owner placed it, as recorded (spec §4.3): None for the
+    root, a joint's record, an `.at()`/`.on()` placement's (a part-pattern
+    instance's own pose or frame), or `{"by": "origin"}` when nothing
+    placed it."""
+    owner = part._owner
+    if owner is None:
+        return None
+    joint = next((j for j in owner.__dict__.get("_joints", ()) if moved_child(owner, j.moving) is part), None)
+    if joint is not None:
+        return joint_record(joint)
+    placement = part.__dict__.get("_placement")
+    return {"by": "origin"} if placement is None else placement_record(placement)
+
+
 def _port(port: Port) -> dict:
     out = {"name": port.name, "path": str(port), "face": str(port.ref)}
     if port.via is not None:
@@ -36,20 +77,33 @@ def _port(port: Port) -> dict:
     if port.hardware is not None:
         out["hardware"] = str(port.hardware)
     out["source"] = port.__dict__.get("_source")
+    out["kind"] = port.kind
+    out["ref"] = str(port.ref)
+    if port.kind == "pattern":
+        holes = port.ref
+        out["count"] = len(holes.at) * max(len(holes.faces), 1)
     return out
 
 
 def _feature(feature: Feature) -> dict:
-    return {
+    from aicad.core.datums import Datum  # datums imports part, which this module imports
+
+    out = {
         "name": feature.name,
         "path": feature.path,
-        "type": type(feature).__name__,
+        "type": "Datum" if isinstance(feature, Datum) else type(feature).__name__,
         "source": feature._source,
-        "roles": list(type(feature).ROLES),
+        "roles": feature.role_names(),
     }
+    if getattr(type(feature), "ALIASES", None):
+        aliases = feature.aliases()
+        out["aliases"] = {role: aliases.get(role, role) for role in type(feature).ROLES}
+    if feature.pattern_count is not None:
+        out["count"] = feature.pattern_count
+    return out
 
 
-def part_tree(part: Part, profile: Profile | None = None) -> dict:
+def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
     children}` for `part` and its descendants, in registration order, plus
     `"incomplete": true` on a part whose `build()` raised. `process` and
@@ -61,9 +115,22 @@ def part_tree(part: Part, profile: Profile | None = None) -> dict:
     is `{name, path, face, via?, hardware?, source}` (`via`: the child port
     a forwarded port re-exposes); a feature `{name, path, type, source,
     roles}`. Sources are absolute `file.py:LINE`: the class statement for a
-    part, the creating line for a feature or port."""
+    part, the creating line for a feature or port.
+
+    Milestone 2 adds (additive, spec §4.3): a node's `kind` and
+    `placement` (`recorded_placement`, or the evaluated record in
+    `placements`, by the child's path, where the build has one: a pattern
+    joint's turn is known only then), and `pattern`/`index` on a
+    part-pattern instance; a feature's `roles` are `role_names()` (keyed
+    sides spelled out), a Box's or Cylinder's `aliases` map each of its
+    names to the canonical one, a pattern feature has its `count`, and a
+    datum reads `"type": "Datum"`; a port has its `kind`, its `ref` (the
+    path it names, as `face` still does) and, for a hole pattern, `count`."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
+    placement = recorded_placement(part)
+    if placements is not None and part.path in placements:
+        placement = placements[part.path]
     out = {
         "path": part.path,
         "class": type(part).__name__,
@@ -73,8 +140,27 @@ def part_tree(part: Part, profile: Profile | None = None) -> dict:
         "material": material_of(part, profile, strict=False).to_dict(),
         "ports": [_port(p) for p in ports.values()],
         "features": [_feature(f) for f in features],
-        "children": [part_tree(c, profile) for c in children.values()],
+        "children": [part_tree(c, profile, placements) for c in children.values()],
+        "kind": part.kind,
+        "placement": placement,
     }
+    instance = part.__dict__.get("_pattern")
+    if instance is not None:
+        out["pattern"], out["index"] = instance[0].path, instance[1]
     if incomplete:
         out["incomplete"] = True
+    return out
+
+
+def evaluated_placements(built) -> dict:
+    """`{child path: placement record}` of an evaluated build (a
+    `kernel.evaluate.Built`, read only by its attributes): what `part_tree`
+    takes as `placements`."""
+    out = {}
+    stack = [built]
+    while stack:
+        node = stack.pop()
+        for name, record in node.placed_by.items():
+            out[f"{node.part.path}.{name}"] = dict(record)
+        stack.extend(node.children.values())
     return out

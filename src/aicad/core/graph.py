@@ -208,6 +208,35 @@ def _selector(feature: "Feature", direction: object, index: int | None) -> Selec
     return SelectorRef(feature, f"face({text})", index=index, direction=v, text=text)
 
 
+def _paired(names: list[str]) -> list[str]:
+    """`names` with each `x[+k]` directly followed by `x[-k]` written once
+    as `x[±k]`: `side[+u], side[-u]` reads `side[±u]`."""
+    out, i = [], 0
+    while i < len(names):
+        name, after = names[i], names[i + 1] if i + 1 < len(names) else None
+        head, bracket, key = name.partition("[+")
+        if bracket and after == f"{head}[-{key}":
+            out.append(f"{head}[±{key}")
+            i += 2
+            continue
+        out.append(name)
+        i += 1
+    return out
+
+
+def role_listing(feature: "Feature") -> str:
+    """The roles an unknown-role message and `inspect` list (spec §3.4):
+    the names the class declares (`ROLES`: a Box's or Cylinder's aliases,
+    the vocabulary 1d code writes), then, after `also`, every other name its
+    roles answer to (`role_names()`: canonical, keyed sides spelled out,
+    `+k`/`-k` pairs as `±k`). `top, bottom, front, back, left, right; also
+    start, end, side[±u], side[±v]`; `none` for a feature with no roles."""
+    declared = list(type(feature).ROLES)
+    also = [name for name in feature.role_names() if name not in declared]
+    text = ", ".join(declared) or "none"
+    return f"{text}; also {', '.join(_paired(also))}" if also else text
+
+
 class Feature(Node, PatternMixin):
     """A step in a part's feature timeline. Subclasses list their face roles
     in ROLES; `feature.<role>` returns a Ref.
@@ -241,9 +270,9 @@ class Feature(Node, PatternMixin):
     def __getattr__(self, name: str) -> Ref:
         if name in type(self).ROLES:
             return Ref(self, name)
-        roles = ", ".join(type(self).ROLES) or "none"
         raise UnknownRoleError(
-            f"{type(self).__name__} has no face '{name}' (faces: {roles})", path=self.path, source=caller_source()
+            f"{type(self).__name__} has no face '{name}' (faces: {role_listing(self)})", path=self.path,
+            source=caller_source(),
         )
 
     def inputs(self) -> list[Ref]:
@@ -332,7 +361,7 @@ class FeatureInstance:
         ref = getattr(self.feature, name)
         if isinstance(ref, Ref) and ref.index is None and ref.source is None:
             return dataclasses.replace(ref, index=self.index)
-        roles = ", ".join(self.feature.role_names()) or "none"
         raise UnknownRoleError(
-            f"{self.path} has no face '{name}' (faces: {roles})", path=self.path, source=caller_source()
+            f"{self.path} has no face '{name}' (faces: {role_listing(self.feature)})", path=self.path,
+            source=caller_source(),
         )

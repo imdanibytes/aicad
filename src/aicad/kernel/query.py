@@ -51,7 +51,8 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_SurfaceType as S
 from OCP.gp import gp_Pnt
 
-from aicad.core.graph import Feature, Ref
+from aicad.core.datums import Datum, DatumRef
+from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
@@ -61,7 +62,7 @@ from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, pla
 from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
 from aicad.paths import UnknownPathError, _derived_roles, resolve
-from aicad.refs.faceset import FaceSet, UnknownReferenceError
+from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag
 
 BAD_QUERY_CODE = "bad-query"
@@ -269,26 +270,49 @@ def _faces(nodes, keep=lambda tags: True) -> list[_Face]:
     return out
 
 
+def _datum_error(name: str) -> BadQuery:
+    return BadQuery(f"{name} is a datum (a frame, no faces): inspect or measure it, or render it with highlight")
+
+
 def _by_path(built: Built, text: str) -> list[_Face]:
     name, found = resolve_path(built, text)
     if isinstance(found, Port):
-        found = found.ref
+        if found.kind in ("datum", "frame"):
+            raise _datum_error(name)
+        found = found.ref  # a face port's face; a hole-pattern port's `Holes` feature
+    if isinstance(found, (Datum, DatumRef)):
+        raise _datum_error(name)
     if isinstance(found, Ref):
         owner = built.owner_of(found)
-        keys = built.faces(found)
+        try:
+            keys = built.faces(found)
+        except SelectorError as err:
+            if getattr(err, "no_face", False):  # as a plain role with no face: none, and a note says why
+                return []
+            raise
         wanted = [k.face for k in keys]
         return [f for f in _faces([owner]) if any(f.face.IsSame(w) for w in wanted)]
+    if isinstance(found, FeatureInstance):
+        feature, index = found.feature, found.index
+        return _faces(_nodes(built), lambda tags: any(t.feature is feature and t.index == index for t in tags))
     if isinstance(found, Feature):
         return _faces(_nodes(built), lambda tags: any(t.feature is found for t in tags))
     return _faces(_nodes(part_node(built, found, BAD_QUERY_CODE)))
 
 
 def _no_face_note(built: Built, text: str) -> str | None:
-    """Why the face ref (or port) at path `text` has no face, if it is one."""
+    """Why the face ref (or face port) at path `text` has no face, if it is one."""
     name, found = resolve_path(built, text)
     if isinstance(found, Port):
         found = found.ref
-    return built.no_face_message(found, name) if isinstance(found, Ref) else None
+    if not isinstance(found, Ref):
+        return None
+    try:
+        built.faces(found)
+    except SelectorError as err:
+        if getattr(err, "no_face", False):
+            return err.message
+    return built.no_face_message(found, name)
 
 
 def _surface_type(face) -> str:
@@ -366,8 +390,11 @@ def ref_detail(built: Built, ref: Ref) -> dict:
     try:
         owner = built.owner_of(ref)
         faces = built.faces(ref)
+        role = built.selected(ref)
     except UnknownReferenceError:
         return {"faces": 0, "note": built.no_face_message(ref)}
+    except SelectorError as err:
+        return {"faces": 0, "note": err.message} if getattr(err, "no_face", False) else {"note": err.message}
     except AicadError:
         return {}
     out: dict = {"faces": len(faces)}
@@ -378,7 +405,7 @@ def ref_detail(built: Built, ref: Ref) -> dict:
     if not all(is_planar(f) for f in shapes):
         out["curved"] = True
         return out
-    frame = owner.body.frames.get(ref.tag)
+    frame = owner.body.frames.get(role.tag)
     if frame is None and len(shapes) == 1:
         frame = face_frame(shapes[0])
     if frame is not None:
@@ -423,24 +450,82 @@ def _derived_refs(built: Built, feature: Feature) -> list[Ref]:
     return sorted(refs, key=str)
 
 
-def feature_faces(built: Built, feature: Feature) -> list[dict]:
-    """Each of `feature`'s roles, then its derived refs (a shell's
-    `inner[...]`, a fillet's or chamfer's `face[a, b]`), as `{"role",
-    "path", "faces", "n"?, "curved"?, "note"?}`: `n` the outward normal of
-    its face (or faces, when they share a nominal frame or one normal); a
-    role never produced has `faces` 0 and a `note`."""
+def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
+    """The role refs `inspect` lists for `feature` (of instance `index`, or
+    every instance): a Box's or Cylinder's declared names (its aliases,
+    which messages show), an operation's `start`, `end` and each keyed side
+    (`side` of a circle), else its declared roles."""
+    from aicad.core.features import Extrude
+
+    if getattr(type(feature), "ALIASES", None) or not isinstance(feature, Extrude):
+        return [Ref(feature, role, index=index) for role in type(feature).ROLES]
+    sides = [Ref(feature, "side", key=k, index=index) for k in feature.sketch.keys] or [
+        Ref(feature, "side", index=index)]
+    return [Ref(feature, "start", index=index), Ref(feature, "end", index=index), *sides]
+
+
+def _role_name(ref: Ref) -> str:
+    return ref.role if ref.key is None else f"{ref.role}[{ref.key}]"
+
+
+def feature_faces(built: Built, feature: Feature, index: int | None = None) -> list[dict]:
+    """Each of `feature`'s roles (of instance `index`, for a pattern), then
+    its derived refs (a shell's `inner[...]`, a fillet's or chamfer's
+    `face[a, b]`), as `{"role", "path", "faces", "n"?, "curved"?, "note"?}`:
+    `n` the outward normal of its face (or faces, when they share a nominal
+    frame or one normal); a role never produced has `faces` 0 and a `note`.
+    An operation lists its keyed sides (`side[+u]`); a Box or Cylinder its
+    declared names (the tree's `aliases` give the canonical ones)."""
     out = []
-    for ref in [Ref(feature, role) for role in type(feature).ROLES] + _derived_refs(built, feature):
+    derived = _derived_refs(built, feature) if index is None else []
+    for ref in _role_refs(feature, index) + derived:
         detail = ref_detail(built, ref)
-        if not detail:
+        if not detail or "faces" not in detail:
             continue
-        entry = {"role": ref.role, "path": str(ref), "faces": detail["faces"]}
+        entry = {"role": _role_name(ref), "path": str(ref), "faces": detail["faces"]}
         if "frame" in detail:
             entry["n"] = detail["frame"]["n"]
         for key in ("n", "curved", "note"):
             if key in detail:
                 entry[key] = detail[key]
         out.append(entry)
+    return out
+
+
+def frame_detail(frame) -> dict:
+    """A frame as `inspect` gives it: `{"origin": [quantities], "n", "u", "v"}`."""
+    return {"origin": [_q(c, "length") for c in frame.origin], "n": _unit_list(frame.n), "u": _unit_list(frame.u),
+            "v": _unit_list(frame.v)}
+
+
+def datum_frames(built: Built, datum) -> list[dict]:
+    """`[{"path", "frame"}]`: each frame of a datum (one), or of a datum
+    pattern (each instance, in order), placed."""
+    from aicad.core.datums import DatumRef
+
+    count = datum.pattern_count
+    refs = [DatumRef(datum, None)] if count is None else [DatumRef(datum, i) for i in range(count)]
+    return [{"path": str(ref), "frame": frame_detail(built.frame_of(ref))} for ref in refs]
+
+
+def port_detail(built: Built, port: Port) -> dict:
+    """What `inspect` adds to a datum, frame or hole-pattern port: its
+    placed `frame`, and for a hole pattern its hole centres as `points`
+    ([u, v] quantities in that frame) and their `spacing` (`4 holes 43 x
+    23mm`). A face port's face is inspected at its ref's path."""
+    from aicad.kernel.evaluate import port_frame
+    from aicad.kernel.frames import spacing_text
+
+    if port.kind == "face":
+        return {}
+    try:
+        pf = port_frame(built, port)
+    except AicadError as err:
+        return {"note": str(err)}
+    out = {"frame": frame_detail(pf.frame)}
+    if pf.points is not None:
+        out["points"] = [[_q(u, "length"), _q(v, "length")] for u, v in pf.points]
+        out["spacing"] = spacing_text(pf.points)
     return out
 
 

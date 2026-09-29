@@ -155,9 +155,13 @@ def _build(result, params):
 
 
 def _inspect(result, params) -> dict:
-    """The part tree, or the part, feature, port or face ref at `path` (full,
-    or relative to the root). It reads the recorded tree, so it works on a
-    failed build too; a derived ref needs the evaluated build."""
+    """The part tree, or the node at `path` (full, or relative to the root):
+    a part, feature, feature-pattern instance, datum, port or face ref
+    (`kind` `"part"`, `"feature"`, `"instance"`, `"datum"`, `"port"`,
+    `"ref"`). It reads the recorded tree, so it works on a failed build too;
+    the evaluated build adds geometry (faces and their normals, frames, a
+    pattern port's hole centres, what a selector resolves to), and a
+    derived ref or a selector needs it."""
     from aicad.paths import UnknownPathError, resolve
 
     tree = result.tree
@@ -171,14 +175,15 @@ def _inspect(result, params) -> dict:
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
-            if result.built is not None and kind in ("feature", "ref"):
+            if result.built is not None:
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
             return {"path": candidate, "kind": kind, "node": node}
-    if result.built is not None:  # a derived ref, or an unknown path with close matches
+    if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
         part = result.built.part
         full = path if path == root_path or path.startswith(root_path + ".") else f"{root_path}.{path}"
         found = resolve(part, full)
-        return {"path": str(found), "kind": "ref", "node": {"path": str(found), **_geometry(result.built, found)}}
+        kind = "datum" if _is_datum(found) else "ref"
+        return {"path": str(found), "kind": kind, "node": {"path": str(found), **_geometry(result.built, found)}}
     import difflib
 
     close = difflib.get_close_matches(path, list(index), n=3, cutoff=0.6)
@@ -186,31 +191,72 @@ def _inspect(result, params) -> dict:
     raise UnknownPathError(f"no part, feature, face or port under {root_path} at this path{hint}", path=path)
 
 
-def _geometry(built, found) -> dict:
-    """What the evaluated build adds to an inspected feature (`faces`: each
-    role and its normal) or face ref (its `frame`, or why it has no face)."""
-    from aicad.core.graph import Feature, Ref
-    from aicad.kernel.query import feature_faces, ref_detail
+def _is_datum(found) -> bool:
+    from aicad.core.datums import Datum, DatumRef
 
+    return isinstance(found, (Datum, DatumRef))
+
+
+def _geometry(built, found) -> dict:
+    """What the evaluated build adds to an inspected node: a feature's
+    `faces` (each role and its normal), or a datum's `frames`; an
+    instance's `faces`; a datum's or origin's `frame`; a face ref's `frame`
+    (or why it has no face), and a selector's `selects` (the role it
+    resolves to); a datum, frame or pattern port's `frame` (and a pattern's
+    `points` and `spacing`)."""
+    from aicad.core.datums import Datum, DatumRef
+    from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef
+    from aicad.core.part import Port
+    from aicad.kernel.query import datum_frames, feature_faces, frame_detail, port_detail, ref_detail
+
+    if isinstance(found, Datum) and found.name != "origin":
+        return {"frames": datum_frames(built, found)}
+    if isinstance(found, (Datum, DatumRef)):
+        return {"frame": frame_detail(built.frame_of(found))}
+    if isinstance(found, FeatureInstance):
+        return {"faces": feature_faces(built, found.feature, found.index)}
     if isinstance(found, Feature):
         return {"faces": feature_faces(built, found)}
+    if isinstance(found, SelectorRef):
+        detail = ref_detail(built, found)
+        if "note" not in detail:
+            detail["selects"] = str(built.selected(found))
+        return detail
     if isinstance(found, Ref):
         return ref_detail(built, found)
+    if isinstance(found, Port):
+        return port_detail(built, found)
     return {}
 
 
 def _tree_index(tree: dict) -> dict:
-    """`path -> (kind, node)` for every part, feature, face ref (a feature's
-    role) and port in a `part_tree()` dict."""
+    """`path -> (kind, node)` for every part, feature, face ref (a
+    feature's role: a Box's or Cylinder's aliases, then its canonical
+    names), port, datum (each instance of a datum pattern, and each part's
+    origin) and feature-pattern instance (and its roles) in a `part_tree()`
+    dict."""
     out = {}
+
+    def refs(feature_path: str, names: list[str]) -> None:
+        for role in names:
+            ref = f"{feature_path}.{role}"
+            out.setdefault(ref, ("ref", {"path": ref, "feature": feature_path, "role": role}))
 
     def walk(node: dict) -> None:
         out[node["path"]] = ("part", node)
+        out.setdefault(f"{node['path']}.origin", ("datum", {"path": f"{node['path']}.origin"}))
         for feature in node["features"]:
-            out[feature["path"]] = ("feature", feature)
-            for role in feature["roles"]:
-                ref = f"{feature['path']}.{role}"
-                out.setdefault(ref, ("ref", {"path": ref, "feature": feature["path"], "role": role}))
+            path = feature["path"]
+            out[path] = ("feature", feature)
+            names = list(feature.get("aliases", {})) + feature["roles"]
+            refs(path, names)
+            for i in range(feature.get("count", 0)):
+                instance = f"{path}[{i}]"
+                if feature["type"] == "Datum":
+                    out.setdefault(instance, ("datum", {"path": instance}))
+                    continue
+                out.setdefault(instance, ("instance", {**feature, "path": instance, "feature": path, "index": i}))
+                refs(instance, names)
         for port in node["ports"]:
             out.setdefault(port["path"], ("port", port))
         for child in node["children"]:

@@ -44,6 +44,7 @@ from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
 )
 from aicad.refs.tags import Tag
+from aicad.tree import joint_record, placement_record
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
@@ -415,7 +416,9 @@ def _require_face(body: TaggedShape, sel: SelectorRef, chosen: Ref) -> None:
                 continue
         except UnknownReferenceError:
             pass
-        raise SelectorError(f"{sel}: selects {ref}, which has no face in the result: {_why_no_face(faces_of, ref)}")
+        err = SelectorError(f"{sel}: selects {ref}, which has no face in the result: {_why_no_face(faces_of, ref)}")
+        err.no_face = True  # measure and query answer it as they answer a plain role with no face
+        raise err
 
 
 def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
@@ -756,25 +759,9 @@ def _step_source(step: Step) -> str | None:
     return what._placement.source if kind == "place" else what._source
 
 
-def _q(value: float, unit: str = "mm") -> dict:
-    return {"value": float(value), "unit": unit}
-
-
-def _placement_record(placement: Placement) -> dict:
-    """The §4.3 placement record of a child placed by `.at()` or `.on()`."""
-    if placement.ref is None:
-        return {"by": "at", "at": [_q(placement.offset[0]), _q(placement.offset[1]), _q(placement.lift)],
-                "turn": _q(placement.turn, "deg"), "source": placement.source}
-    return {"by": "on", "ref": str(placement.ref), "offset": [_q(placement.offset[0]), _q(placement.offset[1])],
-            "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
-
-
-def _joint_record(j: Joint, turn: float | None = None) -> dict:
-    """The §4.3 placement record of a child placed by a joint (a 1d mate is
-    a joint with no offset, no turn, facing). `turn` is the turn applied,
-    when it is not `j.turn` (a pattern joint's one candidate)."""
-    return {"by": "joint", "anchor": str(j.anchor), "moving": str(j.moving), "offset": [_q(c) for c in j.offset],
-            "turn": _q(j.turn if turn is None else turn, "deg"), "flip": j.flip, "source": j._source}
+# The §4.3 placement records are pure (`aicad.tree`, which the recorded tree shares).
+_placement_record = placement_record
+_joint_record = joint_record
 
 
 def _frame_in(built: Built, ref, owner) -> Frame:

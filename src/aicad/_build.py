@@ -44,7 +44,7 @@ from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.process import check_parts
 from aicad.profile import Profile, using
-from aicad.tree import part_tree
+from aicad.tree import evaluated_placements, part_tree
 
 USER_CODE_ERROR = "user-code-error"
 
@@ -223,7 +223,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                       tree=part_tree(part, profile), profile=profile)
+                       tree=part_tree(part, profile, evaluated_placements(built)), profile=profile)
 
 
 def _deprecations(part: Part) -> list[Diagnostic]:

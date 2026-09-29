@@ -269,3 +269,62 @@ def test_failed_build_has_nothing_to_render():
     assert result.built is None
     with pytest.raises(AicadError):
         render(result)
+
+
+# --- triads for datums and frame ports (M2a Task 11, spec §6) --------------------------------------------------
+
+SCENE = Path(__file__).parents[1] / "fixtures" / "projects" / "m2a_scene"
+RED, GREEN, BLUE = (lambda p: p[0] > 180 and p[1] < 90 and p[2] < 90,
+                    lambda p: p[1] > 130 and p[0] < 90 and p[2] < 110,
+                    lambda p: p[2] > 180 and p[0] < 100 and p[1] < 130)
+
+
+@pytest.fixture(scope="module")
+def shelf():
+    from aicad import build_file
+
+    result = build_file("parts/scene.py:Bookshelf", root=SCENE)
+    assert result.ok, str(result)
+    return result
+
+
+def _colours_near(view: RenderedView, point, radius: int) -> set[str]:
+    x, y = (int(round(c)) for c in view.to_pixel(point))
+    patch = _pixels(view)[max(0, y - radius): y + radius + 1, max(0, x - radius): x + radius + 1].reshape(-1, 3)
+    return {name for name, test in (("red", RED), ("green", GREEN), ("blue", BLUE)) if any(test(p) for p in patch)}
+
+
+@pytest.mark.parametrize("path, origin", [
+    ("bookshelf.levels[2]", (0.0, 0.0, 408.0)),  # a datum
+    ("bookshelf.back", (0.0, 200.0, 0.0)),  # a frame port
+    ("bookshelf.case.board", (0.0, 0.0, 8.0)),  # a hole-pattern port
+])
+def test_a_frame_is_drawn_as_a_triad_at_its_origin(shelf, path, origin):
+    (plain,) = render(shelf, views=("iso",), size=(500, 400))
+    (lit,) = render(shelf, views=("iso",), size=(500, 400), highlight=[path])
+    assert _colours_near(lit, origin, 30) == {"red", "green", "blue"}
+    assert _colours_near(plain, origin, 30) == set()  # none of the three without the highlight
+
+
+def test_the_triad_axes_point_along_u_v_and_n(shelf):
+    """Each axis is about 12% of the view's extent: the u axis of the level
+    (+x) is red about that far along +x of its origin, n (+z) blue above."""
+    (view,) = render(shelf, views=("front",), size=(600, 600), highlight=["bookshelf.levels[3]"])
+    x0, y0 = view.to_pixel((0.0, 0.0, 612.0))
+    pixels = _pixels(view)
+    right = [RED(pixels[int(round(y0)), int(round(x0)) + d]) for d in range(8, 40)]
+    up = [BLUE(pixels[int(round(y0)) - d, int(round(x0))]) for d in range(8, 40)]
+    assert sum(right) > 20 and sum(up) > 20
+
+
+def test_a_whole_datum_pattern_draws_every_datum(shelf):
+    (view,) = render(shelf, views=("iso",), size=(500, 400), highlight=["bookshelf.levels"])
+    for z in (0.0, 204.0, 408.0, 612.0):
+        assert "blue" in _colours_near(view, (0.0, 0.0, z), 30)
+
+
+def test_an_unknown_highlight_path_is_bad_render_args(shelf):
+    with pytest.raises(AicadError) as err:
+        render(shelf, views=("iso",), size=(100, 100), highlight=["bookshelf.levelz[2]"])
+    assert err.value.code == "bad-render-args"
+    assert "bookshelf.levels" in err.value.message

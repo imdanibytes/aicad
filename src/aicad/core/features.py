@@ -104,7 +104,8 @@ class Holes(Feature):
         self.r = positive(diameter, "Holes diameter", src) / 2
         self.depth = None if depth is None else positive(depth, "Holes depth", src)
         self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
-        self.face: Ref | list | None = None  # as given to .through()
+        # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
+        self.target: Ref | list | None = None
         self.faces: tuple = ()  # one face ref per instance
         self.pattern = False
 
@@ -114,7 +115,7 @@ class Holes(Feature):
         instances in that order."""
         self._check_mutable()
         targets = pattern_targets(face, caller_source(), "through")
-        self.face = face
+        self.target = face
         self.faces = (face,) if targets is None else targets
         self.pattern = targets is not None
         return self
@@ -128,7 +129,7 @@ class Holes(Feature):
         return [r for face in self.faces for r in _face_refs(self, face)]
 
     def check_complete(self) -> None:
-        if self.face is None:
+        if self.target is None:
             raise ModelError(
                 "Holes needs .through(face)", path=self.path, code="bad-feature-args", source=self._source
             )

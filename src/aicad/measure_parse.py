@@ -7,9 +7,13 @@ a tokenizer and a recursive descent, never `eval`. The kernel side
 - A path is a dotted path in the form `aicad.paths.resolve` reads, derived
   refs included: `rig.plate.edge.face[rig.plate.base.front, rig.plate.base.left]`.
   Commas inside the brackets belong to the path, not to a function call.
+  From M2a a path also takes an index or key in brackets
+  (`bookshelf.posts[2].stock`, `post.stock.side[+u]`: a sign, a number or
+  a name) and a selector (`post.stock.face(-z)`, `face((0, 0.6, 0.8))`),
+  and names may follow them.
 - A trailing name that is a property (`PROPERTIES`) is the property, not
   part of the path: `rig.post.rod.side.diameter`. After a derived ref's
-  brackets, only a property may follow.
+  brackets (sources: paths with a dot), only a property may follow.
 - Functions (`FUNCTIONS`, with their arity): `distance(a, b)`,
   `angle(a, b)`, `bbox(x)`, `volume(x)`, `area(x)`, `mass(x)`.
 
@@ -71,28 +75,40 @@ class Call:
 Expr = PathExpr | Prop | Call
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NUMBER = re.compile(r"(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _PUNCT = ".,()[]"
+_SIGNS = "+-"
+_AXES = ("x", "y", "z")
+_DIRECTION_HINT = "a direction (+x, -x, +y, -y, +z, -z or (x, y, z))"
 
 
 @dataclass(frozen=True)
 class _Token:
-    kind: str  # "name", one of _PUNCT, or "end"
+    kind: str  # "name", "number", one of _PUNCT or _SIGNS, or "end"
     text: str
     column: int
 
 
 def _tokens(text: str) -> list[_Token]:
-    out, i = [], 0
+    """The tokens of `text`. Numbers and signs only come inside brackets or
+    parentheses (an index, a key, a selector's direction); elsewhere they
+    are unexpected characters."""
+    out, i, depth = [], 0, 0
     while i < len(text):
         c = text[i]
         if c.isspace():
             i += 1
             continue
         match = _NAME.match(text, i)
+        number = _NUMBER.match(text, i) if depth and c != "." else None
         if match is not None:
             out.append(_Token("name", match.group(), i + 1))
             i = match.end()
-        elif c in _PUNCT:
+        elif number is not None:
+            out.append(_Token("number", number.group(), i + 1))
+            i = number.end()
+        elif c in _PUNCT or (depth and c in _SIGNS):
+            depth += 1 if c in "([" else -1 if c in ")]" else 0
             out.append(_Token(c, c, i + 1))
             i += 1
         else:
@@ -156,39 +172,96 @@ class _Parser:
             self.fail("a path")
         return self.expr()
 
-    def names(self) -> list[_Token]:
-        """`NAME ("." NAME)*`, stopping before a "." not followed by a name
-        only when that is an error anyway."""
-        names = [self.take()]
-        while self.token.kind == ".":
+    def path(self) -> tuple[str, list[tuple[_Token, bool]], bool]:
+        """`(canonical text, segments, sourced)` of the path here: each
+        segment its name token and whether it is plain (no brackets, no
+        selector); `sourced` when it ends in a derived ref's sources (a
+        bracket holding a dotted path), after which only a property may
+        follow."""
+        if self.token.kind != "name":
+            self.fail("a name")
+        texts, segments = [], []
+        while True:
+            name = self.take()
+            text, plain, sourced = name.text, True, False
+            if self.token.kind == "(" and name.text == "face" and segments:
+                text += f"({self.direction()})"
+                plain = False
+            elif self.token.kind == "[":
+                items, sourced = self.bracket()
+                text += f"[{', '.join(items)}]"
+                plain = False
+            texts.append(text)
+            segments.append((name, plain))
+            if sourced or self.token.kind != ".":
+                return ".".join(texts), segments, sourced
             self.take()
             if self.token.kind != "name":
                 self.fail("a name")
-            names.append(self.take())
-        return names
 
-    def path(self) -> tuple[str, list[_Token], bool]:
-        """`(canonical text, names, bracketed)` of the path here."""
-        if self.token.kind != "name":
-            self.fail("a name")
-        names = self.names()
-        text = ".".join(n.text for n in names)
-        if self.token.kind != "[":
-            return text, names, False
-        self.take()
-        sources = [self.path()[0]]
-        while self.token.kind == ",":
+    def bracket(self) -> tuple[list[str], bool]:
+        """The items of `[...]` here, as text: a key or index (`+u`, `2`,
+        `arc`) or a path (a derived ref's source); and whether any is a
+        dotted path."""
+        self.take()  # "["
+        items, sourced = [], False
+        while True:
+            token = self.token
+            if token.kind in _SIGNS:
+                self.take()
+                if self.token.kind not in ("name", "number"):
+                    self.fail("a key after the sign")
+                items.append(token.text + self.take().text)
+            elif token.kind == "number":
+                items.append(self.take().text)
+            else:
+                text, segments, _ = self.path()
+                sourced = sourced or len(segments) > 1
+                items.append(text)
+            if self.token.kind == ",":
+                self.take()
+                continue
+            if self.token.kind != "]":
+                self.fail("',' or ']'")
             self.take()
-            sources.append(self.path()[0])
-        if self.token.kind != "]":
-            self.fail("',' or ']'")
+            return items, sourced
+
+    def direction(self) -> str:
+        """A selector's `(direction)` here, as text: `-z`, or `(0, 0.6, 0.8)`."""
+        self.take()  # "("
+        start = self.token
+        if start.kind in _SIGNS and self.tokens[self.i + 1].kind == "name" and self.tokens[self.i + 1].text in _AXES:
+            self.take()
+            text = start.text + self.take().text
+        elif start.kind == "(":
+            self.take()
+            numbers = []
+            while True:
+                sign = self.take().text if self.token.kind in _SIGNS else ""
+                if self.token.kind != "number":
+                    self.fail("a number")
+                numbers.append(sign + self.take().text)
+                if self.token.kind == "," and len(numbers) < 3:
+                    self.take()
+                    continue
+                if self.token.kind != ")" or len(numbers) != 3:
+                    self.fail("')' after three numbers" if len(numbers) == 3 else "','")
+                self.take()
+                break
+            text = f"({', '.join(numbers)})"
+        else:
+            shown = start.text + (self.tokens[self.i + 1].text if start.kind in _SIGNS else "")
+            raise ParseError(f"expected {_DIRECTION_HINT} at column {start.column}, got "
+                             f"{repr(shown) if start.kind != 'end' else 'the end'}", start.column)
+        if self.token.kind != ")":
+            self.fail("')'")
         self.take()
-        return f"{text}[{', '.join(sources)}]", names, True
+        return text
 
     def path_or_prop(self) -> PathExpr | Prop:
         column = self.token.column
-        text, names, bracketed = self.path()
-        if bracketed:
+        text, segments, sourced = self.path()
+        if sourced:
             if self.token.kind != ".":
                 return PathExpr(text, column)
             self.take()
@@ -201,8 +274,9 @@ class _Parser:
                     prop.column,
                 )
             return Prop(PathExpr(text, column), prop.text, prop.column)
-        if len(names) > 1 and names[-1].text in PROPERTIES:
-            return Prop(PathExpr(text.rpartition(".")[0], column), names[-1].text, names[-1].column)
+        last, plain = segments[-1]
+        if len(segments) > 1 and plain and last.text in PROPERTIES:
+            return Prop(PathExpr(text.rpartition(".")[0], column), last.text, last.column)
         return PathExpr(text, column)
 
 

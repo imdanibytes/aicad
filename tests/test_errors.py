@@ -75,7 +75,8 @@ def test_unknown_role():
     with pytest.raises(UnknownRoleError) as exc:
         plate.base.tpo
     assert exc.value.code == "unknown-role"
-    assert str(exc.value) == "plate.base: Box has no face 'tpo' (faces: top, bottom, front, back, left, right)"
+    assert str(exc.value) == ("plate.base: Box has no face 'tpo' (faces: top, bottom, front, back, left, right; "
+                              "also start, end, side[±u], side[±v])")
     assert not hasattr(plate.base, "tpo")
 
 
@@ -462,7 +463,7 @@ def test_holes_through_can_be_set_later_in_build():
             self.h.through(self.base.top)
 
     late = Late().record()
-    assert late.h.face is not None
+    assert late.h.target is not None
     evaluate(late)  # drills the hole
 
 

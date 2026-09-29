@@ -368,3 +368,73 @@ def test_a_whole_part_pattern_highlights_every_instance(shelf):
     (by_parts,) = render(shelf, views=("iso",), size=(200, 150),
                          highlight=[f"bookshelf.posts[{i}]" for i in range(4)])
     assert by_path.png == by_parts.png
+
+
+class Tray(Part):
+    """A box shelled open at the top with a standoff near each corner of its
+    floor: the minimal repro of the enclosure case's iso picture."""
+
+    height: Length = 25 * mm
+
+    def build(self):
+        from aicad import Cylinder, Shell
+
+        self.body = Box(60 * mm, 40 * mm, self.height)
+        self.cavity = Shell(self.body.top, 2 * mm)
+        floor = self.cavity.inner(self.body.bottom)
+        for i, at in enumerate([(u, v) for u in (-21.5 * mm, 21.5 * mm) for v in (-11.5 * mm, 11.5 * mm)], 1):
+            setattr(self, f"post{i}", Cylinder(3.5 * mm, 6 * mm).on(floor, offset=at))
+
+
+def _post_sides(result):
+    """`{post name: (pixels of its side in the iso view, whether a ray toward
+    the iso camera from its side escapes the solid)}`."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    from aicad.kernel.faces import FaceKey, faces_of
+    from aicad.kernel.render import _bodies, _scene
+
+    bodies = _bodies(result.built)
+    body = bodies[0][1]
+    scene = _scene(bodies, set(), None, False)
+    ids = render(result, views=["iso"], debug=True)[0].face_ids
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(body.shape, 1e-6)
+    out = {}
+    for j, face in enumerate(faces_of(body.shape)):
+        tags = [str(t) for t in body.table.faces.get(FaceKey(face), ())]
+        name = next((t.split(".")[-2] for t in tags if t.endswith(".side") and ".post" in t), None)
+        if name is None:
+            continue
+        pixels = int(np.isin(ids, [i for i, f in enumerate(scene.faces) if f.source == j]).sum())
+        surf = BRepAdaptor_Surface(face)
+        axis = surf.Cylinder().Location()
+        escapes = False
+        for u in np.linspace(surf.FirstUParameter(), surf.LastUParameter(), 24, endpoint=False):
+            for v in np.linspace(surf.FirstVParameter(), surf.LastVParameter(), 5)[1:-1]:
+                p = surf.Value(u, v)
+                if (p.X() - axis.X()) + (p.Y() - axis.Y()) <= 0:  # faces away from the camera
+                    continue
+                rays.Perform(gp_Lin(gp_Pnt(p.X() + 1e-3, p.Y() + 1e-3, p.Z() + 1e-3), gp_Dir(1, 1, 1)), 0.0, 1e6)
+                escapes |= rays.NbPnt() == 0
+        out[name] = (pixels, escapes)
+    return out
+
+
+def test_iso_shows_every_standoff_the_walls_do_not_hide():
+    sides = _post_sides(build(Tray(height=9 * mm)))
+    assert len(sides) == 4
+    assert all(pixels > 100 for pixels, _ in sides.values()), sides
+
+
+def test_iso_hides_exactly_the_standoffs_tall_walls_occlude():
+    # The enclosure case's iso picture shows one corner standoff: the iso
+    # camera looks down at 35 degrees, so its 23mm walls hide the other three.
+    sides = _post_sides(build(Tray()))
+    assert len(sides) == 4
+    assert {name: pixels > 0 for name, (pixels, _) in sides.items()} == {
+        name: escapes for name, (_, escapes) in sides.items()
+    }
+    assert sum(pixels > 0 for pixels, _ in sides.values()) == 1

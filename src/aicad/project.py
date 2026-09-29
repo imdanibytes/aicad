@@ -49,7 +49,7 @@ from pathlib import Path
 from aicad._build import BuildResult, _classify, _exception_text, _kind, build, detail_of, exit_text
 from aicad.catalog.data import ITEMS
 from aicad.core.graph import ModelError
-from aicad.core.part import ParamError, Part, _recording, _snake
+from aicad.core.part import Assembly, ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
@@ -263,7 +263,7 @@ def _import(path: Path, root: Path, file: str):
 def _defined_parts(module) -> list[type[Part]]:
     seen, out = set(), []
     for value in vars(module).values():
-        if (isinstance(value, type) and issubclass(value, Part) and value is not Part
+        if (isinstance(value, type) and issubclass(value, Part) and value not in (Part, Assembly)
                 and value.__module__ == module.__name__ and value not in seen):
             seen.add(value)
             out.append(value)
@@ -283,7 +283,7 @@ def _pick(module, file: str, name: str | None) -> type[Part]:
         return cls
     if "__main_part__" in vars(module):
         cls = module.__main_part__
-        if not (isinstance(cls, type) and issubclass(cls, Part) and cls is not Part):
+        if not (isinstance(cls, type) and issubclass(cls, Part) and cls not in (Part, Assembly)):
             raise ProjectError(f"__main_part__ must be a Part subclass, got {cls!r}", path=file)
         return cls
     if len(candidates) > 1:

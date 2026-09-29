@@ -93,7 +93,7 @@ def test_the_enclosure_passes_aicad_test(capsys, enclosure):
     code, out = run(capsys, "test", str(enclosure))
     assert code == 0, out
     assert out.splitlines() == [
-        "parts/enclosure.py  ok — 4 checks passed",
+        "parts/enclosure.py  ok — 4 checks passed, 1 warning",  # its Part-with-children `deprecated` (M2a)
         "parts/pcb.py  ok — 0 checks passed",
         "ok — 2 parts passed",
     ]
@@ -103,7 +103,9 @@ def test_the_enclosure_checks_all_pass_with_no_diagnostics(capsys, enclosure):
     code, out = run(capsys, "build", "parts/enclosure.py", "--root", str(enclosure), "--json")
     assert code == 0, out
     result = json.loads(out)
-    assert result["ok"] and result["diagnostics"] == []
+    # exactly the `deprecated` warning of the 1d Part with child parts (M2a; `mate()`'s arrives in Task 9)
+    assert result["ok"] and [(d["level"], d["code"], d["path"]) for d in result["diagnostics"]] == [
+        ("warning", "deprecated", "enclosure")]
     assert {c["name"]: c["status"] for c in result["checks"]} == {
         "fits(pcb, case)": "pass", "no_interference(lid, case)": "pass", "no_interference(lid, pcb)": "pass",
         "min_wall": "pass",

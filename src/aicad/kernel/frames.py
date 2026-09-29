@@ -109,3 +109,14 @@ def mate_transform(anchor: Frame, moving: Frame) -> gp_Trsf:
     trsf = gp_Trsf()
     trsf.SetDisplacement(moving.ax3(), anchor.flipped().ax3())
     return trsf
+
+
+def placement_transform(target: Frame) -> gp_Trsf:
+    """Rigid motion taking a child's origin frame (`WORLD` in its own
+    coordinates) onto `target`, co-directed (spec §3.3): its origin lands on
+    `target.origin` and its +x, +y, +z on `target`'s u, v, n. Unlike
+    `mate_transform`, nothing is flipped: `.on()` builds in the frame, a
+    joint sets faces against each other."""
+    trsf = gp_Trsf()
+    trsf.SetDisplacement(WORLD.ax3(), target.ax3())
+    return trsf

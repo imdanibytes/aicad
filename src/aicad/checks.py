@@ -14,7 +14,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError
-from aicad.core.part import Part
+from aicad.core.part import Assembly, Part
 from aicad.core.units import Quantity, mm, require
 from aicad.errors import AicadError, _plain, caller_source
 
@@ -182,9 +182,13 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
     edge). Any other face `x` touches is 0mm away, so a board pressed
     against a wall fails. With no mate between them, nothing is left out.
     `inside` is a direct child, or the checking part itself (`inside=self`:
-    its own body only)."""
+    its own body only). An `Assembly` has no body, so `inside=` one is
+    `needs-body`."""
     source = caller_source()
     require(margin, "length", "fits margin", source)
+    if isinstance(inside, Assembly):
+        raise ModelError("an Assembly has no body; name the part to fit inside", path=inside.path,
+                         code="needs-body", source=source)
     return Fits(
         _part(x, "fits x", source), _part(inside, "fits inside", source), margin, name=name, source=source
     )

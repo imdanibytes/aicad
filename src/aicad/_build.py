@@ -187,7 +187,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
             raise
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
-        return BuildResult(None, [diagnostic], [], stats, tree=part_tree(part, profile), profile=profile)
+        return BuildResult(None, [diagnostic, *_deprecations(part)], [], stats, tree=part_tree(part, profile),
+                           profile=profile)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -203,9 +204,21 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
-    diagnostics += uncacheable + list(kept or ())
+    diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
                        tree=part_tree(part, profile), profile=profile)
+
+
+def _deprecations(part: Part) -> list[Diagnostic]:
+    """Every part's `deprecated` warnings (spec §3.7), in tree order, as far
+    as recording got: a part whose `build()` failed is walked through what
+    it had registered (`Part._partial`)."""
+    out = list(part.__dict__.get("_deprecations", ()))
+    partial = part.__dict__.get("_partial")
+    children = part.__dict__.get("_children", {}) if part._recorded or partial is None else partial[1]
+    for child in children.values():
+        out += _deprecations(child)
+    return out
 
 
 def _uncacheable(stats: dict | None) -> list[Diagnostic]:

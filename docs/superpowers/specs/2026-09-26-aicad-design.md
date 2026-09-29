@@ -116,8 +116,10 @@ class Shelf(Assembly):
 **What it may not do:** record a body feature (`Box`, `Cylinder`, `Extrude`, `Revolve`, `Loft`, `Holes`, `Fillet`, `Chamfer`, `Shell`, `Split`, `Draft`) (`assembly-feature`); cut or join across its children (model the hole in each part, aligned by a shared param or datum) *(M2 decision, confirmed 2026-09-28: a cross-part feature would edit a child's body from outside, which breaks encapsulation and the per-part cache)*; reference a child's faces, features or datums other than through ports (`encapsulation`). `fits(x, inside=self)` on an assembly is `needs-body`; `mass()` sums its parts; it has no lints of its own.
 
 **Migrating a `Part` with children** *(M2 decision, confirmed 2026-09-28: keep old files building through one deprecation window, then make the rule strict)*. Through M2 and M1e, a `Part` that assigns a child part still builds exactly as before (its own body, if any, stays fixed; its children are placed as in 1d), and the build reports one `deprecated` warning at its class line:
-- with no body features: `enclosure is a Part with child parts and no body: declare it class Enclosure(Assembly)`;
-- with body features too: `bracket_kit has a body and child parts: move the body into its own Part and make bracket_kit an Assembly`.
+- with no body features: `enclosure is a Part with child parts and no body: declare it class Enclosure(Assembly) (a Part with child parts is an error from M3)`;
+- with body features too: `bracket_kit has a body and child parts: move the body into its own Part and make bracket_kit an Assembly (a Part with child parts is an error from M3)`.
+
+Each message ends with the milestone that removes the spelling, as every `deprecated` message does (§4.2).
 
 From M3 it is the error `part-has-children`. The examples, README and guides use `Assembly` from M2c on.
 

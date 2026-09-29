@@ -62,14 +62,18 @@ STOPPING = frozenset({
     "export-blocked", "bad-export-args", "export-failed", "bad-query",
     # a sketch that is not one simple closed region (`aicad.core.sketch`, spec §3.4)
     "invalid-sketch",
+    # an Assembly recorded a body feature (spec §3.1); a child placed twice (by .at()/.on() or a mate)
+    "assembly-feature", "bad-joint",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
 # during a build; allowing it would only hide a stale allow) and
 # `override-kept` (a parent set a param an override had set; the override
 # stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
-# part's own build() replaced an override; `Overrides.overwritten`).
-ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten"})
+# part's own build() replaced an override; `Overrides.overwritten`); and the
+# warning `deprecated` (an old spelling that still builds, spec §3.7): act on
+# it, since M3 removes the spelling.
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

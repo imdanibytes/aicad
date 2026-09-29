@@ -14,6 +14,7 @@ from aicad.kernel.measure_expr import measure
 from aicad.process import MATERIALS, PROCESSES, material_of, process_of
 from aicad.profile import Profile, load_profile
 from aicad.project import build_file
+from tests.helpers import without_deprecated
 
 HERE = __file__
 
@@ -188,7 +189,7 @@ def test_an_unknown_process_on_a_child_names_the_child():
             self.base = Box(10 * mm, 10 * mm, 10 * mm)
             self.part = Lasered()
 
-    [d] = build(Holder()).diagnostics
+    [d] = without_deprecated(build(Holder()).diagnostics)
     assert (d.code, d.path) == ("unknown-process", "holder.part")
 
 

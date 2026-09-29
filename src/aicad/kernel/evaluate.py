@@ -1,7 +1,10 @@
 """Evaluate a recorded Part into tagged geometry.
 
 Each part's features run in timeline order against its body; child parts are
-evaluated on their own and then placed by the parent's mates. Tags point at
+evaluated on their own and then placed, in dependency order
+(`_placement_order`), by the parent's `.at()`/`.on()` placements and mates.
+An `Assembly`'s datums are evaluated in that same walk, since one may be
+built on a child's port. Tags point at
 feature-graph nodes, so references resolve by identity, never by name.
 
 Progress hooks: `on_part` and `on_feature` are ContextVars holding a
@@ -22,10 +25,10 @@ from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFea
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Mate, Part, Port, mate_target
+from aicad.core.part import Assembly, Mate, Part, Port, mate_target
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, plane_normal, shared_edges
-from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
+from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform, placement_transform
 from aicad.kernel.ops import (
     DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
 )
@@ -62,7 +65,9 @@ class Built:
     `body` is (`frame_of` finds any datum, origin or face in the tree).
     `roles` holds, by `(feature, index)`, the normal of every face role each
     feature produced when it was applied, in the part's own axes
-    (`record_roles`): what scoped selectors choose from."""
+    (`record_roles`): what scoped selectors choose from. `placed_by`
+    holds, by child name, how this part placed each placed child (the §4.3
+    placement record, `placement_of`)."""
 
     part: Part
     body: TaggedShape | None
@@ -71,6 +76,7 @@ class Built:
     placement: gp_Trsf | None = None
     datums: dict[tuple[Datum, int | None], Frame] = field(default_factory=dict)
     roles: dict = field(default_factory=dict)
+    placed_by: dict[str, dict] = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -183,7 +189,20 @@ class Built:
             trsf if self.placement is None else trsf.Multiplied(self.placement),
             {key: frame.transformed(trsf) for key, frame in self.datums.items()},
             self.roles,
+            self.placed_by,
         )
+
+    def placement_of(self, child_name: str) -> dict:
+        """How this part placed its child `child_name` (spec §4.3):
+        `{"by": "origin"}` when nothing placed it; `{"by": "at", "at": [q, q,
+        q], "turn": q, "source"}`; `{"by": "on", "ref": path, "offset": [q,
+        q], "lift": q, "turn": q, "source"}`; or, for a 1d `mate()` (a joint
+        with no offset), `{"by": "joint", "anchor", "moving", "offset",
+        "turn", "flip", "source"}`. `q` is `{"value", "unit"}`."""
+        if child_name not in self.children:
+            raise ModelError(f"{self.part.path} has no child part '{child_name}'", path=self.part.path,
+                             code="not-a-child")
+        return dict(self.placed_by.get(child_name, {"by": "origin"}))
 
 
 def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
@@ -648,33 +667,127 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     )
 
 
-def _mate_order(part: Part) -> list[Mate]:
-    """`part`'s mates in dependency order: a mate runs after the mate (if
-    any) that places its anchor's part, so a chain lands where its anchor
-    ends up regardless of declaration order. An anchor on `part`'s own port
-    has nothing placing it (it's `part`'s fixed body). A cycle is a
-    ModelError."""
-    placing = {id(mate_target(part, m.moving)): m for m in part.mates}
-    order: list[Mate] = []
+# One step of placing a part's children (`_placement_order`): `("place",
+# child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
+# assembly's datum, `("mate", mate)` for a 1d mate (`("joint", joint)` from
+# M2a Task 9).
+Step = tuple[str, object]
+
+
+def _placement_order(part: Part) -> list[Step]:
+    """`part`'s placements, assembly datums and mates in dependency order:
+    each step runs after the step that places the child whose port it uses
+    (a child's placement or mate) and after the assembly datum it is built
+    on, so a chain lands where its anchor ends up regardless of declaration
+    order. The owner's origin, its own faces and ports, and a deprecated
+    `Part`'s datums (evaluated with its body) need nothing first. A cycle
+    is `mate-cycle`."""
+    children = part.children
+    steps: list[Step] = [("place", c) for c in children.values() if c._placement is not None]
+    if isinstance(part, Assembly):
+        steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
+    steps += [("mate", m) for m in part.mates]
+    placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
+    datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
+
+    def after_port(port: Port) -> list[Step]:
+        child = mate_target(part, port)
+        return [placing[id(child)]] if child is not None and id(child) in placing else []
+
+    def after_frame(ref) -> list[Step]:
+        if ref is None:
+            return []
+        if isinstance(ref, Port):
+            return after_port(ref)
+        if isinstance(ref, (Datum, DatumRef)):
+            datum = ref.datum if isinstance(ref, DatumRef) else ref
+            return [datum_step[id(datum)]] if id(datum) in datum_step else []
+        return []
+
+    def before(step: Step) -> list[Step]:
+        kind, what = step
+        if kind == "place":
+            return after_frame(what._placement.ref)
+        if kind == "datum":
+            return [s for base in what._bases() for s in after_frame(base)]
+        return after_port(what.anchor)
+
+    order: list[Step] = []
     done: set[int] = set()
 
-    def visit(m: Mate, chain: list[Mate]) -> None:
-        if id(m) in done:
+    def visit(step: Step, chain: list[Step]) -> None:
+        if id(step) in done:
             return
-        if m in chain:
-            loop = chain[chain.index(m):] + [m]
-            chain_text = " -> ".join(mate_target(part, x.moving).path for x in loop)
-            raise ModelError(f"mate cycle: {chain_text}", path=part.path, code="mate-cycle", source=m._source)
-        anchor_child = mate_target(part, m.anchor)
-        before = placing.get(id(anchor_child)) if anchor_child is not None else None
-        if before is not None:
-            visit(before, chain + [m])
-        done.add(id(m))
-        order.append(m)
+        if any(s is step for s in chain):
+            loop = chain[next(i for i, s in enumerate(chain) if s is step):] + [step]
+            what = "mate" if all(s[0] == "mate" for s in loop) else "placement"
+            text = " -> ".join(_step_name(part, s) for s in loop)
+            raise ModelError(f"{what} cycle: {text}", path=part.path, code="mate-cycle", source=_step_source(step))
+        for dep in before(step):
+            visit(dep, chain + [step])
+        done.add(id(step))
+        order.append(step)
 
-    for m in part.mates:
-        visit(m, [])
+    for step in steps:
+        visit(step, [])
     return order
+
+
+def _placed_child(part: Part, step: Step) -> Part | None:
+    """The child `step` moves, or None (an assembly datum)."""
+    kind, what = step
+    if kind == "place":
+        return what
+    if kind == "mate":
+        return mate_target(part, what.moving)
+    return None
+
+
+def _step_name(part: Part, step: Step) -> str:
+    child = _placed_child(part, step)
+    return child.path if child is not None else step[1].path
+
+
+def _step_source(step: Step) -> str | None:
+    kind, what = step
+    return what._placement.source if kind == "place" else what._source
+
+
+def _q(value: float, unit: str = "mm") -> dict:
+    return {"value": float(value), "unit": unit}
+
+
+def _placement_record(placement: Placement) -> dict:
+    """The §4.3 placement record of a child placed by `.at()` or `.on()`."""
+    if placement.ref is None:
+        return {"by": "at", "at": [_q(placement.offset[0]), _q(placement.offset[1]), _q(placement.lift)],
+                "turn": _q(placement.turn, "deg"), "source": placement.source}
+    return {"by": "on", "ref": str(placement.ref), "offset": [_q(placement.offset[0]), _q(placement.offset[1])],
+            "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
+
+
+def _mate_record(m: Mate) -> dict:
+    """A 1d mate as the joint it is (no offset, no turn, facing)."""
+    return {"by": "joint", "anchor": str(m.anchor), "moving": str(m.moving), "offset": [_q(0.0)] * 3,
+            "turn": _q(0.0, "deg"), "flip": False, "source": m._source}
+
+
+def _frame_in(built: Built, ref, owner) -> Frame:
+    """The frame of `ref`, as `built` (a part being placed) stands now, in
+    its own coordinates: its origin, one of its datums (already
+    evaluated), one of its own faces, or a port (its face on the child,
+    placed, that it belongs to). `owner` names the step for errors."""
+    if isinstance(ref, Port):
+        return _port_frame(built, ref)
+    if isinstance(ref, Ref):
+        return built.frame_of(ref)
+    (dref,) = frame_refs(ref, "on", None)
+    if isinstance(dref.datum, Origin):
+        return WORLD
+    frame = built.datums.get((dref.datum, dref.index))
+    if frame is None:  # the dependency order rules this out
+        raise ModelError(f"{owner} uses {dref}, which has no frame yet", path=str(owner), code="timeline-order")
+    return frame
 
 
 def _port_frame(built: Built, port: Port) -> Frame:
@@ -713,6 +826,8 @@ def _own_body(part: Part) -> LocalBody:
     roles: dict = {}
     hook = on_feature.get()
     for feature in part.features:
+        if isinstance(part, Assembly):
+            continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
         if hook is not None:
             hook(feature)
         try:
@@ -783,10 +898,23 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
-    for m in _mate_order(part):
-        moving_child = mate_target(part, m.moving)
-        moving_built = built.children[moving_child.name]
-        anchor = _port_frame(built, m.anchor)
-        moving = _port_frame(moving_built, m.moving)
-        built.children[moving_child.name] = moving_built.moved(mate_transform(anchor, moving))
+    for kind, what in _placement_order(part):
+        if kind == "place":
+            placement = what._placement
+            target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
+            target = target.placed(placement.offset, placement.lift, placement.turn)
+            built.children[what.name] = built.children[what.name].moved(placement_transform(target))
+            built.placed_by[what.name] = _placement_record(placement)
+        elif kind == "datum":
+            if hook_feature := on_feature.get():
+                hook_feature(what)
+            frames = datum_frames(what, lambda ref: _frame_in(built, ref, what))
+            built.datums.update(zip(((what, i) for i in datum_keys(what)), frames))
+        else:
+            moving_child = mate_target(part, what.moving)
+            moving_built = built.children[moving_child.name]
+            anchor = _port_frame(built, what.anchor)
+            moving = _port_frame(moving_built, what.moving)
+            built.children[moving_child.name] = moving_built.moved(mate_transform(anchor, moving))
+            built.placed_by[moving_child.name] = _mate_record(what)
     return built

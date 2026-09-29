@@ -51,6 +51,16 @@ _WHY["process"] = ("it is the part's manufacturing process: set it as a string c
 _WHY["material"] = ("it is the part's material: set it as a string class attribute, e.g. material = \"pla\"",
                     "my_material")
 
+# The methods that place a part (spec §3.3): `self.child.at(...)` must
+# always mean the method, so no feature, child, port, param or attribute of
+# a part may take these names. `kind` (a read-only property, "part" or
+# "assembly") is reserved as any property is.
+PLACEMENT_NAMES = frozenset({"at", "on", "at_each"})
+_WHY["at"] = ("it places a part: .at(x, y, z)", "at_pos")
+_WHY["on"] = ("it places a part: .on(ref)", "on_ref")
+_WHY["at_each"] = ("it places copies of a part: .at_each(poses)", "at_each_pose")
+_WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
+
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:
     why, alternative = _WHY.get(name, ("it is a read-only property of every part", f"my_{name}"))

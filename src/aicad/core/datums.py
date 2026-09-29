@@ -18,7 +18,7 @@ from aicad.core.directions import direction
 from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
-from aicad.core.part import Port
+from aicad.core.part import Assembly, Port, _recording
 from aicad.core.units import Quantity, deg, mm, require, to_mm
 
 
@@ -39,7 +39,15 @@ class DatumRef:
         return self.datum.path if self.index is None else f"{self.datum.path}[{self.index}]"
 
 
-# What a datum or placement may be built from (a `Port` joins in Task 9).
+def _part_of(feature: Feature | None):
+    """The part `feature` belongs to, or is being recorded into (it is
+    not assigned yet while its constructor runs)."""
+    if feature is not None and feature._owner is not None:
+        return feature._owner
+    return _recording.get()
+
+
+# What a datum or placement may be built from (an assembly's datum also takes a `Port`).
 FrameRef = Ref | Feature | DatumRef
 
 
@@ -68,6 +76,8 @@ def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[
         return [value]
     if isinstance(value, list):
         return [r for item in value for r in frame_refs(item, what, owner_feature)]
+    if isinstance(value, Port) and isinstance(_part_of(owner_feature), Assembly):
+        return [value]  # an assembly's datum on a port (spec §3.1); `Part._check_local` checks whose
     if isinstance(value, Port) and owner_feature is not None:
         _face_refs(owner_feature, value)  # raises: use port.ref, or encapsulation
     raise ModelError(

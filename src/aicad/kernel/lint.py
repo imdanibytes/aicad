@@ -41,6 +41,7 @@ from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
 from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
+from aicad.core.datums import Datum
 from aicad.core.part import Part, Port
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
@@ -343,13 +344,19 @@ def _parts(part: Part):
 
 def _unused_ports(built: Built) -> list[Diagnostic]:
     """A port of a non-root part is used if some mate anywhere in the tree
-    names it, or if a port forwards it and that forwarding port is used or
+    names it, a child is placed on it (`.on()`), an assembly datum is built
+    on it, or if a port forwards it and that forwarding port is used or
     belongs to the root (the root's ports are the model's external
     interface). A port that is only forwarded is left to the forwarding
     port's own report, so one unused chain yields one diagnostic."""
     root = built.part
     parts = list(_parts(root))
     mated = {id(p) for part in parts for m in part.mates for p in (m.anchor, m.moving)}
+    # a port a child is placed on (`.on(self.left.shelf)`), or an assembly's datum is built on
+    mated |= {id(c._placement.ref) for part in parts for c in part.children.values()
+              if c._placement is not None and isinstance(c._placement.ref, Port)}
+    mated |= {id(b) for part in parts for f in part.features if isinstance(f, Datum) for b in f._bases()
+              if isinstance(b, Port)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:
         for port in part.ports.values():

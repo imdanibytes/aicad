@@ -125,7 +125,7 @@ def test_a_placement_cycle_is_mate_cycle():
 
     with pytest.raises(ModelError) as info:
         evaluate(Loop())
-    assert info.value.code == "mate-cycle" and "loop.a" in info.value.message
+    assert info.value.code == "joint-cycle" and "loop.a" in info.value.message
 
 
 def test_an_assembly_datum_on_a_childs_port_follows_the_child():

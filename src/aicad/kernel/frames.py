@@ -1,4 +1,4 @@
-"""Local frames on planar faces, used to place features and mate parts."""
+"""Local frames on planar faces, used to place features and parts and to joint parts."""
 import math
 from dataclasses import dataclass
 
@@ -103,12 +103,29 @@ def frame_from_normal(origin: Vec, n: Vec, turn_deg: float = 0.0) -> Frame:
     return Frame(tuple(float(c) for c in origin), u, v, n).turned(turn_deg)
 
 
-def mate_transform(anchor: Frame, moving: Frame) -> gp_Trsf:
-    """Rigid motion taking `moving` onto `anchor.flipped()`: the moving face
-    centre lands on the anchor centre and the two faces point at each other."""
+def joint_target(anchor: Frame, offset: Vec = (0.0, 0.0, 0.0), turn: float = 0.0, flip: bool = False) -> Frame:
+    """The frame a joint puts the moving port's frame on (spec §3.6): its
+    origin at `anchor`'s point `offset` = (u, v, n), its u and v turned
+    `turn` degrees about the anchor's n (counterclockwise seen from n), and
+    facing the anchor (n -> -n, v kept, u -> -u) unless `flip`, which makes
+    it coincide with the anchor instead."""
+    target = Frame(anchor.point(*offset), anchor.u, anchor.v, anchor.n).turned(turn)
+    return target if flip else target.flipped()
+
+
+def joint_transform(anchor: Frame, moving: Frame, offset: Vec = (0.0, 0.0, 0.0), turn: float = 0.0,
+                    flip: bool = False) -> gp_Trsf:
+    """Rigid motion taking `moving` onto `joint_target(anchor, offset,
+    turn, flip)`."""
     trsf = gp_Trsf()
-    trsf.SetDisplacement(moving.ax3(), anchor.flipped().ax3())
+    trsf.SetDisplacement(moving.ax3(), joint_target(anchor, offset, turn, flip).ax3())
     return trsf
+
+
+def mate_transform(anchor: Frame, moving: Frame) -> gp_Trsf:
+    """A 1d mate: the plain joint, the moving face centre on the anchor
+    centre and the two faces pointing at each other."""
+    return joint_transform(anchor, moving)
 
 
 def placement_transform(target: Frame) -> gp_Trsf:

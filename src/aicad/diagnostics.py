@@ -47,7 +47,7 @@ STOPPING = frozenset({
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
-    "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
@@ -62,8 +62,10 @@ STOPPING = frozenset({
     "export-blocked", "bad-export-args", "export-failed", "bad-query",
     # a sketch that is not one simple closed region (`aicad.core.sketch`, spec §3.4)
     "invalid-sketch",
-    # an Assembly recorded a body feature (spec §3.1); a child placed twice (by .at()/.on() or a mate)
-    "assembly-feature", "bad-joint",
+    # an Assembly recorded a body feature (spec §3.1); a bad joint() (outside build(), of a non-port, of a part
+    # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
+    # port() of something that is not a frame (§3.2)
+    "assembly-feature", "bad-joint", "joint-cycle", "bad-port",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

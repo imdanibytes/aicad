@@ -2,7 +2,7 @@
 
 Each part's features run in timeline order against its body; child parts are
 evaluated on their own and then placed, in dependency order
-(`_placement_order`), by the parent's `.at()`/`.on()` placements and mates.
+(`_placement_order`), by the parent's `.at()`/`.on()` placements and joints.
 An `Assembly`'s datums are evaluated in that same walk, since one may be
 built on a child's port. Tags point at
 feature-graph nodes, so references resolve by identity, never by name.
@@ -25,10 +25,10 @@ from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFea
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Mate, Part, Port, mate_target
+from aicad.core.part import Assembly, Joint, Part, Port, mate_target
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, plane_normal, shared_edges
-from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform, placement_transform
+from aicad.kernel.frames import WORLD, Frame, face_frame, joint_transform, placement_transform
 from aicad.kernel.ops import (
     DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
 )
@@ -196,9 +196,9 @@ class Built:
         """How this part placed its child `child_name` (spec §4.3):
         `{"by": "origin"}` when nothing placed it; `{"by": "at", "at": [q, q,
         q], "turn": q, "source"}`; `{"by": "on", "ref": path, "offset": [q,
-        q], "lift": q, "turn": q, "source"}`; or, for a 1d `mate()` (a joint
-        with no offset), `{"by": "joint", "anchor", "moving", "offset",
-        "turn", "flip", "source"}`. `q` is `{"value", "unit"}`."""
+        q], "lift": q, "turn": q, "source"}`; or, for a joint (a 1d `mate()`
+        is one with no offset), `{"by": "joint", "anchor", "moving",
+        "offset": [q, q, q], "turn", "flip", "source"}`. `q` is `{"value", "unit"}`."""
         if child_name not in self.children:
             raise ModelError(f"{self.part.path} has no child part '{child_name}'", path=self.part.path,
                              code="not-a-child")
@@ -669,24 +669,24 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
 
 # One step of placing a part's children (`_placement_order`): `("place",
 # child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
-# assembly's datum, `("mate", mate)` for a 1d mate (`("joint", joint)` from
-# M2a Task 9).
+# assembly's datum, `("joint", joint)` for a joint (or a deprecated mate).
 Step = tuple[str, object]
 
 
 def _placement_order(part: Part) -> list[Step]:
-    """`part`'s placements, assembly datums and mates in dependency order:
+    """`part`'s placements, assembly datums and joints in dependency order:
     each step runs after the step that places the child whose port it uses
-    (a child's placement or mate) and after the assembly datum it is built
+    (a child's placement or joint) and after the assembly datum it is built
     on, so a chain lands where its anchor ends up regardless of declaration
     order. The owner's origin, its own faces and ports, and a deprecated
     `Part`'s datums (evaluated with its body) need nothing first. A cycle
-    is `mate-cycle`."""
+    is `joint-cycle`: `joint cycle: a -> b -> a` when every step is a
+    joint, else `placement cycle: ...`."""
     children = part.children
     steps: list[Step] = [("place", c) for c in children.values() if c._placement is not None]
     if isinstance(part, Assembly):
         steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
-    steps += [("mate", m) for m in part.mates]
+    steps += [("joint", j) for j in part.joints]
     placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
 
@@ -710,7 +710,7 @@ def _placement_order(part: Part) -> list[Step]:
             return after_frame(what._placement.ref)
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
-        return after_port(what.anchor)
+        return after_frame(what.anchor)
 
     order: list[Step] = []
     done: set[int] = set()
@@ -720,9 +720,9 @@ def _placement_order(part: Part) -> list[Step]:
             return
         if any(s is step for s in chain):
             loop = chain[next(i for i, s in enumerate(chain) if s is step):] + [step]
-            what = "mate" if all(s[0] == "mate" for s in loop) else "placement"
+            what = "joint" if all(s[0] == "joint" for s in loop) else "placement"
             text = " -> ".join(_step_name(part, s) for s in loop)
-            raise ModelError(f"{what} cycle: {text}", path=part.path, code="mate-cycle", source=_step_source(step))
+            raise ModelError(f"{what} cycle: {text}", path=part.path, code="joint-cycle", source=_step_source(step))
         for dep in before(step):
             visit(dep, chain + [step])
         done.add(id(step))
@@ -738,7 +738,7 @@ def _placed_child(part: Part, step: Step) -> Part | None:
     kind, what = step
     if kind == "place":
         return what
-    if kind == "mate":
+    if kind == "joint":
         return mate_target(part, what.moving)
     return None
 
@@ -766,10 +766,11 @@ def _placement_record(placement: Placement) -> dict:
             "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
 
 
-def _mate_record(m: Mate) -> dict:
-    """A 1d mate as the joint it is (no offset, no turn, facing)."""
-    return {"by": "joint", "anchor": str(m.anchor), "moving": str(m.moving), "offset": [_q(0.0)] * 3,
-            "turn": _q(0.0, "deg"), "flip": False, "source": m._source}
+def _joint_record(j: Joint) -> dict:
+    """The §4.3 placement record of a child placed by a joint (a 1d mate is
+    a joint with no offset, no turn, facing)."""
+    return {"by": "joint", "anchor": str(j.anchor), "moving": str(j.moving), "offset": [_q(c) for c in j.offset],
+            "turn": _q(j.turn, "deg"), "flip": j.flip, "source": j._source}
 
 
 def _frame_in(built: Built, ref, owner) -> Frame:
@@ -790,15 +791,23 @@ def _frame_in(built: Built, ref, owner) -> Frame:
     return frame
 
 
-def _port_frame(built: Built, port: Port) -> Frame:
-    """The flat frame of a mate's port face. A reference error (the port's
-    face was consumed, split, ...) or a curved face is reported on the port
-    itself: its path (`enc.case.rim: ...`) and the line that declared it."""
+def port_frame(built: Built, port: Port) -> Frame:
+    """The placed frame of `port` in `built`'s tree (spec §3.6): a face
+    port's flat face frame (nominal, else centroid; a curved face is
+    `not-planar`), a datum or frame port's datum frame (an origin's is its
+    part's placement). A reference error (the port's face was consumed,
+    split, ...) or a curved face is reported on the port itself: its path
+    (`enc.case.rim: ...`) and the line that declared it."""
     try:
+        if not isinstance(port.ref, Ref):
+            return built.frame_of(port.ref)
         ref = built.selected(port.ref)
         return _flat_frame(built.body_of(ref), built.faces(ref), ref, port, port._source)
     except ReferenceDiagnostic as err:
         raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
+
+
+_port_frame = port_frame
 
 
 def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: Datum, roles: dict) -> Frame:
@@ -884,8 +893,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     """Evaluate `part` and its descendants. With a `cache` (an
     `aicad.cache.BuildCache`), each part whose key hits takes its local body
     from the cache instead of running its features; `stats` (a dict of
-    `"hits"`/`"misses"` lists) then receives each part's path. Mates are
-    always re-applied.
+    `"hits"`/`"misses"` lists) then receives each part's path. Placements
+    and joints are always re-applied.
 
     A part pattern's instances (`posts[0]` ...) are ordinary children, each
     placed by its own single-frame placement (its pose or target, set when
@@ -921,8 +930,9 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         else:
             moving_child = mate_target(part, what.moving)
             moving_built = built.children[moving_child.name]
-            anchor = _port_frame(built, what.anchor)
-            moving = _port_frame(moving_built, what.moving)
-            built.children[moving_child.name] = moving_built.moved(mate_transform(anchor, moving))
-            built.placed_by[moving_child.name] = _mate_record(what)
+            anchor = _frame_in(built, what.anchor, what._how)
+            moving = port_frame(moving_built, what.moving)
+            trsf = joint_transform(anchor, moving, what.offset, what.turn, what.flip)
+            built.children[moving_child.name] = moving_built.moved(trsf)
+            built.placed_by[moving_child.name] = _joint_record(what)
     return built

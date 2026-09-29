@@ -33,8 +33,8 @@ from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 
 from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
-from aicad.core.graph import EncapsulationError, ModelError
-from aicad.core.part import Assembly, Part, PartPattern, _stage
+from aicad.core.graph import EncapsulationError, ModelError, Ref
+from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
@@ -347,19 +347,24 @@ def _in_plane(point, planes) -> bool:
     return any(abs(sum((p - o) * n for p, o, n in zip(point, origin, normal))) <= _EPS for origin, normal in planes)
 
 
-def _mated_faces(node: Built, x: Built, inside: Built) -> list:
-    """The faces of `inside` (placed) that `x` is mated to: the port face,
-    on `inside`'s side, of every mate in `node`'s subtree joining a part of
-    `x`'s subtree to a part of `inside`'s. Empty when no mate joins them."""
+def _jointed_faces(node: Built, x: Built, inside: Built) -> list:
+    """The faces of `inside` (placed) that `x` is jointed to: the port face,
+    on `inside`'s side, of every joint (or mate) in `node`'s subtree joining
+    a part of `x`'s subtree to a part of `inside`'s. Empty when no joint
+    joins them; a datum or frame port has no face."""
     faces = []
     for built in _walk(node):
-        for m in built.part.mates:
-            for mine, other in ((m.anchor, m.moving), (m.moving, m.anchor)):
+        for j in built.part.joints:
+            for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                if not (isinstance(mine, Port) and isinstance(other, Port)):
+                    continue  # an assembly datum as the anchor: no face of either part
+                if not (isinstance(mine.ref, Ref) and isinstance(other.ref, Ref)):
+                    continue
                 if inside._find_owner(mine.ref) is not None and x._find_owner(other.ref) is not None:
                     try:
                         faces += [key.face for key in inside.faces(mine.ref)]
                     except AicadError:
-                        continue  # the mate already evaluated, so this does not happen
+                        continue  # the joint already evaluated, so this does not happen
     return faces
 
 
@@ -419,7 +424,7 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
         xb = _tight_bounds(xs)
         outside = [axis for i, axis in enumerate("xyz") if xb[i] < ib[i] - _EPS or xb[i + 3] > ib[i + 3] + _EPS]
         overlap, where = _common(xs, ins)
-        own = _clearance(xs, faces, _mated_faces(node, unit, inside))
+        own = _clearance(xs, faces, _jointed_faces(node, unit, inside))
         problems = []
         if outside:
             problems.append(f"leaves the bounding box of {inside.part.path} along {', '.join(outside)}")

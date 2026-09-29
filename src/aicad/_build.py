@@ -228,13 +228,25 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
 
 def _deprecations(part: Part) -> list[Diagnostic]:
     """Every part's `deprecated` warnings (spec §3.7), in tree order, as far
-    as recording got: a part whose `build()` failed is walked through what
-    it had registered (`Part._partial`)."""
+    as recording got, one per line that used an old spelling: a `mate()`
+    line recorded by several instances of one class reports once."""
+    out, seen = [], set()
+    for d in _walk_deprecations(part):
+        if (d.message, d.source) not in seen:
+            seen.add((d.message, d.source))
+            out.append(d)
+    return out
+
+
+def _walk_deprecations(part: Part) -> list[Diagnostic]:
+    """The `deprecated` warnings of `part` and its descendants: a part whose
+    `build()` failed is walked through what it had registered
+    (`Part._partial`)."""
     out = list(part.__dict__.get("_deprecations", ()))
     partial = part.__dict__.get("_partial")
     children = part.__dict__.get("_children", {}) if part._recorded or partial is None else partial[1]
     for child in children.values():
-        out += _deprecations(child)
+        out += _walk_deprecations(child)
     return out
 
 

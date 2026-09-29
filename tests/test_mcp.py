@@ -26,8 +26,8 @@ from aicad.mcp_server import AicadTools, create_server  # noqa: E402
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 REPO = Path(__file__).parent.parent
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-# the enclosure fixture is a 1d `Part` with child parts: exactly its one `deprecated` warning (M2a)
-OK = {"ok": True, "errors": 0, "warnings": 1, "failed_checks": 0}
+# the enclosure fixture is a 1d `Part` with child parts that calls mate(): exactly its two `deprecated` warnings (M2a)
+OK = {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0}
 
 BAD = """from aicad import Box, Part, mm
 

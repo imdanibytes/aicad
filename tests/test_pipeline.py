@@ -137,9 +137,12 @@ def test_the_text_form(result):
     checks = line_of("yield check(\"pcb headroom\"")
     assert headroom == checks + 1
     fail_src, warn_src = f"{HERE.name}:{checks}", f"{HERE.name}:{latch}"
-    # the 1d fixture's two Parts with child parts: exactly their deprecated rows (M2a)
+    # the 1d fixture's two Parts with child parts and two mate() lines: exactly their deprecated rows (M2a)
     enc_src, housing_src = f"{HERE.name}:{line_of('class Enclosure(Part):')}", f"{HERE.name}:{line_of('class Housing(Part):')}"
-    width = max(len(fail_src), len(warn_src), len(enc_src), len(housing_src))
+    enc_mate = f"{HERE.name}:{line_of('mate(self.housing.rim, self.lid.face)')}"
+    housing_mate = f"{HERE.name}:{line_of('mate(self.case.seat, self.pcb.bottom)')}"
+    width = max(len(fail_src), len(warn_src), len(enc_src), len(housing_src), len(enc_mate), len(housing_mate))
+    mate_text = "mate() is deprecated: use joint(), which means the same (mate() is removed in M3)"
     assert format_result(result, root=HERE.parent) == "\n".join([
         f"{fail_src.ljust(width)}  enclosure               FAIL     pcb headroom        "
         "measured 8.4mm, expected >= 12mm",
@@ -149,10 +152,12 @@ def test_the_text_form(result):
         f"{enc_src.ljust(width)}  enclosure               warning  deprecated          "
         "enclosure is a Part with child parts and no body: declare it class Enclosure(Assembly) "
         "(a Part with child parts is an error from M3)",
+        f"{enc_mate.ljust(width)}  enclosure               warning  deprecated          {mate_text}",
         f"{housing_src.ljust(width)}  enclosure.housing       warning  deprecated          "
         "enclosure.housing is a Part with child parts and no body: declare it class Housing(Assembly) "
         "(a Part with child parts is an error from M3)",
-        "FAILED — 1 failed check, 4 checks passed, 2 warnings",
+        f"{housing_mate.ljust(width)}  enclosure.housing       warning  deprecated          {mate_text}",
+        "FAILED — 1 failed check, 4 checks passed, 4 warnings",
     ])
 
 

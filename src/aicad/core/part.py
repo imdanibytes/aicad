@@ -54,17 +54,21 @@ def _stage(stage: str, part: "Part") -> None:
 
 @dataclass(frozen=True, eq=False)
 class Port:
-    """A named interface a part exposes to its parent: a face ref. A
-    forwarded port (`via` set) re-exposes a direct child's own port under a
-    new name; `ref` is copied from that child port, so resolution never has
-    to know forwarding happened. `hardware` optionally names a catalog item
-    (e.g. a `Bolt`) this port mates with."""
+    """A named interface a part exposes to its parent (spec §3.2): a frame.
+    `ref` is a face ref (`kind` `"face"`: the face's nominal frame), a datum
+    or origin (`"datum"`), a `Datum.frame` (`"frame"`), or, from M2a Task
+    10, a hole pattern (`"pattern"`). A forwarded port (`via` set)
+    re-exposes a direct child's own port under a new name; `ref` and `kind`
+    are copied from that child port, so resolution never has to know
+    forwarding happened. `hardware` optionally names a catalog item (e.g. a
+    `Bolt`) this port joins with."""
 
     owner: "Part"
     name: str
-    ref: Ref
+    ref: object
     via: "Port | None" = None
     hardware: object | None = None
+    kind: str = "face"
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -74,14 +78,28 @@ class Port:
 
 
 @dataclass(frozen=True)
-class Mate:
-    """Place `moving.owner` so its port face sits on `anchor`'s port face."""
+class Joint:
+    """`joint(anchor, moving, offset, turn, flip)` (spec §3.6): place
+    `moving`'s part so its port frame lands on `anchor`'s frame at `offset`
+    = (u, v, n) mm in the anchor frame, facing it (or coinciding with it,
+    `flip`), turned `turn` degrees about the anchor's n. `anchor` is a
+    `Port`, or a `Datum`/`DatumRef` of the part that records the joint.
+    `_how` is the spelling that made it (`"joint()"`, or the deprecated
+    `"mate()"`) and `_source` its line."""
 
-    anchor: Port
+    anchor: object
     moving: Port
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    turn: float = 0.0
+    flip: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
+        object.__setattr__(self, "_how", "joint()")
+
+
+# The 1d name of a joint (a `mate()` is a joint with no offset, turn or flip).
+Mate = Joint
 
 
 def _snake(name: str) -> str:
@@ -185,7 +203,7 @@ class Part(Node):
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
-        object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
@@ -365,10 +383,10 @@ class Part(Node):
                     f"cannot place {self.path} after {owner.path} was recorded; place it in {owner.path}'s build()",
                     path=self.path, code="frozen-part", source=placement.source,
                 )
-            mated = next((m for m in owner._mates if mate_target(owner, m.moving) is self), None)
-            if mated is not None:
-                raise ModelError(f"{self.path} is already placed (by mate() at {mated._source})", path=self.path,
-                                 code="bad-joint", source=placement.source)
+            jointed = next((j for j in owner._joints if mate_target(owner, j.moving) is self), None)
+            if jointed is not None:
+                raise ModelError(f"{self.path} is already placed (by {jointed._how} at {jointed._source})",
+                                 path=self.path, code="bad-joint", source=placement.source)
         object.__setattr__(self, "_placement", placement)
         object.__setattr__(self, "_placed_by", (how, placement.source))
         if owner is not None:
@@ -409,9 +427,14 @@ class Part(Node):
                 raise ModelError(f"{what}: assign that datum to self.<name> first", path=child.path,
                                  code="unassigned-feature", source=source)
             if owner is not self:
+                if isinstance(datum, Origin) and owner._owner is self and (port := _origin_port(owner)) is not None:
+                    # `self.b.on(self.a.origin)`: the port `a` declared on its origin
+                    object.__setattr__(child, "_placement", dataclasses.replace(placement, ref=port))
+                    return self._check_placement(child)
                 if isinstance(datum, Origin):
                     why = (f"a parent places a child by that child's own origin, and uses another part's frames "
-                           f"only through its ports: use a port of {owner.path}")
+                           f"only through its ports: use a port of {owner.path}, or declare "
+                           f"self.port(\"origin\", self.origin) in {type(owner).__name__}")
                 else:
                     ports = ", ".join(owner._ports) or "none"
                     why = f"use one of its ports ({ports})"
@@ -486,17 +509,21 @@ class Part(Node):
 
     def _find_deprecations(self) -> list[Diagnostic]:
         """One `deprecated` warning at the class line for a `Part` (not an
-        `Assembly`) that recorded child parts (spec §3.1, §3.7)."""
-        if isinstance(self, Assembly) or not self._children:
-            return []
-        name, cls = self.path, type(self).__name__
-        if any(isinstance(f, _body_features()) for f in self._features):
-            message = (f"{name} has a body and child parts: move the body into its own Part and make {name} an "
-                       "Assembly")
-        else:
-            message = f"{name} is a Part with child parts and no body: declare it class {cls}(Assembly)"
-        return [Diagnostic(WARNING, "deprecated", name, f"{message} {_PART_CHILDREN_REMOVED}",
-                           source=type(self)._source)]
+        `Assembly`) that recorded child parts (spec §3.1, §3.7), and one at
+        each line that called `mate()`."""
+        out = []
+        if not isinstance(self, Assembly) and self._children:
+            name, cls = self.path, type(self).__name__
+            if any(isinstance(f, _body_features()) for f in self._features):
+                message = (f"{name} has a body and child parts: move the body into its own Part and make {name} "
+                           "an Assembly")
+            else:
+                message = f"{name} is a Part with child parts and no body: declare it class {cls}(Assembly)"
+            out.append(Diagnostic(WARNING, "deprecated", name, f"{message} {_PART_CHILDREN_REMOVED}",
+                                  source=type(self)._source))
+        sources = dict.fromkeys(j._source for j in self._joints if j._how == "mate()")
+        out += [Diagnostic(WARNING, "deprecated", self.path, MATE_DEPRECATED, source=src) for src in sources]
+        return out
 
     def _inputs(self) -> tuple:
         """`repr()`s of what recording read besides the source: params,
@@ -543,7 +570,7 @@ class Part(Node):
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
-        object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
@@ -689,8 +716,8 @@ class Part(Node):
                 f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
             )
         if owner is not self:
-            port = (next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
-                    if isinstance(ref, Ref) else None)
+            port = (next((p for p in owner._ports.values() if isinstance(p.ref, Ref) and p.ref.tag == ref.tag),
+                         None) if isinstance(ref, Ref) else None)
             if port is not None and owner._owner is self:
                 # `self.child.port.ref`: the face of a child's port; features
                 # never use a child's faces, and `.ref` is no way around that.
@@ -705,7 +732,13 @@ class Part(Node):
                 source=source,
             )
 
-    def port(self, name: str, ref: "Ref | Port", *, hardware: object | None = None) -> Port:
+    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None) -> Port:
+        """Declare port `name` (spec §3.2): a frame the parent may use. `ref`
+        is a face ref (a role or a scoped selector: kind `"face"`), a datum,
+        a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
+        (`"frame"`), or a direct child's port (forwarded, keeping its kind).
+        Anything else is `bad-port`. `face=` is for a hole-pattern port (M2a
+        Task 10)."""
         source = caller_source()
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
@@ -732,11 +765,42 @@ class Part(Node):
             # A forwarded port carries the hardware of the port it forwards,
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded)
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind)
             return self._ports[name]
-        self._check_local(ref, f"port {self.path}.{name} uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware)
+        kind, local = self._port_kind(name, ref, source)
+        if face is not None:
+            raise ModelError(f"face= is for a hole-pattern port (a Holes feature), got {_what(ref)}",
+                             path=f"{self.path}.{name}", code="bad-port", source=source)
+        self._check_local(local, f"port {self.path}.{name} uses", source)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind)
         return self._ports[name]
+
+    def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
+        """The kind of a port on `ref`, and the reference whose owner the
+        encapsulation check reads (a datum's `DatumRef`)."""
+        from aicad.core.datums import Datum, DatumPattern, DatumRef  # datums imports this module
+
+        path = f"{self.path}.{name}"
+        if isinstance(ref, DatumPattern):
+            raise ModelError(
+                f"port() takes one frame; {ref.path} is a pattern of {ref.count} datums: use {ref.name}[i]",
+                path=path, code="bad-port", source=source,
+            )
+        if isinstance(ref, (Datum, DatumRef)):
+            datum = ref.datum if isinstance(ref, DatumRef) else ref
+            return ("frame" if datum.kind == "frame" else "datum"), (ref if isinstance(ref, DatumRef)
+                                                                     else DatumRef(datum, None))
+        if isinstance(ref, Ref):
+            return "face", ref
+        from aicad.core.features import Holes  # features imports this module
+
+        if isinstance(ref, Holes):
+            raise ModelError(
+                f"port() of a Holes feature (a hole-pattern port) is not supported yet, got {_what(ref)}; "
+                "use a face of the part", path=path, code="bad-port", source=source,
+            )
+        raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
+                         code="bad-port", source=source)
 
     def allow(self, code: str, reason: str | None = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
@@ -795,8 +859,14 @@ class Part(Node):
         return dict(self.record()._ports)
 
     @property
-    def mates(self) -> list[Mate]:
-        return list(self.record()._mates)
+    def joints(self) -> list[Joint]:
+        """The joints (and deprecated mates) this part's `build()` recorded, in order."""
+        return list(self.record()._joints)
+
+    @property
+    def mates(self) -> list[Joint]:
+        """`joints`, by its 1d name."""
+        return self.joints
 
 
 def _copy_of(part: Part) -> Part:
@@ -925,39 +995,117 @@ def _hardware_text(hardware: object) -> str:
     return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
 
 
-def mate(anchor: Port, moving: Port) -> None:
-    """Inside `build()`: move `moving`'s part so its port face sits flush on
-    `anchor`'s port face (normals opposed, face centres coincident). `anchor`
-    is a port of `part` itself (its own body stays fixed) or of a direct
-    child; `moving` must be a port of a direct child, possibly forwarded.
-    Each child can be moved by at most one mate. If both ports declare
-    hardware, it must take the same bolt (an M3 bolt mates with an
-    M3_HEATSET insert), or it is a `port-mismatch`."""
-    part, source = _recording.get(), caller_source()
+def _what(value: object) -> str:
+    """A value as a joint or port message shows it: a named node as `the
+    Box 'base'`, an unnamed one by its type, a ref or port by its path,
+    anything else by repr."""
+    from aicad.core.datums import DatumRef  # datums imports this module
+    from aicad.core.graph import Node
+
+    if isinstance(value, Node):
+        name = getattr(value, "_name", None)
+        return f"the {type(value).__name__} '{name}'" if name else f"a {type(value).__name__}"
+    if isinstance(value, (Ref, Port, DatumRef)):
+        return str(value)
+    return repr(value)
+
+
+def _origin_port(child: "Part") -> "Port | None":
+    """The port `child` declared on its own origin (`self.port("origin",
+    self.origin)`, spec §3.2), or None: a parent reaches a child's origin
+    only through it."""
+    origin = child.__dict__.get("_origin")
+    if origin is None:
+        return None
+    return next((p for p in child.ports.values() if p.via is None and p.ref is origin), None)
+
+
+def _joint_end(part: "Part", value: object, end: str, how: str, source: str | None) -> object:
+    """`value` as a joint's `anchor` or `moving`: a port as itself; a datum
+    of `part` (anchor only) as itself; a direct child's origin as the port
+    that child declared on it. Anything else is `bad-joint`, and a child's
+    face, datum or origin that is not a port is `encapsulation`."""
+    from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
+
+    if isinstance(value, Port):
+        return value
+    if isinstance(value, (Datum, DatumRef)):
+        datum = value.datum if isinstance(value, DatumRef) else value
+        owner = datum._owner
+        if isinstance(value, DatumPattern):
+            raise ModelError(
+                f"{how} needs one frame; {value.path} is a pattern of {value.count} datums: use {value.name}[i]",
+                path=part.path, code="bad-joint", source=source,
+            )
+        if owner is None:
+            raise ModelError(f"{how} uses {value}: assign that datum to self.<name> first", path=part.path,
+                             code="unassigned-feature", source=source)
+        if owner is part:
+            if end == "moving":
+                raise EncapsulationError(
+                    f"{how} needs moving to be a port of one of {part.path}'s children, got {value}",
+                    path=part.path, source=source,
+                )
+            return value
+        if isinstance(datum, Origin) and owner._owner is part:
+            port = _origin_port(owner)
+            if port is not None:
+                return port
+            raise EncapsulationError(
+                f"{how} uses {value}, the origin of the child part {owner.path}; a parent uses a child's origin "
+                f"only through a port: declare self.port(\"origin\", self.origin) in {type(owner).__name__}",
+                path=part.path, source=source,
+            )
+        ports = ", ".join(owner.ports) or "none"
+        raise EncapsulationError(
+            f"{how} uses {value}, which is internal to {owner.path}; use one of its ports ({ports})",
+            path=part.path, source=source,
+        )
+    if isinstance(value, Ref):
+        owner = value.node._owner
+        if owner is not None and owner is not part:
+            ports = ", ".join(owner.ports) or "none"
+            raise EncapsulationError(
+                f"{how} takes ports or datums, got {value}, which is internal to {owner.path}; use one of its "
+                f"ports ({ports})",
+                path=part.path, source=source,
+            )
+        raise ModelError(
+            f"{how} takes ports or datums, got the face {value}; declare a port on it (self.port(name, {value}))",
+            path=part.path, code="bad-joint", source=source,
+        )
+    raise ModelError(f"{how} takes ports or datums, got {_what(value)}", path=part.path, code="bad-joint",
+                     source=source)
+
+
+def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None) -> None:
+    """Record a joint made by `how` (`"joint()"` or `"mate()"`) at `source`."""
+    verb = how.removesuffix("()")
+    part = _recording.get()
     if part is None:
-        raise ModelError("mate() can only be called inside build()", code="bad-mate", source=source)
-    for p in (anchor, moving):
-        if not isinstance(p, Port):
-            raise ModelError(f"mate() takes ports, got {p}", path=part.path, code="bad-mate", source=source)
+        raise ModelError(f"{how} can only be called inside build()", code="bad-joint", source=source)
+    anchor = _joint_end(part, anchor, "anchor", how, source)
+    moving = _joint_end(part, moving, "moving", how, source)
 
     def target(port: Port) -> "Part | None":
         owner = mate_target(part, port)
         if owner is not None and owner._owner is not part:
             raise EncapsulationError(
-                f"mate() needs ports of {part.path} or its children, got {port}", path=part.path, source=source
+                f"{how} needs ports of {part.path} or its children, got {port}", path=part.path, source=source
             )
         return owner
 
-    anchor_child, moving_child = target(anchor), target(moving)
+    anchor_child = target(anchor) if isinstance(anchor, Port) else None
+    moving_child = target(moving)
     if moving_child is None:
         raise EncapsulationError(
-            f"mate() needs moving to be a port of one of {part.path}'s children, got {moving}",
+            f"{how} needs moving to be a port of one of {part.path}'s children, got {moving}",
             path=part.path,
             source=source,
         )
     if anchor_child is moving_child:
         raise ModelError(
-            f"cannot mate {moving_child.path} to itself", path=part.path, code="bad-mate", source=source
+            f"cannot {verb} {moving_child.path} to itself", path=part.path, code="bad-joint", source=source
         )
     placed = moving_child.__dict__.get("_placed_by")
     if placed is not None:
@@ -965,19 +1113,64 @@ def mate(anchor: Port, moving: Port) -> None:
             f"{moving_child.path} is already placed (by {placed[0]} at {placed[1]})", path=moving_child.path,
             code="bad-joint", source=source,
         )
-    if any(mate_target(part, m.moving) is moving_child for m in part._mates):
+    earlier = next((j for j in part._joints if mate_target(part, j.moving) is moving_child), None)
+    if earlier is not None:
         raise ModelError(
-            f"{moving_child.path} is already placed by another mate", path=part.path, code="bad-mate",
-            source=source,
+            f"{moving_child.path} is already placed by another {earlier._how.removesuffix('()')} "
+            f"({earlier._how} at {earlier._source})",
+            path=part.path, code="bad-joint", source=source,
         )
-    if anchor.hardware is not None and moving.hardware is not None and _bolt(anchor.hardware) != _bolt(moving.hardware):
+    anchor_hw = anchor.hardware if isinstance(anchor, Port) else None
+    if anchor_hw is not None and moving.hardware is not None and _bolt(anchor_hw) != _bolt(moving.hardware):
         raise ModelError(
-            f"{anchor} ({_hardware_text(anchor.hardware)}) mated to {moving} ({_hardware_text(moving.hardware)})",
+            f"{anchor} ({_hardware_text(anchor_hw)}) {'mated' if verb == 'mate' else 'joined'} to {moving} "
+            f"({_hardware_text(moving.hardware)})",
             path=part.path,
             code="port-mismatch",
             source=source,
         )
-    part._mates.append(Mate(anchor, moving))
+    if not isinstance(offset, (tuple, list)) or len(offset) != 3:
+        raise ModelError(
+            f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {offset!r}",
+            path=part.path, code="bad-joint", source=source,
+        )
+    if not isinstance(flip, bool):
+        raise ModelError(f"{how} flip must be True or False, got {flip!r}", path=part.path, code="bad-joint",
+                         source=source)
+    got = Joint(
+        anchor, moving, tuple(to_mm(c, f"{verb} offset {axis}", source) for c, axis in zip(offset, "uvn")),
+        require(turn, "angle", f"{verb} turn", source).value, flip,
+    )
+    object.__setattr__(got, "_source", source)
+    object.__setattr__(got, "_how", how)
+    part._joints.append(got)
+
+
+def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity = 0 * deg,
+          flip: bool = False) -> None:
+    """Inside an assembly's `build()` (or a deprecated `Part` with
+    children): place the child that owns port `moving` so its frame lands
+    on `anchor`'s frame (spec §3.6). By default the frames face each other:
+    `moving`'s origin lands on `anchor`'s point `offset` = (u, v, n), in
+    the anchor frame, with n -> -n, v kept and u -> -u; `turn` then turns
+    it about the anchor's n (counterclockwise seen from n); `flip=True`
+    makes the frames coincide instead. `anchor` is a port or datum of the
+    part itself, or a port of a direct child; `moving` is a direct child's
+    port, possibly forwarded (a child's origin works once the child
+    declares `self.port("origin", self.origin)`). Each child is placed at
+    most once (`bad-joint`). If both ports declare hardware, it must take
+    the same bolt, or it is a `port-mismatch`."""
+    _joint(anchor, moving, offset, turn, flip, "joint()", caller_source())
+
+
+def mate(anchor: Port, moving: Port) -> None:
+    """Deprecated (spec §3.7): `joint(anchor, moving)`, which means the same.
+    Each call site reports one `deprecated` warning; removed in M3."""
+    _joint(anchor, moving, (0 * mm, 0 * mm, 0 * mm), 0 * deg, False, "mate()", caller_source())
+
+
+# The `deprecated` message of `mate()` (spec §3.7).
+MATE_DEPRECATED = "mate() is deprecated: use joint(), which means the same (mate() is removed in M3)"
 
 
 # The tail of every `deprecated` message for a `Part` with child parts.

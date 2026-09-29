@@ -42,6 +42,7 @@ from OCP.TopAbs import TopAbs_IN, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.core.datums import Datum
+from aicad.core.graph import Ref
 from aicad.core.part import Part, Port
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
@@ -343,15 +344,15 @@ def _parts(part: Part):
 
 
 def _unused_ports(built: Built) -> list[Diagnostic]:
-    """A port of a non-root part is used if some mate anywhere in the tree
-    names it, a child is placed on it (`.on()`), an assembly datum is built
+    """A port of a non-root part is used if some joint (or mate) anywhere in
+    the tree names it, a child is placed on it (`.on()`), an assembly datum is built
     on it, or if a port forwards it and that forwarding port is used or
     belongs to the root (the root's ports are the model's external
     interface). A port that is only forwarded is left to the forwarding
     port's own report, so one unused chain yields one diagnostic."""
     root = built.part
     parts = list(_parts(root))
-    mated = {id(p) for part in parts for m in part.mates for p in (m.anchor, m.moving)}
+    mated = {id(p) for part in parts for j in part.joints for p in (j.anchor, j.moving)}
     # a port a child is placed on (`.on(self.left.shelf)`), or an assembly's datum is built on
     mated |= {id(c._placement.ref) for part in parts for c in part.children.values()
               if c._placement is not None and isinstance(c._placement.ref, Port)}
@@ -375,14 +376,17 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
                 continue
             # Points at the port itself: its path and its `self.port(...)` line.
             diags.append(Diagnostic(
-                INFO, "unused-port", str(port), f"port '{name}' is not used by any mate",
+                INFO, "unused-port", str(port), f"port '{name}' is not used by any joint",
                 source=port._source, location=_port_location(built, port),
             ))
     return diags
 
 
 def _port_location(built: Built, port: Port) -> Vec | None:
+    """A face port's first face centroid, a datum or frame port's origin."""
     try:
+        if not isinstance(port.ref, Ref):
+            return built.frame_of(port.ref).origin
         faces = built.faces(port.ref)
     except AicadError:
         return None

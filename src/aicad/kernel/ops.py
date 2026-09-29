@@ -3,6 +3,7 @@
 `feature` is the identity recorded in tags and change attribution: a
 feature-graph node in the DSL, or a plain string in kernel-level tests.
 """
+import dataclasses
 from collections.abc import Hashable
 from contextlib import contextmanager
 
@@ -10,10 +11,10 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -26,6 +27,7 @@ from aicad.kernel.faces import (
 )
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate
+from aicad.kernel.sketch import SketchFace
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
@@ -37,16 +39,22 @@ Vec = tuple[float, float, float]
 # primitive (spec §5.2). This is the only place that says a face is derived;
 # `evaluate._is_derived` reads it. The primitives (`box`, `cylinder`) make
 # the roles of `Box.ROLES` and `Cylinder.ROLES`; `cut`, `fuse`, `compound`
-# and `moved` only carry tags. `tests/kernel/test_derived_roles.py` runs
+# and `moved` only carry tags; an add `extrude`'s `start`, `end` and `side`
+# are primitive faces (spec §5.2). `tests/kernel/test_derived_roles.py` runs
 # every op and checks each role it makes is one or the other.
 #
 # Keyed by op, not a flat set of role names: a role name alone does not say
 # whether a face is derived (`Box.bottom` is a primitive face).
 DERIVED_ROLES: dict[str, frozenset[str]] = {
-    "holes": frozenset({"wall", "bottom"}),  # hole walls; a blind hole's flat end
+    # hole walls; a blind hole's flat end; the ceiling under an overhang
+    # (the tool's face on the drilled plane, M2 decision 2026-09-28)
+    "holes": frozenset({"wall", "bottom", "start"}),
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening
+    # pocket walls; a blind pocket's floor; the ceiling under an overhang
+    # (a cut's `start`, M2 decision 2026-09-28)
+    "extrude_cut": frozenset({"side", "end", "start"}),
 }
 
 
@@ -144,6 +152,23 @@ def _explained(head: str, codes: tuple[str, ...], explainer, *args):
         raise
 
 
+def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
+    """After one boolean of several pattern instances (`tools`, each tagged
+    with its own `index`), raise `no-effect` for the first instance none of
+    whose faces is left in `result`, as that instance alone would have
+    (`_require_effect`): its path names it (`feature[i]`), and its cause
+    says where its tool lies relative to the body `before` (a fuse's "lies
+    inside the body", a cut's "does not reach the body")."""
+    present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
+    for tool in tools:
+        indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
+        for i in sorted(indices - present):
+            err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+            err.path = f"{feature}[{i}]"
+            err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
+            raise err
+
+
 def _require_positive(feature: Hashable, **sizes: float) -> None:
     """OCCT raises on some bad sizes but silently builds degenerate shapes for
     others (e.g. a zero-radius cylinder), so primitives check sizes first."""
@@ -204,35 +229,282 @@ def cylinder(
 
 
 def holes(
-    target: TaggedShape, frame: Frame, r: float, at: list[tuple[float, float]], feature: Hashable,
-    depth: float | None = None,
+    target: TaggedShape, frame: "Frame | list[Frame]", r: float, at: list[tuple[float, float]], feature: Hashable,
+    depth: float | None = None, *, index: int | None = None,
 ) -> TaggedShape:
     """Drill holes of radius `r` into `target` along `-frame.n`, at the
-    offsets `at` (u, v) from `frame`'s origin. Each tool starts 1mm above
-    the face. With `depth=None` it runs past the whole body (through holes);
-    with a `depth` it is `depth + 1` long, so each hole ends `depth` below
-    the face in a flat face tagged `bottom`. Faces: `wall`, `bottom`.
+    offsets `at` (u, v) from `frame`'s origin. Each tool starts on the
+    face's plane itself, not above it, so material standing on the face
+    (a boss over part of a hole) is never cut. With `depth=None` it runs
+    past the whole body (through holes); with a `depth` it is `depth` long,
+    so each hole ends `depth` below the face in a flat face tagged
+    `bottom`. Faces: `wall`, `bottom`.
 
     A blind hole whose depth reaches the far side of the body needs no
     special case: its tool's end face then lies on or outside the body, so
     the cut drops it and the hole goes through. The `bottom` tag is then
-    known but resolves to no faces, with `feature` as the cause."""
+    known but resolves to no faces, with `feature` as the cause.
+
+    Every face carries `index` (a pattern instance). With a list of frames
+    (`Holes.through()` of several faces, spec §3.5) the offsets are drilled
+    on each, the holes of frame i tagged `index=i`, all in one cut: tools
+    that overlap, of one frame or of several, are fused first, so they
+    merge."""
+    if isinstance(frame, (list, tuple)):
+        drilled = [(f, i) for i, f in enumerate(frame)]
+    else:
+        drilled = [(frame, index)]
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         length, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
     else:
         _require_positive(feature, depth=depth)
-        length, end_role = depth + 1.0, "bottom"
-    minus_n = tuple(-c for c in frame.n)
-    tools = [
-        cylinder(feature, r, length, at=frame.point(u, v, 1.0), axis=minus_n, side_role="wall",
-                 bottom_role=None, top_role=end_role)
-        for u, v in at
-    ]
-    # A hole's faces are derived: no nominal frame (the tool's end-face frame
-    # would face the wrong way: into the hole's bottom, not out of it).
-    tools = [TaggedShape(t.shape, t.table) for t in tools]
-    return cut(target, compound(tools), feature)
+        length, end_role = depth, "bottom"
+    tools = []
+    for f, i in drilled:
+        minus_n = tuple(-c for c in f.n)
+        for u, v in at:
+            tool = cylinder(feature, r, length, at=f.point(u, v), axis=minus_n, side_role="wall",
+                            bottom_role="start", top_role=end_role)
+            # A hole's faces are derived: no nominal frame (the tool's end-face frame
+            # would face the wrong way: into the hole's bottom, not out of it).
+            tools.append(TaggedShape(tool.shape, _indexed(tool.table, i)))
+    tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    result = cut(target, tool, feature)
+    for f, i in drilled:
+        result = _ceiling(result, Tag(feature, "start", index=i), f)
+    return result
+
+
+def _indexed(table: TagTable, index: int | None) -> TagTable:
+    """`table` (a fresh tool's: no history) with every tag given `index`."""
+    if index is None:
+        return table
+    return TagTable({k: frozenset(dataclasses.replace(t, index=index) for t in tags) for k, tags in table.faces.items()})
+
+
+def _ceiling(result: TaggedShape, opening: Tag, frame: Frame) -> TaggedShape:
+    """A cut's `opening` tag (its tool's face on the drilled plane) after
+    the cut (spec §3.4, M2 decision 2026-09-28). With nothing standing over
+    the opening it has no face: it was never a face of the body, so it is
+    dropped from the history too (never produced). Where material stands
+    over it, that part is the ceiling under the overhang, on `frame`'s
+    plane facing −n; it gets `frame.flipped()` as its nominal frame."""
+    table = result.table
+    if table.count(opening):
+        return TaggedShape(result.shape, table, {**result.frames, opening: frame.flipped()})
+    table = TagTable(
+        table.faces,
+        {t: f for t, f in table.last_change.items() if t != opening},
+        {t: h for t, h in table.history.items() if t != opening},
+    )
+    return TaggedShape(result.shape, table, result.frames)
+
+
+def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
+    """`tools` split into groups whose bounding boxes overlap, transitively
+    (connected components), each in input order; groups in order of their
+    first tool. Only a group of several tools needs fusing."""
+    boxes = [bounds(t.shape) for t in tools]
+    parent = list(range(len(tools)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    eps = 1e-7
+    for i in range(len(tools)):
+        for j in range(i + 1, len(tools)):
+            a, b = boxes[i], boxes[j]
+            if all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3)):
+                parent[root(j)] = root(i)
+    groups: dict[int, list[TaggedShape]] = {}
+    for i, tool in enumerate(tools):
+        groups.setdefault(root(i), []).append(tool)
+    return list(groups.values())
+
+
+def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
+    """One group of hole tools as one tool shape (spec §3.4, M2a):
+    overlapping tools fuse into one solid, so overlapping holes merge
+    instead of splitting the cut into an `invalid-solid`. One
+    multi-argument fuse and one `propagate`, so every wall keeps its `wall`
+    tag and the cost stays linear in the group. A lone tool is returned as
+    it is. The tool's own count changes are not the body's: the fused tool
+    table starts with no history, as a compound's would."""
+    if len(group) == 1:
+        return group[0]
+    with _kernel_errors(feature, "fusing hole tools failed"):
+        arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+        arguments.Append(group[0].shape)
+        for tool in group[1:]:
+            others.Append(tool.shape)
+        op = BRepAlgoAPI_Fuse()
+        op.SetArguments(arguments)
+        op.SetTools(others)
+        op.Build()
+        shape = _shape_or_raise(op, feature, "fusing hole tools failed", build=False, check=False)
+        table = TagTable()
+        for tool in group:
+            table = table.union(tool.table)
+        table = propagate(table, op, shape, feature)
+    return TaggedShape(shape, TagTable(table.faces))
+
+
+def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, head: str) -> tuple:
+    """`BRepPrimAPI_MakePrism` of `sf.face` along `vector`, and its role
+    tags by face, all read from the builder's history (spec §5.2): the
+    swept face is `start` (`FirstShape`), the far face `end`
+    (`LastShape`), and the face `Generated` from each keyed sketch edge
+    `side[key]`. Every face must get exactly one role from the history:
+    there is no geometric fallback, and a face left over, or named twice,
+    is a `feature-failed` error rather than a silently untagged face."""
+    op = BRepPrimAPI_MakePrism(sf.face, gp_Vec(*vector))
+    shape = _shape_or_raise(op, feature, head)
+    roles: dict[FaceKey, Tag] = {}
+
+    def name(face, tag: Tag) -> None:
+        key = FaceKey(TopoDS.Face(face))
+        if key in roles:
+            raise KernelOpError(feature, f"{head}: the prism history names one face both {roles[key]} and {tag}")
+        roles[key] = tag
+
+    name(op.FirstShape(), Tag(feature, "start", index=index))
+    name(op.LastShape(), Tag(feature, "end", index=index))
+    for key, edge in sf.edges.items():
+        images = [image for image in op.Generated(edge) if image.ShapeType() == TopAbs_FACE]
+        if len(images) != 1:
+            raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
+        name(images[0], Tag(feature, "side", key=key, index=index))
+    solid_faces = faces_of(shape)
+    if len(solid_faces) != len(roles) or any(FaceKey(f) not in roles for f in solid_faces):
+        raise KernelOpError(feature, f"{head}: the prism history names {len(roles)} of its {len(solid_faces)} faces")
+    return shape, roles
+
+
+def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int | None) -> tuple:
+    """A rect or circle sketch swept `depth` along +n, built as the OCCT box
+    or cylinder primitive (`BRepPrimAPI_MakeBox`, as `box` builds it;
+    `MakeCylinder` with its seam at the frame's u, where the sketch circle
+    starts) rather than a prism: the same geometry,
+    tags and frames (the Task 1 spike, kill criterion 3), and the same
+    topology as a 1d `Box` or `Cylinder`, so their face order, the kernel's
+    behaviour on them (fillets, exports) and cached bodies stay as they
+    were (M2a Task 4). Faces are named by the sketch's roles: `start`
+    (on the sketch plane), `end`, and a rect's `side[key]` by the outward
+    normal of each side in the sketch frame (`+u` along u, ...), each read
+    from the builder's own faces (`TopFace()`, `LateralFace()`, ...), so no
+    face is matched by geometry."""
+    kind, dims = sf.primitive
+    frame = sf.frame
+    if kind == "rect":
+        du, dv = dims["du"], dims["dv"]
+        mb = BRepPrimAPI_MakeBox(frame.ax2(-du / 2, -dv / 2), du, dv, depth)
+        shape = mb.Shape()
+        # OCCT's "Front" is local +X, "Left" local -Y, "Back" local -X, "Right" local +Y
+        faces = {
+            ("end", None): mb.TopFace(), ("start", None): mb.BottomFace(),
+            ("side", "+u"): mb.FrontFace(), ("side", "-u"): mb.BackFace(),
+            ("side", "+v"): mb.RightFace(), ("side", "-v"): mb.LeftFace(),
+        }
+    else:
+        # the seam at the frame's u, where the sketch circle starts (as the prism's is)
+        mc = BRepPrimAPI_MakeCylinder(frame.ax2(), dims["r"], depth)
+        shape, primitive = mc.Shape(), mc.Cylinder()
+        # the builder's own faces (the solid's, IsSame), no geometric matching
+        faces = {("end", None): primitive.TopFace(), ("start", None): primitive.BottomFace(),
+                 ("side", None): primitive.LateralFace()}
+    roles = {FaceKey(face): Tag(feature, role, key=key, index=index) for (role, key), face in faces.items()}
+    if len(roles) != len(faces) or any(FaceKey(f) not in roles for f in faces_of(shape)):
+        raise KernelOpError(feature, f"the {kind} primitive's faces are not its solid's faces")
+    return shape, roles
+
+
+def _prism_table(shape, roles: dict[FaceKey, Tag]) -> TagTable:
+    return TagTable({FaceKey(f): frozenset({roles[FaceKey(f)]}) for f in faces_of(shape)})
+
+
+def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None) -> TaggedShape:
+    """A prism of the sketch `sf` swept `depth` along its frame's +n (spec
+    §3.4). Faces: `start` (the sketch's face), `end` (the far face) and
+    `side[key]` for each sketch edge key (a circle's one side is plain
+    `side`), each carrying `index` (a pattern instance) too. They are
+    primitive faces: every planar one gets a nominal frame by the face-frame
+    rule (`face_frame`), as `box`'s do."""
+    _require_positive(feature, depth=depth)
+    head = f"extrude depth={depth:g}mm failed"
+    with _kernel_errors(feature, head):
+        if sf.primitive is not None:
+            shape, roles = _primitive_prism(feature, sf, depth, index)
+        else:
+            shape, roles = _prism(feature, sf, tuple(depth * c for c in sf.frame.n), index, head)
+        # frames from the solid's own faces: a Generated face can come back
+        # reversed relative to its orientation in the solid
+        frames = {roles[FaceKey(f)]: face_frame(f) for f in faces_of(shape) if is_planar(f)}
+    return TaggedShape(shape, _prism_table(shape, roles), frames)
+
+
+def extrude_cut(
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *, index: int | None = None,
+) -> TaggedShape:
+    """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
+    deep, or through everything with `depth=None` (spec §3.4).
+
+    The tool is the sketch swept along −n from its own plane (`depth` long,
+    or, through, the target's bounds diagonal + 2, as `holes` does), so the
+    cut only ever removes material below the sketch plane; it is tagged as
+    `extrude` tags: its `start` is the sketch face, its `end` the floor.
+    After the cut, the tool's
+    `side[key]` faces are the pocket's walls and its `end` the floor (blind
+    only: a through tool's end lies outside the body and is dropped, so
+    `end` is known but has no face). Its `start` has a face only where
+    material stands over the opening: the pocket's ceiling under an
+    overhang, on the sketch plane facing −n; elsewhere it is never produced,
+    not even known (M2 decision, 2026-09-28). Walls have no nominal frame
+    (they are derived faces, like hole walls). The floor has one (spec
+    §5.2): the sketch frame moved `depth` along −n, n unchanged (it points
+    out of the pocket), u and v kept. A ceiling has the sketch frame
+    `flipped()`: facing −n, v kept, u reversed.
+
+    Every face carries `index` (a pattern instance). `sf` may instead be a
+    list of `(sketch, index)` pairs (a cut pattern, spec §3.5): each is
+    swept into its own tool tagged with its index, tools whose bounding
+    boxes overlap are fused first (as `holes` does), and all are cut from
+    `target` in one boolean with one history pass, so the cost stays linear
+    in the number of pockets; each pocket's ceiling and floor are then
+    resolved as above."""
+    batch = isinstance(sf, list)
+    pockets = sf if batch else [(sf, index)]
+    if depth is None:
+        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
+    else:
+        _require_positive(feature, depth=depth)
+        length = depth
+    head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
+    tools = []
+    for face, i in pockets:
+        with _kernel_errors(feature, head):
+            shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), i, head)
+        tools.append(TaggedShape(shape, _prism_table(shape, roles)))
+    if len(tools) == 1:
+        tool = tools[0]
+    else:
+        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    result = cut(target, tool, feature)
+    if batch:
+        _require_each_effect(result, target.shape, tools, feature, "cut")
+    for face, i in pockets:
+        result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
+    table, frames = result.table, dict(result.frames)
+    for face, i in pockets:
+        floor = Tag(feature, "end", index=i)
+        if depth is not None and table.count(floor):
+            f = face.frame
+            frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
+    return TaggedShape(result.shape, table, frames)
 
 
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
@@ -246,17 +518,36 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
 
-def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
+def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
-    If the merge produces an invalid shape, keep the valid un-merged union."""
+    If the merge produces an invalid shape, keep the valid un-merged union.
+    `b` may be a list of shapes (an add pattern's instances, spec §3.5):
+    all join `a` in one multi-argument boolean and one history pass, so
+    the cost stays linear in their number."""
+    tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
-        op = BRepAlgoAPI_Fuse(a.shape, b.shape)
+        if len(tools) == 1:
+            op = BRepAlgoAPI_Fuse(a.shape, tools[0].shape)
+        else:
+            arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+            arguments.Append(a.shape)
+            for tool in tools:
+                others.Append(tool.shape)
+            op = BRepAlgoAPI_Fuse()
+            op.SetArguments(arguments)
+            op.SetTools(others)
+            op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
-        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, b.shape,
-                        "fuse"):
+        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape,
+                        compound(tools).shape if len(tools) > 1 else tools[0].shape, "fuse"):
             _require_effect(a.shape, shape, feature, "fuse")
-        table = propagate(a.table.union(b.table), op, shape, feature)
-        frames = {**a.frames, **b.frames}
+        table, frames = a.table, dict(a.frames)
+        for tool in tools:
+            table = table.union(tool.table)
+            frames.update(tool.frames)
+        table = propagate(table, op, shape, feature)
+        if isinstance(b, list):
+            _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
         unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
         if not is_valid(unified):

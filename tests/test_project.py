@@ -17,6 +17,7 @@ from aicad.core.graph import ReservedNameError
 from aicad.errors import AicadError
 from aicad.profile import Profile, parse_quantity
 from aicad.project import build_file, find_root, load_part_class
+from tests.helpers import without_deprecated
 
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 ENCLOSURE = FIXTURES / "enclosure"
@@ -484,7 +485,7 @@ def test_an_override_the_part_s_own_build_keeps_is_not_reported(lids):
     result = build_file("parts/lids.py:HoldsClamped", root=lids, overrides={"holds_clamped.lid.thickness": "5mm"})
     assert result.ok, str(result)
     assert not [d for d in result.diagnostics if d.code == "override-overwritten"]
-    assert build_file("parts/lids.py:HoldsClamped", root=lids).diagnostics == []
+    assert without_deprecated(build_file("parts/lids.py:HoldsClamped", root=lids).diagnostics) == []
 
 
 def test_override_overwritten_is_advisory():

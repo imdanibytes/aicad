@@ -94,7 +94,7 @@ def test_mate_still_requires_ports_of_self_or_its_children():
 
 
 def test_own_native_port_cannot_be_the_moving_part():
-    """`moving` must belong to a direct child (`mate_target` returning
+    """`moving` must belong to a direct child (`moved_child` returning
     `None` means the port is the recording part's own, native port — its
     own body, which never moves)."""
 

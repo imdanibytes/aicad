@@ -100,7 +100,7 @@ def test_mate_cycle_is_a_model_error_with_mixed_parent_and_child_ports():
             mate(self.a.top, self.b.bottom)
             mate(self.b.top, self.a.bottom)
 
-    with pytest.raises(ModelError, match=r"loop: mate cycle: loop\.b -> loop\.a -> loop\.b"):
+    with pytest.raises(ModelError, match=r"loop: joint cycle: loop\.b -> loop\.a -> loop\.b"):
         evaluate(Loop())
 
 

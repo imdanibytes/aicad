@@ -2,12 +2,16 @@
 from OCP.Bnd import Bnd_Box
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.GeomAbs import GeomAbs_Plane
 from OCP.GProp import GProp_GProps
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
+from OCP.gp import gp_Pnt
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Shape, TopoDS_Solid, TopoDS_Vertex
 
@@ -119,3 +123,20 @@ def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
     for key in keys_b:
         TopExp.MapShapes_s(key.face, TopAbs_EDGE, b_edges)
     return [e for e in edges_of_keys(keys_a) if b_edges.Contains(e)]
+
+
+def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6) -> bool:
+    """Whether a hole passes through the planar `face` at `point` (on its
+    plane): `point` is off the face's material, and an edge the face shares
+    with one of the hole wall faces `walls` (`FaceKey`s) runs within
+    `radius` of it. An OCCT failure propagates: the caller reports it as a
+    kernel error (`KernelOpError`), not as a verdict on the face."""
+    p = gp_Pnt(*point)
+    if BRepClass_FaceClassifier(face, p, tol).State() != TopAbs_OUT:
+        return False
+    vertex = BRepBuilderAPI_MakeVertex(p).Vertex()
+    for edge in shared_edges([FaceKey(face)], walls):
+        dist = BRepExtrema_DistShapeShape(vertex, edge)
+        if dist.IsDone() and dist.Value() <= radius + tol:
+            return True
+    return False

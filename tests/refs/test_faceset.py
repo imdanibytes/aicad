@@ -58,3 +58,28 @@ def test_a_single_cause_has_no_earlier_part():
     with pytest.raises(ReferenceCardinalityError) as err:
         resolve(t, TOP).one()
     assert str(err.value) == "base.top: expected 1 face, got 0 (consumed by 'slab')"
+
+
+def test_resolve_keeps_the_query_tag_as_ref():
+    plus, minus = Tag("f", "side", key="+u"), Tag("f", "side", key="-u")
+    table = TagTable({"a": frozenset({plus}), "b": frozenset({minus})})
+    faces = resolve(table, Tag("f", "side"))
+    assert faces.ref == Tag("f", "side") and sorted(faces.keys) == ["a", "b"]
+    assert resolve(table, plus).keys == ("a",)
+
+
+def test_a_query_tag_names_the_feature_that_consumed_its_faces():
+    plus, minus = Tag("f", "side", key="+u"), Tag("f", "side", key="-u")
+    table = TagTable({"a": frozenset({plus}), "b": frozenset({minus})}).advance({}, "slab")
+    with pytest.raises(ReferenceCardinalityError, match=r"f.side: expected 1 face, got 0 \(consumed by 'slab'\)"):
+        resolve(table, Tag("f", "side")).one()
+
+
+def test_a_query_tag_names_the_newest_feature_as_cause():
+    """Matched tags' histories are merged in feature order: `groove`
+    changed `-u` before `slab` consumed both, so `slab` is the cause and
+    `groove` an earlier one, whichever tag sorts first."""
+    plus, minus = Tag("f", "side", key="+u"), Tag("f", "side", key="-u")
+    table = TagTable({}, {plus: "slab", minus: "slab"}, {plus: ("slab",), minus: ("groove", "slab")})
+    faces = resolve(table, Tag("f", "side"))
+    assert faces.cause == "slab" and faces.history == ("groove", "slab")

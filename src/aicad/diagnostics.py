@@ -47,7 +47,7 @@ STOPPING = frozenset({
     # a part's build() read its owner (values flow parent -> child through params)
     "owner-read",
     # the modelling mistakes `model-error` (now only `ModelError`'s default) used to cover
-    "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
@@ -60,14 +60,22 @@ STOPPING = frozenset({
     # `export` (`aicad.kernel.export`): refused while the build has errors, bad arguments, a kernel write
     # failure; and a malformed `query` selector (`aicad.kernel.query`)
     "export-blocked", "bad-export-args", "export-failed", "bad-query",
+    # a sketch that is not one simple closed region (`aicad.core.sketch`, spec §3.4)
+    "invalid-sketch",
+    # an Assembly recorded a body feature (spec §3.1); a bad joint() (outside build(), of a non-port, of a part
+    # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
+    # port() of something that is not a frame (§3.2); a pattern joint that fits at several turns, given no turn=
+    "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
 # during a build; allowing it would only hide a stale allow) and
 # `override-kept` (a parent set a param an override had set; the override
 # stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
-# part's own build() replaced an override; `Overrides.overwritten`).
-ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten"})
+# part's own build() replaced an override; `Overrides.overwritten`); and the
+# warning `deprecated` (an old spelling that still builds, spec §3.7): act on
+# it, since M3 removes the spelling.
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

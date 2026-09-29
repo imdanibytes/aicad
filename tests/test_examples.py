@@ -93,7 +93,7 @@ def test_the_enclosure_passes_aicad_test(capsys, enclosure):
     code, out = run(capsys, "test", str(enclosure))
     assert code == 0, out
     assert out.splitlines() == [
-        "parts/enclosure.py  ok — 4 checks passed",
+        "parts/enclosure.py  ok — 4 checks passed, 3 warnings",  # its Part-with-children and 2 mate() `deprecated` (M2a)
         "parts/pcb.py  ok — 0 checks passed",
         "ok — 2 parts passed",
     ]
@@ -103,7 +103,10 @@ def test_the_enclosure_checks_all_pass_with_no_diagnostics(capsys, enclosure):
     code, out = run(capsys, "build", "parts/enclosure.py", "--root", str(enclosure), "--json")
     assert code == 0, out
     result = json.loads(out)
-    assert result["ok"] and result["diagnostics"] == []
+    # exactly the `deprecated` warnings of the 1d Part with child parts and its two mate() lines (M2a)
+    assert result["ok"] and [(d["level"], d["code"], d["path"]) for d in result["diagnostics"]] == [
+        ("warning", "deprecated", "enclosure")] * 3
+    assert [d["message"].split(":")[0] for d in result["diagnostics"]][1:] == ["mate() is deprecated"] * 2
     assert {c["name"]: c["status"] for c in result["checks"]} == {
         "fits(pcb, case)": "pass", "no_interference(lid, case)": "pass", "no_interference(lid, pcb)": "pass",
         "min_wall": "pass",
@@ -135,6 +138,50 @@ def test_the_enclosure_renders_and_exports_through_the_cli(capsys, enclosure, tm
         assert code == 0, out
         assert (out_dir / f"enclosure.lid.{fmt}").stat().st_size > 0
     assert not (enclosure / "out").exists()
+
+
+# --- the 1d enclosure, unchanged, under M2a (spec §10, M2a success criterion 3) ----------------------------
+
+# sha256 of each file of examples/enclosure as merged with the M2 spec (9cc723c), the last 1d version
+ENCLOSURE_1D = {
+    "project.toml": "8b7fcb9c221ef828fe9c46fcd3f64cc0ed400fa740070662bc6863fd8e7aff49",
+    "parts/enclosure.py": "3fdf7c61a51f031f0bc5cd1d383551d79b9dadae49d48d9a81f0396778988fee",
+    "parts/pcb.py": "b12a6519b2488c4f0e25f27a82c8201b6654839167b9b3010635c1f7e4b79b3d",
+}
+
+
+def test_the_1d_enclosure_is_unchanged_on_disk():
+    import hashlib
+
+    for name, digest in ENCLOSURE_1D.items():
+        assert hashlib.sha256((EXAMPLES / "enclosure" / name).read_bytes()).hexdigest() == digest, name
+
+
+def test_the_1d_enclosure_builds_with_deprecated_warnings_only(capsys, enclosure):
+    """One `deprecated` per `mate()` call site (2) and one for the Part with
+    child parts; no error and nothing else."""
+    code, out = run(capsys, "build", "parts/enclosure.py", "--root", str(enclosure), "--json")
+    assert code == 0, out
+    result = json.loads(out)
+    assert result["ok"]
+    rows = [(d["level"], d["code"]) for d in result["diagnostics"]]
+    assert rows == [("warning", "deprecated")] * 3
+    messages = [d["message"] for d in result["diagnostics"]]
+    assert sum("mate() is deprecated" in m for m in messages) == 2
+    assert sum("is a Part with child parts" in m for m in messages) == 1
+    assert all(m.endswith(")") and "M3" in m for m in messages)
+
+
+def test_the_1d_enclosure_keeps_its_geometry_fingerprint():
+    """Its `describe()` equals the golden captured from the 1d code (Task 4),
+    once the Box and Cylinder role names are mapped to the canonical ones."""
+    from tests.kernel.golden_examples import capture, golden_path
+    from tests.kernel.test_aliases import _canonical_names, _faces_sorted
+
+    golden = json.loads(golden_path("enclosure").read_text())
+    now = capture("enclosure")
+    assert now["features"] == golden["features"]
+    assert _faces_sorted(now["describe"]) == _faces_sorted(_canonical_names(golden))
 
 
 # --- the bookshelf project -------------------------------------------------------------------------------

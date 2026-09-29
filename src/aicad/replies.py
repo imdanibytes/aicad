@@ -79,11 +79,85 @@ def _port_line(port: dict, root) -> str:
         line += f" via {port['via']}"
     if port.get("hardware"):
         line += f" hardware {port['hardware']}"
+    kind = port.get("kind", "face")
+    if kind == "pattern":
+        line += f"  pattern, {port.get('spacing') or _count(port.get('count', 0), 'hole')}"
+    elif kind != "face":
+        line += f"  {kind}"
     return f"{line}  {_display_source(port.get('source'), root)}"
 
 
-def _feature_line(feature: dict, root) -> str:
-    return f"feature {feature['path']} ({feature['type']})  {_display_source(feature['source'], root)}"
+def _feature_line(feature: dict, root, word: str = "feature") -> str:
+    kind = feature["type"] + (f" x{feature['count']}" if "count" in feature else "")
+    return f"{word} {feature['path']} ({kind})  {_display_source(feature['source'], root)}"
+
+
+def _paired(names: list[str]) -> list[str]:
+    """`side[+u], side[-u]` written once as `side[±u]` (as
+    `aicad.core.graph.role_listing` does)."""
+    out, i = [], 0
+    while i < len(names):
+        head, bracket, key = names[i].partition("[+")
+        if bracket and i + 1 < len(names) and names[i + 1] == f"{head}[-{key}":
+            out.append(f"{head}[±{key}")
+            i += 2
+            continue
+        out.append(names[i])
+        i += 1
+    return out
+
+
+def _roles_text(feature: dict) -> str:
+    """A feature's roles line: a Box's or Cylinder's names (its aliases)
+    first, then, after `also`, its canonical ones; an operation's keyed
+    sides paired (`side[±u]`)."""
+    aliases = feature.get("aliases") or {}
+    # as `aicad.core.graph.role_listing`: the declared names (a Box's aliases; an operation's `side`,
+    # which names every side), then the rest
+    declared = list(aliases) or list(dict.fromkeys(name.partition("[")[0] for name in feature["roles"]))
+    also = [name for name in feature["roles"] if name not in declared]
+    return (", ".join(declared) or "-") + (f"; also {', '.join(_paired(also))}" if also else "")
+
+
+def _q_text(values: list) -> str:
+    """`(600, 0, 0)mm` of a list of quantities of one unit."""
+    unit = values[0]["unit"] if values else "mm"
+    return "(" + ", ".join(_num(v["value"]) for v in values) + f"){unit}"
+
+
+def _placement_text(placement: dict) -> str:
+    """How a part was placed, as a short phrase (spec §4.3's record); paths
+    are full, so they paste back into any tool."""
+    by = placement["by"]
+    if by == "origin":
+        return "unplaced (on the owner's origin)"
+    turn = "turn auto" if placement["turn"] is None else f"turn {fmt(placement['turn'])}"
+    if by == "at":
+        return f"placed at {_q_text(placement['at'])} {turn}"
+    if by == "on":
+        text = f"placed on {placement['ref']}"
+        if any(c["value"] for c in placement["offset"]):
+            text += f" offset {_q_text(placement['offset'])}"
+        if placement["lift"]["value"]:
+            text += f" lift {fmt(placement['lift'])}"
+        return text + (f" {turn}" if placement["turn"]["value"] else "")
+    text = f"joint {placement['anchor']} <- {placement['moving']} {turn}"
+    if any(c["value"] for c in placement["offset"]):
+        text += f" offset {_q_text(placement['offset'])}"
+    return text + (" flip" if placement.get("flip") else "")
+
+
+def _kind_line(node: dict) -> str | None:
+    """`kind part  placed at (600, 0, 0)mm turn 0deg` (a part-pattern
+    instance also says which), or None for a tree without kinds."""
+    if "kind" not in node:
+        return None
+    cells = [f"kind {node['kind']}"]
+    if "pattern" in node:
+        cells.append(f"instance {node['index']} of {node['pattern']}")
+    if node.get("placement") is not None:
+        cells.append(_placement_text(node["placement"]))
+    return "  ".join(cells)
 
 
 def _origin(resolved: dict) -> str:
@@ -108,6 +182,9 @@ def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     pad = "  " * depth
     head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
     lines = [head + ("  [incomplete]" if node.get("incomplete") else "")]
+    kind = _kind_line(node)
+    if kind is not None:
+        lines.append(f"{pad}  {kind}")
     made = _made_line(node)
     if made is not None:
         lines.append(f"{pad}  {made}")
@@ -157,25 +234,60 @@ def _face_state(detail: dict) -> str | None:
     return "  ".join(cells) or None
 
 
+def _face_lines(node: dict) -> list[str]:
+    """A feature's (or instance's) face lines: `face a.foot.top (end)  n
+    -z`, the canonical name beside a Box's or Cylinder's alias."""
+    aliases = node.get("aliases") or {}
+    lines = []
+    for face in node.get("faces", []):
+        canonical = aliases.get(face["role"])
+        name = face["path"] + (f" ({canonical})" if canonical and canonical != face["role"] else "")
+        state = _face_state(face)
+        lines.append(f"  face {name}" + (f"  {state}" if state else ""))
+    return lines
+
+
 def inspect_text(out: dict, root) -> list[str]:
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)
+    if kind == "pattern":
+        first, last = node["instances"][0], node["instances"][-1]
+        return [f"pattern {node['path']} ({node['class']} x{node['count']})  {_display_source(node['source'], root)}",
+                f"  part pattern of {_count(node['count'], 'instance')}, {first}…[{last.rpartition('[')[2]}"]
+    if kind == "feature" and node["type"] == "Datum":
+        return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
+                                              for d in node.get("frames", [])]
     if kind == "feature":
-        lines = [_feature_line(node, root), f"  roles  {', '.join(node['roles']) or '-'}"]
-        for face in node.get("faces", []):
-            state = _face_state(face)
-            lines.append(f"  face {face['path']}" + (f"  {state}" if state else ""))
-        return lines
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_face_lines(node)]
+    if kind == "instance":
+        count = node["count"]
+        head = (f"instance {node['path']} ({node['type']}, {node['index']} of 0-{count - 1})  "
+                f"{_display_source(node['source'], root)}")
+        return [head, *_face_lines(node)]
+    if kind == "datum":
+        return [f"datum {node['path']}" + (f"  {_frame_text(node['frame'])}" if "frame" in node else "")]
     if kind == "port":
-        return [_port_line(node, root)]
-    head = f"ref {node['path']}  (role {node['role']} of {node['feature']})" if "role" in node else f"ref {node['path']}"
+        lines = [_port_line(node, root)]
+        if "frame" in node:
+            lines.append(f"  {_frame_text(node['frame'])}")
+        if node.get("points"):
+            lines.append("  points " + ", ".join(_q_text(p)[:-2] for p in node["points"]) + "mm")
+        if node.get("note"):
+            lines.append(f"  {node['note']}")
+        return lines
+    if "selects" in node:
+        head = f"ref {node['path']} = {node['selects']}"
+    elif "role" in node:
+        head = f"ref {node['path']}  (role {node['role']} of {node['feature']})"
+    else:
+        head = f"ref {node['path']}"
     lines = [head]
     if "frame" in node:
         if node.get("faces", 1) > 1:
             lines.append(f"  {_count(node['faces'], 'face')}")
         lines.append(f"  {_frame_text(node['frame'])}")
-    elif node.get("faces") == 0:
+    elif node.get("faces") == 0 or ("note" in node and "faces" not in node):
         lines.append(f"  {node['note']}")
     else:
         state = _face_state(node)

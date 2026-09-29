@@ -28,6 +28,7 @@ from aicad.errors import AicadError
 from aicad.kernel import lint as lint_module
 from aicad.kernel import measure as measure_module
 from aicad.profile import Profile
+from tests.helpers import without_deprecated
 
 HERE = __file__
 
@@ -168,7 +169,7 @@ def test_error_without_a_path_takes_the_part_being_built():
         def build(self):
             self.holder = Holder()
 
-    [d] = build(Outer()).diagnostics
+    [d] = without_deprecated(build(Outer()).diagnostics)
     assert d.code == "unknown-param"
     assert d.path == "outer.holder"
     assert d.source is not None
@@ -331,7 +332,7 @@ def test_exception_in_a_child_build_points_at_the_child():
         def build(self):
             self.child = Broken()
 
-    [d] = build(Holder()).diagnostics
+    [d] = without_deprecated(build(Holder()).diagnostics)
     assert (d.code, d.path, d.message) == ("user-code-error", "holder.child", "RuntimeError: nope")
     assert d.source == f"{HERE}:{line_of('marker: broken-child')}"
 

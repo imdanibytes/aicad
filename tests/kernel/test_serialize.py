@@ -66,7 +66,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 3
+    assert header["format"] == 4
     assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
@@ -285,3 +285,46 @@ def test_a_body_header_without_brep_is_refused():
     assert info.value.code == "cache-corrupt"
     empty, brep = _unpack(dump_tagged(None, path_of))
     assert empty["body"] is False and brep == b""
+
+
+# --- M2a: keyed and indexed tags (format 4) ---------------------------------------------------
+
+
+def test_keyed_and_indexed_tags_round_trip():
+    from aicad.kernel.frames import WORLD
+    from aicad.kernel.ops import extrude
+    from aicad.kernel.sketch import sketch_face
+
+    prism = extrude("post", sketch_face("rect", {"du": 30, "dv": 20}, WORLD), 10, index=2)
+    data = dump_tagged(prism, str)
+    header, _ = _unpack(data)
+    stored = [t for _, tags in header["faces"] for t in tags]
+    assert {"f": "post", "r": "side", "s": None, "key": "+u", "index": 2} in stored
+    assert {"f": "post", "r": "end", "s": None, "index": 2} in stored  # a None key is left out
+    loaded = load_tagged(data, lambda path: path)
+    assert loaded.table.all_tags() == prism.table.all_tags()
+    assert loaded.frames == prism.frames
+    from aicad.refs.tags import Tag
+
+    assert Tag("post", "side", key="+u", index=2) in loaded.table.all_tags()
+
+
+def test_integer_keys_stay_integers():
+    from aicad.kernel.frames import WORLD
+    from aicad.kernel.ops import extrude
+    from aicad.kernel.sketch import sketch_face
+    from aicad.refs.tags import Tag
+
+    tri = extrude("tri", sketch_face("polygon", {"points": [(0, 0), (10, 0), (0, 10)]}, WORLD), 5)
+    loaded = load_tagged(dump_tagged(tri, str), lambda path: path)
+    assert Tag("tri", "side", key=0) in loaded.table.all_tags()
+    assert Tag("tri", "side", key="0") not in loaded.table.all_tags()
+
+
+def test_an_entry_of_format_3_is_a_miss():
+    from aicad.kernel import serialize
+
+    assert serialize.FORMAT == 4
+    old = _pack({"format": 3, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
+    with pytest.raises(SerializeError, match="unknown entry format 3"):
+        load_tagged(old, lambda path: path)

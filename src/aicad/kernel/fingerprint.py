@@ -36,7 +36,7 @@ def _face_description(face: TopoDS_Face, tags) -> dict:
         "area": _round(area(face)),
         "centroid": _round_all(centroid(face)),
         "normal": normal,
-        "tags": sorted(str(tag) for tag in tags),
+        "tags": sorted(tag.canonical() for tag in tags),
     }
 
 
@@ -69,7 +69,9 @@ def describe(built: Built) -> list[dict]:
     tree order: for each, its part path, volume and bounding box, and its
     faces (sorted by surface type, area, centroid, tags), each with its
     surface type, area, centroid, planar normal (`None` for a curved face)
-    and sorted tag paths. Every float is rounded to 1e-6."""
+    and sorted tag paths, by canonical role names (`base.end`, not the
+    alias `base.top`), so a `Box` and the `Extrude` it stands for describe
+    alike. Every float is rounded to 1e-6."""
     return [_solid_description(path, tagged) for path, tagged in _walk(built)]
 
 

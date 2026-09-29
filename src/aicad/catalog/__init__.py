@@ -6,7 +6,7 @@ Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-cons
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from aicad.core.units import Quantity, mm, require
+from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError
 from aicad.profile import Profile, active_profile
 
@@ -101,7 +101,7 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
     table = CLEARANCE.get(bolt.name)
     if table is None or fit not in table:
         fits = ", ".join(sorted(table)) if table else "none"
-        raise CatalogError(f"clearance: no ISO 273 data for {bolt} fit {fit!r} (fits: {fits})")
+        raise CatalogError(f"clearance: no ISO 273 data for {bolt} fit {value_text(fit)} (fits: {fits})")
     p = profile if profile is not None else active_profile()
     return table[fit] + p.fits["clearance"]
 
@@ -122,7 +122,7 @@ def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity
     `profile` defaults to the active one, as for `clearance()`."""
     p = profile if profile is not None else active_profile()
     if mode not in p.fits:
-        raise CatalogError(f"fit: unknown fit {mode!r} (fits: {', '.join(p.fits)})")
+        raise CatalogError(f"fit: unknown fit {value_text(mode)} (fits: {', '.join(p.fits)})")
     return bearing.od + p.fits[mode]
 
 

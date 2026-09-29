@@ -85,8 +85,8 @@ from aicad.core.graph import Node
 from aicad.core.part import Part, class_state
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
-from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_tagged
-from aicad.kernel.tagged import TaggedShape
+from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
+from aicad.kernel.tagged import LocalBody
 from aicad.profile import Profile
 from aicad.project import _file_data, _protected, _under, find_root
 
@@ -596,22 +596,23 @@ class BuildCache:
             except OSError:
                 pass
 
-    def load(self, part: Part, key: str) -> tuple[bool, TaggedShape | None]:
-        """`(hit, local body)` for `part` (recorded) under `key`. A corrupt
+    def load(self, part: Part, key: str) -> tuple[bool, LocalBody | None]:
+        """`(hit, local body and datums)` for `part` (recorded) under `key`. A corrupt
         entry, or one whose tags the fresh graph lacks, is discarded: a miss."""
         data = self.get(key)
         if data is None:
             return False, None
         try:
-            return True, load_tagged(data, graph_paths(part)[1])
+            return True, load_local(data, graph_paths(part)[1])
         except Exception:
             self.discard(key)
             return False, None
 
-    def store(self, part: Part, key: str, body: TaggedShape | None) -> None:
-        """Cache `part`'s local body; one that cannot be serialized is skipped."""
+    def store(self, part: Part, key: str, local: LocalBody) -> None:
+        """Cache `part`'s local body, datum frames and selector roles; one that cannot be
+        serialized is skipped."""
         try:
-            data = dump_tagged(body, graph_paths(part)[0])
+            data = dump_tagged(local.body, graph_paths(part)[0], local.datums, local.roles)
         except Exception:
             return
         self.put(key, data)

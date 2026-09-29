@@ -1,0 +1,226 @@
+"""Sketches (spec §3.4): 2D regions with named edges, made by the `Sketch`
+constructors and swept by an operation (`Extrude`). A sketch is a value,
+not a feature: it has no path, is never assigned, and its edges are named
+through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
+`aicad.kernel.sketch.sketch_face` builds the face.
+
+| sketch | keys |
+|---|---|
+| `Sketch.rect(du, dv)` | `+u`, `-u`, `+v`, `-v` |
+| `Sketch.circle(r)` | none: its one side is plain `side` |
+| `Sketch.slot(length, width)` | `+u`, `-u` (the round ends), `+v`, `-v` (the flats) |
+| `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
+| `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
+| `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
+
+A sketch that is not one simple closed region is `invalid-sketch` at the
+sketch's line; a size that is not a length is `unit-mismatch`. Placement
+(`.on()`, `.at()`, `.at_each()`, `core.placement`) returns a new, placed
+sketch; `.at_each()` makes the operation that sweeps it a pattern."""
+import dataclasses
+import math
+from dataclasses import dataclass, field
+from numbers import Integral
+
+from aicad.core.graph import ModelError
+from aicad.core.placement import Placeable, Placement
+from aicad.core.units import Quantity, to_mm, value_text
+from aicad.errors import caller_source
+
+Point = tuple[float, float]
+
+_SIDE_KEYS = ("+u", "-u", "+v", "-v")
+
+
+class InvalidSketchError(ModelError):
+    """A sketch that is not one simple closed region (spec §3.4, §4.2)."""
+
+    code = "invalid-sketch"
+
+
+def _mm(value: float) -> str:
+    return f"{value:g}mm"
+
+
+def _positive(value: float, what: str, source: str | None) -> float:
+    if not value > 0:
+        raise InvalidSketchError(f"{what} {_mm(value)} must be > 0", source=source)
+    return value
+
+
+def _cross(o: Point, a: Point, b: Point) -> float:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _on_segment(p: Point, a: Point, b: Point, eps: float) -> bool:
+    """`p`, known collinear with a-b, lies within the segment's bounds."""
+    return (min(a[0], b[0]) - eps <= p[0] <= max(a[0], b[0]) + eps
+            and min(a[1], b[1]) - eps <= p[1] <= max(a[1], b[1]) + eps)
+
+
+def _segments_meet(a: Point, b: Point, c: Point, d: Point, eps: float, area_eps: float) -> bool:
+    """Whether the segments a-b and c-d share any point (crossing or touching)."""
+    o1, o2, o3, o4 = _cross(a, b, c), _cross(a, b, d), _cross(c, d, a), _cross(c, d, b)
+    if ((o1 > area_eps and o2 < -area_eps) or (o1 < -area_eps and o2 > area_eps)) and (
+            (o3 > area_eps and o4 < -area_eps) or (o3 < -area_eps and o4 > area_eps)):
+        return True
+    return ((abs(o1) <= area_eps and _on_segment(c, a, b, eps)) or (abs(o2) <= area_eps and _on_segment(d, a, b, eps))
+            or (abs(o3) <= area_eps and _on_segment(a, c, d, eps))
+            or (abs(o4) <= area_eps and _on_segment(b, c, d, eps)))
+
+
+def _check_points(points: tuple[Point, ...], source: str | None) -> None:
+    """A simple, counterclockwise polygon, or `invalid-sketch` naming why.
+    Points with no area (all on one line) always fold back: a crossing."""
+    k = len(points)
+    if k < 3:
+        raise InvalidSketchError(f"polygon needs at least 3 points, got {k}", source=source)
+    scale = max(max(abs(c) for p in points for c in p), 1.0)
+    eps, area_eps = 1e-9 * scale, 1e-12 * scale * scale
+    edges = [(points[i], points[(i + 1) % k]) for i in range(k)]
+    for i, (a, b) in enumerate(edges):
+        if math.dist(a, b) <= eps:
+            raise InvalidSketchError(
+                f"polygon points: edge {i} has zero length (points {i} and {(i + 1) % k} coincide)", source=source
+            )
+    for i in range(k):
+        for j in range(i + 1, k):
+            (a, b), (c, d) = edges[i], edges[j]
+            if j == i + 1 or (i == 0 and j == k - 1):
+                # adjacent: they share one point; they meet only if they fold back along each other
+                shared, p, q = (b, a, d) if j == i + 1 else (a, b, c)
+                meets = abs(_cross(shared, p, q)) <= area_eps and (
+                    (p[0] - shared[0]) * (q[0] - shared[0]) + (p[1] - shared[1]) * (q[1] - shared[1]) > 0)
+            else:
+                meets = _segments_meet(a, b, c, d, eps, area_eps)
+            if meets:
+                raise InvalidSketchError(f"polygon points cross: edge {i} meets edge {j}", source=source)
+    # a simple polygon (no zero edge, no edges meeting) always encloses an area; its sign is its orientation
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in edges) / 2
+    if area < 0:
+        raise InvalidSketchError(
+            "polygon points run clockwise; list them counterclockwise (edges are numbered counterclockwise)",
+            source=source,
+        )
+
+
+@dataclass(frozen=True)
+class Sketch(Placeable):
+    """A sketch value: its `kind`, its sizes `dims` in mm (a polygon's
+    corner points under `"points"`), its edge `keys` in order, and its
+    `placement` (None: unplaced, on the owner's origin). Make one with a
+    constructor (`Sketch.rect(...)`); `.on()`/`.at()` return a placed copy."""
+
+    kind: str
+    dims: dict
+    keys: tuple
+    placement: Placement | None = None
+    source: str | None = field(default=None, compare=False, repr=False)
+
+    def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
+        return dataclasses.replace(self, placement=p)
+
+    # --- constructors ----------------------------------------------------------------------------
+
+    @classmethod
+    def rect(cls, du: Quantity, dv: Quantity) -> "Sketch":
+        """A `du` x `dv` rectangle, centred; keys `+u`, `-u`, `+v`, `-v`."""
+        source = caller_source()
+        du_mm, dv_mm = to_mm(du, "Sketch.rect du", source), to_mm(dv, "Sketch.rect dv", source)
+        _positive(du_mm, "rect du", source)
+        _positive(dv_mm, "rect dv", source)
+        return cls("rect", {"du": du_mm, "dv": dv_mm}, _SIDE_KEYS, source=source)
+
+    @classmethod
+    def circle(cls, r: Quantity) -> "Sketch":
+        """A circle of radius `r`, centred; one edge with no key."""
+        source = caller_source()
+        r_mm = _positive(to_mm(r, "Sketch.circle r", source), "circle r", source)
+        return cls("circle", {"r": r_mm}, (), source=source)
+
+    @classmethod
+    def slot(cls, length: Quantity, width: Quantity) -> "Sketch":
+        """A slot `length` long overall along u and `width` wide, centred:
+        keys `+u`, `-u` (the round ends) and `+v`, `-v` (the flats)."""
+        source = caller_source()
+        length_mm, width_mm = to_mm(length, "Sketch.slot length", source), to_mm(width, "Sketch.slot width", source)
+        _positive(width_mm, "slot width", source)
+        if not length_mm > width_mm:
+            raise InvalidSketchError(
+                f"slot length {_mm(length_mm)} must be longer than its width {_mm(width_mm)}", source=source
+            )
+        return cls("slot", {"length": length_mm, "width": width_mm}, _SIDE_KEYS, source=source)
+
+    @classmethod
+    def polygon(
+        cls, n: int | None = None, *, across_flats: Quantity | None = None, across_corners: Quantity | None = None,
+        points: list | None = None,
+    ) -> "Sketch":
+        """A regular `n`-gon, centred, sized by exactly one of
+        `across_flats` or `across_corners`, with edge 0's outward normal +u
+        and edges numbered counterclockwise; or the polygon through
+        `points` [(u, v), ...], kept in the order given (counterclockwise),
+        edge i running from point i to point i+1. Keys `0` … `k-1`."""
+        source = caller_source()
+        if (n is None) == (points is None) or (points is not None and (across_flats, across_corners) != (None, None)):
+            raise ModelError(
+                "Sketch.polygon takes n with across_flats= or across_corners= (a regular polygon), "
+                "or points=[(u, v), ...], not both",
+                code="bad-feature-args", source=source,
+            )
+        if points is not None:
+            return cls._from_points(points, source)
+        if not isinstance(n, Integral) or isinstance(n, bool):
+            raise ModelError(f"Sketch.polygon n must be a whole number of sides, got {value_text(n)}",
+                             code="bad-feature-args", source=source)
+        if (across_flats is None) == (across_corners is None):
+            raise ModelError(
+                "Sketch.polygon(n) needs exactly one of across_flats= or across_corners=",
+                code="bad-feature-args", source=source,
+            )
+        if n < 3:
+            raise InvalidSketchError(f"polygon needs at least 3 sides, got {n}", source=source)
+        n = int(n)
+        if across_flats is not None:
+            size = _positive(to_mm(across_flats, "Sketch.polygon across_flats", source), "polygon across_flats", source)
+            radius = size / 2 / math.cos(math.pi / n)
+            dims = {"n": n, "across_flats": size}
+        else:
+            size = _positive(to_mm(across_corners, "Sketch.polygon across_corners", source),
+                             "polygon across_corners", source)
+            radius = size / 2
+            dims = {"n": n, "across_corners": size}
+        # vertex i at angle -180/n + 360i/n: edge i (vertex i to i+1) faces 360i/n, so edge 0 faces +u
+        angles = [-math.pi / n + 2 * math.pi * i / n for i in range(n)]
+        dims["points"] = tuple((radius * math.cos(a), radius * math.sin(a)) for a in angles)
+        return cls("polygon", dims, tuple(range(n)), source=source)
+
+    @classmethod
+    def _from_points(cls, points: object, source: str | None) -> "Sketch":
+        if not isinstance(points, (list, tuple)) or not all(
+                isinstance(p, (list, tuple)) and len(p) == 2 for p in points):
+            raise ModelError(
+                f"Sketch.polygon points must be a list of (u, v) pairs of lengths, got {value_text(points)}",
+                code="bad-feature-args", source=source,
+            )
+        pts = tuple(
+            (to_mm(u, f"Sketch.polygon point {i} u", source), to_mm(v, f"Sketch.polygon point {i} v", source))
+            for i, (u, v) in enumerate(points)
+        )
+        _check_points(pts, source)
+        return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
+
+    @classmethod
+    def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":
+        """A D-shaft section: a circle of diameter `d`, centred, cut by a
+        flat facing +v, `across_flat` from the far side of the circle
+        (`0 < across_flat < d`). Keys `arc`, `flat`."""
+        source = caller_source()
+        d_mm = to_mm(d, "Sketch.d_shape d", source)
+        flat_mm = to_mm(across_flat, "Sketch.d_shape across_flat", source)
+        _positive(d_mm, "d_shape d", source)
+        if not 0 < flat_mm < d_mm:
+            raise InvalidSketchError(
+                f"d_shape across_flat {_mm(flat_mm)} must be between 0 and d {_mm(d_mm)}", source=source
+            )
+        return cls("d_shape", {"d": d_mm, "across_flat": flat_mm}, ("arc", "flat"), source=source)

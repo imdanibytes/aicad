@@ -491,3 +491,23 @@ def test_every_process_lint_has_a_body_lint():
     from aicad.process import PROCESSES
 
     assert {code for p in PROCESSES.values() for code in p.lints} == set(BODY_LINTS)
+
+
+# --- unused-port counts joints, .on() and assembly datums (M2a) ----------------------------------------
+
+
+def test_unused_port_counts_joints_on_and_assembly_datums():
+    from aicad import Assembly, Datum, joint
+
+    class Shelf(Assembly):
+        def build(self):
+            self.a = Peg()
+            self.b = Peg().on(self.a.tip)  # a.tip used by .on()
+            self.level = Datum.offset(self.b.tip, 5 * mm)  # b.tip used by an assembly datum
+            self.c = Peg()
+            joint(self.a.side, self.c.base)  # a.side and c.base used by a joint
+
+    diags = of(lint(evaluate(Shelf()), fdm()), "unused-port")
+    assert sorted(d.path for d in diags) == ["shelf.a.base", "shelf.b.base", "shelf.b.side", "shelf.c.side",
+                                             "shelf.c.tip"]
+    assert all(d.message == f"port '{d.path.rsplit('.', 1)[1]}' is not used by any joint" for d in diags)

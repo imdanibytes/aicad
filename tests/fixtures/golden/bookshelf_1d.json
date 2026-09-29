@@ -1,0 +1,1222 @@
+{
+ "describe": [
+  {
+   "bounds": [
+    -400.0,
+    -150.0,
+    -80.0,
+    400.0,
+    156.0,
+    1520.0
+   ],
+   "faces": [
+    {
+     "area": 1979.203372,
+     "centroid": [
+      0.0,
+      120.0,
+      9.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "bookshelf.cord.wall"
+     ]
+    },
+    {
+     "area": 1600.0,
+     "centroid": [
+      -380.0,
+      -130.0,
+      -80.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot2.top"
+     ]
+    },
+    {
+     "area": 1600.0,
+     "centroid": [
+      -380.0,
+      130.0,
+      -80.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot3.top"
+     ]
+    },
+    {
+     "area": 1600.0,
+     "centroid": [
+      380.0,
+      -130.0,
+      -80.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot1.top"
+     ]
+    },
+    {
+     "area": 1600.0,
+     "centroid": [
+      380.0,
+      130.0,
+      -80.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot4.top"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      -380.0,
+      -110.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot2.back"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      -380.0,
+      110.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot3.front"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      -380.0,
+      150.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot3.back",
+      "bookshelf.foot4.back",
+      "bookshelf.leg3_1.back",
+      "bookshelf.leg3_2.back",
+      "bookshelf.leg3_3.back",
+      "bookshelf.leg3_4.back",
+      "bookshelf.leg4_1.back",
+      "bookshelf.leg4_2.back",
+      "bookshelf.leg4_3.back",
+      "bookshelf.leg4_4.back",
+      "bookshelf.shelf1.back",
+      "bookshelf.shelf2.back",
+      "bookshelf.shelf3.back",
+      "bookshelf.shelf4.back",
+      "bookshelf.shelf5.back"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      -360.0,
+      -130.0,
+      -40.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot2.left"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      -360.0,
+      130.0,
+      -40.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot3.left"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      360.0,
+      -130.0,
+      -40.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot1.right"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      360.0,
+      130.0,
+      -40.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot4.right"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      380.0,
+      -110.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot1.back"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      380.0,
+      110.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot4.front"
+     ]
+    },
+    {
+     "area": 3200.0,
+     "centroid": [
+      380.0,
+      150.0,
+      -40.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot3.back",
+      "bookshelf.foot4.back",
+      "bookshelf.leg3_1.back",
+      "bookshelf.leg3_2.back",
+      "bookshelf.leg3_3.back",
+      "bookshelf.leg3_4.back",
+      "bookshelf.leg4_1.back",
+      "bookshelf.leg4_2.back",
+      "bookshelf.leg4_3.back",
+      "bookshelf.leg4_4.back",
+      "bookshelf.shelf1.back",
+      "bookshelf.shelf2.back",
+      "bookshelf.shelf3.back",
+      "bookshelf.shelf4.back",
+      "bookshelf.shelf5.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      -110.0,
+      196.75
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_1.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      -110.0,
+      572.25
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_2.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      -110.0,
+      947.75
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_3.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      -110.0,
+      1323.25
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_4.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      110.0,
+      196.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_1.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      110.0,
+      572.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_2.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      110.0,
+      947.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_3.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -380.0,
+      110.0,
+      1323.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_4.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      -130.0,
+      196.75
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_1.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      -130.0,
+      572.25
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_2.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      -130.0,
+      947.75
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_3.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      -130.0,
+      1323.25
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg1_4.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      130.0,
+      196.75
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_1.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      130.0,
+      572.25
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_2.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      130.0,
+      947.75
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_3.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      -360.0,
+      130.0,
+      1323.25
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg4_4.right"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      -130.0,
+      196.75
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_1.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      -130.0,
+      572.25
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_2.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      -130.0,
+      947.75
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_3.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      -130.0,
+      1323.25
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_4.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      130.0,
+      196.75
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_1.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      130.0,
+      572.25
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_2.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      130.0,
+      947.75
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_3.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      360.0,
+      130.0,
+      1323.25
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_4.left"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      -110.0,
+      196.75
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_1.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      -110.0,
+      572.25
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_2.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      -110.0,
+      947.75
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_3.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      -110.0,
+      1323.25
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg2_4.back"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      110.0,
+      196.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_1.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      110.0,
+      572.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_2.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      110.0,
+      947.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_3.front"
+     ]
+    },
+    {
+     "area": 14300.0,
+     "centroid": [
+      380.0,
+      110.0,
+      1323.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.leg3_4.front"
+     ]
+    },
+    {
+     "area": 156920.0,
+     "centroid": [
+      -400.0,
+      8.892174,
+      727.371909
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.right",
+      "bookshelf.foot2.right",
+      "bookshelf.foot3.right",
+      "bookshelf.leg1_1.left",
+      "bookshelf.leg1_2.left",
+      "bookshelf.leg1_3.left",
+      "bookshelf.leg1_4.left",
+      "bookshelf.leg4_1.left",
+      "bookshelf.leg4_2.left",
+      "bookshelf.leg4_3.left",
+      "bookshelf.leg4_4.left",
+      "bookshelf.shelf1.left",
+      "bookshelf.shelf2.left",
+      "bookshelf.shelf3.left",
+      "bookshelf.shelf4.left",
+      "bookshelf.shelf5.left"
+     ]
+    },
+    {
+     "area": 156920.0,
+     "centroid": [
+      400.0,
+      8.892174,
+      727.371909
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.left",
+      "bookshelf.foot1.left",
+      "bookshelf.foot4.left",
+      "bookshelf.leg2_1.right",
+      "bookshelf.leg2_2.right",
+      "bookshelf.leg2_3.right",
+      "bookshelf.leg2_4.right",
+      "bookshelf.leg3_1.right",
+      "bookshelf.leg3_2.right",
+      "bookshelf.leg3_3.right",
+      "bookshelf.leg3_4.right",
+      "bookshelf.shelf1.right",
+      "bookshelf.shelf2.right",
+      "bookshelf.shelf3.right",
+      "bookshelf.shelf4.right",
+      "bookshelf.shelf5.right"
+     ]
+    },
+    {
+     "area": 192800.0,
+     "centroid": [
+      0.0,
+      -150.0,
+      733.443983
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.foot1.front",
+      "bookshelf.foot2.front",
+      "bookshelf.leg1_1.front",
+      "bookshelf.leg1_2.front",
+      "bookshelf.leg1_3.front",
+      "bookshelf.leg1_4.front",
+      "bookshelf.leg2_1.front",
+      "bookshelf.leg2_2.front",
+      "bookshelf.leg2_3.front",
+      "bookshelf.leg2_4.front",
+      "bookshelf.shelf1.front",
+      "bookshelf.shelf2.front",
+      "bookshelf.shelf3.front",
+      "bookshelf.shelf4.front",
+      "bookshelf.shelf5.front"
+     ]
+    },
+    {
+     "area": 232637.88725,
+     "centroid": [
+      0.0,
+      -0.49628,
+      18.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf1.top"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      375.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf2.bottom"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      393.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf2.top"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      751.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf3.bottom"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      769.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf3.top"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      1126.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf4.bottom"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      1144.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf4.top"
+     ]
+    },
+    {
+     "area": 233600.0,
+     "centroid": [
+      0.0,
+      0.0,
+      1502.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.shelf5.bottom"
+     ]
+    },
+    {
+     "area": 237437.88725,
+     "centroid": [
+      0.0,
+      2.606772,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.front",
+      "bookshelf.shelf1.bottom"
+     ]
+    },
+    {
+     "area": 244800.0,
+     "centroid": [
+      0.0,
+      3.0,
+      1520.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.back",
+      "bookshelf.shelf5.top"
+     ]
+    },
+    {
+     "area": 257400.0,
+     "centroid": [
+      0.0,
+      150.0,
+      196.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.bottom"
+     ]
+    },
+    {
+     "area": 257400.0,
+     "centroid": [
+      0.0,
+      150.0,
+      572.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.bottom"
+     ]
+    },
+    {
+     "area": 257400.0,
+     "centroid": [
+      0.0,
+      150.0,
+      947.75
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.bottom"
+     ]
+    },
+    {
+     "area": 257400.0,
+     "centroid": [
+      0.0,
+      150.0,
+      1323.25
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.bottom"
+     ]
+    },
+    {
+     "area": 1216000.0,
+     "centroid": [
+      0.0,
+      156.0,
+      760.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "bookshelf.back_panel.top"
+     ]
+    }
+   ],
+   "path": "bookshelf",
+   "volume": 38542681.970497
+  }
+ ],
+ "features": {
+  "bookshelf.back_panel": "Box",
+  "bookshelf.cord": "Holes",
+  "bookshelf.foot1": "Box",
+  "bookshelf.foot2": "Box",
+  "bookshelf.foot3": "Box",
+  "bookshelf.foot4": "Box",
+  "bookshelf.leg1_1": "Box",
+  "bookshelf.leg1_2": "Box",
+  "bookshelf.leg1_3": "Box",
+  "bookshelf.leg1_4": "Box",
+  "bookshelf.leg2_1": "Box",
+  "bookshelf.leg2_2": "Box",
+  "bookshelf.leg2_3": "Box",
+  "bookshelf.leg2_4": "Box",
+  "bookshelf.leg3_1": "Box",
+  "bookshelf.leg3_2": "Box",
+  "bookshelf.leg3_3": "Box",
+  "bookshelf.leg3_4": "Box",
+  "bookshelf.leg4_1": "Box",
+  "bookshelf.leg4_2": "Box",
+  "bookshelf.leg4_3": "Box",
+  "bookshelf.leg4_4": "Box",
+  "bookshelf.shelf1": "Box",
+  "bookshelf.shelf2": "Box",
+  "bookshelf.shelf3": "Box",
+  "bookshelf.shelf4": "Box",
+  "bookshelf.shelf5": "Box"
+ }
+}

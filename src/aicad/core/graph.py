@@ -1,9 +1,12 @@
 """Feature-graph nodes and lazy references. Pure Python: nothing here
 touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
+import dataclasses
 import sys
 from dataclasses import dataclass
 
+from aicad.core.pattern import PatternMixin
+from aicad.core.units import value_text
 from aicad.errors import AicadError, UnknownRoleError, caller_source
 from aicad.measure_parse import PROPERTIES
 from aicad.refs.tags import Tag, between
@@ -30,6 +33,7 @@ _WHY = {
     "name": ("it is the node's own name", "label"),
     "owner": ("it is the part the node belongs to", "holder"),
     "path": ("it is the node's dotted path", "route"),
+    "origin": ("it is every node's own origin datum", "base"),
 }
 
 # The names `measure` reads as a property at the end of a path
@@ -47,6 +51,16 @@ _WHY["process"] = ("it is the part's manufacturing process: set it as a string c
                    'e.g. process = "fdm"', "my_process")
 _WHY["material"] = ("it is the part's material: set it as a string class attribute, e.g. material = \"pla\"",
                     "my_material")
+
+# The methods that place a part (spec §3.3): `self.child.at(...)` must
+# always mean the method, so no feature, child, port, param or attribute of
+# a part may take these names. `kind` (a read-only property, "part" or
+# "assembly") is reserved as any property is.
+PLACEMENT_NAMES = frozenset({"at", "on", "at_each"})
+_WHY["at"] = ("it places a part: .at(x, y, z)", "at_pos")
+_WHY["on"] = ("it places a part: .on(ref)", "on_ref")
+_WHY["at_each"] = ("it places copies of a part: .at_each(poses)", "at_each_pose")
+_WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
 
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:
@@ -120,19 +134,26 @@ def _definition_source(cls: type) -> str | None:
 
 @dataclass(frozen=True, eq=False)
 class Ref:
-    """A lazy reference to faces: `self.base.top`, `self.shell.inner(ref)`."""
+    """A lazy reference to faces: `self.base.top`, `self.shell.inner(ref)`,
+    `self.pocket.side["+u"]` (`key`: a sketch edge's key) and, for a
+    pattern instance, `index`. A ref with `key` or `index` left None names
+    every key or instance (`Tag.matches`)."""
 
     node: Node
     role: str
     source: "Ref | tuple[Ref, Ref] | None" = None
+    key: str | int | None = None
+    index: int | None = None
 
     @property
     def tag(self) -> Tag:
         if self.source is None:
-            return Tag(self.node, self.role)
-        if isinstance(self.source, tuple):
-            return Tag(self.node, self.role, between(self.source[0].tag, self.source[1].tag))
-        return Tag(self.node, self.role, self.source.tag)
+            source = None
+        elif isinstance(self.source, tuple):
+            source = between(self.source[0].tag, self.source[1].tag)
+        else:
+            source = self.source.tag
+        return Tag(self.node, self.role, source, key=self.key, index=self.index)
 
     def refs(self) -> list["Ref"]:
         """This ref plus every ref it is derived from."""
@@ -143,9 +164,90 @@ class Ref:
         return str(self.tag)
 
 
-class Feature(Node):
+@dataclass(frozen=True, eq=False)
+class SideRef(Ref):
+    """An operation's `side`: every side face, and subscriptable by a
+    sketch edge key, `feature.side["+u"]` (a `Ref` with that `key`). The
+    feature (`node`) checks the key: `node._side(key, index)`."""
+
+    def __getitem__(self, key) -> Ref:
+        return self.node._side(key, self.index)
+
+
+@dataclass(frozen=True, eq=False)
+class SelectorRef(Ref):
+    """A scoped world selector, `feat.face("-z")` (spec §3.4, §5.2): the
+    one face role of `node` (of instance `index`, or of every instance of a
+    pattern) whose nominal normal is closest to `direction`, in the part's
+    own axes as modelled, within 45deg. It is resolved where it is used,
+    against the owning part's local body (`kernel.evaluate.concrete_ref`),
+    and is then an ordinary role `Ref`. `text` is how the direction reads
+    (`"-z"`, or the rounded unit tuple); `role` is `face(<text>)`, which no
+    face carries, so an unresolved selector can never match a face.
+    `whole` is the set selector (`standoffs.face(+z)`) an instance
+    selector was expanded from by `.on(pattern)`, whose one role every
+    instance shares."""
+
+    direction: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    text: str = "+z"
+    whole: "SelectorRef | None" = None
+
+    def __str__(self) -> str:
+        feature = str(self.node) if self.index is None else f"{self.node}[{self.index}]"
+        return f"{feature}.face({self.text})"
+
+
+def _selector(feature: "Feature", direction: object, index: int | None) -> SelectorRef:
+    from aicad.core.directions import DIRECTIONS, direction as unit, direction_name  # directions imports graph
+
+    try:
+        v = unit(direction, "face() direction", caller_source())
+    except ModelError as err:
+        err.path = feature.path
+        raise
+    text = direction if isinstance(direction, str) and direction in DIRECTIONS else direction_name(v)
+    return SelectorRef(feature, f"face({text})", index=index, direction=v, text=text)
+
+
+def _paired(names: list[str]) -> list[str]:
+    """`names` with each `x[+k]` directly followed by `x[-k]` written once
+    as `x[±k]`: `side[+u], side[-u]` reads `side[±u]`."""
+    out, i = [], 0
+    while i < len(names):
+        name, after = names[i], names[i + 1] if i + 1 < len(names) else None
+        head, bracket, key = name.partition("[+")
+        if bracket and after == f"{head}[-{key}":
+            out.append(f"{head}[±{key}")
+            i += 2
+            continue
+        out.append(name)
+        i += 1
+    return out
+
+
+def role_listing(feature: "Feature") -> str:
+    """The roles an unknown-role message and `inspect` list (spec §3.4):
+    the names the class declares (`ROLES`: a Box's or Cylinder's aliases,
+    the vocabulary 1d code writes), then, after `also`, every other name its
+    roles answer to (`role_names()`: canonical, keyed sides spelled out,
+    `+k`/`-k` pairs as `±k`). `top, bottom, front, back, left, right; also
+    start, end, side[±u], side[±v]`; `none` for a feature with no roles."""
+    declared = list(type(feature).ROLES)
+    also = [name for name in feature.role_names() if name not in declared]
+    text = ", ".join(declared) or "none"
+    return f"{text}; also {', '.join(_paired(also))}" if also else text
+
+
+class Feature(Node, PatternMixin):
     """A step in a part's feature timeline. Subclasses list their face roles
-    in ROLES; `feature.<role>` returns a Ref."""
+    in ROLES; `feature.<role>` returns a Ref.
+
+    A feature placed `.at_each(poses)` or `.on(pattern)` (a `Holes`
+    `.through()` several faces) is a pattern (spec §3.5): one node with
+    `count` instances, `feature[i]` one of them (a `FeatureInstance`),
+    `feature[a:b]` a list, and `feature.<role>` the set over every
+    instance. `pattern_count` is None for a feature that is not a pattern
+    (its `count` is 1)."""
 
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the
@@ -169,16 +271,98 @@ class Feature(Node):
     def __getattr__(self, name: str) -> Ref:
         if name in type(self).ROLES:
             return Ref(self, name)
-        roles = ", ".join(type(self).ROLES) or "none"
         raise UnknownRoleError(
-            f"{type(self).__name__} has no face '{name}' (faces: {roles})", path=self.path, source=caller_source()
+            f"{type(self).__name__} has no face '{name}' (faces: {role_listing(self)})", path=self.path,
+            source=caller_source(),
         )
 
     def inputs(self) -> list[Ref]:
         """Refs this feature consumes; they must belong to the same part."""
         return []
 
+    # --- patterns (spec §3.5) --------------------------------------------------------------------
+
+    @property
+    def pattern_count(self) -> int | None:
+        """The number of instances of a pattern; None when this feature is
+        not one."""
+        return None
+
+    @property
+    def count(self) -> int:
+        """The number of instances: 1 for a feature that is not a pattern."""
+        n = self.pattern_count
+        return 1 if n is None else n
+
+    def __getitem__(self, index):
+        if self.pattern_count is None:
+            raise UnknownRoleError(
+                f"{self.path} is not a pattern, so it has no [{value_text(index)}]: use its roles directly "
+                f"({self.path}.<role>), or place it with .at_each() or .on(<pattern>)",
+                source=caller_source(),
+            )
+        return PatternMixin.__getitem__(self, index)
+
+    def __iter__(self):
+        if self.pattern_count is None:
+            # iter() and `for` need a TypeError for a non-iterable
+            raise TypeError(f"{self.path} is not a pattern; only a pattern's instances can be iterated")  # builtin-ok
+        return PatternMixin.__iter__(self)
+
+    def _instance(self, i: int) -> "FeatureInstance":
+        return FeatureInstance(self, i)
+
+    def face(self, direction: "str | tuple") -> SelectorRef:
+        """The scoped selector `feat.face("-z")` (spec §3.4): the one face
+        role of this feature (of every instance, for a pattern) whose
+        nominal normal is closest to `direction` (`"+x"` ... `"-z"`, or a
+        non-zero `(x, y, z)`) in the part's own axes, within 45deg; none, or
+        two equally close, is `reference-cardinality` when it is used. A
+        method, so `face` stays free as a derived role (`round.face[a, b]`)."""
+        return _selector(self, direction, None)
+
+    def role_names(self) -> list[str]:
+        """Every face role of this feature by name, keyed sides spelled out
+        (`side[+u]`): `ROLES` unless a feature knows more."""
+        return list(type(self).ROLES)
+
+    def aliases(self) -> dict[str, str]:
+        """Alternative role names, alias -> canonical (none yet)."""
+        return {}
+
     def check_complete(self) -> None:
         """Raise ModelError if a required input was never given (e.g. Holes
         without `.through()`). Called once `build()` is done, so inputs may be
         set after the feature is assigned."""
+
+
+@dataclass(frozen=True)
+class FeatureInstance:
+    """One instance of a feature pattern, `standoffs[2]`: its roles are the
+    pattern's with `index` set (`standoffs[2].top` is
+    `Ref(standoffs, "top", index=2)`, `side["+u"]` keyed as well)."""
+
+    feature: Feature
+    index: int
+
+    @property
+    def path(self) -> str:
+        return f"{self.feature.path}[{self.index}]"
+
+    def __str__(self) -> str:
+        return self.path
+
+    def face(self, direction: "str | tuple") -> SelectorRef:
+        """This instance's scoped selector, `posts[2].face("-z")`."""
+        return _selector(self.feature, direction, self.index)
+
+    def __getattr__(self, name: str) -> Ref:
+        if name.startswith("_"):
+            raise AttributeError(name)  # builtin-ok: copy, pickle and dataclasses probe private names
+        ref = getattr(self.feature, name)
+        if isinstance(ref, Ref) and ref.index is None and ref.source is None:
+            return dataclasses.replace(ref, index=self.index)
+        raise UnknownRoleError(
+            f"{self.path} has no face '{name}' (faces: {role_listing(self.feature)})", path=self.path,
+            source=caller_source(),
+        )

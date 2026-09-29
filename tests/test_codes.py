@@ -106,43 +106,43 @@ def test_a_part_without_build_is_missing_build():
 # --- mates -----------------------------------------------------------------------------------------
 
 
-def test_mate_outside_build_is_bad_mate():
+def test_mate_outside_build_is_bad_joint():
     a = Plate()
-    assert _code(lambda: mate(a.top, a.bottom)) == "bad-mate"
+    assert _code(lambda: mate(a.top, a.bottom)) == "bad-joint"
 
 
-def test_mating_a_part_to_itself_is_bad_mate():
+def test_mating_a_part_to_itself_is_bad_joint():
     def build(self):
         self.a = Plate()
         mate(self.a.top, self.a.bottom)
 
-    assert _code(_record(build)) == "bad-mate"
+    assert _code(_record(build)) == "bad-joint"
 
 
-def test_mating_a_placed_part_again_is_bad_mate():
+def test_mating_a_placed_part_again_is_bad_joint():
     def build(self):
         self.a, self.b, self.c = Plate(), Plate(), Plate()
         mate(self.a.top, self.c.bottom)
         mate(self.b.top, self.c.bottom)
 
-    assert _code(_record(build)) == "bad-mate"
+    assert _code(_record(build)) == "bad-joint"
 
 
-def test_mating_a_non_port_is_bad_mate():
+def test_mating_a_non_port_is_bad_joint():
     def build(self):
         self.a, self.b = Plate(), Plate()
         mate(self.a.top, 42)
 
-    assert _code(_record(build)) == "bad-mate"
+    assert _code(_record(build)) == "bad-joint"
 
 
-def test_a_mate_cycle_is_mate_cycle():
+def test_a_mate_cycle_is_joint_cycle():
     def build(self):
         self.a, self.b = Plate(), Plate()
         mate(self.a.top, self.b.bottom)
         mate(self.b.top, self.a.bottom)
 
-    assert _code(lambda: evaluate(_record(build)())) == "mate-cycle"
+    assert _code(lambda: evaluate(_record(build)())) == "joint-cycle"
 
 
 # --- allow() ---------------------------------------------------------------------------------------
@@ -227,9 +227,17 @@ def test_every_model_error_raise_names_its_code():
 
 
 @pytest.mark.parametrize("code", [
-    "bad-mate", "mate-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
+    "bad-joint", "joint-cycle", "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
-    "not-a-check", "unsupported-check",
+    "not-a-check", "unsupported-check", "invalid-sketch",
 ])
 def test_the_new_codes_stop_the_build(code):
     assert code in STOPPING
+
+
+def test_the_mate_codes_are_gone_from_the_source():
+    """`bad-mate` and `mate-cycle` were renamed `bad-joint` and `joint-cycle`
+    with no alias (spec §3.7)."""
+    for path in SRC.rglob("*.py"):
+        text = path.read_text()
+        assert "bad-mate" not in text and "mate-cycle" not in text, path

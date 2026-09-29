@@ -65,3 +65,147 @@ def assert_frames_on_faces(part, tol=1e-6):
             assert all(abs(a - b) <= tol for a, b in zip(normal, frame.n)), f"{tag}: face normal {normal} != {frame.n}"
             offset = sum((c - o) * n for c, o, n in zip(centroid(key.face), frame.origin, frame.n))
             assert abs(offset) <= tol * max(1.0, *map(abs, frame.origin)), f"{tag}: face is {offset} off its frame plane"
+
+
+# --- M2a: extrude and cut faces (spec §8.8, "start / end / side[key]", "cut operations") -------
+
+
+def _sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _unit(a):
+    length = _dot(a, a) ** 0.5
+    return tuple(x / length for x in a)
+
+
+def _line_of(edge):
+    """(point, direction) of a straight edge, or None for a curved one."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Line
+
+    curve = BRepAdaptor_Curve(edge)
+    if curve.GetType() != GeomAbs_Line:
+        return None
+    line = curve.Line()
+    p, d = line.Location(), line.Direction()
+    return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
+
+
+def _assert_on_plane(face, point, normal, what, tol=1e-6):
+    n = plane_normal(face)
+    assert abs(abs(_dot(n, normal)) - 1) <= tol, f"{what}: normal {n} is not along {normal}"
+    offset = _dot(_sub(centroid(face), point), normal)
+    assert abs(offset) <= tol * max(1.0, *map(abs, point)), f"{what}: face is {offset} off its plane"
+
+
+def assert_keyed_sides_on_edge_planes(result, sf, feature):
+    """Each planar `side[k]` face of `feature` lies in the plane its sketch
+    edge `k` (the edge `sf.edges[k]` maps to) sweeps: the edge's line,
+    swept along the sketch normal n. This checks the *history*, that the
+    face tagged `side[k]` is the one swept from edge `k` and stays on its
+    plane; it does not check what a key means (that `+u` is the edge at
+    the +u side): the key → edge map is `sketch_face`'s, tested in
+    `test_prism_spike.py`."""
+    from aicad.refs.tags import Tag
+
+    n = sf.frame.n
+    for key, edge in sf.edges.items():
+        line = _line_of(edge)
+        if line is None:
+            continue
+        point, direction = line
+        normal = _unit(_cross(direction, n))
+        for face_key in result.table.faces_with(Tag(feature, "side", key=key)):
+            assert is_planar(face_key.face), f"{feature}.side[{key}] of a straight edge is curved"
+            _assert_on_plane(face_key.face, point, normal, f"{feature}.side[{key}]")
+
+
+def assert_start_end_on_sketch_planes(result, feature, frame, start_dn, end_dn):
+    """`feature`'s `start` faces lie on the sketch plane (`frame` moved
+    `start_dn` along n) facing −n, and its `end` faces on the plane moved
+    `end_dn`, facing +n (an add's far face, or a cut's floor). A None
+    offset checks nothing for that role."""
+    from aicad.refs.tags import Tag
+
+    for role, dn, sign in (("start", start_dn, -1), ("end", end_dn, 1)):
+        if dn is None:
+            continue
+        point = frame.point(dn=dn)
+        for key in result.table.faces_with(Tag(feature, role)):
+            assert is_planar(key.face), f"{feature}.{role} is curved"
+            n = plane_normal(key.face)
+            assert _dot(n, frame.n) == pytest.approx(sign, abs=1e-6), f"{feature}.{role} faces {n}"
+            _assert_on_plane(key.face, point, frame.n, f"{feature}.{role}")
+
+
+def material_over_opening(before, sf, gap=1e-3) -> bool:
+    """Whether `before` has material standing on the sketch region, just
+    above its plane (a boss over part of a pocket's opening). Only there can
+    a cut keep a face of its tool's `start`: the covered part of the
+    opening, a ceiling under the overhang (fuzz regression
+    `pocket_under_a_boss_keeps_tool_start`)."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    from aicad.kernel.ops import extrude
+
+    slab = extrude("probe", sf, gap)
+    return volume(BRepAlgoAPI_Common(before.shape, slab.shape).Shape()) > 1e-9
+
+
+def material_over(part, face, direction, gap=1e-3, grid=15) -> bool:
+    """Whether `part` has material just beyond the planar `face` along
+    `direction`: some point of a `grid` x `grid` sample of the face's
+    interior, moved `gap` along `direction`, lies inside `part`. It
+    classifies points rather than intersecting a thin slab with `part`:
+    OCCT can return an empty Common for a slab that plainly overlaps it
+    (fuzz regression `ceiling_on_a_slanted_side_slab_probe_misses`)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt, gp_Pnt2d
+    from OCP.TopAbs import TopAbs_IN
+
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    surface = BRepAdaptor_Surface(face)
+    for i in range(grid):
+        for j in range(grid):
+            uv = gp_Pnt2d(u0 + (u1 - u0) * (i + 0.5) / grid, v0 + (v1 - v0) * (j + 0.5) / grid)
+            if BRepClass_FaceClassifier(face, uv, 1e-9).State() != TopAbs_IN:
+                continue
+            p = surface.Value(uv.X(), uv.Y())
+            q = gp_Pnt(p.X() + gap * direction[0], p.Y() + gap * direction[1], p.Z() + gap * direction[2])
+            if BRepClass3d_SolidClassifier(part.shape, q, 1e-7).State() == TopAbs_IN:
+                return True
+    return False
+
+
+def assert_no_tool_start(before, result, sf, feature):
+    """A cut removes only material below its sketch plane, so its tool's
+    `start` (the sketch face) never ends up anywhere but on that plane: any
+    face of it left is the part of the opening that material stands over,
+    lying on the sketch plane, facing −n, with `before`'s material just
+    above it. With nothing over the opening it has no face, and is not even
+    a known tag. Each face is judged by itself (`material_over`), not by a
+    slab over the whole opening (`material_over_opening`), whose OCCT
+    Common can miss the material."""
+    from aicad.refs.tags import Tag
+
+    tag = Tag(feature, "start")
+    faces = result.table.faces_with(tag)
+    assert faces or not result.table.is_known(tag), f"{feature}.start is known but has no face"
+    n = sf.frame.n
+    for key in faces:
+        assert is_planar(key.face), f"{feature}.start is curved"
+        assert _dot(plane_normal(key.face), n) == pytest.approx(-1, abs=1e-6), f"{feature}.start does not face -n"
+        _assert_on_plane(key.face, sf.frame.origin, n, f"{feature}.start")
+        assert material_over(before, key.face, n), f"{feature}.start survived the cut with no material over it"

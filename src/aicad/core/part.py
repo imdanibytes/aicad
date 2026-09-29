@@ -1,6 +1,7 @@
 """`Part`: the one modelling concept (like torch's nn.Module). Parameters are
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
+import dataclasses
 import inspect
 import re
 import sys
@@ -8,9 +9,14 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 
-from aicad.core.graph import MEASURE_NAMES, PART_ATTRIBUTES, EncapsulationError, Feature, ModelError, Node, Ref, reserved_name_error
-from aicad.core.units import Angle, Length, Quantity, require
-from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING
+from aicad.core.graph import (
+    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref,
+    reserved_name_error,
+)
+from aicad.core.pattern import PatternMixin, poses as _poses
+from aicad.core.placement import Placement, _offset, pattern_targets
+from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
+from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile, recording_reads
 
@@ -48,17 +54,25 @@ def _stage(stage: str, part: "Part") -> None:
 
 @dataclass(frozen=True, eq=False)
 class Port:
-    """A named interface a part exposes to its parent: a face ref. A
-    forwarded port (`via` set) re-exposes a direct child's own port under a
-    new name; `ref` is copied from that child port, so resolution never has
-    to know forwarding happened. `hardware` optionally names a catalog item
-    (e.g. a `Bolt`) this port mates with."""
+    """A named interface a part exposes to its parent (spec §3.2): a frame.
+    `ref` is a face ref (`kind` `"face"`: the face's nominal frame), a datum
+    or origin (`"datum"`), a `Datum.frame` (`"frame"`), or a `Holes`
+    feature (`"pattern"`, a hole-pattern port, spec §3.6: its frame at the
+    centroid of the hole centres, with the centres as points; `face`, when
+    set, is the parallel face the port sits on instead of the drilled
+    plane). A forwarded port (`via` set) re-exposes a direct child's own
+    port under a new name; `ref`, `kind` and `face` are copied from that
+    child port, so resolution never has to know forwarding happened.
+    `hardware` optionally names a catalog item (e.g. a `Bolt`) this port
+    joins with."""
 
     owner: "Part"
     name: str
-    ref: Ref
+    ref: object
     via: "Port | None" = None
     hardware: object | None = None
+    kind: str = "face"
+    face: Ref | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -67,15 +81,45 @@ class Port:
         return f"{self.owner.path}.{self.name}"
 
 
-@dataclass(frozen=True)
-class Mate:
-    """Place `moving.owner` so its port face sits on `anchor`'s port face."""
+# How a joint message names a kind of joint end (spec §3.6).
+_KIND_NOUN = {"pattern": "a hole pattern", "face": "a face", "datum": "a datum", "frame": "a frame"}
 
-    anchor: Port
+# The `bad-joint` message of a pattern joint with an in-plane offset (spec §3.6).
+PATTERN_OFFSET = ("a hole-pattern joint takes only an n offset (a spacer's gap); a u or v offset would pull the "
+                  "holes out of line")
+
+
+def relative_name(part: "Part", value: object) -> str:
+    """A port or datum as a message of `part`'s joints names it (spec
+    §3.6): its path relative to `part` (`case.board`)."""
+    text = str(value)
+    prefix = f"{part.path}."
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
+@dataclass(frozen=True)
+class Joint:
+    """`joint(anchor, moving, offset, turn, flip)` (spec §3.6): place
+    `moving`'s part so its port frame lands on `anchor`'s frame at `offset`
+    = (u, v, n) mm in the anchor frame, facing it (or coinciding with it,
+    `flip`), turned `turn` degrees about the anchor's n. `anchor` is a
+    `Port`, or a `Datum`/`DatumRef` of the part that records the joint.
+    `_how` is the spelling that made it (`"joint()"`, or the deprecated
+    `"mate()"`) and `_source` its line."""
+
+    anchor: object
     moving: Port
+    offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    turn: float = 0.0
+    flip: bool = False
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
+        object.__setattr__(self, "_how", "joint()")
+
+
+# The 1d name of a joint (a `mate()` is a joint with no offset, turn or flip).
+Mate = Joint
 
 
 def _snake(name: str) -> str:
@@ -144,6 +188,7 @@ class Part(Node):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        cls._reserved = cls._reserved | PLACEMENT_NAMES
         cls._source = _class_source(cls)
         # The module object the class was defined in, while it runs: the
         # build cache keys on the bytes that module executed, and refuses a
@@ -178,10 +223,24 @@ class Part(Node):
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
-        object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
+        # How the parent places this part (`.at()` / `.on()`, spec §3.3): a
+        # `Placement`, or None (it sits on its owner's origin, or a mate
+        # moves it). `_placed_by` is `(".at()" | ".on()", source)` once set.
+        object.__setattr__(self, "_placement", None)
+        object.__setattr__(self, "_placed_by", None)
+        # `((how, source), second source)` of a second placement made before
+        # the part was assigned: `bad-joint` once assigned, naming its path.
+        object.__setattr__(self, "_placed_twice", None)
+        # `(pattern, index)` for an instance of a part pattern (spec §3.5),
+        # else None.
+        object.__setattr__(self, "_pattern", None)
+        # `deprecated` warnings (spec §3.7) this part's last successful
+        # record() found: `aicad.build()` reports them, even on a failed build.
+        object.__setattr__(self, "_deprecations", [])
         # What a failed `record()` had registered before its `build()`
         # raised: `(features, children, ports)`, kept for `aicad.tree` (the
         # partial tree of a failed build). None when the last record did not
@@ -235,6 +294,188 @@ class Part(Node):
             return self._name or _snake(type(self).__name__)
         return f"{self._owner.path}.{self._name}"
 
+    @property
+    def origin(self):
+        """This part's origin datum (`aicad.core.datums.Origin`): the
+        identity frame in its own coordinates, path `<part>.origin`. Made
+        once, lazily; never in `features`, and `origin` is a reserved name."""
+        origin = self.__dict__.get("_origin")
+        if origin is None:
+            from aicad.core.datums import Origin  # datums imports this module
+
+            origin = Origin.of(self)
+            object.__setattr__(self, "_origin", origin)
+        return origin
+
+    @property
+    def kind(self) -> str:
+        """`"part"` or `"assembly"` (spec §3.1, §4.3); a deprecated `Part`
+        with child parts reads `"part"`. Reserved, as every property is."""
+        return "part"
+
+    # --- placement by the parent (spec §3.3) ----------------------------------------------------
+
+    def at(self, x: Quantity, y: Quantity, z: Quantity = 0 * mm, turn: Quantity = 0 * deg) -> "Part":
+        """Place this child with its origin at (x, y, z) in its owner's
+        origin frame, turned `turn` about +z: `.on(<owner>.origin,
+        offset=(x, y), lift=z, turn=turn)`. Returns the part, so
+        `self.right = Bracket().at(600*mm, 0*mm, 0*mm)` reads as one line."""
+        source = caller_source()
+        placement = Placement(
+            None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
+            require(turn, "angle", "turn", source).value, source,
+        )
+        return self._place(placement, ".at()")
+
+    def on(
+        self, ref: object, offset: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), lift: Quantity = 0 * mm,
+        turn: Quantity = 0 * deg,
+    ) -> "Part":
+        """Place this child with its origin frame on `ref`'s frame,
+        co-directed (its +x, +y, +z on the frame's u, v, n), moved `offset`
+        along u and v and `lift` along n, then turned `turn` about n. `ref`
+        is the owner's origin or one of its datums, or a direct child's port
+        (spec §3.3). Returns the part."""
+        from aicad.core.datums import DatumPattern  # datums imports this module
+
+        source = caller_source()
+        if ref is None:
+            raise ModelError(
+                f"{self.path}.on() needs a frame (a datum, the owner's origin or a child's port), or a pattern of "
+                "them, got None", code="bad-feature-args", source=source,
+            )
+        targets = pattern_targets(list(ref) if isinstance(ref, tuple) else ref, source)
+        placement = Placement(
+            ref, _offset(offset, source), to_mm(lift, "lift", source), require(turn, "angle", "turn", source).value,
+            source, targets=targets,
+        )
+        if targets is not None:
+            return self._pattern_of(placement, ".on()")
+        return self._place(placement, ".on()")
+
+    def at_each(self, poses: list) -> "PartPattern":
+        """A pattern of this part (spec §3.5): one instance per pose, `(u,
+        v)`, `(u, v, n)` or `Pose(u, v, n, turn)`, in the owner's origin
+        frame, or after `.on(ref)` in `ref`'s frame from the `.on()` point.
+        Assigning it (`self.posts = Post().at_each(poses)`) adds instances
+        `posts[0]` ... `posts[n-1]`, copies of this part (its prototype)."""
+        source = caller_source()
+        got = tuple(_poses(poses, "at_each", source))
+        base = self.__dict__.get("_placement") or Placement(None, source=source)
+        return self._pattern_of(dataclasses.replace(base, poses=got, source=source), ".at_each()")
+
+    def _pattern_of(self, placement: Placement, how: str) -> "PartPattern":
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
+                path=self.path, code="bad-joint", source=placement.source,
+            )
+        if self._owner is not None:
+            raise ModelError(
+                f"{self.path} is already assigned, so it cannot become a pattern; make the pattern from a new part, "
+                f"as in self.<name> = {type(self).__name__}(...){how.removesuffix('()')}(...)",
+                path=self.path, code="bad-feature-args", source=placement.source,
+            )
+        placed = self.__dict__.get("_placed_by")
+        if how == ".on()" and placed is not None:
+            raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
+                             code="bad-joint", source=placement.source)
+        return PartPattern(self, placement, how)
+
+    def _place(self, placement, how: str) -> "Part":
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
+                path=self.path, code="bad-joint", source=placement.source,
+            )
+        placed = self.__dict__.get("_placed_by")
+        if placed is not None:
+            if self._owner is None:
+                # Not assigned yet (`Brk().at(...).at(...)`): reported at assignment, under its path.
+                object.__setattr__(self, "_placed_twice", (placed, placement.source))
+                return self
+            raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
+                             code="bad-joint", source=placement.source)
+        owner = self._owner
+        if owner is not None:
+            if owner._recorded and _recording.get() is not owner:
+                raise ModelError(
+                    f"cannot place {self.path} after {owner.path} was recorded; place it in {owner.path}'s build()",
+                    path=self.path, code="frozen-part", source=placement.source,
+                )
+            jointed = next((j for j in owner._joints if moved_child(owner, j.moving) is self), None)
+            if jointed is not None:
+                raise ModelError(f"{self.path} is already placed (by {jointed._how} at {jointed._source})",
+                                 path=self.path, code="bad-joint", source=placement.source)
+        object.__setattr__(self, "_placement", placement)
+        object.__setattr__(self, "_placed_by", (how, placement.source))
+        if owner is not None:
+            owner._check_placement(self)
+        return self
+
+    def _check_placement(self, child: "Part") -> None:
+        """`child`'s `.on()` target must be a frame this part may use: its
+        own origin, datum or face, its own port, or a direct child's port
+        (not `child`'s own). A child's face, datum or origin, or anything
+        deeper, is `encapsulation` (spec §3.2)."""
+        from aicad.core.datums import Datum, DatumRef, Origin, _shown
+
+        placement = child._placement
+        ref, source = placement.ref, placement.source
+        what = f"{child.path} is placed on {ref}"
+        if ref is None:
+            return
+        if isinstance(ref, Port):
+            if ref.owner is not self and ref.owner._owner is None:
+                raise ModelError(
+                    f"{what}: {ref.owner.path} is not assigned yet; assign it to self.<name> before placing on its "
+                    "ports", path=child.path, code="unassigned-feature", source=source,
+                )
+            if ref.owner is not self and ref.owner._owner is not self:
+                raise EncapsulationError(
+                    f"{what}, which is internal to {ref.owner.path}; only a port of a direct child of {self.path} "
+                    "can place a child", path=child.path, source=source,
+                )
+            if moved_child(self, ref) is child:
+                raise ModelError(f"cannot place {child.path} on its own port {ref}", path=child.path,
+                                 code="bad-joint", source=source)
+            return
+        if isinstance(ref, (Datum, DatumRef)):
+            datum = ref.datum if isinstance(ref, DatumRef) else ref
+            owner = datum._owner
+            if owner is None:
+                raise ModelError(f"{what}: assign that datum to self.<name> first", path=child.path,
+                                 code="unassigned-feature", source=source)
+            if owner is not self:
+                if isinstance(datum, Origin) and owner._owner is self and (port := _origin_port(owner)) is not None:
+                    # `self.b.on(self.a.origin)`: the port `a` declared on its origin
+                    object.__setattr__(child, "_placement", dataclasses.replace(placement, ref=port))
+                    return self._check_placement(child)
+                if isinstance(datum, Origin):
+                    why = (f"a parent places a child by that child's own origin, and uses another part's frames "
+                           f"only through its ports: use a port of {owner.path}, or declare "
+                           f"self.port(\"origin\", self.origin) in {type(owner).__name__}")
+                else:
+                    ports = ", ".join(owner.ports) or "none"
+                    why = f"use one of its ports ({ports})"
+                raise EncapsulationError(f"{what}, which is internal to {owner.path}; {why}", path=child.path,
+                                         source=source)
+            return
+        if isinstance(ref, Ref):
+            owner = ref.node._owner
+            if owner is self:
+                return
+            if owner is None:
+                raise ModelError(f"{what}: assign that feature to self.<name> first", path=child.path,
+                                 code="unassigned-feature", source=source)
+            ports = ", ".join(owner.ports) or "none"
+            raise EncapsulationError(f"{what}, which is internal to {owner.path}; use one of its ports ({ports})",
+                                     path=child.path, source=source)
+        raise ModelError(
+            f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
+            f"got {_shown(ref)}", path=child.path, code="bad-feature-args", source=source,
+        )
+
     def build(self) -> None:
         raise ModelError(f"{type(self).__name__} must define build()", code="missing-build", source=self._source)
 
@@ -256,6 +497,7 @@ class Part(Node):
             object.__setattr__(self, "_recorded", True)
             object.__setattr__(self, "_data_deps", [])
             object.__setattr__(self, "_partial", None)
+            object.__setattr__(self, "_deprecations", [])
             # Catalog helpers read the active profile while recording, so the
             # recorded graph depends on it: see `recorded_under()`.
             object.__setattr__(self, "_profile", active_profile())
@@ -274,6 +516,7 @@ class Part(Node):
                 # What the recorded graph was made from, to spot an in-place
                 # change (a list param appended to) that setattr cannot see.
                 object.__setattr__(self, "_input_snapshot", self._inputs())
+                object.__setattr__(self, "_deprecations", self._find_deprecations())
             except BaseException:
                 object.__setattr__(
                     self, "_partial", (list(self._features), dict(self._children), dict(self._ports))
@@ -283,6 +526,24 @@ class Part(Node):
             finally:
                 _recording.reset(token)
         return self
+
+    def _find_deprecations(self) -> list[Diagnostic]:
+        """One `deprecated` warning at the class line for a `Part` (not an
+        `Assembly`) that recorded child parts (spec §3.1, §3.7), and one at
+        each line that called `mate()`."""
+        out = []
+        if not isinstance(self, Assembly) and self._children:
+            name, cls = self.path, type(self).__name__
+            if any(isinstance(f, _body_features()) for f in self._features):
+                message = (f"{name} has a body and child parts: move the body into its own Part and make {name} "
+                           "an Assembly")
+            else:
+                message = f"{name} is a Part with child parts and no body: declare it class {cls}(Assembly)"
+            out.append(Diagnostic(WARNING, "deprecated", name, f"{message} {_PART_CHILDREN_REMOVED}",
+                                  source=type(self)._source))
+        sources = dict.fromkeys(j._source for j in self._joints if j._how == "mate()")
+        out += [Diagnostic(WARNING, "deprecated", self.path, MATE_DEPRECATED, source=src) for src in sources]
+        return out
 
     def _inputs(self) -> tuple:
         """`repr()`s of what recording read besides the source: params,
@@ -324,16 +585,17 @@ class Part(Node):
     def _reset(self) -> None:
         for feature in self._features:
             object.__setattr__(feature, "_frozen", False)
-        for name in [f._name for f in self._features] + list(self._children):
+        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children]:
             self.__dict__.pop(name, None)
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
-        object.__setattr__(self, "_mates", [])
+        object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
+        object.__setattr__(self, "_deprecations", [])
         self.__dict__.pop("_profile_reads", None)
 
     def _check_timeline(self) -> None:
@@ -346,6 +608,10 @@ class Part(Node):
             feature.check_complete()
             for ref in feature.inputs():
                 self._check_local(ref, f"{feature.path} uses", feature._source)
+                if isinstance(ref, Port):
+                    continue  # a child's port (an assembly datum): placed before the datum is evaluated
+                if ref.node is self.__dict__.get("_origin"):
+                    continue  # the part's own origin precedes every feature
                 if position.get(id(ref.node), i) >= i:
                     raise ModelError(
                         f"{feature.path} uses {ref}, which is not earlier in the timeline", code="timeline-order",
@@ -372,7 +638,7 @@ class Part(Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
-        if isinstance(value, (Feature, Part)) and not name.startswith("_"):
+        if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
             if name in self.__dict__:
@@ -388,13 +654,28 @@ class Part(Node):
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
                 )
+            if isinstance(self, Assembly) and isinstance(value, _body_features()):
+                raise ModelError(
+                    f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
+                    "Part and add that part here",
+                    path=f"{self.path}.{name}", code="assembly-feature", source=caller_source(),
+                )
             object.__setattr__(value, "_name", name)
             object.__setattr__(value, "_owner", self)
             if isinstance(value, Feature):
                 for ref in value.inputs():
                     self._check_local(ref, f"{value.path} uses", value._source)
                 self._features.append(value)
+            elif isinstance(value, PartPattern):
+                self._add_instances(value)
             else:
+                twice = value.__dict__.get("_placed_twice")
+                if twice is not None:
+                    (how, first), second = twice
+                    raise ModelError(f"{value.path} is already placed (by {how} at {first})", path=value.path,
+                                     code="bad-joint", source=second)
+                if value._placement is not None:
+                    self._check_placement(value)
                 self._children[name] = value
                 overrides = _overrides.get()
                 if overrides is not None:
@@ -403,6 +684,31 @@ class Part(Node):
               and _recording.get() is not self):
             self._external[name] = value
         object.__setattr__(self, name, value)
+
+    def _add_instances(self, pattern: "PartPattern") -> None:
+        """Register one child per instance of `pattern` (just assigned):
+        `<name>[i]`, a fresh copy of the prototype placed by placement i,
+        overrides applied as to any child (a whole-pattern key applies to
+        every instance)."""
+        twice = pattern.prototype.__dict__.get("_placed_twice")
+        if twice is not None:
+            (how, first), second = twice
+            raise ModelError(f"{pattern.path} is already placed (by {how} at {first})", path=pattern.path,
+                             code="bad-joint", source=second)
+        overrides = _overrides.get()
+        for i, placement in pattern.placement.instances():
+            instance = _copy_of(pattern.prototype)
+            object.__setattr__(instance, "_name", f"{pattern._name}[{i}]")
+            object.__setattr__(instance, "_owner", self)
+            object.__setattr__(instance, "_pattern", (pattern, i))
+            object.__setattr__(instance, "_placement", placement)
+            object.__setattr__(instance, "_placed_by", (pattern._how, placement.source))
+            if placement.ref is not None:
+                self._check_placement(instance)
+            self._children[instance._name] = instance
+            pattern.instances.append(instance)
+            if overrides is not None:
+                overrides.apply(instance)
 
     def __getattr__(self, name: str):
         # Only reached for missing attributes: features/ports not yet recorded.
@@ -418,36 +724,53 @@ class Part(Node):
         raise UnknownRoleError(f"{self.path} has no feature, part, or port '{name}' ({listed})", source=caller_source())
 
     def _check_local(self, ref: Ref, what: str, source: str | None) -> None:
+        if isinstance(ref, Port):  # only an Assembly's datum takes one (`datums.frame_refs`)
+            if ref.owner is not self and ref.owner._owner is not self:
+                raise EncapsulationError(
+                    f"{what} {ref}, which is internal to {ref.owner.path}; use a port of a direct child", source=source
+                )
+            return
         owner = ref.node._owner
         if owner is None:
             raise ModelError(
                 f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
             )
         if owner is not self:
-            port = next((p for p in owner._ports.values() if p.ref.tag == ref.tag), None)
+            port = (next((p for p in owner._ports.values() if isinstance(p.ref, Ref) and p.ref.tag == ref.tag),
+                         None) if isinstance(ref, Ref) else None)
             if port is not None and owner._owner is self:
                 # `self.child.port.ref`: the face of a child's port; features
                 # never use a child's faces, and `.ref` is no way around that.
                 raise EncapsulationError(
                     f"{what} {ref}, the face of port {port} of the child part {owner.path}; a feature can only use "
-                    f"{self.path}'s own faces: place {owner.path} with mate() instead",
+                    f"{self.path}'s own faces: place {owner.path} with joint() instead",
                     source=source,
                 )
-            ports = ", ".join(owner._ports)
+            ports = ", ".join(owner.ports)
             raise EncapsulationError(
                 f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",
                 source=source,
             )
 
-    def port(self, name: str, ref: "Ref | Port", *, hardware: object | None = None) -> Port:
+    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None) -> Port:
+        """Declare port `name` (spec §3.2): a frame the parent may use. `ref`
+        is a face ref (a role or a scoped selector: kind `"face"`), a datum,
+        a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
+        (`"frame"`), or a direct child's port (forwarded, keeping its kind).
+        A `Holes` feature is a hole-pattern port (`"pattern"`, spec §3.6):
+        its frame at the centroid of the hole centres on the drilled plane,
+        or, with `face=`, on that parallel face the holes pass through (a
+        through hole's far side: `face=self.board.bottom`). Anything else is
+        `bad-port`, as is `face=` on anything but a hole pattern."""
         source = caller_source()
-        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
+        if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
         if name in self._ports:
             raise DuplicateNameError(f"port '{name}' is already defined", path=self.path, source=source)
         # One namespace per part: `self.<name>` and a dotted path must name
         # one thing, so a port cannot share a feature's, child's or param's name.
-        clash = next((f for f in self._features if f._name == name), None) or self._children.get(name)
+        clash = (next((f for f in self._features if f._name == name), None) or self._children.get(name)
+                 or (self.__dict__.get(name) if isinstance(self.__dict__.get(name), PartPattern) else None))
         if clash is not None or name in self._param_specs:
             what, kind = (("a feature", "features") if isinstance(clash, Feature) else
                           ("a child part", "parts") if clash is not None else ("a parameter", "parameters"))
@@ -465,11 +788,47 @@ class Part(Node):
             # A forwarded port carries the hardware of the port it forwards,
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded)
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face)
             return self._ports[name]
-        self._check_local(ref, f"port {self.path}.{name} uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware)
+        kind, local = self._port_kind(name, ref, source)
+        if face is not None and kind != "pattern":
+            raise ModelError(f"face= is for a hole-pattern port (a Holes feature), got {_what(ref)}",
+                             path=f"{self.path}.{name}", code="bad-port", source=source)
+        self._check_local(local, f"port {self.path}.{name} uses", source)
+        if face is not None:
+            if not isinstance(face, Ref):
+                raise ModelError(
+                    f"face= must be one planar face of {self.path} parallel to the drilled plane, like "
+                    f"self.board.bottom, got {_what(face)}",
+                    path=f"{self.path}.{name}", code="bad-port", source=source,
+                )
+            self._check_local(face, f"port {self.path}.{name} face= uses", source)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face)
         return self._ports[name]
+
+    def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
+        """The kind of a port on `ref`, and the reference whose owner the
+        encapsulation check reads (a datum's `DatumRef`)."""
+        from aicad.core.datums import Datum, DatumPattern, DatumRef  # datums imports this module
+
+        path = f"{self.path}.{name}"
+        if isinstance(ref, DatumPattern):
+            raise ModelError(
+                f"port() takes one frame; {ref.path} is a pattern of {ref.count} datums: use {ref.name}[i]",
+                path=path, code="bad-port", source=source,
+            )
+        if isinstance(ref, (Datum, DatumRef)):
+            datum = ref.datum if isinstance(ref, DatumRef) else ref
+            return ("frame" if datum.kind == "frame" else "datum"), (ref if isinstance(ref, DatumRef)
+                                                                     else DatumRef(datum, None))
+        if isinstance(ref, Ref):
+            return "face", ref
+        from aicad.core.features import Holes  # features imports this module
+
+        if isinstance(ref, Holes):
+            return "pattern", ref.wall  # the encapsulation check reads the feature's owner
+        raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
+                         code="bad-port", source=source)
 
     def allow(self, code: str, reason: str | None = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
@@ -528,8 +887,93 @@ class Part(Node):
         return dict(self.record()._ports)
 
     @property
-    def mates(self) -> list[Mate]:
-        return list(self.record()._mates)
+    def joints(self) -> list[Joint]:
+        """The joints (and deprecated mates) this part's `build()` recorded, in order."""
+        return list(self.record()._joints)
+
+    @property
+    def mates(self) -> list[Joint]:
+        """`joints`, by its 1d name."""
+        return self.joints
+
+
+def _copy_of(part: Part) -> Part:
+    """An unassigned, unrecorded copy of `part`: same class, params and
+    external state (as `aicad._build._fresh_copy`), unplaced."""
+    copy = type(part)(**part.params())
+    object.__setattr__(copy, "_call_source", part._call_source)
+    for name, value in part._external.items():
+        setattr(copy, name, value)
+    return copy
+
+
+class PartPattern(PatternMixin):
+    """A pattern of one part class (spec §3.5), from `Part.at_each(poses)`
+    or `Part.on(pattern)`: `prototype` is the part it was made from, and
+    once assigned to `self.<name>`, `instances` are its copies `<name>[0]`
+    ... in index order (`pattern[i]`). Every instance has the prototype's
+    params: one class, one set of params, one cache key, so the body is
+    built once. `placement` is the pattern's placement (poses or targets)."""
+
+    _NOUN = "instances"
+
+    def __init__(self, prototype: Part, placement: Placement, how: str):
+        self.prototype = prototype
+        self.placement = placement
+        self._how = how
+        self._source = placement.source
+        self._name: str | None = None
+        self._owner: Part | None = None
+        self.instances: list[Part] = []
+
+    @property
+    def count(self) -> int:
+        return self.placement.count
+
+    @property
+    def name(self) -> str | None:
+        return self._name
+
+    @property
+    def owner(self) -> Part | None:
+        """The part the pattern is assigned to, or None."""
+        return self._owner
+
+    @property
+    def path(self) -> str:
+        if self._owner is None:
+            return f"{self._name or _snake(type(self.prototype).__name__)}"
+        return f"{self._owner.path}.{self._name}"
+
+    def _instance(self, i: int) -> Part:
+        if self._owner is None:
+            raise ModelError(
+                f"{self.path}: assign the pattern to self.<name> before using its instances",
+                code="unassigned-feature", source=caller_source(),
+            )
+        return self.instances[i]
+
+    def _again(self, method: str):
+        raise ModelError(
+            f"{self.path} is already a pattern (by {self._how} at {self._source}); .{method}() cannot follow it: "
+            "place the part first, then add the poses, as in Post().on(frame).at_each(poses)",
+            code="bad-feature-args", source=caller_source(),
+        )
+
+    def at_each(self, *args, **kwargs):
+        self._again("at_each")
+
+    def on(self, *args, **kwargs):
+        self._again("on")
+
+    def at(self, *args, **kwargs):
+        self._again("at")
+
+    def __str__(self) -> str:
+        return self.path
+
+    def __repr__(self) -> str:
+        return f"<PartPattern {self.path}: {self.count} x {type(self.prototype).__name__}>"
 
 
 def _example(value) -> str:
@@ -555,7 +999,7 @@ def class_state(cls: type, render=repr) -> list[list]:
     return out
 
 
-def mate_target(part: "Part", port: Port) -> "Part | None":
+def moved_child(part: "Part", port: Port) -> "Part | None":
     """Which of `part`'s direct children `port` ultimately moves, following
     any forwarding declared at `part`'s own level (a port forwarded by
     `self.port(name, self.child.some_port)` has `owner is part`, so it takes
@@ -579,50 +1023,231 @@ def _hardware_text(hardware: object) -> str:
     return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
 
 
-def mate(anchor: Port, moving: Port) -> None:
-    """Inside `build()`: move `moving`'s part so its port face sits flush on
-    `anchor`'s port face (normals opposed, face centres coincident). `anchor`
-    is a port of `part` itself (its own body stays fixed) or of a direct
-    child; `moving` must be a port of a direct child, possibly forwarded.
-    Each child can be moved by at most one mate. If both ports declare
-    hardware, it must take the same bolt (an M3 bolt mates with an
-    M3_HEATSET insert), or it is a `port-mismatch`."""
-    part, source = _recording.get(), caller_source()
+def _what(value: object) -> str:
+    """A value as a joint or port message shows it: a named node as `the
+    Box 'base'`, an unnamed one by its type, a ref or port by its path,
+    anything else by repr."""
+    from aicad.core.datums import DatumRef  # datums imports this module
+    from aicad.core.graph import Node
+
+    if isinstance(value, Node):
+        name = getattr(value, "_name", None)
+        return f"the {type(value).__name__} '{name}'" if name else f"a {type(value).__name__}"
+    if isinstance(value, (Ref, Port, DatumRef)):
+        return str(value)
+    return repr(value)
+
+
+def _origin_port(child: "Part") -> "Port | None":
+    """The port `child` declared on its own origin (`self.port("origin",
+    self.origin)`, spec §3.2), or None: a parent reaches a child's origin
+    only through it."""
+    origin = child.__dict__.get("_origin")
+    if origin is None:
+        return None
+    return next((p for p in child.ports.values() if p.via is None and p.ref is origin), None)
+
+
+def _joint_end(part: "Part", value: object, end: str, how: str, source: str | None) -> object:
+    """`value` as a joint's `anchor` or `moving`: a port as itself; a datum
+    of `part` (anchor only) as itself; a direct child's origin as the port
+    that child declared on it. Anything else is `bad-joint`, and a child's
+    face, datum or origin that is not a port is `encapsulation`."""
+    from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
+
+    if isinstance(value, Port):
+        return value
+    if isinstance(value, (Datum, DatumRef)):
+        datum = value.datum if isinstance(value, DatumRef) else value
+        owner = datum._owner
+        if isinstance(value, DatumPattern):
+            raise ModelError(
+                f"{how} needs one frame; {value.path} is a pattern of {value.count} datums: use {value.name}[i]",
+                path=part.path, code="bad-joint", source=source,
+            )
+        if owner is None:
+            raise ModelError(f"{how} uses {value}: assign that datum to self.<name> first", path=part.path,
+                             code="unassigned-feature", source=source)
+        if owner is part:
+            if end == "moving":
+                raise EncapsulationError(
+                    f"{how} needs moving to be a port of one of {part.path}'s children, got {value}",
+                    path=part.path, source=source,
+                )
+            return value
+        if isinstance(datum, Origin) and owner._owner is part:
+            port = _origin_port(owner)
+            if port is not None:
+                return port
+            raise EncapsulationError(
+                f"{how} uses {value}, the origin of the child part {owner.path}; a parent uses a child's origin "
+                f"only through a port: declare self.port(\"origin\", self.origin) in {type(owner).__name__}",
+                path=part.path, source=source,
+            )
+        ports = ", ".join(owner.ports) or "none"
+        raise EncapsulationError(
+            f"{how} uses {value}, which is internal to {owner.path}; use one of its ports ({ports})",
+            path=part.path, source=source,
+        )
+    if isinstance(value, Ref):
+        owner = value.node._owner
+        if owner is not None and owner is not part:
+            ports = ", ".join(owner.ports) or "none"
+            raise EncapsulationError(
+                f"{how} takes ports or datums, got {value}, which is internal to {owner.path}; use one of its "
+                f"ports ({ports})",
+                path=part.path, source=source,
+            )
+        raise ModelError(
+            f"{how} takes ports or datums, got the face {value}; declare a port on it (self.port(name, {value}))",
+            path=part.path, code="bad-joint", source=source,
+        )
+    raise ModelError(f"{how} takes ports or datums, got {_what(value)}", path=part.path, code="bad-joint",
+                     source=source)
+
+
+def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None) -> None:
+    """Record a joint made by `how` (`"joint()"` or `"mate()"`) at `source`."""
+    verb = how.removesuffix("()")
+    part = _recording.get()
     if part is None:
-        raise ModelError("mate() can only be called inside build()", code="bad-mate", source=source)
-    for p in (anchor, moving):
-        if not isinstance(p, Port):
-            raise ModelError(f"mate() takes ports, got {p}", path=part.path, code="bad-mate", source=source)
+        raise ModelError(f"{how} can only be called inside build()", code="bad-joint", source=source)
+    anchor = _joint_end(part, anchor, "anchor", how, source)
+    moving = _joint_end(part, moving, "moving", how, source)
 
     def target(port: Port) -> "Part | None":
-        owner = mate_target(part, port)
+        owner = moved_child(part, port)
         if owner is not None and owner._owner is not part:
             raise EncapsulationError(
-                f"mate() needs ports of {part.path} or its children, got {port}", path=part.path, source=source
+                f"{how} needs ports of {part.path} or its children, got {port}", path=part.path, source=source
             )
         return owner
 
-    anchor_child, moving_child = target(anchor), target(moving)
+    anchor_child = target(anchor) if isinstance(anchor, Port) else None
+    moving_child = target(moving)
     if moving_child is None:
         raise EncapsulationError(
-            f"mate() needs moving to be a port of one of {part.path}'s children, got {moving}",
+            f"{how} needs moving to be a port of one of {part.path}'s children, got {moving}",
             path=part.path,
             source=source,
         )
     if anchor_child is moving_child:
         raise ModelError(
-            f"cannot mate {moving_child.path} to itself", path=part.path, code="bad-mate", source=source
+            f"cannot {verb} {moving_child.path} to itself", path=part.path, code="bad-joint", source=source
         )
-    if any(mate_target(part, m.moving) is moving_child for m in part._mates):
+    placed = moving_child.__dict__.get("_placed_by")
+    if placed is not None:
         raise ModelError(
-            f"{moving_child.path} is already placed by another mate", path=part.path, code="bad-mate",
-            source=source,
+            f"{moving_child.path} is already placed (by {placed[0]} at {placed[1]})", path=moving_child.path,
+            code="bad-joint", source=source,
         )
-    if anchor.hardware is not None and moving.hardware is not None and _bolt(anchor.hardware) != _bolt(moving.hardware):
+    earlier = next((j for j in part._joints if moved_child(part, j.moving) is moving_child), None)
+    if earlier is not None:
         raise ModelError(
-            f"{anchor} ({_hardware_text(anchor.hardware)}) mated to {moving} ({_hardware_text(moving.hardware)})",
+            f"{moving_child.path} is already placed by another {earlier._how.removesuffix('()')} "
+            f"({earlier._how} at {earlier._source})",
+            path=part.path, code="bad-joint", source=source,
+        )
+    anchor_hw = anchor.hardware if isinstance(anchor, Port) else None
+    if anchor_hw is not None and moving.hardware is not None and _bolt(anchor_hw) != _bolt(moving.hardware):
+        raise ModelError(
+            f"{anchor} ({_hardware_text(anchor_hw)}) {'mated' if verb == 'mate' else 'joined'} to {moving} "
+            f"({_hardware_text(moving.hardware)})",
             path=part.path,
             code="port-mismatch",
             source=source,
         )
-    part._mates.append(Mate(anchor, moving))
+    if not isinstance(offset, (tuple, list)) or len(offset) != 3:
+        raise ModelError(
+            f"{how} offset must be (u, v, n), three lengths like (0*mm, 0*mm, 2*mm), got {value_text(offset)}",
+            path=part.path, code="bad-joint", source=source,
+        )
+    if not isinstance(flip, bool):
+        raise ModelError(f"{how} flip must be True or False, got {value_text(flip)}", path=part.path, code="bad-joint",
+                         source=source)
+    offset = tuple(to_mm(c, f"{verb} offset {axis}", source) for c, axis in zip(offset, "uvn"))
+    anchor_kind = anchor.kind if isinstance(anchor, Port) else "datum"
+    if (anchor_kind == "pattern") != (moving.kind == "pattern"):
+        # A pattern port joins only a pattern port (spec §3.6).
+        raise ModelError(
+            f"{relative_name(part, anchor)} is {_KIND_NOUN[anchor_kind]}; {relative_name(part, moving)} is "
+            f"{_KIND_NOUN[moving.kind]}",
+            path=part.path, code="port-mismatch", source=source,
+        )
+    if moving.kind == "pattern" and (offset[0] != 0 or offset[1] != 0):
+        raise ModelError(PATTERN_OFFSET, path=part.path, code="bad-joint", source=source)
+    got = Joint(anchor, moving, offset, 0.0 if turn is None else require(turn, "angle", f"{verb} turn", source).value,
+                flip)
+    object.__setattr__(got, "_source", source)
+    object.__setattr__(got, "_how", how)
+    # A pattern joint without `turn=` takes its one candidate turn, or is
+    # `ambiguous-joint` (spec §3.6): evaluation needs to know it was not given.
+    object.__setattr__(got, "_turn_given", turn is not None)
+    part._joints.append(got)
+
+
+def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity | None = None,
+          flip: bool = False) -> None:
+    """Inside an assembly's `build()` (or a deprecated `Part` with
+    children): place the child that owns port `moving` so its frame lands
+    on `anchor`'s frame (spec §3.6). By default the frames face each other:
+    `moving`'s origin lands on `anchor`'s point `offset` = (u, v, n), in
+    the anchor frame, with n -> -n, v kept and u -> -u; `turn` then turns
+    it about the anchor's n (counterclockwise seen from n); `flip=True`
+    makes the frames coincide instead. `anchor` is a port or datum of the
+    part itself, or a port of a direct child; `moving` is a direct child's
+    port, possibly forwarded (a child's origin works once the child
+    declares `self.port("origin", self.origin)`). Each child is placed at
+    most once (`bad-joint`). If both ports declare hardware, it must take
+    the same bolt, or it is a `port-mismatch`.
+
+    Two hole-pattern ports (and only two: a pattern jointed to anything
+    else is `port-mismatch`) join where the moving holes land on the
+    anchor's, within 1e-3 mm, at `offset` = (0, 0, gap) only (an in-plane
+    offset is `bad-joint`). Without `turn=`, a pattern that fits at one
+    turn takes it, and one that fits at several is `ambiguous-joint`
+    (`turn` omitted means 0deg for any other joint)."""
+    _joint(anchor, moving, offset, turn, flip, "joint()", caller_source())
+
+
+def mate(anchor: Port, moving: Port) -> None:
+    """Deprecated (spec §3.7): `joint(anchor, moving)`, which means the same.
+    Each call site reports one `deprecated` warning; removed in M3."""
+    _joint(anchor, moving, (0 * mm, 0 * mm, 0 * mm), 0 * deg, False, "mate()", caller_source())
+
+
+# The `deprecated` message of `mate()` (spec §3.7).
+MATE_DEPRECATED = "mate() is deprecated: use joint(), which means the same (mate() is removed in M3)"
+
+
+# The tail of every `deprecated` message for a `Part` with child parts.
+_PART_CHILDREN_REMOVED = "(a Part with child parts is an error from M3)"
+
+
+class Assembly(Part):
+    """A node with no body of its own (spec §3.1): its `build()` records
+    child parts and sub-assemblies, places them (`.at()`, `.on()`, `mate()`
+    until `joint()`), and may declare params, datums (from its own origin,
+    its own datums or a child's port), ports, checks and allows. Recording
+    a body feature (`BODY_FEATURES`) is `assembly-feature`. A subclass of
+    `Part`, so everything that takes a part takes an assembly."""
+
+    @property
+    def kind(self) -> str:
+        return "assembly"
+
+
+def _body_features() -> tuple[type, ...]:
+    """The feature types that make or change a body (spec §3.1): an
+    `Assembly` records none of them. M2b adds `Revolve`, `Loft`, `Split`
+    and `Draft`."""
+    from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell  # features imports this module
+
+    return (Extrude, Holes, Fillet, Chamfer, Shell)  # Box and Cylinder are Extrudes
+
+
+def __getattr__(name: str):
+    # `BODY_FEATURES`, resolved on first use: `aicad.core.features` imports this module.
+    if name == "BODY_FEATURES":
+        return _body_features()
+    raise UnknownRoleError(f"module {__name__!r} has no attribute {name!r}")  # also an AttributeError

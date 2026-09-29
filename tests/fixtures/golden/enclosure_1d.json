@@ -1,0 +1,861 @@
+{
+ "describe": [
+  {
+   "bounds": [
+    -25.0,
+    -15.0,
+    8.0,
+    25.0,
+    15.0,
+    9.6
+   ],
+   "faces": [
+    {
+     "area": 18.598229,
+     "centroid": [
+      -21.5,
+      -11.5,
+      8.8
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.pcb.mounting.wall"
+     ]
+    },
+    {
+     "area": 18.598229,
+     "centroid": [
+      -21.5,
+      11.5,
+      8.8
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.pcb.mounting.wall"
+     ]
+    },
+    {
+     "area": 18.598229,
+     "centroid": [
+      21.5,
+      -11.5,
+      8.8
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.pcb.mounting.wall"
+     ]
+    },
+    {
+     "area": 18.598229,
+     "centroid": [
+      21.5,
+      11.5,
+      8.8
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.pcb.mounting.wall"
+     ]
+    },
+    {
+     "area": 48.0,
+     "centroid": [
+      -25.0,
+      0.0,
+      8.8
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.left"
+     ]
+    },
+    {
+     "area": 48.0,
+     "centroid": [
+      25.0,
+      0.0,
+      8.8
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.right"
+     ]
+    },
+    {
+     "area": 80.0,
+     "centroid": [
+      0.0,
+      -15.0,
+      8.8
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.front"
+     ]
+    },
+    {
+     "area": 80.0,
+     "centroid": [
+      0.0,
+      15.0,
+      8.8
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.back"
+     ]
+    },
+    {
+     "area": 1456.991597,
+     "centroid": [
+      0.0,
+      0.0,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.bottom"
+     ]
+    },
+    {
+     "area": 1456.991597,
+     "centroid": [
+      0.0,
+      0.0,
+      9.6
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.pcb.board.top"
+     ]
+    }
+   ],
+   "path": "enclosure.pcb",
+   "volume": 2331.186555
+  },
+  {
+   "bounds": [
+    -30.0,
+    -20.0,
+    0.0,
+    30.0,
+    20.0,
+    24.6
+   ],
+   "faces": [
+    {
+     "area": 71.628313,
+     "centroid": [
+      -21.5,
+      -11.5,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.insert1.wall"
+     ]
+    },
+    {
+     "area": 71.628313,
+     "centroid": [
+      -21.5,
+      11.5,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.insert2.wall"
+     ]
+    },
+    {
+     "area": 71.628313,
+     "centroid": [
+      21.5,
+      -11.5,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.insert3.wall"
+     ]
+    },
+    {
+     "area": 71.628313,
+     "centroid": [
+      21.5,
+      11.5,
+      5.15
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.insert4.wall"
+     ]
+    },
+    {
+     "area": 131.946891,
+     "centroid": [
+      -21.5,
+      -11.5,
+      5.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.standoff1.side"
+     ]
+    },
+    {
+     "area": 131.946891,
+     "centroid": [
+      -21.5,
+      11.5,
+      5.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.standoff2.side"
+     ]
+    },
+    {
+     "area": 131.946891,
+     "centroid": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.center_post.side"
+     ]
+    },
+    {
+     "area": 131.946891,
+     "centroid": [
+      21.5,
+      -11.5,
+      5.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.standoff3.side"
+     ]
+    },
+    {
+     "area": 131.946891,
+     "centroid": [
+      21.5,
+      11.5,
+      5.0
+     ],
+     "normal": null,
+     "surface": "GeomAbs_Cylinder",
+     "tags": [
+      "enclosure.case.standoff4.side"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      -21.5,
+      -11.5,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.insert1.bottom"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      -21.5,
+      11.5,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.insert2.bottom"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      21.5,
+      -11.5,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.insert3.bottom"
+     ]
+    },
+    {
+     "area": 12.566371,
+     "centroid": [
+      21.5,
+      11.5,
+      2.3
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.insert4.bottom"
+     ]
+    },
+    {
+     "area": 25.918139,
+     "centroid": [
+      -21.5,
+      -11.5,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.standoff1.top"
+     ]
+    },
+    {
+     "area": 25.918139,
+     "centroid": [
+      -21.5,
+      11.5,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.standoff2.top"
+     ]
+    },
+    {
+     "area": 25.918139,
+     "centroid": [
+      21.5,
+      -11.5,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.standoff3.top"
+     ]
+    },
+    {
+     "area": 25.918139,
+     "centroid": [
+      21.5,
+      11.5,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.standoff4.top"
+     ]
+    },
+    {
+     "area": 38.48451,
+     "centroid": [
+      0.0,
+      0.0,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.center_post.top"
+     ]
+    },
+    {
+     "area": 384.0,
+     "centroid": [
+      0.0,
+      0.0,
+      24.6
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.rim"
+     ]
+    },
+    {
+     "area": 813.6,
+     "centroid": [
+      -28.0,
+      0.0,
+      13.3
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.inner[enclosure.case.body.left]"
+     ]
+    },
+    {
+     "area": 813.6,
+     "centroid": [
+      28.0,
+      0.0,
+      13.3
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.inner[enclosure.case.body.right]"
+     ]
+    },
+    {
+     "area": 984.0,
+     "centroid": [
+      -30.0,
+      0.0,
+      12.3
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.body.left"
+     ]
+    },
+    {
+     "area": 984.0,
+     "centroid": [
+      30.0,
+      0.0,
+      12.3
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.body.right"
+     ]
+    },
+    {
+     "area": 1265.6,
+     "centroid": [
+      0.0,
+      -18.0,
+      13.3
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.inner[enclosure.case.body.front]"
+     ]
+    },
+    {
+     "area": 1265.6,
+     "centroid": [
+      0.0,
+      18.0,
+      13.3
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.inner[enclosure.case.body.back]"
+     ]
+    },
+    {
+     "area": 1476.0,
+     "centroid": [
+      0.0,
+      -20.0,
+      12.3
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.body.front"
+     ]
+    },
+    {
+     "area": 1476.0,
+     "centroid": [
+      0.0,
+      20.0,
+      12.3
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.body.back"
+     ]
+    },
+    {
+     "area": 1823.57745,
+     "centroid": [
+      0.0,
+      0.0,
+      2.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.cavity.inner[enclosure.case.body.bottom]"
+     ]
+    },
+    {
+     "area": 2400.0,
+     "centroid": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.case.body.bottom"
+     ]
+    }
+   ],
+   "path": "enclosure.case",
+   "volume": 14346.42205
+  },
+  {
+   "bounds": [
+    -30.0,
+    -20.0,
+    21.6,
+    30.0,
+    20.0,
+    26.6
+   ],
+   "faces": [
+    {
+     "area": 80.0,
+     "centroid": [
+      -30.0,
+      0.0,
+      25.6
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.right"
+     ]
+    },
+    {
+     "area": 80.0,
+     "centroid": [
+      30.0,
+      0.0,
+      25.6
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.left"
+     ]
+    },
+    {
+     "area": 106.2,
+     "centroid": [
+      -27.7,
+      0.0,
+      23.1
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.lip.right"
+     ]
+    },
+    {
+     "area": 106.2,
+     "centroid": [
+      27.7,
+      0.0,
+      23.1
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.lip.left"
+     ]
+    },
+    {
+     "area": 120.0,
+     "centroid": [
+      0.0,
+      -20.0,
+      25.6
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.front"
+     ]
+    },
+    {
+     "area": 120.0,
+     "centroid": [
+      0.0,
+      20.0,
+      25.6
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.back"
+     ]
+    },
+    {
+     "area": 166.2,
+     "centroid": [
+      0.0,
+      -17.7,
+      23.1
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.lip.front"
+     ]
+    },
+    {
+     "area": 166.2,
+     "centroid": [
+      0.0,
+      17.7,
+      23.1
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.lip.back"
+     ]
+    },
+    {
+     "area": 438.84,
+     "centroid": [
+      0.0,
+      0.0,
+      24.6
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.top"
+     ]
+    },
+    {
+     "area": 1961.16,
+     "centroid": [
+      0.0,
+      0.0,
+      21.6
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.lip.top"
+     ]
+    },
+    {
+     "area": 2400.0,
+     "centroid": [
+      0.0,
+      0.0,
+      26.6
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "surface": "GeomAbs_Plane",
+     "tags": [
+      "enclosure.lid.plate.bottom"
+     ]
+    }
+   ],
+   "path": "enclosure.lid",
+   "volume": 10683.48
+  }
+ ],
+ "features": {
+  "enclosure.case.body": "Box",
+  "enclosure.case.cavity": "Shell",
+  "enclosure.case.center_post": "Cylinder",
+  "enclosure.case.insert1": "Holes",
+  "enclosure.case.insert2": "Holes",
+  "enclosure.case.insert3": "Holes",
+  "enclosure.case.insert4": "Holes",
+  "enclosure.case.standoff1": "Cylinder",
+  "enclosure.case.standoff2": "Cylinder",
+  "enclosure.case.standoff3": "Cylinder",
+  "enclosure.case.standoff4": "Cylinder",
+  "enclosure.lid.lip": "Box",
+  "enclosure.lid.plate": "Box",
+  "enclosure.pcb.board": "Box",
+  "enclosure.pcb.mounting": "Holes"
+ }
+}

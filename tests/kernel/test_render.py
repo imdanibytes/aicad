@@ -269,3 +269,172 @@ def test_failed_build_has_nothing_to_render():
     assert result.built is None
     with pytest.raises(AicadError):
         render(result)
+
+
+# --- triads for datums and frame ports (M2a Task 11, spec §6) --------------------------------------------------
+
+SCENE = Path(__file__).parents[1] / "fixtures" / "projects" / "m2a_scene"
+RED, GREEN, BLUE = (lambda p: p[0] > 180 and p[1] < 90 and p[2] < 90,
+                    lambda p: p[1] > 130 and p[0] < 90 and p[2] < 110,
+                    lambda p: p[2] > 180 and p[0] < 100 and p[1] < 130)
+
+
+@pytest.fixture(scope="module")
+def shelf():
+    from aicad import build_file
+
+    result = build_file("parts/scene.py:Bookshelf", root=SCENE)
+    assert result.ok, str(result)
+    return result
+
+
+def _colours_near(view: RenderedView, point, radius: int) -> set[str]:
+    x, y = (int(round(c)) for c in view.to_pixel(point))
+    patch = _pixels(view)[max(0, y - radius): y + radius + 1, max(0, x - radius): x + radius + 1].reshape(-1, 3)
+    return {name for name, test in (("red", RED), ("green", GREEN), ("blue", BLUE)) if any(test(p) for p in patch)}
+
+
+@pytest.mark.parametrize("path, origin", [
+    ("bookshelf.levels[2]", (0.0, 0.0, 408.0)),  # a datum
+    ("bookshelf.back", (0.0, 200.0, 0.0)),  # a frame port
+    ("bookshelf.case.board", (0.0, 0.0, 8.0)),  # a hole-pattern port
+])
+def test_a_frame_is_drawn_as_a_triad_at_its_origin(shelf, path, origin):
+    (plain,) = render(shelf, views=("iso",), size=(500, 400))
+    (lit,) = render(shelf, views=("iso",), size=(500, 400), highlight=[path])
+    assert _colours_near(lit, origin, 30) == {"red", "green", "blue"}
+    assert _colours_near(plain, origin, 30) == set()  # none of the three without the highlight
+
+
+def test_the_triad_axes_point_along_u_v_and_n(shelf):
+    """Each axis is about 12% of the view's extent: the u axis of the level
+    (+x) is red about that far along +x of its origin, n (+z) blue above."""
+    (view,) = render(shelf, views=("front",), size=(600, 600), highlight=["bookshelf.levels[3]"])
+    x0, y0 = view.to_pixel((0.0, 0.0, 612.0))
+    pixels = _pixels(view)
+    right = [RED(pixels[int(round(y0)), int(round(x0)) + d]) for d in range(8, 40)]
+    up = [BLUE(pixels[int(round(y0)) - d, int(round(x0))]) for d in range(8, 40)]
+    assert sum(right) > 20 and sum(up) > 20
+
+
+def test_a_whole_datum_pattern_draws_every_datum(shelf):
+    (view,) = render(shelf, views=("iso",), size=(500, 400), highlight=["bookshelf.levels"])
+    for z in (0.0, 204.0, 408.0, 612.0):
+        assert "blue" in _colours_near(view, (0.0, 0.0, z), 30)
+
+
+def test_an_unknown_highlight_path_is_bad_render_args(shelf):
+    with pytest.raises(AicadError) as err:
+        render(shelf, views=("iso",), size=(100, 100), highlight=["bookshelf.levelz[2]"])
+    assert err.value.code == "bad-render-args"
+    assert "bookshelf.levels" in err.value.message
+
+
+def test_a_feature_pattern_instance_highlights_its_faces():
+    from aicad import build_file
+
+    case = build_file("parts/scene.py:Case", root=SCENE)
+    (plain,) = render(case, views=("top",), size=(400, 300))
+    (lit,) = render(case, views=("top",), size=(400, 300), highlight=["case.standoffs[1]"])
+    # standoff 1 at (21.5, -11.5): its top ring, 1.5mm out from the insert's axis
+    ring = (21.5 + 2.5, -11.5, 8.0)
+    assert _red_near(_pixels(lit), lit.to_pixel(ring)) and not _red_near(_pixels(plain), plain.to_pixel(ring))
+    other = (-21.5 + 2.5, -11.5, 8.0)
+    assert not _red_near(_pixels(lit), lit.to_pixel(other))
+
+
+def test_labels_name_each_triad_in_the_legend(shelf):
+    (view,) = render(shelf, views=("iso",), size=(700, 500), labels=True,
+                     highlight=["bookshelf.levels[1]", "bookshelf.back"])
+    triads = [line for line in view.legend if "triad" in line]
+    faces = [m for m in view.markers if m.face >= 0]
+    k = len(faces)  # after the numbered faces' lines, before the ones not visible
+    assert triads == [f"{len(faces) + 1}  bookshelf.levels[1]  triad: u red, v green, n blue",
+                      f"{len(faces) + 2}  bookshelf.back  triad: u red, v green, n blue"]
+    assert view.legend[k:k + 2] == tuple(triads)
+    # two frames at one point (a datum and the port on it) get markers apart
+    (both,) = render(shelf, views=("iso",), size=(700, 500), labels=True,
+                     highlight=["bookshelf.levels[2]", "bookshelf.mid"])
+    a, b = [m for m in both.markers if m.face == -1]
+    assert (a.x - b.x) ** 2 + (a.y - b.y) ** 2 >= 17 ** 2
+    first = next(m for m in view.markers if m.number == len(faces) + 1)
+    assert first.text == "bookshelf.levels[1]" and first.face == -1
+    x, y = view.to_pixel((0.0, 0.0, 204.0))
+    assert abs(first.x - x) <= 20 and abs(first.y - y) <= 20
+
+
+def test_a_whole_part_pattern_highlights_every_instance(shelf):
+    (by_path,) = render(shelf, views=("iso",), size=(200, 150), highlight=["bookshelf.posts"])
+    (by_parts,) = render(shelf, views=("iso",), size=(200, 150),
+                         highlight=[f"bookshelf.posts[{i}]" for i in range(4)])
+    assert by_path.png == by_parts.png
+
+
+class Tray(Part):
+    """A box shelled open at the top with a standoff near each corner of its
+    floor: the minimal repro of the enclosure case's iso picture."""
+
+    height: Length = 25 * mm
+
+    def build(self):
+        from aicad import Cylinder, Shell
+
+        self.body = Box(60 * mm, 40 * mm, self.height)
+        self.cavity = Shell(self.body.top, 2 * mm)
+        floor = self.cavity.inner(self.body.bottom)
+        for i, at in enumerate([(u, v) for u in (-21.5 * mm, 21.5 * mm) for v in (-11.5 * mm, 11.5 * mm)], 1):
+            setattr(self, f"post{i}", Cylinder(3.5 * mm, 6 * mm).on(floor, offset=at))
+
+
+def _post_sides(result):
+    """`{post name: (pixels of its side in the iso view, whether a ray toward
+    the iso camera from its side escapes the solid)}`."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    from aicad.kernel.faces import FaceKey, faces_of
+    from aicad.kernel.render import _bodies, _scene
+
+    bodies = _bodies(result.built)
+    body = bodies[0][1]
+    scene = _scene(bodies, set(), None, False)
+    ids = render(result, views=["iso"], debug=True)[0].face_ids
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(body.shape, 1e-6)
+    out = {}
+    for j, face in enumerate(faces_of(body.shape)):
+        tags = [str(t) for t in body.table.faces.get(FaceKey(face), ())]
+        name = next((t.split(".")[-2] for t in tags if t.endswith(".side") and ".post" in t), None)
+        if name is None:
+            continue
+        pixels = int(np.isin(ids, [i for i, f in enumerate(scene.faces) if f.source == j]).sum())
+        surf = BRepAdaptor_Surface(face)
+        axis = surf.Cylinder().Location()
+        escapes = False
+        for u in np.linspace(surf.FirstUParameter(), surf.LastUParameter(), 24, endpoint=False):
+            for v in np.linspace(surf.FirstVParameter(), surf.LastVParameter(), 5)[1:-1]:
+                p = surf.Value(u, v)
+                if (p.X() - axis.X()) + (p.Y() - axis.Y()) <= 0:  # faces away from the camera
+                    continue
+                rays.Perform(gp_Lin(gp_Pnt(p.X() + 1e-3, p.Y() + 1e-3, p.Z() + 1e-3), gp_Dir(1, 1, 1)), 0.0, 1e6)
+                escapes |= rays.NbPnt() == 0
+        out[name] = (pixels, escapes)
+    return out
+
+
+def test_iso_shows_every_standoff_the_walls_do_not_hide():
+    sides = _post_sides(build(Tray(height=9 * mm)))
+    assert len(sides) == 4
+    assert all(pixels > 100 for pixels, _ in sides.values()), sides
+
+
+def test_iso_hides_exactly_the_standoffs_tall_walls_occlude():
+    # The enclosure case's iso picture shows one corner standoff: the iso
+    # camera looks down at 35 degrees, so its 23mm walls hide the other three.
+    sides = _post_sides(build(Tray()))
+    assert len(sides) == 4
+    assert {name: pixels > 0 for name, (pixels, _) in sides.items()} == {
+        name: escapes for name, (_, escapes) in sides.items()
+    }
+    assert sum(pixels > 0 for pixels, _ in sides.values()) == 1

@@ -43,6 +43,9 @@ is only marked and skips the call; while the worker starts, one helper
 thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
+The resource `aicad://reference/features` is the text of `aicad help
+features` (`aicad.reference`, pure).
+
 With `AICAD_MCP_DEBUG=1` in the environment the server also has an
 `aicad_debug` tool that reports its pid, its worker's pid, and whether OCP
 or the kernel is loaded in the server process (the end-to-end test uses
@@ -63,6 +66,7 @@ from pydantic import Field
 
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
+from aicad.reference import features_text
 from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
                            legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
                            test_dir, test_text, write_png)
@@ -324,7 +328,7 @@ class AicadTools:
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
             debug: Debug = False) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
-        mates, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
+        joints, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
         `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
         why.
 
@@ -480,6 +484,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
 
 
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")
+FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 WRITING_TOOLS = frozenset({"render", "export"})
 
 
@@ -492,6 +497,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                         annotations=WRITES if name in WRITING_TOOLS else READ_ONLY)
     if os.environ.get("AICAD_MCP_DEBUG"):
         server.add_tool(tools.debug_info, name="aicad_debug", annotations=READ_ONLY)
+    server.resource(FEATURES_URI, name="features", mime_type="text/plain",
+                    description="every feature and sketch: arguments, roles, aliases, sketch keys and default-pose "
+                                "frames (the text of `aicad help features`)")(features_text)
     server.aicad_tools = tools
     return server
 

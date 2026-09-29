@@ -39,7 +39,7 @@ class Quantity:
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:
-            raise UnitError(f"cannot {op} {self} and {other!r}")
+            raise UnitError(f"cannot {op} {self} and {value_text(other)}")
         return other
 
     def __add__(self, other):
@@ -97,6 +97,21 @@ class Quantity:
     def to_plain(self) -> dict:
         return {"value": float(self.value), "unit": _UNIT[self.dim]}
 
+
+
+def value_text(value: object) -> str:
+    """`value` as a message shows it: a Quantity as `1mm` (its `str()`),
+    and a tuple or list of values item by item (`(1mm, 2mm)`), never a
+    Quantity's repr (`Quantity(value=1.0, dim='length')`); anything else
+    by repr."""
+    if isinstance(value, Quantity):
+        return str(value)
+    if isinstance(value, (tuple, list)):
+        items = ", ".join(value_text(v) for v in value)
+        if isinstance(value, list):
+            return f"[{items}]"
+        return f"({items},)" if len(value) == 1 else f"({items})"
+    return repr(value)
 
 OPS = ("<", "<=", ">", ">=", "==")
 

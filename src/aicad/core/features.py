@@ -1,8 +1,11 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import EncapsulationError, Feature, ModelError, Ref
+from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef
 from aicad.core.part import Port, _recording
-from aicad.core.units import Quantity, mm, positive, to_mm
+from aicad.core.placement import Placeable, Placement, pattern_targets
+from aicad.core.sketch import Sketch
+from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
+from aicad.errors import UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity]
 
@@ -11,7 +14,7 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
     """`value.refs()` for a face reference; a clear ModelError for anything
     else, above all a Port. A port of the part being recorded has its face
     at `port.ref`; a child's port cannot be used by a feature at all (its
-    `.ref` is internal to the child), so the advice there is `mate()`."""
+    `.ref` is internal to the child), so the advice there is `joint()`."""
     if isinstance(value, Ref):
         return value.refs()
     if isinstance(value, Port):
@@ -23,51 +26,53 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
             )
         raise EncapsulationError(
             f"{value} is a port of the child part {value.owner.path}; a feature can only use {part.path}'s own "
-            f"faces: place {value.owner.path} with mate() instead",
+            f"faces: place {value.owner.path} with joint() instead",
             path=feature.path, source=feature._source,
         )
     raise ModelError(
-        f"expected a face reference like self.base.top, got {value!r}", path=feature.path, code="bad-feature-args",
+        f"expected a face reference like self.base.top, got {value_text(value)}", path=feature.path, code="bad-feature-args",
         source=feature._source,
     )
 
 
-class Placed(Feature):
-    """A primitive that is added to the part's body. Without `.on()` it sits
-    on the world XY plane, centred on the origin; `.on(face, offset=(u, v))`
-    stands it on a planar face, centred at the face centre plus `offset` along
-    the face frame (see `kernel.frames.face_frame`)."""
-
-    def __init__(self):
-        super().__init__()
-        self.on_ref: Ref | None = None
-        self.offset: tuple[float, float] = (0.0, 0.0)
-
-    def on(self, face: Ref, offset: Offset = (0 * mm, 0 * mm)) -> "Placed":
-        self._check_mutable()
-        self.on_ref = face
-        self.offset = (to_mm(offset[0], "offset u", self._source), to_mm(offset[1], "offset v", self._source))
-        return self
-
-    def inputs(self) -> list[Ref]:
-        return _face_refs(self, self.on_ref) if self.on_ref is not None else []
+def _targets(feature: Feature, placement: Placement | None) -> list:
+    """The inputs of a placement: the face ref it is on (with the refs it
+    is derived from) or the datum frame (`DatumRef`) it is on, for each
+    target of a pattern placement (`.on(pattern)`); none for the owner's
+    origin by default (`.at()`, or no placement)."""
+    if placement is None:
+        return []
+    if placement.targets is not None:
+        return [r for target in placement.targets for r in _target_refs(feature, target)]
+    if placement.ref is None:
+        return []
+    return _target_refs(feature, placement.ref)
 
 
-class Box(Placed):
-    ROLES = ("top", "bottom", "front", "back", "left", "right")
+def _target_refs(feature: Feature, target: object) -> list:
+    """The inputs of one frame a placement is on. Several frames where one
+    is needed is `bad-feature-args`."""
+    from aicad.core.datums import frame_refs  # datums imports this module
 
-    def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
-        super().__init__()
-        src = self._source
-        self.size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
+    # a pattern or a list is expanded into `targets` when recorded, so one target is one frame
+    refs = frame_refs(target, "on", feature)
+    if len(refs) != 1:
+        raise ModelError(f"on() needs one frame; got {len(refs)} frames: use one of them", path=feature.path,
+                         code="bad-feature-args", source=feature._source)
+    ref = refs[0]
+    return _face_refs(feature, ref) if isinstance(ref, Ref) else [ref]
 
 
-class Cylinder(Placed):
-    ROLES = ("side", "top", "bottom")
-
-    def __init__(self, r: Quantity, h: Quantity):
-        super().__init__()
-        self.r, self.h = positive(r, "Cylinder r", self._source), positive(h, "Cylinder h", self._source)
+def _face_on(placement: Placement | None) -> Ref | None:
+    """The face ref a placement is on, if it is on a face; for a pattern
+    placed on faces of one feature (`.on(standoffs.top)`), its first."""
+    if placement is None:
+        return None
+    if placement.targets is not None:
+        faces = [t for t in placement.targets if isinstance(t, Ref)]
+        same = faces and len(faces) == len(placement.targets) and all(f.node is faces[0].node for f in faces)
+        return faces[0] if same else None
+    return placement.ref if isinstance(placement.ref, Ref) else None
 
 
 class Holes(Feature):
@@ -81,9 +86,17 @@ class Holes(Feature):
     `Holes(*insert_hole(M3_HEATSET))` is a blind hole for the insert.
 
     Faces: `wall` (all hole walls) and, for blind holes, `bottom` (all hole
-    bottoms). Both are derived faces (`ops.DERIVED_ROLES`): no nominal frame."""
+    bottoms). Both are derived faces (`ops.DERIVED_ROLES`): no nominal frame.
+    `start` is a hole's ceiling under an overhang (material standing over its
+    opening, on the drilled plane, facing -n); elsewhere it is never produced.
 
-    ROLES = ("wall", "bottom")
+    `.through()` of several faces (a list, or a pattern's set role such as
+    `standoffs.top`) drills the `at` offsets on each face in order, and is
+    itself a pattern with the same indices: `inserts[2].wall` (spec §3.4,
+    §3.5). Overlapping holes, of one face or of several, are fused into one
+    tool before the cut, so they merge."""
+
+    ROLES = ("wall", "bottom", "start")
 
     def __init__(self, diameter: Quantity, depth: Quantity | None = None, at: list[Offset] | None = None):
         super().__init__()
@@ -91,22 +104,213 @@ class Holes(Feature):
         self.r = positive(diameter, "Holes diameter", src) / 2
         self.depth = None if depth is None else positive(depth, "Holes depth", src)
         self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
-        self.face: Ref | None = None
+        # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
+        self.target: Ref | list | None = None
+        self.faces: tuple = ()  # one face ref per instance
+        self.pattern = False
 
-    def through(self, face: Ref) -> "Holes":
+    def through(self, face: "Ref | list[Ref]") -> "Holes":
+        """Drill into `face`: one planar face, or several (a list, or a
+        pattern's set role), which makes this a pattern of that many
+        instances in that order."""
         self._check_mutable()
-        self.face = face
+        targets = pattern_targets(face, caller_source(), "through")
+        self.target = face
+        self.faces = (face,) if targets is None else targets
+        self.pattern = targets is not None
         return self
+
+    @property
+    def pattern_count(self) -> int | None:
+        return len(self.faces) if self.pattern else None
 
     def inputs(self) -> list[Ref]:
         # `.through()` may come later in build(); check_complete() insists on it.
-        return _face_refs(self, self.face) if self.face is not None else []
+        return [r for face in self.faces for r in _face_refs(self, face)]
 
     def check_complete(self) -> None:
-        if self.face is None:
+        if self.target is None:
             raise ModelError(
                 "Holes needs .through(face)", path=self.path, code="bad-feature-args", source=self._source
             )
+
+
+class Extrude(Feature):
+    """Sweep a `Sketch` along its placement frame's n (spec §3.4).
+
+    An add (`cut=False`, the default) is a prism `depth` along +n, fused
+    to the body. A cut (`cut=True`) pockets the sketch into the body along
+    -n, `depth` deep, or through everything with `depth=None`. `taper=`
+    arrives in M2b. The sketch's placement is the extrude's.
+
+    Faces: `start` (the sketch's face; a cut's has a face only as the
+    ceiling under an overhang), `end` (the far face; a cut's floor, blind
+    only), and `side` (every side face), `side[key]` the one swept by the
+    sketch edge `key` (`pocket.side["+u"]`; a circle has only `side`)."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False):
+        super().__init__()
+        src = self._source
+        if not isinstance(sketch, Sketch):
+            raise ModelError(
+                f"Extrude needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",
+                code="bad-feature-args", source=src,
+            )
+        if require(taper, "angle", "Extrude taper", src).value != 0:
+            raise ModelError("Extrude taper= arrives in M2b; leave it at 0*deg", code="bad-feature-args", source=src)
+        if not isinstance(cut, bool):
+            raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
+        if depth is None and not cut:
+            raise ModelError(
+                "an add Extrude needs a depth (only a cut, cut=True, goes through with depth=None)",
+                code="bad-feature-args", source=src,
+            )
+        self.sketch = sketch
+        self.depth = None if depth is None else positive(depth, "Extrude depth", src)
+        self.cut = cut
+
+    @property
+    def placement(self) -> Placement | None:
+        """The sketch's placement (None: the owner's origin)."""
+        return self.sketch.placement
+
+    @property
+    def on_ref(self) -> Ref | None:
+        """The face the sketch is placed on, if it is placed on a face."""
+        return _face_on(self.sketch.placement)
+
+    @property
+    def pattern_count(self) -> int | None:
+        """A pattern's instances: one per pose of its sketch's `.at_each()`,
+        or per element its sketch is placed `.on()`; None otherwise."""
+        placement = self.sketch.placement
+        return None if placement is None else placement.count
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        return super().__getattr__(name)
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"an Extrude has no .{method}(): place its sketch instead, as in "
+            "Extrude(Sketch.rect(...).at_each(poses), depth), "
+            "Extrude(Sketch.rect(...).at(x, y), depth) or Extrude(Sketch.rect(...).on(face), depth)",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).at(x, y)`)."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        """`side[key]`: the side swept by the sketch edge `key`, or
+        `unknown-role` for a key the sketch does not have."""
+        keys = self.sketch.keys
+        if not keys:
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)}: a circle has one side: use side", source=caller_source()
+            )
+        if not any(type(k) is type(key) and k == key for k in keys):
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)} (keys: {', '.join(map(str, keys))})", source=caller_source()
+            )
+        return Ref(self, "side", key=key, index=index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.sketch.keys] or ["side"]
+        return ["start", "end", *sides]
+
+    def inputs(self) -> list[Ref]:
+        return _targets(self, self.sketch.placement)
+
+
+class Placed(Extrude, Placeable):
+    """The shared base of `Box` and `Cylinder`: an `Extrude` of a fixed sketch, placed like a feature (spec §3.3,
+    §3.4): without a placement it sits on the owner's origin, centred;
+    `.on(ref, offset=(u, v), lift=h, turn=a)` builds it in `ref`'s frame
+    and `.at(x, y, z, turn)` on the owner's origin, as its sketch would be.
+    Its own (+x, +y, +z) land on (u, v, n).
+
+    Its old role names are permanent aliases (`ALIASES`: alias -> (role,
+    key)): one tag, two names. `Tag` normalises an alias to the canonical
+    role and shows the alias (display follows the feature class), and
+    fingerprints use the canonical name."""
+
+    ALIASES: dict[str, tuple[str, str | None]] = {}
+    CANONICAL_ROLES = ("start", "end", "side")
+
+    on = Placeable.on
+    at = Placeable.at
+    at_each = Placeable.at_each
+
+    def __init__(self, sketch: Sketch | None = None, depth: float = 1.0):
+        # through Extrude.__init__, so every field an Extrude has reaches Box and
+        # Cylinder; the bare base (no sketch) is a 1mm square, for introspection
+        super().__init__(sketch if sketch is not None else Sketch.rect(1 * mm, 1 * mm), depth * mm)
+
+    def _set_placement(self, p: Placement, again: bool = False) -> "Placed":
+        self._check_mutable()
+        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again;
+        # `.at_each()` (`again`) adds its poses to the placement it has
+        if not again and self.placement is not None and _recording.get() is not None:
+            raise ModelError(
+                f"{type(self).__name__} is already placed (at {self.placement.source}); place it once, with one "
+                ".on() or .at()",
+                path=self.path, code="bad-feature-args", source=p.source,
+            )
+        self.sketch = self.sketch._set_placement(p)
+        return self
+
+    def __getattr__(self, name: str):
+        if name in ("start", "end"):
+            return Ref(self, name)
+        return super().__getattr__(name)
+
+    def aliases(self) -> dict[str, str]:
+        return {alias: role if key is None else f"{role}[{key}]" for alias, (role, key) in type(self).ALIASES.items()}
+
+
+class Box(Placed):
+    """`Box(dx, dy, dz)` is `Extrude(Sketch.rect(dx, dy), dz)` (spec §3.4).
+    Faces: `top`/`bottom` (`end`/`start`) and `right`, `left`, `back`,
+    `front` (`side[+u]`, `side[-u]`, `side[+v]`, `side[-v]`)."""
+
+    ROLES = ("top", "bottom", "front", "back", "left", "right")
+    ALIASES = {
+        "top": ("end", None), "bottom": ("start", None), "right": ("side", "+u"), "left": ("side", "-u"),
+        "back": ("side", "+v"), "front": ("side", "-v"),
+    }
+
+    def __init__(self, dx: Quantity, dy: Quantity, dz: Quantity):
+        src = caller_source()
+        size = (positive(dx, "Box dx", src), positive(dy, "Box dy", src), positive(dz, "Box dz", src))
+        super().__init__(Sketch.rect(size[0] * mm, size[1] * mm), size[2])
+        self.size = size
+
+
+class Cylinder(Placed):
+    """`Cylinder(r, h)` is `Extrude(Sketch.circle(r), h)` (spec §3.4).
+    Faces: `side`, `top`/`bottom` (`end`/`start`)."""
+
+    ROLES = ("side", "top", "bottom")
+    ALIASES = {"top": ("end", None), "bottom": ("start", None)}
+
+    def __init__(self, r: Quantity, h: Quantity):
+        src = caller_source()
+        r_mm, h_mm = positive(r, "Cylinder r", src), positive(h, "Cylinder h", src)
+        super().__init__(Sketch.circle(r_mm * mm), h_mm)
+        self.r, self.h = r_mm, h_mm
 
 
 class _EdgeFeature(Feature):

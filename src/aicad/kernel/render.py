@@ -15,14 +15,20 @@ What a picture shows:
   meets the background, another body, or a big jump in depth.
 - A small X/Y/Z triad in the bottom-left corner and the view name top left.
 - `highlight`: faces drawn in red. Refs, ports, features, parts, `FaceSet`s,
-  dotted path strings (when `aicad.paths.resolve` is available), or
-  `"diagnostics"`: every unsuppressed error or warning and every failed
-  check with a `location` gets a red marker there, and the faces nearest
-  that location are drawn red.
+  dotted path strings (when `aicad.paths.resolve` is available; an unknown
+  one is `bad-render-args`), or `"diagnostics"`: every unsuppressed error
+  or warning and every failed check with a `location` gets a red marker
+  there, and the faces nearest that location are drawn red. A datum (each
+  of a datum pattern's), an origin, and a datum, frame or hole-pattern
+  port have no faces: each is drawn as a triad at its frame's origin, u
+  red, v green, n blue, each axis `TRIAD_SIZE` of the view's extent, over
+  the picture (spec §6). The view is fitted to include each triad's origin.
 - `labels`: a small numbered marker on each face with room for one (at
   its pixel deepest inside its own outline), and a legend panel on the
-  right listing `N  <tag> (+k)` per marker, then every other labelled face
-  as `\u2013 <tag> (not visible in this view)`.
+  right listing `N  <tag> (+k)` per marker, then each highlighted frame's
+  triad (`N  <path>  triad: u red, v green, n blue`, its marker beside the
+  origin), then every other labelled face as `\u2013 <tag> (not visible
+  in this view)`.
 - `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body with
   a half-space before tessellating: the side of the plane toward +Z, +X or
   +Y is removed (`"flip": True` removes the other side), so the `iso`,
@@ -59,12 +65,13 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 from PIL import Image, ImageDraw, ImageFont
 
-from aicad.core.graph import Feature, Ref
-from aicad.core.part import Part, Port
+from aicad.core.datums import Datum, DatumRef
+from aicad.core.graph import Feature, FeatureInstance, Ref
+from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import ERROR, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of
 from aicad.kernel.ops import _shape_or_raise
 from aicad.refs.faceset import FaceSet
@@ -90,6 +97,9 @@ PALETTE = (
 AMBIENT = 0.4
 MARGIN = 0.08  # of the image size, each side
 TRIAD = ((1, 0, 0, (200, 60, 60), "X"), (0, 1, 0, (40, 150, 60), "Y"), (0, 0, 1, (50, 90, 210), "Z"))
+# A highlighted frame's triad: u, v, n colours, and each axis's length as a share of the view's extent.
+FRAME_AXES = ((230, 30, 30), (20, 170, 40), (30, 70, 235))
+TRIAD_SIZE = 0.12
 
 # view name -> (direction the camera looks, world vector that is up on screen)
 VIEWS = {
@@ -178,6 +188,8 @@ class _Scene:
     faces: list
     segments: np.ndarray  # (S, 2, 3) edge polyline segments
     markers: list  # world points
+    frames: list = field(default_factory=list)  # (name, frame) of each highlighted datum or frame port: a triad
+    labels: bool = False  # number the faces (and triads) and list them in a legend
 
 
 def _unit(v) -> np.ndarray:
@@ -386,12 +398,17 @@ def _resolve_path(root: Built, path: str):
             f"highlight {path!r}: dotted paths need aicad.paths; pass the ref itself (self.base.top)",
             code=BAD_ARGS_CODE,
         ) from None
-    return resolve(root.part, path)
+    try:
+        return resolve(root.part, path)
+    except AicadError as err:  # `unknown-path`: a bad argument of this call
+        raise AicadError(f"highlight {path!r}: {err.message}", code=BAD_ARGS_CODE) from None
 
 
-def _highlight(root: Built, bodies, maps, items) -> set:
-    """`{(body index, original face index)}` for the highlight items."""
+def _highlight(root: Built, bodies, maps, items, frames: list | None = None) -> set:
+    """`{(body index, original face index)}` for the highlight items; the
+    frames of datums and datum, frame and pattern ports go to `frames`."""
     out = set()
+    frames = [] if frames is None else frames
     nodes = [node for node, _ in bodies]
 
     def add_keys(node_index, keys):
@@ -403,8 +420,26 @@ def _highlight(root: Built, bodies, maps, items) -> set:
     for item in items:
         if isinstance(item, str):
             item = _resolve_path(root, item)
+        if isinstance(item, PartPattern):  # every instance
+            out |= _highlight(root, bodies, maps, list(item.instances), frames)
+            continue
+        if isinstance(item, Port) and item.kind != "face":
+            frames.append((str(item), port_frame(root, item).frame))
+            continue
         if isinstance(item, Port):
             item = item.ref
+        if isinstance(item, Datum) and item.pattern_count is not None:
+            frames.extend((str(ref), root.frame_of(ref)) for ref in item[:])
+            continue
+        if isinstance(item, (Datum, DatumRef)):
+            frames.append((str(item), root.frame_of(item)))
+            continue
+        if isinstance(item, FeatureInstance):  # its faces: those tagged with its feature and index
+            feature, index = item.feature, item.index
+            for i, (_, body) in enumerate(bodies):
+                add_keys(i, [k for k, tags in body.table.faces.items()
+                             if any(t.feature is feature and t.index == index for t in tags)])
+            continue
         if isinstance(item, Ref):
             owner = root.owner_of(item)
             if owner.body is None or not any(owner is n for n in nodes):
@@ -538,9 +573,11 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     d, right, up = _camera(name)
     v = scene.vertices
     sx, sy, sz = v @ right, v @ up, v @ d
-    if len(v):
-        lo = np.array([sx.min(), sy.min()])
-        hi = np.array([sx.max(), sy.max()])
+    fit = np.concatenate([v, np.array([f.origin for _, f in scene.frames], dtype=float).reshape(-1, 3)])
+    fx, fy = fit @ right, fit @ up
+    if len(fit):
+        lo = np.array([fx.min(), fy.min()])
+        hi = np.array([fx.max(), fy.max()])
     else:
         lo = hi = np.zeros(2)
     cx, cy = (lo + hi) / 2
@@ -636,6 +673,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
     markers, legend = (), ()
     if any(f.label for f in scene.faces):
         markers, legend = _labels(scene, ids)
+    if scene.labels:
+        markers, legend = _triad_labels(scene, view, markers, legend)
+    if markers or legend:
         _draw_markers(draw, markers, font)
         _draw_legend(draw, legend, (w - panel, 0, w, h), font)
     for point in scene.markers:
@@ -643,6 +683,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         draw.ellipse((x - 10, y - 10, x + 10, y + 10), outline=(0, 0, 0), width=4)
         draw.ellipse((x - 9, y - 9, x + 9, y + 9), outline=HIGHLIGHT, width=2)
         draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=HIGHLIGHT, outline=(0, 0, 0))
+    length = TRIAD_SIZE * float(max(extent))  # mm: each axis about 12% of the view's extent
+    for _, frame in scene.frames:
+        _draw_frame(draw, view, frame, length)
     _draw_triad(draw, right, up, h, font)
     draw.text((8, 6), name, fill=EDGE, font=font)
 
@@ -750,7 +793,7 @@ def _draw_legend(draw, legend, box, font) -> None:
 def _legend_width(scene: _Scene, w: int, font) -> int:
     """Pixels to keep free on the right for the legend: wide enough for its
     longest possible line, at most 40% of the image."""
-    texts = [f.label for f in scene.faces if f.label]
+    texts = [f.label for f in scene.faces if f.label] + [f"{name}  {TRIAD_KEY}" for name, _ in scene.frames]
     if not texts:
         return 0
     probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
@@ -759,6 +802,43 @@ def _legend_width(scene: _Scene, w: int, font) -> int:
         for t in texts
     )
     return int(min(0.4 * w, longest + 20))
+
+
+TRIAD_KEY = "triad: u red, v green, n blue"
+
+
+def _triad_labels(scene: _Scene, view: RenderedView, markers: tuple, legend: tuple) -> tuple[tuple, tuple]:
+    """`markers` and `legend` with a numbered marker beside each
+    highlighted frame's origin (up and right of it, clear of the axes'
+    root; moved down past any marker already there, so frames at one
+    point read apart) and its legend line, `N  <path>  triad: u red, v
+    green, n blue`, after the numbered faces' lines and before the `not
+    visible` ones; its marker's `face` is -1."""
+    placed, extra = list(markers), []
+    for name, frame in scene.frames:
+        x, y = view.to_pixel(frame.origin)
+        mx, my = int(round(x + MARKER_GAP)), int(round(y - MARKER_GAP))
+        while any((mx - m.x) ** 2 + (my - m.y) ** 2 < MARKER_GAP ** 2 for m in placed):
+            my += MARKER_GAP
+        marker = LabelMarker(len(markers) + len(extra) + 1, name, mx, my, -1)
+        extra.append(marker)
+        placed.append(marker)
+    numbered = [line for line in legend if not line.startswith("\u2013 ")]
+    hidden = [line for line in legend if line.startswith("\u2013 ")]
+    lines = numbered + [f"{m.number}  {m.text}  {TRIAD_KEY}" for m in extra] + hidden
+    return tuple(markers) + tuple(extra), tuple(lines)
+
+
+def _draw_frame(draw, view: RenderedView, frame, length: float) -> None:
+    """A highlighted frame: its u, v and n axes from its origin, `length`
+    mm each, u red, v green, n blue, with a dark outline so they read over
+    any body colour; a dot at the origin."""
+    x0, y0 = view.to_pixel(frame.origin)
+    ends = [view.to_pixel(np.add(frame.origin, np.multiply(axis, length))) for axis in (frame.u, frame.v, frame.n)]
+    for (x, y), colour in zip(ends, FRAME_AXES):
+        draw.line((x0, y0, x, y), fill=EDGE, width=5)
+        draw.line((x0, y0, x, y), fill=colour, width=3)
+    draw.ellipse((x0 - 3, y0 - 3, x0 + 3, y0 + 3), fill=EDGE)
 
 
 def _draw_triad(draw, right, up, h: int, font) -> None:
@@ -823,6 +903,7 @@ def render(
     maps = _face_maps(bodies)
     highlighted: set = set()
     markers: list = []
+    frames: list = []
     if isinstance(highlight, str) and highlight == "diagnostics":
         box = _union_bounds([body.shape for _, body in bodies])
         tol = max(0.05, 1e-4 * float(np.linalg.norm(np.subtract(box[3:], box[:3]))))
@@ -830,11 +911,13 @@ def render(
             markers.append(point)
             highlighted |= _nearest_faces(bodies, point, tol)
     elif highlight is not None:
-        items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part)) else highlight
-        highlighted = _highlight(root, bodies, maps, items)
+        items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part, DatumRef)) else highlight
+        highlighted = _highlight(root, bodies, maps, items, frames)
 
     scene = _scene(bodies, highlighted, section, labels)
     scene.markers = markers
+    scene.frames = frames
+    scene.labels = labels
     font = ImageFont.load_default(size=FONT_SIZE)  # Pillow's bundled scalable font: no system lookup
     panel = _legend_width(scene, w, font) if labels else 0
     return [_draw_view(scene, name, (w, h), font, panel, debug) for name in names]

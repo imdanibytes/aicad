@@ -14,8 +14,8 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
 from aicad.core.graph import ModelError
-from aicad.core.part import Part
-from aicad.core.units import Quantity, mm, require
+from aicad.core.part import Part, PartPattern
+from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, _plain, caller_source
 
 PASS = "pass"
@@ -47,7 +47,7 @@ class CheckResult:
     def __post_init__(self):
         if self.status not in STATUSES:
             raise AicadError(
-                f"check status must be one of {', '.join(STATUSES)}, got {self.status!r}",
+                f"check status must be one of {', '.join(STATUSES)}, got {value_text(self.status)}",
                 path=self.path, code="bad-check",
             )
 
@@ -104,7 +104,7 @@ class MaxOverhang(Declaration):
         return "max_overhang"
 
 
-def _short(part: Part) -> str:
+def _short(part: "Part | PartPattern") -> str:
     return part._name or part.path
 
 
@@ -137,10 +137,13 @@ class Check(Declaration):
         return "check"
 
 
-def _part(value: object, what: str, source: str | None) -> Part:
-    if not isinstance(value, Part):
+def _part(value: object, what: str, source: str | None) -> "Part | PartPattern":
+    """A part (an `Assembly` too: all its bodies) or a part pattern (every
+    instance); anything else is `not-a-child`."""
+    if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
-            f"{what}: expected a child Part like self.lid, got {value!r}", code="not-a-child", source=source
+            f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
+            code="not-a-child", source=source,
         )
     return value
 
@@ -166,7 +169,10 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
 
 
 def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterference:
-    """Direct children `a` and `b`, as placed, share no volume (touching is fine)."""
+    """Direct children `a` and `b`, as placed, share no volume (touching is
+    fine). Either may be an `Assembly` (all its bodies) or a part pattern
+    (`self.posts`: every instance against the other side; a pattern against
+    itself checks each pair of its instances)."""
     source = caller_source()
     return NoInterference(
         _part(a, "no_interference a", source), _part(b, "no_interference b", source), name=name, source=source
@@ -181,8 +187,10 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
     touches only where it touches those (the standoff's sides, along its top
     edge). Any other face `x` touches is 0mm away, so a board pressed
     against a wall fails. With no mate between them, nothing is left out.
-    `inside` is a direct child, or the checking part itself (`inside=self`:
-    its own body only)."""
+    `inside` is a direct child (an `Assembly` or a part pattern: all their
+    bodies), or the checking part itself (`inside=self`: its own body only;
+    an `Assembly` has none, so that is `needs-body`). `x` may be a part
+    pattern: each instance must fit."""
     source = caller_source()
     require(margin, "length", "fits margin", source)
     return Fits(
@@ -194,5 +202,5 @@ def check(name: str, ok: bool, measured=None, expected=None) -> Check:
     """A custom test: passes when `ok` is truthy."""
     source = caller_source()
     if not isinstance(name, str) or not name:
-        raise ModelError(f"check() needs a non-empty name, got {name!r}", code="bad-check-args", source=source)
+        raise ModelError(f"check() needs a non-empty name, got {value_text(name)}", code="bad-check-args", source=source)
     return Check(bool(ok), measured, expected, name=name, source=source)

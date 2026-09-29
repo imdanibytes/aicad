@@ -1,0 +1,228 @@
+"""Datums (spec §3.3): features with a frame and no geometry. Pure Python:
+this records intent; `aicad.kernel.datums` computes the frames.
+
+- `Datum.offset(plane, h)`: `plane`'s frame moved `h` along its n.
+- `Datum.offsets(plane, [h0, h1, ...])`: one datum per height, a pattern
+  (`levels[2]`, `levels[1:]`).
+- `Datum.frame(ref=None, at=(u, v, n), normal="+z", turn=0*deg)`: a frame
+  at `at` in `ref`'s frame (the owner's origin by default), n along
+  `normal` in the part's axes, u and v by the face-frame rule, then turned.
+
+`plane` and `ref` are frame references (`FrameRef`): a datum, a datum
+pattern's instance, an origin, or one planar face (by its nominal frame).
+Every part has its own origin, `part.origin` (an `Origin`): the identity
+frame in the part's own coordinates, never in `part.features`."""
+from dataclasses import dataclass
+
+from aicad.core.directions import direction
+from aicad.core.features import _face_refs
+from aicad.core.graph import Feature, ModelError, Ref
+from aicad.core.pattern import PatternMixin
+from aicad.core.part import Assembly, Port, _origin_port, _recording
+from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
+
+
+@dataclass(frozen=True)
+class DatumRef:
+    """One frame of a datum: `index` is None for a single datum, else the
+    instance of a datum pattern (`levels[2]`). `node` is the datum, so the
+    timeline and encapsulation checks treat it as they treat a face ref."""
+
+    datum: "Datum"
+    index: int | None = None
+
+    @property
+    def node(self) -> "Datum":
+        return self.datum
+
+    def __str__(self) -> str:
+        return self.datum.path if self.index is None else f"{self.datum.path}[{self.index}]"
+
+
+def _part_of(feature: Feature | None):
+    """The part `feature` belongs to, or is being recorded into (it is
+    not assigned yet while its constructor runs)."""
+    if feature is not None and feature._owner is not None:
+        return feature._owner
+    return _recording.get()
+
+
+# What a datum or placement may be built from (an assembly's datum also takes a `Port`).
+FrameRef = Ref | Feature | DatumRef
+
+
+def _shown(value: object) -> str:
+    """A value as a message shows it: a node (a feature, a part) by its
+    type, never its repr (an object address); anything else by repr."""
+    from aicad.core.graph import Node
+
+    return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
+
+
+def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[Ref | DatumRef]:
+    """`value` as frame references: a face ref as itself, a datum as its one
+    frame, a datum pattern as each of its instances, and a list (a slice,
+    `levels[1:]`) as each of its items. Anything else is
+    `bad-feature-args`; a port says to use its face (`port.ref`), and a
+    child's port is `encapsulation` (as for any feature)."""
+    source = owner_feature._source if owner_feature is not None else None
+    part = _part_of(owner_feature)
+    if isinstance(value, (Origin, DatumRef)) and isinstance(part, Assembly):
+        # a direct child's origin, as the port that child declared on it (spec §3.2)
+        datum = value.datum if isinstance(value, DatumRef) else value
+        child = datum._owner
+        if isinstance(datum, Origin) and child is not None and child._owner is part:
+            port = _origin_port(child)
+            if port is not None:
+                return [port]
+    if isinstance(value, DatumRef):
+        return [value]
+    if isinstance(value, DatumPattern):
+        return [DatumRef(value, i) for i in value.indices()]
+    if isinstance(value, Datum):
+        return [DatumRef(value, None)]
+    if isinstance(value, Ref):
+        return [value]
+    if isinstance(value, list):
+        return [r for item in value for r in frame_refs(item, what, owner_feature)]
+    if isinstance(value, Port) and isinstance(part, Assembly):
+        return [value]  # an assembly's datum on a port (spec §3.1); `Part._check_local` checks whose
+    if isinstance(value, Port) and owner_feature is not None:
+        _face_refs(owner_feature, value)  # raises: use port.ref, or encapsulation
+    raise ModelError(
+        f"{what} must be a datum, an origin or a face reference like self.base.top, got {_shown(value)}",
+        path=owner_feature.path if owner_feature is not None else None, code="bad-feature-args", source=source,
+    )
+
+
+class Datum(Feature):
+    """A frame and no geometry: timeline-ordered, frozen once its part is
+    recorded, named by attribute like any feature. It has no face roles, is
+    never empty and never consumed. Make one with `Datum.offset`,
+    `Datum.offsets` or `Datum.frame`."""
+
+    ROLES = ()
+
+    def __init__(self, *, _kind: str | None = None):
+        super().__init__()
+        if _kind is None:
+            raise ModelError(
+                "make a datum with Datum.offset(plane, h), Datum.offsets(plane, [h0, h1, ...]) or "
+                "Datum.frame(ref=None, at=(u, v, n), normal=\"+z\", turn=0*deg)",
+                code="bad-feature-args", source=self._source,
+            )
+        self.kind = _kind
+
+    # --- constructors ---------------------------------------------------------------------------
+
+    @classmethod
+    def offset(cls, plane: FrameRef, h: Quantity) -> "Datum":
+        """`plane`'s frame (a datum, an origin, or one planar face's nominal
+        frame) moved `h` along its n; u and v as `plane`'s. `h` may be zero
+        or negative."""
+        datum = Datum(_kind="offset")
+        datum.plane = datum._one_frame(plane, "plane")
+        datum.h = to_mm(h, "Datum.offset h", datum._source)
+        return datum
+
+    @classmethod
+    def offsets(cls, plane: FrameRef, hs: list) -> "DatumPattern":
+        """One datum per height in `hs`, each `plane`'s frame moved along its
+        n: a pattern indexed in list order (`levels[2]`)."""
+        datum = DatumPattern(_kind="offsets")
+        datum.plane = datum._one_frame(plane, "plane")
+        if not isinstance(hs, (list, tuple)) or not hs:
+            raise ModelError(
+                f"Datum.offsets needs a non-empty list of heights, like [10*mm, 20*mm], got {value_text(hs)}",
+                code="bad-feature-args", source=datum._source,
+            )
+        datum.hs = tuple(to_mm(h, f"Datum.offsets height {i}", datum._source) for i, h in enumerate(hs))
+        return datum
+
+    @classmethod
+    def frame(
+        cls, ref: FrameRef | None = None, at: tuple = (0 * mm, 0 * mm, 0 * mm), normal: object = "+z",
+        turn: Quantity = 0 * deg,
+    ) -> "Datum":
+        """A frame whose origin is `at` = (u, v, n) in `ref`'s frame (the
+        owner's origin by default), whose n is `normal` in the part's axes
+        (`"+x"` ... `"-z"`, or a non-zero (x, y, z)), with u and v by the
+        face-frame rule in the part's axes (v is +z projected onto the
+        plane, or +y when n is along z; u = v x n), then turned by `turn`
+        about n (counterclockwise seen from the n side)."""
+        datum = Datum(_kind="frame")
+        source = datum._source
+        datum.ref = None if ref is None else datum._one_frame(ref, "ref")
+        if not isinstance(at, (tuple, list)) or len(at) != 3:
+            raise ModelError(
+                f"Datum.frame at must be (u, v, n), three lengths like (0*mm, 10*mm, 0*mm), got {value_text(at)}",
+                code="bad-feature-args", source=source,
+            )
+        datum.at = tuple(to_mm(c, f"Datum.frame at {axis}", source) for c, axis in zip(at, "uvn"))
+        datum.normal = direction(normal, "normal", source)
+        datum.turn = require(turn, "angle", "Datum.frame turn", source).value
+        return datum
+
+    # --- helpers --------------------------------------------------------------------------------
+
+    def _one_frame(self, value: object, what: str) -> Ref | DatumRef:
+        refs = frame_refs(value, what, self)
+        if len(refs) != 1:
+            # this datum has no path yet (it is named on assignment): the pattern given, else the
+            # part being recorded
+            recording = _recording.get()
+            path = recording.path if recording is not None else None
+            if isinstance(value, DatumPattern):
+                name = value.name or "the pattern"
+                hint = f"{value.path} is a pattern of {value.count} datums: use {name}[i]"
+                path = value.path
+            else:
+                hint = f"got {len(refs)} frames: use one of them"
+            raise ModelError(f"{what} must be one frame; {hint}", path=path, code="bad-feature-args",
+                             source=self._source)
+        return refs[0]
+
+    def _bases(self) -> list:
+        """The frame references this datum is built from, as given."""
+        if self.kind in ("offset", "offsets"):
+            return [self.plane]
+        if self.kind == "frame" and self.ref is not None:
+            return [self.ref]
+        return []
+
+    def inputs(self) -> list:
+        """The face refs (with their sources) and datum frames this datum
+        uses: the timeline and encapsulation checks apply to them."""
+        out = []
+        for base in self._bases():
+            for ref in frame_refs(base, "plane", self):
+                out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
+        return out
+
+
+class DatumPattern(Datum, PatternMixin):
+    """`Datum.offsets(plane, hs)`: one frame per height, 0-based in list
+    order. `levels[i]` is a `DatumRef`, `levels[1:]` a list of them."""
+
+    _NOUN = "datums"
+
+    @property
+    def pattern_count(self) -> int:
+        return len(self.hs)
+
+    def _instance(self, i: int) -> DatumRef:
+        return DatumRef(self, i)
+
+
+class Origin(Datum):
+    """A node's own origin: the identity frame (u +x, v +y, n +z) in its own
+    coordinates. Made once per part, lazily, by `Part.origin`; its path is
+    `<part>.origin` and it is never in `part.features`."""
+
+    @classmethod
+    def of(cls, part) -> "Origin":
+        origin = cls(_kind="origin")
+        object.__setattr__(origin, "_name", "origin")
+        object.__setattr__(origin, "_owner", part)
+        object.__setattr__(origin, "_frozen", True)
+        return origin

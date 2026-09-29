@@ -92,11 +92,11 @@ def test_inspect_of_a_feature_lists_each_face_with_its_normal(hung):
     assert faces["bottom"]["faces"] == 0 and "n" not in faces["bottom"]
     assert "hung.foot.top" in faces["bottom"]["note"]
     lines = inspect_text(out, None)
-    assert lines[1] == "  roles  top, bottom, front, back, left, right"
-    assert "  face hung.foot.top  n -z" in lines
-    assert "  face hung.foot.left  n +x" in lines  # placed upside down: its left faces world +x
+    assert lines[1] == "  roles  top, bottom, front, back, left, right; also start, end, side[±u], side[±v]"
+    assert "  face hung.foot.top (end)  n -z" in lines
+    assert "  face hung.foot.left (side[-u])  n +x" in lines  # placed upside down: its left faces world +x
     bottom = next(line for line in lines if line.startswith("  face hung.foot.bottom"))
-    assert bottom.startswith("  face hung.foot.bottom  no face: ")
+    assert bottom.startswith("  face hung.foot.bottom (start)  no face: ")
 
 
 def test_a_curved_face_has_no_frame_and_is_listed_as_curved(hung):
@@ -105,7 +105,7 @@ def test_a_curved_face_has_no_frame_and_is_listed_as_curved(hung):
     assert inspect_text(out, None) == ["ref hung.pin.side  (role side of hung.pin)", "  curved"]
     lines = inspect_text(_inspect(hung, "hung.pin"), None)
     assert "  face hung.pin.side  curved" in lines
-    assert "  face hung.pin.top  n +z" in lines
+    assert "  face hung.pin.top (end)  n +z" in lines
 
 
 def test_a_non_axis_direction_prints_as_a_rounded_vector():
@@ -168,7 +168,7 @@ def test_a_split_face_still_shows_its_nominal_frame():
                                     "u": [-1.0, 0.0, 0.0], "v": [0.0, 0.0, 1.0]}
     assert inspect_text(got, None)[1:] == ["  2 faces", "  frame  origin (0, 5, 2)mm  n +y  u -x  v +z"]
     lines = inspect_text(_inspect(out, "split.board"), None)
-    assert "  face split.board.back  2 faces  n +y" in lines
+    assert "  face split.board.back (side[+v])  2 faces  n +y" in lines
 
 
 class Drilled(Part):

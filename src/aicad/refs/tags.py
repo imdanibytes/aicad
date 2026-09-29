@@ -11,25 +11,117 @@ class Tag:
     """`feature` is any hashable identity: a feature-graph node in the DSL,
     or a plain string in kernel-level tests. `source` records which tag(s) a
     derived face came from, e.g. a shell's inner face or a fillet between two
-    faces; it is data, never concatenated into the role."""
+    faces; it is data, never concatenated into the role.
+
+    `key` names the sketch edge a swept face came from (`side[+u]`: `"+u"`,
+    `0`, `"arc"`), and `index` the pattern instance that made it (spec
+    §5.2). Both are part of the identity: `Tag(f, "side", key="+u")` is not
+    `Tag(f, "side")`. A tag table only ever holds *concrete* tags; a tag
+    with `key` and/or `index` left None can also serve as a *query* that
+    matches every key and/or instance (`matches`)."""
 
     feature: Hashable
     role: str
     source: "Tag | tuple[Tag, ...] | None" = None
+    key: str | int | None = None
+    index: int | None = None
 
-    def __str__(self) -> str:
-        base = f"{self.feature}.{self.role}"
+    def matches(self, concrete: "Tag") -> bool:
+        """True if this tag, read as a query, names the face tag `concrete`:
+        they are equal, or they are equal once the fields this tag leaves
+        None (`key`, `index`) are cleared on `concrete` too. So
+        `Tag(f, "side")` matches every side and `Tag(f, "top")` every
+        instance's `top`."""
+        if self == concrete:
+            return True
+        if self.key is not None and self.index is not None:
+            return False
+        return (
+            self.feature == concrete.feature and self.role == concrete.role and self.source == concrete.source
+            and (self.key is None or self.key == concrete.key)
+            and (self.index is None or self.index == concrete.index)
+        )
+
+    def __post_init__(self):
+        role, key = canonical_role(self.feature, self.role, self.key)
+        if (role, key) != (self.role, self.key):
+            object.__setattr__(self, "role", role)
+            object.__setattr__(self, "key", key)
+
+    def _path(self, role: str, key, canonical: bool) -> str:
+        feature = f"{self.feature}" if self.index is None else f"{self.feature}[{self.index}]"
+        base = f"{feature}.{role}" if key is None else f"{feature}.{role}[{key}]"
         if self.source is None:
             return base
         sources = self.source if isinstance(self.source, tuple) else (self.source,)
-        return f"{base}[{', '.join(map(str, sources))}]"
+        if not canonical:
+            return f"{base}[{', '.join(map(str, sources))}]"
+        # `between()` orders a pair by `str()`, which shows aliases; the
+        # canonical path re-sorts it by the canonical names, so a pair of
+        # Box faces reads as the same pair of Extrude faces
+        ordered = sorted(sources, key=lambda s: (s.canonical(), _structure(s))) if len(sources) == 2 else sources
+        return f"{base}[{', '.join(s.canonical() for s in ordered)}]"
+
+    def __str__(self) -> str:
+        """The path by the name the feature's class shows: the alias of a
+        `Box`'s or `Cylinder`'s role (`base.top`, not `base.end`; spec
+        §3.4), else the canonical role."""
+        alias = display_role(self.feature, self.role, self.key)
+        if alias is not None:
+            return self._path(alias, None, False)
+        return self._path(self.role, self.key, False)
+
+    def canonical(self) -> str:
+        """The path by canonical role names, sources included
+        (`base.side[+u]`, not `base.right`): what fingerprints use (§5.4)."""
+        return self._path(self.role, self.key, True)
+
+
+def _aliases(feature) -> Mapping[str, tuple[str, "str | int | None"]]:
+    """`ALIASES` of `feature`'s class (alias -> (role, key)), or none."""
+    aliases = getattr(type(feature), "ALIASES", None)
+    return aliases if isinstance(aliases, Mapping) else {}
+
+
+def canonical_role(feature, role: str, key=None) -> tuple[str, "str | int | None"]:
+    """`(role, key)` with an alias of `feature`'s class replaced by the
+    role and key it names (`top` -> `("end", None)`, `right` ->
+    `("side", "+u")`); anything else unchanged."""
+    target = _aliases(feature).get(role)
+    if target is None or (key is not None and target[1] is not None):
+        return role, key
+    return target[0], target[1] if target[1] is not None else key
+
+
+def display_role(feature, role: str, key=None) -> str | None:
+    """The alias `feature`'s class shows for the canonical `(role, key)`,
+    or None when it has none."""
+    for alias, target in _aliases(feature).items():
+        if target == (role, key) and (key is None or type(key) is type(target[1])):
+            return alias
+    return None
+
+
+def _key_structure(key) -> tuple:
+    """`key` as a tuple that sorts against any other key's: None, then
+    strings, then integers in numeric order (so `0` and `"0"`, printed
+    alike, differ), then anything else (a bool, never read as an int) by
+    its type and repr."""
+    if key is None:
+        return (0, "", 0)
+    if isinstance(key, str):
+        return (1, key, 0)
+    if isinstance(key, int) and not isinstance(key, bool):
+        return (2, "", key)
+    return (3, f"{type(key).__qualname__}:{key!r}", 0)
 
 
 def _structure(tag: Tag) -> tuple:
     """An id-independent key for `tag`: its feature's path and kind, its
-    role, and its source's keys, recursively. It tells apart tags whose
-    strings are equal (a string feature and a node with the same path; a
-    source `t` and a source `(t,)`), and never depends on object identity."""
+    role, its key and index, and its source's keys, recursively. It tells
+    apart tags whose strings are equal (a string feature and a node with the
+    same path; a source `t` and a source `(t,)`; a key `0` and `"0"`), and
+    never depends on object identity."""
     feature = tag.feature
     path = getattr(feature, "path", feature)
     kind = f"{type(feature).__module__}.{type(feature).__qualname__}"
@@ -40,7 +132,8 @@ def _structure(tag: Tag) -> tuple:
         src = (2, tuple(_structure(s) for s in source))
     else:
         src = (1, _structure(source))
-    return (str(path), kind, tag.role, src)
+    index = -1 if tag.index is None else tag.index
+    return (str(path), kind, tag.role, _key_structure(tag.key), index, src)
 
 
 def _order(tag: Tag) -> tuple:
@@ -72,6 +165,15 @@ def face_label(tags) -> str | None:
     return str(best) if len(tags) == 1 else f"{best} (+{len(tags) - 1})"
 
 
+def _is_query(tag: Tag) -> bool:
+    return tag.key is None or tag.index is None
+
+
+def _carries(tags: frozenset[Tag], tag: Tag) -> bool:
+    """Whether a face carrying `tags` (concrete) is named by `tag`."""
+    return tag in tags or (_is_query(tag) and any(tag.matches(t) for t in tags))
+
+
 @dataclass(frozen=True)
 class TagTable:
     """Which faces carry which tags, plus, for each tag, which features
@@ -85,7 +187,9 @@ class TagTable:
     history: Mapping[Tag, tuple[Hashable, ...]] = field(default_factory=dict)
 
     def faces_with(self, tag: Tag) -> list[Hashable]:
-        return [key for key, tags in self.faces.items() if tag in tags]
+        """Faces carrying a tag `tag` matches (`Tag.matches`): the faces of
+        `tag` itself, or, for a query tag, of every key or instance."""
+        return [key for key, tags in self.faces.items() if _carries(tags, tag)]
 
     def count(self, tag: Tag) -> int:
         return len(self.faces_with(tag))
@@ -94,7 +198,11 @@ class TagTable:
         return {tag for tags in self.faces.values() for tag in tags}
 
     def is_known(self, tag: Tag) -> bool:
-        return tag in self.all_tags() or tag in self.last_change
+        """`tag` (or, for a query tag, some tag it matches) is on a face or
+        was once (it has a recorded change)."""
+        if tag in self.last_change or any(_carries(tags, tag) for tags in self.faces.values()):
+            return True
+        return _is_query(tag) and any(tag.matches(t) for t in self.last_change)
 
     def history_of(self, tag: Tag) -> tuple[Hashable, ...]:
         """Every feature that changed `tag`'s face count, oldest first."""

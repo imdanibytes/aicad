@@ -9,6 +9,7 @@
     aicad export  TARGET --format stl|3mf|step
     aicad catalog QUERY                       hardware dimensions and hole sizes
     aicad test    [DIR]                       every parts/*.py main part, a line each
+    aicad help    features                    every feature and sketch: arguments, roles, aliases, frames
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 The commands that build take `--override k=v` (repeatable), `--root DIR`
@@ -254,6 +255,13 @@ def cmd_test(args) -> int:
     return 0 if out.get("ok") else 1
 
 
+def cmd_help(args) -> int:
+    from aicad.reference import features_text
+
+    print(features_text())
+    return 0
+
+
 def cmd_mcp_serve(args) -> int:
     try:
         import mcp  # noqa: F401
@@ -334,6 +342,10 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("dir", nargs="?", help="the project root (default: the working directory's project)")
     cmd.add_argument("--determinism", action="store_true", help="also check that each part builds the same twice")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
+
+    cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
+              "aliases, sketch keys and default-pose frames", [])
+    cmd.add_argument("topic", choices=("features",))
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

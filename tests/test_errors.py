@@ -75,7 +75,8 @@ def test_unknown_role():
     with pytest.raises(UnknownRoleError) as exc:
         plate.base.tpo
     assert exc.value.code == "unknown-role"
-    assert str(exc.value) == "plate.base: Box has no face 'tpo' (faces: top, bottom, front, back, left, right)"
+    assert str(exc.value) == ("plate.base: Box has no face 'tpo' (faces: top, bottom, front, back, left, right; "
+                              "also start, end, side[±u], side[±v])")
     assert not hasattr(plate.base, "tpo")
 
 
@@ -103,7 +104,7 @@ def test_port_passed_to_on():
     assert exc.value.code == "encapsulation"
     assert str(exc.value) == (
         "perched.cap: perched.left.top is a port of the child part perched.left; a feature can only use "
-        "perched's own faces: place perched.left with mate() instead"
+        "perched's own faces: place perched.left with joint() instead"
     )
 
 
@@ -120,7 +121,7 @@ def test_own_port_passed_to_on_suggests_ref():
     assert str(exc.value) == "perched.cap: perched.top is a port; use perched.top.ref for its face"
 
 
-def test_a_child_ports_ref_suggests_mate():
+def test_a_child_ports_ref_suggests_joint():
     class Perched(Part):
         def build(self):
             self.left = Plate()
@@ -131,12 +132,12 @@ def test_a_child_ports_ref_suggests_mate():
     assert exc.value.code == "encapsulation"
     assert str(exc.value) == (
         "perched.cap uses perched.left.base.top, the face of port perched.left.top of the child part perched.left; "
-        "a feature can only use perched's own faces: place perched.left with mate() instead"
+        "a feature can only use perched's own faces: place perched.left with joint() instead"
     )
 
 
 def test_following_the_port_advice_does_not_loop():
-    """The advice for a child's port is mate(), never `.ref`, which would
+    """The advice for a child's port is joint(), never `.ref`, which would
     only be refused as internal to the child."""
 
     class Perched(Part):
@@ -146,7 +147,7 @@ def test_following_the_port_advice_does_not_loop():
 
     with pytest.raises(ModelError) as exc:
         Perched().record()
-    assert ".ref" not in str(exc.value) and "mate()" in str(exc.value)
+    assert ".ref" not in str(exc.value) and "joint()" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -165,7 +166,7 @@ def test_port_passed_where_a_face_is_expected(make):
             self.left = Plate()
             self.op = make(self.left.top)
 
-    child_port = r"^uses\.op: uses\.left\.top is a port of the child part uses\.left; .* mate\(\)"
+    child_port = r"^uses\.op: uses\.left\.top is a port of the child part uses\.left; .* joint\(\)"
     with pytest.raises(ModelError, match=child_port):
         Uses().record()
 
@@ -462,7 +463,7 @@ def test_holes_through_can_be_set_later_in_build():
             self.h.through(self.base.top)
 
     late = Late().record()
-    assert late.h.face is not None
+    assert late.h.target is not None
     evaluate(late)  # drills the hole
 
 

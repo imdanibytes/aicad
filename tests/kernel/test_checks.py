@@ -827,3 +827,103 @@ def test_an_error_on_the_checking_part_itself_is_not_prefixed_with_its_path():
 )
 def test_own_message_matches_whole_path_components(path, message, want):
     assert measure._own_message(AicadError(message, path=path), "holder") == want
+
+
+# --- part patterns and assemblies (M2a Task 8) ---------------------------------------------
+
+
+class Post8(Part):
+    def build(self):
+        self.stock = Box(10 * mm, 10 * mm, 50 * mm)
+
+
+class Panel8(Part):
+    def build(self):
+        self.board = Box(100 * mm, 4 * mm, 40 * mm)
+
+
+class PostRack(Part):
+    """Four posts along x at 0, 30, 60, 90; `back` at y=20 clears them all
+    unless `hit` moves it onto post 2 (x=60)."""
+
+    hit = False
+
+    def build(self):
+        self.posts = Post8().at_each([(x * mm, 0 * mm) for x in (0, 30, 60, 90)])
+        self.back = Panel8().at(45 * mm, 0 * mm if self.hit else 20 * mm)
+
+    def checks(self):
+        yield no_interference(self.back, self.posts)
+
+
+class HitPostRack(PostRack):
+    hit = True
+
+
+def test_no_interference_with_a_pattern_checks_every_instance():
+    r = only(run(PostRack()), "no_interference(back, posts)")
+    assert r.status == "pass", r.message
+    assert r.message == "post_rack.back and post_rack.posts do not overlap"
+    r = only(run(HitPostRack()), "no_interference(back, posts)")
+    assert r.status == "fail"
+    # the panel (x -5..95, y -2..2, z 0..40) overlaps each post (10 x 10 x 50) by 10 x 4 x 40
+    assert "hit_post_rack.posts[0]" in r.message and "hit_post_rack.posts[3]" in r.message
+    assert r.measured.dim == "volume" and r.measured.value == pytest.approx(4 * 10 * 4 * 40.0)
+
+
+class PegTray(Part):
+    def build(self):
+        self.box = Enclosure()
+        self.pegs = Peg8().at_each([(-12 * mm, 0 * mm, 4 * mm), (12 * mm, 0 * mm, 4 * mm)])
+
+    def checks(self):
+        yield fits(self.pegs, inside=self.box, margin=1 * mm)
+
+
+class Peg8(Part):
+    def build(self):
+        self.shank = Box(4 * mm, 4 * mm, 4 * mm)
+
+
+class WidePegTray(PegTray):
+    def build(self):
+        self.box = Enclosure()
+        self.pegs = Peg8().at_each([(-12 * mm, 0 * mm, 4 * mm), (17 * mm, 0 * mm, 4 * mm)])
+
+
+def test_fits_with_a_pattern_checks_each_instance():
+    r = only(run(PegTray()), "fits(pegs, box)")
+    assert r.status == "pass", r.message
+    r = only(run(WidePegTray()), "fits(pegs, box)")
+    assert r.status == "fail"
+    assert "wide_peg_tray.pegs[1]" in r.message and "wide_peg_tray.pegs[0]" not in r.message
+
+
+def test_an_assembly_is_checked_by_all_its_bodies():
+    from aicad import Assembly
+
+    class Pair(Assembly):
+        def build(self):
+            self.a = Block()
+            self.b = Block().at(20 * mm, 0 * mm)
+
+    class Outer(Assembly):
+        def build(self):
+            self.pair = Pair()
+            self.bar = Long().at(20 * mm, 0 * mm, 20 * mm)
+            self.hit = Long().at(20 * mm, 0 * mm)
+
+        def checks(self):
+            yield no_interference(self.pair, self.bar, name="clear")
+            yield no_interference(self.pair, self.hit, name="hits b")
+
+    results = run(Outer())
+    assert only(results, "clear").status == "pass"
+    hit = only(results, "hits b")
+    assert hit.status == "fail" and hit.measured.value == pytest.approx(1000.0)
+
+
+def test_a_pattern_helper_rejects_other_values():
+    with pytest.raises(AicadError) as info:
+        fits([Plate()], Plate())
+    assert info.value.code == "not-a-child"

@@ -13,10 +13,13 @@ from aicad.kernel import ops
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
-from aicad.kernel.ops import DERIVED_ROLES, box, chamfer, compound, cut, cylinder, fillet, fuse, holes, moved, shell
+from aicad.kernel.ops import (
+    DERIVED_ROLES, box, chamfer, compound, cut, cylinder, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+)
+from aicad.kernel.sketch import sketch_face
 from aicad.refs.tags import Tag
 
-PRIMITIVE_ROLES = {"box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES)}
+PRIMITIVE_ROLES = {"box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES), "extrude": {"start", "end", "side"}}
 
 
 def _roles(shape, feature):
@@ -40,6 +43,11 @@ def _every_op():
     runs.append(("fuse", "fuse", fuse(base, box("other", 5, 5, 5, at=(0, 0, 10)), "fuse")))
     runs.append(("compound", "compound", compound([base, box("far", 1, 1, 1, at=(50, 0, 0))])))
     runs.append(("moved", "moved", moved(base, _shift())))
+    runs.append(("extrude", "extrude", extrude("extrude", sketch_face("rect", {"du": 4, "dv": 3}, WORLD), 5)))
+    runs.append(("extrude", "post", extrude("post", sketch_face("circle", {"r": 2}, WORLD), 5, index=1)))
+    pocket = sketch_face("slot", {"length": 8, "width": 4}, face_frame(top))
+    runs.append(("extrude_cut", "extrude_cut", extrude_cut(base, pocket, 3, "extrude_cut")))
+    runs.append(("extrude_cut", "through", extrude_cut(base, pocket, None, "through")))
     return runs
 
 

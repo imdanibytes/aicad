@@ -225,13 +225,13 @@ def test_inspect_a_path(enclosure, capsys):
     assert out.splitlines()[0] == "part enclosure.lid (Lid)  parts/enclosure.py:8"
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "floor")
     assert out.splitlines() == ["feature enclosure.floor (Box)  parts/enclosure.py:21",
-                                "  roles  top, bottom, front, back, left, right",
-                                "  face enclosure.floor.top  n +z",
-                                "  face enclosure.floor.bottom  n -z",
-                                "  face enclosure.floor.front  n -y",
-                                "  face enclosure.floor.back  n +y",
-                                "  face enclosure.floor.left  n -x",
-                                "  face enclosure.floor.right  n +x"]
+                                "  roles  top, bottom, front, back, left, right; also start, end, side[±u], side[±v]",
+                                "  face enclosure.floor.top (end)  n +z",
+                                "  face enclosure.floor.bottom (start)  n -z",
+                                "  face enclosure.floor.front (side[-v])  n -y",
+                                "  face enclosure.floor.back (side[+v])  n +y",
+                                "  face enclosure.floor.left (side[-u])  n -x",
+                                "  face enclosure.floor.right (side[+u])  n +x"]
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "enclosure.top")
     assert out.splitlines() == ["port enclosure.top -> enclosure.floor.top  parts/enclosure.py:23"]
     code, out, _ = _run(capsys, "inspect", "parts/enclosure.py", "floor.top")
@@ -287,8 +287,8 @@ def test_measure_json(enclosure, capsys):
     code, reply = _json(capsys, "measure", "parts/enclosure.py", "enclosure.lid.volume")
     assert code == 0
     assert reply == {"schema": 1, "expr": "enclosure.lid.volume", "value": {"value": 4800.0, "unit": "mm3"},
-                     "location": [0.0, 0.0, 1.0],
-                     "build": {"ok": True, "errors": 0, "warnings": 0, "failed_checks": 0}}
+                     "location": [0.0, 0.0, 1.0],  # warnings: the fixture's Part-with-children and mate() `deprecated` (M2a)
+                     "build": {"ok": True, "errors": 0, "warnings": 2, "failed_checks": 0}}
 
 
 def test_a_bad_measure_expression_exits_1_and_points_at_the_column(enclosure, capsys):

@@ -209,3 +209,49 @@ def assert_no_tool_start(before, result, sf, feature):
         assert _dot(plane_normal(key.face), n) == pytest.approx(-1, abs=1e-6), f"{feature}.start does not face -n"
         _assert_on_plane(key.face, sf.frame.origin, n, f"{feature}.start")
         assert material_over(before, key.face, n), f"{feature}.start survived the cut with no material over it"
+
+
+# --- M2b: tapered extrude and cut faces (spec §8.8, "start / end / side[key]", taper) ------------
+
+
+def _ends_of(edge):
+    """The two end points of an edge."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    curve = BRepAdaptor_Curve(edge)
+    return [(p.X(), p.Y(), p.Z()) for p in (curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter()))]
+
+
+def assert_tapered_sides(result, sf, feature, taper, cut=False, tol=1e-6):
+    """Each planar `side[k]` face of `feature` (an add's side or a cut's
+    wall) is the plane through sketch edge `k` tilted `taper` degrees
+    toward the sketch frame's n: both ends of the edge lie on it, and its
+    outward normal is `cos(taper) * out + sin(taper) * n`, `out` being the
+    edge's outward direction in the sketch plane (`direction x n`, the
+    sketch running counterclockwise about n), reversed for a cut's wall,
+    whose material lies outside the pocket. So its component along n is
+    `sin(taper)` for an add side and a cut wall alike. Written from the
+    sketch edge's end points and the frame alone."""
+    import math
+
+    from aicad.refs.tags import Tag
+
+    n = sf.frame.n
+    c, s = math.cos(math.radians(taper)), math.sin(math.radians(taper))
+    sign = -1 if cut else 1
+    for key, edge in sf.edges.items():
+        line = _line_of(edge)
+        if line is None:
+            continue
+        a, b = _ends_of(edge)
+        out = _unit(_cross(_unit(_sub(b, a)), n))
+        expected = tuple(sign * c * o + s * m for o, m in zip(out, n))
+        for face_key in result.table.faces_with(Tag(feature, "side", key=key)):
+            what = f"{feature}.side[{key}]"
+            assert is_planar(face_key.face), f"{what} of a straight edge is curved"
+            normal = plane_normal(face_key.face)
+            assert _dot(normal, n) == pytest.approx(s, abs=tol), f"{what}: normal {normal} . n != sin({taper}deg)"
+            assert all(abs(x - y) <= tol for x, y in zip(normal, expected)), f"{what}: normal {normal} != {expected}"
+            for end in (a, b):
+                offset = _dot(_sub(end, centroid(face_key.face)), normal)
+                assert abs(offset) <= tol * max(1.0, *map(abs, end)), f"{what}: sketch edge end {end} is {offset} off it"

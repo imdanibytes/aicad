@@ -611,10 +611,10 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
-                body = extrude_cut(body, sf, feature.depth, feature, index=index)
+                body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper)
                 continue
-            new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
-                                 "start", "end", index)
+            new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper), feature, frame,
+                                 feature.depth, "start", "end", index)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
         except KernelOpError as err:
@@ -629,9 +629,10 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     one boolean (`_apply_extrude`)."""
     frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
-        return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
-    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
-                            feature.depth, "start", "end", i) for i, f in frames]
+        return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
+                           taper=feature.taper)
+    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper),
+                            feature, f, feature.depth, "start", "end", i) for i, f in frames]
     for tool in tools:  # each instance's own roles, before a fuse merges its start away
         record_roles(roles, tool, feature)
     # Instances that touch or overlap each other are fused one at a time, in index order, as

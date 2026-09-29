@@ -14,15 +14,20 @@ Sizes are validated by the DSL (`core.sketch`, `invalid-sketch`); this
 module assumes a valid sketch and only reports a builder failure."""
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.GC import GC_MakeArcOfCircle
+from OCP.GeomAbs import GeomAbs_Arc
 from OCP.gp import gp_Circ, gp_Pln, gp_Pnt
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
 
+from aicad.core.sketch import inradius_of
 from aicad.errors import AicadError
+from aicad.kernel.faces import bounds, edges_of
 from aicad.kernel.frames import Frame
 
 Key = str | int | None
@@ -40,6 +45,20 @@ class SketchFace:
     # `(kind, dims)` of a rect or circle, which `ops.extrude` builds as the
     # OCCT box or cylinder primitive (M2a Task 4), else None
     primitive: tuple[str, Mapping[str, float]] | None = None
+    # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon
+    closed_inradius: float | None = field(default=None, repr=False)
+
+    @cached_property
+    def inradius(self) -> float:
+        """The radius of the largest circle inside the section, in mm: the
+        half-width at which an inward taper closes it (spec §3.4, §5.5). The
+        closed form where the sketch kind has one; for a `points` polygon,
+        found by bisection (to 1e-4 mm) on inward offsets of its boundary
+        (`BRepOffsetAPI_MakeOffset`): an offset that leaves no wire is past
+        it. The value returned is the largest offset seen to leave one."""
+        if self.closed_inradius is not None:
+            return self.closed_inradius
+        return _offset_inradius(self.face)
 
     def moved(self, trsf) -> "SketchFace":
         """This sketch carried by the rigid motion `trsf`: the face and each
@@ -51,7 +70,36 @@ class SketchFace:
             {k: TopoDS.Edge(e.Moved(loc)) for k, e in self.edges.items()},
             self.frame.transformed(trsf),
             self.primitive,
+            self.closed_inradius,
         )
+
+
+def _offset_leaves_a_wire(face: TopoDS_Face, d: float) -> bool:
+    """Whether offsetting `face`'s boundary `d` mm inward leaves a wire."""
+    try:
+        op = BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc)
+        op.Perform(-d)
+        if not op.IsDone():
+            return False
+        shape = op.Shape()
+        return not shape.IsNull() and len(edges_of(shape)) > 0
+    except Exception:
+        return False
+
+
+def _offset_inradius(face: TopoDS_Face, tol: float = 1e-4) -> float:
+    """`SketchFace.inradius` of a face with no closed form: bisection on
+    inward offsets between 0 and half the face's largest bounding extent
+    (no circle inside it is wider than that)."""
+    x0, y0, z0, x1, y1, z1 = bounds(face)
+    lo, hi = 0.0, max(x1 - x0, y1 - y0, z1 - z0) / 2
+    while hi - lo > tol:
+        mid = (lo + hi) / 2
+        if _offset_leaves_a_wire(face, mid):
+            lo = mid
+        else:
+            hi = mid
+    return lo
 
 
 def _pnt(frame: Frame, p: Point2) -> gp_Pnt:
@@ -122,4 +170,15 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFa
     except Exception as err:
         raise AicadError(f"{kind} sketch failed: {type(err).__name__}", code="feature-failed") from err
     primitive = (kind, dict(dims)) if kind in ("rect", "circle") else None
-    return SketchFace(face, edges, frame, primitive)
+    return SketchFace(face, edges, frame, primitive, inradius_of(kind, dims))
+
+
+def closing_depth(sf: SketchFace, taper: float) -> float | None:
+    """How far from its start (mm) a `taper`-degree inward taper closes the
+    section `sf`: `sf.inradius / tan(taper)`, where the sides, each moving
+    in `tan(taper)` per mm, meet (spec §3.4, §5.5). None when `taper <= 0`:
+    a straight or widening sweep never closes."""
+    if taper <= 0:
+        return None
+    t = math.tan(math.radians(taper))
+    return sf.inradius / t if t > 0 else math.inf  # a taper so small its tangent underflows never closes

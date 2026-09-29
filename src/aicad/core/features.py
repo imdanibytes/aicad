@@ -140,8 +140,14 @@ class Extrude(Feature):
 
     An add (`cut=False`, the default) is a prism `depth` along +n, fused
     to the body. A cut (`cut=True`) pockets the sketch into the body along
-    -n, `depth` deep, or through everything with `depth=None`. `taper=`
-    arrives in M2b. The sketch's placement is the extrude's.
+    -n, `depth` deep, or through everything with `depth=None`. The sketch's
+    placement is the extrude's.
+
+    `taper` (strictly between -90deg and 90deg) tilts every side: a
+    positive taper narrows the section toward `end` (an add's far face, a
+    cut's floor: a drafted pocket), a negative one widens it. A taper that
+    closes the section before `depth` (at `inradius / tan(taper)`, spec
+    §5.5) is `feature-failed` naming where it closes.
 
     Faces: `start` (the sketch's face; a cut's has a face only as the
     ceiling under an overhang), `end` (the far face; a cut's floor, blind
@@ -158,8 +164,10 @@ class Extrude(Feature):
                 f"Extrude needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",
                 code="bad-feature-args", source=src,
             )
-        if require(taper, "angle", "Extrude taper", src).value != 0:
-            raise ModelError("Extrude taper= arrives in M2b; leave it at 0*deg", code="bad-feature-args", source=src)
+        angle = float(require(taper, "angle", "Extrude taper", src).value)
+        if not -90 < angle < 90:
+            raise ModelError(f"Extrude taper must be between -90deg and 90deg, got {angle:g}deg",
+                             code="bad-feature-args", source=src)
         if not isinstance(cut, bool):
             raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
         if depth is None and not cut:
@@ -170,6 +178,7 @@ class Extrude(Feature):
         self.sketch = sketch
         self.depth = None if depth is None else positive(depth, "Extrude depth", src)
         self.cut = cut
+        self.taper = angle  # degrees; > 0 narrows toward `end` (a cut's floor)
 
     @property
     def placement(self) -> Placement | None:

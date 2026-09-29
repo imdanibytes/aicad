@@ -104,6 +104,28 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
         )
 
 
+def inradius_of(kind: str, dims) -> float | None:
+    """The radius of the largest circle inside a sketch of `kind` with sizes
+    `dims` (mm): the half-width at which its section, offset inward, closes,
+    so where an inward taper closes it (spec §3.4, §5.5). A rect
+    `min(du, dv)/2`; a circle `r`; a slot `width/2`; a regular polygon its
+    apothem, `across_flats/2` (`across_corners/2 * cos(180deg/n)`); a D
+    shape `across_flat/2`. None for a `points` polygon."""
+    if kind == "rect":
+        return min(dims["du"], dims["dv"]) / 2
+    if kind == "circle":
+        return dims["r"]
+    if kind == "slot":
+        return dims["width"] / 2
+    if kind == "d_shape":
+        return dims["across_flat"] / 2
+    if kind == "polygon" and "n" in dims:
+        if "across_flats" in dims:
+            return dims["across_flats"] / 2
+        return dims["across_corners"] / 2 * math.cos(math.pi / dims["n"])
+    return None
+
+
 @dataclass(frozen=True)
 class Sketch(Placeable):
     """A sketch value: its `kind`, its sizes `dims` in mm (a polygon's
@@ -119,6 +141,12 @@ class Sketch(Placeable):
 
     def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
         return dataclasses.replace(self, placement=p)
+
+    def inradius(self) -> float | None:
+        """The half-width at which an inward taper closes this section, in
+        mm (`inradius_of`); None for a `points` polygon, whose inradius the
+        kernel finds from its geometry."""
+        return inradius_of(self.kind, self.dims)
 
     # --- constructors ----------------------------------------------------------------------------
 

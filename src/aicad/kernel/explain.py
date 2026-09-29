@@ -8,6 +8,7 @@ specific tag and lengths with units; None when they find nothing.
 They are best-effort: `cause_of()` runs one and turns any exception inside
 it into "no cause", so an explanation can never replace the original error.
 """
+import math
 from collections.abc import Callable
 
 from OCP.Bnd import Bnd_Box
@@ -20,6 +21,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_planar, plane_normal
+from aicad.kernel.sketch import closing_depth
 from aicad.refs.tags import Tag, most_specific
 
 _TOL = 1e-6
@@ -199,3 +201,50 @@ def explain_no_effect(body, tool, kind: str) -> str | None:
     inside it."""
     where = "does not reach" if kind == "cut" else "lies inside"
     return f"the tool ({_bounds_text(tool)}) {where} the body ({_bounds_text(body)})"
+
+
+# --- taper -------------------------------------------------------------------------------------
+
+
+def _length(x: float) -> str:
+    """A length as a taper cause shows it: 4 significant digits (`113.4mm`)."""
+    return f"{x:.4g}mm"
+
+
+def explain_taper(sf, depth: float, taper: float, *, through: bool = False) -> str | None:
+    """Why an extrude of the section `sf`, `taper` degrees, cannot reach
+    `depth` (mm): its taper closes the section first (spec §5.5):
+    `taper 10deg closes a 40mm section 113.4mm from its start; depth is
+    150mm`. The section is named by its width at closing, twice its
+    inradius. With `through`, `depth` is how far a through cut must reach
+    (the far side of the body): `...; a through cut needs 26mm`. None when
+    the taper does not close within `depth`."""
+    closes = closing_depth(sf, taper)
+    if closes is None or depth < closes:
+        return None
+    need = f"a through cut needs {_length(depth)}" if through else f"depth is {_length(depth)}"
+    return f"taper {taper:g}deg closes a {_length(2 * sf.inradius)} section {_length(closes)} from its start; {need}"
+
+
+def explain_narrow(sf, depth: float, taper: float) -> str | None:
+    """Why a tapered extrude that does not close still failed to build: it
+    changes its section's width more than the kernel's draft can follow.
+    OCCT's `DraftAngle` extends each face to meet its neighbours only so
+    far, and fails once a section's half-width shrinks below about 1/21 of
+    its start (seen on a circle) or grows past about 21 times it (a slot, a
+    circle cut), whatever the size (measured, M2b Task 2). Narrowing:
+    `taper 10deg narrows a 6mm section to 0.2701mm at 16.9mm from its start,
+    too close to where it closes (17.01mm)`; widening: `taper -15deg widens
+    a 2mm section to 42.19mm at 75mm from its start, more than 20 times
+    wider: too far for the kernel's draft`. None for a section that changes
+    less than tenfold (something else failed)."""
+    start = 2 * sf.inradius
+    end = start - 2 * depth * math.tan(math.radians(taper))
+    closes = closing_depth(sf, taper)
+    if closes is not None and end <= start / 10:
+        return (f"taper {taper:g}deg narrows a {_length(start)} section to {_length(max(end, 0.0))} at "
+                f"{_length(depth)} from its start, too close to where it closes ({_length(closes)})")
+    if end >= 10 * start:
+        return (f"taper {taper:g}deg widens a {_length(start)} section to {_length(end)} at {_length(depth)} from "
+                f"its start, {end / start:.3g} times wider: too far for the kernel's draft")
+    return None

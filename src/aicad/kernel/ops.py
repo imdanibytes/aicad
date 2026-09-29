@@ -14,7 +14,7 @@ from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -26,8 +26,8 @@ from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
 )
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.history import propagate
-from aicad.kernel.sketch import SketchFace
+from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
@@ -147,12 +147,13 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
 def _explained(head: str, codes: tuple[str, ...], explainer, *args):
     """On a `KernelOpError` with one of `codes` leaving the block, look for
     a plain-language cause with `explainer(*args)` (spec §5.5) and, if one
-    is found, reword the error to `"<head>: <cause>"`. The explainer can
-    never raise past this: the original error always survives."""
+    is found, reword the error to `"<head>: <cause>"`. An error that already
+    carries a cause keeps it. The explainer can never raise past this: the
+    original error always survives."""
     try:
         yield
     except KernelOpError as err:
-        if err.code in codes:
+        if err.code in codes and err.cause is None:
             err.explained(head, explain.cause_of(explainer, *args))
         raise
 
@@ -379,7 +380,7 @@ def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, he
     name(op.FirstShape(), Tag(feature, "start", index=index))
     name(op.LastShape(), Tag(feature, "end", index=index))
     for key, edge in sf.edges.items():
-        images = [image for image in op.Generated(edge) if image.ShapeType() == TopAbs_FACE]
+        images = [image for image in shapes_of(op.Generated(edge)) if image.ShapeType() == TopAbs_FACE]
         if len(images) != 1:
             raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
         name(images[0], Tag(feature, "side", key=key, index=index))
@@ -431,14 +432,56 @@ def _prism_table(shape, roles: dict[FaceKey, Tag]) -> TagTable:
     return TagTable({FaceKey(f): frozenset({roles[FaceKey(f)]}) for f in faces_of(shape)})
 
 
-def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None) -> TaggedShape:
+def _require_open(feature: Hashable, sf: SketchFace, depth: float, taper: float, *, through: bool = False,
+                  index: int | None = None) -> None:
+    """Refuse, before building anything, a `taper` that closes the section
+    `sf` within `depth` (spec §3.4, §5.5): `feature-failed`, its message
+    and `cause` the closing sentence (`explain.explain_taper`). A through
+    cut's `depth` is how far it must reach, which depends on where the
+    instance stands, so its error names the instance (`feature[i]`)."""
+    closes = closing_depth(sf, taper)
+    if closes is None or depth < closes:
+        return
+    cause = explain.explain_taper(sf, depth, taper, through=through) or (
+        f"taper {taper:g}deg closes the section {closes:.4g}mm from its start")
+    err = KernelOpError(feature, cause)
+    err.cause = cause
+    if through and index is not None:
+        err.path = f"{feature}[{index}]"
+    raise err
+
+
+def _reach_below(shape, frame: Frame) -> float:
+    """How far `shape` reaches below `frame`'s plane, along −n (mm; 0 when
+    it lies wholly above): the far side of its bounds taken in the frame's
+    own axes, from the exact geometry."""
+    trsf = gp_Trsf()
+    trsf.SetTransformation(frame.ax3())  # world coordinates -> the frame's (u, v, n)
+    zmin = explain.bounds(shape.Moved(TopLoc_Location(trsf)))[2]
+    return max(-zmin, 0.0)
+
+
+def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None,
+            taper: float = 0.0) -> TaggedShape:
     """A prism of the sketch `sf` swept `depth` along its frame's +n (spec
     §3.4). Faces: `start` (the sketch's face), `end` (the far face) and
     `side[key]` for each sketch edge key (a circle's one side is plain
     `side`), each carrying `index` (a pattern instance) too. They are
     primitive faces: every planar one gets a nominal frame by the face-frame
-    rule (`face_frame`), as `box`'s do."""
+    rule (`face_frame`), as `box`'s do.
+
+    With a `taper` (degrees; > 0 narrows toward `end`) it is
+    `sweeps.tapered_prism`, never the primitive route, and every side's
+    frame is its tilted face's. A taper that closes the section within
+    `depth` is refused first (`_require_open`)."""
     _require_positive(feature, depth=depth)
+    if taper:
+        from aicad.kernel import sweeps  # sweeps builds on this module
+
+        _require_open(feature, sf, depth, taper)
+        with _explained(f"extrude depth={depth:g}mm taper={taper:g}deg failed", ("feature-failed",),
+                        _explain_narrow, sf, depth, taper):
+            return sweeps.tapered_prism(feature, sf, depth, taper, index=index)
     head = f"extrude depth={depth:g}mm failed"
     with _kernel_errors(feature, head):
         if sf.primitive is not None:
@@ -451,8 +494,37 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
     return TaggedShape(shape, _prism_table(shape, roles), frames)
 
 
+def _cut_tool(target: TaggedShape, face: SketchFace, depth: float | None, length: float, taper: float,
+              feature: Hashable, index: int | None, head: str) -> TaggedShape:
+    """One pocket's tool: `face` swept along −n from its own plane, tagged
+    as `extrude` tags (no frames: its walls are derived faces). Untapered,
+    `length` long (`extrude_cut`). Tapered (`sweeps.tapered_prism`,
+    `direction=-1`, so a positive taper narrows toward the floor): a blind
+    tool is `depth` long; a through tool reaches 1mm past the far side of
+    `target` along −n, and is refused if its taper closes before that far
+    side (`_require_open`)."""
+    if not taper:
+        with _kernel_errors(feature, head):
+            shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), index, head)
+        return TaggedShape(shape, _prism_table(shape, roles))
+    from aicad.kernel import sweeps  # sweeps builds on this module
+
+    if depth is None:
+        reach = _reach_below(target.shape, face.frame)
+        _require_open(feature, face, reach, taper, through=True, index=index)
+        closes = closing_depth(face, taper)
+        length = reach + 1 if closes is None or closes > reach + 1 else (reach + closes) / 2
+    else:
+        length = depth
+    with _explained(f"extrude cut depth={length:g}mm taper={taper:g}deg failed", ("feature-failed",),
+                    _explain_narrow, face, length, taper):
+        tool = sweeps.tapered_prism(feature, face, length, taper, direction=-1, index=index)
+    return TaggedShape(tool.shape, tool.table)
+
+
 def extrude_cut(
-    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *, index: int | None = None,
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *,
+    index: int | None = None, taper: float = 0.0,
 ) -> TaggedShape:
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
     deep, or through everything with `depth=None` (spec §3.4).
@@ -473,6 +545,13 @@ def extrude_cut(
     out of the pocket), u and v kept. A ceiling has the sketch frame
     `flipped()`: facing −n, v kept, u reversed.
 
+    With a `taper` (degrees) every tool is tapered (`_cut_tool`): a
+    positive taper narrows toward the floor, a drafted pocket. Walls and
+    floor are tagged and framed as above. A taper that closes the section
+    is refused before any tool is built: a blind one within `depth`; a
+    through one before the far side of `target` below each sketch, naming
+    that instance.
+
     Every face carries `index` (a pattern instance). `sf` may instead be a
     list of `(sketch, index)` pairs (a cut pattern, spec §3.5): each is
     swept into its own tool tagged with its index, tools whose bounding
@@ -489,11 +568,13 @@ def extrude_cut(
         _require_positive(feature, depth=depth)
         length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
-    tools = []
-    for face, i in pockets:
-        with _kernel_errors(feature, head):
-            shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), i, head)
-        tools.append(TaggedShape(shape, _prism_table(shape, roles)))
+    if taper and depth is not None:
+        for face, i in pockets:
+            _require_open(feature, face, depth, taper)
+    if taper and depth is None:  # each through tool's reach depends on where it stands: check all before building
+        for face, i in pockets:
+            _require_open(feature, face, _reach_below(target.shape, face.frame), taper, through=True, index=i)
+    tools = [_cut_tool(target, face, depth, length, taper, feature, i, head) for face, i in pockets]
     if len(tools) == 1:
         tool = tools[0]
     else:
@@ -584,6 +665,12 @@ def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[F
             if image.ShapeType() == TopAbs_FACE:
                 extra.setdefault(FaceKey(image), set()).add(Tag(feature, role))
     return extra
+
+
+def _explain_narrow(sf: SketchFace, depth: float, taper: float) -> str | None:
+    """A tapered build that failed: why, when the taper only nearly closes
+    it (the smallest-taper refusal already carries its own cause)."""
+    return explain.explain_narrow(sf, depth, taper)
 
 
 def _explain_fillet(target: TaggedShape, edges, r: float) -> str | None:

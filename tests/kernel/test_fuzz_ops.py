@@ -21,7 +21,7 @@ from aicad.refs.tags import Tag
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
-    assert_volume, material_over_opening,
+    assert_tapered_sides, assert_volume, material_over_opening,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -33,7 +33,7 @@ _SPIN = mate_transform(
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
-op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket"])
+op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper"])
 SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
@@ -89,6 +89,45 @@ def sweep_of(part, op, u, v, amount, pick):
     return sf, (None if (abs(pick) // 3) % 2 else amount)
 
 
+TAPERED = ("rect", "circle", "slot", "hexagon")
+
+
+def _inradius(kind, dims):
+    """The half-width at which an inward taper closes the section, from its
+    sizes: a rect's half short side, a circle's radius, a slot's half
+    width, a hexagon's apothem (its corner radius times cos 30deg)."""
+    if kind == "rect":
+        return min(dims["du"], dims["dv"]) / 2
+    if kind == "circle":
+        return dims["r"]
+    if kind == "slot":
+        return dims["width"] / 2
+    return math.hypot(*dims["points"][0]) * math.cos(math.pi / 6)
+
+
+def taper_of(part, u, v, amount, pick):
+    """What a "taper" step sweeps, or None: a rect, circle, slot or hexagon
+    (by `pick`) placed as a "prism" step's is, a taper in [-15deg, 15deg]
+    (by `pick`), an add or a cut (by `pick`; a cut blind or through), and a
+    depth of `amount` kept below where the taper closes the section."""
+    tags = planar_tags(part)
+    if not tags:
+        return None
+    tag = tags[abs(pick) % len(tags)]
+    frame = part.frames.get(tag) or face_frame(part.table.faces_with(tag)[0].face)
+    at = Frame(frame.point(10 * (u - 0.5), 10 * (v - 0.5)), frame.u, frame.v, frame.n)
+    kind = TAPERED[(abs(pick) // 7) % len(TAPERED)]
+    dims = _sketch_dims(kind, amount)
+    taper = float((abs(pick) % 31) - 15)
+    is_cut = (abs(pick) // 31) % 2 == 1
+    depth = amount
+    if taper > 0:
+        depth = min(depth, 0.9 * _inradius(kind, dims[1]) / math.tan(math.radians(taper)))
+    if is_cut and (abs(pick) // 62) % 2:
+        depth = None
+    return sketch_face(*dims, at), depth, taper, is_cut
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
@@ -100,6 +139,14 @@ def apply(part, i, op, u, v, amount, pick):
         if op == "prism":
             return fuse(part, extrude(name, sf, depth), name), "up"
         return extrude_cut(part, sf, depth, name), "down"
+    if op == "taper":
+        step = taper_of(part, u, v, amount, pick)
+        if step is None:
+            return None, None
+        sf, depth, taper, is_cut = step
+        if is_cut:
+            return extrude_cut(part, sf, depth, name, taper=taper), "down"
+        return fuse(part, extrude(name, sf, depth, taper=taper), name), "up"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -152,6 +199,15 @@ def run_program(program) -> int:
             else:
                 assert_start_end_on_sketch_planes(after, name, sf.frame, None, None if depth is None else -depth)
                 assert_no_tool_start(part, after, sf, name)
+        if op == "taper":
+            sf, depth, taper, is_cut = taper_of(part, u, v, amount, pick)
+            name = f"{op}{i}"
+            assert_tapered_sides(after, sf, name, taper, cut=is_cut)
+            if is_cut:
+                assert_start_end_on_sketch_planes(after, name, sf.frame, None, None if depth is None else -depth)
+                assert_no_tool_start(part, after, sf, name)
+            else:
+                assert_start_end_on_sketch_planes(after, name, sf.frame, 0.0, depth)
         part = after
         completed += 1
     return completed
@@ -212,6 +268,14 @@ REGRESSIONS = {
          ("prism", 0.5, 0.25, 1.0, 260), ("pocket", 0.5, 0.5, 2.0, 513)],
     ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
+    # M2b tapers (pick 20: a +5deg slot add on base.front; 51: a +5deg hexagon blind cut into its
+    # end; 93: a -15deg circle through cut, widening to the back; 21: a +6deg hexagon add on the
+    # slot's tilted side[+v]).
+    "taper_add_cut_through_baseline": (
+        (30.0, 30.0, 20.0),
+        [("taper", 0.5, 0.5, 2.0, 20), ("taper", 0.3, 0.5, 1.0, 51), ("taper", 0.6, 0.4, 1.0, 93),
+         ("taper", 0.5, 0.5, 1.0, 21)],
+    ),
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 0)],
@@ -226,7 +290,7 @@ REGRESSIONS = {
 # every other program would still pass by skipping it.
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
-            "ceiling_on_a_slanted_side_slab_probe_misses"]
+            "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)

@@ -1,0 +1,548 @@
+"""`Extrude(taper=)`, add and cut (M2b Task 2; spec §3.4, §5.2, §5.5 and
+the §8.8 `start`/`end`/`side[key]` row, taper).
+
+Every expected value here is computed in the test from closed forms
+(frustum and prismatoid volumes, trapezoid areas) and vector arithmetic on
+the sketch frame, never from `sweeps`, `frames`, `explain` or `evaluate`
+helpers (the M2a review, finding 6)."""
+import math
+import time
+
+import pytest
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Circle
+
+from aicad import Box, Datum, Extrude, Part, Pose, Sketch, deg, grid, mm, polar
+from aicad.kernel import evaluate as evaluate_module
+from aicad.kernel import sweeps
+from aicad.kernel.evaluate import evaluate
+from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, plane_normal, volume
+from aicad.kernel.fingerprint import describe
+from aicad.kernel.frames import WORLD
+from aicad.kernel.sketch import sketch_face
+from aicad.kernel.tagged import KernelOpError
+
+T5 = math.tan(math.radians(5))
+C5, S5 = math.cos(math.radians(5)), math.sin(math.radians(5))
+
+
+def rect_frustum(du, dv, depth, taper):
+    """Volume of a du x dv rect swept `depth`, each side moving in
+    depth*tan(taper): the integral of (du - 2zt)(dv - 2zt) over z."""
+    t = math.tan(math.radians(taper))
+    return du * dv * depth - (du + dv) * t * depth ** 2 + (4 / 3) * t * t * depth ** 3
+
+
+def cone_frustum(r, depth, taper):
+    r2 = r - depth * math.tan(math.radians(taper))
+    return math.pi * depth / 3 * (r * r + r * r2 + r2 * r2)
+
+
+def one(built, ref):
+    return built.faces(ref).one().face
+
+
+def close(a, b, tol=1e-6):
+    assert a == pytest.approx(b, abs=tol), (a, b)
+
+
+def rotz(v, deg_):
+    c, s = math.cos(math.radians(deg_)), math.sin(math.radians(deg_))
+    return (c * v[0] - s * v[1], s * v[0] + c * v[1], v[2])
+
+
+# --- an add through the DSL: the Task 1 numbers ----------------------------------------------------
+
+
+def post(taper, depth=10, *, turn=0, on_frame=None):
+    class Post(Part):
+        def build(self):
+            sketch = Sketch.rect(30 * mm, 20 * mm)
+            if on_frame is not None:
+                self.f = Datum.frame(normal=on_frame)
+                sketch = sketch.on(self.f)
+            elif turn:
+                sketch = sketch.at(0 * mm, 0 * mm, turn=turn * deg)
+            self.post = Extrude(sketch, depth * mm, taper=taper * deg)
+
+    return Post()
+
+
+def test_a_tapered_add_has_the_frustum_volume_and_tilted_sides():
+    p = post(5)
+    built = evaluate(p)
+    assert volume(built.body.shape) == pytest.approx(rect_frustum(30, 20, 10, 5), rel=1e-9)
+    close(plane_normal(one(built, p.post.side["+u"])), (C5, 0, S5))
+    close(plane_normal(one(built, p.post.side["-v"])), (0, -C5, S5))
+    assert area(one(built, p.post.end)) == pytest.approx((30 - 20 * T5) * (20 - 20 * T5), rel=1e-9)
+    assert len(faces_of(built.body.shape)) == 6
+
+
+def test_a_negative_taper_widens_toward_end():
+    p = post(-5)
+    built = evaluate(p)
+    assert volume(built.body.shape) == pytest.approx(rect_frustum(30, 20, 10, -5), rel=1e-9)
+    assert volume(built.body.shape) > 6000
+    close(plane_normal(one(built, p.post.side["+u"])), (C5, 0, -S5))
+    assert area(one(built, p.post.end)) == pytest.approx((30 + 20 * T5) * (20 + 20 * T5), rel=1e-9)
+
+
+def test_a_tapered_adds_frames():
+    p = post(5)
+    built = evaluate(p)
+    side = built.frame_of(p.post.side["+u"])
+    assert p.post.side["+u"].tag in built.body.frames  # nominal: a primitive face
+    close(side.n, (0.9961946980917455, 0, 0.08715574274765817))
+    # its u and v lie in the tilted face: perpendicular to n
+    assert sum(a * b for a, b in zip(side.u, side.n)) == pytest.approx(0, abs=1e-9)
+    end = built.frame_of(p.post.end)
+    close(end.n, (0, 0, 1)), close(end.u, (1, 0, 0)), close(end.v, (0, 1, 0)), close(end.origin, (0, 0, 10))
+    start = built.frame_of(p.post.start)
+    close(start.n, (0, 0, -1)), close(start.u, (-1, 0, 0)), close(start.v, (0, 1, 0)), close(start.origin, (0, 0, 0))
+
+
+def test_a_turned_tapered_add_turns_its_sides_and_ends():
+    p = post(5, turn=30)
+    built = evaluate(p)
+    c30, s30 = math.cos(math.radians(30)), math.sin(math.radians(30))
+    close(plane_normal(one(built, p.post.side["+u"])), (C5 * c30, C5 * s30, S5))
+    close(built.frame_of(p.post.side["+u"]).n, (C5 * c30, C5 * s30, S5))
+    # the +v side: the frame's v (-sin 30, cos 30) tilted up by the taper
+    close(plane_normal(one(built, p.post.side["+v"])), (-C5 * s30, C5 * c30, S5))
+    end = built.frame_of(p.post.end)
+    close(end.u, (c30, s30, 0)), close(end.n, (0, 0, 1)), close(end.origin, (0, 0, 10))
+    assert volume(built.body.shape) == pytest.approx(rect_frustum(30, 20, 10, 5), rel=1e-9)
+
+
+def test_a_tapered_add_on_a_tilted_frame():
+    """On `Datum.frame(normal="+x")`: n = +x, v = +z (the part's +z
+    projected), u = v x n = +y."""
+    p = post(5, on_frame="+x")
+    built = evaluate(p)
+    end = built.frame_of(p.post.end)
+    close(end.n, (1, 0, 0)), close(end.origin, (10, 0, 0))
+    assert centroid(one(built, p.post.end))[0] == pytest.approx(10, abs=1e-9)
+    # side[+u]: u = +y tilted toward n = +x
+    close(plane_normal(one(built, p.post.side["+u"])), (S5, C5, 0))
+    close(plane_normal(one(built, p.post.side["+v"])), (S5, 0, C5))
+    assert volume(built.body.shape) == pytest.approx(rect_frustum(30, 20, 10, 5), rel=1e-9)
+
+
+def test_a_tapered_circle_is_a_cone_frustum():
+    class Rod(Part):
+        def build(self):
+            self.rod = Extrude(Sketch.circle(5 * mm), 10 * mm, taper=10 * deg)
+
+    p = Rod()
+    built = evaluate(p)
+    assert volume(built.body.shape) == pytest.approx(cone_frustum(5, 10, 10), rel=1e-9)
+    assert not is_planar(one(built, p.rod.side))
+
+
+def test_a_zero_taper_keeps_the_primitive_route(monkeypatch):
+    called = []
+    monkeypatch.setattr(sweeps, "tapered_prism", lambda *a, **k: called.append(a))
+    evaluate(post(0))
+    assert called == []
+
+
+# --- closing (spec §5.5) --------------------------------------------------------------------------
+
+
+class Closes(Part):
+    depth = 150
+
+    def build(self):
+        self.post = Extrude(Sketch.rect(40 * mm, 60 * mm), self.depth * mm, taper=10 * deg)
+
+
+def test_a_taper_that_closes_before_depth_is_feature_failed_naming_where():
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Closes())
+    err = exc.value
+    assert err.code == "feature-failed"
+    assert err.path == "closes.post"
+    expected = "taper 10deg closes a 40mm section 113.4mm from its start; depth is 150mm"
+    assert err.cause == expected
+    assert err.message == expected
+    assert err.to_dict()["cause"] == expected
+    assert 20 / math.tan(math.radians(10)) == pytest.approx(113.4, abs=0.05)  # the oracle the text shows
+
+
+def test_a_taper_that_closes_just_past_depth_builds():
+    class JustOpen(Closes):
+        depth = 113
+
+    built = evaluate(JustOpen())
+    top = 40 - 2 * 113 * math.tan(math.radians(10)), 60 - 2 * 113 * math.tan(math.radians(10))
+    assert volume(built.body.shape) == pytest.approx(rect_frustum(40, 60, 113, 10), rel=1e-7)
+    assert area(one(built, built.part.post.end)) == pytest.approx(top[0] * top[1], rel=1e-6)
+
+
+def _hexagon_points(apothem):
+    """A regular hexagon as a `points` polygon, counterclockwise, of the
+    given apothem (its inradius): corners at the circumradius."""
+    r = apothem / math.cos(math.pi / 6)
+    return [(r * math.cos(math.radians(-30 + 60 * k)) * mm, r * math.sin(math.radians(-30 + 60 * k)) * mm)
+            for k in range(6)]
+
+
+def test_a_points_polygons_inradius_is_found_by_the_kernel():
+    corners = [(u.value, v.value) for u, v in _hexagon_points(5)]
+    sf = sketch_face("polygon", {"points": corners}, WORLD)
+    assert sf.inradius == pytest.approx(5, abs=1e-4)
+    for taper in (5, 10, 30):
+        assert sweeps.closing_depth(sf, taper) == pytest.approx(5 / math.tan(math.radians(taper)), abs=1e-3)
+    assert sweeps.closing_depth(sf, 0) is None and sweeps.closing_depth(sf, -5) is None
+
+
+@pytest.mark.parametrize("extra, closes", [(-0.01, False), (0.01, True)])
+def test_a_points_polygon_closes_at_its_inradius(extra, closes):
+    oracle = 5 / math.tan(math.radians(10))
+
+    class Hex(Part):
+        def build(self):
+            self.post = Extrude(Sketch.polygon(points=_hexagon_points(5)), (oracle + extra) * mm, taper=10 * deg)
+
+    if not closes:
+        evaluate(Hex())
+        return
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Hex())
+    assert exc.value.code == "feature-failed"
+    assert exc.value.cause.startswith(f"taper 10deg closes a 10mm section {oracle:.4g}mm from its start")
+
+
+def test_the_closing_depth_is_the_closed_form_for_each_kind():
+    frame = WORLD
+    cases = [(("rect", {"du": 40, "dv": 60}), 20), (("circle", {"r": 5}), 5), (("slot", {"length": 20, "width": 6}), 3),
+             (("d_shape", {"d": 10, "across_flat": 8}), 4)]
+    for (kind, dims), r in cases:
+        sf = sketch_face(kind, dims, frame)
+        assert sf.inradius == r
+        assert sweeps.closing_depth(sf, 10) == pytest.approx(r / math.tan(math.radians(10)), rel=1e-12)
+
+
+# --- a tapered cut --------------------------------------------------------------------------------
+
+
+def pocket(taper, depth=4, *, turn=0):
+    class Pocketed(Part):
+        def build(self):
+            self.box = Box(30 * mm, 20 * mm, 10 * mm)
+            self.pocket = Extrude(Sketch.rect(10 * mm, 6 * mm).on(self.box.top, turn=turn * deg), depth * mm,
+                                  taper=taper * deg, cut=True)
+
+    return Pocketed()
+
+
+def test_a_tapered_cut_is_a_drafted_pocket():
+    p = pocket(5)
+    built = evaluate(p)
+    removed = 10 * 6 * 4 - 16 * T5 * 16 + (4 / 3) * T5 ** 2 * 64
+    assert volume(built.body.shape) == pytest.approx(6000 - removed, rel=1e-9)
+    floor = one(built, p.pocket.end)
+    assert centroid(floor)[2] == pytest.approx(6, abs=1e-9)
+    assert area(floor) == pytest.approx((10 - 8 * T5) * (6 - 8 * T5), rel=1e-9)
+    frame = built.frame_of(p.pocket.end)
+    close(frame.origin, (0, 0, 6)), close(frame.n, (0, 0, 1)), close(frame.u, (1, 0, 0))
+    # the +u wall leans into the pocket: the material's outward normal points -x and up
+    close(plane_normal(one(built, p.pocket.side["+u"])), (-C5, 0, S5))
+    close(plane_normal(one(built, p.pocket.side["-v"])), (0, C5, S5))
+    assert p.pocket.side["+u"].tag not in built.body.frames  # walls are derived faces
+    assert built.why_no_face(p.pocket.start) == "never produced (a cut Extrude's start is its opening, which has no face)"
+
+
+def test_a_turned_tapered_cut_turns_its_walls():
+    p = pocket(5, turn=30)
+    built = evaluate(p)
+    c30, s30 = math.cos(math.radians(30)), math.sin(math.radians(30))
+    close(plane_normal(one(built, p.pocket.side["+u"])), (-C5 * c30, -C5 * s30, S5))
+    close(built.frame_of(p.pocket.end).u, (c30, s30, 0))
+
+
+def test_a_widening_cut_undercuts():
+    p = pocket(-5)
+    built = evaluate(p)
+    removed = rect_frustum(10, 6, 4, -5)
+    assert volume(built.body.shape) == pytest.approx(6000 - removed, rel=1e-9)
+    close(plane_normal(one(built, p.pocket.side["+u"])), (-C5, 0, -S5))
+
+
+def test_a_tapered_blind_cut_that_closes_is_feature_failed():
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(pocket(45, depth=4))
+    assert exc.value.code == "feature-failed"
+    assert exc.value.cause == "taper 45deg closes a 6mm section 3mm from its start; depth is 4mm"
+
+
+def block(taper, thick):
+    class Block(Part):
+        def build(self):
+            self.base = Box(40 * mm, 40 * mm, thick * mm)
+            self.bore = Extrude(Sketch.circle(3 * mm).on(self.base.top), taper=taper * deg, cut=True)
+
+    return Block()
+
+
+def test_a_tapered_through_cut_that_closes_inside_the_body_is_feature_failed():
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(block(20, 26))
+    err = exc.value
+    assert err.code == "feature-failed" and err.path == "block.bore"
+    assert err.cause == "taper 20deg closes a 6mm section 8.242mm from its start; a through cut needs 26mm"
+    assert 3 / math.tan(math.radians(20)) == pytest.approx(8.2424, abs=1e-4)
+
+
+def test_a_tapered_through_cut_goes_through():
+    p = block(5, 10)
+    built = evaluate(p)
+    assert volume(built.body.shape) == pytest.approx(40 * 40 * 10 - cone_frustum(3, 10, 5), rel=1e-9)
+    assert built.why_no_face(p.bore.end) == "never produced (a through cut has no floor)"
+    # the bottom opening: a circle of radius 3 - 10 tan 5
+    bottom = one(built, p.base.start)
+    radii = sorted(BRepAdaptor_Curve(e).Circle().Radius() for e in edges_of(bottom)
+                   if BRepAdaptor_Curve(e).GetType() == GeomAbs_Circle)
+    assert radii == pytest.approx([3 - 10 * T5], abs=1e-7)
+
+
+# --- scoped selectors: the tilted normal recorded when applied ---------------------------------------
+
+
+@pytest.mark.parametrize("taper", [5, -5, 30, -30, 44])
+def test_face_plus_x_is_the_tapered_plus_u_side(taper):
+    class Pin(Part):
+        def build(self):
+            self.pin = Extrude(Sketch.rect(30 * mm, 20 * mm), 5 * mm, taper=taper * deg)
+
+    p = Pin()
+    built = evaluate(p)
+    assert built.selected(p.pin.face("+x")).tag == p.pin.side["+u"].tag
+    assert built.selected(p.pin.face("+z")).tag == p.pin.end.tag
+
+
+# --- patterns -------------------------------------------------------------------------------------
+
+
+class Pins(Part):
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.pins = Extrude(Sketch.circle(3 * mm).on(self.base.top).at_each(grid(3, 1, 10 * mm, 0 * mm)), 5 * mm,
+                            taper=10 * deg)
+
+
+class Sockets(Part):
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.sockets = Extrude(Sketch.circle(3 * mm).on(self.base.top).at_each(grid(3, 1, 10 * mm, 0 * mm)), 3 * mm,
+                               taper=10 * deg, cut=True)
+
+
+class Ribs(Part):
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 5 * mm)
+        self.ribs = Extrude(Sketch.rect(4 * mm, 2 * mm).on(self.base.top).at_each(polar(4, 12 * mm)), 3 * mm,
+                            taper=10 * deg)
+
+
+class Notches(Part):
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 5 * mm)
+        self.notches = Extrude(Sketch.rect(4 * mm, 2 * mm).on(self.base.top).at_each(polar(4, 12 * mm)), 3 * mm,
+                               taper=10 * deg, cut=True)
+
+
+def _circle_of(face):
+    (edge,) = [e for e in edges_of(face) if BRepAdaptor_Curve(e).GetType() == GeomAbs_Circle]
+    circle = BRepAdaptor_Curve(edge).Circle()
+    c = circle.Location()
+    return circle.Radius(), (c.X(), c.Y(), c.Z())
+
+
+def test_each_tapered_pattern_instance_is_built_in_its_own_frame():
+    p = Pins()
+    built = evaluate(p)
+    assert p.pins.count == 3
+    r_end = 3 - 5 * math.tan(math.radians(10))
+    assert r_end == pytest.approx(2.11837, abs=1e-5)
+    for i, x in enumerate((-10, 0, 10)):
+        radius, centre = _circle_of(one(built, p.pins[i].end))
+        assert radius == pytest.approx(r_end, abs=1e-7)
+        close(centre, (x, 0, 10))
+        close(built.frame_of(p.pins[i].end).origin, (x, 0, 10))
+    assert volume(built.body.shape) == pytest.approx(40 * 20 * 5 + 3 * cone_frustum(3, 5, 10), rel=1e-9)
+
+
+@pytest.mark.parametrize("case", [Pins, Sockets, Ribs, Notches], ids=lambda c: c.__name__)
+def test_tapered_patterns_batched_match_one_at_a_time(case, monkeypatch):
+    batched = evaluate(case())
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", False)
+    single = evaluate(case())
+    assert describe(batched) == describe(single)
+    a = {t.canonical(): f for t, f in batched.body.frames.items()}
+    b = {t.canonical(): f for t, f in single.body.frames.items()}
+    assert a.keys() == b.keys()
+    for key in a:
+        for x, y in zip((a[key].origin, a[key].u, a[key].v, a[key].n), (b[key].origin, b[key].u, b[key].v, b[key].n)):
+            assert x == pytest.approx(y, abs=1e-9), key
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+@pytest.mark.parametrize("case, sign", [(Ribs, 1), (Notches, -1)], ids=["add", "cut"])
+def test_a_polar_tapered_pattern_tilts_each_instance_along_its_own_u(case, sign, batch, monkeypatch):
+    """polar(4, r) turns instance i by 90deg * i, so its +u side faces out
+    along 90deg * i; the taper tilts it up (an add's side) or its wall
+    leans into the notch (a cut's)."""
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = case()
+    built = evaluate(p)
+    feature = p.features[-1]
+    s10, c10 = math.sin(math.radians(10)), math.cos(math.radians(10))
+    for i in range(4):
+        out = rotz((1, 0, 0), 90 * i)
+        expected = (sign * c10 * out[0], sign * c10 * out[1], s10)
+        close(plane_normal(one(built, feature[i].side["+u"])), expected)
+
+
+class OffPlate(Part):
+    """Instance 2 of a tapered cut pattern lies off the plate."""
+
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.pins = Extrude(Sketch.circle(2 * mm).on(self.base.top).at_each(
+            [(-10 * mm, 0 * mm), (0 * mm, 0 * mm), (100 * mm, 0 * mm)]), 3 * mm, taper=5 * deg, cut=True)
+
+
+class OffPlateAdd(Part):
+    """Instance 1 of a tapered add pattern is sunk inside the plate."""
+
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 10 * mm)
+        self.pins = Extrude(Sketch.circle(2 * mm).on(self.base.top).at_each(
+            [Pose(-10 * mm, 0 * mm), Pose(10 * mm, 0 * mm, -8 * mm)]), 3 * mm, taper=5 * deg)
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+@pytest.mark.parametrize("case, index, where", [(OffPlate, 2, "does not reach the body"),
+                                                (OffPlateAdd, 1, "lies inside the body")], ids=["cut", "add"])
+def test_a_tapered_instance_with_no_effect_is_named_on_both_routes(case, index, where, batch, monkeypatch):
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = case()
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(p)
+    err = exc.value
+    assert err.code == "no-effect"
+    assert err.path == f"{p.features[-1].path}[{index}]"
+    assert where in err.message
+
+
+class DeepBores(Part):
+    """A tapered through-cut pattern on two faces: instance 0 on the plate
+    (the body reaches 5mm below it), instance 1 on top of a tall step (35mm
+    below it), where its taper closes before the far side of the body."""
+
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.step = Box(10 * mm, 20 * mm, 30 * mm).on(self.base.top, offset=(15 * mm, 0 * mm))  # at the edge
+        self.bores = Extrude(Sketch.circle(2 * mm).on([self.base.top, self.step.top]), taper=10 * deg, cut=True)
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+def test_a_through_cut_instance_that_closes_is_named_on_both_routes(batch, monkeypatch):
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    p = DeepBores()
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(p)
+    err = exc.value
+    assert err.code == "feature-failed"
+    assert err.path == f"{p.bores.path}[1]", err.path
+    closing = 2 / math.tan(math.radians(10))
+    assert err.cause == f"taper 10deg closes a 4mm section {closing:.4g}mm from its start; a through cut needs 35mm"
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
+def test_a_40_instance_tapered_pattern_is_fast(cut):
+    class Many(Part):
+        def build(self):
+            self.base = Box(100 * mm, 60 * mm, 5 * mm)
+            self.f = Extrude(Sketch.rect(4 * mm, 3 * mm).on(self.base.top).at_each(grid(8, 5, 10 * mm, 10 * mm)),
+                             2 * mm, taper=10 * deg, cut=cut)
+
+    p = Many()
+    start = time.perf_counter()
+    built = evaluate(p)
+    elapsed = time.perf_counter() - start
+    assert p.f.count == 40
+    assert all(len(built.faces(p.f[i].side["+u"])) == 1 for i in range(40))
+    assert elapsed < 5.0, f"{elapsed:.2f}s"
+
+
+# --- the kernel's limits: refused with a cause, never built wrong (M2b Task 2, from the fuzz) ----------
+
+
+def rod(r, depth, taper, cut=False):
+    class Rod(Part):
+        def build(self):
+            if cut:
+                self.base = Box(100 * mm, 100 * mm, 100 * mm)
+                self.rod = Extrude(Sketch.circle(r * mm).on(self.base.top), depth * mm, taper=taper * deg, cut=True)
+            else:
+                self.rod = Extrude(Sketch.circle(r * mm), depth * mm, taper=taper * deg)
+
+    return Rod()
+
+
+@pytest.mark.parametrize("taper", [0.004, -0.004, 5e-324])
+def test_a_taper_too_small_to_draft_is_refused_not_built_straight(taper):
+    """`DraftAngle` leaves a face untouched below 1e-4 rad (0.0057deg)."""
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(post(taper))
+    assert exc.value.code == "feature-failed"
+    assert "too small for the kernel to tilt a face (the smallest is 0.0057deg)" in exc.value.cause
+
+
+def test_the_smallest_draftable_taper_builds():
+    p = post(0.006)
+    built = evaluate(p)
+    s = math.sin(math.radians(0.006))
+    assert plane_normal(one(built, p.post.side["+u"]))[2] == pytest.approx(s, abs=1e-12)
+
+
+def test_a_circle_narrowed_past_the_drafts_reach_is_refused_naming_where_it_closes():
+    closes = 3 / math.tan(math.radians(10))  # 17.01mm
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(rod(3, 16.9, 10))
+    err = exc.value
+    assert err.code == "feature-failed"
+    left = 6 * (1 - 16.9 / closes)
+    assert err.cause == (f"taper 10deg narrows a 6mm section to {left:.4g}mm at 16.9mm from its start, too close to "
+                         f"where it closes ({closes:.4g}mm)")
+    assert err.message == f"extrude depth=16.9mm taper=10deg failed: {err.cause}"
+    evaluate(rod(3, 16, 10))  # a 0.36mm tip still builds
+
+
+def test_a_cut_widened_past_the_drafts_reach_is_refused():
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(rod(1, 75, -15, cut=True))
+    assert exc.value.code == "feature-failed"
+    end = 2 + 2 * 75 * math.tan(math.radians(15))
+    assert exc.value.cause == (f"taper -15deg widens a 2mm section to {end:.4g}mm at 75mm from its start, "
+                               f"{end / 2:.3g} times wider: too far for the kernel's draft")
+
+
+def test_a_draft_whose_cone_fails_brepcheck_alone_is_repaired_keeping_every_tag():
+    """A D shape widened 6deg over 32mm: `DraftAngle` gives the right volume
+    but a cone face `BRepCheck` rejects (not over 16mm or 64mm). The repair
+    (`ShapeFix_Shape`) rebuilds that face's curves and maps every face one
+    to one."""
+    class D(Part):
+        def build(self):
+            self.d = Extrude(Sketch.d_shape(6 * mm, 4 * mm), 32 * mm, taper=-6 * deg)
+
+    p = D()
+    built = evaluate(p)
+    assert len(faces_of(built.body.shape)) == 4
+    for ref in (p.d.start, p.d.end, p.d.side["arc"], p.d.side["flat"]):
+        assert len(built.faces(ref)) == 1, ref
+    close(plane_normal(one(built, p.d.side["flat"])), (0, math.cos(math.radians(6)), -math.sin(math.radians(6))))
+    close(built.frame_of(p.d.end).origin, (0, 0, 32))

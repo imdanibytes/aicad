@@ -430,7 +430,7 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
 
 
 def extrude_cut(
-    target: TaggedShape, sf: SketchFace, depth: float | None, feature: Hashable, *, index: int | None = None,
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *, index: int | None = None,
 ) -> TaggedShape:
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
     deep, or through everything with `depth=None` (spec §3.4).
@@ -449,7 +449,16 @@ def extrude_cut(
     (they are derived faces, like hole walls). The floor has one (spec
     §5.2): the sketch frame moved `depth` along −n, n unchanged (it points
     out of the pocket), u and v kept. A ceiling has the sketch frame
-    `flipped()`: facing −n, v kept, u reversed."""
+    `flipped()`: facing −n, v kept, u reversed.
+
+    Every face carries `index` (a pattern instance). `sf` may instead be a
+    list of `(sketch, index)` pairs (a cut pattern, spec §3.5): each is
+    swept into its own tool tagged with its index, tools whose bounding
+    boxes overlap are fused first (as `holes` does), and all are cut from
+    `target` in one boolean with one history pass, so the cost stays linear
+    in the number of pockets; each pocket's ceiling and floor are then
+    resolved as above."""
+    pockets = sf if isinstance(sf, list) else [(sf, index)]
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
@@ -457,16 +466,24 @@ def extrude_cut(
         _require_positive(feature, depth=depth)
         length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
-    n = sf.frame.n
-    with _kernel_errors(feature, head):
-        shape, roles = _prism(feature, sf, tuple(-length * c for c in n), index, head)
-    result = _ceiling(cut(target, TaggedShape(shape, _prism_table(shape, roles)), feature),
-                      Tag(feature, "start", index=index), sf.frame)
+    tools = []
+    for sf, index in pockets:
+        with _kernel_errors(feature, head):
+            shape, roles = _prism(feature, sf, tuple(-length * c for c in sf.frame.n), index, head)
+        tools.append(TaggedShape(shape, _prism_table(shape, roles)))
+    if len(tools) == 1:
+        tool = tools[0]
+    else:
+        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    result = cut(target, tool, feature)
+    for sf, index in pockets:
+        result = _ceiling(result, Tag(feature, "start", index=index), sf.frame)
     table, frames = result.table, dict(result.frames)
-    floor = Tag(feature, "end", index=index)
-    if depth is not None and table.count(floor):
-        f = sf.frame
-        frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
+    for sf, index in pockets:
+        floor = Tag(feature, "end", index=index)
+        if depth is not None and table.count(floor):
+            f = sf.frame
+            frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
     return TaggedShape(result.shape, table, frames)
 
 
@@ -481,17 +498,34 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
 
-def fuse(a: TaggedShape, b: TaggedShape, feature: Hashable) -> TaggedShape:
+def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
-    If the merge produces an invalid shape, keep the valid un-merged union."""
+    If the merge produces an invalid shape, keep the valid un-merged union.
+    `b` may be a list of shapes (an add pattern's instances, spec §3.5):
+    all join `a` in one multi-argument boolean and one history pass, so
+    the cost stays linear in their number."""
+    tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
-        op = BRepAlgoAPI_Fuse(a.shape, b.shape)
+        if len(tools) == 1:
+            op = BRepAlgoAPI_Fuse(a.shape, tools[0].shape)
+        else:
+            arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+            arguments.Append(a.shape)
+            for tool in tools:
+                others.Append(tool.shape)
+            op = BRepAlgoAPI_Fuse()
+            op.SetArguments(arguments)
+            op.SetTools(others)
+            op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
-        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, b.shape,
-                        "fuse"):
+        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape,
+                        compound(tools).shape if len(tools) > 1 else tools[0].shape, "fuse"):
             _require_effect(a.shape, shape, feature, "fuse")
-        table = propagate(a.table.union(b.table), op, shape, feature)
-        frames = {**a.frames, **b.frames}
+        table, frames = a.table, dict(a.frames)
+        for tool in tools:
+            table = table.union(tool.table)
+            frames.update(tool.frames)
+        table = propagate(table, op, shape, feature)
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
         unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
         if not is_valid(unified):

@@ -306,3 +306,37 @@ def test_datum_offset_of_a_whole_pattern_stays_refused():
     with pytest.raises(ModelError) as info:
         Above().record()
     assert info.value.code == "bad-feature-args"
+
+
+def test_holes_through_an_empty_list_names_through():
+    with pytest.raises(ModelError) as info:
+        Holes(1 * mm).through([])
+    assert info.value.code == "bad-feature-args"
+    assert "through() of an empty list" in info.value.message
+    with pytest.raises(ModelError) as info:
+        Sketch.rect(1 * mm, 1 * mm).on([])
+    assert "on() of an empty list" in info.value.message
+
+
+def test_on_instances_says_to_name_a_role():
+    class Bare(Part):
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 2 * mm)
+            self.standoffs = Cylinder(2 * mm, 5 * mm).on(self.plate.top).at_each(CORNERS)
+            self.caps = Cylinder(1 * mm, 1 * mm).on(self.standoffs[1:])
+
+    with pytest.raises(ModelError) as info:
+        Bare().record()
+    assert info.value.code == "bad-feature-args"
+    assert "[i.top for i in " in info.value.message
+    assert "standoffs[1:]]" in info.value.message
+
+    class One(Part):
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 2 * mm)
+            self.standoffs = Cylinder(2 * mm, 5 * mm).on(self.plate.top).at_each(CORNERS)
+            self.drill = Holes(1 * mm).through(self.standoffs[2])
+
+    with pytest.raises(ModelError) as info:
+        One().record()
+    assert "standoffs[2].top" in info.value.message

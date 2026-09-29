@@ -34,15 +34,6 @@ class PillowBlock(Part):
             cut=True,
         )
 
-    # the two slots by the names the Task 3 practice test reads
-    @property
-    def left_slot(self):
-        return self.slots[0]
-
-    @property
-    def right_slot(self):
-        return self.slots[1]
-
     def checks(self):
         yield min_wall()
         yield check("boss is bigger than the bearing OD", self.boss_od > self.bearing.od)

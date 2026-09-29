@@ -25,7 +25,7 @@ from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
 from aicad.kernel.ops import (
-    DERIVED_ROLES, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+    DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
 )
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
@@ -332,29 +332,79 @@ def _placed_frames(
     return TaggedShape(new.shape, new.table, frames)
 
 
+# Whether a pattern's instances are joined to the body in one boolean
+# (`_apply_extrude`); False applies them one at a time, the reference the
+# batching tests compare against.
+BATCH_PATTERNS = True
+
+
+def _batchable(body: TaggedShape | None, placements: list) -> bool:
+    """Whether every instance's frame is independent of the instances
+    before it, so all can be resolved on the body as it is before the
+    feature and joined in one boolean: each is on the owner's origin, a
+    datum, or a face with a nominal frame (which no later edit moves, spec
+    §5.2). A face without one (a derived face, anchored at its current
+    centroid) could move as earlier instances change it, so such a
+    pattern is applied one instance at a time."""
+    for placement in placements:
+        ref = None if placement is None else placement.ref
+        if isinstance(ref, Ref) and (body is None or ref.tag not in body.frames):
+            return False
+    return True
+
+
+def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict) -> TaggedShape:
+    """An `Extrude` (a `Box`, a `Cylinder`), each pattern instance its own
+    application in index order, its faces tagged with its `index` (spec
+    §3.5, §5.2). The instances are built one by one and, where their frames
+    do not depend on each other (`_batchable`), joined to the body in one
+    boolean: the same result as one fuse or cut per instance, in linear
+    rather than quadratic time."""
+    if feature.cut and body is None:
+        raise ModelError(
+            "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
+            source=feature._source,
+        )
+    placed = instances(feature.placement)
+    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed]):
+        frames = [(index, placement_frame(body, datums, p, feature)) for index, p in placed]
+        if feature.cut:
+            return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
+        tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
+                                feature.depth, "start", "end", i) for i, f in frames]
+        # Instances that touch or overlap each other are fused one at a time, in index order, as
+        # the reference does: where their faces meet, the order decides which faces a coplanar
+        # merge joins (and so which tags a piece carries). Every other instance touches only the
+        # body, and joins it in one boolean.
+        groups = _overlapping_groups(tools)
+        alone = [g[0] for g in groups if len(g) == 1]
+        if alone:
+            body = alone[0] if body is None and len(alone) == 1 else (
+                fuse(alone[0], alone[1:], feature) if body is None else fuse(body, alone, feature))
+        for tool in (t for t in tools if not any(t is g[0] for g in groups if len(g) == 1)):
+            body = tool if body is None else fuse(body, tool, feature)
+        return body
+    for index, placement in placed:
+        frame = placement_frame(body, datums, placement, feature)
+        sf = _sketch_face(feature, frame)
+        if feature.cut:
+            body = extrude_cut(body, sf, feature.depth, feature, index=index)
+            continue
+        new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
+                             "start", "end", index)
+        body = new if body is None else fuse(body, new, feature)
+    return body
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
-    instance in index order as its own application, its faces tagged with
-    its `index`: an add instance is fused, a cut instance cut, one at a
-    time. A `Holes` pattern drills every instance's holes in one cut, so
-    overlapping holes of different instances merge as a single face's do."""
+    instance as its own application, its faces tagged with its `index`
+    (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
+    one cut, so overlapping holes of different instances merge as a single
+    face's do."""
     datums = {} if datums is None else datums
     if isinstance(feature, Extrude):
-        for index, placement in instances(feature.placement):
-            frame = placement_frame(body, datums, placement, feature)
-            sf = _sketch_face(feature, frame)
-            if feature.cut:
-                if body is None:
-                    raise ModelError(
-                        "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
-                        source=feature._source,
-                    )
-                body = extrude_cut(body, sf, feature.depth, feature, index=index)
-                continue
-            new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
-                                 "start", "end", index)
-            body = new if body is None else fuse(body, new, feature)
-        return body
+        return _apply_extrude(feature, body, datums)
     if isinstance(feature, Holes):
         frames = [_flat_frame(body, _face(body, face, feature), face, feature) for face in feature.faces]
         if not feature.pattern:

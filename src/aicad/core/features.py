@@ -52,17 +52,13 @@ def _targets(feature: Feature, placement: Placement | None) -> list:
 def _target_refs(feature: Feature, target: object) -> list:
     """The inputs of one frame a placement is on. Several frames where one
     is needed is `bad-feature-args`."""
-    from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
+    from aicad.core.datums import frame_refs  # datums imports this module
 
+    # a pattern or a list is expanded into `targets` when recorded, so one target is one frame
     refs = frame_refs(target, "on", feature)
     if len(refs) != 1:
-        if isinstance(target, DatumPattern):
-            name = target.name or "the pattern"
-            hint = f"{target.path} is a pattern of {target.count} datums: use {name}[i]"
-        else:
-            hint = f"got {len(refs)} frames: use one of them"
-        raise ModelError(f"on() needs one frame; {hint}", path=feature.path, code="bad-feature-args",
-                         source=feature._source)
+        raise ModelError(f"on() needs one frame; got {len(refs)} frames: use one of them", path=feature.path,
+                         code="bad-feature-args", source=feature._source)
     ref = refs[0]
     return _face_refs(feature, ref) if isinstance(ref, Ref) else [ref]
 
@@ -117,7 +113,7 @@ class Holes(Feature):
         pattern's set role), which makes this a pattern of that many
         instances in that order."""
         self._check_mutable()
-        targets = pattern_targets(face, caller_source())
+        targets = pattern_targets(face, caller_source(), "through")
         self.face = face
         self.faces = (face,) if targets is None else targets
         self.pattern = targets is not None

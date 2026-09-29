@@ -1,11 +1,34 @@
 """Carry tags across a kernel operation using OpenCascade's modification history."""
 from collections.abc import Hashable, Iterable, Mapping
 
+from OCP.collections import List_TopoDS_Shape
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 from aicad.kernel.faces import FaceKey, faces_of
 from aicad.refs.tags import Tag, TagTable
+
+
+def shapes_of(shapes) -> list:
+    """The shapes in an OCCT shape list (`Modified()`'s result), in order.
+    Python's iterator over an OCP list costs about 2ms per list, even an
+    empty one (M2a Task 5, fix round 1), and `propagate` asks for one per
+    face, so this reads them through `Size`/`First`/`Last`, and a longer
+    list through a copy it empties."""
+    n = shapes.Size()
+    if n == 0:
+        return []
+    if n == 1:
+        return [shapes.First()]
+    if n == 2:
+        return [shapes.First(), shapes.Last()]
+    rest = List_TopoDS_Shape()
+    rest.Assign(shapes)
+    out = []
+    while not rest.IsEmpty():
+        out.append(rest.First())
+        rest.RemoveFirst()
+    return out
 
 
 def propagate(
@@ -29,7 +52,7 @@ def propagate(
     for key, tags in table.faces.items():
         if key in consumed or is_deleted(key.face):
             continue
-        images = [FaceKey(TopoDS.Face(s)) for s in history.Modified(key.face) if s.ShapeType() == TopAbs_FACE]
+        images = [FaceKey(TopoDS.Face(s)) for s in shapes_of(history.Modified(key.face)) if s.ShapeType() == TopAbs_FACE]
         for image in images or [key]:
             if image in new:
                 new[image] |= tags

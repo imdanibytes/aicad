@@ -31,15 +31,6 @@ class ShelfBracket(Part):
         )
         self.shelf_holes = Holes(d, at=[(0 * mm, -20 * mm), (0 * mm, -50 * mm)]).through(self.shelf.top)
 
-    # the two slots by the names the Task 3 practice test reads
-    @property
-    def upper_slot(self):
-        return self.slots[0]
-
-    @property
-    def lower_slot(self):
-        return self.slots[1]
-
     def checks(self):
         yield min_wall()
         yield check("fits a standard shelf depth", self.shelf_leg <= 300 * mm)

@@ -136,7 +136,7 @@ def test_the_cable_clips_snap_slot_opens_into_the_channel():
 def test_the_slots_are_slots():
     result = result_of("shelf_bracket")
     built, bracket = result.built, result.built.part
-    for slot in (bracket.upper_slot, bracket.lower_slot):
+    for slot in (bracket.slots[0], bracket.slots[1]):
         assert surface(built.faces(slot.side["+u"]).one().face) == GeomAbs_Cylinder
         assert surface(built.faces(slot.side["+v"]).one().face) == GeomAbs_Plane
         # turned 90deg on the wall's back: the round ends are above and below
@@ -144,5 +144,5 @@ def test_the_slots_are_slots():
             built.faces(slot.side["-u"]).one().face)[2]
     result = result_of("pillow_block")
     block = result.built.part
-    for slot in (block.left_slot, block.right_slot):
+    for slot in (block.slots[0], block.slots[1]):
         assert len(result.built.faces(slot.side)) == 4

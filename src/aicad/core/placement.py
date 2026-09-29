@@ -27,7 +27,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import Self
 
-from aicad.core.graph import ModelError, Ref
+from aicad.core.graph import FeatureInstance, ModelError, Ref
 from aicad.core.pattern import Pose, poses as _poses
 from aicad.core.units import Quantity, deg, mm, require, to_mm
 from aicad.errors import AicadError, caller_source
@@ -83,7 +83,29 @@ def instances(placement: Placement | None) -> list[tuple[int | None, Placement |
     return [(None, None)] if placement is None else placement.instances()
 
 
-def pattern_targets(ref: object, source: str | None = None) -> tuple | None:
+def _instances_hint(instances: list[FeatureInstance], what: str, source: str | None) -> ModelError:
+    """`bad-feature-args` for pattern instances given where frames are
+    needed: an instance is not a face, so name a role (`standoffs[2].top`,
+    `[i.top for i in standoffs[1:]]`)."""
+    feature = instances[0].feature
+    roles = type(feature).ROLES
+    role = "top" if "top" in roles else "end" if "end" in feature.role_names() else (roles or ("<role>",))[0]
+    if len(instances) == 1:
+        example = f"{instances[0]}.{role}"
+    else:
+        idx = [i.index for i in instances]
+        if idx == list(range(idx[0], idx[-1] + 1)) and all(i.feature is feature for i in instances):
+            end = "" if idx[-1] + 1 == feature.count else str(idx[-1] + 1)
+            example = f"[i.{role} for i in {feature.path}[{idx[0] or ''}:{end}]]"
+        else:
+            example = f"[i.{role} for i in <the instances>]"
+    return ModelError(
+        f"{what}() got pattern instances of {feature.path}, which are not faces: name a role, as in {example}",
+        code="bad-feature-args", source=source,
+    )
+
+
+def pattern_targets(ref: object, source: str | None = None, what: str = "on") -> tuple | None:
     """The frame refs a pattern `ref` places one instance on, in order: a
     datum pattern's instances, a feature pattern's set role as one ref per
     instance (`standoffs.top` -> `standoffs[i].top`), a list's items (each
@@ -91,13 +113,18 @@ def pattern_targets(ref: object, source: str | None = None) -> tuple | None:
     that `.on()` itself checks."""
     from aicad.core.datums import DatumPattern  # datums imports features, which imports this module
 
+    if isinstance(ref, FeatureInstance):
+        raise _instances_hint([ref], what, source)
     if isinstance(ref, DatumPattern):
         return tuple(ref[:])
     if isinstance(ref, list):
         if not ref:
-            raise ModelError("on() of an empty list places nothing; give at least one frame",
+            raise ModelError(f"{what}() of an empty list has nothing to use; give at least one face or frame",
                              code="bad-feature-args", source=source)
-        return tuple(t for item in ref for t in (pattern_targets(item, source) or (item,)))
+        instances = [item for item in ref if isinstance(item, FeatureInstance)]
+        if instances:
+            raise _instances_hint(instances, what, source)
+        return tuple(t for item in ref for t in (pattern_targets(item, source, what) or (item,)))
     if isinstance(ref, Ref) and ref.index is None and ref.source is None:
         n = getattr(ref.node, "pattern_count", None)
         if n is not None:

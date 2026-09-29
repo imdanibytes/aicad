@@ -47,7 +47,7 @@ from aicad.core.part import Part, Port
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
 from aicad.process import PROCESSES, process_of
 from aicad.profile import Profile
@@ -383,8 +383,11 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
 
 
 def _port_location(built: Built, port: Port) -> Vec | None:
-    """A face port's first face centroid, a datum or frame port's origin."""
+    """A face port's first face centroid, a datum, frame or hole-pattern
+    port's origin."""
     try:
+        if port.kind == "pattern":
+            return port_frame(built, port).origin
         if not isinstance(port.ref, Ref):
             return built.frame_of(port.ref).origin
         faces = built.faces(port.ref)

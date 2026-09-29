@@ -350,22 +350,34 @@ def _in_plane(point, planes) -> bool:
 def _jointed_faces(node: Built, x: Built, inside: Built) -> list:
     """The faces of `inside` (placed) that `x` is jointed to: the port face,
     on `inside`'s side, of every joint (or mate) in `node`'s subtree joining
-    a part of `x`'s subtree to a part of `inside`'s. Empty when no joint
-    joins them; a datum or frame port has no face."""
+    a part of `x`'s subtree to a part of `inside`'s; for a hole-pattern
+    port, every face of its drilled face ref (all the standoff tops), or of
+    its `face=`. Empty when no joint joins them; a datum or frame port has
+    no face."""
     faces = []
     for built in _walk(node):
         for j in built.part.joints:
             for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
                 if not (isinstance(mine, Port) and isinstance(other, Port)):
                     continue  # an assembly datum as the anchor: no face of either part
-                if not (isinstance(mine.ref, Ref) and isinstance(other.ref, Ref)):
+                mine_refs, other_refs = _port_faces(mine), _port_faces(other)
+                if not (mine_refs and other_refs):
                     continue
-                if inside._find_owner(mine.ref) is not None and x._find_owner(other.ref) is not None:
+                if inside._find_owner(mine_refs[0]) is not None and x._find_owner(other_refs[0]) is not None:
                     try:
-                        faces += [key.face for key in inside.faces(mine.ref)]
+                        faces += [key.face for ref in mine_refs for key in inside.faces(ref)]
                     except AicadError:
                         continue  # the joint already evaluated, so this does not happen
     return faces
+
+
+def _port_faces(port: Port) -> list[Ref]:
+    """The face refs a port sits on: a face port's face; a hole-pattern
+    port's `face=`, else every face its holes are drilled through; none
+    for a datum or frame port."""
+    if port.kind == "pattern":
+        return [port.face] if port.face is not None else list(port.ref.faces)
+    return [port.ref] if isinstance(port.ref, Ref) else []
 
 
 def _named_faces(built: Built, body):

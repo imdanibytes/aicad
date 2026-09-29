@@ -56,12 +56,15 @@ def _stage(stage: str, part: "Part") -> None:
 class Port:
     """A named interface a part exposes to its parent (spec §3.2): a frame.
     `ref` is a face ref (`kind` `"face"`: the face's nominal frame), a datum
-    or origin (`"datum"`), a `Datum.frame` (`"frame"`), or, from M2a Task
-    10, a hole pattern (`"pattern"`). A forwarded port (`via` set)
-    re-exposes a direct child's own port under a new name; `ref` and `kind`
-    are copied from that child port, so resolution never has to know
-    forwarding happened. `hardware` optionally names a catalog item (e.g. a
-    `Bolt`) this port joins with."""
+    or origin (`"datum"`), a `Datum.frame` (`"frame"`), or a `Holes`
+    feature (`"pattern"`, a hole-pattern port, spec §3.6: its frame at the
+    centroid of the hole centres, with the centres as points; `face`, when
+    set, is the parallel face the port sits on instead of the drilled
+    plane). A forwarded port (`via` set) re-exposes a direct child's own
+    port under a new name; `ref`, `kind` and `face` are copied from that
+    child port, so resolution never has to know forwarding happened.
+    `hardware` optionally names a catalog item (e.g. a `Bolt`) this port
+    joins with."""
 
     owner: "Part"
     name: str
@@ -69,12 +72,29 @@ class Port:
     via: "Port | None" = None
     hardware: object | None = None
     kind: str = "face"
+    face: Ref | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
 
     def __str__(self) -> str:
         return f"{self.owner.path}.{self.name}"
+
+
+# How a joint message names a kind of joint end (spec §3.6).
+_KIND_NOUN = {"pattern": "a hole pattern", "face": "a face", "datum": "a datum", "frame": "a frame"}
+
+# The `bad-joint` message of a pattern joint with an in-plane offset (spec §3.6).
+PATTERN_OFFSET = ("a hole-pattern joint takes only an n offset (a spacer's gap); a u or v offset would pull the "
+                  "holes out of line")
+
+
+def relative_name(part: "Part", value: object) -> str:
+    """A port or datum as a message of `part`'s joints names it (spec
+    §3.6): its path relative to `part` (`case.board`)."""
+    text = str(value)
+    prefix = f"{part.path}."
+    return text[len(prefix):] if text.startswith(prefix) else text
 
 
 @dataclass(frozen=True)
@@ -737,8 +757,11 @@ class Part(Node):
         is a face ref (a role or a scoped selector: kind `"face"`), a datum,
         a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
         (`"frame"`), or a direct child's port (forwarded, keeping its kind).
-        Anything else is `bad-port`. `face=` is for a hole-pattern port (M2a
-        Task 10)."""
+        A `Holes` feature is a hole-pattern port (`"pattern"`, spec §3.6):
+        its frame at the centroid of the hole centres on the drilled plane,
+        or, with `face=`, on that parallel face the holes pass through (a
+        through hole's far side: `face=self.board.bottom`). Anything else is
+        `bad-port`, as is `face=` on anything but a hole pattern."""
         source = caller_source()
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
@@ -765,14 +788,22 @@ class Part(Node):
             # A forwarded port carries the hardware of the port it forwards,
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind)
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
-        if face is not None:
+        if face is not None and kind != "pattern":
             raise ModelError(f"face= is for a hole-pattern port (a Holes feature), got {_what(ref)}",
                              path=f"{self.path}.{name}", code="bad-port", source=source)
         self._check_local(local, f"port {self.path}.{name} uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind)
+        if face is not None:
+            if not isinstance(face, Ref):
+                raise ModelError(
+                    f"face= must be one planar face of {self.path} parallel to the drilled plane, like "
+                    f"self.board.bottom, got {_what(face)}",
+                    path=f"{self.path}.{name}", code="bad-port", source=source,
+                )
+            self._check_local(face, f"port {self.path}.{name} face= uses", source)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face)
         return self._ports[name]
 
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
@@ -795,10 +826,7 @@ class Part(Node):
         from aicad.core.features import Holes  # features imports this module
 
         if isinstance(ref, Holes):
-            raise ModelError(
-                f"port() of a Holes feature (a hole-pattern port) is not supported yet, got {_what(ref)}; "
-                "use a face of the part", path=path, code="bad-port", source=source,
-            )
+            return "pattern", ref.wall  # the encapsulation check reads the feature's owner
         raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
                          code="bad-port", source=source)
 
@@ -1137,16 +1165,28 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     if not isinstance(flip, bool):
         raise ModelError(f"{how} flip must be True or False, got {flip!r}", path=part.path, code="bad-joint",
                          source=source)
-    got = Joint(
-        anchor, moving, tuple(to_mm(c, f"{verb} offset {axis}", source) for c, axis in zip(offset, "uvn")),
-        require(turn, "angle", f"{verb} turn", source).value, flip,
-    )
+    offset = tuple(to_mm(c, f"{verb} offset {axis}", source) for c, axis in zip(offset, "uvn"))
+    anchor_kind = anchor.kind if isinstance(anchor, Port) else "datum"
+    if (anchor_kind == "pattern") != (moving.kind == "pattern"):
+        # A pattern port joins only a pattern port (spec §3.6).
+        raise ModelError(
+            f"{relative_name(part, anchor)} is {_KIND_NOUN[anchor_kind]}; {relative_name(part, moving)} is "
+            f"{_KIND_NOUN[moving.kind]}",
+            path=part.path, code="port-mismatch", source=source,
+        )
+    if moving.kind == "pattern" and (offset[0] != 0 or offset[1] != 0):
+        raise ModelError(PATTERN_OFFSET, path=part.path, code="bad-joint", source=source)
+    got = Joint(anchor, moving, offset, 0.0 if turn is None else require(turn, "angle", f"{verb} turn", source).value,
+                flip)
     object.__setattr__(got, "_source", source)
     object.__setattr__(got, "_how", how)
+    # A pattern joint without `turn=` takes its one candidate turn, or is
+    # `ambiguous-joint` (spec §3.6): evaluation needs to know it was not given.
+    object.__setattr__(got, "_turn_given", turn is not None)
     part._joints.append(got)
 
 
-def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity = 0 * deg,
+def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity | None = None,
           flip: bool = False) -> None:
     """Inside an assembly's `build()` (or a deprecated `Part` with
     children): place the child that owns port `moving` so its frame lands
@@ -1159,7 +1199,14 @@ def joint(anchor: object, moving: object, offset: tuple = (0 * mm, 0 * mm, 0 * m
     port, possibly forwarded (a child's origin works once the child
     declares `self.port("origin", self.origin)`). Each child is placed at
     most once (`bad-joint`). If both ports declare hardware, it must take
-    the same bolt, or it is a `port-mismatch`."""
+    the same bolt, or it is a `port-mismatch`.
+
+    Two hole-pattern ports (and only two: a pattern jointed to anything
+    else is `port-mismatch`) join where the moving holes land on the
+    anchor's, within 1e-3 mm, at `offset` = (0, 0, gap) only (an in-plane
+    offset is `bad-joint`). Without `turn=`, a pattern that fits at one
+    turn takes it, and one that fits at several is `ambiguous-joint`
+    (`turn` omitted means 0deg for any other joint)."""
     _joint(anchor, moving, offset, turn, flip, "joint()", caller_source())
 
 

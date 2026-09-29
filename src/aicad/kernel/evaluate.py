@@ -25,10 +25,13 @@ from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFea
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Joint, Part, Port, moved_child
+from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
-from aicad.kernel.faces import edges_of_keys, is_planar, plane_normal, shared_edges
-from aicad.kernel.frames import WORLD, Frame, face_frame, joint_transform, placement_transform
+from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges
+from aicad.kernel.frames import (
+    WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
+    spacing_text, turn_fits, turn_text, turns_text,
+)
 from aicad.kernel.ops import (
     DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
 )
@@ -766,11 +769,12 @@ def _placement_record(placement: Placement) -> dict:
             "lift": _q(placement.lift), "turn": _q(placement.turn, "deg"), "source": placement.source}
 
 
-def _joint_record(j: Joint) -> dict:
+def _joint_record(j: Joint, turn: float | None = None) -> dict:
     """The §4.3 placement record of a child placed by a joint (a 1d mate is
-    a joint with no offset, no turn, facing)."""
+    a joint with no offset, no turn, facing). `turn` is the turn applied,
+    when it is not `j.turn` (a pattern joint's one candidate)."""
     return {"by": "joint", "anchor": str(j.anchor), "moving": str(j.moving), "offset": [_q(c) for c in j.offset],
-            "turn": _q(j.turn, "deg"), "flip": j.flip, "source": j._source}
+            "turn": _q(j.turn if turn is None else turn, "deg"), "flip": j.flip, "source": j._source}
 
 
 def _frame_in(built: Built, ref, owner) -> Frame:
@@ -780,7 +784,7 @@ def _frame_in(built: Built, ref, owner) -> Frame:
     placed, that it belongs to). `owner` (a feature, a child, or the path
     of the child a joint places) names the step for errors."""
     if isinstance(ref, Port):
-        return _port_frame(built, ref)
+        return _port_frame(built, ref).frame
     if isinstance(ref, Ref):
         return built.frame_of(ref)
     (dref,) = frame_refs(ref, "on", None)
@@ -792,20 +796,183 @@ def _frame_in(built: Built, ref, owner) -> Frame:
     return frame
 
 
-def port_frame(built: Built, port: Port) -> Frame:
+@dataclass(frozen=True)
+class PortFrame:
+    """A port's placed frame (`port_frame`) and, for a hole-pattern port,
+    its hole centres as (u, v) points in that frame (None for any other
+    port). The frame's axes and its point/axis methods read through
+    (`pf.origin`, `pf.point()`), so a `PortFrame` stands in for its `Frame`."""
+
+    frame: Frame
+    points: list[tuple[float, float]] | None = None
+
+    origin = property(lambda self: self.frame.origin)
+    u = property(lambda self: self.frame.u)
+    v = property(lambda self: self.frame.v)
+    n = property(lambda self: self.frame.n)
+
+    def point(self, du: float = 0.0, dv: float = 0.0, dn: float = 0.0):
+        return self.frame.point(du, dv, dn)
+
+    def ax2(self, du: float = 0.0, dv: float = 0.0, dn: float = 0.0):
+        return self.frame.ax2(du, dv, dn)
+
+    def ax3(self):
+        return self.frame.ax3()
+
+    def flipped(self) -> Frame:
+        return self.frame.flipped()
+
+    def turned(self, deg: float) -> Frame:
+        return self.frame.turned(deg)
+
+
+def port_frame(built: Built, port: Port) -> PortFrame:
     """The placed frame of `port` in `built`'s tree (spec §3.6): a face
     port's flat face frame (nominal, else centroid; a curved face is
     `not-planar`), a datum or frame port's datum frame (an origin's is its
-    part's placement). A reference error (the port's face was consumed,
-    split, ...) or a curved face is reported on the port itself: its path
-    (`enc.case.rim: ...`) and the line that declared it."""
+    part's placement), a hole-pattern port's frame at the centroid of its
+    hole centres, with the centres as points (`_pattern_frame`). A
+    reference error (the port's face was consumed, split, ...) or a curved
+    face is reported on the port itself: its path (`enc.case.rim: ...`) and
+    the line that declared it."""
     try:
+        if port.kind == "pattern":
+            return _pattern_frame(built, port)
         if not isinstance(port.ref, Ref):
-            return built.frame_of(port.ref)
+            return PortFrame(built.frame_of(port.ref))
         ref = built.selected(port.ref)
-        return _flat_frame(built.body_of(ref), built.faces(ref), ref, port, port._source)
+        return PortFrame(_flat_frame(built.body_of(ref), built.faces(ref), ref, port, port._source))
     except ReferenceDiagnostic as err:
         raise err.for_consumer(port, port._source).with_traceback(err.__traceback__) from None
+
+
+_PLANE_TOL = 1e-6  # mm: the drilled faces of one hole-pattern port share one plane within this
+
+
+def _dot(a, b) -> float:
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _sub(a, b) -> tuple[float, float, float]:
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def _level_text(frame: Frame, n) -> str:
+    """Where a drilled face lies along the pattern's normal `n`, in the
+    part's own axes: `z=8mm` along an axis, else `8mm along n`."""
+    for i, axis in enumerate("xyz"):
+        if abs(abs(n[i]) - 1) <= 1e-9:
+            return f"{axis}={round(frame.origin[i], 6) + 0.0:g}mm"
+    return f"{round(_dot(frame.origin, n), 6) + 0.0:g}mm along n"
+
+
+def _pattern_frame(built: Built, port: Port) -> PortFrame:
+    """A hole-pattern port's frame (spec §3.6), computed on its part's body
+    as modelled and then placed as the part is: at the centroid of the
+    hole centres on the drilled plane, with the first drilled face's u, v
+    and n, the hole centres as (u, v) points. With `port.face` the frame
+    moves to that face's plane (the centroid projected onto it) and takes
+    its u, v and n. `bad-port` when the drilled faces do not share one
+    plane, or `face=` is not one planar face parallel to them that the
+    holes pass through."""
+    holes: Holes = port.ref
+    owner = built.owner_of(holes.wall)
+    local = owner.local_body
+    path, source = str(port), port._source
+
+    def bad(message: str) -> ModelError:
+        return ModelError(message, path=path, code="bad-port", source=source)
+
+    if local is None:
+        raise ModelError(f"{owner.part.path} has no body", path=path, code="needs-body", source=source)
+    frames = []
+    for face in holes.faces:
+        ref = owner.selected(face)
+        frames.append((ref, _flat_frame(local, resolve(local.table, ref.tag), ref, port, source)))
+    first = frames[0][1]
+    n = first.n
+    levels: dict[float, tuple] = {}
+    for ref, frame in frames:
+        if _dot(frame.n, n) < 1 - 1e-9 or abs(_dot(_sub(frame.origin, first.origin), n)) > _PLANE_TOL:
+            where = ", ".join(f"{r} at {_level_text(f, n)}" if _dot(f.n, n) >= 1 - 1e-9 else f"{r} facing {f.n}"
+                              for r, f in [frames[0], (ref, frame)])
+            raise bad(f"the holes of {holes.path} are not on one plane ({where})")
+    centres = [frame.point(u, v) for _, frame in frames for u, v in holes.at]
+    centre = tuple(sum(c[i] for c in centres) / len(centres) for i in range(3))
+    frame = Frame(centre, first.u, first.v, n)
+    if port.face is not None:
+        frame = _pattern_face(owner, port, holes, centres, n, bad)
+    points = [(_dot(_sub(c, frame.origin), frame.u), _dot(_sub(c, frame.origin), frame.v)) for c in centres]
+    if owner.placement is not None:
+        frame = frame.transformed(owner.placement)
+    return PortFrame(frame, points)
+
+
+def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad) -> Frame:
+    """The frame of a hole-pattern port's `face=` (as modelled): that
+    face's nominal u, v and n at the centres' centroid projected onto it.
+    The face must be one planar face, parallel to the drilled plane, with
+    every hole passing through it (`bad-port`)."""
+    local = owner.local_body
+    what = f"face= {port.face}"
+    try:
+        ref = owner.selected(port.face)
+        faces = resolve(local.table, ref.tag)
+    except ReferenceDiagnostic as err:
+        raise bad(f"{what} is not one face of {owner.part.path}: {err.message}") from None
+    if len(faces) != 1:
+        raise bad(f"{what} must be one planar face, got {len(faces)} faces")
+    face = faces.one().face
+    if not is_planar(face):
+        raise bad(f"{what} is curved; it must be a planar face parallel to the drilled plane")
+    frame = _flat_frame(local, faces, ref, port, port._source)
+    if abs(abs(_dot(frame.n, n)) - 1) > 1e-9:
+        raise bad(f"{what} is not parallel to the drilled plane of {holes.path} (its normal is {_shown(frame.n)}, "
+                  f"the holes' {_shown(n)})")
+    projected = [_sub(c, tuple(_dot(_sub(c, frame.origin), frame.n) * x for x in frame.n)) for c in centres]
+    try:
+        walls = list(resolve(local.table, holes.wall.tag))
+    except ReferenceDiagnostic:
+        walls = []
+    missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, holes.r)]
+    if missed:
+        raise bad(f"the holes of {holes.path} do not pass through {port.face} (hole {missed[0]} of "
+                  f"{len(projected)} does not)")
+    centre = tuple(sum(p[i] for p in projected) / len(projected) for i in range(3))
+    return Frame(centre, frame.u, frame.v, frame.n)
+
+
+def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) -> float:
+    """The turn a pattern joint applies (spec §3.6): `turn=` when the moving
+    holes land on the anchor holes at it, else `port-mismatch`; without
+    `turn=` the one candidate turn, or `ambiguous-joint` when several fit.
+    No fitting turn at all is `port-mismatch`, naming both patterns."""
+    a, m = anchor.points, facing_points(moving.points, j.flip)
+    names = relative_name(part, j.anchor), relative_name(part, j.moving)
+    given = getattr(j, "_turn_given", True)
+
+    where = {"path": part.path, "source": j._source}
+    if any_turn(a, m):
+        if not given:
+            raise ModelError(f"{names[0]} and {names[1]} join at any turn; say which", code="ambiguous-joint",
+                             **where)
+        return j.turn
+    turns = candidate_turns(a, m)
+    if not turns:
+        raise ModelError(f"{names[0]}: {spacing_text(anchor.points)}; {names[1]}: {spacing_text(moving.points)}",
+                         code="port-mismatch", **where)
+    if given:
+        if turn_fits(a, m, j.turn):
+            return j.turn
+        raise ModelError(
+            f"{names[0]} and {names[1]} do not join at {turn_text(j.turn)}; they join at {turns_text(turns)}",
+            code="port-mismatch", **where,
+        )
+    if len(turns) > 1:
+        raise ModelError(f"{names[0]} and {names[1]} join at {turns_text(turns)}; say which", code="ambiguous-joint",
+                         **where)
+    return turns[0]
 
 
 _port_frame = port_frame
@@ -931,9 +1098,16 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         else:
             moving_child = moved_child(part, what.moving)
             moving_built = built.children[moving_child.name]
-            anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places
-            moving = port_frame(moving_built, what.moving)
-            trsf = joint_transform(anchor, moving, what.offset, what.turn, what.flip)
+            turn = what.turn
+            if what.moving.kind == "pattern":  # the anchor is a pattern port too (`joint()` checks)
+                anchor_port = port_frame(built, what.anchor)
+                moving = port_frame(moving_built, what.moving)
+                turn = _pattern_turn(part, what, anchor_port, moving)
+                anchor = anchor_port.frame
+            else:
+                anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places
+                moving = port_frame(moving_built, what.moving)
+            trsf = joint_transform(anchor, moving.frame, what.offset, turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)
-            built.placed_by[moving_child.name] = _joint_record(what)
+            built.placed_by[moving_child.name] = _joint_record(what, turn)
     return built

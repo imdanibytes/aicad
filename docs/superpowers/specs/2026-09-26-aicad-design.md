@@ -241,6 +241,7 @@ Joining two pattern ports aligns the frames as above and requires the moving poi
 - More than one and no `turn=`: `ambiguous-joint`, listing them (`case.board and pcb.mount join at turn=0deg or turn=180deg; say which`). aicad never picks one.
 - A `turn=` that is not a candidate: `port-mismatch`, listing the candidates.
 - A pattern joint takes only an n offset (a spacer's gap); a u or v offset is `bad-joint` *(M2 decision, confirmed 2026-09-28: any in-plane offset would pull the holes out of line, which the joint exists to prevent)*.
+  *(M2 decision, 2026-09-29, M2a Task 10: without `turn=`, a pattern with exactly one candidate turn joins at it, and the placement record shows that turn; a given `turn=` is checked directly (every hole within 1e-3 mm), so `-180deg` works where `180deg` does. `face=` must be one planar face whose normal is parallel (either way) to the drilled plane's, and each hole centre, projected onto it, must lie off its material next to an edge it shares with the holes' walls: a floor the blind holes never reach is `bad-port`. The plane check is 1e-6 mm, in the part's own axes. `fits` leaves out the pattern port's faces on both sides of the joint; the insert bottoms, below the board, still count.)*
 
 ### 3.7 Compatibility and deprecations
 

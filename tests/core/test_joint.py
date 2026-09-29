@@ -424,7 +424,8 @@ def test_a_childs_origin_as_a_datum_base_without_a_port_lists_its_ports():
     assert err.code == "encapsulation" and "(top, bottom)" in err.message
 
 
-def test_a_holes_port_is_not_supported_yet():
+def test_a_holes_port_is_a_pattern_port():
+    # Task 9 refused it ("not supported yet"); Task 10 makes it a hole-pattern port (spec §3.6)
     from aicad import Holes
 
     class Drilled(Part):
@@ -433,8 +434,9 @@ def test_a_holes_port_is_not_supported_yet():
             self.h = Holes(3 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
             self.port("hp", self.h)
 
-    err = _error(Drilled())
-    assert err.code == "bad-port" and "not supported yet" in err.message and str(err).startswith("drilled.hp: ")
+    drilled = Drilled()
+    drilled.record()
+    assert drilled.hp.kind == "pattern" and drilled.hp.ref is drilled.h and drilled.hp.face is None
 
 
 def test_face_is_refused_on_a_non_pattern_port():

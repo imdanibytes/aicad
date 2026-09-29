@@ -137,3 +137,114 @@ def placement_transform(target: Frame) -> gp_Trsf:
     trsf = gp_Trsf()
     trsf.SetDisplacement(WORLD.ax3(), target.ax3())
     return trsf
+
+
+# --- pattern joints (spec §3.6) ------------------------------------------------------------------
+
+Point2 = tuple[float, float]
+
+# A pattern joint's point tolerance (spec §3.6): each moving hole centre must
+# land within this of an anchor hole centre.
+PATTERN_TOL = 1e-3
+
+
+def facing_points(points: list[Point2], flip: bool = False) -> list[Point2]:
+    """A moving pattern's points, given in its own port frame, in the
+    anchor frame at `turn=0`: facing, the moving u is the anchor's -u and v
+    its v, so (u, v) -> (-u, v); with `flip` the frames coincide."""
+    return list(points) if flip else [(-u, v) for u, v in points]
+
+
+def turned_points(points: list[Point2], deg: float) -> list[Point2]:
+    """`points` turned `deg` about the frame's origin, counterclockwise as
+    you face it from n (as `Frame.turned` turns a frame's axes)."""
+    a = math.radians(deg)
+    c, s = math.cos(a), math.sin(a)
+    return [(c * u - s * v, s * u + c * v) for u, v in points]
+
+
+def _matched(anchor: list[Point2], moving: list[Point2], tol: float) -> bool:
+    """Whether each of `moving` lies within `tol` of its own anchor point
+    (a one-to-one pairing, nearest first)."""
+    if len(anchor) != len(moving):
+        return False
+    free = list(range(len(anchor)))
+    for p in moving:
+        best = min(free, key=lambda i: math.dist(p, anchor[i]), default=None)
+        if best is None or math.dist(p, anchor[best]) > tol:
+            return False
+        free.remove(best)
+    return True
+
+
+def any_turn(anchor_pts: list[Point2], moving_pts: list[Point2], tol: float = PATTERN_TOL) -> bool:
+    """Whether every turn fits: the same number of points, all within `tol`
+    of the centre (a single hole, spec §3.6)."""
+    return (len(anchor_pts) == len(moving_pts) > 0
+            and all(math.hypot(*p) <= tol for p in list(anchor_pts) + list(moving_pts)))
+
+
+def turn_fits(anchor_pts: list[Point2], moving_pts: list[Point2], deg: float, tol: float = PATTERN_TOL) -> bool:
+    """Whether turning `moving_pts` (already in the anchor frame,
+    `facing_points`) by `deg` lands each within `tol` of an anchor point."""
+    return _matched(list(anchor_pts), turned_points(moving_pts, deg), tol)
+
+
+def candidate_turns(anchor_pts: list[Point2], moving_pts: list[Point2], tol: float = PATTERN_TOL) -> list[float]:
+    """Every turn (degrees in [0, 360), ascending) about the frame origin
+    that maps `moving_pts` (in the anchor frame, `facing_points`) onto
+    `anchor_pts`, each point within `tol` of its own anchor point (spec
+    §3.6). Found exactly: the moving point farthest from the centre is put
+    on each anchor point in turn, and each such turn is kept when every
+    point then lands. A rectangle has 2, a square 4, an asymmetric pattern
+    1; different counts, or a spacing change beyond `tol`, have none.
+
+    When every point is at the centre every turn fits (`any_turn`); this
+    returns `[0.0]` then, and a caller asks `any_turn` first."""
+    anchor, moving = list(anchor_pts), list(moving_pts)
+    if len(anchor) != len(moving) or not moving:
+        return []
+    far = max(moving, key=lambda p: math.hypot(*p))
+    radius = math.hypot(*far)
+    if radius <= tol:
+        return [0.0] if _matched(anchor, moving, tol) else []
+    base = math.degrees(math.atan2(far[1], far[0]))
+    turns: list[float] = []
+    for a in anchor:
+        if abs(math.hypot(*a) - radius) > tol:
+            continue
+        turn = (math.degrees(math.atan2(a[1], a[0])) - base) % 360.0
+        if 360.0 - turn < 1e-9:
+            turn = 0.0
+        if not _matched(anchor, turned_points(moving, turn), tol):
+            continue
+        # Two anchor points within `tol` of each other give (nearly) one turn.
+        if any(min(abs(turn - t), 360.0 - abs(turn - t)) <= math.degrees(tol / radius) for t in turns):
+            continue
+        turns.append(turn)
+    return sorted(turns)
+
+
+def _mm(value: float) -> str:
+    return f"{round(value, 3) + 0.0:g}"
+
+
+def spacing_text(points: list[Point2]) -> str:
+    """A pattern as a message names it: its count and its extents along u
+    and v (`4 holes 43 x 23mm`, `1 hole`)."""
+    n = len(points)
+    if n == 1:
+        return "1 hole"
+    us, vs = [p[0] for p in points], [p[1] for p in points]
+    return f"{n} holes {_mm(max(us) - min(us))} x {_mm(max(vs) - min(vs))}mm"
+
+
+def turn_text(deg: float) -> str:
+    """`turn=90deg`, rounded to 1e-6 degrees."""
+    return f"turn={round(deg, 6) + 0.0:g}deg"
+
+
+def turns_text(turns: list[float]) -> str:
+    """`turn=0deg or turn=180deg`; `turn=0deg, turn=90deg, ... or turn=270deg`."""
+    shown = [turn_text(t) for t in turns]
+    return shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} or {shown[-1]}"

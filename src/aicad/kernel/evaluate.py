@@ -19,7 +19,7 @@ from OCP.gp import gp_Pnt, gp_Trsf
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFeature
 from aicad.core.graph import Feature, ModelError, Ref
-from aicad.core.placement import Placement
+from aicad.core.placement import Placement, instances
 from aicad.core.part import Mate, Part, Port, mate_target
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, shared_edges
@@ -311,7 +311,9 @@ def _sketch_face(feature: Extrude, frame: Frame):
         raise KernelOpError(feature, err.message, code=err.code) from err
 
 
-def _placed_frames(new: TaggedShape, feature: Feature, frame: Frame, height: float, start: str, end: str) -> TaggedShape:
+def _placed_frames(
+    new: TaggedShape, feature: Feature, frame: Frame, height: float, start: str, end: str, index: int | None = None,
+) -> TaggedShape:
     """`new` with the nominal frames of its placed ends taken from the
     placement `frame` (M2 decision, 2026-09-28; spec §5.2): `end` is the
     frame moved `height` along n, `start` the frame `flipped()` (n and u
@@ -319,31 +321,45 @@ def _placed_frames(new: TaggedShape, feature: Feature, frame: Frame, height: flo
     feature's end faces turn with it, and an offset on them runs along the
     feature, not the world. With no turn this is the face-frame rule's
     frame, as before. Sides keep the face-frame rule. Only a frame the op
-    made is replaced: a face the op gave no frame gets none here either."""
+    made is replaced: a face the op gave no frame gets none here either.
+    `index` is the pattern instance the faces belong to (None: none)."""
     frames = dict(new.frames)
-    for tag, placed in ((Tag(feature, end), frame.moved_along(height)), (Tag(feature, start), frame.flipped())):
+    ends = ((Tag(feature, end, index=index), frame.moved_along(height)),
+            (Tag(feature, start, index=index), frame.flipped()))
+    for tag, placed in ends:
         if tag in frames:
             frames[tag] = placed
     return TaggedShape(new.shape, new.table, frames)
 
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None) -> TaggedShape:
+    """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
+    instance in index order as its own application, its faces tagged with
+    its `index`: an add instance is fused, a cut instance cut, one at a
+    time. A `Holes` pattern drills every instance's holes in one cut, so
+    overlapping holes of different instances merge as a single face's do."""
     datums = {} if datums is None else datums
     if isinstance(feature, Extrude):
-        frame = placement_frame(body, datums, feature.placement, feature)
-        sf = _sketch_face(feature, frame)
-        if feature.cut:
-            if body is None:
-                raise ModelError(
-                    "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
-                    source=feature._source,
-                )
-            return extrude_cut(body, sf, feature.depth, feature)
-        new = _placed_frames(extrude(feature, sf, feature.depth), feature, frame, feature.depth, "start", "end")
-        return new if body is None else fuse(body, new, feature)
+        for index, placement in instances(feature.placement):
+            frame = placement_frame(body, datums, placement, feature)
+            sf = _sketch_face(feature, frame)
+            if feature.cut:
+                if body is None:
+                    raise ModelError(
+                        "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
+                        source=feature._source,
+                    )
+                body = extrude_cut(body, sf, feature.depth, feature, index=index)
+                continue
+            new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
+                                 "start", "end", index)
+            body = new if body is None else fuse(body, new, feature)
+        return body
     if isinstance(feature, Holes):
-        frame = _flat_frame(body, _face(body, feature.face, feature), feature.face, feature)
-        return holes(body, frame, feature.r, feature.at, feature, depth=feature.depth)
+        frames = [_flat_frame(body, _face(body, face, feature), face, feature) for face in feature.faces]
+        if not feature.pattern:
+            return holes(body, frames[0], feature.r, feature.at, feature, depth=feature.depth)
+        return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
             edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature)))

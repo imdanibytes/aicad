@@ -1,7 +1,7 @@
 """A pillow-block housing for a 608 bearing, CNC aluminium: a base with two
 slotted mounting holes, and a boss with the bearing bore at a press fit
-over a through hole for the shaft (Tier 2 practice, redone in M2a: each
-mounting slot is one `Sketch.slot` cut)."""
+over a through hole for the shaft (Tier 2 practice, redone in M2a: the
+mounting slots are one `Sketch.slot` cut, a pattern of two placed `.at_each()`)."""
 from aicad import (
     BEARING_608, M4, Bearing, Bolt, Box, Cylinder, Extrude, Holes, Length, Part, Sketch, check, clearance, deg, fit,
     min_wall, mm,
@@ -29,12 +29,19 @@ class PillowBlock(Part):
         d = clearance(self.mount_bolt)
         x = self.base_width / 2 - 7 * mm
         # the slots run across the base (y), so the block can be squared up on its bolts
-        self.left_slot = Extrude(
-            Sketch.slot(d + self.travel, d).on(self.base.top, offset=(-x, 0 * mm), turn=90 * deg), cut=True,
+        self.slots = Extrude(
+            Sketch.slot(d + self.travel, d).on(self.base.top, turn=90 * deg).at_each([(-x, 0 * mm), (x, 0 * mm)]),
+            cut=True,
         )
-        self.right_slot = Extrude(
-            Sketch.slot(d + self.travel, d).on(self.base.top, offset=(x, 0 * mm), turn=90 * deg), cut=True,
-        )
+
+    # the two slots by the names the Task 3 practice test reads
+    @property
+    def left_slot(self):
+        return self.slots[0]
+
+    @property
+    def right_slot(self):
+        return self.slots[1]
 
     def checks(self):
         yield min_wall()

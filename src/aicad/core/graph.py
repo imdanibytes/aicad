@@ -1,9 +1,11 @@
 """Feature-graph nodes and lazy references. Pure Python: nothing here
 touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
+import dataclasses
 import sys
 from dataclasses import dataclass
 
+from aicad.core.pattern import PatternMixin
 from aicad.errors import AicadError, UnknownRoleError, caller_source
 from aicad.measure_parse import PROPERTIES
 from aicad.refs.tags import Tag, between
@@ -161,9 +163,16 @@ class SideRef(Ref):
         return self.node._side(key, self.index)
 
 
-class Feature(Node):
+class Feature(Node, PatternMixin):
     """A step in a part's feature timeline. Subclasses list their face roles
-    in ROLES; `feature.<role>` returns a Ref."""
+    in ROLES; `feature.<role>` returns a Ref.
+
+    A feature placed `.at_each(poses)` or `.on(pattern)` (a `Holes`
+    `.through()` several faces) is a pattern (spec §3.5): one node with
+    `count` instances, `feature[i]` one of them (a `FeatureInstance`),
+    `feature[a:b]` a list, and `feature.<role>` the set over every
+    instance. `pattern_count` is None for a feature that is not a pattern
+    (its `count` is 1)."""
 
     ROLES: tuple[str, ...] = ()
     # Set once the owning part's `record()` completes: from then on the
@@ -196,6 +205,38 @@ class Feature(Node):
         """Refs this feature consumes; they must belong to the same part."""
         return []
 
+    # --- patterns (spec §3.5) --------------------------------------------------------------------
+
+    @property
+    def pattern_count(self) -> int | None:
+        """The number of instances of a pattern; None when this feature is
+        not one."""
+        return None
+
+    @property
+    def count(self) -> int:
+        """The number of instances: 1 for a feature that is not a pattern."""
+        n = self.pattern_count
+        return 1 if n is None else n
+
+    def __getitem__(self, index):
+        if self.pattern_count is None:
+            raise UnknownRoleError(
+                f"{self.path} is not a pattern, so it has no [{index!r}]: use its roles directly "
+                f"({self.path}.<role>), or place it with .at_each() or .on(<pattern>)",
+                source=caller_source(),
+            )
+        return PatternMixin.__getitem__(self, index)
+
+    def __iter__(self):
+        if self.pattern_count is None:
+            # iter() and `for` need a TypeError for a non-iterable
+            raise TypeError(f"{self.path} is not a pattern; only a pattern's instances can be iterated")  # builtin-ok
+        return PatternMixin.__iter__(self)
+
+    def _instance(self, i: int) -> "FeatureInstance":
+        return FeatureInstance(self, i)
+
     def role_names(self) -> list[str]:
         """Every face role of this feature by name, keyed sides spelled out
         (`side[+u]`): `ROLES` unless a feature knows more."""
@@ -209,3 +250,31 @@ class Feature(Node):
         """Raise ModelError if a required input was never given (e.g. Holes
         without `.through()`). Called once `build()` is done, so inputs may be
         set after the feature is assigned."""
+
+
+@dataclass(frozen=True)
+class FeatureInstance:
+    """One instance of a feature pattern, `standoffs[2]`: its roles are the
+    pattern's with `index` set (`standoffs[2].top` is
+    `Ref(standoffs, "top", index=2)`, `side["+u"]` keyed as well)."""
+
+    feature: Feature
+    index: int
+
+    @property
+    def path(self) -> str:
+        return f"{self.feature.path}[{self.index}]"
+
+    def __str__(self) -> str:
+        return self.path
+
+    def __getattr__(self, name: str) -> Ref:
+        if name.startswith("_"):
+            raise AttributeError(name)  # builtin-ok: copy, pickle and dataclasses probe private names
+        ref = getattr(self.feature, name)
+        if isinstance(ref, Ref) and ref.index is None and ref.source is None:
+            return dataclasses.replace(ref, index=self.index)
+        roles = ", ".join(self.feature.role_names()) or "none"
+        raise UnknownRoleError(
+            f"{self.path} has no face '{name}' (faces: {roles})", path=self.path, source=caller_source()
+        )

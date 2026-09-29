@@ -123,18 +123,17 @@ def test_on_a_datum_pattern_instance_uses_that_datum():
     assert built.frame_of(q.post.start).origin == pytest.approx((0, 0, 15))
 
 
-def test_a_whole_datum_pattern_is_bad_feature_args():
-    from aicad.core.graph import ModelError
-
+def test_a_whole_datum_pattern_places_one_per_datum():
+    # was `bad-feature-args` in Task 3; `.on(pattern)` places one instance per element from Task 5 (spec §3.5)
     class OnAll(Part):
         def build(self):
-            self.levels = Datum.offsets(self.origin, [5 * mm, 15 * mm])
+            self.levels = Datum.offsets(self.origin, [5 * mm, 8 * mm])  # the second post stands on the first
             self.post = Extrude(Sketch.rect(4 * mm, 4 * mm).on(self.levels), 3 * mm)
 
-    with pytest.raises(ModelError) as exc:
-        OnAll().record()
-    assert exc.value.code == "bad-feature-args"
-    assert "use levels[i]" in str(exc.value)
+    p = OnAll()
+    built = evaluate(p)
+    assert p.post.count == 2
+    assert built.frame_of(p.post[1].end).origin == pytest.approx((0, 0, 11))
 
 
 def test_on_the_origin_is_the_default_pose():

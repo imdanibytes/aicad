@@ -15,7 +15,8 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
-(`.on()`, `.at()`, `core.placement`) returns a new, placed sketch."""
+(`.on()`, `.at()`, `.at_each()`, `core.placement`) returns a new, placed
+sketch; `.at_each()` makes the operation that sweeps it a pattern."""
 import dataclasses
 import math
 from dataclasses import dataclass, field
@@ -116,7 +117,7 @@ class Sketch(Placeable):
     placement: Placement | None = None
     source: str | None = field(default=None, compare=False, repr=False)
 
-    def _set_placement(self, p: Placement) -> "Sketch":
+    def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
         return dataclasses.replace(self, placement=p)
 
     # --- constructors ----------------------------------------------------------------------------

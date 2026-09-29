@@ -182,7 +182,7 @@ class DatumPattern(Datum, PatternMixin):
     _NOUN = "datums"
 
     @property
-    def count(self) -> int:
+    def pattern_count(self) -> int:
         return len(self.hs)
 
     def _instance(self, i: int) -> DatumRef:

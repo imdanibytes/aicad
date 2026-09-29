@@ -3,6 +3,7 @@
 `feature` is the identity recorded in tags and change attribution: a
 feature-graph node in the DSL, or a plain string in kernel-level tests.
 """
+import dataclasses
 from collections.abc import Hashable
 from contextlib import contextmanager
 
@@ -211,8 +212,8 @@ def cylinder(
 
 
 def holes(
-    target: TaggedShape, frame: Frame, r: float, at: list[tuple[float, float]], feature: Hashable,
-    depth: float | None = None,
+    target: TaggedShape, frame: "Frame | list[Frame]", r: float, at: list[tuple[float, float]], feature: Hashable,
+    depth: float | None = None, *, index: int | None = None,
 ) -> TaggedShape:
     """Drill holes of radius `r` into `target` along `-frame.n`, at the
     offsets `at` (u, v) from `frame`'s origin. Each tool starts on the
@@ -225,24 +226,44 @@ def holes(
     A blind hole whose depth reaches the far side of the body needs no
     special case: its tool's end face then lies on or outside the body, so
     the cut drops it and the hole goes through. The `bottom` tag is then
-    known but resolves to no faces, with `feature` as the cause."""
+    known but resolves to no faces, with `feature` as the cause.
+
+    Every face carries `index` (a pattern instance). With a list of frames
+    (`Holes.through()` of several faces, spec §3.5) the offsets are drilled
+    on each, the holes of frame i tagged `index=i`, all in one cut: tools
+    that overlap, of one frame or of several, are fused first, so they
+    merge."""
+    if isinstance(frame, (list, tuple)):
+        drilled = [(f, i) for i, f in enumerate(frame)]
+    else:
+        drilled = [(frame, index)]
     if depth is None:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         length, end_role = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2, None
     else:
         _require_positive(feature, depth=depth)
         length, end_role = depth, "bottom"
-    minus_n = tuple(-c for c in frame.n)
-    tools = [
-        cylinder(feature, r, length, at=frame.point(u, v), axis=minus_n, side_role="wall",
-                 bottom_role="start", top_role=end_role)
-        for u, v in at
-    ]
-    # A hole's faces are derived: no nominal frame (the tool's end-face frame
-    # would face the wrong way: into the hole's bottom, not out of it).
-    tools = [TaggedShape(t.shape, t.table) for t in tools]
+    tools = []
+    for f, i in drilled:
+        minus_n = tuple(-c for c in f.n)
+        for u, v in at:
+            tool = cylinder(feature, r, length, at=f.point(u, v), axis=minus_n, side_role="wall",
+                            bottom_role="start", top_role=end_role)
+            # A hole's faces are derived: no nominal frame (the tool's end-face frame
+            # would face the wrong way: into the hole's bottom, not out of it).
+            tools.append(TaggedShape(tool.shape, _indexed(tool.table, i)))
     tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
-    return _ceiling(cut(target, tool, feature), Tag(feature, "start"), frame)
+    result = cut(target, tool, feature)
+    for f, i in drilled:
+        result = _ceiling(result, Tag(feature, "start", index=i), f)
+    return result
+
+
+def _indexed(table: TagTable, index: int | None) -> TagTable:
+    """`table` (a fresh tool's: no history) with every tag given `index`."""
+    if index is None:
+        return table
+    return TagTable({k: frozenset(dataclasses.replace(t, index=index) for t in tags) for k, tags in table.faces.items()})
 
 
 def _ceiling(result: TaggedShape, opening: Tag, frame: Frame) -> TaggedShape:

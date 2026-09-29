@@ -13,11 +13,22 @@ a child part is built. Pure Python: this records intent;
   feature is evaluated.
 
 The placed thing's own (+x, +y, +z) land on the target frame's (u, v, n).
-Nothing placed at all sits on the owner's origin, as `.at(0*mm, 0*mm)`."""
+Nothing placed at all sits on the owner's origin, as `.at(0*mm, 0*mm)`.
+
+Patterns (spec §3.5) place one instance per pose or per target:
+- `.at_each(poses)`, after `.on()`/`.at()` or alone: each pose is in the
+  placement's ref frame (the owner's origin alone) from the `.on()` point,
+  so pose (u, v, n, turn) adds to the offset, lift and turn;
+- `.on(pattern)`, where `pattern` is a datum pattern (or a slice of one), a
+  feature pattern's set role (`standoffs.top`, expanded to
+  `standoffs[i].top` from its count when recorded) or a list of refs: one
+  instance on each, numbered in that order from 0."""
+import dataclasses
 from dataclasses import dataclass
 from typing import Self
 
-from aicad.core.graph import ModelError
+from aicad.core.graph import ModelError, Ref
+from aicad.core.pattern import Pose, poses as _poses
 from aicad.core.units import Quantity, deg, mm, require, to_mm
 from aicad.errors import AicadError, caller_source
 
@@ -26,13 +37,72 @@ from aicad.errors import AicadError, caller_source
 class Placement:
     """A recorded placement: `ref` as given (a face `Ref`, a `Datum`, a
     `DatumRef`, an `Origin`; None for the owner's origin), `offset` (u, v)
-    and `lift` in mm, `turn` in degrees, and the user's line (`source`)."""
+    and `lift` in mm, `turn` in degrees, and the user's line (`source`).
+    A pattern has `poses` (from `.at_each()`) or `targets` (from
+    `.on(pattern)`: one frame ref per instance), never both."""
 
     ref: object
     offset: tuple[float, float] = (0.0, 0.0)
     lift: float = 0.0
     turn: float = 0.0
     source: str | None = None
+    poses: tuple[Pose, ...] | None = None
+    targets: tuple | None = None
+
+    @property
+    def count(self) -> int | None:
+        """The number of instances it places, or None when it is not a
+        pattern."""
+        if self.poses is not None:
+            return len(self.poses)
+        if self.targets is not None:
+            return len(self.targets)
+        return None
+
+    def instances(self) -> list[tuple[int | None, "Placement"]]:
+        """`(index, placement)` of each instance, in index order, each a
+        placement on one frame: a target's, or a pose added to this
+        placement's offset, lift and turn. `[(None, self)]` when this is
+        not a pattern."""
+        if self.targets is not None:
+            return [(i, dataclasses.replace(self, ref=t, targets=None)) for i, t in enumerate(self.targets)]
+        if self.poses is not None:
+            out = []
+            for i, pose in enumerate(self.poses):
+                u, v, n, turn = pose.mm()
+                out.append((i, dataclasses.replace(
+                    self, offset=(self.offset[0] + u, self.offset[1] + v), lift=self.lift + n, turn=self.turn + turn,
+                    poses=None,
+                )))
+            return out
+        return [(None, self)]
+
+
+def instances(placement: Placement | None) -> list[tuple[int | None, Placement | None]]:
+    """`placement.instances()`, or `[(None, None)]` for no placement."""
+    return [(None, None)] if placement is None else placement.instances()
+
+
+def pattern_targets(ref: object, source: str | None = None) -> tuple | None:
+    """The frame refs a pattern `ref` places one instance on, in order: a
+    datum pattern's instances, a feature pattern's set role as one ref per
+    instance (`standoffs.top` -> `standoffs[i].top`), a list's items (each
+    expanded the same way). None for anything else: one frame, or a value
+    that `.on()` itself checks."""
+    from aicad.core.datums import DatumPattern  # datums imports features, which imports this module
+
+    if isinstance(ref, DatumPattern):
+        return tuple(ref[:])
+    if isinstance(ref, list):
+        if not ref:
+            raise ModelError("on() of an empty list places nothing; give at least one frame",
+                             code="bad-feature-args", source=source)
+        return tuple(t for item in ref for t in (pattern_targets(item, source) or (item,)))
+    if isinstance(ref, Ref) and ref.index is None and ref.source is None:
+        n = getattr(ref.node, "pattern_count", None)
+        if n is not None:
+            return tuple(dataclasses.replace(ref, index=i) for i in range(n))
+    return None
 
 
 def _offset(offset: object, source: str | None) -> tuple[float, float]:
@@ -45,28 +115,64 @@ def _offset(offset: object, source: str | None) -> tuple[float, float]:
 
 
 class Placeable:
-    """`.on()` and `.at()` for anything placed in a frame. A subclass
-    implements `_set_placement(p)`: a feature records it and returns itself;
-    a `Sketch`, a value, returns a placed copy."""
+    """`.on()`, `.at()` and `.at_each()` for anything placed in a frame. A
+    subclass implements `_set_placement(p, again=False)`: a feature records
+    it and returns itself; a `Sketch`, a value, returns a placed copy.
+    `again=True` is `.at_each()` adding poses to the placement it has.
+    `placement` is the placement it has (None: none yet)."""
+
+    placement: Placement | None = None
+
+    def _not_after_poses(self, method: str, source: str | None) -> None:
+        current = self.placement
+        if current is not None and current.poses is not None:
+            raise ModelError(
+                f".{method}() after .at_each(): place it first, then add the poses, as in "
+                ".on(face).at_each(poses)",
+                code="bad-feature-args", source=source,
+            )
 
     def on(
         self, ref: object, offset: tuple[Quantity, Quantity] = (0 * mm, 0 * mm), lift: Quantity = 0 * mm,
         turn: Quantity = 0 * deg,
     ) -> Self:
         source = caller_source()
+        self._not_after_poses("on", source)
         placement = Placement(
             ref, _offset(offset, source), to_mm(lift, "lift", source),
-            require(turn, "angle", "turn", source).value, source,
+            require(turn, "angle", "turn", source).value, source, targets=pattern_targets(ref, source),
         )
         return self._set_placement(placement)
 
     def at(self, x: Quantity, y: Quantity, z: Quantity = 0 * mm, turn: Quantity = 0 * deg) -> Self:
         source = caller_source()
+        self._not_after_poses("at", source)
         placement = Placement(
             None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
             require(turn, "angle", "turn", source).value, source,
         )
         return self._set_placement(placement)
 
-    def _set_placement(self, p: Placement) -> Self:
+    def at_each(self, poses: list) -> Self:
+        """One instance per pose (spec §3.5): `(u, v)`, `(u, v, n)` or
+        `Pose(u, v, n, turn)`, relative to the placement so far (after
+        `.on(ref)`, in `ref`'s frame from the `.on()` point; alone, in the
+        owner's origin frame). It makes this a pattern, indexed in list
+        order from 0."""
+        source = caller_source()
+        got = tuple(_poses(poses, "at_each", source))
+        current = self.placement
+        if current is not None and current.poses is not None:
+            raise ModelError(f"at_each() is already given (at {current.source}); give all the poses in one call",
+                             code="bad-feature-args", source=source)
+        if current is not None and current.targets is not None:
+            raise ModelError(
+                ".on() of a pattern already places one instance on each of its elements; at_each() cannot follow "
+                "it (use .on(one frame).at_each(poses))",
+                code="bad-feature-args", source=source,
+            )
+        base = current if current is not None else Placement(None, source=source)
+        return self._set_placement(dataclasses.replace(base, poses=got), again=True)
+
+    def _set_placement(self, p: Placement, again: bool = False) -> Self:
         raise AicadError(f"{type(self).__name__} does not define _set_placement()")  # an aicad bug

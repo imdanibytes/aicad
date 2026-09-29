@@ -1,8 +1,8 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import EncapsulationError, Feature, ModelError, Ref, SideRef
+from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef
 from aicad.core.part import Port, _recording
-from aicad.core.placement import Placeable, Placement
+from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, mm, positive, require, to_mm
 from aicad.errors import UnknownRoleError, caller_source
@@ -35,20 +35,30 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
     )
 
 
-def _placement_refs(feature: Feature, placement: Placement | None) -> list:
+def _targets(feature: Feature, placement: Placement | None) -> list:
     """The inputs of a placement: the face ref it is on (with the refs it
-    is derived from) or the datum frame (`DatumRef`) it is on; none for
-    the owner's origin by default (`.at()`, or no placement). A pattern
-    or a list, where one frame is needed, is `bad-feature-args`."""
-    if placement is None or placement.ref is None:
+    is derived from) or the datum frame (`DatumRef`) it is on, for each
+    target of a pattern placement (`.on(pattern)`); none for the owner's
+    origin by default (`.at()`, or no placement)."""
+    if placement is None:
         return []
+    if placement.targets is not None:
+        return [r for target in placement.targets for r in _target_refs(feature, target)]
+    if placement.ref is None:
+        return []
+    return _target_refs(feature, placement.ref)
+
+
+def _target_refs(feature: Feature, target: object) -> list:
+    """The inputs of one frame a placement is on. Several frames where one
+    is needed is `bad-feature-args`."""
     from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
 
-    refs = frame_refs(placement.ref, "on", feature)
+    refs = frame_refs(target, "on", feature)
     if len(refs) != 1:
-        if isinstance(placement.ref, DatumPattern):
-            name = placement.ref.name or "the pattern"
-            hint = f"{placement.ref.path} is a pattern of {placement.ref.count} datums: use {name}[i]"
+        if isinstance(target, DatumPattern):
+            name = target.name or "the pattern"
+            hint = f"{target.path} is a pattern of {target.count} datums: use {name}[i]"
         else:
             hint = f"got {len(refs)} frames: use one of them"
         raise ModelError(f"on() needs one frame; {hint}", path=feature.path, code="bad-feature-args",
@@ -58,8 +68,15 @@ def _placement_refs(feature: Feature, placement: Placement | None) -> list:
 
 
 def _face_on(placement: Placement | None) -> Ref | None:
-    """The face ref a placement is on, if it is on a face."""
-    return placement.ref if placement is not None and isinstance(placement.ref, Ref) else None
+    """The face ref a placement is on, if it is on a face; for a pattern
+    placed on faces of one feature (`.on(standoffs.top)`), its first."""
+    if placement is None:
+        return None
+    if placement.targets is not None:
+        faces = [t for t in placement.targets if isinstance(t, Ref)]
+        same = faces and len(faces) == len(placement.targets) and all(f.node is faces[0].node for f in faces)
+        return faces[0] if same else None
+    return placement.ref if isinstance(placement.ref, Ref) else None
 
 
 class Holes(Feature):
@@ -75,7 +92,13 @@ class Holes(Feature):
     Faces: `wall` (all hole walls) and, for blind holes, `bottom` (all hole
     bottoms). Both are derived faces (`ops.DERIVED_ROLES`): no nominal frame.
     `start` is a hole's ceiling under an overhang (material standing over its
-    opening, on the drilled plane, facing -n); elsewhere it is never produced."""
+    opening, on the drilled plane, facing -n); elsewhere it is never produced.
+
+    `.through()` of several faces (a list, or a pattern's set role such as
+    `standoffs.top`) drills the `at` offsets on each face in order, and is
+    itself a pattern with the same indices: `inserts[2].wall` (spec §3.4,
+    §3.5). Overlapping holes, of one face or of several, are fused into one
+    tool before the cut, so they merge."""
 
     ROLES = ("wall", "bottom", "start")
 
@@ -85,16 +108,28 @@ class Holes(Feature):
         self.r = positive(diameter, "Holes diameter", src) / 2
         self.depth = None if depth is None else positive(depth, "Holes depth", src)
         self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
-        self.face: Ref | None = None
+        self.face: Ref | list | None = None  # as given to .through()
+        self.faces: tuple = ()  # one face ref per instance
+        self.pattern = False
 
-    def through(self, face: Ref) -> "Holes":
+    def through(self, face: "Ref | list[Ref]") -> "Holes":
+        """Drill into `face`: one planar face, or several (a list, or a
+        pattern's set role), which makes this a pattern of that many
+        instances in that order."""
         self._check_mutable()
+        targets = pattern_targets(face, caller_source())
         self.face = face
+        self.faces = (face,) if targets is None else targets
+        self.pattern = targets is not None
         return self
+
+    @property
+    def pattern_count(self) -> int | None:
+        return len(self.faces) if self.pattern else None
 
     def inputs(self) -> list[Ref]:
         # `.through()` may come later in build(); check_complete() insists on it.
-        return _face_refs(self, self.face) if self.face is not None else []
+        return [r for face in self.faces for r in _face_refs(self, face)]
 
     def check_complete(self) -> None:
         if self.face is None:
@@ -149,6 +184,13 @@ class Extrude(Feature):
         """The face the sketch is placed on, if it is placed on a face."""
         return _face_on(self.sketch.placement)
 
+    @property
+    def pattern_count(self) -> int | None:
+        """A pattern's instances: one per pose of its sketch's `.at_each()`,
+        or per element its sketch is placed `.on()`; None otherwise."""
+        placement = self.sketch.placement
+        return None if placement is None else placement.count
+
     def __getattr__(self, name: str):
         if name == "side":
             return SideRef(self, "side")
@@ -157,6 +199,7 @@ class Extrude(Feature):
     def _misplaced(self, method: str):
         raise ModelError(
             f"an Extrude has no .{method}(): place its sketch instead, as in "
+            "Extrude(Sketch.rect(...).at_each(poses), depth), "
             "Extrude(Sketch.rect(...).at(x, y), depth) or Extrude(Sketch.rect(...).on(face), depth)",
             path=self.path, code="bad-feature-args", source=caller_source(),
         )
@@ -168,6 +211,10 @@ class Extrude(Feature):
     def at(self, *args, **kwargs):
         """Not for an Extrude: place its sketch (`Sketch.rect(...).at(x, y)`)."""
         self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for an Extrude: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
+        self._misplaced("at_each")
 
     def _side(self, key, index: int | None) -> Ref:
         """`side[key]`: the side swept by the sketch edge `key`, or
@@ -188,7 +235,7 @@ class Extrude(Feature):
         return ["start", "end", *sides]
 
     def inputs(self) -> list[Ref]:
-        return _placement_refs(self, self.sketch.placement)
+        return _targets(self, self.sketch.placement)
 
 
 class Placed(Extrude, Placeable):
@@ -208,16 +255,18 @@ class Placed(Extrude, Placeable):
 
     on = Placeable.on
     at = Placeable.at
+    at_each = Placeable.at_each
 
     def __init__(self, sketch: Sketch | None = None, depth: float = 1.0):
         # through Extrude.__init__, so every field an Extrude has reaches Box and
         # Cylinder; the bare base (no sketch) is a 1mm square, for introspection
         super().__init__(sketch if sketch is not None else Sketch.rect(1 * mm, 1 * mm), depth * mm)
 
-    def _set_placement(self, p: Placement) -> "Placed":
+    def _set_placement(self, p: Placement, again: bool = False) -> "Placed":
         self._check_mutable()
-        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again
-        if self.placement is not None and _recording.get() is not None:
+        # a feature is placed once in build(); outside one (a feature its part forgot, `Part._reset`) it may be again;
+        # `.at_each()` (`again`) adds its poses to the placement it has
+        if not again and self.placement is not None and _recording.get() is not None:
             raise ModelError(
                 f"{type(self).__name__} is already placed (at {self.placement.source}); place it once, with one "
                 ".on() or .at()",

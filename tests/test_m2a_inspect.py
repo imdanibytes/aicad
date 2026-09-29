@@ -73,6 +73,9 @@ def test_an_instance_on_request(scene, capsys):
     assert "  face case.standoffs[2].top (end)  n +z" in lines
     assert "  face case.standoffs[2].side  curved" in lines
     assert not any("case.standoffs[1]" in text for text in lines)
+    # the merged bottom suggests this instance's top, not the whole pattern's
+    bottom = next(text for text in lines if text.startswith("  face case.standoffs[2].bottom"))
+    assert bottom.endswith("did you mean case.standoffs[2].top?"), bottom
 
 
 def test_a_pattern_port(scene, capsys):

@@ -250,7 +250,7 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
     # a later feature consumed was there once; its opposite is no answer.
     sibling = _OPPOSITE.get(role) if merged else None
     if sibling is not None:
-        other = Ref(feature, sibling)
+        other = Ref(feature, sibling, index=ref.index)  # an instance's own opposite (`standoffs[2].top`)
         try:
             if faces_of(other):
                 why += f"; did you mean {other}?"
@@ -998,7 +998,9 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) ->
     """The turn a pattern joint applies (spec §3.6): `turn=` when the moving
     holes land on the anchor holes at it, else `port-mismatch`; without
     `turn=` the one candidate turn, or `ambiguous-joint` when several fit.
-    No fitting turn at all is `port-mismatch`, naming both patterns."""
+    No fitting turn at all is `port-mismatch`, naming both patterns, or,
+    when they fit only facing the other way, saying they are mirror
+    images (use the other face, or the other `flip`)."""
     a, m = anchor.points, facing_points(moving.points, j.flip)
     names = relative_name(part, j.anchor), relative_name(part, j.moving)
     given = getattr(j, "_turn_given", True)
@@ -1012,6 +1014,12 @@ def _pattern_turn(part: Part, j: Joint, anchor: PortFrame, moving: PortFrame) ->
     if given and turn_fits(a, m, j.turn):  # a given turn is checked directly, first
         return j.turn
     turns = candidate_turns(a, m)
+    if not turns and candidate_turns(a, facing_points(moving.points, not j.flip)):
+        # the patterns match only facing the other way: the same spacing, mirrored
+        other = "flip=False" if j.flip else "flip=True"
+        raise ModelError(f"{names[0]} and {names[1]} are mirror images of each other ({spacing_text(anchor.points)}): "
+                         f"port {names[1]} on the other face (face=) or joint them with {other}",
+                         code="port-mismatch", **where)
     if not turns:
         raise ModelError(f"{names[0]}: {spacing_text(anchor.points)}; {names[1]}: {spacing_text(moving.points)}",
                          code="port-mismatch", **where)

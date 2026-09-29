@@ -111,7 +111,7 @@ _UNSET = object()
 
 
 def enclosure(turn=0 * deg, offset=None, case_dx=43 * mm, board=Board, case=Case, anchor="board",
-              moving="mount", margin=2 * mm):
+              moving="mount", margin=2 * mm, flip=None):
     class Enc(Assembly):
         def build(self):
             self.case = case(hole_dx=case_dx)
@@ -119,6 +119,8 @@ def enclosure(turn=0 * deg, offset=None, case_dx=43 * mm, board=Board, case=Case
             kw = {} if turn is _UNSET else {"turn": turn}
             if offset is not None:
                 kw["offset"] = offset
+            if flip is not None:
+                kw["flip"] = flip
             joint(getattr(self.case, anchor), getattr(self.pcb, moving), **kw)
 
         def checks(self):
@@ -277,6 +279,27 @@ class LCase(Part):
             [(0 * mm, 0 * mm), (20 * mm, 0 * mm), (0 * mm, 10 * mm)])
         self.inserts = Holes(3 * mm, 3 * mm).through(self.posts.top)
         self.port("board", self.inserts)
+
+
+class LBoardTop(LBoard):
+    """LBoard with its port left on the drilled top: facing the case, its L
+    is the case's mirror image."""
+
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 2 * mm)
+        self.drill = Holes(3 * mm, at=[(0 * mm, 0 * mm), (0 * mm, 20 * mm), (-10 * mm, 0 * mm)]).through(
+            self.body.top)
+        self.port("mount", self.drill)
+
+
+def test_a_mirrored_pattern_says_it_is_a_mirror_image():
+    err = error(enclosure(turn=_UNSET, board=LBoardTop, case=LCase))
+    assert err.code == "port-mismatch"
+    assert err.message == ("case.board and pcb.mount are mirror images of each other (3 holes 20 x 10mm): "
+                           "port pcb.mount on the other face (face=) or joint them with flip=True")
+    # flipped, the same pair joins
+    built = evaluate(enclosure(turn=_UNSET, board=LBoardTop, case=LCase, flip=True))
+    assert "pcb" in built.children
 
 
 def test_an_asymmetric_pattern_joins_at_its_one_turn_without_turn():

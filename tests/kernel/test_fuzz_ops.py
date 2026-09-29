@@ -34,7 +34,7 @@ _SPIN = mate_transform(
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
 op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket"])
-SKETCHES = ("rect", "circle", "slot", "hexagon")
+SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
 def planar_tags(part):
@@ -62,6 +62,11 @@ def _sketch_dims(kind, amount):
         return "circle", {"r": amount}
     if kind == "slot":
         return "slot", {"length": 2 * amount + 1, "width": amount}
+    if kind == "d_shape":  # Sketch.d_shape: a circle cut by a flat facing +v
+        return "d_shape", {"d": 2 * amount + 1, "across_flat": 1.5 * amount + 0.5}
+    if kind == "points":  # Sketch.polygon(points=): an irregular, concave L, counterclockwise
+        a = amount + 0.5
+        return "polygon", {"points": [(-a, -a), (a, -a), (a, 0.2 * a), (0.1 * a, 0.2 * a), (0.1 * a, a), (-a, a)]}
     r = amount + 0.5  # a regular hexagon, edge 0 facing +u
     corners = [(r * math.cos(math.radians(-30 + 60 * k)), r * math.sin(math.radians(-30 + 60 * k))) for k in range(6)]
     return "polygon", {"points": corners}
@@ -69,7 +74,7 @@ def _sketch_dims(kind, amount):
 
 def sweep_of(part, op, u, v, amount, pick):
     """The sketch and depth a "prism" or "pocket" step sweeps, or None: a
-    rect, circle, slot or hexagon (by `pick`) on a planar tag's face (by
+    rect, circle, slot, hexagon, D shape or irregular points polygon (by `pick`) on a planar tag's face (by
     `pick`), at an offset (by `u`, `v`) from its nominal frame (else its
     centroid frame). A pocket is blind `amount` deep, or through (by `pick`)."""
     tags = planar_tags(part)

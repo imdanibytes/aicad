@@ -587,10 +587,10 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     §3.5, §5.2). The instances are built one by one and, where their frames
     do not depend on each other (`_batchable`), joined to the body in one
     boolean: the same result as one fuse or cut per instance, in linear
-    rather than quadratic time. A batch that fails `invalid-solid` is
-    applied again one instance at a time, so its diagnostic is the one-at-a-
-    time route's (an instance with no effect is not hidden by another's
-    apart solid)."""
+    rather than quadratic time. A batch that fails in any way is applied
+    again one instance at a time, so its diagnostic is the one-at-a-time
+    route's (an instance with no effect is not hidden by another's apart
+    solid, or by a later instance's tool that fails to build)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
@@ -600,12 +600,12 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
         try:
             return _apply_batch(feature, body, datums, roles, placed)
-        except KernelOpError as err:
-            if err.code != "invalid-solid":
-                raise
-            # The one boolean has every instance's faults at once: several solids can hide an
-            # instance that alone has no effect. Applied one at a time, the first fault in index
-            # order is reported, as the reference reports it (only on this failing route).
+        except KernelOpError:
+            # The batch meets every instance's faults at once: several solids, or a later
+            # instance's tool failing to build, can hide an instance that alone has no effect.
+            # Applied one at a time, the first fault in index order is reported, as the
+            # reference reports it (only on this failing route; M2b Task 2, fix round 1).
+            pass
     for index, placement in placed:
         frame = placement_frame(body, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)

@@ -20,7 +20,9 @@ from functools import cached_property
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.GeomAbs import GeomAbs_Arc
+from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
+from OCP.TopAbs import TopAbs_WIRE
+from OCP.TopExp import TopExp_Explorer
 from OCP.gp import gp_Circ, gp_Pln, gp_Pnt
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
@@ -54,8 +56,8 @@ class SketchFace:
         half-width at which an inward taper closes it (spec §3.4, §5.5). The
         closed form where the sketch kind has one; for a `points` polygon,
         found by bisection (to 1e-4 mm) on inward offsets of its boundary
-        (`BRepOffsetAPI_MakeOffset`): an offset that leaves no wire is past
-        it. The value returned is the largest offset seen to leave one."""
+        (`BRepOffsetAPI_MakeOffset`), the first offset at which the
+        section changes shape (`_offset_inradius`)."""
         if self.closed_inradius is not None:
             return self.closed_inradius
         return _offset_inradius(self.face)
@@ -74,28 +76,61 @@ class SketchFace:
         )
 
 
-def _offset_leaves_a_wire(face: TopoDS_Face, d: float) -> bool:
-    """Whether offsetting `face`'s boundary `d` mm inward leaves a wire."""
+def _wires_and_edges(face: TopoDS_Face, d: float, join) -> tuple[int, int] | None:
+    """`(wires, edges)` of `face`'s boundary offset `d` mm inward with the
+    corner `join`; None when OCCT cannot make that offset."""
     try:
-        op = BRepOffsetAPI_MakeOffset(face, GeomAbs_Arc)
+        op = BRepOffsetAPI_MakeOffset(face, join)
         op.Perform(-d)
         if not op.IsDone():
-            return False
+            return None
         shape = op.Shape()
-        return not shape.IsNull() and len(edges_of(shape)) > 0
+        if shape.IsNull():
+            return 0, 0
+        return len(_wires_of(shape)), len(edges_of(shape))
     except Exception:
-        return False
+        return None
+
+
+def _wires_of(shape) -> list:
+    out, explorer = [], TopExp_Explorer(shape, TopAbs_WIRE)
+    while explorer.More():
+        out.append(explorer.Current())
+        explorer.Next()
+    return out
+
+
+def _offset_keeps_its_shape(face: TopoDS_Face, d: float, edges: int) -> bool:
+    """Whether `face`'s boundary offset `d` mm inward is still one wire of
+    its `edges` edges: no edge has collapsed, no neck pinched it in two, it
+    has not vanished. With sharp (mitred) corners, as a draft keeps them
+    (`GeomAbs_Intersection`); where OCCT cannot mitre the offset (seen on a
+    dumbbell), with round corners (`GeomAbs_Arc`), which only tells one
+    wire from several or none."""
+    mitred = _wires_and_edges(face, d, GeomAbs_Intersection)
+    if mitred is not None:
+        return mitred == (1, edges)
+    rounded = _wires_and_edges(face, d, GeomAbs_Arc)
+    return rounded is not None and rounded[0] == 1
 
 
 def _offset_inradius(face: TopoDS_Face, tol: float = 1e-4) -> float:
-    """`SketchFace.inradius` of a face with no closed form: bisection on
-    inward offsets between 0 and half the face's largest bounding extent
-    (no circle inside it is wider than that)."""
+    """`SketchFace.inradius` of a face with no closed form (a `points`
+    polygon): the first inward offset at which its section changes shape,
+    to `tol` by bisection between 0 and half the face's largest bounding
+    extent. For a convex polygon whose edges all shrink together that is
+    where it vanishes, its inradius; otherwise the first topological event
+    of the mitred offset, where a tapered side would collapse or a neck
+    pinch the section in two (an L's arms vanish at their half-width, a
+    dumbbell pinches at its neck's), and where the taper is taken to close
+    (M2b Task 2, fix round 1). The value returned is the largest offset
+    seen to keep the shape."""
+    edges = len(edges_of(face))
     x0, y0, z0, x1, y1, z1 = bounds(face)
     lo, hi = 0.0, max(x1 - x0, y1 - y0, z1 - z0) / 2
     while hi - lo > tol:
         mid = (lo + hi) / 2
-        if _offset_leaves_a_wire(face, mid):
+        if _offset_keeps_its_shape(face, mid, edges):
             lo = mid
         else:
             hi = mid

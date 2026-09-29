@@ -12,7 +12,9 @@ The routes, and why (the spike):
   route spec §5.2 first named) rounds every corner that moves outward (a vertex sweeps a
   cone no key names) and splits a tapered circle's cone in three; a ruled
   `ThruSections` to an offset wire names every face but gives a tapered
-  flat side as a B-spline, not a plane.
+  flat side as a B-spline, not a plane. A tapered circle is the cone
+  primitive instead (`BRepPrimAPI_MakeCone`, M2 decision 2026-09-29):
+  DraftAngle's drafted cone fails once it narrows below ~1/21 of its radius.
 - `revolve` builds with `BRepPrimAPI_MakeRevol` and reads each side from
   its sweep (`Revol().Shape(edge)`): at 360deg `MakeRevol.Generated`
   reports an edge perpendicular to the axis as deleted, though its face
@@ -23,6 +25,7 @@ import math
 from collections.abc import Hashable
 
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
+from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools
@@ -34,7 +37,7 @@ from OCP.TopoDS import TopoDS
 from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, solids_of, volume
 from aicad.kernel.frames import face_frame
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import _kernel_errors, _prism, _require_positive, _shape_or_raise
+from aicad.kernel.ops import CONE_MIN_DR, _kernel_errors, _primitive_cone, _prism, _require_positive, _shape_or_raise
 from aicad.kernel.sketch import SketchFace, closing_depth  # noqa: F401  (closing_depth: sweeps' public name for it)
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
@@ -95,15 +98,22 @@ def tapered_prism(
     `Generated` from its face (not `Modified`) and each cap as `Modified`;
     every face must have exactly one image in the solid.
 
+    A tapered circle is instead the cone primitive (`_tapered_circle`,
+    `ops._primitive_cone`; M2 decision 2026-09-29): exact to where it
+    closes, with the same faces, tags and frames as the draft route.
+
     DraftAngle's limits (M2b Task 2): a taper of at most `MIN_TAPER` it
-    would leave untilted, so it is refused; a result whose drafted face
-    alone fails `BRepCheck` is repaired when the repair keeps the volume
-    and every face (`_repaired`), else refused. Callers check first that
-    the taper does not close the section (`ops._require_open`)."""
+    would leave untilted, so it is refused; a result whose only faults are
+    curved drafted faces failing `BRepCheck` alone is repaired when the
+    repair keeps the volume and every face (`_repaired`), else refused.
+    Callers check first that the taper does not close the section
+    (`ops._require_open`)."""
     _require_positive(feature, depth=depth)
     if direction not in (1, -1):
         raise KernelOpError(feature, f"tapered prism direction must be 1 or -1, got {direction}")
     head = f"extrude depth={depth:g}mm taper={taper:g}deg failed"
+    if taper and sf.primitive is not None and sf.primitive[0] == "circle":
+        return _tapered_circle(feature, sf, depth, taper, direction, index, head)
     if taper and abs(taper) <= MIN_TAPER:
         err = KernelOpError(feature, head)
         raise err.explained(head, f"taper {taper:g}deg is too small for the kernel to tilt a face (the smallest is "
@@ -123,7 +133,8 @@ def tapered_prism(
             if not op.AddDone():
                 raise KernelOpError(feature, f"{head}: {roles[FaceKey(face)]} cannot be tapered ({op.Status().name})")
         drafted = _shape_or_raise(op, feature, head, check=False)
-        shape, image_of = _repaired(drafted)
+        tilted = {FaceKey(image) for face in sides for image in _faces(op.Generated(face)) + _faces(op.Modified(face))}
+        shape, image_of = _repaired(drafted, tilted)
         if shape is None:  # not repairable: the usual invalid-solid refusal
             _shape_or_raise(op, feature, head, build=False)
         names = _Names(feature, head, "tapered prism")
@@ -136,11 +147,31 @@ def tapered_prism(
         return names.tagged(shape)
 
 
-def _repaired(shape) -> tuple:
+def _tapered_circle(feature: Hashable, sf: SketchFace, depth: float, taper: float, direction: int,
+                    index: int | None, head: str) -> TaggedShape:
+    """A tapered circle: the cone primitive (`ops._primitive_cone`, M2
+    decision 2026-09-29). A taper whose radii differ by no more than
+    `ops.CONE_MIN_DR` is refused, as a draft too small to tilt is."""
+    dr = depth * math.tan(math.radians(taper))
+    if abs(dr) <= CONE_MIN_DR:
+        err = KernelOpError(feature, head)
+        raise err.explained(head, f"taper {taper:g}deg changes the radius by only {abs(dr):.2g}mm over "
+                                  f"{depth:g}mm, too little for the kernel to make a cone; use 0deg or a larger taper")
+    names = _Names(feature, head, "cone")
+    with _kernel_errors(feature, head):
+        shape, roles = _primitive_cone(feature, sf, depth, taper, direction, index)
+        for face in faces_of(shape):
+            names.name(face, roles[FaceKey(face)])
+        return names.tagged(shape)
+
+
+def _repaired(shape, tilted: set) -> tuple:
     """`(shape, image_of)`: the drafted `shape` as it is when it is one
     valid solid of positive volume (`image_of` the identity); else its
-    `ShapeFix_Shape` repair, taken only if that is one valid solid of the
-    same volume (1e-9 relative) whose every face is the repair's image of
+    `ShapeFix_Shape` repair, taken only if the faces that fail `BRepCheck`
+    on their own are all curved drafted faces (in `tilted`, the draft's
+    images of the sides) and the repair is one valid solid of the same
+    volume (1e-9 relative) whose every face is the repair's image of
     exactly one face of `shape` (`image_of` maps a face through the
     repair's own history, its `Context()`); else `(None, None)`.
 
@@ -148,10 +179,15 @@ def _repaired(shape) -> tuple:
     drafted cone fails `BRepCheck` on its face alone (a D shape widened
     6deg over 32mm, not over 16mm or 64mm: the fuzz, M2b Task 2); the fix
     rebuilds only that face's parameter curves. A repair that changes the
-    volume or the faces (a tapered circle narrowed to under ~1/21 of its
-    radius, which it cuts to a sliver) is refused."""
+    volume or the faces (it cut DraftAngle's narrowed circle, before
+    circles became cones, to a sliver) is refused, and so is any result
+    whose fault is elsewhere (a planar face, a face the draft did not
+    make, or the solid as a whole)."""
     if is_valid(shape) and volume(shape) > 0 and len(solids_of(shape)) == 1:
         return shape, lambda face: face
+    failing = [f for f in faces_of(shape) if not BRepCheck_Analyzer(f).IsValid()]
+    if not failing or any(is_planar(f) or FaceKey(f) not in tilted for f in failing):
+        return None, None
     fix = ShapeFix_Shape(shape)
     fix.Perform()
     fixed = fix.Shape()

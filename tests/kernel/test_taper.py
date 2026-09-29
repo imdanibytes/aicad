@@ -16,7 +16,7 @@ from aicad import Box, Datum, Extrude, Part, Pose, Sketch, deg, grid, mm, polar
 from aicad.kernel import evaluate as evaluate_module
 from aicad.kernel import sweeps
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, plane_normal, volume
+from aicad.kernel.faces import area, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.fingerprint import describe
 from aicad.kernel.frames import WORLD
 from aicad.kernel.sketch import sketch_face
@@ -508,26 +508,59 @@ def test_the_smallest_draftable_taper_builds():
     assert plane_normal(one(built, p.post.side["+u"]))[2] == pytest.approx(s, abs=1e-12)
 
 
-def test_a_circle_narrowed_past_the_drafts_reach_is_refused_naming_where_it_closes():
-    closes = 3 / math.tan(math.radians(10))  # 17.01mm
-    with pytest.raises(KernelOpError) as exc:
-        evaluate(rod(3, 16.9, 10))
-    err = exc.value
-    assert err.code == "feature-failed"
-    left = 6 * (1 - 16.9 / closes)
-    assert err.cause == (f"taper 10deg narrows a 6mm section to {left:.4g}mm at 16.9mm from its start, too close to "
-                         f"where it closes ({closes:.4g}mm)")
-    assert err.message == f"extrude depth=16.9mm taper=10deg failed: {err.cause}"
-    evaluate(rod(3, 16, 10))  # a 0.36mm tip still builds
+def test_a_circle_tapered_almost_shut_is_an_exact_cone():
+    """The cone primitive route (M2 decision, 2026-09-29): exact up to
+    where the taper closes, where DraftAngle's cone failed below ~1/21 of
+    its radius (a 0.02mm tip at 16.9mm here)."""
+    for depth in (16, 16.9, 17.0):
+        built = evaluate(rod(3, depth, 10))
+        assert volume(built.body.shape) == pytest.approx(cone_frustum(3, depth, 10), rel=1e-9)
+    built = evaluate(rod(1, 75, -15, cut=True))  # a cut widening 21 times
+    assert volume(built.body.shape) == pytest.approx(1e6 - cone_frustum(1, 75, -15), rel=1e-9)
 
 
-def test_a_cut_widened_past_the_drafts_reach_is_refused():
+def test_a_cone_too_slight_for_the_kernel_is_refused():
+    """MakeCone refuses radii closer than 1e-7mm; a larger change builds,
+    even at a taper DraftAngle could not tilt."""
+    tiny = math.degrees(math.atan(0.9e-7 / 1))  # 0.9e-7mm over 1mm
     with pytest.raises(KernelOpError) as exc:
-        evaluate(rod(1, 75, -15, cut=True))
+        evaluate(rod(3, 1, tiny))
     assert exc.value.code == "feature-failed"
-    end = 2 + 2 * 75 * math.tan(math.radians(15))
-    assert exc.value.cause == (f"taper -15deg widens a 2mm section to {end:.4g}mm at 75mm from its start, "
-                               f"{end / 2:.3g} times wider: too far for the kernel's draft")
+    assert "too little for the kernel to make a cone" in exc.value.cause
+    ok = math.degrees(math.atan(1.1e-7 / 1))
+    built = evaluate(rod(3, 1, ok))
+    assert volume(built.body.shape) == pytest.approx(cone_frustum(3, 1, ok), rel=1e-12)
+    built = evaluate(rod(3, 100, 0.004))  # below DraftAngle's 0.0057deg, a 0.007mm change over 100mm
+    assert volume(built.body.shape) == pytest.approx(cone_frustum(3, 100, 0.004), rel=1e-12)
+
+
+def test_the_smallest_draft_is_pinned_at_its_boundary():
+    with pytest.raises(KernelOpError, match="too small for the kernel to tilt a face"):
+        evaluate(post(math.degrees(0.99e-4)))
+    p = post(math.degrees(1.01e-4))
+    built = evaluate(p)
+    assert plane_normal(one(built, p.post.side["+u"]))[2] == pytest.approx(1.01e-4, abs=1e-9)
+
+
+def slot_post(depth, taper=-15, length=4, width=2):
+    class SlotPost(Part):
+        def build(self):
+            self.post = Extrude(Sketch.slot(length * mm, width * mm), depth * mm, taper=taper * deg)
+
+    return SlotPost()
+
+
+def test_a_short_slot_widened_past_21_times_is_refused_at_its_boundary():
+    """Measured: a 4 x 2mm slot add fails in DraftAngle once its end is 21
+    times its start width (a 20 x 2mm slot does not, to 100 times)."""
+    boundary = 20 / math.tan(math.radians(15))  # 74.64mm: width 2 -> 42
+    evaluate(slot_post(boundary * 0.999))
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(slot_post(boundary * 1.001))
+    end = 2 + 2 * boundary * 1.001 * math.tan(math.radians(15))
+    assert exc.value.cause == (f"taper -15deg widens a 2mm section to {end:.4g}mm ({end / 2:.3g} times) at "
+                               f"{boundary * 1.001:.4g}mm from its start: the kernel's draft could not follow it")
+    evaluate(slot_post(100 / math.tan(math.radians(15)), length=20))
 
 
 def test_a_draft_whose_cone_fails_brepcheck_alone_is_repaired_keeping_every_tag():
@@ -546,3 +579,217 @@ def test_a_draft_whose_cone_fails_brepcheck_alone_is_repaired_keeping_every_tag(
         assert len(built.faces(ref)) == 1, ref
     close(plane_normal(one(built, p.d.side["flat"])), (0, math.cos(math.radians(6)), -math.sin(math.radians(6))))
     close(built.frame_of(p.d.end).origin, (0, 0, 32))
+
+
+# --- fix round 1: through-cut reach, batching diagnostics, concave sketches -------------------------
+
+
+class Flange(Part):
+    """A 3mm plate with a 50mm tower under it, away from the hole."""
+
+    taper = 10
+
+    def build(self):
+        self.base = Box(100 * mm, 40 * mm, 3 * mm)
+        self.tower = Box(20 * mm, 40 * mm, 50 * mm).on(self.base.bottom)
+        self.hole = Extrude(Sketch.circle(3 * mm).on(self.base.top, offset=(40 * mm, 0 * mm)),
+                            taper=self.taper * deg, cut=True)
+
+
+def test_a_through_cut_reaches_only_the_material_under_its_own_footprint():
+    """The tower is 50mm deep but not under the hole: a 10deg r=3 hole
+    (closing at 17.01mm) through the 3mm plate builds."""
+    built = evaluate(Flange())
+    assert volume(built.body.shape) == pytest.approx(100 * 40 * 3 + 20 * 40 * 50 - cone_frustum(3, 3, 10), rel=1e-9)
+
+
+def test_a_widening_through_cut_reaches_past_the_whole_body():
+    class Widening(Flange):
+        taper = -10
+
+    built = evaluate(Widening())
+    # r grows to 3 + 53 tan 10 = 12.3 by the tower's bottom, still clear of it (x 30..50 against -10..10)
+    assert volume(built.body.shape) == pytest.approx(100 * 40 * 3 + 20 * 40 * 50 - cone_frustum(3, 3, -10), rel=1e-9)
+
+
+@pytest.mark.parametrize("thick", [7.0, 7.5, 8.2])
+def test_a_through_cut_close_to_closing_overshoots_only_a_little(thick):
+    """r=3 at 20deg closes at 8.242mm: every block thinner goes through,
+    the tool reaching only a quarter of the margin past the far side."""
+    built = evaluate(block(20, thick))
+    assert volume(built.body.shape) == pytest.approx(40 * 40 * thick - cone_frustum(3, thick, 20), rel=1e-9)
+
+
+class ThroughSockets(Part):
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.sockets = Extrude(Sketch.circle(3 * mm).on(self.base.top).at_each(grid(3, 1, 10 * mm, 0 * mm)),
+                               taper=10 * deg, cut=True)
+
+
+def _fail_instance(monkeypatch, bad: int):
+    """Make building instance `bad`'s tapered tool fail."""
+    real = sweeps.tapered_prism
+
+    def failing(feature, sf, depth, taper, *, direction=1, index=None):
+        if index == bad:
+            raise KernelOpError(feature, "tool failed")
+        return real(feature, sf, depth, taper, direction=direction, index=index)
+
+    monkeypatch.setattr(sweeps, "tapered_prism", failing)
+
+
+class Mixed(Part):
+    """Instance 0 misses the plate; instance 1 stands 30mm above it."""
+
+    def build(self):
+        self.base = Box(40 * mm, 20 * mm, 5 * mm)
+        self.bores = Extrude(Sketch.circle(2 * mm).on(self.base.top).at_each(
+            [Pose(100 * mm, 0 * mm), Pose(0 * mm, 0 * mm, 30 * mm)]), taper=3.1 * deg, cut=True)
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+def test_an_instance_that_misses_is_named_whatever_the_others_do(batch, monkeypatch):
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Mixed())
+    assert (exc.value.code, exc.value.path) == ("no-effect", "mixed.bores[0]")
+    _fail_instance(monkeypatch, 1)  # a later instance's tool failing must not hide it either
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Mixed())
+    assert (exc.value.code, exc.value.path) == ("no-effect", "mixed.bores[0]")
+
+
+@pytest.mark.parametrize("batch", [True, False], ids=["batched", "single"])
+@pytest.mark.parametrize("case", [Pins, Sockets, ThroughSockets], ids=["add", "cut", "through"])
+def test_a_tool_that_fails_to_build_names_its_instance(case, batch, monkeypatch):
+    monkeypatch.setattr(evaluate_module, "BATCH_PATTERNS", batch)
+    _fail_instance(monkeypatch, 1)
+    p = case()
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(p)
+    assert exc.value.code == "feature-failed"
+    assert exc.value.path == f"{p.features[-1].path}[1]"
+
+
+def test_a_through_cut_failure_names_no_depth(monkeypatch):
+    _fail_instance(monkeypatch, None)
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(block(5, 10))
+    assert "depth" not in exc.value.message
+    assert exc.value.message.startswith("extrude cut through taper=5deg failed")
+
+
+L_SHAPE = [(0, 0), (20, 0), (20, 4), (4, 4), (4, 20), (0, 20)]  # arms 4mm wide
+DUMBBELL = [(-20, -8), (-6, -8), (-6, -1), (6, -1), (6, -8), (20, -8), (20, 8), (6, 8), (6, 1), (-6, 1), (-6, 8),
+            (-20, 8)]  # two 14 x 16 lobes joined by a 2mm neck
+
+
+def points_post(points, depth, taper, cut=False):
+    class Concave(Part):
+        def build(self):
+            sketch = Sketch.polygon(points=[(u * mm, v * mm) for u, v in points])
+            if cut:
+                self.base = Box(100 * mm, 100 * mm, 100 * mm)
+                self.x = Extrude(sketch.on(self.base.top), depth * mm, taper=taper * deg, cut=True)
+            else:
+                self.x = Extrude(sketch, depth * mm, taper=taper * deg)
+
+    return Concave()
+
+
+def test_a_concave_sketch_closes_where_its_mitred_offset_changes_shape():
+    """The L's 4mm arms vanish at a 2mm offset (sharp corners, as a draft
+    keeps them); the dumbbell's neck pinches in two at 1mm, long before
+    its 7mm lobes would close."""
+    assert sketch_face("polygon", {"points": L_SHAPE}, WORLD).inradius == pytest.approx(2, abs=1e-4)
+    assert sketch_face("polygon", {"points": DUMBBELL}, WORLD).inradius == pytest.approx(1, abs=1e-4)
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
+def test_an_l_shape_builds_to_where_its_arms_close(cut):
+    t = math.tan(math.radians(10))
+    closes = 2 / t  # 11.34mm
+
+    def area(d):  # the L offset d inward, sharp corners: two (20 - 2d) x (4 - 2d) arms overlapping in a square
+        return 2 * (20 - 2 * d) * (4 - 2 * d) - (4 - 2 * d) ** 2
+
+    depth = closes - 0.05
+    n = 2000  # Simpson's rule on the quadratic section area is exact
+    h = depth / n
+    expected = h / 3 * sum((1 if i in (0, n) else 4 if i % 2 else 2) * area(i * h * t) for i in range(n + 1))
+    built = evaluate(points_post(L_SHAPE, depth, 10, cut))
+    got = 1e6 - volume(built.body.shape) if cut else volume(built.body.shape)
+    assert got == pytest.approx(expected, rel=1e-9)
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(points_post(L_SHAPE, closes + 0.05, 10, cut))
+    assert exc.value.cause.startswith(f"taper 10deg closes a 4mm section {closes:.4g}mm from its start")
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["add", "cut"])
+def test_a_dumbbell_is_refused_where_its_neck_pinches(cut):
+    closes = 1 / math.tan(math.radians(10))  # 5.671mm
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(points_post(DUMBBELL, 8, 10, cut))
+    assert exc.value.code == "feature-failed"
+    assert exc.value.cause == f"taper 10deg closes a 2mm section {closes:.4g}mm from its start; depth is 8mm"
+    built = evaluate(points_post(DUMBBELL, 5, 10, cut))
+    assert is_valid(built.body.shape)
+    assert all(tags for tags in built.body.table.faces.values())
+
+
+def _drafted_d_shape():
+    """DraftAngle's D shape widened 6deg over 32mm, before any repair: the
+    right volume, one cone face failing BRepCheck on its own."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle
+    from OCP.gp import gp_Dir, gp_Pln
+    from OCP.TopoDS import TopoDS
+
+    from aicad.kernel.faces import FaceKey
+    from aicad.kernel.history import shapes_of
+    from aicad.kernel.ops import _prism
+
+    sf = sketch_face("d_shape", {"d": 6, "across_flat": 4}, WORLD)
+    prism, roles = _prism("p", sf, (0, 0, 32), None, "h")
+    op = BRepOffsetAPI_DraftAngle(prism)
+    sides = [f for f in faces_of(prism) if roles[FaceKey(f)].role == "side"]
+    for f in sides:
+        op.Add(f, gp_Dir(0, 0, 1), math.radians(-6), gp_Pln(sf.frame.ax3()))
+    op.Build()
+    tilted = {FaceKey(TopoDS.Face(i)) for f in sides for i in shapes_of(op.Generated(f)) + shapes_of(op.Modified(f))}
+    return op.Shape(), tilted
+
+
+def test_the_repair_is_only_for_a_curved_drafted_face_failing_alone():
+    from OCP.BRepCheck import BRepCheck_Analyzer
+
+    from aicad.kernel.faces import FaceKey
+    from aicad.kernel.faces import is_valid as valid
+
+    # a fresh draft each time: ShapeFix repairs the shape it is given in place
+    shape, tilted = _drafted_d_shape()
+    assert not valid(shape)
+    failing = [f for f in faces_of(shape) if not BRepCheck_Analyzer(f).IsValid()]
+    assert len(failing) == 1 and not is_planar(failing[0]) and FaceKey(failing[0]) in tilted
+    fixed, _ = sweeps._repaired(shape, tilted)
+    assert fixed is not None and valid(fixed)
+    # the same fault on a face the draft did not tilt: refused
+    shape, tilted = _drafted_d_shape()
+    assert sweeps._repaired(shape, set()) == (None, None)
+    shape, tilted = _drafted_d_shape()
+    assert sweeps._repaired(shape, {k for k in tilted if is_planar(k.face)}) == (None, None)
+
+
+def test_a_nearly_circular_slot_narrowed_below_a_21st_is_refused_at_its_boundary():
+    """Measured: a slot whose straight part is under ~0.15 of its width
+    fails in DraftAngle once narrowed below 1/21, as DraftAngle's circle
+    did (a 2.2 x 2mm slot builds to where it closes)."""
+    closes = 1 / math.tan(math.radians(10))
+    evaluate(slot_post(closes * (1 - 0.048), taper=10, length=2.1))
+    depth = closes * (1 - 0.047)
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(slot_post(depth, taper=10, length=2.1))
+    left = 2 * 0.047
+    assert exc.value.cause == (f"taper 10deg narrows a 2mm section to {left:.4g}mm at {depth:.4g}mm from its start, "
+                               f"too close to where it closes ({closes:.4g}mm)")
+    evaluate(slot_post(closes * (1 - 1e-4), taper=10, length=2.2))

@@ -4,7 +4,10 @@ tapers in [-30deg, 30deg] and turns, add and blind cut. Each case either
 fails `feature-failed` because the taper closes the section, its message
 naming where (`inradius / tan(taper)`, computed here from the sketch's
 sizes), or builds one valid solid with every face tagged, whose volume
-for a rect or circle is the closed form (a prismatoid, a cone frustum).
+is the closed form: the integral of the section's area with every side
+moved in by the taper (a prismatoid, a cone frustum, Steiner's formula
+for a slot, a hexagon's apothem squared, a D shape's circle less a
+segment, the last integrated numerically).
 
 Oracles are written here, never taken from `sweeps`, `explain` or
 `evaluate` (the M2a review, finding 6)."""
@@ -42,16 +45,59 @@ def _sketch(kind, a, b):
     return Sketch.d_shape(hi * mm, lo * mm), lo / 2
 
 
+def _adaptive_simpson(f, a, b, tol=1e-13):
+    """The integral of `f` over [a, b] by adaptive Simpson's rule."""
+    def simpson(a, fa, b, fb):
+        m = (a + b) / 2
+        fm = f(m)
+        return m, fm, (b - a) / 6 * (fa + 4 * fm + fb)
+
+    def refine(a, fa, b, fb, m, fm, whole, tol, depth):
+        lm, flm, left = simpson(a, fa, m, fm)
+        rm, frm, right = simpson(m, fm, b, fb)
+        if depth > 50 or abs(left + right - whole) <= 15 * tol:
+            return left + right + (left + right - whole) / 15
+        return (refine(a, fa, m, fm, lm, flm, left, tol / 2, depth + 1)
+                + refine(m, fm, b, fb, rm, frm, right, tol / 2, depth + 1))
+
+    fa, fb = f(a), f(b)
+    m, fm, whole = simpson(a, fa, b, fb)
+    return refine(a, fa, b, fb, m, fm, whole, tol, 0)
+
+
 def _volume(kind, a, b, depth, taper):
-    """The closed-form volume of a tapered rect (the integral of its
-    shrinking section) or circle (a cone frustum); None for other kinds."""
+    """The volume of the tapered section, the integral over the depth of
+    its area with every side moved in `z tan(taper)`: a rect's shrinking
+    rectangle; a circle's cone frustum; a slot's rectangle plus a circle
+    (Steiner); a regular hexagon's `6 tan(30deg) (af/2 - d)^2`; a D
+    shape's circle below its moved flat (a circle less a segment),
+    integrated numerically."""
     t = math.tan(math.radians(taper))
+    h = depth
+    lo, hi = min(a, b), max(a, b)
     if kind == "rect":
-        return a * b * depth - (a + b) * t * depth ** 2 + (4 / 3) * t * t * depth ** 3
+        return a * b * h - (a + b) * t * h ** 2 + (4 / 3) * t * t * h ** 3
     if kind == "circle":
-        r2 = a - depth * t
-        return math.pi * depth / 3 * (a * a + a * r2 + r2 * r2)
-    return None
+        r2 = a - h * t
+        return math.pi * h / 3 * (a * a + a * r2 + r2 * r2)
+
+    def squared(r):  # the integral of (r - t z)^2 over [0, h]
+        return r * r * h - r * t * h * h + t * t * h ** 3 / 3
+
+    if kind == "slot":
+        length, width = max(hi, lo + 0.1), lo
+        straight = length - width
+        return straight * (width * h - t * h * h) + math.pi * squared(width / 2)
+    if kind == "hexagon":
+        return 6 * math.tan(math.pi / 6) * squared(a / 2)
+    d, flat = max(hi, lo + 0.1), lo
+    radius, level = d / 2, lo - d / 2  # the flat's v, material below it
+
+    def area(z):
+        rho, c = radius - z * t, level - z * t
+        return math.pi * rho * rho - (rho * rho * math.acos(c / rho) - c * math.sqrt(rho * rho - c * c))
+
+    return _adaptive_simpson(area, 0.0, h, tol=1e-12 * max(1.0, area(0.0) * h))
 
 
 def _part(sketch, depth, taper, turn, cut):
@@ -96,16 +142,21 @@ def check(kind, a, b, depth, taper, turn, cut, off_boundary=_off_boundary):
         assert f"closes a {2 * inradius:.4g}mm section {closes:.4g}mm from its start" in err.message, err.message
         assert err.cause == err.message
         return
-    if taper != 0 and abs(math.radians(taper)) <= 1e-4:  # below DraftAngle's smallest angle: refused, not built straight
+    if kind == "circle" and taper != 0 and abs(depth * t) <= 1e-7:  # MakeCone's two radii must differ
+        with pytest.raises(KernelOpError, match=r"too little for the kernel to make a cone") as exc:
+            evaluate(p)
+        return
+    if kind != "circle" and taper != 0 and abs(math.radians(taper)) <= 1e-4:
+        # below DraftAngle's smallest angle: refused, not built straight
         with pytest.raises(KernelOpError, match=r"too small for the kernel to tilt a face") as exc:
             evaluate(p)
         assert exc.value.code == "feature-failed"
         return
-    ratio = 1 - depth * math.tan(math.radians(taper)) / inradius  # end half-width / start half-width
-    if ratio < 1 / 19 or ratio > 19:
-        # OCCT's DraftAngle cannot follow a section that shrinks below ~1/21 of its start
-        # (a circle) or grows past ~21 times it (a slot; a circle cut) (measured, M2b Task 2):
-        # it may build, or be refused with that cause, naming where the taper closes
+    ratio = 1 - depth * t / inradius  # end width / start width
+    if kind in ("slot", "d_shape") and (ratio >= 19 or ratio <= 1 / 19):
+        # measured (M2b Task 2, fix round 1): DraftAngle fails a short slot widened 21 times, a
+        # D shape widened about 34 times, and a nearly circular slot narrowed below 1/21;
+        # refused with that cause, or built
         try:
             built = evaluate(p)
         except KernelOpError as err:
@@ -113,7 +164,7 @@ def check(kind, a, b, depth, taper, turn, cut, off_boundary=_off_boundary):
             if ratio < 1:
                 assert f"too close to where it closes ({closes:.4g}mm)" in err.message, err.message
             else:
-                assert "too far for the kernel's draft" in err.message, err.message
+                assert "the kernel's draft could not follow it" in err.message, err.message
             return
     else:
         built = evaluate(p)
@@ -123,8 +174,7 @@ def check(kind, a, b, depth, taper, turn, cut, off_boundary=_off_boundary):
     feature = p.f
     expected = _volume(kind, a, b, depth, taper)
     got = BLOCK[0] * BLOCK[1] * BLOCK[2] - volume(body.shape) if cut else volume(body.shape)
-    if expected is not None:
-        assert got == pytest.approx(expected, rel=1e-7), (got, expected)
+    assert got == pytest.approx(expected, rel=1e-7), (got, expected)
     # every side's normal leans toward n (+z) by the taper: sin(taper) along it, add and cut alike
     s = math.sin(math.radians(taper))
     for key in feature.sketch.keys or [None]:
@@ -142,13 +192,16 @@ def test_random_tapered_extrudes_close_or_build_the_closed_form(case):
 @pytest.mark.parametrize("case", [
     ("rect", 40, 60, 150, 10, 0, False),  # the §5.5 example: closes at 113.4mm
     ("rect", 40, 60, 113, 10, 30, False),  # just open
-    ("circle", 3, 3, 16.9, 10, 45, True),  # a cut closing at 17.01mm: too narrow at the floor to build
+    ("circle", 3, 3, 16.9, 10, 45, True),  # a cut closing at 17.01mm: a 0.04mm floor, an exact cone
     ("circle", 3, 3, 16, 10, 45, True),  # 1mm short of closing: builds
     ("circle", 3, 3, 17.1, 10, 45, True),  # and just closed
     ("slot", 20, 6, 5, 30, 90, False),  # closes at 5.196mm, just open
     ("hexagon", 10, 10, 10, -30, 15, True),  # widening, never closes
     ("rect", 10, 10, 5, 0.00390625, 0, False),  # below DraftAngle's smallest angle: refused
-    ("circle", 1, 1, 75, -15, 0, True),  # a cut widening 21.1 times: too far for the draft
+    ("circle", 1, 1, 75, -15, 0, True),  # a cut widening 21.1 times: a cone
+    ("slot", 4, 2, 74.7, -15, 0, False),  # a short slot widened past 21 times: refused
+    ("d_shape", 6, 4, 32, -6, 0, False),  # DraftAngle's cone fails BRepCheck alone: repaired
+    ("slot", 2, 2, 28, 2, 0, False),  # a nearly circular slot (2.1 x 2mm) narrowed to 1/45: refused
     ("rect", 1, 1, 1, 5e-324, 0, False),  # a taper whose tangent underflows: refused as too small
     ("d_shape", 10, 8, 20, 12, 200, False),  # closes at 18.82mm
 ])

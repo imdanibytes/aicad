@@ -226,25 +226,36 @@ def explain_taper(sf, depth: float, taper: float, *, through: bool = False) -> s
     return f"taper {taper:g}deg closes a {_length(2 * sf.inradius)} section {_length(closes)} from its start; {need}"
 
 
-def explain_narrow(sf, depth: float, taper: float) -> str | None:
+def explain_narrow(sf, depth: float, taper: float, through: bool = False) -> str | None:
     """Why a tapered extrude that does not close still failed to build: it
-    changes its section's width more than the kernel's draft can follow.
-    OCCT's `DraftAngle` extends each face to meet its neighbours only so
-    far, and fails once a section's half-width shrinks below about 1/21 of
-    its start (seen on a circle) or grows past about 21 times it (a slot, a
-    circle cut), whatever the size (measured, M2b Task 2). Narrowing:
-    `taper 10deg narrows a 6mm section to 0.2701mm at 16.9mm from its start,
-    too close to where it closes (17.01mm)`; widening: `taper -15deg widens
-    a 2mm section to 42.19mm at 75mm from its start, more than 20 times
-    wider: too far for the kernel's draft`. None for a section that changes
-    less than tenfold (something else failed)."""
+    changes its section's width more than OCCT's `DraftAngle` could follow.
+    Measured (M2b Task 2, fix round 1): a slot whose straight part is under
+    about 0.15 of its width (nearly a circle) fails once its end narrows
+    below 1/21 of its start, as DraftAngle's circle did (circles are now
+    cones and build to where they close; other slots, rects, polygons and
+    D shapes did too); a 4 x 2mm or 6 x 4mm slot add fails once widened to
+    21 times its width (a 20 x 2mm slot builds to 100 times), D shapes at
+    about 34 to 36 times; rects and regular polygons built to 100 times. So
+    a failure of a section narrowed to a tenth, or widened tenfold, is put
+    down to that: `taper 10deg narrows a 2mm section to 0.09524mm at
+    5.4mm from its start, too close to where it closes (5.671mm)`; `taper
+    -15deg widens a 2mm section to 42.04mm (21 times) at 74.71mm from its
+    start: the kernel's draft could not follow it`. None otherwise
+    (something else failed). With `through` (a through cut, whose tool
+    length the user never wrote) no length is named."""
     start = 2 * sf.inradius
     end = start - 2 * depth * math.tan(math.radians(taper))
     closes = closing_depth(sf, taper)
     if closes is not None and end <= start / 10:
+        if through:
+            return (f"taper {taper:g}deg narrows a {_length(start)} section too close to where it closes "
+                    f"({_length(closes)}) to reach through the body")
         return (f"taper {taper:g}deg narrows a {_length(start)} section to {_length(max(end, 0.0))} at "
                 f"{_length(depth)} from its start, too close to where it closes ({_length(closes)})")
-    if end >= 10 * start:
-        return (f"taper {taper:g}deg widens a {_length(start)} section to {_length(end)} at {_length(depth)} from "
-                f"its start, {end / start:.3g} times wider: too far for the kernel's draft")
-    return None
+    if end < 10 * start:
+        return None
+    if through:
+        return (f"taper {taper:g}deg widens a {_length(start)} section {end / start:.3g} times through the body: "
+                "the kernel's draft could not follow it")
+    return (f"taper {taper:g}deg widens a {_length(start)} section to {_length(end)} ({end / start:.3g} times) "
+            f"at {_length(depth)} from its start: the kernel's draft could not follow it")

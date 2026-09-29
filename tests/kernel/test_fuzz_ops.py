@@ -267,6 +267,15 @@ REGRESSIONS = {
         [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 2.0, 990), ("pocket", 0.625, 0.515625, 3.0, 513),
          ("prism", 0.5, 0.25, 1.0, 260), ("pocket", 0.5, 0.5, 2.0, 513)],
     ),
+    # A hexagon fused onto a chamfer face after a fillet: OCCT's fuse returned a valid solid
+    # with less material than the body (tapered 7deg: -0.137mm3; straight: -0.047mm3), which
+    # the "up" invariant caught (fuzz profile, M2b Task 2 fix round 1). A fuse that loses
+    # material, or a cut that gains some, is now feature-failed (`ops._require_direction`).
+    "fuse_onto_a_filleted_chamfer_loses_material": (
+        (22.0, 10.0, 14.0),
+        [("taper", 0.5, 0.5, 2.0, 99), ("chamfer", 0.5, 0.5, 2.0, 1), ("hole", 0.5, 0.5, 1.0, 0),
+         ("fillet", 0.5, 0.5, 2.0, 0), ("taper", 0.5, 0.5, 0.5, 22)],
+    ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
     # M2b tapers (pick 20: a +5deg slot add on base.front; 51: a +5deg hexagon blind cut into its
     # end; 93: a -15deg circle through cut, widening to the back; 21: a +6deg hexagon add on the
@@ -394,3 +403,14 @@ def _shift(direction, distance):
     trsf = gp_Trsf()
     trsf.SetTranslation(gp_Vec(*(distance * c for c in direction)))
     return trsf
+
+
+def test_a_fuse_that_loses_material_is_feature_failed():
+    (w, d, h), steps = REGRESSIONS["fuse_onto_a_filleted_chamfer_loses_material"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:-1]):
+        part, _ = apply(part, i, *step)
+    with pytest.raises(KernelOpError) as exc:
+        apply(part, len(steps) - 1, *steps[-1])
+    assert exc.value.code == "feature-failed"
+    assert "boolean fuse failed: the result has less material than the body" in exc.value.message

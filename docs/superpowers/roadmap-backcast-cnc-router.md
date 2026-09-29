@@ -1355,3 +1355,25 @@ This is the old M10.
 - **Joinery between flat parts (M4b)** keeps §3.1's no-cross-part-feature rule. Both parts read the same `FingerJoint` value through their params and cut their own fingers, the same way two parts share a hole spacing today.
 - **Units and materials (M8a) can start straight after 1e.** They are a wide, risky refactor of `Quantity`, and doing it early is cheaper.
 - **The plotter (M12b) no longer waits for FEA or G-code.** Only the router does.
+
+## Addendum (2026-09-29): the process add-on contract
+
+Every manufacturing process is an add-on that supplies all of its own parts. M3a defines this contract, and `sla` is the first process built to it. `fdm` is then brought up to the same contract. `laser`, `sheet` and `cnc` follow it when they arrive, and so do processes contributed later.
+
+**What a process supplies:**
+1. **Settings** in its `project.toml` section, validated. For resin: layer height, exposure, shrinkage, and minimum feature size.
+2. **Checks** that run on its parts, each with a code, a location, and a named model with its validity limits.
+3. **Outputs**: STL or 3MF for printing, DXF for laser and sheet metal, `cam.json` and G-code for CNC.
+4. **A design guide** served over MCP.
+5. **A calibration coupon**: an example project and a documented loop from measuring to settings.
+
+**Resin (`sla`) checks:**
+- **Enclosed cavities.** Trapped resin, and the suction-cup effect against the FEP film. Every void needs a drain hole and a vent.
+- **Undersized drain holes**, judged against a viscosity setting.
+- **Islands.** Regions that start unsupported in a layer.
+- **Overhangs and support need**, with a suggested orientation on the plate.
+- **Hollowing.** Wall thickness after hollowing, and whether the infill can drain.
+- **Peel force.** A large cross-section per layer; tilting helps.
+- **Sub-resolution features.**
+
+Islands and peel area need layer slicing. The section-render machinery is the starting point for that.

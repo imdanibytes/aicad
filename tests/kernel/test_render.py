@@ -328,3 +328,43 @@ def test_an_unknown_highlight_path_is_bad_render_args(shelf):
         render(shelf, views=("iso",), size=(100, 100), highlight=["bookshelf.levelz[2]"])
     assert err.value.code == "bad-render-args"
     assert "bookshelf.levels" in err.value.message
+
+
+def test_a_feature_pattern_instance_highlights_its_faces():
+    from aicad import build_file
+
+    case = build_file("parts/scene.py:Case", root=SCENE)
+    (plain,) = render(case, views=("top",), size=(400, 300))
+    (lit,) = render(case, views=("top",), size=(400, 300), highlight=["case.standoffs[1]"])
+    # standoff 1 at (21.5, -11.5): its top ring, 1.5mm out from the insert's axis
+    ring = (21.5 + 2.5, -11.5, 8.0)
+    assert _red_near(_pixels(lit), lit.to_pixel(ring)) and not _red_near(_pixels(plain), plain.to_pixel(ring))
+    other = (-21.5 + 2.5, -11.5, 8.0)
+    assert not _red_near(_pixels(lit), lit.to_pixel(other))
+
+
+def test_labels_name_each_triad_in_the_legend(shelf):
+    (view,) = render(shelf, views=("iso",), size=(700, 500), labels=True,
+                     highlight=["bookshelf.levels[1]", "bookshelf.back"])
+    triads = [line for line in view.legend if "triad" in line]
+    faces = [m for m in view.markers if m.face >= 0]
+    k = len(faces)  # after the numbered faces' lines, before the ones not visible
+    assert triads == [f"{len(faces) + 1}  bookshelf.levels[1]  triad: u red, v green, n blue",
+                      f"{len(faces) + 2}  bookshelf.back  triad: u red, v green, n blue"]
+    assert view.legend[k:k + 2] == tuple(triads)
+    # two frames at one point (a datum and the port on it) get markers apart
+    (both,) = render(shelf, views=("iso",), size=(700, 500), labels=True,
+                     highlight=["bookshelf.levels[2]", "bookshelf.mid"])
+    a, b = [m for m in both.markers if m.face == -1]
+    assert (a.x - b.x) ** 2 + (a.y - b.y) ** 2 >= 17 ** 2
+    first = next(m for m in view.markers if m.number == len(faces) + 1)
+    assert first.text == "bookshelf.levels[1]" and first.face == -1
+    x, y = view.to_pixel((0.0, 0.0, 204.0))
+    assert abs(first.x - x) <= 20 and abs(first.y - y) <= 20
+
+
+def test_a_whole_part_pattern_highlights_every_instance(shelf):
+    (by_path,) = render(shelf, views=("iso",), size=(200, 150), highlight=["bookshelf.posts"])
+    (by_parts,) = render(shelf, views=("iso",), size=(200, 150),
+                         highlight=[f"bookshelf.posts[{i}]" for i in range(4)])
+    assert by_path.png == by_parts.png

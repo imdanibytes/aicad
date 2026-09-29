@@ -108,7 +108,7 @@ def test_each_part_shows_its_kind_and_placement(scene, capsys):
     by_part = {lines[i].split()[1]: lines[i + 1] for i, text in enumerate(lines) if text.lstrip().startswith("part ")}
     assert by_part["bookshelf.side"] == "    kind part  placed at (600, 0, 0)mm turn 0deg"
     assert by_part["bookshelf.shelf"] == "    kind part  placed on bookshelf.levels[2]"
-    assert by_part["bookshelf.pcb"] == "    kind part  joint case.board <- pcb.mount turn 0deg"
+    assert by_part["bookshelf.pcb"] == "    kind part  joint bookshelf.case.board <- bookshelf.pcb.mount turn 0deg"
     assert by_part["bookshelf.spare"] == "    kind part  unplaced (on the owner's origin)"
     assert by_part["bookshelf.posts[2]"] == ("    kind part  instance 2 of bookshelf.posts  placed at (0, 170, 0)mm "
                                             "turn 0deg")
@@ -120,7 +120,7 @@ def test_a_box_lists_its_aliases_with_the_canonical_name_beside(scene, capsys):
     assert "  face bracket.base.top (end)  n +z" in lines
     assert "  face bracket.base.right (side[+u])  n +x" in lines
     extrude = inspect(capsys, "Bracket", "post")
-    assert extrude[1] == "  roles  start, end, side[±u], side[±v]"
+    assert extrude[1] == "  roles  start, end, side; also side[±u], side[±v]"  # as the unknown-role message
     assert "  face bracket.post.side[+u]  n +x" in extrude
     assert inspect(capsys, "Bracket", "base.end") == ["ref bracket.base.end  (role end of bracket.base)",
                                                       "  frame  origin (0, 0, 35)mm  n +z  u +x  v +y"]
@@ -151,3 +151,16 @@ def test_mcp_matches_the_cli(scene, capsys):
             assert result.content[0].text.splitlines() == inspect(capsys, cls, *([path] if path else []))
     finally:
         client.close()
+
+
+def test_an_unevaluated_pattern_joint_reads_turn_auto(scene, capsys):
+    code = main(["inspect", "parts/scene.py:Loose"])
+    out = capsys.readouterr().out
+    assert code == 1  # ambiguous-joint
+    assert "    kind part  joint loose.case.board <- loose.pcb.mount turn auto" in out.splitlines()
+
+
+def test_a_whole_part_pattern(scene, capsys):
+    assert inspect(capsys, "Bookshelf", "posts") == [
+        f"pattern bookshelf.posts (Post x4)  {line('self.posts =')}",
+        "  part pattern of 4 instances, bookshelf.posts[0]…[3]"]

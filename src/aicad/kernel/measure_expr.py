@@ -55,6 +55,7 @@ default PLA's 1.24g/cm³), under the `profile` argument, else the build's
 mass."""
 import difflib
 import math
+import re
 from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
@@ -67,7 +68,7 @@ from OCP.TopoDS import TopoDS_Compound
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
@@ -172,11 +173,15 @@ def _compound(shapes) -> TopoDS_Compound:
     return out
 
 
+_DERIVED_BRACKET = re.compile(r"\.(?:inner|face)\[")
+
+
 def _with_bracket_hint(err: UnknownPathError, text: str) -> UnknownPathError:
     """`err`, reminding that the sources of a derived ref are full paths
     (`enclosure.round.face[enclosure.a.top, enclosure.a.front]`): only the
-    outer path may leave out the root's name."""
-    if "[" not in text:
+    outer path may leave out the root's name. Only for a bracket after a
+    derived role (`inner[`, `face[`): an index or key bracket holds no path."""
+    if not _DERIVED_BRACKET.search(text):
         return err
     return UnknownPathError(f"{err.message}; paths inside [...] must be full paths from the root", path=err.path)
 
@@ -240,6 +245,9 @@ class _Evaluator:
                 frame = port_frame(self.built, found).frame
                 return _Target(name, None, [], None, frame, f"a {found.kind} port")
             found = found.ref
+        if isinstance(found, PartPattern):
+            raise NotMeasurable(f"{name} is a part pattern of {found.count} instances; measure one of them, as in "
+                                f"{name}[0], or the part that holds them", column=path.column)
         if isinstance(found, DatumPattern):
             raise NotMeasurable(f"{name} is a pattern of {found.count} datums; measure one of them, as in {name}[i]",
                                 column=path.column)
@@ -267,7 +275,7 @@ class _Evaluator:
             try:
                 faces = [key.face for key in self.built.faces(found)]
             except SelectorError as err:
-                if getattr(err, "no_face", False):  # as a plain role with no face reads
+                if err.no_face:  # as a plain role with no face reads
                     raise NotMeasurable(err.message, column=path.column) from None
                 raise _at(err, path.column) from None
             except AicadError as err:

@@ -59,13 +59,17 @@ def recorded_placement(part: Part) -> dict | None:
     """How `part`'s owner placed it, as recorded (spec §4.3): None for the
     root, a joint's record, an `.at()`/`.on()` placement's (a part-pattern
     instance's own pose or frame), or `{"by": "origin"}` when nothing
-    placed it."""
+    placed it. A hole-pattern joint given no `turn=` has `"turn": null`:
+    only the evaluated record (`evaluated_placements`) knows the turn."""
     owner = part._owner
     if owner is None:
         return None
     joint = next((j for j in owner.__dict__.get("_joints", ()) if moved_child(owner, j.moving) is part), None)
     if joint is not None:
-        return joint_record(joint)
+        record = joint_record(joint)
+        if joint.moving.kind == "pattern" and not joint.__dict__.get("_turn_given", True):
+            record["turn"] = None  # the build finds it (or `ambiguous-joint`); nobody chose one yet
+        return record
     placement = part.__dict__.get("_placement")
     return {"by": "origin"} if placement is None else placement_record(placement)
 

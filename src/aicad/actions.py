@@ -156,9 +156,9 @@ def _build(result, params):
 
 def _inspect(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
-    a part, feature, feature-pattern instance, datum, port or face ref
-    (`kind` `"part"`, `"feature"`, `"instance"`, `"datum"`, `"port"`,
-    `"ref"`). It reads the recorded tree, so it works on a failed build too;
+    a part, part pattern, feature, feature-pattern instance, datum, port or
+    face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
+    `"datum"`, `"port"`, `"ref"`). It reads the recorded tree, so it works on a failed build too;
     the evaluated build adds geometry (faces and their normals, frames, a
     pattern port's hole centres, what a selector resolves to), and a
     derived ref or a selector needs it."""
@@ -230,7 +230,8 @@ def _geometry(built, found) -> dict:
 
 
 def _tree_index(tree: dict) -> dict:
-    """`path -> (kind, node)` for every part, feature, face ref (a
+    """`path -> (kind, node)` for every part, part pattern (`"pattern"`:
+    `{path, class, count, instances, source}`), feature, face ref (a
     feature's role: a Box's or Cylinder's aliases, then its canonical
     names), port, datum (each instance of a datum pattern, and each part's
     origin) and feature-pattern instance (and its roles) in a `part_tree()`
@@ -260,6 +261,12 @@ def _tree_index(tree: dict) -> dict:
         for port in node["ports"]:
             out.setdefault(port["path"], ("port", port))
         for child in node["children"]:
+            if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
+                kind, pattern = out.setdefault(child["pattern"], ("pattern", {
+                    "path": child["pattern"], "class": child["class"], "count": 0, "instances": [],
+                    "source": (child.get("placement") or {}).get("source")}))
+                pattern["count"] += 1
+                pattern["instances"].append(child["path"])
             walk(child)
 
     walk(tree)

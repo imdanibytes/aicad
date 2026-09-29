@@ -17,8 +17,9 @@ feature, face, port or frame.
   and its roles `case.standoffs[2].top`, `bookshelf.levels[3]` (a datum
   pattern's instance, a `DatumRef`), `post.stock.side[+u]` (a keyed side),
   `case.standoffs.face(-z)` / `case.standoffs[1].face(+z)` (a scoped
-  selector; a general direction reads `face((0, 0.6, 0.8))`) and
-  `bracket.origin` (an origin).
+  selector; a general direction reads `face((0, 0.6, 0.8))`),
+  `bracket.origin` (an origin) and `bookshelf.posts` (a whole part
+  pattern, a `PartPattern`).
 
 What a bracket means comes from what precedes it, never from its content:
 after a part-pattern, feature-pattern or datum-pattern name it is an
@@ -39,7 +40,7 @@ import re
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Shell, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
 from aicad.tree import part_state
 
@@ -258,6 +259,8 @@ def _walk(root: Part, segments: list[Segment]):
                 found = ports.get(name)
             if found is None and name == "origin":
                 found = current.origin
+            if found is None and isinstance(current.__dict__.get(name), PartPattern):
+                found = current.__dict__[name]  # a whole part pattern (`bookshelf.posts`): its instances are children
             if found is None:
                 return None
             current = found

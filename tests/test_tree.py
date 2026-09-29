@@ -233,7 +233,7 @@ def _as_1d(node: dict) -> dict:
     return out
 
 
-def test_the_1d_keys_are_unchanged():
+def test_the_1d_keys_are_unchanged_or_recoverable_from_aliases():
     tree = part_tree(Enclosure().record())
     assert _as_1d(tree) == TREE_1D
     # and the new keys are all there
@@ -353,3 +353,14 @@ def test_a_pattern_joint_without_turn_shows_the_turn_it_took():
     [_, pcb] = result.tree["children"]
     assert pcb["placement"]["turn"] == result.built.placement_of("pcb")["turn"]
     assert pcb["placement"]["turn"]["value"] in (pytest.approx(90.0), pytest.approx(270.0))
+
+
+def test_an_unevaluated_pattern_joint_without_turn_has_no_turn():
+    """No `turn=` on a hole-pattern joint: the turn is the build's to find
+    (or `ambiguous-joint`), so a tree the build never evaluated says null."""
+    result = build_file("parts/scene.py:Loose", root=SCENE)
+    assert [d.code for d in result.diagnostics if d.level == "error"] == ["ambiguous-joint"]
+    [_, pcb] = result.tree["children"]
+    assert pcb["placement"]["turn"] is None
+    assert pcb["placement"]["by"] == "joint" and pcb["placement"]["offset"] == [_q(0.0), _q(0.0), _q(0.0)]
+    json.dumps(result.to_dict(), allow_nan=False)

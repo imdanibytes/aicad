@@ -62,9 +62,12 @@ class SelectorError(ReferenceDiagnostic):
     """A scoped selector (`post.face("-z")`, spec §3.4) that selects no
     face role, two equally close, or different roles on the instances of a
     pattern. The message starts with the selector's path and lists each
-    role with the direction it points."""
+    role with the direction it points. `no_face` is True when it selected
+    a role that has no face in the result (merged, consumed): measure and
+    query answer that as they answer a plain role with no face."""
 
     code = "reference-cardinality"
+    no_face: bool = False
 
 
 @dataclass(frozen=True)

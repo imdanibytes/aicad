@@ -178,3 +178,10 @@ def test_holes_face_is_the_selector():
     sel = part.holes.face("+z")  # a blind hole's bottom faces up, out of the material
     assert isinstance(sel, SelectorRef) and str(sel) == "drilled.holes.face(+z)"
     assert built.selected(sel).tag == part.holes.bottom.tag
+
+
+def test_a_whole_part_pattern(bookshelf):
+    from aicad.core.part import PartPattern
+
+    found = _round_trips(bookshelf, "bookshelf.posts")
+    assert isinstance(found, PartPattern) and found.count == 4

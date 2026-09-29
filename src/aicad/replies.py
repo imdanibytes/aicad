@@ -112,11 +112,11 @@ def _roles_text(feature: dict) -> str:
     first, then, after `also`, its canonical ones; an operation's keyed
     sides paired (`side[±u]`)."""
     aliases = feature.get("aliases") or {}
-    declared = list(aliases)
+    # as `aicad.core.graph.role_listing`: the declared names (a Box's aliases; an operation's `side`,
+    # which names every side), then the rest
+    declared = list(aliases) or list(dict.fromkeys(name.partition("[")[0] for name in feature["roles"]))
     also = [name for name in feature["roles"] if name not in declared]
-    if not declared:
-        return ", ".join(_paired(also)) or "-"
-    return ", ".join(declared) + (f"; also {', '.join(_paired(also))}" if also else "")
+    return (", ".join(declared) or "-") + (f"; also {', '.join(_paired(also))}" if also else "")
 
 
 def _q_text(values: list) -> str:
@@ -125,16 +125,13 @@ def _q_text(values: list) -> str:
     return "(" + ", ".join(_num(v["value"]) for v in values) + f"){unit}"
 
 
-def _relative(path: str, parent: str) -> str:
-    return path[len(parent) + 1:] if path.startswith(parent + ".") else path
-
-
-def _placement_text(placement: dict, parent: str) -> str:
-    """How a part was placed, as a short phrase (spec §4.3's record)."""
+def _placement_text(placement: dict) -> str:
+    """How a part was placed, as a short phrase (spec §4.3's record); paths
+    are full, so they paste back into any tool."""
     by = placement["by"]
     if by == "origin":
         return "unplaced (on the owner's origin)"
-    turn = f"turn {fmt(placement['turn'])}"
+    turn = "turn auto" if placement["turn"] is None else f"turn {fmt(placement['turn'])}"
     if by == "at":
         return f"placed at {_q_text(placement['at'])} {turn}"
     if by == "on":
@@ -144,7 +141,7 @@ def _placement_text(placement: dict, parent: str) -> str:
         if placement["lift"]["value"]:
             text += f" lift {fmt(placement['lift'])}"
         return text + (f" {turn}" if placement["turn"]["value"] else "")
-    text = f"joint {_relative(placement['anchor'], parent)} <- {_relative(placement['moving'], parent)} {turn}"
+    text = f"joint {placement['anchor']} <- {placement['moving']} {turn}"
     if any(c["value"] for c in placement["offset"]):
         text += f" offset {_q_text(placement['offset'])}"
     return text + (" flip" if placement.get("flip") else "")
@@ -159,7 +156,7 @@ def _kind_line(node: dict) -> str | None:
     if "pattern" in node:
         cells.append(f"instance {node['index']} of {node['pattern']}")
     if node.get("placement") is not None:
-        cells.append(_placement_text(node["placement"], node["path"].rpartition(".")[0]))
+        cells.append(_placement_text(node["placement"]))
     return "  ".join(cells)
 
 
@@ -254,6 +251,10 @@ def inspect_text(out: dict, root) -> list[str]:
     kind, node = out["kind"], out["node"]
     if kind == "part":
         return _part_lines(node, root)
+    if kind == "pattern":
+        first, last = node["instances"][0], node["instances"][-1]
+        return [f"pattern {node['path']} ({node['class']} x{node['count']})  {_display_source(node['source'], root)}",
+                f"  part pattern of {_count(node['count'], 'instance')}, {first}…[{last.rpartition('[')[2]}"]
     if kind == "feature" and node["type"] == "Datum":
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]

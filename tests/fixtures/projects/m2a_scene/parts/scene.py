@@ -74,3 +74,13 @@ class Bookshelf(Assembly):
         joint(self.case.board, self.pcb.mount, turn=0 * deg)
         self.port("mid", self.levels[2])
         self.port("back", self.back_plane)
+
+
+class Loose(Assembly):
+    """A case and board joined by their hole patterns with no turn=: a
+    rectangle joins at 0deg or 180deg, so the build is `ambiguous-joint`."""
+
+    def build(self):
+        self.case = Case()
+        self.pcb = Board()
+        joint(self.case.board, self.pcb.mount)

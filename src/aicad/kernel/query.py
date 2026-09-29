@@ -53,7 +53,7 @@ from OCP.gp import gp_Pnt
 
 from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
-from aicad.core.part import Part, Port
+from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
@@ -287,11 +287,13 @@ def _by_path(built: Built, text: str) -> list[_Face]:
         try:
             keys = built.faces(found)
         except SelectorError as err:
-            if getattr(err, "no_face", False):  # as a plain role with no face: none, and a note says why
+            if err.no_face:  # as a plain role with no face: none, and a note says why
                 return []
             raise
         wanted = [k.face for k in keys]
         return [f for f in _faces([owner]) if any(f.face.IsSame(w) for w in wanted)]
+    if isinstance(found, PartPattern):  # every instance's faces
+        return _faces([n for part in found.instances for n in _nodes(part_node(built, part, BAD_QUERY_CODE))])
     if isinstance(found, FeatureInstance):
         feature, index = found.feature, found.index
         return _faces(_nodes(built), lambda tags: any(t.feature is feature and t.index == index for t in tags))
@@ -310,7 +312,7 @@ def _no_face_note(built: Built, text: str) -> str | None:
     try:
         built.faces(found)
     except SelectorError as err:
-        if getattr(err, "no_face", False):
+        if err.no_face:
             return err.message
     return built.no_face_message(found, name)
 
@@ -394,7 +396,7 @@ def ref_detail(built: Built, ref: Ref) -> dict:
     except UnknownReferenceError:
         return {"faces": 0, "note": built.no_face_message(ref)}
     except SelectorError as err:
-        return {"faces": 0, "note": err.message} if getattr(err, "no_face", False) else {"note": err.message}
+        return {"faces": 0, "note": err.message} if err.no_face else {"note": err.message}
     except AicadError:
         return {}
     out: dict = {"faces": len(faces)}

@@ -417,7 +417,7 @@ def _require_face(body: TaggedShape, sel: SelectorRef, chosen: Ref) -> None:
         except UnknownReferenceError:
             pass
         err = SelectorError(f"{sel}: selects {ref}, which has no face in the result: {_why_no_face(faces_of, ref)}")
-        err.no_face = True  # measure and query answer it as they answer a plain role with no face
+        err.no_face = True
         raise err
 
 

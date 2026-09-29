@@ -245,3 +245,24 @@ def test_over_mcp_a_consumed_selector_is_a_normal_result(tmp_path, monkeypatch):
         assert bad.is_error and bad.structured_content["error"]["code"] == "unknown-path"
     finally:
         client.close()
+
+
+def test_the_full_paths_hint_is_only_for_derived_sources(case):
+    """`[...]` after `inner`/`face` holds full paths; after an index or key it does not."""
+    for expr in ("case.standoffs[9].top.area", "case.body.side[+w].area"):
+        assert "full paths from the root" not in error(case, expr)["message"], expr
+    err = error(case, "case.cavity.inner[body.bottom].area")
+    assert err["code"] == "unknown-path" and "paths inside [...] must be full paths from the root" in err["message"]
+
+
+def test_selector_error_declares_no_face():
+    from aicad.refs.faceset import SelectorError
+
+    assert SelectorError("x").no_face is False
+
+
+def test_a_whole_part_pattern_in_measure_and_query(bookshelf):
+    err = error(bookshelf, "bookshelf.posts.volume")
+    assert err["code"] == "not-measurable" and "bookshelf.posts[0]" in err["message"]
+    faces = query(bookshelf, "bookshelf.posts")["faces"]
+    assert len(faces) == 4 * 6 and {f["part"] for f in faces} == {f"bookshelf.posts[{i}]" for i in range(4)}

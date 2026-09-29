@@ -55,6 +55,11 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     # pocket walls; a blind pocket's floor; the ceiling under an overhang
     # (a cut's `start`, M2 decision 2026-09-28)
     "extrude_cut": frozenset({"side", "end", "start"}),
+    # the walls, floor and ceiling a revolved or lofted cut tool leaves (M2b, as `extrude_cut`'s)
+    "revolve_cut": frozenset({"side", "start", "end"}),
+    "loft_cut": frozenset({"side", "start", "end"}),
+    "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
+    "draft": frozenset({"faces"}),  # every drafted face
 }
 
 

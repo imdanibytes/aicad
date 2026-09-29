@@ -27,7 +27,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import Self
 
-from aicad.core.graph import FeatureInstance, ModelError, Ref
+from aicad.core.graph import FeatureInstance, ModelError, Ref, SelectorRef
 from aicad.core.pattern import Pose, poses as _poses
 from aicad.core.units import Quantity, deg, mm, require, to_mm
 from aicad.errors import AicadError, caller_source
@@ -128,6 +128,8 @@ def pattern_targets(ref: object, source: str | None = None, what: str = "on") ->
     if isinstance(ref, Ref) and ref.index is None and ref.source is None:
         n = getattr(ref.node, "pattern_count", None)
         if n is not None:
+            if isinstance(ref, SelectorRef):  # each instance keeps the one role the whole pattern selects
+                return tuple(dataclasses.replace(ref, index=i, whole=ref) for i in range(n))
             return tuple(dataclasses.replace(ref, index=i) for i in range(n))
     return None
 

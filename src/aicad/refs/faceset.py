@@ -58,6 +58,15 @@ class ReferenceCardinalityError(ReferenceDiagnostic):
         super().__init__(msg, measured=actual, expected=expected)
 
 
+class SelectorError(ReferenceDiagnostic):
+    """A scoped selector (`post.face("-z")`, spec §3.4) that selects no
+    face role, two equally close, or different roles on the instances of a
+    pattern. The message starts with the selector's path and lists each
+    role with the direction it points."""
+
+    code = "reference-cardinality"
+
+
 @dataclass(frozen=True)
 class FaceSet:
     ref: Tag

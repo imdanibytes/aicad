@@ -163,6 +163,41 @@ class SideRef(Ref):
         return self.node._side(key, self.index)
 
 
+@dataclass(frozen=True, eq=False)
+class SelectorRef(Ref):
+    """A scoped world selector, `feat.face("-z")` (spec §3.4, §5.2): the
+    one face role of `node` (of instance `index`, or of every instance of a
+    pattern) whose nominal normal is closest to `direction`, in the part's
+    own axes as modelled, within 45deg. It is resolved where it is used,
+    against the owning part's local body (`kernel.evaluate.concrete_ref`),
+    and is then an ordinary role `Ref`. `text` is how the direction reads
+    (`"-z"`, or the rounded unit tuple); `role` is `face(<text>)`, which no
+    face carries, so an unresolved selector can never match a face.
+    `whole` is the set selector (`standoffs.face(+z)`) an instance
+    selector was expanded from by `.on(pattern)`, whose one role every
+    instance shares."""
+
+    direction: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    text: str = "+z"
+    whole: "SelectorRef | None" = None
+
+    def __str__(self) -> str:
+        feature = str(self.node) if self.index is None else f"{self.node}[{self.index}]"
+        return f"{feature}.face({self.text})"
+
+
+def _selector(feature: "Feature", direction: object, index: int | None) -> SelectorRef:
+    from aicad.core.directions import DIRECTIONS, direction as unit, direction_name  # directions imports graph
+
+    try:
+        v = unit(direction, "face() direction", caller_source())
+    except ModelError as err:
+        err.path = feature.path
+        raise
+    text = direction if isinstance(direction, str) and direction in DIRECTIONS else direction_name(v)
+    return SelectorRef(feature, f"face({text})", index=index, direction=v, text=text)
+
+
 class Feature(Node, PatternMixin):
     """A step in a part's feature timeline. Subclasses list their face roles
     in ROLES; `feature.<role>` returns a Ref.
@@ -237,6 +272,15 @@ class Feature(Node, PatternMixin):
     def _instance(self, i: int) -> "FeatureInstance":
         return FeatureInstance(self, i)
 
+    def face(self, direction: "str | tuple") -> SelectorRef:
+        """The scoped selector `feat.face("-z")` (spec §3.4): the one face
+        role of this feature (of every instance, for a pattern) whose
+        nominal normal is closest to `direction` (`"+x"` ... `"-z"`, or a
+        non-zero `(x, y, z)`) in the part's own axes, within 45deg; none, or
+        two equally close, is `reference-cardinality` when it is used. A
+        method, so `face` stays free as a derived role (`round.face[a, b]`)."""
+        return _selector(self, direction, None)
+
     def role_names(self) -> list[str]:
         """Every face role of this feature by name, keyed sides spelled out
         (`side[+u]`): `ROLES` unless a feature knows more."""
@@ -267,6 +311,10 @@ class FeatureInstance:
 
     def __str__(self) -> str:
         return self.path
+
+    def face(self, direction: "str | tuple") -> SelectorRef:
+        """This instance's scoped selector, `posts[2].face("-z")`."""
+        return _selector(self.feature, direction, self.index)
 
     def __getattr__(self, name: str) -> Ref:
         if name.startswith("_"):

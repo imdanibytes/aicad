@@ -173,29 +173,62 @@ def material_over_opening(before, sf, gap=1e-3) -> bool:
     return volume(BRepAlgoAPI_Common(before.shape, slab.shape).Shape()) > 1e-9
 
 
-def material_over(part, face, direction, gap=1e-3, grid=15) -> bool:
-    """Whether `part` has material just beyond the planar `face` along
-    `direction`: some point of a `grid` x `grid` sample of the face's
-    interior, moved `gap` along `direction`, lies inside `part`. It
-    classifies points rather than intersecting a thin slab with `part`:
-    OCCT can return an empty Common for a slab that plainly overlaps it
-    (fuzz regression `ceiling_on_a_slanted_side_slab_probe_misses`)."""
+def _face_samples(face, grid):
+    """Points inside the planar `face`: those of a `grid` x `grid` sample of
+    its uv bounds that fall inside it, then the centroid of every triangle
+    of a triangulation of it (of a copy: the face's own mesh is left
+    alone), which lie inside it however thin or slanted in its bounds it
+    is."""
+    from OCP.BRep import BRep_Tool
     from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.BRepClass import BRepClass_FaceClassifier
-    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.BRepTools import BRepTools
-    from OCP.gp import gp_Pnt, gp_Pnt2d
+    from OCP.gp import gp_Pnt2d
     from OCP.TopAbs import TopAbs_IN
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
 
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
     surface = BRepAdaptor_Surface(face)
     for i in range(grid):
         for j in range(grid):
             uv = gp_Pnt2d(u0 + (u1 - u0) * (i + 0.5) / grid, v0 + (v1 - v0) * (j + 0.5) / grid)
-            if BRepClass_FaceClassifier(face, uv, 1e-9).State() != TopAbs_IN:
-                continue
-            p = surface.Value(uv.X(), uv.Y())
-            q = gp_Pnt(p.X() + gap * direction[0], p.Y() + gap * direction[1], p.Z() + gap * direction[2])
+            if BRepClass_FaceClassifier(face, uv, 1e-9).State() == TopAbs_IN:
+                p = surface.Value(uv.X(), uv.Y())
+                yield (p.X(), p.Y(), p.Z())
+    copy = TopoDS.Face(BRepBuilderAPI_Copy(face).Shape())
+    BRepMesh_IncrementalMesh(copy, 0.1, True, 0.5, False)
+    location = TopLoc_Location()
+    mesh = BRep_Tool.Triangulation_s(copy, location)
+    if mesh is None:
+        return
+    trsf = location.Transformation()
+    nodes = [mesh.Node(k).Transformed(trsf) for k in range(1, mesh.NbNodes() + 1)]
+    for k in range(1, mesh.NbTriangles() + 1):
+        corners = [nodes[n - 1] for n in mesh.Triangle(k).Get()]
+        yield tuple(sum(getattr(c, axis)() for c in corners) / 3 for axis in ("X", "Y", "Z"))
+
+
+def material_over(part, face, direction, gaps=(1e-3, 1e-4, 1e-5, 1e-6), grid=15) -> bool:
+    """Whether `part` has material just beyond the planar `face` along
+    `direction`: some point inside the face (`_face_samples`), moved a
+    small gap along `direction`, lies inside `part`. The gaps shrink from
+    1e-3mm to 1e-6mm (ten times the classifier's tolerance): the material
+    over a ceiling can be a feather thinner than 1e-3mm (fuzz regression
+    `ceiling_under_a_sub_micron_fillet_feather`: 0.49um at most). It
+    classifies points rather than intersecting a thin slab with `part`:
+    OCCT can return an empty Common for a slab that plainly overlaps it
+    (fuzz regression `ceiling_on_a_slanted_side_slab_probe_misses`)."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_IN
+
+    points = list(_face_samples(face, grid))
+    for gap in gaps:
+        for x, y, z in points:
+            q = gp_Pnt(x + gap * direction[0], y + gap * direction[1], z + gap * direction[2])
             if BRepClass3d_SolidClassifier(part.shape, q, 1e-7).State() == TopAbs_IN:
                 return True
     return False

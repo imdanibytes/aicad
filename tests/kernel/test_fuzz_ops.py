@@ -277,6 +277,17 @@ REGRESSIONS = {
         [("taper", 0.5, 0.5, 2.0, 99), ("chamfer", 0.5, 0.5, 2.0, 1), ("hole", 0.5, 0.5, 1.0, 0),
          ("fillet", 0.5, 0.5, 2.0, 0), ("taper", 0.5, 0.5, 0.5, 22)],
     ),
+    # A through D-shape pocket from inside a shell, into its front wall: the D's flat edge lies
+    # 0.03125mm above where the concave fillet between the inner front wall and the inner top
+    # starts, so the cut leaves a feather of that fillet over the band between, 0 to 0.49um
+    # thick, and its tool's `start` keeps the band as a genuine ceiling under it. The
+    # invariant probed 1e-3mm above the face, beyond that material (fuzz profile, M2b Task 2
+    # follow-up); `test_a_ceiling_under_a_sub_micron_feather_is_under_material`.
+    "ceiling_under_a_sub_micron_fillet_feather": (
+        (10.0, 10.0, 12.5),
+        [("shell", 0.5, 0.5, 3.4375, 0), ("fillet", 0.5, 0.5, 2.0, 17), ("chamfer", 0.5, 0.5, 1.0, 0),
+         ("pocket", 0.5, 0.78125, 1.5, 155)],
+    ),
     # Not bugs: baselines that must complete (see test_some_regressions_complete).
     # M2b tapers (pick 20: a +5deg slot add on base.front; 51: a +5deg hexagon blind cut into its
     # end; 93: a -15deg circle through cut, widening to the back; 21: a +6deg hexagon add on the
@@ -301,7 +312,7 @@ REGRESSIONS = {
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
-            "fuse_onto_a_filleted_chamfer_misread_as_a_loss"]
+            "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -452,3 +463,37 @@ def test_a_tool_inside_a_freeform_body_has_no_effect_whatever_the_default_volume
     with pytest.raises(KernelOpError) as exc:
         fuse(part, inner, "inner")
     assert exc.value.code == "no-effect"
+
+
+def test_a_ceiling_under_a_sub_micron_feather_is_under_material():
+    """The pocket's surviving `start` is the band 3.13..6.87 x 9.78125..9.8125
+    on the inner front wall's plane (y = 1.71875), facing -y, under the
+    concave fillet (axis x through y = 2.71875, z = 9.78125, r = 1) that is
+    tangent to that wall at z = 9.78125: over the band the fillet's material
+    stands 1 - sqrt(1 - (z - 9.78125)^2) thick, 0.49um at most. Points just
+    above the band are inside the body as far as that formula says, and
+    `material_over` finds them."""
+    import math
+
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
+
+    from tests.kernel.invariants import material_over
+
+    (w, d, h), steps = REGRESSIONS["ceiling_under_a_sub_micron_fillet_feather"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:-1]):
+        part, _ = apply(part, i, *step)
+    sf, _ = sweep_of(part, *steps[-1])
+    after, _ = apply(part, len(steps) - 1, *steps[-1])
+    (key,) = after.table.faces_with(Tag(f"pocket{len(steps) - 1}", "start"))
+    x0, y0, z0, x1, y1, z1 = bounds(key.face)
+    assert (y0 + y1) / 2 == pytest.approx(1.71875, abs=1e-6)
+    assert (z0, z1) == (pytest.approx(9.78125, abs=1e-6), pytest.approx(9.8125, abs=1e-6))
+    for z in (9.79, 9.8, 9.81):
+        thick = 1 - math.sqrt(1 - (z - 9.78125) ** 2)
+        inside = BRepClass3d_SolidClassifier(part.shape, gp_Pnt(5, 1.71875 + thick / 2, z), 1e-9).State()
+        beyond = BRepClass3d_SolidClassifier(part.shape, gp_Pnt(5, 1.71875 + 2 * thick, z), 1e-9).State()
+        assert (inside, beyond) == (TopAbs_IN, TopAbs_OUT)
+    assert material_over(part, key.face, sf.frame.n)

@@ -33,7 +33,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.fingerprint import _face_description, _round, _round_all, _sort_key
 from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.history import shapes_of
-from aicad.kernel.ops import box, cut, extrude, fuse
+from aicad.kernel.ops import box, cut, extrude, fillet, fuse
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.faceset import resolve
@@ -83,6 +83,16 @@ def assert_plane(face, normal, point=None):
 
 def every_face_tagged_once(ts):
     return all(len(tags) == 1 for tags in ts.table.faces.values()) and len(ts.table.faces) == len(faces_of(ts.shape))
+
+
+def compound_of(shapes):
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for shape in shapes:
+        builder.Add(out, shape)
+    return out
 
 
 def simpson(f, a, b, n=200):
@@ -737,7 +747,7 @@ def _route_b(ts, face, plane):
     op.SetTools(tools)
     op.Build()
     reshape = BRepTools_ReShape()
-    from aicad.kernel.faceops import _compound
+    _compound = compound_of
     pieces = [s for s in shapes_of(op.Modified(face)) if s.ShapeType() == TopAbs_FACE]
     if pieces:
         reshape.Replace(face, _compound(pieces))
@@ -777,6 +787,7 @@ def test_draft_one_side_of_a_box_both_signs():
     wedge = 20 * 10**2 / 2 * T2
     for a, vol in ((2, 6000 - wedge), (-2, 6000 + wedge)):
         d = faceops.draft(b, refs(b, Tag("b", "side", key="+u")), a, bottom, "draft")
+        assert all(d.table.faces.values())
         assert is_valid(d.shape) and volume(d.shape) == pytest.approx(vol, rel=1e-9)
         c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
         face = one(d, "b", "side", "+u")
@@ -803,6 +814,7 @@ def test_draft_a_face_the_neutral_plane_crosses():
     below, and the volume is unchanged."""
     b = _box()
     d = faceops.draft(b, refs(b, Tag("b", "side", key="+u")), 2, Frame((0.0, 0.0, 5.0), X, Y, Z), "draft")
+    assert all(d.table.faces.values())
     assert is_valid(d.shape) and volume(d.shape) == pytest.approx(6000, rel=1e-9)
     c, s = math.cos(math.radians(2)), math.sin(math.radians(2))
     assert_plane(one(d, "b", "side", "+u"), (c, 0, s), (15, 0, 5))
@@ -821,6 +833,7 @@ def test_the_post_foot_in_one_draft():
     below = [(f"split.below[p.side[{k}]]", resolve(s.table, Tag("split", "below", Tag("p", "side", key=k))))
              for k in ("+u", "+v")]
     d = faceops.draft(s, below, 2, KNEE, "taper")
+    assert all(d.table.faces.values())
     assert is_valid(d.shape) and len(solids_of(d.shape)) == 1
     assert POST_FOOT == pytest.approx(2529943.200, abs=1e-3)
     assert volume(d.shape) == pytest.approx(POST_FOOT, rel=1e-9)
@@ -845,6 +858,7 @@ def test_the_post_foot_one_face_at_a_time():
     first = faceops.draft(s, [("u", resolve(s.table, Tag("split", "below", Tag("p", "side", key="+u"))))], 2, KNEE, "t1")
     assert volume(first.shape) == pytest.approx(2560000 - 40 * 150**2 / 2 * T2, rel=1e-9)
     both = faceops.draft(first, [("v", resolve(first.table, Tag("split", "below", Tag("p", "side", key="+v"))))], 2, KNEE, "t2")
+    assert all(both.table.faces.values())
     assert is_valid(both.shape) and volume(both.shape) == pytest.approx(POST_FOOT, rel=1e-9)
 
 
@@ -855,7 +869,7 @@ def test_without_the_crease_occt_drafts_the_coplanar_sibling_too():
     solid of the wrong volume (why `split_faces` creases its edges)."""
     p = post()
     sides = [one(p, "p", "side", "+u"), one(p, "p", "side", "+v")]
-    section = BRepAlgoAPI_Section(faceops._compound(sides), gp_Pln(KNEE.ax3()), False)
+    section = BRepAlgoAPI_Section(compound_of(sides), gp_Pln(KNEE.ax3()), False)
     section.Build()
     op = BRepFeat_SplitShape(p.shape)
     for f in sides:
@@ -877,11 +891,83 @@ def test_draft_an_oblique_face_sets_its_angle_from_the_pull_direction():
     side stands steeper. Volume: the +u side at 2deg, the others at 5deg."""
     p = sweeps.tapered_prism("p", sk("rect"), 10, 5)
     d = faceops.draft(p, refs(p, Tag("p", "side", key="+u")), 2, Frame((0.0, 0.0, 0.0), X, Y, Z), "draft")
+    assert all(d.table.faces.values())
     assert is_valid(d.shape)
     c, s = math.cos(math.radians(2)), math.sin(math.radians(2))
     assert_plane(one(d, "p", "side", "+u"), (c, 0, s), (15, 0, 0))
     expected = simpson(lambda z: (30 - z * (T5 + T2)) * (20 - 2 * z * T5), 0, 10)
     assert volume(d.shape) == pytest.approx(expected, rel=1e-9)
+
+
+def _filleted_split():
+    """The box with the +u|+v edge filleted (r 3), then +u, +v and the
+    fillet face split at z = 4: the review's probe 7."""
+    b = _box()
+    shared = [e for e in edges_of(one(b, "b", "side", "+u")) if any(e.IsSame(x) for x in edges_of(one(b, "b", "side", "+v")))]
+    f = fillet(b, shared, 3, "f")
+    return faceops.split_faces(f, refs(f, Tag("b", "side", key="+u"), Tag("b", "side", key="+v"), Tag("f", "faces")),
+                               Frame((0.0, 0.0, 4.0), X, Y, Z), "s")
+
+
+def test_draftangle_spreads_across_a_tangent_edge_and_reports_the_face_generated():
+    """Pinned OCCT behaviour: drafting the below piece of +u alone also
+    tilts the fillet face (tangent to it) and, through it, +v's below piece;
+    DraftAngle reports those as `Generated`, which `propagate` never reads."""
+    s = _filleted_split()
+    piece = one(s, "s", "below", source=Tag("b", "side", key="+u"))
+    op = BRepOffsetAPI_DraftAngle(s.shape)
+    op.Add(piece, gp_Dir(*Z), math.radians(-2), gp_Pln(Frame((0.0, 0.0, 4.0), X, Y, Z).ax3()))
+    op.Build()
+    spread = [k for k in s.table.faces if not k.face.IsSame(piece) and shapes_of(op.Generated(k.face))]
+    labels = {str(t) for k in spread for t in s.table.faces[k]}
+    assert "f.faces" in labels and "b.side[+v]" in labels
+
+
+def test_draft_refuses_to_tilt_a_face_nobody_named():
+    s = _filleted_split()
+    with pytest.raises(KernelOpError, match=r"drafting s\.below\[b\.side\[\+u\]\] also tilts .*f\.face\[b\.side\[\+u\], b\.side\[\+v\]\].*"
+                                            r"joined to it by a smooth edge: draft both, or break the edge") as err:
+        faceops.draft(s, refs(s, Tag("s", "below", Tag("b", "side", key="+u"))), 2, Frame((0.0, 0.0, 4.0), X, Y, Z), "d")
+    assert err.value.code == "feature-failed"
+
+
+def _split_side_at_3():
+    b = _box()
+    return faceops.split_faces(b, refs(b, Tag("b", "side", key="+u")), Frame((0.0, 0.0, 3.0), X, Y, Z), "s1")
+
+
+@pytest.mark.parametrize("pieces", [("below",), ("below", "above")], ids=["one_beside_its_sibling", "both_siblings"])
+def test_drafting_pieces_of_one_split_face_about_another_plane_fails(pieces):
+    """The review's probe 9: `side[+u]` split at z = 3, drafted about z = 0.
+    Its below piece alone would leave the plane it shares with its sibling
+    at the crease (an invalid solid); both pieces together OCCT cannot build.
+    `feature-failed` either way, never a wrong solid (Task 6 owes a clear
+    diagnostic or rule)."""
+    s = _split_side_at_3()
+    with pytest.raises(KernelOpError, match="draft angle=2deg failed") as err:
+        faceops.draft(s, refs(s, *(Tag("s1", p) for p in pieces)), 2, Frame((0.0, 0.0, 0.0), X, Y, Z), "d")
+    assert err.value.code == "feature-failed"
+
+
+def test_draft_and_split_refuse_to_leave_a_face_untagged(monkeypatch):
+    """The completeness guard: a history that leaves a result face
+    untagged, when every input face was tagged, is `feature-failed`."""
+    from aicad.refs.tags import TagTable
+
+    def lossy(propagate):
+        def run(table, *args, **kwargs):
+            out = propagate(table, *args, **kwargs)
+            first = next(iter(out.faces))
+            return TagTable({**out.faces, first: frozenset()}, out.last_change, out.history)
+        return run
+
+    monkeypatch.setattr(faceops, "propagate", lossy(faceops.propagate))
+    b = _box()
+    with pytest.raises(KernelOpError, match="leaves 1 face untagged") as err:
+        faceops.draft(b, refs(b, Tag("b", "side", key="+u")), 2, Frame((0.0, 0.0, 0.0), X, Y, Z), "d")
+    assert err.value.code == "feature-failed"
+    with pytest.raises(KernelOpError, match="leaves 1 face untagged"):
+        faceops.split_faces(b, refs(b, Tag("b", "side", key="+u")), Frame((0.0, 0.0, 4.0), X, Y, Z), "s")
 
 
 def test_a_face_parallel_to_the_neutral_plane_cannot_be_drafted():

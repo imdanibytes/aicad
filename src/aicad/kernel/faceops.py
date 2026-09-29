@@ -37,7 +37,7 @@ from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.ops import _kernel_errors, _shape_or_raise
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
-from aicad.refs.tags import Tag
+from aicad.refs.tags import Tag, face_label
 
 
 def _side(face, plane: Frame) -> float:
@@ -51,6 +51,18 @@ def _compound(shapes: list):
     for shape in shapes:
         builder.Add(out, shape)
     return out
+
+
+def _require_tagged(target: TaggedShape, table, feature: Hashable, head: str) -> None:
+    """The completeness guard (as `ops._prism`'s): when every face of
+    `target` carried a tag, every face of the result must too; a face the
+    history left untagged is `feature-failed`, never a silent loss."""
+    if not all(target.table.faces.values()):
+        return
+    untagged = sum(1 for tags in table.faces.values() if not tags)
+    if untagged:
+        noun = "face" if untagged == 1 else "faces"
+        raise KernelOpError(feature, f"{head}: the history leaves {untagged} {noun} untagged")
 
 
 def _labelled(faces: list[tuple[str, FaceSet]]) -> list[tuple[str, FaceKey]]:
@@ -103,6 +115,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
                 extra[FaceKey(piece)] = {Tag(feature, side)} | {Tag(feature, side, t) for t in tags}
             _crease(crease, pieces)
         table = propagate(target.table, op, shape, feature, extra)
+        _require_tagged(target, table, feature, head)
     return TaggedShape(shape, table, target.frames)
 
 
@@ -116,6 +129,22 @@ def _crease(builder: BRep_Builder, pieces: list) -> None:
             for edge in edges_of(b):
                 if any(edge.IsSame(e) for e in a_edges) and BRep_Tool.Continuity_s(edge, a, b) != GeomAbs_C0:
                     builder.Continuity(edge, a, b, GeomAbs_C0)
+
+
+def _refuse_spread(op, target: TaggedShape, labelled: list[tuple[str, FaceKey]], feature: Hashable) -> None:
+    """DraftAngle also tilts every face joined to a drafted one by a smooth
+    (tangent) edge, and reports it `Generated` from its face (M2b fix round
+    1): never tilt a face nobody named. A face outside `labelled` with a
+    `Generated` image is `feature-failed`, naming the drafted face and it.
+    (Its `Modified` is not asked: every neighbour whose edges move is
+    `Modified`, drafted or not.)"""
+    named = {key for _, key in labelled}
+    spread = [key for key in target.table.faces
+              if key not in named and any(s.ShapeType() == TopAbs_FACE for s in shapes_of(op.Generated(key.face)))]
+    if spread:
+        others = ", ".join(face_label(target.table.faces[k]) or "an untagged face" for k in spread)
+        raise KernelOpError(feature, f"drafting {labelled[0][0] if len(labelled) == 1 else ', '.join(l for l, _ in labelled)} "
+                                     f"also tilts {others}, joined to it by a smooth edge: draft both, or break the edge")
 
 
 def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, neutral: Frame, feature: Hashable) -> TaggedShape:
@@ -147,7 +176,10 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
             op.Add(key.face, gp_Dir(*n), math.radians(sign * angle), gp_Pln(neutral.ax3()))
             if not op.AddDone():
                 raise KernelOpError(feature, f"{head}: {label} cannot be drafted ({op.Status().name})")
-        shape = _shape_or_raise(op, feature, head)
+        op.Build()
+        if op.IsDone():
+            _refuse_spread(op, target, labelled, feature)
+        shape = _shape_or_raise(op, feature, head, build=False)
         drafted: dict[FaceKey, set[Tag]] = {}
         for label, key in labelled:
             images = [TopoDS.Face(s) for s in shapes_of(op.Generated(key.face)) + shapes_of(op.Modified(key.face))
@@ -156,6 +188,7 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
                 raise KernelOpError(feature, f"{head}: {label} has {len(images)} faces after drafting, expected 1")
             drafted[FaceKey(images[0])] = set(target.table.faces.get(key, frozenset())) | {Tag(feature, "faces")}
         table = propagate(target.table, op, shape, feature, drafted)
+        _require_tagged(target, table, feature, head)
     tilted = {tag for tag in target.frames if table.count(tag)
               and all(k in drafted for k in table.faces_with(tag))}
     return TaggedShape(shape, table, {t: f for t, f in target.frames.items() if t not in tilted})

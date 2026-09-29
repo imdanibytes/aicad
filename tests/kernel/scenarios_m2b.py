@@ -213,6 +213,7 @@ class Case:
     tag: Callable
     face: Callable[[Dims], Planar]
     scope: Callable | None = None
+    sweep: int = 5  # how many of the 20 dimension sets it runs in the normal suite (all 20 under `fuzz`)
     bspline: bool = False  # a planar face OCCT built as a B-spline (a loft's side)
     shell_opens: bool = True  # `shell` can open it
 
@@ -310,7 +311,8 @@ CASES = {c.name: c for c in (
     Case("revolve.start", tube_revolve, lambda f: Tag(f, "start"), _revolve_start),
     Case("revolve.side[0]", tube_revolve, lambda f: Tag(f, "side", key=0), _revolve_annulus),
     Case("loft.end", rect_loft, lambda f: Tag(f, "end"), _loft_end),
-    Case("loft.side[+u]", rect_loft, lambda f: Tag(f, "side", key="+u"), _loft_side, bspline=True, shell_opens=False),
+    Case("loft.side[+u]", rect_loft, lambda f: Tag(f, "side", key="+u"), _loft_side, sweep=20, bspline=True,
+         shell_opens=False),
     Case("split.below(end)", split_box, lambda f: Tag("cut_plane", "below", Tag(f, "end")), _split_piece,
          scope=lambda f: Tag(f, "end"), shell_opens=False),
     Case("draft.faces", drafted_box, lambda f: Tag("draft", "faces"), _drafted),
@@ -732,6 +734,10 @@ CURVED = {
 }
 
 ALL_CASES = [*CASES, *CURVED]
+
+# Dimension sets per case in the normal suite: the scale-sensitive roles (the
+# loft's B-spline side, the cone, the cylinder) all 20; the others 5.
+SWEEPS = {**{name: c.sweep for name, c in CASES.items()}, **{name: 20 for name in CURVED}}
 
 
 def run(case_name: str, scenario: str, d: Dims):

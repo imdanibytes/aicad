@@ -35,6 +35,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from aicad.checks import CheckResult
+from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
@@ -158,9 +159,24 @@ def _fresh_copy(part: Part, overrides=None) -> Part:
     object.__setattr__(copy, "_owner", part._owner)
     for name, value in part._external.items():
         setattr(copy, name, value)
+    for name in ("_placement", "_placed_by"):  # so `_build` still sees a placed root
+        object.__setattr__(copy, name, part.__dict__.get(name))
     if overrides is not None:
         overrides.apply(copy)
     return copy
+
+
+def _check_unplaced_root(part: Part) -> None:
+    """The root has no parent, so nothing places it: a root built with
+    `.at()`/`.on()` (`aicad.build(Bracket().at(...))`) is `bad-joint`
+    rather than silently unplaced."""
+    placement = part.__dict__.get("_placement")
+    if placement is not None and part._owner is None:
+        raise ModelError(
+            f"{part.path} is the root part, so nothing places it: remove its .at()/.on(), or place it in a "
+            "parent's build()",
+            path=part.path, code="bad-joint", source=placement.source,
+        )
 
 
 def _record_tree(part: Part) -> None:
@@ -175,6 +191,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         kept.clear()
         overrides._overwritten.clear()
     try:
+        _check_unplaced_root(part)
         _record_tree(part)
         if overrides is not None:
             overrides.check_unused(part)

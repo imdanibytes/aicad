@@ -382,3 +382,60 @@ def test_a_file_defining_one_assembly_loads_it(tmp_path):
     )
     assert load_part_class("parts/kit.py", root=tmp_path).__name__ == "Kit"
     assert load_part_class("parts/only.py", root=tmp_path).__name__ == "Only"
+
+
+# --- fix round 1 ---------------------------------------------------------------------------------------
+
+
+class SelfPlacing(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 4 * mm)
+        self.at(50 * mm, 0 * mm)  # marker: self-at
+
+
+def test_a_root_part_placing_itself_is_bad_joint():
+    result = aicad.build(SelfPlacing())
+    (d,) = result.diagnostics
+    assert not result.ok and d.code == "bad-joint" and d.path == "self_placing"
+    assert d.message == "self_placing cannot place itself: its parent places it (.at()/.on() in the parent's build())"
+    assert d.source.endswith(f"test_assembly.py:{SelfPlacing.build.__code__.co_firstlineno + 2}")
+
+
+def test_a_child_part_placing_itself_is_bad_joint():
+    class Holder(Assembly):
+        def build(self):
+            self.k = SelfPlacing()
+
+    (d,) = aicad.build(Holder()).diagnostics
+    assert d.code == "bad-joint" and d.path == "holder.k"
+    assert d.message == "holder.k cannot place itself: its parent places it (.at()/.on() in the parent's build())"
+
+
+def test_a_root_placed_from_outside_is_bad_joint():
+    result = aicad.build(Leaf().at(5 * mm, 0 * mm))
+    (d,) = result.diagnostics
+    assert not result.ok and d.code == "bad-joint" and d.path == "leaf"
+    assert d.message.startswith("leaf is the root part, so nothing places it")
+
+
+def test_placing_on_a_port_of_an_unassigned_part_is_unassigned_feature():
+    class Shelf(Assembly):
+        def build(self):
+            b = Plate()
+            self.a = Leaf().on(b.top)
+            self.b = b
+
+    err = _record_error(Shelf())
+    assert err.code == "unassigned-feature"
+    assert err.message == ("shelf.a is placed on plate.top: plate is not assigned yet; assign it to self.<name> "
+                           "before placing on its ports")
+
+
+def test_placing_an_unassigned_child_twice_names_its_path():
+    class Shelf(Assembly):
+        def build(self):
+            self.back = Leaf().at(1 * mm, 0 * mm).at(2 * mm, 0 * mm)
+
+    err = _record_error(Shelf())
+    assert err.code == "bad-joint" and err.path == "shelf.back"
+    assert err.message.startswith("shelf.back is already placed (by .at() at ")

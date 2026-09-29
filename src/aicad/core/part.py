@@ -192,6 +192,9 @@ class Part(Node):
         # moves it). `_placed_by` is `(".at()" | ".on()", source)` once set.
         object.__setattr__(self, "_placement", None)
         object.__setattr__(self, "_placed_by", None)
+        # `((how, source), second source)` of a second placement made before
+        # the part was assigned: `bad-joint` once assigned, naming its path.
+        object.__setattr__(self, "_placed_twice", None)
         # `deprecated` warnings (spec §3.7) this part's last successful
         # record() found: `aicad.build()` reports them, even on a failed build.
         object.__setattr__(self, "_deprecations", [])
@@ -307,8 +310,17 @@ class Part(Node):
         return self._place(placement, ".on()")
 
     def _place(self, placement, how: str) -> "Part":
+        if _recording.get() is self:
+            raise ModelError(
+                f"{self.path} cannot place itself: its parent places it (.at()/.on() in the parent's build())",
+                path=self.path, code="bad-joint", source=placement.source,
+            )
         placed = self.__dict__.get("_placed_by")
         if placed is not None:
+            if self._owner is None:
+                # Not assigned yet (`Brk().at(...).at(...)`): reported at assignment, under its path.
+                object.__setattr__(self, "_placed_twice", (placed, placement.source))
+                return self
             raise ModelError(f"{self.path} is already placed (by {placed[0]} at {placed[1]})", path=self.path,
                              code="bad-joint", source=placement.source)
         owner = self._owner
@@ -341,6 +353,11 @@ class Part(Node):
         if ref is None:
             return
         if isinstance(ref, Port):
+            if ref.owner is not self and ref.owner._owner is None:
+                raise ModelError(
+                    f"{what}: {ref.owner.path} is not assigned yet; assign it to self.<name> before placing on its "
+                    "ports", path=child.path, code="unassigned-feature", source=source,
+                )
             if ref.owner is not self and ref.owner._owner is not self:
                 raise EncapsulationError(
                     f"{what}, which is internal to {ref.owner.path}; only a port of a direct child of {self.path} "
@@ -568,6 +585,11 @@ class Part(Node):
                     self._check_local(ref, f"{value.path} uses", value._source)
                 self._features.append(value)
             else:
+                twice = value.__dict__.get("_placed_twice")
+                if twice is not None:
+                    (how, first), second = twice
+                    raise ModelError(f"{value.path} is already placed (by {how} at {first})", path=value.path,
+                                     code="bad-joint", source=second)
                 if value._placement is not None:
                     self._check_placement(value)
                 self._children[name] = value

@@ -4,6 +4,7 @@ A step may legitimately fail with KernelOpError (e.g. a fillet too big for
 its edge) — that step is skipped. It must never raise anything else, and
 every successful step must keep the solid valid, every face tagged, every
 surviving tag on its original plane, and move volume the right way."""
+import functools
 import math
 import os
 import sys
@@ -12,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, is_valid, plane_normal
+from aicad.kernel.faces import bounds, centroid, edges_of_keys, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
 from aicad.kernel.sketch import sketch_face
@@ -267,11 +268,11 @@ REGRESSIONS = {
         [("hole", 0.5, 0.5, 1.0, 0), ("prism", 0.5, 0.5, 2.0, 990), ("pocket", 0.625, 0.515625, 3.0, 513),
          ("prism", 0.5, 0.25, 1.0, 260), ("pocket", 0.5, 0.5, 2.0, 513)],
     ),
-    # A hexagon fused onto a chamfer face after a fillet: OCCT's fuse returned a valid solid
-    # with less material than the body (tapered 7deg: -0.137mm3; straight: -0.047mm3), which
-    # the "up" invariant caught (fuzz profile, M2b Task 2 fix round 1). A fuse that loses
-    # material, or a cut that gains some, is now feature-failed (`ops._require_direction`).
-    "fuse_onto_a_filleted_chamfer_loses_material": (
+    # A hexagon fused onto a chamfer face after a fillet: the "up" invariant read the fuse as a
+    # loss (tapered 7deg: -0.137mm3; straight: -0.047mm3) (fuzz profile, M2b Task 2 fix round 1).
+    # A false alarm: OCCT's default-accuracy volume is off by 1.6mm3 on this body (its fillet is
+    # a BSpline); to 1e-10 the fuse adds the tool's 1.209mm3 exactly (fix round 2). It completes.
+    "fuse_onto_a_filleted_chamfer_misread_as_a_loss": (
         (22.0, 10.0, 14.0),
         [("taper", 0.5, 0.5, 2.0, 99), ("chamfer", 0.5, 0.5, 2.0, 1), ("hole", 0.5, 0.5, 1.0, 0),
          ("fillet", 0.5, 0.5, 2.0, 0), ("taper", 0.5, 0.5, 0.5, 22)],
@@ -299,7 +300,8 @@ REGRESSIONS = {
 # every other program would still pass by skipping it.
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
-            "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline"]
+            "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
+            "fuse_onto_a_filleted_chamfer_misread_as_a_loss"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -405,12 +407,48 @@ def _shift(direction, distance):
     return trsf
 
 
-def test_a_fuse_that_loses_material_is_feature_failed():
-    (w, d, h), steps = REGRESSIONS["fuse_onto_a_filleted_chamfer_loses_material"]
+@functools.cache
+def _filleted_chamfer():
+    """The regression's body before its last step, and that step's tool
+    (built once: about 3s)."""
+    (w, d, h), steps = REGRESSIONS["fuse_onto_a_filleted_chamfer_misread_as_a_loss"]
     part = box("base", w, d, h)
     for i, step in enumerate(steps[:-1]):
         part, _ = apply(part, i, *step)
+    sf, depth, taper, _ = taper_of(part, *steps[-1][1:])
+    return part, extrude(f"s{len(steps) - 1}", sf, depth, taper=taper), steps
+
+
+def _accurate_volume(shape):
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props, 1e-10)
+    return props.Mass()
+
+
+def test_a_fuse_onto_a_filleted_chamfer_adds_its_tool():
+    """Fix round 1 refused this fuse as losing material; measured to 1e-10
+    it adds the tool (which does not overlap the body) exactly."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    part, tool, steps = _filleted_chamfer()
+    assert _accurate_volume(BRepAlgoAPI_Common(part.shape, tool.shape).Shape()) == 0
+    after, _ = apply(part, len(steps) - 1, *steps[-1])
+    gain = _accurate_volume(after.shape) - _accurate_volume(part.shape)
+    assert gain == pytest.approx(_accurate_volume(tool.shape), abs=1e-5)  # 1.209mm3
+
+
+def test_a_tool_inside_a_freeform_body_has_no_effect_whatever_the_default_volume_says():
+    """A 0.5mm cube wholly inside the filleted chamfer's body: the
+    default-accuracy volume reads the fuse as a 0.007mm3 gain; measured to
+    1e-10 it is 2e-7mm3, noise, so it had no effect."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    part, _, _ = _filleted_chamfer()
+    inner = box("inner", 0.5, 0.5, 0.5, at=(12, 5, 10))
+    assert _accurate_volume(BRepAlgoAPI_Common(part.shape, inner.shape).Shape()) == pytest.approx(0.125, abs=1e-9)
     with pytest.raises(KernelOpError) as exc:
-        apply(part, len(steps) - 1, *steps[-1])
-    assert exc.value.code == "feature-failed"
-    assert "boolean fuse failed: the result has less material than the body" in exc.value.message
+        fuse(part, inner, "inner")
+    assert exc.value.code == "no-effect"

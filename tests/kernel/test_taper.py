@@ -615,7 +615,7 @@ def test_a_widening_through_cut_reaches_past_the_whole_body():
 @pytest.mark.parametrize("thick", [7.0, 7.5, 8.2])
 def test_a_through_cut_close_to_closing_overshoots_only_a_little(thick):
     """r=3 at 20deg closes at 8.242mm: every block thinner goes through,
-    the tool reaching only a quarter of the margin past the far side."""
+    the tool reaching only a twentieth of the margin past the far side."""
     built = evaluate(block(20, thick))
     assert volume(built.body.shape) == pytest.approx(40 * 40 * thick - cone_frustum(3, thick, 20), rel=1e-9)
 
@@ -793,3 +793,129 @@ def test_a_nearly_circular_slot_narrowed_below_a_21st_is_refused_at_its_boundary
     assert exc.value.cause == (f"taper 10deg narrows a 2mm section to {left:.4g}mm at {depth:.4g}mm from its start, "
                                f"too close to where it closes ({closes:.4g}mm)")
     evaluate(slot_post(closes * (1 - 1e-4), taper=10, length=2.2))
+
+
+# --- fix round 2: through-cut overshoot, an unchecked reach, near-closing failures -------------------
+
+
+def slot_block(thick, depth):
+    class SlotBlock(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, thick * mm)
+            self.slot = Extrude(Sketch.slot(2.1 * mm, 2 * mm).on(self.base.top),
+                                None if depth is None else depth * mm, taper=10 * deg, cut=True)
+
+    return SlotBlock()
+
+
+@pytest.mark.parametrize("short", [0.05, 0.03])
+def test_a_through_cut_near_closing_removes_what_the_blind_cut_to_the_far_side_does(short):
+    """The 2.1 x 2mm slot at 10deg closes at 1/tan 10deg = 5.671mm, and its
+    drafted tool fails once its end is narrowed below about 0.026 of its
+    width (measured). A through cut 5% or 3% short of closing must build,
+    since the blind cut to the block's depth does, and remove the same.
+    Its tool overshoots the far side by a twentieth of the margin left: a
+    tool reaching half the margin past it (before fix round 1) ends at
+    2.5% and fails at 5%; a quarter (fix round 1) fails at 3%."""
+    thick = (1 - short) / math.tan(math.radians(10))
+    through = evaluate(slot_block(thick, None))
+    blind = evaluate(slot_block(thick, thick))
+    assert volume(through.body.shape) == pytest.approx(volume(blind.body.shape), rel=1e-9)
+    assert volume(through.body.shape) < 20 * 20 * thick - 0.1 * 2 * 2 * thick  # it did cut
+
+
+def _empty_compound():
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Compound
+
+    shape = TopoDS_Compound()
+    BRep_Builder().MakeCompound(shape)
+    return shape
+
+
+class _Common:
+    """A stand-in for `BRepAlgoAPI_Common` giving no material under the
+    footprint: done (a silent failure) or not done (a reported one)."""
+
+    done = True
+
+    def __init__(self, *shapes):
+        pass
+
+    def IsDone(self):
+        return self.done
+
+    def Shape(self):
+        return _empty_compound()
+
+
+def test_a_through_cut_that_stops_short_of_the_far_side_is_refused(monkeypatch):
+    """A reach that comes back short (here a Common that silently finds no
+    material under the footprint) must never leave a pocket: a through
+    cut whose floor is still in the body is `feature-failed`."""
+    from aicad.kernel import ops
+
+    monkeypatch.setattr(ops, "BRepAlgoAPI_Common", _Common)
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(block(5, 20))
+    err = exc.value
+    assert (err.code, err.path) == ("feature-failed", "block.bore")
+    assert err.cause == "the tool stops short of the body's far side, leaving its end face inside the body"
+    assert err.message == f"extrude cut through taper=5deg failed: {err.cause}"
+
+
+def test_a_reach_whose_common_fails_falls_back_to_the_whole_body(monkeypatch):
+    from aicad.kernel import ops
+
+    class Failed(_Common):
+        done = False
+
+    monkeypatch.setattr(ops, "BRepAlgoAPI_Common", Failed)
+    built = evaluate(block(5, 20))
+    assert volume(built.body.shape) == pytest.approx(40 * 40 * 20 - cone_frustum(3, 20, 5), rel=1e-9)
+
+
+@pytest.mark.parametrize("eps", [3e-6, 1e-6, 1e-7])
+def test_a_hexagon_through_cut_at_its_closing_depth_gets_the_narrowing_cause(eps):
+    """Within a hair of closing, the boolean of the needle-tipped tool
+    fails (or builds): a failure is put down to the narrowing, never
+    `result is not a valid solid`."""
+    closes = 2.5 / math.tan(math.radians(10))
+
+    class Hex(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, (closes - eps) * mm)
+            self.bore = Extrude(Sketch.polygon(6, across_flats=5 * mm).on(self.base.top), taper=10 * deg, cut=True)
+
+    try:
+        built = evaluate(Hex())
+    except KernelOpError as err:
+        assert (err.code, err.path) == ("feature-failed", "hex.bore")
+        assert err.cause == (f"taper 10deg narrows a 5mm section too close to where it closes ({closes:.4g}mm) "
+                             "to reach through the body")
+    else:
+        assert is_valid(built.body.shape)
+
+
+def test_footprint_reach_conservatively_refuses_material_the_tool_never_touches():
+    """Spec §5.2: a 0.4mm wall 40mm deep under the rim of an r=5 hole in a
+    3mm plate sets the reach (43mm, past where 10deg closes, 28.36mm),
+    though the narrowing tool (r=4.47 at the plate's bottom) never
+    reaches it: refused. The blind cut to the depth needed builds."""
+
+    class Rim(Part):
+        depth = None
+
+        def build(self):
+            self.plate = Box(60 * mm, 60 * mm, 3 * mm)
+            self.wall = Box(0.4 * mm, 20 * mm, 40 * mm).on(self.plate.bottom, offset=(4.8 * mm, 0 * mm))
+            self.hole = Extrude(Sketch.circle(5 * mm).on(self.plate.top), self.depth, taper=10 * deg, cut=True)
+
+    class RimBlind(Rim):
+        depth = 10 * mm
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Rim())
+    assert exc.value.cause == "taper 10deg closes a 10mm section 28.36mm from its start; a through cut needs 43mm"
+    built = evaluate(RimBlind())
+    assert volume(built.body.shape) == pytest.approx(60 * 60 * 3 + 0.4 * 20 * 40 - cone_frustum(5, 3, 10), rel=1e-9)

@@ -9,13 +9,17 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 
 from OCP.BRep import BRep_Builder
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
+from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import List_TopoDS_Shape
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.GProp import GProp_GProps
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -138,9 +142,54 @@ def _kernel_errors(feature: Hashable, message: str):
         raise KernelOpError(feature, message) from err
 
 
-def _require_effect(before, after, feature: Hashable, what: str) -> None:
-    """Raise `no-effect` when an op left the volume unchanged."""
-    if abs(volume(after) - volume(before)) <= 1e-9 * max(volume(before), 1.0):
+# Volumes for the boolean guards (M2b Task 2, fix round 2), from the
+# reviewer's probes and ours. OCCT's default-accuracy `volume()` is exact
+# on planes, cylinders, cones, spheres and tori: across a boolean the change
+# it reads on such a body was within 4e-14 of the body (to 4.8e11mm3),
+# float rounding. On a body with a freeform (BSpline) face it is not: on the
+# ops fuzz's filleted chamfer it was off by 8e-4 of the body (1.6mm3 of
+# 2026mm3), and read a fuse that added 1.209mm3 as a 0.137mm3 loss (the
+# fix round 1 regression, which was a false alarm). So a guard measures a
+# freeform body at a requested relative accuracy of 1e-10 (`_exact_volume`,
+# converged there to 1e-11mm3). Even exact, a boolean that re-trims a
+# freeform face moved the volume the wrong way by up to 3e-8 of the body
+# (a 0.01mm cube fused on that fillet: -5.6e-5mm3). So the noise on a
+# change is 1e-12 of an analytic body (25 times what was seen), 1e-6 of a
+# freeform one (30 times), and 1e-9mm3 at least.
+ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+ANALYTIC_NOISE = 1e-12
+FREEFORM_NOISE = 1e-6
+ABS_NOISE = 1e-9  # mm3
+EXACT_EPS = 1e-10
+
+
+def _exact_volume(shape) -> float:
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props, EXACT_EPS)
+    return props.Mass()
+
+
+def _analytic(*shapes) -> bool:
+    return all(BRepAdaptor_Surface(f).GetType() in ANALYTIC for s in shapes for f in faces_of(s))
+
+
+def _volume_change(before, after) -> tuple[float, float]:
+    """The volume change from `before` to `after` and its noise (above):
+    default volumes on analytic shapes, exact ones otherwise."""
+    analytic = _analytic(before, after)
+    measure = volume if analytic else _exact_volume
+    v0 = measure(before)
+    return measure(after) - v0, max((ANALYTIC_NOISE if analytic else FREEFORM_NOISE) * abs(v0), ABS_NOISE)
+
+
+def _require_effect(before, after, feature: Hashable, what: str, tool) -> None:
+    """Raise `no-effect` when an op left the volume unchanged: its change is
+    within a billionth of the `tool`'s own volume (what it could at most
+    add or remove) or within the noise on the body (`_volume_change`).
+    Judged against the body alone (before fix round 2), a 0.5mm boss on a
+    1m cube was `no-effect`."""
+    change, noise = _volume_change(before, after)
+    if abs(change) <= max(1e-9 * volume(tool), noise):
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
@@ -160,12 +209,20 @@ def _explained(head: str, codes: tuple[str, ...], explainer, *args):
 
 
 def _require_direction(before, after, feature: Hashable, what: str, sign: int) -> None:
-    """A fuse never removes material and a cut never adds any: OCCT can
-    return a valid solid that does (the ops fuzz, M2b Task 2 fix round 1: a
-    prism fused onto a chamfer after a fillet came back 0.05mm3 smaller,
-    tapered or not). Such a result is `feature-failed`, never kept."""
-    change = volume(after) - volume(before)
-    if sign * change < -1e-9 * max(volume(before), 1.0):
+    """A fuse never removes material and a cut never adds any; a result
+    that does is `feature-failed`, never kept (M2b Task 2, fix round 1).
+    The one case the ops fuzz found, a prism fused onto a chamfer after a
+    fillet, was a false alarm of the default-accuracy volume (fix round 2);
+    no real one is known, and the guard stays.
+    The tolerance is the noise on the change (`_volume_change`): 1e-12 of
+    an analytic body, so a loss under 1e-9 of a big one is caught too, 1e-6
+    of a freeform one, 1e-9mm3 at least. A change that trips it is measured
+    again on exact volumes before refusing."""
+    change, noise = _volume_change(before, after)
+    if sign * change >= -noise:
+        return
+    change = _exact_volume(after) - _exact_volume(before)
+    if sign * change < -noise:
         lost = "less material than the body" if sign > 0 else "more material than the body"
         raise KernelOpError(feature, f"boolean {what} failed: the result has {lost} ({change:+.3g}mm3)")
 
@@ -550,23 +607,39 @@ def _instance_named(feature: Hashable, index: int | None):
         raise
 
 
+THROUGH_OVERSHOOT = 0.05  # of the margin left before a through tool's taper closes (`_cut_tool`)
+
+
 def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature: Hashable) -> float:
     """How far a tapered through cut of `face` must reach below its sketch
     plane: to the far side of the material under its own footprint (the
     body in the straight prism of the sketch along −n) for a narrowing
     taper, whose tool only narrows inside that footprint; to the far side
     of the whole body for a widening one, whose tool spreads beyond it.
-    0 when nothing is below."""
+    0 when nothing is below. A `Common` that reports a failure falls back
+    to the whole body (a longer tool is always right, only more likely to
+    be refused as closing); one that fails silently and comes back short is
+    caught after the cut, by the floor it leaves (`extrude_cut`)."""
     if taper < 0:
         return _reach_below(target.shape, face.frame)
     x0, y0, z0, x1, y1, z1 = bounds(target.shape)
     length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
     with _kernel_errors(feature, "extrude cut through failed"):
         prism, _ = _prism(feature, face, tuple(-length * c for c in face.frame.n), None, "extrude cut through failed")
-        under = BRepAlgoAPI_Common(target.shape, prism).Shape()
+        op = BRepAlgoAPI_Common(target.shape, prism)
+        if not op.IsDone():  # OCP binds no HasErrors(); a boolean is done exactly when it has none
+            return _reach_below(target.shape, face.frame)
+        under = op.Shape()
         if not solids_of(under) or volume(under) <= 0:
             return 0.0
         return _reach_below(under, face.frame)
+
+
+def _through_length(face: SketchFace, taper: float, reach: float) -> float:
+    """A tapered through tool's length: `reach` and a little more
+    (`_cut_tool`)."""
+    closes = closing_depth(face, taper)
+    return reach + (1.0 if closes is None else min(1.0, THROUGH_OVERSHOOT * (closes - reach)))
 
 
 def _cut_tool(face: SketchFace, depth: float | None, length: float, taper: float, feature: Hashable,
@@ -576,11 +649,13 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float, taper: float
     `length` long (`extrude_cut`). Tapered (`sweeps.tapered_prism`,
     `direction=-1`, so a positive taper narrows toward the floor): a blind
     tool is `depth` long; a through tool reaches past `reach`, the far side
-    of the material below it (`_through_reach`), by 1mm or a quarter of the
-    margin left before its taper closes, whichever is less, so the tool's
-    end never gets needlessly narrow. A tool that fails to build names its
-    instance; a through tool's failure names no depth (the user wrote
-    none)."""
+    of the material below it (`_through_reach`), by 1mm or a twentieth of
+    the margin left before its taper closes (`THROUGH_OVERSHOOT`), whichever
+    is less, so the tool's end is hardly narrower than a blind tool's to
+    the far side (fix round 2: a quarter failed a nearly circular slot 3%
+    short of closing, whose blind cut built). A tool that fails to build
+    names its instance; a through tool's failure names no depth (the user
+    wrote none)."""
     with _instance_named(feature, index):
         if not taper:
             with _kernel_errors(feature, head):
@@ -589,8 +664,7 @@ def _cut_tool(face: SketchFace, depth: float | None, length: float, taper: float
         from aicad.kernel import sweeps  # sweeps builds on this module
 
         if depth is None:
-            closes = closing_depth(face, taper)
-            length = reach + (1.0 if closes is None else min(1.0, 0.25 * (closes - reach)))
+            length = _through_length(face, taper, reach)
             tool_head = f"extrude cut through taper={taper:g}deg failed"
         else:
             length = depth
@@ -667,9 +741,13 @@ def extrude_cut(
         tool = tools[0]
     else:
         tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
-    result = cut(target, tool, feature)
+    through_head = f"extrude cut through taper={taper:g}deg failed" if taper else head
+    with _through_narrowed(pockets, depth, taper, reaches, through_head):
+        result = cut(target, tool, feature)
     if batch:
         _require_each_effect(result, target.shape, tools, feature, "cut")
+    if depth is None:
+        _require_through(result, pockets, feature, through_head)
     for face, i in pockets:
         result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
@@ -681,6 +759,41 @@ def extrude_cut(
     return TaggedShape(result.shape, table, frames)
 
 
+@contextmanager
+def _through_narrowed(pockets, depth, taper, reaches: dict, head: str):
+    """A tapered through cut whose boolean fails with some instance's tool
+    narrowed to a needle (within a tenth of its width of closing, at the
+    length `_cut_tool` gave it) is put down to the narrowing, as a tool
+    that fails to build is: `taper 10deg narrows a 5mm section too close
+    to where it closes (14.18mm) to reach through the body`, not `result
+    is not a valid solid` (fix round 2: a hexagon 1e-6mm short of
+    closing)."""
+    try:
+        yield
+    except KernelOpError as err:
+        if depth is None and taper > 0 and err.code in ("feature-failed", "invalid-solid") and err.cause is None:
+            for n, (face, _) in enumerate(pockets):
+                cause = explain.cause_of(_explain_narrow, face, _through_length(face, taper, reaches[n]), taper, True)
+                if cause:
+                    err.explained(head, cause)
+                    break
+        raise
+
+
+def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str) -> None:
+    """A through cut leaves no floor: a tool whose `end` still has a face
+    stopped inside the body (a reach that came back short, fix round 2),
+    and the pocket it left is not what was asked. `feature-failed`, naming
+    the instance, never kept."""
+    for _, i in pockets:
+        if result.table.count(Tag(feature, "end", index=i)):
+            err = KernelOpError(feature, head).explained(
+                head, "the tool stops short of the body's far side, leaving its end face inside the body")
+            if i is not None:
+                err.path = f"{feature}[{i}]"
+            raise err
+
+
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
     with _kernel_errors(feature, "boolean cut failed"):
         op = BRepAlgoAPI_Cut(target.shape, tool.shape)
@@ -688,7 +801,7 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
         _require_direction(target.shape, shape, feature, "cut", -1)
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
-            _require_effect(target.shape, shape, feature, "cut")
+            _require_effect(target.shape, shape, feature, "cut", tool.shape)
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
@@ -714,9 +827,9 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
         _require_direction(a.shape, shape, feature, "fuse", 1)
-        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape,
-                        compound(tools).shape if len(tools) > 1 else tools[0].shape, "fuse"):
-            _require_effect(a.shape, shape, feature, "fuse")
+        tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
+        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape, "fuse"):
+            _require_effect(a.shape, shape, feature, "fuse", tool_shape)
         table, frames = a.table, dict(a.frames)
         for tool in tools:
             table = table.union(tool.table)

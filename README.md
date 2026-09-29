@@ -277,3 +277,7 @@ docs/            the design spec and the milestone plans
 ```
 
 Run the tests with `uv run pytest -q`. The `crash` tests deliberately crash OpenCascade in a worker subprocess; the worker exits quietly on a fatal signal, so no macOS crash reporter opens. The long random fuzz run is `uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz`; a native crash there prints its stack and stops the run with the signal's number as exit code (11 for SIGSEGV), again without the crash reporter.
+
+## License
+
+Apache-2.0 (see `LICENSE`). Third-party engines under GPL (e.g. CalculiX, Gmsh), if used later, run only as separately installed programs, never imported or bundled.

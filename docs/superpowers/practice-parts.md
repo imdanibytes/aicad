@@ -63,3 +63,26 @@ For each part, record:
 - the number of edits needed;
 - whether the structure follows the conventional design, and if not, why (the language, the author, or the guidance);
 - friction items, numbered into `friction-log.md`.
+
+## Showcase: a 1:8 wheelset on track (resin, Elegoo Saturn 2)
+
+A display piece and the first real print test after the resin fit coupon. Every part is at 1:8, the scale of 7¼″ live-steam railways, so the wheels sit on the rails correctly.
+
+**The parts:**
+- **Two rail sections.** 60E1 flat-bottom profile, about 21.5 mm tall, each a couple of inches long.
+- **An axle.** About 200 mm long, printed standing up. The Saturn 2's build height is about 250 mm.
+- **Two wheels.** About 115 mm diameter, with a standard tread and flange contour scaled to 1:8. They are hollowed, with drain holes.
+
+**How it goes together:**
+- The wheels press-fit onto the axle, using the fits measured on the coupon.
+- The wheelset is jointed onto the two rails at 179 mm gauge, with each flange inside its railhead.
+- Every part is `process = "sla"`.
+
+**What it tests:**
+- outline sketches with arcs;
+- `Extrude` for the rail and `Revolve` for the wheel;
+- datums for the gauge and joints with offsets;
+- a press fit and the fit calibration;
+- the resin checks: hollowing, drain holes, fine detail.
+
+**What it needs first:** M2b's `Revolve`, an arc-capable outline sketch, and the `sla` process (M3a).

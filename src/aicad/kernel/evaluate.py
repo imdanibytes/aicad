@@ -857,8 +857,10 @@ def _level_text(frame: Frame, n) -> str:
 def _pattern_frame(built: Built, port: Port) -> PortFrame:
     """A hole-pattern port's frame (spec §3.6), computed on its part's body
     as modelled and then placed as the part is: at the centroid of the
-    hole centres on the drilled plane, with the first drilled face's u, v
-    and n, the hole centres as (u, v) points. With `port.face` the frame
+    hole centres on the drilled plane, with the first drilled face's n and
+    the u and v of the pattern's layout frame (`_layout_frame`: the
+    `.on()` target the drilled instances were laid out on, never an
+    instance's own turned face), the hole centres as (u, v) points. With `port.face` the frame
     moves to that face's plane (the centroid projected onto it) and takes
     its u, v and n. `bad-port` when the drilled faces do not share one
     plane, or `face=` is not one planar face parallel to them that the
@@ -887,13 +889,54 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
             raise bad(f"the holes of {holes.path} are not on one plane ({where})")
     centres = [frame.point(u, v) for _, frame in frames for u, v in holes.at]
     centre = tuple(sum(c[i] for c in centres) / len(centres) for i in range(3))
-    frame = Frame(centre, first.u, first.v, n)
+    layout = _layout_frame(owner, frames[0][0], first) if holes.pattern else first
+    frame = Frame(centre, layout.u, layout.v, n)
     if port.face is not None:
         frame = _pattern_face(owner, port, holes, centres, n, bad)
     points = [(_dot(_sub(c, frame.origin), frame.u), _dot(_sub(c, frame.origin), frame.v)) for c in centres]
     if owner.placement is not None:
         frame = frame.transformed(owner.placement)
     return PortFrame(frame, points)
+
+
+def _layout_frame(owner: Built, ref: Ref, frame: Frame) -> Frame:
+    """The axes a hole-pattern port takes from its first drilled face `ref`
+    (its flat frame `frame`), as modelled: the frame of the ref the face's
+    pattern was laid out on (M2 decision, 2026-09-29; spec §3.6), never an
+    instance's own turned face. `ref` a placed end (`end`, or `start`
+    facing the other way) of a pattern instance with a nominal frame: that
+    frame turned back by the instance's turn (the `.on()` turn plus its
+    pose's), which is the `.on()` target's frame (a target pattern's is
+    instance i's target, itself followed back when it is an instance's
+    placed end). Anything else keeps its own frame. The result faces as
+    `frame` does; only u and v change."""
+    local = owner.local_body
+    if local is None or ref.tag not in local.frames:
+        return frame
+    return _unturned(owner, ref, frame, depth=0)
+
+
+def _unturned(owner: Built, ref: Ref, frame: Frame, depth: int) -> Frame:
+    node = ref.node
+    placement = getattr(node, "placement", None)
+    role = ref.tag.role  # an alias (`top`) as its canonical role
+    if (ref.index is None or role not in ("end", "start") or not isinstance(placement, Placement)
+            or placement.count is None or ref.index >= placement.count or depth > 16):
+        return frame
+    flip = role == "start"  # a start is its placement frame flipped()
+    _, own = placement.instances()[ref.index]
+    base = (frame.flipped() if flip else frame).turned(-own.turn)
+    if placement.targets is not None and isinstance(own.ref, Ref):
+        try:
+            target = owner.selected(own.ref)
+        except (AicadError, ReferenceDiagnostic):
+            target = None
+        if target is not None and target.tag.role in ("end", "start"):
+            # the target's frame is `base` (an end) or `base` flipped (a start)
+            start = target.tag.role == "start"
+            back = _unturned(owner, target, base.flipped() if start else base, depth + 1)
+            base = back.flipped() if start else back
+    return base.flipped() if flip else base
 
 
 def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad) -> Frame:

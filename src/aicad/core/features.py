@@ -14,7 +14,7 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
     """`value.refs()` for a face reference; a clear ModelError for anything
     else, above all a Port. A port of the part being recorded has its face
     at `port.ref`; a child's port cannot be used by a feature at all (its
-    `.ref` is internal to the child), so the advice there is `mate()`."""
+    `.ref` is internal to the child), so the advice there is `joint()`."""
     if isinstance(value, Ref):
         return value.refs()
     if isinstance(value, Port):
@@ -26,7 +26,7 @@ def _face_refs(feature: Feature, value: object) -> list[Ref]:
             )
         raise EncapsulationError(
             f"{value} is a port of the child part {value.owner.path}; a feature can only use {part.path}'s own "
-            f"faces: place {value.owner.path} with mate() instead",
+            f"faces: place {value.owner.path} with joint() instead",
             path=feature.path, source=feature._source,
         )
     raise ModelError(

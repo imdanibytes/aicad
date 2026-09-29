@@ -324,7 +324,7 @@ class AicadTools:
             size: Size = None, out: Out = None, overrides: Overrides = None, root: Root = None,
             debug: Debug = False) -> CallToolResult:
         """The faces a selector matches, with their type, area, center, normal and tags (the names to use in
-        mates, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
+        joints, checks and highlights). `tag=<glob>` matches tag paths, i.e. feature names, not op names:
         `faces(bracket, tag=*sink*)` finds the Chamfer named `sink`. A face ref with no face adds a `note` saying
         why.
 

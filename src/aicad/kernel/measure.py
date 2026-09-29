@@ -447,7 +447,7 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
     if failures:
         return _result(node, decl, FAIL, "; ".join(failures), measured, expected, location=location)
     if clear is None:
-        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, mated to every face of it",
+        return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, jointed to every face of it",
                        None, expected)
     return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
                    measured, expected, location=location)

@@ -106,12 +106,12 @@ def test_a_part_without_build_is_missing_build():
 # --- mates -----------------------------------------------------------------------------------------
 
 
-def test_mate_outside_build_is_bad_mate():
+def test_mate_outside_build_is_bad_joint():
     a = Plate()
     assert _code(lambda: mate(a.top, a.bottom)) == "bad-joint"
 
 
-def test_mating_a_part_to_itself_is_bad_mate():
+def test_mating_a_part_to_itself_is_bad_joint():
     def build(self):
         self.a = Plate()
         mate(self.a.top, self.a.bottom)
@@ -119,7 +119,7 @@ def test_mating_a_part_to_itself_is_bad_mate():
     assert _code(_record(build)) == "bad-joint"
 
 
-def test_mating_a_placed_part_again_is_bad_mate():
+def test_mating_a_placed_part_again_is_bad_joint():
     def build(self):
         self.a, self.b, self.c = Plate(), Plate(), Plate()
         mate(self.a.top, self.c.bottom)
@@ -128,7 +128,7 @@ def test_mating_a_placed_part_again_is_bad_mate():
     assert _code(_record(build)) == "bad-joint"
 
 
-def test_mating_a_non_port_is_bad_mate():
+def test_mating_a_non_port_is_bad_joint():
     def build(self):
         self.a, self.b = Plate(), Plate()
         mate(self.a.top, 42)
@@ -136,7 +136,7 @@ def test_mating_a_non_port_is_bad_mate():
     assert _code(_record(build)) == "bad-joint"
 
 
-def test_a_mate_cycle_is_mate_cycle():
+def test_a_mate_cycle_is_joint_cycle():
     def build(self):
         self.a, self.b = Plate(), Plate()
         mate(self.a.top, self.b.bottom)

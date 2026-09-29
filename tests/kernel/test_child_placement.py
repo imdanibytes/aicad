@@ -114,7 +114,7 @@ def test_chains_through_ports_place_in_dependency_order(order):
     assert_frame(built.frame_of(chain.c.origin), built.frame_of(chain.b.shelf.ref).placed(lift=2.0))
 
 
-def test_a_placement_cycle_is_mate_cycle():
+def test_a_placement_cycle_is_joint_cycle():
     from aicad.core.graph import ModelError
 
     class Loop(Assembly):

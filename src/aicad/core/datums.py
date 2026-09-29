@@ -18,7 +18,7 @@ from aicad.core.directions import direction
 from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
-from aicad.core.part import Assembly, Port, _recording
+from aicad.core.part import Assembly, Port, _origin_port, _recording
 from aicad.core.units import Quantity, deg, mm, require, to_mm
 
 
@@ -66,6 +66,15 @@ def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[
     `bad-feature-args`; a port says to use its face (`port.ref`), and a
     child's port is `encapsulation` (as for any feature)."""
     source = owner_feature._source if owner_feature is not None else None
+    part = _part_of(owner_feature)
+    if isinstance(value, (Origin, DatumRef)) and isinstance(part, Assembly):
+        # a direct child's origin, as the port that child declared on it (spec §3.2)
+        datum = value.datum if isinstance(value, DatumRef) else value
+        child = datum._owner
+        if isinstance(datum, Origin) and child is not None and child._owner is part:
+            port = _origin_port(child)
+            if port is not None:
+                return [port]
     if isinstance(value, DatumRef):
         return [value]
     if isinstance(value, DatumPattern):
@@ -76,7 +85,7 @@ def frame_refs(value: object, what: str, owner_feature: Feature | None) -> list[
         return [value]
     if isinstance(value, list):
         return [r for item in value for r in frame_refs(item, what, owner_feature)]
-    if isinstance(value, Port) and isinstance(_part_of(owner_feature), Assembly):
+    if isinstance(value, Port) and isinstance(part, Assembly):
         return [value]  # an assembly's datum on a port (spec §3.1); `Part._check_local` checks whose
     if isinstance(value, Port) and owner_feature is not None:
         _face_refs(owner_feature, value)  # raises: use port.ref, or encapsulation

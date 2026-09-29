@@ -383,7 +383,7 @@ class Part(Node):
                     f"cannot place {self.path} after {owner.path} was recorded; place it in {owner.path}'s build()",
                     path=self.path, code="frozen-part", source=placement.source,
                 )
-            jointed = next((j for j in owner._joints if mate_target(owner, j.moving) is self), None)
+            jointed = next((j for j in owner._joints if moved_child(owner, j.moving) is self), None)
             if jointed is not None:
                 raise ModelError(f"{self.path} is already placed (by {jointed._how} at {jointed._source})",
                                  path=self.path, code="bad-joint", source=placement.source)
@@ -416,7 +416,7 @@ class Part(Node):
                     f"{what}, which is internal to {ref.owner.path}; only a port of a direct child of {self.path} "
                     "can place a child", path=child.path, source=source,
                 )
-            if mate_target(self, ref) is child:
+            if moved_child(self, ref) is child:
                 raise ModelError(f"cannot place {child.path} on its own port {ref}", path=child.path,
                                  code="bad-joint", source=source)
             return
@@ -436,7 +436,7 @@ class Part(Node):
                            f"only through its ports: use a port of {owner.path}, or declare "
                            f"self.port(\"origin\", self.origin) in {type(owner).__name__}")
                 else:
-                    ports = ", ".join(owner._ports) or "none"
+                    ports = ", ".join(owner.ports) or "none"
                     why = f"use one of its ports ({ports})"
                 raise EncapsulationError(f"{what}, which is internal to {owner.path}; {why}", path=child.path,
                                          source=source)
@@ -448,7 +448,7 @@ class Part(Node):
             if owner is None:
                 raise ModelError(f"{what}: assign that feature to self.<name> first", path=child.path,
                                  code="unassigned-feature", source=source)
-            ports = ", ".join(owner._ports) or "none"
+            ports = ", ".join(owner.ports) or "none"
             raise EncapsulationError(f"{what}, which is internal to {owner.path}; use one of its ports ({ports})",
                                      path=child.path, source=source)
         raise ModelError(
@@ -723,10 +723,10 @@ class Part(Node):
                 # never use a child's faces, and `.ref` is no way around that.
                 raise EncapsulationError(
                     f"{what} {ref}, the face of port {port} of the child part {owner.path}; a feature can only use "
-                    f"{self.path}'s own faces: place {owner.path} with mate() instead",
+                    f"{self.path}'s own faces: place {owner.path} with joint() instead",
                     source=source,
                 )
-            ports = ", ".join(owner._ports)
+            ports = ", ".join(owner.ports)
             raise EncapsulationError(
                 f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",
                 source=source,
@@ -971,7 +971,7 @@ def class_state(cls: type, render=repr) -> list[list]:
     return out
 
 
-def mate_target(part: "Part", port: Port) -> "Part | None":
+def moved_child(part: "Part", port: Port) -> "Part | None":
     """Which of `part`'s direct children `port` ultimately moves, following
     any forwarding declared at `part`'s own level (a port forwarded by
     `self.port(name, self.child.some_port)` has `owner is part`, so it takes
@@ -1088,7 +1088,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     moving = _joint_end(part, moving, "moving", how, source)
 
     def target(port: Port) -> "Part | None":
-        owner = mate_target(part, port)
+        owner = moved_child(part, port)
         if owner is not None and owner._owner is not part:
             raise EncapsulationError(
                 f"{how} needs ports of {part.path} or its children, got {port}", path=part.path, source=source
@@ -1113,7 +1113,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             f"{moving_child.path} is already placed (by {placed[0]} at {placed[1]})", path=moving_child.path,
             code="bad-joint", source=source,
         )
-    earlier = next((j for j in part._joints if mate_target(part, j.moving) is moving_child), None)
+    earlier = next((j for j in part._joints if moved_child(part, j.moving) is moving_child), None)
     if earlier is not None:
         raise ModelError(
             f"{moving_child.path} is already placed by another {earlier._how.removesuffix('()')} "

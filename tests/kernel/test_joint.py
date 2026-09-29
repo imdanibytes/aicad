@@ -324,3 +324,36 @@ def test_a_datum_anchor_stands_a_panel_upright_at_the_back():
     built = evaluate(shelf)
     assert bounds(built.children["back"].body.shape) == pytest.approx(
         (-width / 2, depth / 2 - t, foot, width / 2, depth / 2, foot + span), abs=TOL)
+
+
+# --- fix round 1 --------------------------------------------------------------------------------------
+
+
+def test_the_offset_is_in_the_anchor_parts_own_axes_after_at_and_turn():
+    class Kit(Assembly):
+        def build(self):
+            self.base = Base().at(100 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+            self.block = Block()
+            joint(self.base.top_port, self.block.bottom_port, offset=(5 * mm, 0 * mm, 0 * mm))
+
+    kit = Kit()
+    built = evaluate(kit)
+    # the base's top u is its own +x, turned onto world +y: 5mm along u is +y
+    assert port_frame(built, kit.block.bottom_port).origin == pytest.approx((100, 5, 4), abs=TOL)
+    assert bounds(built.children["block"].body.shape) == pytest.approx((95, -5, 4, 105, 15, 14), abs=TOL)
+
+
+def test_a_datum_on_a_childs_origin_port():
+    class Exposed(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.port("origin", self.origin)
+
+    class Kit(Assembly):
+        def build(self):
+            self.a = Exposed().at(50 * mm, 0 * mm, turn=90 * deg)
+            self.lvl = Datum.offset(self.a.origin, 5 * mm)
+
+    kit = Kit()
+    built = evaluate(kit)
+    assert_frame(built.frame_of(kit.lvl), Frame((50, 0, 5), (0, 1, 0), (-1, 0, 0), (0, 0, 1)))

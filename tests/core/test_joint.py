@@ -398,3 +398,51 @@ def test_part_mates_is_part_joints():
 
     kit = Kit()
     assert kit.mates == kit.joints and len(kit.joints) == 1
+
+
+# --- fix round 1 ---------------------------------------------------------------------------------------
+
+
+def test_an_origin_port_makes_a_childs_origin_a_datum_base():
+    class Kit(Assembly):
+        def build(self):
+            self.a = Exposed()
+            self.lvl = Datum.offset(self.a.origin, 5 * mm)
+            self.f = Datum.frame(self.a.origin, at=(1 * mm, 0 * mm, 0 * mm), normal="+x")
+
+    kit = Kit()
+    assert kit.lvl.plane is kit.a.ports["origin"] and kit.f.ref is kit.a.ports["origin"]
+
+
+def test_a_childs_origin_as_a_datum_base_without_a_port_lists_its_ports():
+    class Kit(Assembly):
+        def build(self):
+            self.a = Plate()
+            self.lvl = Datum.offset(self.a.origin, 5 * mm)
+
+    err = _error(Kit())
+    assert err.code == "encapsulation" and "(top, bottom)" in err.message
+
+
+def test_a_holes_port_is_not_supported_yet():
+    from aicad import Holes
+
+    class Drilled(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.h = Holes(3 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.port("hp", self.h)
+
+    err = _error(Drilled())
+    assert err.code == "bad-port" and "not supported yet" in err.message and str(err).startswith("drilled.hp: ")
+
+
+def test_face_is_refused_on_a_non_pattern_port():
+    class Framed(Part):
+        def build(self):
+            self.body = Box(10 * mm, 10 * mm, 10 * mm)
+            self.f = Datum.frame(at=(0 * mm, 0 * mm, 10 * mm))
+            self.port("fp", self.f, face=self.body.top)
+
+    err = _error(Framed())
+    assert err.code == "bad-port" and "face= is for a hole-pattern port" in err.message

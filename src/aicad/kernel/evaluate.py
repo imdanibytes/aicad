@@ -25,7 +25,7 @@ from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFea
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
-from aicad.core.part import Assembly, Joint, Part, Port, mate_target
+from aicad.core.part import Assembly, Joint, Part, Port, moved_child
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import edges_of_keys, is_planar, plane_normal, shared_edges
 from aicad.kernel.frames import WORLD, Frame, face_frame, joint_transform, placement_transform
@@ -691,7 +691,7 @@ def _placement_order(part: Part) -> list[Step]:
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
 
     def after_port(port: Port) -> list[Step]:
-        child = mate_target(part, port)
+        child = moved_child(part, port)
         return [placing[id(child)]] if child is not None and id(child) in placing else []
 
     def after_frame(ref) -> list[Step]:
@@ -739,7 +739,7 @@ def _placed_child(part: Part, step: Step) -> Part | None:
     if kind == "place":
         return what
     if kind == "joint":
-        return mate_target(part, what.moving)
+        return moved_child(part, what.moving)
     return None
 
 
@@ -777,7 +777,8 @@ def _frame_in(built: Built, ref, owner) -> Frame:
     """The frame of `ref`, as `built` (a part being placed) stands now, in
     its own coordinates: its origin, one of its datums (already
     evaluated), one of its own faces, or a port (its face on the child,
-    placed, that it belongs to). `owner` names the step for errors."""
+    placed, that it belongs to). `owner` (a feature, a child, or the path
+    of the child a joint places) names the step for errors."""
     if isinstance(ref, Port):
         return _port_frame(built, ref)
     if isinstance(ref, Ref):
@@ -928,9 +929,9 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             frames = datum_frames(what, lambda ref: _frame_in(built, ref, what))
             built.datums.update(zip(((what, i) for i in datum_keys(what)), frames))
         else:
-            moving_child = mate_target(part, what.moving)
+            moving_child = moved_child(part, what.moving)
             moving_built = built.children[moving_child.name]
-            anchor = _frame_in(built, what.anchor, what._how)
+            anchor = _frame_in(built, what.anchor, moving_child.path)  # an error names the child it places
             moving = port_frame(moving_built, what.moving)
             trsf = joint_transform(anchor, moving, what.offset, what.turn, what.flip)
             built.children[moving_child.name] = moving_built.moved(trsf)

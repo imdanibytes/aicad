@@ -51,7 +51,7 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_SurfaceType as S
 from OCP.gp import gp_Pnt
 
-from aicad.core.datums import Datum, DatumRef
+from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
@@ -129,9 +129,38 @@ def part_node(built: Built, part, code: str = "bad-export-args") -> Built:
         name, found = resolve_path(built, part)
     node = find_node(built, found) if isinstance(found, Part) else None
     if node is None:
-        what = "a part outside this build" if isinstance(found, Part) else f"a {type(found).__name__.lower()}"
-        raise AicadError(f"{name}: is {what}, not a part of this build; give a part's path", code=code)
+        raise AicadError(f"{name}: is {_what(found)}, not a part of this build; give a part's path", code=code)
     return node
+
+
+def part_nodes(built: Built, part, code: str = "bad-export-args") -> list[Built]:
+    """`part_node`, except that a whole part pattern (`bookshelf.posts`)
+    gives every instance's subtree, in index order."""
+    found = part if isinstance(part, (Part, PartPattern)) else resolve_path(built, part)[1]
+    if isinstance(found, PartPattern):
+        return [part_node(built, instance, code) for instance in found.instances]
+    return [part_node(built, part, code)]
+
+
+def _what(found) -> str:
+    """What `found` is, in the words of the DSL (never a class name)."""
+    if isinstance(found, Part):
+        return "a part outside this build"
+    if isinstance(found, Origin):
+        return "a datum (the origin)"
+    if isinstance(found, DatumPattern):
+        return "a datum pattern"
+    if isinstance(found, (Datum, DatumRef)):
+        return "a datum"
+    if isinstance(found, FeatureInstance):
+        return "one instance of a feature pattern"
+    if isinstance(found, Feature):
+        return "a feature"
+    if isinstance(found, Port):
+        return "a port"
+    if isinstance(found, Ref):
+        return "a face reference"
+    return "something other than a part"
 
 
 # --- the selector -----------------------------------------------------------------------------------------
@@ -544,10 +573,11 @@ def query(result, selector: str, *, render: bool = False, view: str = "iso", siz
         if kind == "path":
             found = _by_path(built, path)
         else:
-            node = part_node(built, path, BAD_QUERY_CODE)
-            nodes = _nodes(node)
+            tops = part_nodes(built, path, BAD_QUERY_CODE)
+            nodes = [n for top in tops for n in _nodes(top)]
             if not nodes:
-                raise AicadError(f"{node.part.path}: no part in it has a body", code="needs-body")
+                name = tops[0].part.path if len(tops) == 1 else path
+                raise AicadError(f"{name}: no part in it has a body", code="needs-body")
             found = _filter(_faces(nodes), args)
         out = {"selector": selector, "faces": [_entry(f) for f in found]}
         note = _no_face_note(built, path) if kind == "path" and not found else None

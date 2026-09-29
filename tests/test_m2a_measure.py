@@ -266,3 +266,30 @@ def test_a_whole_part_pattern_in_measure_and_query(bookshelf):
     assert err["code"] == "not-measurable" and "bookshelf.posts[0]" in err["message"]
     faces = query(bookshelf, "bookshelf.posts")["faces"]
     assert len(faces) == 4 * 6 and {f["part"] for f in faces} == {f"bookshelf.posts[{i}]" for i in range(4)}
+
+
+# --- faces() of a whole part pattern, and plain words for what a path is (Task 12, Task 11 carry-over) -------
+
+
+def test_faces_of_a_whole_part_pattern_filters_every_instance(bookshelf):
+    out = query(bookshelf, "faces(bookshelf.posts, normal=+z)")
+    assert "error" not in out, out
+    assert sorted(f["part"] for f in out["faces"]) == [f"bookshelf.posts[{i}]" for i in range(4)]
+    assert all(f["normal"] == [0.0, 0.0, 1.0] for f in out["faces"])
+
+
+@pytest.mark.parametrize(("path", "what"), [
+    ("bookshelf.levels[0]", "a datum"),
+    ("bookshelf.levels", "a datum pattern"),
+    ("bookshelf.origin", "a datum (the origin)"),
+    ("bookshelf.case.standoffs", "a feature"),
+    ("bookshelf.case.standoffs[0]", "one instance of a feature pattern"),
+    ("bookshelf.back", "a port"),
+    ("bookshelf.case.body.top", "a face reference"),
+])
+def test_faces_of_something_other_than_a_part_says_what_it_is_in_plain_words(bookshelf, path, what):
+    err = query(bookshelf, f"faces({path})")["error"]
+    assert err["code"] == "bad-query"
+    assert err["message"] == f"{path}: is {what}, not a part of this build; give a part's path"
+    for name in ("datumref", "datumpattern", "featureinstance", "partpattern", "cylinder", " ref,", " origin,"):
+        assert name not in err["message"]

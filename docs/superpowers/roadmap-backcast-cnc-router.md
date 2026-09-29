@@ -859,3 +859,20 @@ Also:
    - Sheet metal (M6) and drawings (M7) could come before engineering (M5) if the maintainer values "a shop can make it" over "it's justified".
    - Both orders reach the router. This roadmap puts M5 first, because the justification is what separates aicad from "Python that makes STEP files" (§1's main product risk).
 9. **M2b and M2c are still open.** This roadmap assumes their success criteria hold as written. If the M2c practice re-run misses its bar (≥ 9 of 12), fix the vocabulary before M3. Machines built on a leaky vocabulary multiply the friction.
+
+## Addendum (2026-09-29): the maintainer's own machines
+
+The maintainer has a resin (MSLA) printer, plans to buy an FDM printer, and may buy a laser cutter. Real-world validation should start on these, well before the router:
+
+- **Resin (`sla` process).** Fold it into M3 or earlier. It covers fine detail, tighter fits with undersized holes, supports and peel forces instead of overhang limits, drain holes for hollow parts, and orientation on the plate. The first physical test is a resin fit-calibration coupon, whose measured results feed `[fits]`.
+- **FDM.** It is already the best-supported process. A filament fit coupon tunes `[fits]` for the new printer, and the enclosure example becomes the first print that validates a joint.
+- **Laser cutting (`laser` process).** It rides on M6's DXF pipeline and adds:
+  - kerf compensation, so cut lines are offset to keep parts on size;
+  - material thickness as a measured param, since plywood and acrylic vary from nominal;
+  - tab/slot and finger-joint joinery as joints between flat parts;
+  - living hinges;
+  - nesting on a sheet, with minimum web and minimum spacing lints.
+
+  Showcase: a laser-cut plywood enclosure or jig, a quick physical win before the router.
+
+Each physical test that fails to fit becomes a friction-log entry or a bug. This is the "does it work in reality" loop, started early and cheaply.

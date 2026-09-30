@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from aicad import Box, Cylinder, Extrude, Holes, Part, Sketch, build, deg, mate, mm
+from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, build, deg, mate, mm
 from aicad import Length as aicad_Length
 from aicad.core.features import Fillet
 from aicad.core.units import Quantity
@@ -554,6 +554,57 @@ def test_filleted_boxes_match_their_closed_form(part, closed):
     assert value(out, f"{name}.volume")["value"] == pytest.approx(closed, rel=1e-12, abs=0)
     assert value(out, f"{name}.mass")["value"] == pytest.approx(closed / 1000 * 1.24, abs=1e-9)  # grams to 1e-9
     assert measure(out, f"{name}.volume")["location"] == pytest.approx([0, 0, 5], abs=1e-9)
+
+
+class PipeTee(Part):
+    """Two crossing pipes of near-equal radius (r20 and r19.5) with two
+    cross bores: every face is analytic, but the pipes meet on BSpline
+    intersection edges, and OCCT's default volume is off by 1.3e-5 of the
+    body there (2.5mm3)."""
+
+    def build(self):
+        self.run = Cylinder(20 * mm, 100 * mm).at(0 * mm, 0 * mm, -50 * mm)
+        self.branch_at = Datum.frame(at=(-50 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.branch = Cylinder(19.5 * mm, 100 * mm).on(self.branch_at)
+        self.bore_at = Datum.frame(at=(0 * mm, 50 * mm, 10 * mm), normal="+y")
+        self.bore = Extrude(Sketch.circle(7 * mm).on(self.bore_at), 100 * mm, cut=True)
+        self.cross_at = Datum.frame(at=(50 * mm, 0 * mm, -3 * mm), normal="+x")
+        self.cross = Extrude(Sketch.circle(5 * mm).on(self.cross_at), 100 * mm, cut=True)
+
+
+def test_an_analytic_body_trimmed_by_bspline_edges_is_exact():
+    """Classifying by faces alone put the tee on the default path."""
+    from aicad.kernel.faces import is_analytic
+
+    out = build(PipeTee())
+    assert out.ok, str(out)
+    shape = out.built.body.shape
+    exact, centre = _reference(shape)
+    default, _ = _occt_props(shape)
+    assert abs(default - exact) > 1e-6 * exact  # what `measure` read before: 2.5mm3 off
+    for expr in ("pipe_tee.volume", "volume(pipe_tee)"):
+        got = measure(out, expr)
+        assert got["value"]["value"] == pytest.approx(exact, rel=1e-10, abs=0), expr
+        assert got["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    for expr in ("pipe_tee.mass", "mass(pipe_tee)"):
+        got = measure(out, expr)
+        assert got["value"]["value"] == pytest.approx(exact / 1000 * 1.24, rel=1e-10, abs=1e-9), expr
+        assert got["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    area, _ = _occt_surface(shape, 1e-14)  # off by 1.6e-5 at default accuracy too
+    assert value(out, "area(pipe_tee)")["value"] == pytest.approx(area, rel=1e-10, abs=0)
+    assert not is_analytic(shape)
+
+
+@pytest.mark.parametrize("part", [RoundedBox, RoundedCorners, Plate])
+def test_analytic_bodies_keep_the_fast_path(part):
+    """Analytic faces bounded by lines, circles and ellipses (and the
+    degenerate edges at a sphere's poles, which have no curve) are
+    integrated exactly at default accuracy: they keep the fast path."""
+    from aicad.kernel.faces import is_analytic
+
+    out = build(part())
+    assert out.ok, str(out)
+    assert is_analytic(out.built.body.shape)
 
 
 def _occt_surface(shape, eps):

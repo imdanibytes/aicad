@@ -1,6 +1,7 @@
 """Face identity and geometry queries over OpenCascade shapes."""
 from OCP.Bnd import Bnd_Box
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -8,7 +9,10 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
+from OCP.GeomAbs import (
+    GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Ellipse, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere,
+    GeomAbs_Torus,
+)
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
@@ -113,31 +117,40 @@ def volume(shape: TopoDS_Shape) -> float:
 
 
 # OCCT's default-accuracy volume integration is exact on planes, cylinders,
-# cones, spheres and tori (float rounding: within 4e-14 of bodies to
-# 4.8e11mm3). On a freeform (BSpline, offset, swept...) face it is not: on
-# the ops fuzz's filleted chamfer it was off by 8e-4 of the body (1.6mm3 of
-# 2026mm3), on a filleted drafted D shape by 1.8e-8. A shape with such a
-# face is integrated at a requested relative accuracy of `EXACT_EPS`,
-# which converged there to 1e-11mm3 (about 10 times slower: 0.05-0.1s on
-# those bodies). OCCT's adaptive estimate is not a guarantee: on a box
-# with its fillets converted to BSplines it was 4.7e-10 off the closed
-# form. Used by the boolean guards (`ops._volume_change`) and by every
-# volume, mass, area and centre the user reads (`measure`, `mass`, `query`,
-# the overlaps of `no_interference` and `fits`).
+# cones, spheres and tori bounded by lines, circles and ellipses (float
+# rounding: within 4e-14 of bodies to 4.8e11mm3). On a freeform (BSpline,
+# offset, swept...) face it is not: on the ops fuzz's filleted chamfer it
+# was off by 8e-4 of the body (1.6mm3 of 2026mm3), on a filleted drafted D
+# shape by 1.8e-8. Nor on analytic faces trimmed by a BSpline edge (where
+# two cylinders meet, say): on a pipe tee of r20 and r19.5 pipes it was off
+# by 1.3e-5 of the body (2.5mm3). Such a shape is integrated at a requested
+# relative accuracy of `EXACT_EPS`, which converged there to 1e-11mm3
+# (about 10 times slower: 0.05-0.1s on those bodies). OCCT's adaptive
+# estimate is not a guarantee: on a box with its fillets converted to
+# BSplines it was 4.7e-10 off the closed form. Used by every volume, mass,
+# area and centre the user reads (`measure`, `mass`, `query`, the overlaps
+# of `no_interference` and `fits`); the boolean guards integrate tool-sized
+# shapes at their own accuracy (`ops._guard_volume`).
 ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+ANALYTIC_EDGES = (GeomAbs_Line, GeomAbs_Circle, GeomAbs_Ellipse)
 EXACT_EPS = 1e-10
 
 
 # An area's default integration is exact on the same surfaces but the
 # torus: on a fillet's torus faces it was off by 1.3e-7 of the face (a
-# body's volume across them stayed within 4e-16).
+# body's volume across them stayed within 4e-16). A BSpline edge spoils it
+# as it does a volume (1.6e-5 of the pipe tee's area).
 AREA_ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere)
 
 
 def is_analytic(*shapes: TopoDS_Shape, kinds=ANALYTIC) -> bool:
     """Every face of `shapes` is a plane, cylinder, cone, sphere or torus
-    (or of `kinds`)."""
-    return all(BRepAdaptor_Surface(f).GetType() in kinds for s in shapes for f in faces_of(s))
+    (or of `kinds`), and every edge a line, circle or ellipse (a degenerate
+    edge, a sphere's pole, has no curve and is skipped): where OCCT's
+    default-accuracy integration is exact."""
+    return (all(BRepAdaptor_Surface(f).GetType() in kinds for s in shapes for f in faces_of(s))
+            and all(BRep_Tool.Degenerated_s(e) or BRepAdaptor_Curve(e).GetType() in ANALYTIC_EDGES
+                    for s in shapes for e in edges_of(s)))
 
 
 def exact_volume(shape: TopoDS_Shape) -> float:

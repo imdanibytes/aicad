@@ -834,8 +834,9 @@ def _empty_compound():
 
 
 class _Common:
-    """A stand-in for `BRepAlgoAPI_Common` giving no material under the
-    footprint: done (a silent failure) or not done (a reported one)."""
+    """A stand-in for the footprint's `BRepAlgoAPI_Common` giving no
+    material under it: done (a silent failure) or not done (a reported
+    one)."""
 
     done = True
 
@@ -855,7 +856,7 @@ def test_a_through_cut_that_stops_short_of_the_far_side_is_refused(monkeypatch):
     cut whose floor is still in the body is `feature-failed`."""
     from aicad.kernel import ops
 
-    monkeypatch.setattr(ops, "BRepAlgoAPI_Common", _Common)
+    monkeypatch.setattr(ops, "_footprint_common", _Common)
     with pytest.raises(KernelOpError) as exc:
         evaluate(block(5, 20))
     err = exc.value
@@ -870,31 +871,45 @@ def test_a_reach_whose_common_fails_falls_back_to_the_whole_body(monkeypatch):
     class Failed(_Common):
         done = False
 
-    monkeypatch.setattr(ops, "BRepAlgoAPI_Common", Failed)
+    monkeypatch.setattr(ops, "_footprint_common", Failed)
     built = evaluate(block(5, 20))
     assert volume(built.body.shape) == pytest.approx(40 * 40 * 20 - cone_frustum(3, 20, 5), rel=1e-9)
 
 
-@pytest.mark.parametrize("eps", [3e-6, 1e-6, 1e-7])
-def test_a_hexagon_through_cut_at_its_closing_depth_gets_the_narrowing_cause(eps):
-    """Within a hair of closing, the boolean of the needle-tipped tool
-    fails (or builds): a failure is put down to the narrowing, never
-    `result is not a valid solid`."""
-    closes = 2.5 / math.tan(math.radians(10))
+HEX_CLOSES = 2.5 / math.tan(math.radians(10))  # across flats 5mm
 
+
+def hex_block(eps):
     class Hex(Part):
         def build(self):
-            self.base = Box(30 * mm, 30 * mm, (closes - eps) * mm)
+            self.base = Box(30 * mm, 30 * mm, (HEX_CLOSES - eps) * mm)
             self.bore = Extrude(Sketch.polygon(6, across_flats=5 * mm).on(self.base.top), taper=10 * deg, cut=True)
 
-    try:
-        built = evaluate(Hex())
-    except KernelOpError as err:
-        assert (err.code, err.path) == ("feature-failed", "hex.bore")
-        assert err.cause == (f"taper 10deg narrows a 5mm section too close to where it closes ({closes:.4g}mm) "
-                             "to reach through the body")
-    else:
-        assert is_valid(built.body.shape)
+    return Hex()
+
+
+def test_a_hexagon_through_cut_3e_6mm_short_of_closing_builds():
+    """The hole narrows as a similar hexagon: its section at depth z has
+    area A0 (1 - z/closes)^2, A0 = 2 sqrt(3) 2.5^2."""
+    thick = HEX_CLOSES - 3e-6
+    built = evaluate(hex_block(3e-6))
+    a0 = 2 * math.sqrt(3) * 2.5 ** 2
+    hole = a0 * HEX_CLOSES / 3 * (1 - (1 - thick / HEX_CLOSES) ** 3)
+    assert is_valid(built.body.shape)
+    assert volume(built.body.shape) == pytest.approx(30 * 30 * thick - hole, rel=1e-9)
+
+
+@pytest.mark.parametrize("eps", [1e-6, 1e-7])
+def test_a_hexagon_through_cut_at_its_closing_depth_gets_the_narrowing_cause(eps):
+    """Within a hair of closing, the boolean of the needle-tipped tool
+    fails: that is put down to the narrowing, never `result is not a valid
+    solid`."""
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(hex_block(eps))
+    err = exc.value
+    assert (err.code, err.path) == ("feature-failed", "hex.bore")
+    assert err.cause == (f"taper 10deg narrows a 5mm section too close to where it closes ({HEX_CLOSES:.4g}mm) "
+                         "to reach through the body")
 
 
 def test_footprint_reach_conservatively_refuses_material_the_tool_never_touches():
@@ -919,3 +934,21 @@ def test_footprint_reach_conservatively_refuses_material_the_tool_never_touches(
     assert exc.value.cause == "taper 10deg closes a 10mm section 28.36mm from its start; a through cut needs 43mm"
     built = evaluate(RimBlind())
     assert volume(built.body.shape) == pytest.approx(60 * 60 * 3 + 0.4 * 20 * 40 - cone_frustum(5, 3, 10), rel=1e-9)
+
+
+def test_an_untapered_through_cut_from_a_far_datum_blames_its_fixed_length():
+    """An untapered through tool is the body's bounds diagonal + 2mm long
+    from the sketch plane (32mm for this 20 x 20 x 10 block); from a datum
+    22.5mm above the block it ends 0.5mm inside it: refused, saying so."""
+
+    class Far(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.above = Datum.offset(self.base.top, 22.5 * mm)
+            self.hole = Extrude(Sketch.circle(3 * mm).on(self.above), cut=True)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Far())
+    assert exc.value.code == "feature-failed"
+    assert exc.value.cause == ("the tool ends inside the body: a through cut's tool is 32mm long (the body's bounds "
+                               "diagonal + 2mm), measured from the sketch plane, which lies too far from the body")

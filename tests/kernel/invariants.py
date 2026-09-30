@@ -1,7 +1,7 @@
 """Generic invariants that must hold after any tagged op, for any inputs."""
 import pytest
 
-from aicad.kernel.faces import centroid, is_planar, plane_normal, solids_of, volume
+from aicad.kernel.faces import centroid, exact_volume, is_planar, plane_normal, solids_of, volume
 
 
 def assert_single_solid(part):
@@ -46,22 +46,12 @@ def assert_nominal_frames_preserved(before, after):
         assert after.frames.get(tag) == before.frames[tag], f"{tag} nominal frame changed"
 
 
-def _accurate_volume(shape):
-    """The volume to a relative accuracy of 1e-10: OCCT's default accuracy
-    was off by 8e-4 of a body with a BSpline fillet face (M2b Task 2, fix
-    round 2), enough to read a fuse as a loss."""
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
-
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props, 1e-10)
-    return props.Mass()
-
-
 def assert_volume(before, after, direction):
     """`direction` is "down", "up", or "changed" (either way, e.g. a fillet
-    that rounds both convex and concave edges)."""
-    change = _accurate_volume(after.shape) - _accurate_volume(before.shape)
+    that rounds both convex and concave edges). Exact volumes: OCCT's
+    default accuracy was off by 8e-4 of a body with a BSpline fillet face
+    (M2b Task 2, fix round 2), enough to read a fuse as a loss."""
+    change = exact_volume(after.shape) - exact_volume(before.shape)
     expected = {"down": change < 0, "up": change > 0, "changed": change != 0}[direction]
     assert expected, f"volume change {change}, expected {direction}"
 

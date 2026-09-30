@@ -3,8 +3,8 @@ merge fallback, and derived-face sources."""
 import pytest
 
 from aicad.kernel import ops
-from aicad.kernel.faces import edges_of_keys, faces_of, is_planar, volume
-from aicad.kernel.ops import _shape_or_raise, box, cut, fillet, fuse
+from aicad.kernel.faces import edges_of_keys, exact_volume, faces_of, is_planar, volume
+from aicad.kernel.ops import _shape_or_raise, box, cut, cylinder, fillet, fuse
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.tags import Tag, between
 
@@ -92,7 +92,34 @@ def test_shape_or_raise_rejects_inside_out_solid(monkeypatch):
         _shape_or_raise(FakeOp(), "f", "msg")
 
 
-# --- M2b Task 2, fix round 2: effect and direction thresholds -----------------------------------------
+# --- M2b Task 2, fix rounds 2-3: the boolean guards measure tool-sized shapes only -------------------
+
+
+def _common(a, b):
+    """vol(a ∩ b), measured in the test to 1e-10."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+
+    return exact_volume(BRepAlgoAPI_Common(a, b).Shape())
+
+
+def _minus(a, b):
+    """vol(a − b), measured in the test to 1e-10."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+
+    return exact_volume(BRepAlgoAPI_Cut(a, b).Shape())
+
+
+def assert_fused(body, tool, result):
+    """The result holds all of the tool."""
+    assert _common(result.shape, tool.shape) == pytest.approx(exact_volume(tool.shape), rel=1e-6)
+
+
+def assert_cut(body, tool, result):
+    """The result holds none of the tool, adds nothing, and removed what of
+    the body the tool overlapped."""
+    assert _common(result.shape, tool.shape) == pytest.approx(0, abs=1e-9)
+    assert _minus(result.shape, body.shape) == pytest.approx(0, abs=1e-9)
+    assert _minus(body.shape, result.shape) == pytest.approx(_common(body.shape, tool.shape), rel=1e-6)
 
 
 @pytest.mark.parametrize("side, size", [(1000, 0.5), (100, 0.05)])
@@ -119,56 +146,160 @@ def test_a_tool_inside_or_clear_of_a_big_body_still_has_no_effect(side, size):
     assert exc.value.code == "no-effect"
 
 
-def _noisy_volume(monkeypatch, delta, *exact):
-    """`ops.volume` off by `delta` for every shape but `exact` (the body
-    and the tool), as the default-accuracy volume is on a freeform body."""
-    real = ops.volume
-    monkeypatch.setattr(ops, "volume", lambda s: real(s) if any(s.IsSame(e) for e in exact) else real(s) + delta)
-
-
-def test_a_direction_trip_from_volume_noise_is_rechecked_precisely(monkeypatch):
-    """Where the default volumes say a fuse lost material, the exact
-    volumes are asked before refusing."""
-    base, boss = box("base", 100, 100, 100), box("boss", 1, 1, 1, at=(0, 0, 100))
-    _noisy_volume(monkeypatch, -1.5, base.shape, boss.shape)  # reads as a 0.5mm3 loss
-    part = fuse(base, boss, "boss")
-    assert len(part.ref("boss", "top")) == 1
-
-
-def test_a_fuse_losing_less_than_a_billionth_of_a_big_body_is_refused():
-    """A 1m cube that comes back 0.125mm3 short (1/8e9 of it) from a fuse
-    has lost material: the tolerance on a body of planes is 1e-12 of it
-    (its exact volume's noise is float rounding), not 1e-9."""
+def test_the_effect_has_an_absolute_floor_of_1e_9_mm3():
+    """A 0.0009mm cube (7.3e-10mm3) on a 1m cube adds less than 1e-9mm3: no
+    effect; a 0.00105mm one (1.16e-9mm3) builds. Without the floor the
+    noise would be 1e-6 of the tool, 7e-16mm3."""
     base = box("base", 1000, 1000, 1000)
-    short = cut(base, box("nick", 0.5, 0.5, 0.5, at=(0, 0, 999.5)), "nick")
+    for s, op, at in ((0.0009, fuse, (300, 300, 1000)), (0.0009, cut, (300, 300, 1000 - 0.0009))):
+        with pytest.raises(KernelOpError) as exc:
+            op(base, box("t", s, s, s, at=at), "t")
+        assert exc.value.code == "no-effect"
+    s = 0.00105
+    assert_fused(base, (t := box("t", s, s, s, at=(300, 300, 1000))), fuse(base, t, "t"))
+    assert_cut(base, (t := box("t", s, s, s, at=(300, 300, 1000 - s))), cut(base, t, "t"))
+
+
+def test_the_guards_never_read_the_body_volume(monkeypatch):
+    """Differencing body volumes put the noise on the body's scale (fix
+    round 3): here `volume()` is wildly off, and the guards do not care."""
+    real = ops.volume
+    monkeypatch.setattr(ops, "volume", lambda s: 1.5 * real(s) + 1000)
+    base = box("base", 100, 100, 100)
+    assert_fused(base, (t := box("t", 1, 1, 1, at=(0, 0, 100))), fuse(base, t, "t"))
+    assert_cut(base, (t := box("t", 1, 1, 1, at=(0, 0, 99))), cut(base, t, "t"))
     with pytest.raises(KernelOpError) as exc:
-        ops._require_direction(base.shape, short.shape, "f", "fuse", 1)
+        fuse(base, box("t", 1, 1, 1, at=(50, 50, 50)), "t")
+    assert exc.value.code == "no-effect"
+
+
+def test_a_result_that_lost_the_tool_is_feature_failed_before_no_effect():
+    """A fuse whose result lacks the tool, or a cut whose result still holds
+    it, is `feature-failed` even where the body is unchanged (which would
+    otherwise read as `no-effect`)."""
+    base, boss = box("base", 10, 10, 10), box("boss", 2, 2, 2, at=(0, 0, 10))
+    with pytest.raises(KernelOpError) as exc:
+        ops._require_sound(base.shape, boss.shape, base.shape, "f", "fuse")
     assert exc.value.code == "feature-failed"
-    assert "boolean fuse failed: the result has less material than the body" in exc.value.message
-    ops._require_direction(base.shape, base.shape, "f", "fuse", 1)  # unchanged is not a loss
+    assert exc.value.message == "boolean fuse failed: the fuse lost part of the tool (8mm3 of 8mm3)"
+    nick = box("nick", 2, 2, 2, at=(0, 0, 8))
+    with pytest.raises(KernelOpError) as exc:
+        ops._require_sound(base.shape, nick.shape, base.shape, "f", "cut")
+    assert exc.value.code == "feature-failed"
+    assert exc.value.message == "boolean cut failed: the cut left material inside the tool (8mm3 of 8mm3)"
+    # a tool that would have had no effect, in a result that is wrong: feature-failed first
+    inner = box("inner", 2, 2, 2, at=(4, 4, 4))
+    hollowed = cut(base, inner, "hollow")
+    with pytest.raises(KernelOpError) as exc:
+        ops._require_sound(base.shape, inner.shape, hollowed.shape, "f", "fuse")
+    assert exc.value.code == "feature-failed"
+    clear = box("clear", 2, 2, 2, at=(0, 0, 12))
+    with pytest.raises(KernelOpError) as exc:
+        ops._require_sound(base.shape, clear.shape, fuse(base, box("post", 2, 2, 4, at=(0, 0, 10)), "post").shape,
+                           "f", "cut")
+    assert exc.value.code == "feature-failed"
 
 
-def test_a_freeform_body_keeps_the_freeform_noise():
-    """On a filleted, drafted D shape (BSpline fillet faces) a boolean
-    re-trims the freeform faces: a 0.01mm cube fused on one changes the
-    exact volume by about -1.1e-5mm3 (-1.6e-10 of the body), noise and not
-    a lost fuse, so it has no effect. With the analytic bodies' 1e-12
-    noise it would be refused as losing material."""
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAbs import GeomAbs_BSplineSurface
+def test_an_add_pattern_of_overlapping_tools_is_checked_as_one_tool():
+    """The guard's tool must not overlap itself: overlapping instances are
+    fused first (a Common with an overlapping compound is undefined)."""
+    base = box("base", 20, 20, 5)
+    a, b = box("p", 4, 4, 3, at=(2, 2, 5)), box("q", 4, 4, 3, at=(4, 4, 5))
+    part = fuse(base, [a, b], "pair")
+    assert volume(part.shape) == pytest.approx(2000 + 3 * (16 + 16 - 4), rel=1e-12)
 
+
+def _drafted_d_shape(scale):
+    """A D shape widened 6deg and filleted all round: BSpline fillets."""
     from aicad.kernel import sweeps
     from aicad.kernel.faces import edges_of
     from aicad.kernel.frames import WORLD
     from aicad.kernel.sketch import sketch_face
 
-    body = sweeps.tapered_prism("b", sketch_face("d_shape", {"d": 60, "across_flat": 40}, WORLD), 30, -6)
-    body = fillet(body, edges_of(body.shape), 3, "f")
-    freeform = [f for f in faces_of(body.shape) if BRepAdaptor_Surface(f).GetType() == GeomAbs_BSplineSurface]
-    s = BRepAdaptor_Surface(freeform[2])
-    p = s.Value(s.FirstUParameter() + 0.9 * (s.LastUParameter() - s.FirstUParameter()),
-                (s.FirstVParameter() + s.LastVParameter()) / 2)
-    tool = box("t", 0.01, 0.01, 0.01, at=(p.X() - 0.005, p.Y() - 0.005, p.Z() - 0.005))
-    with pytest.raises(KernelOpError) as exc:
-        fuse(body, tool, "t")
-    assert exc.value.code == "no-effect"
+    body = sweeps.tapered_prism("b", sketch_face("d_shape", {"d": 60 * scale, "across_flat": 40 * scale}, WORLD),
+                                30 * scale, -6)
+    return fillet(body, edges_of(body.shape), 3 * scale, "f")
+
+
+@pytest.mark.parametrize("size", [1.0, 2.0])
+def test_a_small_boss_and_pocket_on_a_big_filleted_part_build(size):
+    """On a 300mm drafted, filleted D shape (8.5e6mm3), 1-2mm bosses and
+    pockets were `no-effect` at a noise of 1e-6 of the body (fix round 2)."""
+    body = _drafted_d_shape(5)
+    top = 150
+    boss = box("boss", size, size, size, at=(0, 0, top))
+    assert_fused(body, boss, fuse(body, boss, "boss"))
+    pocket = box("pocket", size, size, size, at=(0, 0, top - size))
+    assert_cut(body, pocket, cut(body, pocket, "pocket"))
+
+
+def _freeform_points(body, per_face):
+    """Points spread over each BSpline face of `body`."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+
+    points = []
+    for f in faces_of(body.shape):
+        s = BRepAdaptor_Surface(f)
+        if s.GetType() != GeomAbs_BSplineSurface:
+            continue
+        for k in range(per_face):
+            u = s.FirstUParameter() + (k + 0.5) / per_face * (s.LastUParameter() - s.FirstUParameter())
+            p = s.Value(u, (s.FirstVParameter() + s.LastVParameter()) / 2)
+            points.append((p.X(), p.Y(), p.Z()))
+    return points
+
+
+def test_tools_straddling_a_fillet_build():
+    """Cubes centred on the fillets' BSpline faces, half in the body: every
+    fuse holds its tool and adds its outer part, every cut removes its
+    inner part (fix round 2 called them all `no-effect`)."""
+    body = _drafted_d_shape(1)
+    for x, y, z in _freeform_points(body, 1)[::2]:  # every other fillet: each check costs a body-sized boolean
+        for s in (0.5,):
+            t = box("t", s, s, s, at=(x - s / 2, y - s / 2, z - s / 2))
+            inside = _common(body.shape, t.shape)
+            assert 0.1 * s ** 3 < inside < 0.9 * s ** 3  # it straddles the surface
+            assert_fused(body, t, fuse(body, t, "t"))
+            assert_cut(body, t, cut(body, t, "t"))
+
+
+def test_a_cut_whose_volume_integral_reads_a_gain_builds():
+    """The reviewer's q8: a 0.3mm cube cut at the foot of the D shape's
+    fillet. OCCT's volume integral of the result reads a gain (+0.0057mm3,
+    at 1e-10 as at default accuracy), but the result holds nothing outside
+    the body and nothing of the tool, and lacks exactly the body's part of
+    the tool (a mesh of both agrees: about -0.012mm3). The geometry is
+    right; only the integral is off, so the tool-scale guards build it."""
+    body = _drafted_d_shape(1)
+    s = 0.3
+    t = box("t", s, s, s, at=(26.414 - s / 2, 7.485 - s / 2, 0.008 - s / 2))
+    result = cut(body, t, "t")
+    assert exact_volume(result.shape) - exact_volume(body.shape) > 0  # the integral's misreading, pinned
+    assert_cut(body, t, result)
+
+
+def _pipe_tee():
+    """Two crossing pipes of near-equal radius with two bores: analytic
+    faces trimmed by BSpline intersection edges, on which OCCT's default
+    volume was off by 1.6e-5 of the body (a cut read as an 18mm3 gain)."""
+    tee = cylinder("a", 20, 100, at=(0, 0, -50))
+    tee = fuse(tee, cylinder("b", 19.5, 100, at=(-50, 0, 0), axis=(1, 0, 0)), "b")
+    tee = cut(tee, cylinder("c", 7, 100, at=(0, -50, 10), axis=(0, 1, 0)), "c")
+    return cut(tee, cylinder("d", 5, 100, at=(-50, 0, -3), axis=(1, 0, 0)), "d")
+
+
+@pytest.mark.parametrize("op, size", [(cut, 2.0), (fuse, 0.5)])
+def test_a_tool_on_a_pipe_tee_saddle_is_right(op, size):
+    import math
+
+    tee = _pipe_tee()
+    z = 14
+    x = -math.sqrt(19.75 + z * z)  # on the saddle where the pipes meet
+    y = math.sqrt(400 - x * x)
+    t = box("t", size, size, size, at=(x - size / 2, y - size / 2, z - size / 2))
+    result = op(tee, t, "t")
+    (assert_fused if op is fuse else assert_cut)(tee, t, result)
+    exact = exact_volume(result.shape) - exact_volume(tee.shape)  # forced exact: the default path is off here
+    expected = exact_volume(t.shape) - _common(tee.shape, t.shape) if op is fuse else -_common(tee.shape, t.shape)
+    assert exact == pytest.approx(expected, abs=1e-6)

@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel.faces import bounds, centroid, edges_of_keys, faces_of, is_planar, is_valid, plane_normal
+from aicad.kernel.faces import bounds, centroid, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
 from aicad.kernel.sketch import sketch_face
@@ -430,25 +430,16 @@ def _filleted_chamfer():
     return part, extrude(f"s{len(steps) - 1}", sf, depth, taper=taper), steps
 
 
-def _accurate_volume(shape):
-    from OCP.BRepGProp import BRepGProp
-    from OCP.GProp import GProp_GProps
-
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, props, 1e-10)
-    return props.Mass()
-
-
 def test_a_fuse_onto_a_filleted_chamfer_adds_its_tool():
     """Fix round 1 refused this fuse as losing material; measured to 1e-10
     it adds the tool (which does not overlap the body) exactly."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 
     part, tool, steps = _filleted_chamfer()
-    assert _accurate_volume(BRepAlgoAPI_Common(part.shape, tool.shape).Shape()) == 0
+    assert exact_volume(BRepAlgoAPI_Common(part.shape, tool.shape).Shape()) == 0
     after, _ = apply(part, len(steps) - 1, *steps[-1])
-    gain = _accurate_volume(after.shape) - _accurate_volume(part.shape)
-    assert gain == pytest.approx(_accurate_volume(tool.shape), abs=1e-5)  # 1.209mm3
+    gain = exact_volume(after.shape) - exact_volume(part.shape)
+    assert gain == pytest.approx(exact_volume(tool.shape), abs=1e-5)  # 1.209mm3
 
 
 def test_a_tool_inside_a_freeform_body_has_no_effect_whatever_the_default_volume_says():
@@ -459,7 +450,7 @@ def test_a_tool_inside_a_freeform_body_has_no_effect_whatever_the_default_volume
 
     part, _, _ = _filleted_chamfer()
     inner = box("inner", 0.5, 0.5, 0.5, at=(12, 5, 10))
-    assert _accurate_volume(BRepAlgoAPI_Common(part.shape, inner.shape).Shape()) == pytest.approx(0.125, abs=1e-9)
+    assert exact_volume(BRepAlgoAPI_Common(part.shape, inner.shape).Shape()) == pytest.approx(0.125, abs=1e-9)
     with pytest.raises(KernelOpError) as exc:
         fuse(part, inner, "inner")
     assert exc.value.code == "no-effect"

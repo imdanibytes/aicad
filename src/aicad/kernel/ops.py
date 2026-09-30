@@ -1212,6 +1212,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         op.MakeThickSolidByJoin(target.shape, removed, -thickness, SHELL_TOL)
         shape = _shape_or_raise(op, feature, head)
         _require_tight(target.shape, shape, feature, head)
+        _require_apart_shells(shape, feature, head)
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
         if not generated_any or volume(shape) >= volume(target.shape):
             raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")
@@ -1280,6 +1281,37 @@ def _require_tight(before, after, feature: Hashable, head: str) -> None:
              f"which later features would snap onto, and it cannot be tightened ({why}): try another thickness "
              f"or opening")
     raise KernelOpError(feature, head).explained(head, cause)
+
+
+def _require_apart_shells(shape, feature: Hashable, head: str) -> None:
+    """A solid's shells never meet: a sealed void lies clear of the outer
+    surface. OCCT's thick solid can hand back a solid that reads valid
+    whose inner shell crosses the outer one (fuzz profile, seed 4, M2b
+    hardening: a box shelled open at the floor of a pocket in its bottom
+    came back as a sealed box-shaped void, the pocket's walls running
+    through it), which later booleans turn into internal faces. Any two
+    shells of a solid in `shape` within `SHELL_TOL` of each other are
+    `feature-failed`, naming where they meet."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopoDS import TopoDS_Iterator
+
+    for solid in solids_of(shape):
+        shells, it = [], TopoDS_Iterator(solid)
+        while it.More():
+            if it.Value().ShapeType() == TopAbs_SHELL:
+                shells.append(it.Value())
+            it.Next()
+        for i, a in enumerate(shells):
+            for b in shells[i + 1:]:
+                distance = BRepExtrema_DistShapeShape(a, b)
+                if not distance.IsDone() or distance.Value() > SHELL_TOL:
+                    continue
+                p = distance.PointOnShape1(1)
+                at = ", ".join(f"{round(c, 6) + 0.0:.3g}" for c in (p.X(), p.Y(), p.Z()))
+                cause = (f"OCCT left the hollow's wall crossing the body's own surface near ({at}), so the openings "
+                         f"do not open into the hollow: try another thickness or opening")
+                raise KernelOpError(feature, head).explained(head, cause)
 
 
 def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) -> None:

@@ -598,6 +598,18 @@ REGRESSIONS = {
     # draft1 and still lies on its face: kept, rightly. The invariant had counted draft1's tag as
     # tilting revolve2.start; only a draft after a frame was made can tilt it (fuzz profile, seed 7,
     # M2b hardening).
+    # A hexagonal tapered pocket 3mm up into the bottom, a small pocket in its side, then the body
+    # shelled 1.5mm open at the pocket's floor: OCCT's thick solid offset only the box's six faces
+    # inward (a sealed void, z 1.5..8.5) and left the pocket's walls (z 0..3) running through that
+    # void, a valid-reading solid whose two shells cross. A taper cut into the pocket's side then left
+    # its tool, inside the void, as an INTERNAL shell tagged taper3.* (its `start` facing out of the
+    # material). The shell is now refused (`ops._require_apart_shells`; fuzz profile, seed 4, M2b
+    # hardening).
+    "shell_whose_void_crosses_the_pocket": (
+        (47.304397862545216, 28.056935769873608, 10.0),
+        [("taper", 0.25, 0.625, 3.0, 49), ("pocket", 0.6835192861639181, 0.6879353561297628, 1.9, 193),
+         ("shell", 0.5, 0.5, 3.0, 392), ("taper", 0.25, 0.625, 3.0, 49)],
+    ),
     "frame_made_on_a_drafted_face_outlives_a_later_draft": (
         (10.0, 10.0, 10.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 1.0, 1), ("revolve", 0.5, 0.5, 1.0, 77),
@@ -681,6 +693,21 @@ def test_a_shell_loose_beyond_tightening_is_refused():
     with pytest.raises(KernelOpError, match=r"shell thickness=0.25mm failed: OCCT left an edge near \(7\.58, 15\.5, "
                                             r"16\.2\) 0\.21mm loose .* and it cannot be tightened \(") as exc:
         apply(part, len(steps) - 1, *steps[-1])
+    assert exc.value.code == "feature-failed"
+
+
+def test_a_shell_whose_inner_wall_crosses_the_outer_is_refused():
+    """`shell_whose_void_crosses_the_pocket`: OCCT's thick solid comes back
+    valid, but its sealed inner shell crosses the pocket walls of the outer
+    one. The shell is refused, `feature-failed`, saying where the walls
+    meet."""
+    (w, d, h), steps = REGRESSIONS["shell_whose_void_crosses_the_pocket"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:2]):
+        part, _ = apply(part, i, *step)
+    with pytest.raises(KernelOpError, match=r"shell thickness=1.5mm failed: OCCT left the hollow's wall crossing the "
+                                            r"body's own surface near \(") as exc:
+        apply(part, 2, *steps[2])
     assert exc.value.code == "feature-failed"
 
 

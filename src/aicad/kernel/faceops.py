@@ -8,7 +8,9 @@ The routes, and why (the spike):
 - `split_faces` is `BRepFeat_SplitShape`, fed the edges
   `BRepAlgoAPI_Section` generates on each face from the plane: it returns
   one solid of the same volume, and each face's pieces are its
-  `Modified`. The BOP splitter (`BRepAlgoAPI_Splitter` per face, the body
+  `Modified`. (M2b Task 5 hardened it: every face must be crossed, the
+  misses listed in one `no-effect`; each piece is checked to lie on its
+  side; `ops.fuse` keeps the edges between pieces.) The BOP splitter (`BRepAlgoAPI_Splitter` per face, the body
   rebuilt with `BRepTools_ReShape`) was the other route: its history maps
   a face to a compound, not to its pieces, it can hand back a compound
   instead of a solid, and a plane in the face's own plane breaks the solid.
@@ -31,7 +33,8 @@ from OCP.gp import gp_Dir, gp_Pln
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopoDS import TopoDS, TopoDS_Compound
 
-from aicad.kernel.faces import FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, volume
+from aicad.kernel import explain
+from aicad.kernel.faces import FaceKey, centroid, edges_of, extent_along, faces_of, is_planar, plane_normal, volume
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.ops import _kernel_errors, _shape_or_raise
@@ -76,16 +79,34 @@ def _labelled(faces: list[tuple[str, FaceSet]]) -> list[tuple[str, FaceKey]]:
     return out
 
 
-def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame, feature: Hashable) -> TaggedShape:
+# mm: a face is crossed by a split plane when it has points beyond this on
+# both sides; a piece may reach this far onto the other side
+SPLIT_TOL = 1e-6
+
+
+def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Frame, feature: Hashable,
+                at_label: str = "the split plane") -> TaggedShape:
     """Split each face in `faces` along `plane` (spec §3.4). The body's
-    geometry is unchanged. Each piece keeps every tag of its face and gains
-    `Tag(feature, side)` and `Tag(feature, side, source=t)` for each tag
-    `t` of its face, `side` being `above` when its centroid lies on the
-    plane's n side, else `below`. A face the plane does not cross (it
-    misses it, or lies in it) is `no-effect`, naming the label of its ref."""
+    geometry is unchanged (its volume is checked, 1e-9 relative). Each
+    piece keeps every tag of its face and gains `Tag(feature, side)` and
+    `Tag(feature, side, source=t)` for each tag `t` of its face, `side`
+    being `above` when its centroid lies on the plane's n side, else
+    `below`; each piece is then checked to lie wholly on its side (within
+    `SPLIT_TOL`), and each face to have pieces on both.
+
+    Every face must be crossed by the plane (points beyond `SPLIT_TOL` on
+    both sides; a face may be planar or curved). Those that are not are
+    listed, each by its label, in one `no-effect`: `<at_label> misses
+    <label> (the face lies 6mm above the plane)`, several joined by `; `.
+    Any other failure, a piece on the wrong side included, is
+    `feature-failed`, never a silent result."""
     head = "split failed"
     labelled = _labelled(faces)
     with _kernel_errors(feature, head):
+        misses = [f"{at_label} misses {label} ({explain.explain_split_miss(key.face, plane)})"
+                  for label, key in labelled if not _crossed(key.face, plane)]
+        if misses:
+            raise KernelOpError(feature, "; ".join(misses), code="no-effect")
         section = BRepAlgoAPI_Section(_compound([k.face for _, k in labelled]), gp_Pln(plane.ax3()), False)
         section.Approximation(True)
         section.ComputePCurveOn1(True)
@@ -96,7 +117,7 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
         for label, key in labelled:
             edges = [TopoDS.Edge(e) for e in shapes_of(section.Generated(key.face)) if e.ShapeType() == TopAbs_EDGE]
             if not edges:
-                raise KernelOpError(feature, f"the split plane does not cross {label}", code="no-effect")
+                raise KernelOpError(feature, f"{head}: the plane crosses {label}, but its section gave no edge")
             for edge in edges:
                 op.Add(edge, key.face)
         shape = _shape_or_raise(op, feature, head)
@@ -108,15 +129,38 @@ def split_faces(target: TaggedShape, faces: list[tuple[str, FaceSet]], plane: Fr
         for label, key in labelled:
             pieces = [TopoDS.Face(s) for s in shapes_of(op.Modified(key.face)) if s.ShapeType() == TopAbs_FACE]
             if len(pieces) < 2:
-                raise KernelOpError(feature, f"the split plane does not cross {label}", code="no-effect")
+                raise KernelOpError(feature, f"{head}: the plane crosses {label}, but it gave "
+                                             f"{len(pieces)} piece{'' if len(pieces) == 1 else 's'}")
             tags = target.table.faces.get(key, frozenset())
+            sides = set()
             for piece in pieces:
                 side = "above" if _side(piece, plane) > 0 else "below"
+                _require_on_side(piece, plane, side, label, feature, head)
+                sides.add(side)
                 extra[FaceKey(piece)] = {Tag(feature, side)} | {Tag(feature, side, t) for t in tags}
+            if sides != {"below", "above"}:
+                raise KernelOpError(feature, f"{head}: every piece of {label} lies {sides.pop()} the plane")
             _crease(crease, pieces)
         table = propagate(target.table, op, shape, feature, extra)
         _require_tagged(target, table, feature, head)
     return TaggedShape(shape, table, target.frames)
+
+
+def _crossed(face, plane: Frame) -> bool:
+    """`face` has points beyond `SPLIT_TOL` on both sides of `plane`."""
+    lo, hi = extent_along(face, plane.origin, plane.n)
+    return lo < -SPLIT_TOL and hi > SPLIT_TOL
+
+
+def _require_on_side(piece, plane: Frame, side: str, label: str, feature: Hashable, head: str) -> None:
+    """The post-check on the centroid's classification: every point of a
+    `below` piece at most `SPLIT_TOL` above the plane, of an `above` piece
+    at most `SPLIT_TOL` below it; otherwise `feature-failed`."""
+    lo, hi = extent_along(piece, plane.origin, plane.n)
+    wrong = hi if side == "below" else -lo
+    if wrong > SPLIT_TOL:
+        other = "above" if side == "below" else "below"
+        raise KernelOpError(feature, f"{head}: a piece of {label} named {side} reaches {wrong:.3g}mm {other} the plane")
 
 
 def _crease(builder: BRep_Builder, pieces: list) -> None:

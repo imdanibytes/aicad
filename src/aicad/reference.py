@@ -18,7 +18,7 @@ Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Loft, Revolve, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
 from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
@@ -27,13 +27,13 @@ from aicad.paths import _derived_roles
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
 
 # The method that names each derived role, and its arguments.
-DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)"}
+DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "below(ref)", "above": "above(ref)"}
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
@@ -42,6 +42,9 @@ METHODS = {
               "one side of it; start and end only when angle < 360deg; an edge on the axis sweeps no face"),
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
            "(rect -> rect), else only side; a 2-section loft is ruled"),
+    Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
+            "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
+            "side, and a curved or non-convex face can give several"),
 }
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.

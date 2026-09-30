@@ -195,6 +195,23 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
 
 
+def extent_along(shape: TopoDS_Shape, origin, n) -> tuple[float, float]:
+    """`(lo, hi)`: the least and greatest signed distance of `shape`'s
+    points from the plane through `origin` with unit normal `n`, from its
+    own geometry (the tight, optimal bounds of the shape moved into that
+    plane's coordinates, never a mesh or a tolerance). A face split by the
+    plane has `lo < 0 < hi`."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Trsf
+
+    trsf = gp_Trsf()
+    trsf.SetTransformation(gp_Ax3(gp_Pnt(*origin), gp_Dir(*n)))  # world -> the plane's coordinates
+    local = BRepBuilderAPI_Transform(shape, trsf, True).Shape()
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(local, box, False, False)
+    return box.CornerMin().Z(), box.CornerMax().Z()
+
+
 def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
     """Edges that lie on both face sets (by `IsSame`)."""
     b_edges = ShapeMap()

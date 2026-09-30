@@ -35,7 +35,7 @@ from aicad.kernel.frames import WORLD, Frame
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import box, cut, extrude, fillet, fuse
 from aicad.kernel.sketch import sketch_face
-from aicad.kernel.tagged import KernelOpError
+from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag
 
@@ -698,7 +698,7 @@ def test_split_a_cylinder_side_at_mid_height():
                          ids=["misses", "in_the_face_plane"])
 def test_a_plane_that_does_not_cross_a_face_is_no_effect(plane):
     b = _box()
-    with pytest.raises(KernelOpError, match=r"does not cross b\.side\[\+u\]") as err:
+    with pytest.raises(KernelOpError, match=r"misses b\.side\[\+u\]") as err:
         faceops.split_faces(b, refs(b, Tag("b", "side", key="+u")), plane, "split")
     assert err.value.code == "no-effect"
 
@@ -1048,12 +1048,21 @@ def _split_post_of(p):
 
 
 def test_a_later_fuse_merges_the_split_pieces_back():
-    """A boss fused on the post's `end`: `fuse`'s UnifySameDomain merges
-    each pair of coplanar split pieces back into one face (the split is
-    undone), and the source and piece tags then name that one face."""
+    """A boss fused on the post's `end`: UnifySameDomain, as `fuse` ran it
+    before M2b Task 5, merges each pair of coplanar split pieces back into
+    one face (the split is undone), and the source and piece tags then
+    name that one face. (Since Task 5 `fuse` keeps the split edges:
+    `tests/kernel/test_split.py`.)"""
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from aicad.kernel.history import propagate
     s = _split_post()
     boss = extrude("boss", sketch_face("rect", {"du": 10, "dv": 10}, Frame((0.0, 0.0, 1600.0), X, Y, Z)), 5)
-    f = fuse(s, boss, "boss")
+    op = BRepAlgoAPI_Fuse(s.shape, boss.shape)
+    table = propagate(s.table.union(boss.table), op, op.Shape(), "boss")
+    unify = ShapeUpgrade_UnifySameDomain(op.Shape(), True, True, True)
+    unify.Build()
+    f = TaggedShape(unify.Shape(), propagate(table, unify.History(), unify.Shape(), "boss"))
     assert len(faces(f, "p", "side", "+u")) == 1
     merged = one(f, "p", "side", "+u")
     assert merged.IsSame(one(f, "split", "below", source=Tag("p", "side", key="+u")))

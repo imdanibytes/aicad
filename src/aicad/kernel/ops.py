@@ -29,7 +29,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
 from aicad.kernel import explain
 from aicad.kernel.faces import (
-    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, solids_of,
+    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
     vertices_of, volume,
 )
 from aicad.kernel.frames import Frame, face_frame
@@ -1007,7 +1007,14 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             op.SetTools(others)
             op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
+        table, frames = a.table, dict(a.frames)
+        for tool in tools:
+            table = table.union(tool.table)
+            frames.update(tool.frames)
+        table = propagate(table, op, shape, feature)
         unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+        for edge in _kept_edges(table, shape):  # a split face's pieces never merge back (M2b Task 5)
+            unify.KeepShape(edge)
         try:
             unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
         except KernelOpError as err:
@@ -1036,16 +1043,55 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             require_sound(shape)
         if merge_failed is not None:
             raise merge_failed
-        table, frames = a.table, dict(a.frames)
-        for tool in tools:
-            table = table.union(tool.table)
-            frames.update(tool.frames)
-        table = propagate(table, op, shape, feature)
         if isinstance(b, list):
             _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
         if not merged:
             return TaggedShape(shape, table, frames)
         return TaggedShape(unified, propagate(table, unify.History(), unified, feature), frames)
+
+
+# The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on
+# either side of a split edge.
+_PIECE_ROLES = ("below", "above")
+
+
+def _pieces(table: TagTable) -> dict[FaceKey, set[tuple[Hashable, str]]]:
+    """`{face: {(split, side)}}` for every face carrying a split piece's
+    plain tag (`Tag(split, "below" | "above")`)."""
+    out: dict = {}
+    for key, tags in table.faces.items():
+        for tag in tags:
+            if tag.role in _PIECE_ROLES and tag.source is None and tag.key is None:
+                out.setdefault(key, set()).add((tag.feature, tag.role))
+    return out
+
+
+def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
+    """The edges of `shape` a coplanar merge must keep (M2b Task 5): each
+    edge shared by a face carrying `Tag(s, "below")` and one carrying
+    `Tag(s, "above")` of the same split `s`, the edge a split made between
+    two pieces of one face. `ShapeUpgrade_UnifySameDomain` would otherwise
+    join the pieces again (the M2b spike, §7), silently undoing the split."""
+    pieces = _pieces(table)
+    if not pieces:
+        return []
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    kept, seen = [], []
+    for key, sides in pieces.items():
+        if not any(side == "below" for _, side in sides):
+            continue
+        splits = {s for s, side in sides if side == "below"}
+        for edge in edges_of(key.face):
+            if not ancestors.Contains(edge) or any(edge.IsSame(e) for e in seen):
+                continue
+            for face in shapes_of(ancestors.FindFromKey(edge)):
+                other = pieces.get(FaceKey(TopoDS.Face(face)), set())
+                if any((s, "above") in other for s in splits):
+                    kept.append(edge)
+                    seen.append(edge)
+                    break
+    return kept
 
 
 def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[FaceKey, set[Tag]]:
@@ -1153,6 +1199,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
+    _require_whole_faces(target.table, openings, feature)
     head = f"shell thickness={thickness:g}mm failed"
     with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness),
           _kernel_errors(feature, head)):
@@ -1177,6 +1224,43 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
         return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)})
+
+
+def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) -> None:
+    """A shell opens whole faces only: OCCT's thick solid cannot open one
+    piece of a split face while its coplanar sibling stays (the M2b spike:
+    `did not hollow`, at every size). An opening that is a piece of a
+    face `t` split by `s` (`Tag(s, side, source=t)`) next to another piece
+    of `t` that is not an opening, on the same surface still (both planar
+    in one plane, or both curved), is `feature-failed`, saying to open
+    `t`. A sibling a later feature tilted away (a draft) is no longer one
+    face with it, and is left to OCCT."""
+    opened = set(openings)
+    for key in openings:
+        for tag in sorted(table.faces.get(key, ()), key=str):
+            if tag.role not in _PIECE_ROLES or not isinstance(tag.source, Tag):
+                continue
+            split, source = tag.feature, tag.source
+            siblings = {k for side in _PIECE_ROLES for k in table.faces_with(Tag(split, side, source))}
+            if any(_one_surface(key.face, k.face) and shared_edges([key], [k]) for k in siblings - opened):
+                raise KernelOpError(
+                    feature,
+                    f"shell cannot open {tag} alone: it is a piece of {source}, split by {split}, and a shell opens "
+                    f"whole faces only: open {source} (every piece), or split after the shell",
+                )
+
+
+def _one_surface(a, b) -> bool:
+    """Two neighbouring pieces of one split face still lie on one surface:
+    both planar in one plane (1e-9 in normal, 1e-6mm in offset), or both
+    curved."""
+    if is_planar(a) != is_planar(b):
+        return False
+    if not is_planar(a):
+        return True
+    na, nb = plane_normal(a), plane_normal(b)
+    offset = sum(n * (p - q) for n, p, q in zip(na, centroid(b), centroid(a)))
+    return sum(x * y for x, y in zip(na, nb)) > 1 - 1e-9 and abs(offset) <= 1e-6
 
 
 def _inner_frames(table: TagTable, frames, thickness: float, feature: Hashable) -> dict:

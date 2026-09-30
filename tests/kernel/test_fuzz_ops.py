@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from aicad.kernel import sweeps
+from aicad.kernel import faceops, sweeps
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
@@ -25,7 +25,8 @@ from tests.kernel.fuzz_isolation import note
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
-    assert_loft_caps, assert_revolved_sides, assert_tapered_sides, assert_volume, material_over_opening,
+    assert_loft_caps, assert_pieces_cover_source, assert_pieces_on_their_side, assert_revolved_sides,
+    assert_tapered_sides, assert_volume, material_over_opening,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -38,7 +39,7 @@ _SPIN = mate_transform(
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
 op_choice = st.sampled_from(
-    ["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve", "loft"])
+    ["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve", "loft", "split"])
 SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
@@ -195,6 +196,49 @@ def loft_of(part, u, v, amount, pick):
     return [first, sketch_face("rect", {"du": du * scale, "dv": dv * scale}, turned)], True
 
 
+def split_of(part, u, v, pick):
+    """What a "split" step splits, or None: every face of a tag (by `pick`,
+    planar or curved), by a plane through a point inside one of those faces
+    (at `u`, `v` across its UV box; None when that point is off the face)
+    and perpendicular to it there: n is the face's normal crossed with an
+    axis (by `pick`). The plane crosses that face; a face of the same tag it
+    misses makes the step `no-effect` (skipped). Returns `(tag, plane)`."""
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepGProp import BRepGProp_Face
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Vec
+    from OCP.TopAbs import TopAbs_IN
+
+    tags = sorted(part.table.all_tags(), key=str)
+    if not tags:
+        return None
+    k = abs(pick)
+    tag = tags[k % len(tags)]
+    keys = part.table.faces_with(tag)
+    face = keys[(k // 7) % len(keys)].face
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    uv = (u0 + u * (u1 - u0), v0 + v * (v1 - v0))
+    if BRepClass_FaceClassifier(face, gp_Pnt2d(*uv), 1e-9).State() != TopAbs_IN:
+        return None
+    p, nv = gp_Pnt(), gp_Vec()
+    BRepGProp_Face(face).Normal(*uv, p, nv)
+    normal = (nv.X(), nv.Y(), nv.Z())
+    axes = [(1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    for j in range(3):
+        axis = axes[(k // 11 + j) % 3]
+        n = (normal[1] * axis[2] - normal[2] * axis[1], normal[2] * axis[0] - normal[0] * axis[2],
+             normal[0] * axis[1] - normal[1] * axis[0])
+        length = math.sqrt(sum(c * c for c in n))
+        if length > 0.3 * math.sqrt(sum(c * c for c in normal)):
+            break
+    n = tuple(c / length for c in n)
+    a = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    pu = (a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0])
+    pu = tuple(c / math.sqrt(sum(x * x for x in pu)) for c in pu)
+    pv = (n[1] * pu[2] - n[2] * pu[1], n[2] * pu[0] - n[0] * pu[2], n[0] * pu[1] - n[1] * pu[0])
+    return tag, Frame((p.X(), p.Y(), p.Z()), pu, pv, n)
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
@@ -226,6 +270,13 @@ def apply(part, i, op, u, v, amount, pick):
             return None, None
         sections, keyed = step
         return fuse(part, sweeps.loft(name, sections, False, keyed=keyed), name), "up"
+    if op == "split":
+        step = split_of(part, u, v, pick)
+        if step is None:
+            return None, None
+        tag, plane = step
+        faces = part.ref(tag.feature, tag.role, tag.source, key=tag.key, index=tag.index)
+        return faceops.split_faces(part, [(str(tag), faces)], plane, name), "same"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -295,6 +346,10 @@ def run_program(program) -> int:
         if op == "loft":
             sections, _ = loft_of(part, u, v, amount, pick)
             assert_loft_caps(after, f"{op}{i}", sections[0].frame, sections[-1].frame)
+        if op == "split":
+            _, plane = split_of(part, u, v, pick)
+            assert_pieces_on_their_side(after, f"{op}{i}", (plane.origin, plane.n))
+            assert_pieces_cover_source(part, after, f"{op}{i}")
         part = after
         completed += 1
     return completed
@@ -404,6 +459,25 @@ REGRESSIONS = {
         [("loft", 0.5, 0.5, 1.5, 0), ("loft", 0.5, 0.5, 1.5, 7), ("loft", 0.5, 0.5, 1.5, 28),
          ("loft", 0.5, 0.5, 1.5, 45), ("loft", 0.5, 0.5, 1.5, 106)],
     ),
+    # M2b splits (pick 0: base.back by a horizontal plane, then a boss fused on the top, whose coplanar
+    # merge must keep the pieces; 6: the boss's back; 11: the hole's wall, curved, by a horizontal plane).
+    "split_planar_and_curved_baseline": (
+        (30.0, 30.0, 20.0),
+        [("split", 0.5, 0.5, 1.0, 0), ("boss", 0.5, 0.5, 1.0, 0), ("split", 0.3, 0.6, 1.0, 6),
+         ("hole", 0.25, 0.25, 1.0, 0), ("split", 0.5, 0.4, 1.0, 11)],
+    ),
+    # A split of a loft's twisted (B-spline) side: its pieces' areas summed read 8e-8 short of the
+    # side's at OCCT's default accuracy; the cover invariant integrates exactly (fuzz profile, seed 1,
+    # M2b Task 5).
+    "split_of_a_twisted_loft_side": ((10.0, 10.0, 10.0), [("loft", 0.5, 0.5, 1.0, 8), ("split", 0.5, 0.5, 1.0, 513)]),
+    # A split of a fillet face: its pieces' areas sum to 3e-9 of it apart (an oblique section of its
+    # cylinder is an approximated edge); the cover invariant allows 1e-7 on curved faces (fuzz profile,
+    # seed 2, M2b Task 5).
+    "split_of_a_fillet_face": (
+        (10.0, 10.0, 10.0),
+        [("hole", 0.5, 0.5, 1.0, 0), ("hole", 0.5, 0.5, 1.0, 0), ("fillet", 0.5, 0.5, 1.0, 0),
+         ("fillet", 0.5, 0.5, 1.0, 98), ("split", 0.5, 0.5, 1.0, 232)],
+    ),
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 0)],
@@ -420,7 +494,8 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
-            "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline"]
+            "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
+            "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)

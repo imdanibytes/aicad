@@ -3,7 +3,7 @@ from collections.abc import Hashable, Iterator
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
-from aicad.refs.tags import Tag, TagTable
+from aicad.refs.tags import Tag, TagTable, _is_query
 
 
 class ReferenceDiagnostic(AicadError):
@@ -127,7 +127,7 @@ def resolve(table: TagTable, ref: Tag) -> FaceSet:
     if not table.is_known(ref):
         raise UnknownReferenceError(ref)
     history = table.history_of(ref)
-    if not history and (ref.key is None or ref.index is None):
+    if not history and _is_query(ref):
         matched = sorted((t for t in table.last_change if ref.matches(t)), key=str)
         history = _merged(table.history_of(t) for t in matched)
     cause = table.last_change.get(ref, history[-1] if history else None)

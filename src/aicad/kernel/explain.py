@@ -301,3 +301,22 @@ def explain_loft(sections) -> str | None:
             if dist.Value() < LOFT_GAP:
                 return f"loft sections {i} and {j} cross"
     return None
+
+
+# --- split -------------------------------------------------------------------------------------
+
+
+def explain_split_miss(face, plane) -> str:
+    """Where `face` lies against a split's `plane` (a `Frame`) that does not
+    cross it, as the parenthesis of the `no-effect` naming it (spec §5.5):
+    `the face lies 6mm above the plane` (the nearest point's distance
+    along the plane's n; `below` on the -n side), `the face lies in the
+    plane`, or `the face lies above the plane, touching it`."""
+    from aicad.kernel.faces import extent_along
+
+    lo, hi = extent_along(face, plane.origin, plane.n)
+    if abs(lo) <= _TOL and abs(hi) <= _TOL:
+        return "the face lies in the plane"
+    if lo >= -_TOL:
+        return "the face lies above the plane, touching it" if lo <= _TOL else f"the face lies {mm(lo)} above the plane"
+    return "the face lies below the plane, touching it" if hi >= -_TOL else f"the face lies {mm(-hi)} below the plane"

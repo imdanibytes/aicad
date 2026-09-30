@@ -1,6 +1,6 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef, _paired
+from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, PieceRef, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import InvalidSketchError, Sketch
@@ -707,3 +707,64 @@ class Shell(Feature):
 
     def inputs(self) -> list[Ref]:
         return _face_refs(self, self.openings)
+
+
+class Split(Feature):
+    """Split faces along a plane (spec §3.4, Fusion's Split Face): each
+    face in `faces` (a face ref, a set ref such as `stock.side` splitting
+    every face it names, a pattern's set role, or a list of them) is cut
+    along the plane of `at` (a datum, a datum pattern's instance, an
+    origin, or one planar face's nominal frame). The body's geometry is
+    unchanged; only faces are added. Every face must be crossed by the
+    plane, else `no-effect` naming each face it misses.
+
+    Faces, named relative to the plane's n: `above` (the n side) and
+    `below`, each every piece on that side; `above(ref)` and `below(ref)`
+    the pieces of `ref`, which a non-convex or curved face can make
+    several of. Each source tag keeps resolving, to all its pieces."""
+
+    ROLES = ("below", "above")
+
+    def __init__(self, faces: "Ref | list[Ref]", at: object):
+        super().__init__()
+        items = faces if isinstance(faces, list) else [faces]
+        if not items or not all(isinstance(f, Ref) for f in items):
+            for f in items:
+                _face_refs(self, f)  # a port says why; anything else is bad-feature-args
+            raise ModelError(
+                f"Split faces must be a face reference like self.base.side[\"+u\"], or a list of them, got "
+                f"{value_text(faces)}", path=self.path, code="bad-feature-args", source=self._source,
+            )
+        self.faces = tuple(items)
+        self.at = self._one_plane(at)
+
+    def _one_plane(self, value: object):
+        from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
+        from aicad.core.part import _recording
+
+        refs = frame_refs(value, "Split at", self)
+        if len(refs) != 1:
+            recording = _recording.get()
+            path = recording.path if recording is not None else None
+            if isinstance(value, DatumPattern):
+                hint, path = f"use {value.name or 'the pattern'}[i]", value.path
+            else:
+                hint = "use one of them"
+            raise ModelError(f"Split at= needs one plane; got {len(refs)} frames: {hint}", path=path,
+                             code="bad-feature-args", source=self._source)
+        return refs[0]
+
+    def __getattr__(self, name: str) -> Ref:
+        if name in type(self).ROLES:
+            return PieceRef(self, name)
+        return super().__getattr__(name)
+
+    def inputs(self) -> list:
+        """The faces' refs (with the refs they are derived from) and the
+        plane's: the timeline and encapsulation checks apply to them."""
+        from aicad.core.datums import frame_refs  # datums imports this module
+
+        out = [r for ref in self.faces for r in _face_refs(self, ref)]
+        for ref in frame_refs(self.at, "Split at", self):  # one frame, unless reassigned after recording
+            out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
+        return out

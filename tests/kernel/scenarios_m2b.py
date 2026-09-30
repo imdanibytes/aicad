@@ -216,6 +216,7 @@ class Case:
     sweep: int = 5  # how many of the 20 dimension sets it runs in the normal suite (all 20 under `fuzz`)
     bspline: bool = False  # a planar face OCCT built as a B-spline (a loft's side)
     shell_opens: bool = True  # `shell` can open it
+    merges: bool = True  # a coplanar plate's merge absorbs it (a split piece keeps its crease: M2b Task 5)
 
 
 def _taper_end(d: Dims) -> Planar:
@@ -315,7 +316,7 @@ CASES = {c.name: c for c in (
     # coplanar face and a shell opens it at every size
     Case("loft.side[+u]", rect_loft, lambda f: Tag(f, "side", key="+u"), _loft_side, sweep=20),
     Case("split.below(end)", split_box, lambda f: Tag("cut_plane", "below", Tag(f, "end")), _split_piece,
-         scope=lambda f: Tag(f, "end"), shell_opens=False),
+         scope=lambda f: Tag(f, "end"), shell_opens=False, merges=False),
     Case("draft.faces", drafted_box, lambda f: Tag("draft", "faces"), _drafted),
 )}
 
@@ -423,6 +424,13 @@ def run_merge(case: Case, d: Dims):
     part = fuse(body, _frame_box("plate", f, -B, -B, -f.dp, 2 * B, 2 * B, f.dp), "join")
     _valid(part)
     face, top = _one(part, target), _faces(part, Tag("plate", "top"))
+    if not case.merges:
+        # `fuse` keeps the edge between a split face's pieces (M2b Task 5): the piece stays
+        # its own face, the plate's top around it, never merged away
+        assert any(face.IsSame(t) for t in top)
+        assert_on(face, f)
+        assert area(face) == pytest.approx(f.area, rel=1e-9)
+        return
     if not case.bspline or len(top) == 1:
         assert len(top) == 1 and face.IsSame(top[0])
         assert_on(face, f)

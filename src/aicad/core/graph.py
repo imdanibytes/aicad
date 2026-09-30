@@ -175,6 +175,27 @@ class SideRef(Ref):
 
 
 @dataclass(frozen=True, eq=False)
+class PieceRef(Ref):
+    """A `Split`'s `below` or `above` (spec §3.4): every piece on that side
+    of the plane (the plain tag), and callable with a face ref for the
+    pieces of that face, `split.below(ref)` (`Ref(split, "below", ref)`,
+    whose tag's source is `ref.tag`; a set ref or a pattern's set role
+    names the pieces of every face it names, `Tag.matches`)."""
+
+    def __call__(self, ref: Ref) -> Ref:
+        if not isinstance(ref, Ref):
+            raise ModelError(
+                f"{self.role}(ref) takes a face reference like self.base.side[\"+u\"], got {_shown_value(ref)}",
+                path=f"{self.node.path}.{self.role}", code="bad-feature-args", source=caller_source(),
+            )
+        return Ref(self.node, self.role, ref, index=self.index)
+
+
+def _shown_value(value: object) -> str:
+    return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
+
+
+@dataclass(frozen=True, eq=False)
 class SelectorRef(Ref):
     """A scoped world selector, `feat.face("-z")` (spec §3.4, §5.2): the
     one face role of `node` (of instance `index`, or of every instance of a

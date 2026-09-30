@@ -47,10 +47,13 @@ def assert_nominal_frames_preserved(before, after):
 
 
 def assert_volume(before, after, direction):
-    """`direction` is "down", "up", or "changed" (either way, e.g. a fillet
+    """`direction` is "down", "up", "same" (a split), or "changed" (either way, e.g. a fillet
     that rounds both convex and concave edges). Exact volumes: OCCT's
     default accuracy was off by 8e-4 of a body with a BSpline fillet face
     (M2b Task 2, fix round 2), enough to read a fuse as a loss."""
+    if direction == "same":  # a split (M2b Task 5): only faces are added
+        assert_split_volume(before, after)
+        return
     change = exact_volume(after.shape) - exact_volume(before.shape)
     expected = {"down": change < 0, "up": change > 0, "changed": change != 0}[direction]
     assert expected, f"volume change {change}, expected {direction}"
@@ -381,3 +384,87 @@ def assert_loft_caps(result, feature, first, last, tol=1e-6):
                 explorer.Next()
                 off = _dot(_sub(p, frame.origin), frame.n)
                 assert abs(off) <= tol * max(1.0, *map(abs, p)), f"{feature}.{role}: vertex {p} is {off} off its plane"
+
+
+# --- M2b Task 5: split pieces (spec §8.8, "Split pieces") ---------------------------------------
+
+
+def assert_split_volume(before, after, rel=1e-9):
+    """A split adds faces only: the volume is unchanged (1e-9 relative)."""
+    a, b = exact_volume(before.shape), exact_volume(after.shape)
+    assert abs(b - a) <= rel * max(abs(a), 1.0), f"split changed the volume from {a} to {b}"
+
+
+def _points_on(face, n=7):
+    """Points of `face`, written here: its vertices, points along each of
+    its edges, and interior points of its UV box that lie on it."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+    from OCP.BRepClass import BRepClass_FaceClassifier
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt2d
+    from OCP.TopAbs import TopAbs_IN
+
+    from aicad.kernel.faces import edges_of, vertices_of
+
+    out = []
+    for v in vertices_of(face):
+        p = BRep_Tool.Pnt_s(v)
+        out.append((p.X(), p.Y(), p.Z()))
+    for edge in edges_of(face):
+        curve = BRepAdaptor_Curve(edge)
+        t0, t1 = curve.FirstParameter(), curve.LastParameter()
+        for i in range(n):
+            p = curve.Value(t0 + (t1 - t0) * i / (n - 1))
+            out.append((p.X(), p.Y(), p.Z()))
+    surface = BRepAdaptor_Surface(face)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    for i in range(1, n - 1):
+        for j in range(1, n - 1):
+            u, v = u0 + (u1 - u0) * i / (n - 1), v0 + (v1 - v0) * j / (n - 1)
+            if BRepClass_FaceClassifier(face, gp_Pnt2d(u, v), 1e-9).State() == TopAbs_IN:
+                p = surface.Value(u, v)
+                out.append((p.X(), p.Y(), p.Z()))
+    return out
+
+
+def assert_pieces_on_their_side(result, feature, plane, tol=1e-6):
+    """Every point of a `below` piece of `feature` has a signed distance
+    from `plane` (`(origin, unit n)`) of at most `tol`, of an `above` piece
+    at least `-tol`: the side by the piece's own points, where the kernel
+    classifies by centroid. Both sides have a piece."""
+    from aicad.refs.tags import Tag
+
+    origin, n = plane
+    for side in ("below", "above"):
+        keys = result.table.faces_with(Tag(feature, side))
+        assert keys, f"{feature} has no {side} piece"
+        for key in keys:
+            for p in _points_on(key.face):
+                d = _dot(_sub(p, origin), n)
+                assert (d <= tol) if side == "below" else (d >= -tol), f"{side} piece point {p} at {d} from the plane"
+
+
+def assert_pieces_cover_source(before, result, feature, rel=1e-9):
+    """Each face `feature` split is covered by its pieces: the faces of
+    `before` carrying exactly the tags T have the area of the pieces whose
+    sourced tags name exactly T (`Tag(feature, side, t)` for each t)."""
+    from aicad.kernel.faces import surface_props
+
+    def area(face):  # to OCCT's exact accuracy: the default is off by 1e-7 of a twisted loft side's B-spline
+        return surface_props(face).Mass()
+
+    groups: dict[frozenset, list] = {}
+    for key, tags in result.table.faces.items():
+        sources = frozenset(t.source for t in tags if t.feature == feature and t.source is not None)
+        if sources:
+            groups.setdefault(sources, []).append(key.face)
+    assert groups, f"{feature} made no pieces"
+    for sources, faces in groups.items():
+        pieces = sum(area(f) for f in faces)
+        source = sum(area(k.face) for k, tags in before.table.faces.items() if tags == sources)
+        # on a curved face the plane's section edge is an approximation (`Section.Approximation`) unless
+        # it is a line or circle: an oblique cut of a fillet's cylinder was 3e-9 of it apart (fuzz
+        # profile, seed 2, M2b Task 5), so 1e-7 there; `rel` for planar faces, whose edges are exact lines
+        tol = rel if all(is_planar(f) for f in faces) else 1e-7
+        assert abs(source - pieces) <= tol * max(source, 1.0), f"pieces of {sorted(map(str, sources))}: {pieces} != {source}"

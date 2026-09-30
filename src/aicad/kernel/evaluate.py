@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Loft, Revolve, Shell, _EdgeFeature
+from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
@@ -36,7 +36,7 @@ from aicad.kernel.ops import (
     DERIVED_ROLES, _instance_named, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes,
     loft_cut, moved, revolve_cut, shell,
 )
-from aicad.kernel import sweeps
+from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
@@ -229,6 +229,9 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (the cap is the groove's opening, which has no face)"
         if isinstance(feature, Loft) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the pocket's opening, which has no face)"
+        if isinstance(feature, Split) and ref.source is not None:
+            return (f"never produced ({feature} splits {_listed(str(r) for r in feature.faces)}; {ref.source} is not "
+                    "among them)")
         return f"never produced ({feature} made no {ref.role} face)"
     cause = faces.cause
     if (cause is feature and isinstance(feature, Revolve) and role == "side" and ref.key is not None
@@ -266,6 +269,12 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
         except ReferenceDiagnostic:
             pass
     return why
+
+
+def _listed(names) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Ref:
@@ -464,7 +473,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut"}
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split"}
 
 
 def _derived_op(feature) -> str | None:
@@ -738,6 +747,37 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
     return new if body is None else fuse(body, new, feature)
 
 
+def _label_order(tag: Tag) -> tuple:
+    """How a split lists the faces one ref names: by instance, then by path."""
+    return (-1 if tag.index is None else tag.index, str(tag))
+
+
+def _apply_split(feature: Split, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Split` (spec §3.4): every face its refs name (selectors resolved,
+    each ref at least one face) split along the plane of `at`, as the part
+    is now (a datum's frozen frame, an origin, or a planar face's flat
+    frame: nominal, else centroid; curved `not-planar`), in the part's own
+    coordinates. Each face is labelled for a `no-effect` by the tag it
+    carries that its ref names (`standoffs[2].side` for the pattern set
+    role `standoffs.side`, `body.side[+u]` for `body.side`)."""
+    if body is None:
+        raise ModelError(f"needs an existing body to split {feature.faces[0]}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    plane = _local_frame(body, datums, feature.at, feature, roles)
+    faces: list[tuple[str, FaceSet]] = []
+    for ref in feature.faces:
+        concrete = _concrete(body, ref, feature, roles)
+        found = _nonempty(resolve(body.table, concrete.tag))
+        tag = concrete.tag
+        labelled = []
+        for key in found:
+            named = sorted((t for t in body.table.faces[key] if t == tag or tag.matches(t)), key=_label_order)
+            labelled.append((named[0] if named else concrete.tag, key))
+        for named, key in sorted(labelled, key=lambda item: _label_order(item[0])):  # never the table's order
+            faces.append((str(named), FaceSet(found.ref, (key,), found.cause, found.history)))
+    return faceops.split_faces(body, faces, plane, feature, at_label=str(feature.at))
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -772,6 +812,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature)
+    if isinstance(feature, Split):
+        return _apply_split(feature, body, datums, roles)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,

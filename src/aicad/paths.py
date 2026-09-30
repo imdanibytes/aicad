@@ -8,8 +8,8 @@ feature, face, port or frame.
 - `enclosure.lid.plate` (a feature, a datum included)
 - `enclosure.lid.plate.top` (a face ref: a role of a feature; a Box's or
   Cylinder's canonical name too, `enclosure.lid.plate.end`)
-- `enclosure.shell.inner[enclosure.base.bottom]`, `enclosure.round.face[enclosure.a.top, enclosure.a.front]`
-  (a derived ref, in the bracket syntax of `str(Tag)`; the paths inside the
+- `enclosure.shell.inner[enclosure.base.bottom]`, `enclosure.round.face[enclosure.a.top, enclosure.a.front]`,
+  `post.split.below[post.stock.side[+u]]` (a derived ref, in the bracket syntax of `str(Tag)`; the paths inside the
   brackets are full paths from the root too, and may nest)
 - `enclosure.lid.hinge` (a port, forwarded or not)
 - from M2a (spec §5.2): `bookshelf.posts[2]` (a part-pattern instance),
@@ -24,7 +24,7 @@ feature, face, port or frame.
 What a bracket means comes from what precedes it, never from its content:
 after a part-pattern, feature-pattern or datum-pattern name it is an
 index, after a `side` role a sketch key, after a derived role
-(`inner`, `face`) its source paths.
+(`inner`, `face`, `below`, `above`) its source paths.
 
 So `resolve(root, str(x))` gives back `x` (or, for a ref, an equal one).
 Anything else is an `unknown-path` error naming close matches, and why
@@ -38,7 +38,7 @@ import difflib
 import re
 
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Loft, Revolve, Shell, _EdgeFeature
+from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -52,8 +52,10 @@ class UnknownPathError(AicadError):
 
 
 # The derived roles, by feature type: `role -> number of source refs`
-# (`Shell.inner(ref)`, `Fillet.between(a, b)` and `Chamfer.between(a, b)`).
-_DERIVED: tuple[tuple[type, dict[str, int]], ...] = ((Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}))
+# (`Shell.inner(ref)`, `Fillet.between(a, b)` and `Chamfer.between(a, b)`, `Split.below(ref)` and
+# `Split.above(ref)`).
+_DERIVED: tuple[tuple[type, dict[str, int]], ...] = (
+    (Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}), (Split, {"below": 1, "above": 1}))
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _INDEX = re.compile(r"\d+")
@@ -204,7 +206,7 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
     if name not in _role_names(feature):
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
-        return Ref(feature, name, index=index)
+        return getattr(feature, name) if isinstance(feature, Split) else Ref(feature, name, index=index)
     if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft)):
         raise _NotThere(f"{owner}.{name} takes no [...]: only an operation's side takes a key, as in side[+u]")
     if isinstance(feature, Loft) and not feature.keyed:

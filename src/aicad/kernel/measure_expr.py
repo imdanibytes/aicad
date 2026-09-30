@@ -40,7 +40,10 @@ What each name measures (all in world coordinates, as placed):
   `not-measurable`); of a datum and a part or face set, the distance from
   the datum's unbounded plane (0 when it crosses the plane).
   `angle(a, b)`: between the normals of two planar face sets or datums
-  (0..180deg), or the axes of two cylinder sets (0..90deg). `bbox(x)` (a part or face
+  (0..180deg), or the axes of two cylinder sets (0..90deg), or a cone's
+  normal and a plane or datum square to its axis (a circle taper reads
+  90deg - taper against the end it narrows toward, as a tapered planar
+  side does). `bbox(x)` (a part or face
   set), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
 
@@ -60,8 +63,11 @@ from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
+from OCP.BRepLProp import BRepLProp_SLProps
+from OCP.BRepTools import BRepTools
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.Standard import Standard_Failure
+from OCP.TopAbs import TopAbs_REVERSED
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef
@@ -411,9 +417,13 @@ class _Evaluator:
 
     def fn_angle(self, a: _Target, b: _Target):
         kinds = [_kind(t) for t in (a, b)]
-        if kinds[0] is None or kinds[0] != kinds[1]:
-            shown = "; ".join(f"{t.name} is {k or t.what}" for t, k in zip((a, b), kinds))
-            raise NotMeasurable(f"angle() needs two planar faces or two cylinders; {shown}")
+        if sorted(kinds, key=str) == ["conical", "planar"]:
+            cone, plane = (a, b) if kinds[0] == "conical" else (b, a)
+            return _q(_cone_angle(cone, plane), "angle"), None
+        if kinds[0] is None or kinds[0] != kinds[1] or kinds[0] == "conical":
+            shown = "; ".join(f"{t.name} is {_surface_text(t)}" for t in (a, b))
+            raise NotMeasurable(f"angle() needs two planar faces or two cylinders (or a cone and a plane square to "
+                                f"its axis); {shown}")
         if kinds[0] == "planar":
             u, v = (t.frame.n if t.frame is not None else _planes(t.faces, t.name) for t in (a, b))
             cos = sum(x * y for x, y in zip(u, v))
@@ -527,14 +537,58 @@ def _surface_type(face):
 
 
 def _kind(target: _Target) -> str | None:
-    """"planar" or "cylindrical" when every face of a face set is (a datum
-    is planar), else None."""
+    """"planar", "cylindrical" or "conical" when every face of a face set
+    is (a datum is planar), else None."""
     if target.frame is not None:
         return "planar"
     if target.part is not None:
         return None
     types = {_surface_type(f) for f in target.faces}
-    return {GeomAbs_Plane: "planar", GeomAbs_Cylinder: "cylindrical"}.get(types.pop()) if len(types) == 1 else None
+    kinds = {GeomAbs_Plane: "planar", GeomAbs_Cylinder: "cylindrical", GeomAbs_Cone: "conical"}
+    return kinds.get(types.pop()) if len(types) == 1 else None
+
+
+_SURFACE_TEXT = {GeomAbs_Plane: "planar", GeomAbs_Cylinder: "cylindrical", GeomAbs_Cone: "conical",
+                 GeomAbs_Sphere: "spherical", GeomAbs_Torus: "toroidal"}
+
+
+def _surface_text(target: _Target) -> str:
+    """What a target is, for a message: a part, a frame, or its faces'
+    surface kind (`planar`, `conical`, `curved (freeform)`, `faces of
+    mixed kinds`), never only "a face set"."""
+    if target.part is not None or target.frame is not None:
+        return target.what
+    types = {_surface_type(f) for f in target.faces}
+    if len(types) != 1:
+        return f"faces of mixed kinds ({', '.join(sorted(_SURFACE_TEXT.get(t, 'freeform') for t in types))})"
+    return _SURFACE_TEXT.get(types.pop(), "curved (freeform)")
+
+
+def _cone_angle(cone: _Target, plane: _Target) -> float:
+    """The angle (deg) between a cone's outward normal and a plane's normal
+    square to the cone's axis: the same all round the cone, so a circle
+    taper reads back as a planar tapered side does (90deg - taper against
+    the `end` it narrows toward). A plane at another angle, or cone faces
+    that disagree, is not measurable."""
+    n = plane.frame.n if plane.frame is not None else _planes(plane.faces, plane.name)
+    angles = []
+    for face in cone.faces:
+        axis = BRepAdaptor_Surface(face).Cone().Axis().Direction()
+        if abs(abs(_dot(n, (axis.X(), axis.Y(), axis.Z()))) - 1) > _TOL:
+            raise NotMeasurable(f"{plane.name} is not square to the axis of {cone.name}, so the angle varies around "
+                                f"the cone; measure against a plane or datum square to its axis (its start or end)")
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+        props = BRepLProp_SLProps(BRepAdaptor_Surface(face), (u0 + u1) / 2, (v0 + v1) / 2, 1, 1e-9)
+        if not props.IsNormalDefined():
+            raise NotMeasurable(f"{cone.name} has no normal at its middle (its apex)")
+        d = props.Normal()
+        sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+        cos = sign * _dot(n, (d.X(), d.Y(), d.Z()))
+        angles.append(math.degrees(math.acos(max(-1.0, min(1.0, cos)))))
+    if max(angles) - min(angles) > 1e-9:
+        shown = ", ".join(f"{a:g}deg" for a in sorted(set(round(a, _DIGITS) for a in angles)))
+        raise AmbiguousMeasure(f"{cone.name} has cones at different angles to {plane.name}: {shown}; measure one")
+    return angles[0]
 
 
 def _distinct(vectors: list[tuple]) -> list[tuple]:

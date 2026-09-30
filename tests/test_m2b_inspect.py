@@ -94,10 +94,10 @@ def test_a_keyed_loft_lists_its_roles_as_an_extrude_does(scene, capsys):
     lines = inspect(capsys, "Tray", "transition")
     assert lines[:3] == [f"feature tray.transition (Loft)  {line('self.transition = Loft(')}",
                          "  roles  start, end, side; also side[±u], side[±v]",
-                         "  args  sections=2 ruled=false"]
+                         "  args  sections=2 ruled=true"]  # a two-section loft is built ruled
     assert "  face tray.transition.side[+u]  n (0.949, 0, 0.316)" in lines
     unkeyed = inspect(capsys, "Funnel", "transition")
-    assert unkeyed[1:3] == ["  roles  start, end, side", "  args  sections=2 ruled=false"]
+    assert unkeyed[1:3] == ["  roles  start, end, side", "  args  sections=2 ruled=true"]
     assert unkeyed[-1] == "  face funnel.transition.side  4 faces  curved"
 
 
@@ -136,7 +136,7 @@ def test_the_tree_keys_of_the_m2b_features():
     assert knob["type"] == "Revolve" and knob["roles"] == ["side[0]", "side[1]", "side[2]", "side[3]"]
     assert knob["axis"] == "v" and knob["angle"] == {"value": 360.0, "unit": "deg"} and "offset" not in knob
     tray = _features("Tray")["transition"]
-    assert tray["type"] == "Loft" and tray["ruled"] is False and tray["sections"] == 2
+    assert tray["type"] == "Loft" and tray["ruled"] is True and tray["sections"] == 2
     assert tray["roles"] == ["start", "end", "side[+u]", "side[-u]", "side[+v]", "side[-v]"]
     assert _features("Funnel")["transition"]["roles"] == ["start", "end", "side"]
     assert _features("Pin")["shank"]["taper"] == {"value": 5.0, "unit": "deg"}

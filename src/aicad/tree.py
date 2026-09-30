@@ -113,7 +113,8 @@ def feature_args(feature: Feature) -> dict:
     """The arguments that shape an M2b feature, as the tree records them
     (additive, spec §4.3): an `Extrude`'s `taper` when not zero; a
     `Revolve`'s `axis` (`"u"` or `"v"`), its `offset` when not zero, and
-    its `angle`; a `Loft`'s `sections` (the count) and `ruled`; a `Split`'s
+    its `angle`; a `Loft`'s `sections` (the count) and its effective `ruled`
+    (a two-section loft is always built ruled, so it reads true); a `Split`'s
     plane `at` and a `Draft`'s `angle` and `neutral` (paths). Angles and
     lengths are quantities; `{}` for any other feature."""
     if isinstance(feature, Extrude):
@@ -125,7 +126,7 @@ def feature_args(feature: Feature) -> dict:
         out["angle"] = _q(feature.angle, "deg")
         return out
     if isinstance(feature, Loft):
-        return {"sections": len(feature.sections), "ruled": feature.ruled}
+        return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
     if isinstance(feature, Split):
         return {"at": str(feature.at)}
     if isinstance(feature, Draft):

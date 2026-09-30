@@ -7,6 +7,7 @@ surviving tag on its original plane, and move volume the right way."""
 import functools
 import math
 import os
+import re
 import sys
 
 import pytest
@@ -786,6 +787,92 @@ def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
                                             r".*cannot be tightened \(a vertex is 0\.2mm off its curve\)") as exc:
         ops._require_tight(part.shape, shape, "shell2", "shell failed")
     assert exc.value.code == "feature-failed"
+
+
+def test_a_loose_edge_whose_vertex_lies_past_its_tolerance_is_not_stretched_to_it():
+    """Tightening moves an edge's ends only across the gap its tolerance
+    covers (review M6): with the last vertex slid 1mm further along the
+    edge's own line (still on the curve, so not caught as off it), the
+    edge would be stretched over geometry nobody built. Refused, saying so."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.gp import gp_Vec
+    from OCP.TopExp import TopExp
+
+    from aicad.kernel import ops, tighten
+
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for key in part.table.faces_with(planar_tags(part)[0]):
+        removed.Append(key.face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    shape = raw.Shape()
+    (edge,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    curve = BRepAdaptor_Curve(edge)
+    d = curve.DN(curve.LastParameter(), 1)
+    d.Normalize()
+    vertex = TopExp.LastVertex_s(edge)
+    BRep_Builder().UpdateVertex(vertex, BRep_Tool.Pnt_s(vertex).Translated(d.Multiplied(1.0)),
+                                BRep_Tool.Tolerance_s(vertex))
+    why = tighten.tighten_loose_edges(part.shape, shape, ops.LOOSE_EDGE)
+    assert why is not None and re.fullmatch(
+        r"its end vertex lies 1\.\d+mm along its curve from the curve's end, more than its 0\.3\d+mm tolerance covers",
+        why), why
+
+
+def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
+    """The tolerances updated after tightening are those of the faces
+    around the repaired edge, which can share edges and vertices with the
+    solid being shelled (review M7). If the update raised one of those, it
+    is put back and the edge refused: the input stays as it was."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepLib import BRepLib
+    from OCP.TopExp import TopExp
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.ShapeFix import ShapeFix_ShapeTolerance
+    from OCP.TopAbs import TopAbs_EDGE
+
+    from aicad.kernel import ops, tighten
+
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for key in part.table.faces_with(planar_tags(part)[0]):
+        removed.Append(key.face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    shape = raw.Shape()
+    # this shell's faces around the loose edge are all new; to stand for an input that shares one of
+    # their edges, `before` is such an edge (one not on the loose edge's vertices)
+    (loose,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    ends = [TopExp.FirstVertex_s(loose), TopExp.LastVertex_s(loose)]
+    around = tighten.faces_of_edges(shape).FindFromKey(loose)
+    edge = next(e for f in around for e in edges_of(f)
+                if not any(TopExp.FirstVertex_s(e).IsSame(v) or TopExp.LastVertex_s(e).IsSame(v) for v in ends))
+    was = BRep_Tool.Tolerance_s(edge)
+
+    class Loosening:
+        SameRange_s = staticmethod(BRepLib.SameRange_s)
+        SameParameter_s = staticmethod(BRepLib.SameParameter_s)
+
+        @staticmethod
+        def UpdateTolerances_s(around, flag):  # noqa: N802 - OCCT's name
+            BRepLib.UpdateTolerances_s(around, flag)
+            ShapeFix_ShapeTolerance().SetTolerance(around, 0.05, TopAbs_EDGE)  # every edge, the input's too
+
+    monkeypatch.setattr(tighten, "BRepLib", Loosening)
+    assert tighten.tighten_loose_edges(edge, shape, ops.LOOSE_EDGE) == (
+        "tightening it would loosen an edge or vertex the solid being shelled already had")
+    assert BRep_Tool.Tolerance_s(edge) == was
 
 
 def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():

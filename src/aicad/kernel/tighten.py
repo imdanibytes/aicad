@@ -34,6 +34,8 @@ from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_
 from OCP.BRepLib import BRepLib
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.GCPnts import GCPnts_AbscissaPoint
+from OCP.GeomAdaptor import GeomAdaptor_Curve
 from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
 from OCP.ShapeFix import ShapeFix_ShapeTolerance
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
@@ -123,6 +125,18 @@ def _extend(edge, faces, builder: BRep_Builder) -> str | None:
     t1, t2 = params
     if not t1 < t2:
         return "its vertices are out of order on its curve"
+    # each end moves only across the gap the edge's tolerance already covers (measured along the
+    # curve): further would stretch or cut the edge over geometry nobody built. Not only outward: in
+    # the loose shells found the line overshoots one vertex while stopping short of the other
+    # (`shell_leaves_a_loose_edge`: 0.077mm in at the start, 0.29mm out at the end, tolerance 0.31mm)
+    tolerance = BRep_Tool.Tolerance_s(edge)
+    adaptor = GeomAdaptor_Curve(curve3d)
+    for end, (p, q) in (("start", (a, t1)), ("end", (b, t2))):
+        lo, hi = min(p, q), max(p, q)
+        reach = GCPnts_AbscissaPoint.Length_s(adaptor, lo, hi) if hi > lo else 0.0
+        if reach > tolerance:
+            return (f"its {end} vertex lies {reach:.3g}mm along its curve from the curve's {end}, more than its "
+                    f"{tolerance:.3g}mm tolerance covers")
     curve = BRepAdaptor_Curve(edge)
     follow = []  # faces whose pcurve follows the 3D curve parameter for parameter: extended with it
     for face in faces:
@@ -188,7 +202,28 @@ def tighten_loose_edges(before, after, limit: float) -> str | None:
                 if not seen.Contains(face):
                     seen.Add(face)
                     builder.Add(around, face)
-    # the vertices were reset to ON_CURVE: raise each to what its edges need
-    # (only the faces around them, so no shape of `before` is touched)
+    # the vertices were reset to ON_CURVE: raise each to what its edges need, on the faces around
+    # them only. Those faces can share edges and vertices with `before` (the input, which may be
+    # used again): UpdateTolerances must not loosen one of them, so any it raised is put back and
+    # the edge is left loose (refused)
+    shared = []
+    for kind in (TopAbs_EDGE, TopAbs_VERTEX):
+        found = ShapeMap()
+        TopExp.MapShapes_s(around, kind, found)
+        for i in range(1, found.Extent() + 1):
+            sub = found.FindKey(i)
+            if theirs.Contains(sub):
+                shared.append((sub, _tolerance(sub)))
     BRepLib.UpdateTolerances_s(around, False)
+    raised = [(sub, was) for sub, was in shared if _tolerance(sub) > was]
+    if raised:
+        fix = ShapeFix_ShapeTolerance()
+        for sub, was in raised:
+            fix.SetTolerance(sub, was, sub.ShapeType())  # that shape only, not an edge's vertices
+        return "tightening it would loosen an edge or vertex the solid being shelled already had"
     return None
+
+
+def _tolerance(shape) -> float:
+    """The tolerance of an edge or vertex."""
+    return BRep_Tool.Tolerance_s(TopoDS.Edge(shape) if shape.ShapeType() == TopAbs_EDGE else TopoDS.Vertex(shape))

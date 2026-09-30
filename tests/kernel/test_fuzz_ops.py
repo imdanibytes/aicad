@@ -578,6 +578,30 @@ REGRESSIONS = {
          ("revolve", 0.7529009947625582, 0.5869120350296734, 1.9160941707190988, 492), ("hole", 0.2, 0.2, 0.5, 0),
          ("shell", 0.2, 0.2, 0.5, 0)],
     ),
+    # Shells OCCT leaves with a mis-ranged loose edge that tightening repairs, each program completing
+    # every step (review M8: a hunt of 800 programs of 1-3 holes and revolves then 2 shells,
+    # random.Random("m2b-hardfix-hunt"), found 6 such shells, none refused as loose). The first
+    # tightens its second shell, on a body already shelled; the others their first (the hunt's
+    # second shell after it, refused for another reason, is left off).
+    "shell_tightened_after_a_shell": (
+        (45.28729827315105, 45.586897683312536, 23.971495699163192),
+        [("hole", 0.32763004488948, 0.2981890134779851, 3.1769466333106378, 901),
+         ("revolve", 0.5386259422311437, 0.5261428630226672, 3.1512638886028883, 553),
+         ("shell", 0.7795728412979122, 0.7310584871636556, 3.2690493488818344, 428),
+         ("shell", 0.637448525186622, 0.6902247475102568, 0.9922082961389368, 884)],
+    ),
+    "shell_tightened_after_two_revolves": (
+        (33.15304317025564, 50.85337738771422, 21.35320865455708),
+        [("revolve", 0.5491423240001685, 0.5741666227917266, 2.32879771633643, 83),
+         ("revolve", 0.20479800535866538, 0.7607849315706869, 2.317102571784372, 164),
+         ("shell", 0.5747874096194864, 0.5614472335051067, 1.2423937754896297, 992)],
+    ),
+    "shell_tightened_after_a_hole_and_a_revolve": (
+        (44.83780095788555, 29.326062322028626, 33.26469443570467),
+        [("hole", 0.5373557262872879, 0.40096004552316233, 0.8089085058465513, 21),
+         ("revolve", 0.29197711912991653, 0.3368673812559265, 2.9802234683834063, 45),
+         ("shell", 0.583273281107011, 0.437812517391689, 1.488802452976786, 977)],
+    ),
     # M2b drafts (pick 0: base.back tilted about its bottom edge; then split across; then its below
     # piece drafted again about the crease, the split's own edge; a hole; base.right about its edge)
     "draft_planar_and_piece_baseline": (
@@ -629,7 +653,8 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
             "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
             "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline",
-            "shell_leaves_a_loose_edge", "split_of_a_face_with_tolerance_gaps",
+            "shell_leaves_a_loose_edge", "split_of_a_face_with_tolerance_gaps", "shell_tightened_after_a_shell",
+            "shell_tightened_after_two_revolves", "shell_tightened_after_a_hole_and_a_revolve",
             "frame_made_on_a_drafted_face_outlives_a_later_draft"]
 
 
@@ -755,6 +780,27 @@ def test_shells_whose_distance_cannot_be_measured_are_refused(monkeypatch):
     monkeypatch.setattr(OCP.BRepExtrema, "BRepExtrema_DistShapeShape", Unmeasured)
     with pytest.raises(KernelOpError, match=r"distance from the body's own surface cannot be measured"):
         shell(body, body.ref("a", "left", None), 1.5, "shell1")
+
+
+@pytest.mark.parametrize("name", ["shell_tightened_after_a_shell", "shell_tightened_after_two_revolves",
+                                  "shell_tightened_after_a_hole_and_a_revolve"])
+def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
+    """Each of these programs has a shell whose raw result is loose
+    (an edge above `LOOSE_EDGE`) and that `_require_tight` tightens and
+    keeps; `run_program` then checks it (`assert_tight`, the invariants)."""
+    from aicad.kernel import ops, tighten
+
+    outcomes, require_tight = [], ops._require_tight
+
+    def watched(before, after, feature, head):
+        loose = bool(tighten.loose_edges(after, ops.LOOSE_EDGE))
+        require_tight(before, after, feature, head)
+        outcomes.append((feature, loose))
+
+    monkeypatch.setattr(ops, "_require_tight", watched)
+    program = REGRESSIONS[name]
+    assert run_program(program) == len(program[1])
+    assert any(loose for _, loose in outcomes), outcomes
 
 
 def test_a_loose_edge_that_is_not_mis_ranged_is_refused():

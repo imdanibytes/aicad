@@ -49,6 +49,8 @@ class SketchFace:
     primitive: tuple[str, Mapping[str, float]] | None = None
     # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon or a path
     closed_inradius: float | None = field(default=None, repr=False)
+    # a path's convex arcs, `(key, radius, "fillet" | "arc")`: an inward taper shrinks each to a point at its radius
+    convex_arcs: tuple = field(default=(), repr=False)
 
     @cached_property
     def inradius(self) -> float:
@@ -74,7 +76,19 @@ class SketchFace:
             self.frame.transformed(trsf),
             self.primitive,
             self.closed_inradius,
+            self.convex_arcs,
         )
+
+    @property
+    def closing_arc(self) -> tuple | None:
+        """`(key, radius, noun)` of the convex arc (a path's fillet or arc)
+        whose vanishing is where an inward taper closes the section: the
+        smallest, when the inradius is its radius (to the bisection's
+        1e-4 mm); None when the section closes some other way."""
+        if not self.convex_arcs:
+            return None
+        smallest = min(self.convex_arcs, key=lambda arc: arc[1])
+        return smallest if abs(self.inradius - smallest[1]) <= 2e-4 + 1e-9 * smallest[1] else None
 
 
 def _wires_and_edges(face: TopoDS_Face, d: float, join) -> tuple[int, int] | None:
@@ -150,14 +164,16 @@ def _arc(frame: Frame, a: Point2, mid: Point2, b: Point2) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, a), _pnt(frame, mid), _pnt(frame, b)).Value()).Edge()
 
 
-def _path_edge(frame: Frame, entry: tuple) -> TopoDS_Edge:
+def _path_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     """One segment of a `path` sketch (`core.sketch_path`: `(key, "line",
     (a, b))` or `(key, "arc", (a, mid, b), centre, radius, ccw)`), as
-    `GC_MakeSegment` or a three-point `GC_MakeArcOfCircle`."""
+    `GC_MakeSegment` or a three-point `GC_MakeArcOfCircle`; a failure is
+    named by the side the segment sweeps (`owner.side[key]`)."""
     points = [_pnt(frame, p) for p in entry[2]]
     curve = GC_MakeSegment(*points) if entry[1] == "line" else GC_MakeArcOfCircle(*points)
     if not curve.IsDone():
-        raise AicadError(f"path sketch: segment {entry[0]} could not be made", code="feature-failed")
+        raise AicadError(f"{owner}.side[{entry[0]}]: the kernel could not make this path segment's {entry[1]} edge",
+                         code="feature-failed")
     return BRepBuilderAPI_MakeEdge(curve.Value()).Edge()
 
 
@@ -166,7 +182,9 @@ def _polygon(points) -> list[tuple[Key, Point2, Point2]]:
     return [(i, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
 
 
-def _edges(kind: str, dims: Mapping[str, object], frame: Frame) -> list[tuple[Key, TopoDS_Edge]]:
+def _edges(
+    kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch",
+) -> list[tuple[Key, TopoDS_Edge]]:
     """The boundary edges in order, counterclockwise about `frame.n`."""
     if kind == "rect":
         a, b = float(dims["du"]) / 2, float(dims["dv"]) / 2
@@ -194,18 +212,19 @@ def _edges(kind: str, dims: Mapping[str, object], frame: Frame) -> list[tuple[Ke
             ("flat", _line(frame, (half, flat), (-half, flat))),
         ]
     if kind == "path":
-        return [(entry[0], _path_edge(frame, entry)) for entry in dims["segments"]]
+        return [(entry[0], _path_edge(frame, entry, owner)) for entry in dims["segments"]]
     raise AicadError(f"unknown sketch kind {kind!r}", code="feature-failed")
 
 
-def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFace:
+def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch") -> SketchFace:
     """The face of a `kind` sketch (`rect`, `circle`, `slot`, `polygon`,
     `d_shape`, `path`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
-    plane, its normal along `frame.n`."""
+    plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
+    names a segment the kernel cannot make (`plate.rail.side[crown]`)."""
     try:
         wire = BRepBuilderAPI_MakeWire()
         edges: dict[Key, TopoDS_Edge] = {}
-        for key, edge in _edges(kind, dims, frame):
+        for key, edge in _edges(kind, dims, frame, owner):
             wire.Add(edge)
             if not wire.IsDone():
                 raise AicadError(f"{kind} sketch: edge {key!r} does not join the wire", code="feature-failed")
@@ -219,7 +238,12 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFa
     except Exception as err:
         raise AicadError(f"{kind} sketch failed: {type(err).__name__}", code="feature-failed") from err
     primitive = (kind, dict(dims)) if kind in ("rect", "circle") else None
-    return SketchFace(face, edges, frame, primitive, inradius_of(kind, dims))
+    convex = ()
+    if kind == "path":  # stored counterclockwise: an arc turning counterclockwise bulges out
+        fillets = set(dims.get("fillets", ()))
+        convex = tuple((e[0], e[4], "fillet" if e[0] in fillets else "arc")
+                       for e in dims["segments"] if e[1] == "arc" and e[5])
+    return SketchFace(face, edges, frame, primitive, inradius_of(kind, dims), convex)
 
 
 def closing_depth(sf: SketchFace, taper: float) -> float | None:

@@ -534,7 +534,7 @@ def placement_frame(
 def _sketch_face(feature: Extrude, frame: Frame):
     sketch = feature.sketch
     try:
-        return sketch_face(sketch.kind, sketch.dims, frame)
+        return sketch_face(sketch.kind, sketch.dims, frame, owner=str(feature))
     except AicadError as err:
         raise KernelOpError(feature, err.message, code=err.code) from err
 

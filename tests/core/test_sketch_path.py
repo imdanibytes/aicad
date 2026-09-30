@@ -71,6 +71,31 @@ def test_close_adds_no_line_when_the_path_is_back_at_its_start():
     assert s.keys == (0, 1, 2)
 
 
+def test_close_fillet_rounds_the_start_corner_after_the_closing_line():
+    s = Sketch.path().line_to(P(20, 0)).line_to(P(20, 10)).close(key="back", fillet=2 * mm)
+    assert s.keys == (0, 1, "back", "fillet[0]")
+    fillet = seg(s, "fillet[0]")
+    assert fillet[4] == pytest.approx(2.0)
+    # the start corner, between the closing line (from (20, 10) to (0, 0)) and segment 0, is rounded
+    assert segments(s)[0][1][0] > 0.1
+
+
+def test_close_fillet_on_a_path_already_back_at_its_start():
+    s = Sketch.path().line_to(P(20, 0)).line_to(P(20, 10)).line_to(P(0, 0)).close(fillet=1 * mm)
+    assert s.keys == (0, 1, 2, "fillet[0]")
+
+
+def test_close_fillet_where_a_fillet_already_is_is_invalid_sketch():
+    err = _sketch_error(lambda: Sketch.path().line_to(P(20, 0)).line_to(P(20, 10)).line_to(P(0, 0))
+                        .fillet(1 * mm).close(fillet=2 * mm))
+    assert str(err) == "path fillet[1]: the corner at the start already has fillet[0]"
+
+
+def test_close_fillet_must_be_positive():
+    err = _sketch_error(lambda: Sketch.path().line_to(P(20, 0)).line_to(P(20, 10)).close(fillet=0 * mm))
+    assert str(err) == "path fillet[0]: radius 0mm must be > 0"
+
+
 def test_close_can_key_its_line():
     s = Sketch.path().line_to(P(10, 0)).line_to(P(10, 10)).close(key="back")
     assert s.keys == (0, 1, "back")
@@ -206,35 +231,79 @@ def test_mirror_v_makes_a_symmetric_outline_from_its_half():
          .line_to(P(10, 5))
          .line_to(P(0, 8), key="top")
          .mirror("v"))
-    assert s.keys == ("foot", 1, "top", "mirror[top]", "mirror[1]", "mirror[foot]")
+    # the foot, square to the mirror line, is merged with its mirror image: one segment, one key
+    assert s.keys == ("foot", 1, "top", "mirror[top]", "mirror[1]")
     segs = segments(s)
+    assert segs["foot"][1:] == ((-10.0, 0.0), (10.0, 0.0))
     assert segs["mirror[top]"][1:] == ((0.0, 8.0), (-10.0, 5.0))
     assert segs["mirror[1]"][1:] == ((-10.0, 5.0), (-10.0, 0.0))
-    assert segs["mirror[foot]"][1:] == ((-10.0, 0.0), (0.0, 0.0))
 
 
 def test_mirror_u_reflects_v():
     s = Sketch.path(start=P(0, 0)).line_to(P(0, 10)).line_to(P(6, 0)).mirror("u")
-    assert s.keys == (0, 1, "mirror[1]", "mirror[0]")
+    assert s.keys == (0, 1, "mirror[1]")
     ends = {k: frozenset(x[1:]) for k, x in segments(s).items()}
-    assert ends == {0: {(0.0, 0.0), (0.0, 10.0)}, 1: {(0.0, 10.0), (6.0, 0.0)},
-                    "mirror[1]": {(6.0, 0.0), (0.0, -10.0)}, "mirror[0]": {(0.0, -10.0), (0.0, 0.0)}}
+    assert ends == {0: {(0.0, -10.0), (0.0, 10.0)}, 1: {(0.0, 10.0), (6.0, 0.0)},
+                    "mirror[1]": {(6.0, 0.0), (0.0, -10.0)}}
 
 
 def test_mirror_keeps_arcs_turning_the_same_way():
-    s = Sketch.path(start=P(0, 0)).line_to(P(10, 0)).arc_to(P(0, 10), radius=10 * mm, key="crown").mirror("v")
+    # the crown's centre (0, 5) is off the v axis, so it is copied, turning counterclockwise too
+    s = (Sketch.path(start=P(0, 0)).line_to(P(10, 0)).line_to(P(10, 5))
+         .arc_to(P(0, 10), through=P(5, 5 + 5 * math.sqrt(2) / 2 + 2.5), key="crown").mirror("v"))
     arc, twin = seg(s, "crown"), seg(s, "mirror[crown]")
     assert arc[5] is True and twin[5] is True
-    approx_pt(arc[3], (0.0, 0.0))
-    approx_pt(twin[3], (0.0, 0.0))
+    approx_pt(twin[3], (-arc[3][0], arc[3][1]))
     approx_pt(twin[2][0], (0.0, 10.0))
-    approx_pt(twin[2][-1], (-10.0, 0.0))
+    approx_pt(twin[2][-1], (-10.0, 5.0))
+
+
+def test_an_arc_centred_on_the_mirror_line_is_merged_with_its_image():
+    s = Sketch.path(start=P(0, 0)).line_to(P(10, 0)).arc_to(P(0, 10), radius=10 * mm, key="crown").mirror("v")
+    assert s.keys == (0, "crown")
+    crown = seg(s, "crown")
+    approx_pt(crown[3], (0.0, 0.0))
+    assert crown[4] == pytest.approx(10.0) and crown[5] is True
+    approx_pt(crown[2][0], (10.0, 0.0))
+    approx_pt(crown[2][1], (0.0, 10.0))  # its middle is on the mirror line: half a turn in all
+    approx_pt(crown[2][-1], (-10.0, 0.0))
+    assert segments(s)[0][1:] == ((-10.0, 0.0), (10.0, 0.0))
+
+
+def test_a_line_just_off_square_is_not_merged():
+    s = Sketch.path().line_to(P(10, 0.01)).line_to(P(0, 8)).mirror("v")
+    assert s.keys == (0, 1, "mirror[1]", "mirror[0]")
+
+
+def test_a_one_arc_half_centred_on_the_line_would_be_a_circle_and_is_invalid_sketch():
+    err = _sketch_error(lambda: Sketch.path(start=P(0, -5)).arc_to(P(0, 5), radius=5 * mm, key="rim").mirror("v"))
+    assert str(err) == ('path segment rim and its mirror image make a whole circle: '
+                        "use Sketch.circle")
+
+
+def test_an_arc_centred_on_the_line_turning_past_it_is_invalid_sketch():
+    # centred on the axis at (0, 0), from (0, -5) round through (5, 0) past (0, 5) to (-3, 4)
+    err = _sketch_error(lambda: Sketch.path(start=P(0, -5)).arc_to(P(-3, 4), through=P(5, 0), key="rim")
+                        .line_to(P(0, 8)).mirror("v"))
+    assert str(err) == ('path segment rim turns half a circle or more about a centre on the mirror line u = 0, '
+                        "so it meets its mirror image")
+
+
+def test_a_fillet_at_a_merged_seam_is_invalid_sketch():
+    # the last segment runs square into the mirror line, so there is no corner there once merged
+    err = _sketch_error(lambda: Sketch.path().line_to(P(10, 0)).line_to(P(10, 5)).line_to(P(0, 5), key="top")
+                        .fillet(1 * mm).mirror("v"))
+    assert str(err) == ("path fillet[0]: segment top meets its mirror image in a straight line across the mirror "
+                        "line; there is no corner to round")
 
 
 def test_mirror_copies_fillets_as_mirror_fillet_i():
     s = (Sketch.path(start=P(0, 0)).line_to(P(10, 0)).fillet(1 * mm).line_to(P(10, 5)).line_to(P(0, 5))
          .mirror("v"))
-    assert "fillet[0]" in s.keys and "mirror[fillet[0]]" in s.keys
+    # both ends merged across the line; the fillet's copy sits between mirror[1] and the merged foot
+    assert s.keys == (0, "fillet[0]", 1, 2, "mirror[1]", "mirror[fillet[0]]")
+    approx_pt(seg(s, "mirror[fillet[0]]")[3], (-9.0, 1.0))
+    assert segments(s)[2][1:] == ((10.0, 5.0), (-10.0, 5.0))
 
 
 def test_a_fillet_at_the_mirror_line_rounds_across_it():
@@ -267,7 +336,9 @@ def test_a_path_sketch_on_an_extrude_names_mirror_and_fillet_sides():
                 Sketch.path().line_to(P(10, 0), key="foot").fillet(1 * mm).line_to(P(0, 8)).mirror("v"), 20 * mm)
 
     r = Rail().record()
-    assert str(r.rail.side["mirror[foot]"]) == "rail.rail.side[mirror[foot]]"
+    assert str(r.rail.side["mirror[1]"]) == "rail.rail.side[mirror[1]]"
+    with pytest.raises(UnknownRoleError):
+        r.rail.side["mirror[foot]"]  # merged into foot, square to the mirror line
     assert str(r.rail.side["fillet[0]"]) == "rail.rail.side[fillet[0]]"
     assert str(r.rail.side[1]) == "rail.rail.side[1]"
     with pytest.raises(UnknownRoleError):

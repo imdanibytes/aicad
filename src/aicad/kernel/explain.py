@@ -216,13 +216,21 @@ def explain_taper(sf, depth: float, taper: float, *, through: bool = False) -> s
     `depth` (mm): its taper closes the section first (spec §5.5):
     `taper 10deg closes a 40mm section 113.4mm from its start; depth is
     150mm`. The section is named by its width at closing, twice its
-    inradius. With `through`, `depth` is how far a through cut must reach
-    (the far side of the body): `...; a through cut needs 26mm`. None when
-    the taper does not close within `depth`."""
+    inradius; a path whose smallest convex fillet or arc vanishes first
+    names it instead (`taper 2deg: the 3mm fillet at toe closes at
+    85.91mm from its start; depth is 90mm`). With `through`, `depth` is
+    how far a through cut must reach (the far side of the body): `...; a
+    through cut needs 26mm`. None when the taper does not close within
+    `depth`."""
     closes = closing_depth(sf, taper)
     if closes is None or depth < closes:
         return None
     need = f"a through cut needs {_length(depth)}" if through else f"depth is {_length(depth)}"
+    arc = sf.closing_arc
+    if arc is not None:  # a path closes where its smallest convex fillet or arc shrinks to a point
+        key, radius, noun = arc
+        at = f"at {key}" if noun == "fillet" else str(key)
+        return f"taper {taper:g}deg: the {radius:g}mm {noun} {at} closes at {_length(closes)} from its start; {need}"
     return f"taper {taper:g}deg closes a {_length(2 * sf.inradius)} section {_length(closes)} from its start; {need}"
 
 

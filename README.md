@@ -183,7 +183,7 @@ Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or 
 | `Sketch.slot(length, width)` | +u, -u, +v, -v |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
-| `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy. Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), .tangent_arc_to(p), .fillet(r), then .close() or .mirror("v"); points relative to the sketch origin |
+| `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), .tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 
 Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y, z=0*mm, turn=0*deg)`, `.at_each(poses)`.
 

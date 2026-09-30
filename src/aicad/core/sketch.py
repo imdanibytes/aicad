@@ -264,5 +264,4 @@ class Sketch(Placeable):
         `mirror("v")` returns the sketch. Keys: each segment's `key=`, else
         its index; `fillet[i]`; `mirror[<key>]` for a mirrored copy."""
         from aicad.core.sketch_path import path
-
         return path(start)

@@ -23,9 +23,12 @@ and `mirror()` return the `Sketch` (kind `"path"`).
   before and the one after (the closing line, or segment 0 when the path
   is already back at its start).
 - `close()` ends the outline, adding a line back to the start unless the
-  path is already there; `mirror("v")` ends a half profile drawn from and
-  back to the v axis (u = 0) by adding its mirror image across that axis
-  (`"u"`: across v = 0).
+  path is already there (`close(fillet=r)` also rounds the start corner);
+  `mirror("v")` ends a half profile drawn from and back to the v axis
+  (u = 0) by adding its mirror image across that axis (`"u"`: across
+  v = 0). An end segment that meets its image with no corner (a line
+  square to the axis, an arc centred on it) is merged with it into one
+  segment keeping its key (M2 decision, 2026-09-30).
 
 Keys: a segment's is the one given (`key="foot"`, a name), else its
 0-based index in the order drawn (the closing line counts); a fillet's
@@ -188,6 +191,33 @@ class _Seg:
         return (self.key, "arc", (self.a, self.mid(), self.b), self.centre, self.radius, self.ccw)
 
 
+def _crosses_square(s: _Seg, i: int, tol: float, line: str) -> bool:
+    """Whether a half profile's end segment `s` (with an end on the mirror
+    line, where coordinate `i` is 0) meets its mirror image with no corner:
+    a line square to the line, or an arc centred on it (which must turn
+    less than half a circle, else it meets its image)."""
+    if not s.is_arc:
+        d = _unit(_sub(s.b, s.a))
+        return abs(d[1 - i]) <= _PARALLEL
+    if abs(s.centre[i]) > tol:
+        return False
+    if s.sweep >= math.pi - 1e-9 and not (abs(s.a[i]) <= tol and abs(s.b[i]) <= tol):
+        raise InvalidSketchError(
+            f"path {s.name} turns half a circle or more about a centre on the mirror line {line}, "
+            "so it meets its mirror image", source=s.source)
+    return True
+
+
+def _joined(before: _Seg, after: _Seg, key_from: _Seg | None = None) -> _Seg:
+    """`before` and `after` (its continuation on the same line or circle)
+    as one segment, keyed as `key_from` (default: `before`)."""
+    owner = key_from or before
+    seg = dataclasses.replace(owner, a=before.a, b=after.b)
+    if seg.is_arc:
+        seg = dataclasses.replace(seg, sweep=before.sweep + after.sweep)
+    return seg
+
+
 def _arc(key, name: str, source: str | None, a: Point, b: Point, centre: Point, ccw: bool) -> _Seg:
     seg = _Seg(key, name, source, a, b, centre, math.dist(a, centre), ccw)
     return dataclasses.replace(seg, sweep=seg.travel(b))
@@ -304,9 +334,10 @@ class SketchPath:
 
     # --- endings ---------------------------------------------------------------------------------------
 
-    def close(self, *, key: str | None = None) -> Sketch:
+    def close(self, *, key: str | None = None, fillet=None) -> Sketch:
         """End the outline: a line from the current point back to the start
-        (keyed `key`), unless the path is already there."""
+        (keyed `key`), unless the path is already there. `fillet=r` rounds
+        the corner at the start (the next `fillet[i]`)."""
         source = caller_source()
         if not self.segs:
             raise InvalidSketchError(
@@ -315,13 +346,25 @@ class SketchPath:
         end = self._current
         if math.dist(end, self.start) <= self._eps(end, self.start):
             if key is not None:
-                raise _args(f"path close(key={value_text(key)}): the path already ends at its start, so close() adds no line "
-                            "to key", source)
+                raise _args(f"path close(key={value_text(key)}): the path already ends at its start, so close() "
+                            "adds no line to key", source)
             segs[-1] = segs[-1].with_ends(segs[-1].a, self.start)
         else:
             key, name = self._key(key, source)
             segs.append(_Seg(key, name, source, end, self.start))
-        return _finish(segs, list(self.fillets), source)
+        fillets = list(self.fillets)
+        if fillet is not None:
+            name = f"fillet[{len(fillets)}]"
+            radius = to_mm(fillet, f"Sketch.path close {name} r", source)
+            if not radius > 0:
+                raise InvalidSketchError(f"path {name}: radius {_mm(radius)} must be > 0", source=source)
+            corner = len(segs) - 1  # between the last segment and segment 0
+            for other in fillets:
+                if other.corner == corner:
+                    raise InvalidSketchError(f"path {name}: the corner at the start already has {other.name}",
+                                             source=source)
+            fillets.append(_Fillet(name, name, radius, corner, source))
+        return _finish(segs, fillets, source)
 
     def mirror(self, axis: str = "v") -> Sketch:
         """End a half profile drawn from and back to the mirror line (the
@@ -367,7 +410,31 @@ class SketchPath:
                 # the corner after half segment k (before k+1) mirrors to the one after mirror[k+1] (before mirror[k])
                 fillets.append(dataclasses.replace(
                     f, name=f"mirror[{f.name}]", key=f"mirror[{f.key}]", corner=2 * m - 2 - f.corner))
-        return _finish(half + copies, fillets, source)
+        # (M2 decision, 2026-09-30) a segment meeting its image without a corner, a line square to the mirror
+        # line or an arc centred on it, is one segment with one key: a later fuse would merge the two faces
+        first, last = _crosses_square(half[0], i, tol, line), _crosses_square(half[-1], i, tol, line)
+        if m == 1 and first:
+            raise InvalidSketchError(f"path {half[0].name} and its mirror image make a whole circle: use Sketch.circle",
+                                     source=half[0].source)
+        full = half + copies
+        where = list(range(2 * m))  # old position -> the position of the segment it becomes part of
+        if last:
+            full[m - 1] = _joined(half[-1], copies[0])
+            where[m] = m - 1
+        if first:
+            full[0] = _joined(copies[-1], half[0], key_from=half[0])
+            where[2 * m - 1] = 0
+        kept = [p for p in range(2 * m) if where[p] == p]
+        new = {p: kept.index(where[p]) for p in range(2 * m)}
+        placed = []
+        for f in fillets:
+            if last and f.corner == m - 1:
+                raise InvalidSketchError(
+                    f"path {f.name}: {half[-1].name} meets its mirror image "
+                    f"{'in a smooth arc' if half[-1].is_arc else 'in a straight line'} across the mirror line; "
+                    "there is no corner to round", source=f.source)
+            placed.append(dataclasses.replace(f, corner=new[f.corner]))
+        return _finish([full[p] for p in kept], placed, source)
 
     def on(self, *args, **kwargs):
         """Not for an open path: close it first (`.close().on(...)`)."""
@@ -616,7 +683,8 @@ def _finish(outline: list[_Seg], fillets: list[_Fillet], source: str | None) -> 
     area = sum(_cross(s.a, s.b) / 2 + (
         (1 if s.ccw else -1) * s.radius ** 2 / 2 * (s.sweep - math.sin(s.sweep)) if s.is_arc else 0.0) for s in final)
     stored = final if area > 0 else [s.reversed() for s in reversed(final)]
-    return Sketch("path", {"segments": tuple(s.entry() for s in stored)}, keys, source=source)
+    dims = {"segments": tuple(s.entry() for s in stored), "fillets": tuple(r[1].key for r in rounded.values())}
+    return Sketch("path", dims, keys, source=source)
 
 
 # --- simple: no segment folds back or meets another -----------------------------------------------------

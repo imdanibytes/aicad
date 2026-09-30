@@ -1,22 +1,28 @@
 """Fuzzing `Sketch.path` through `Extrude` (M2b Task 2b; spec §3.4): random
 outlines of 3-8 segments, lines and arcs (by radius, through a point or
-tangent to the edge before), at scales from 0.1 to 30,
-some corners filleted, some keys named, drawn around a random centre and
-placed with a random turn.
+tangent to the edge before), at scales from 0.1 to 30, drawn around a
+random centre and placed with a random turn; closed by `close()` (some
+with `close(fillet=)`) or, as half profiles, by `mirror("v")`, some with
+ends square to the mirror line (merged with their images). Corners are
+filleted at random, line-line, line-arc and arc-arc alike.
 
-Each case is classified by the test alone, from a dense polyline of the
-outline: one that crosses itself must be refused `invalid-sketch` naming
-a segment; one clearly simple must build one valid solid with every face
-tagged, each key naming exactly one face with the right geometry (a line's
-plane normal, an arc's or fillet's cylinder radius and axis), and the
-volume of the oracle area times the depth. The area is the shoelace of the
-corners plus a circular segment per arc and a fillet corner per fillet,
-written here (the M2a review, finding 6). Near-touching cases (neither
-clearly crossing nor clearly apart) are skipped."""
+The test builds its own outline (`_outline`): its own arc centres, its own
+mirror and seam merge, and each fillet found by bisection on the first
+segment's parameter until the circle of radius r tangent to it there is
+also tangent to the next (the reviewer's oracle). From it alone, each case
+is classified by a dense polyline: one that crosses itself must be refused
+`invalid-sketch` naming two segments that cross; one clearly simple must
+build one valid solid with every face tagged, each key naming exactly one
+face with the right geometry (a line's plane normal, an arc's cylinder
+radius and axis), and the volume of the outline's area (Green's theorem,
+segment by segment) times the depth (the M2a review, finding 6).
+Near-touching cases are skipped."""
+import copy
 import math
+import re
 
 import pytest
-from hypothesis import assume, event, given
+from hypothesis import assume, event, example, given
 from hypothesis import strategies as st
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Cylinder
@@ -27,229 +33,458 @@ from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, plane_normal, solids_of, volume
 from tests.kernel.invariants import assert_all_faces_tagged
 
+# --- the test's own plane geometry ----------------------------------------------------------------
 
-def _sub(a, b):
+
+def sub(a, b):
     return (a[0] - b[0], a[1] - b[1])
 
 
-def _cross(a, b):
+def add(a, b):
+    return (a[0] + b[0], a[1] + b[1])
+
+
+def mul(a, k):
+    return (a[0] * k, a[1] * k)
+
+
+def cross(a, b):
     return a[0] * b[1] - a[1] * b[0]
 
 
-def _outward(a, b):
-    """The unit normal to the right of travel a -> b: outward on a
-    counterclockwise outline."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    n = math.hypot(dx, dy)
-    return (dy / n, -dx / n)
+def dot(a, b):
+    return a[0] * b[0] + a[1] * b[1]
+
+
+def unit(a):
+    n = math.hypot(*a)
+    return (a[0] / n, a[1] / n)
+
+
+def left(a):
+    return (-a[1], a[0])
+
+
+def mirror_v(p):
+    return (-p[0], p[1])
+
+
+class Line:
+    def __init__(self, a, b, key):
+        self.a, self.b, self.key = a, b, key
+
+    def tangent(self, p):
+        return unit(sub(self.b, self.a))
+
+    def point(self, t):
+        return add(self.a, mul(sub(self.b, self.a), t))
+
+    def signed_off(self, p):  # + left of travel
+        return cross(unit(sub(self.b, self.a)), sub(p, self.a))
+
+    def foot(self, c):
+        d = unit(sub(self.b, self.a))
+        return add(self.a, mul(d, dot(sub(c, self.a), d)))
+
+    def fraction(self, p):
+        """How far along (0 at a, 1 at b) the point p lies."""
+        d = sub(self.b, self.a)
+        return dot(sub(p, self.a), d) / dot(d, d)
+
+    def green(self):
+        return cross(self.a, self.b) / 2
+
+    def samples(self, sag):
+        return [self.a, self.b]
+
+    def mirrored(self, key):
+        return Line(mirror_v(self.b), mirror_v(self.a), key)
+
+
+class Arc:
+    def __init__(self, a, b, c, r, ccw, key):
+        self.a, self.b, self.c, self.r, self.ccw, self.key = a, b, c, r, ccw, key
+
+    def _turn_to(self, p):
+        d = math.atan2(p[1] - self.c[1], p[0] - self.c[0]) - math.atan2(self.a[1] - self.c[1], self.a[0] - self.c[0])
+        return (d if self.ccw else -d) % (2 * math.pi)
+
+    @property
+    def sweep(self):
+        return self._turn_to(self.b)
+
+    def point(self, t):
+        a0 = math.atan2(self.a[1] - self.c[1], self.a[0] - self.c[0])
+        ang = a0 + (1 if self.ccw else -1) * self.sweep * t
+        return (self.c[0] + self.r * math.cos(ang), self.c[1] + self.r * math.sin(ang))
+
+    def tangent(self, p):
+        t = left(unit(sub(p, self.c)))
+        return t if self.ccw else mul(t, -1)
+
+    def signed_off(self, p):  # + left of travel
+        d = math.dist(p, self.c) - self.r
+        return -d if self.ccw else d
+
+    def foot(self, c):
+        return add(self.c, mul(unit(sub(c, self.c)), self.r))
+
+    def fraction(self, p):
+        turn = self._turn_to(p)
+        return 0.0 if turn > 2 * math.pi - 1e-9 else turn / self.sweep
+
+    def green(self):
+        """The integral of (x dy - y dx) / 2 along the arc."""
+        phi = self.sweep * (1 if self.ccw else -1)
+        return (0.5 * (self.c[0] * (self.b[1] - self.a[1]) - self.c[1] * (self.b[0] - self.a[0]))
+                + 0.5 * self.r * self.r * phi)
+
+    def samples(self, sag):
+        """Points along the arc, no chord between two more than `sag` from it."""
+        step = 2 * math.acos(max(1 - sag / self.r, -1.0))
+        n = max(48, math.ceil(self.sweep / step))
+        return [self.point(i / n) for i in range(n + 1)]
+
+    def mirrored(self, key):
+        return Arc(mirror_v(self.b), mirror_v(self.a), mirror_v(self.c), self.r, self.ccw, key)
+
+
+def arc_by_radius(a, b, r, ccw, key):
+    ch = math.dist(a, b)
+    h = math.sqrt(max(r * r - ch * ch / 4, 0.0))
+    c = add(mul(add(a, b), 0.5), mul(left(unit(sub(b, a))), h if ccw else -h))
+    return Arc(a, b, c, r, ccw, key)
+
+
+def arc_through(a, m, b, key):
+    """By intersecting the perpendicular bisectors of a-m and m-b."""
+    p1, d1 = mul(add(a, m), 0.5), left(sub(m, a))
+    p2, d2 = mul(add(m, b), 0.5), left(sub(b, m))
+    t = cross(sub(p2, p1), d2) / cross(d1, d2)
+    c = add(p1, mul(d1, t))
+    return Arc(a, b, c, math.dist(a, c), cross(sub(m, a), sub(b, m)) > 0, key)
+
+
+class Straight(Exception):
+    """A tangent arc whose end lies (nearly) on the tangent line: skipped."""
+
+
+def arc_tangent(before, a, b, key):
+    n = left(before.tangent(a))
+    w = sub(b, a)
+    if abs(dot(n, w)) <= 0.02 * math.hypot(*w):
+        raise Straight
+    s = dot(w, w) / (2 * dot(n, w))
+    return Arc(a, b, add(a, mul(n, s)), abs(s), s > 0, key)
+
+
+def _bisect(f, lo, hi, n=200):
+    flo = f(lo)
+    for _ in range(n):
+        mid = (lo + hi) / 2
+        fm = f(mid)
+        if (fm > 0) == (flo > 0):
+            lo, flo = mid, fm
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def fillet(c1, c2, r, key):
+    """The fillet of radius r between c1 (ending at the corner) and c2
+    (starting there): scanning back from the corner along c1 for where the
+    circle of radius r tangent to c1, on the inside of the turn, is also
+    tangent to c2. `(P, Q, arc)` (its tangent points), or None."""
+    s = 1 if cross(c1.tangent(c1.b), c2.tangent(c2.a)) > 0 else -1
+
+    def centre(t):
+        p = c1.point(t)
+        return add(p, mul(left(c1.tangent(p)), s * r))
+
+    def f(t):
+        return c2.signed_off(centre(t)) - s * r
+
+    steps, prev_t, fp = 4000, 1.0, f(1.0)
+    for i in range(1, steps + 1):
+        t = 1 - i / steps
+        ft = f(t)
+        if (ft > 0) != (fp > 0):
+            root = _bisect(f, t, prev_t)
+            c = centre(root)
+            p, q = c1.point(root), c2.foot(c)
+            return p, q, Arc(p, q, c, r, s > 0, key)
+        prev_t, fp = t, ft
+    return None
+
+
+def trimmed(seg, a=None, b=None):
+    out = copy.copy(seg)
+    if a is not None:
+        out.a = a
+    if b is not None:
+        out.b = b
+    return out
+
+
+# --- cases --------------------------------------------------------------------------------------------
+#
+# A case: `start`; `steps`, each (kind, to, extra, key): ("line", to, None, key), ("radius", to, (r, ccw), key),
+# ("through", to, mid, key), ("tangent", to, None, key); `fillets`, {i: r} a fillet after step i; `end`,
+# ("close", key, fillet r | None) or ("mirror",); `turn`, `depth`, `scale`.
+
+
+def _segments(case):
+    """The drawn segments, the test's own geometry."""
+    out, at = [], case["start"]
+    for i, (kind, to, extra, key) in enumerate(case["steps"]):
+        key = i if key is None else key
+        if kind == "line":
+            seg = Line(at, to, key)
+        elif kind == "radius":
+            seg = arc_by_radius(at, to, extra[0], extra[1], key)
+        elif kind == "through":
+            seg = arc_through(at, extra, to, key)
+        else:
+            seg = arc_tangent(out[-1], at, to, key)
+        out.append(seg)
+        at = to
+    return out
+
+
+def _square(seg):
+    return isinstance(seg, Line) and seg.a[1] == seg.b[1]
+
+
+def _outline(case, with_fillets=True):
+    """The outline as the test builds it: segments in order, each with the
+    fillet `(r, key)` asked for at the corner after it; then the fillets,
+    and the segments trimmed to their tangent points. None when a fillet
+    is not found, or a tangent arc is all but straight."""
+    try:
+        segs = _segments(case)
+    except Straight:
+        return None
+    order = sorted(case["fillets"])
+    names = {i: f"fillet[{n}]" for n, i in enumerate(order)}
+    after = [None] * len(segs)
+    for i, r in case["fillets"].items():
+        after[i] = (r, names[i])
+    end = case["end"]
+    if end[0] == "close":
+        if math.dist(segs[-1].b, case["start"]) > 1e-12:
+            segs.append(Line(segs[-1].b, case["start"], len(segs) if end[1] is None else end[1]))
+            after.append(None)
+        if end[2] is not None:
+            after[-1] = (end[2], f"fillet[{len(order)}]")
+    else:
+        m = len(segs)
+        copies = [s.mirrored(f"mirror[{s.key}]") for s in reversed(segs)]
+        # the copy of half corner i (after segment i) is after the copy of segment i + 1
+        copy_after = [None] * m
+        for i in range(m - 1):
+            if after[i] is not None:
+                copy_after[m - 2 - i] = (after[i][0], f"mirror[{after[i][1]}]")
+        full, full_after = segs + copies, after + copy_after
+        if _square(segs[-1]):  # the last segment runs square into the line: one segment with its image
+            full[m - 1] = Line(segs[-1].a, copies[0].b, segs[-1].key)
+            full_after[m - 1] = full_after[m]
+            del full[m], full_after[m]
+        if _square(segs[0]):
+            full[0] = Line(full[-1].a, segs[0].b, segs[0].key)
+            del full[-1], full_after[-1]
+        segs, after = full, full_after
+    if not with_fillets:
+        return segs, {}
+    n = len(segs)
+    made = {}
+    for i in range(n):
+        if after[i] is not None:
+            got = fillet(segs[i], segs[(i + 1) % n], after[i][0], after[i][1])
+            if got is None:
+                return None
+            made[i] = got
+    out = []
+    for i, s in enumerate(segs):
+        out.append(trimmed(s, made[(i - 1) % n][1] if (i - 1) % n in made else None,
+                           made[i][0] if i in made else None))
+        if i in made:
+            out.append(made[i][2])
+    return out, made
+
+
+def _fillet_fits(case):
+    """Whether every fillet is found, its tangent points within 40% of
+    each segment next to it, at a corner turning between 0.1 rad and 0.1
+    rad short of a reversal."""
+    plain, got = _outline(case, with_fillets=False), _outline(case)
+    if plain is None or got is None:
+        return False
+    plain = plain[0]
+    _, made = got
+    n = len(plain)
+    for i, (p, q, _) in made.items():
+        a, b = plain[i], plain[(i + 1) % n]
+        turn = abs(math.atan2(cross(a.tangent(a.b), b.tangent(b.a)), dot(a.tangent(a.b), b.tangent(b.a))))
+        if not 0.1 < turn < math.pi - 0.1 or a.fraction(p) < 0.6 or b.fraction(q) > 0.4:
+            return False
+    return True
+
+
+def _star(draw, k, scale, centre, half):
+    """k corners around `centre` in angular order: all round (a closed
+    outline), or from -90deg to 90deg (a half profile, first and last on
+    the v axis through the centre, u = 0)."""
+    pts = []
+    for i in range(k):
+        if half:
+            a = -math.pi / 2 + math.pi * (i + draw(st.floats(-0.2, 0.2)) * (0 < i < k - 1)) / (k - 1)
+        else:
+            a = 2 * math.pi / k * (i + draw(st.floats(-0.2, 0.2)))
+        r = draw(st.floats(8, 20)) * scale
+        pts.append((centre[0] + r * math.cos(a), centre[1] + r * math.sin(a)))
+    if half:
+        pts[0], pts[-1] = (0.0, pts[0][1]), (0.0, pts[-1][1])
+    return pts
+
+
+def _step(draw, a, b, i, first):
+    kind = draw(st.sampled_from(["line", "line", "radius", "through"] + ([] if first else ["tangent"])))
+    key = draw(st.sampled_from([None, None, f"s{i}"]))
+    if kind in ("line", "tangent"):
+        return (kind, b, None, key)
+    bulge = draw(st.floats(0.02, 0.3)) * draw(st.sampled_from([1, -1]))  # sagitta / chord, + to the right (out)
+    c = math.dist(a, b)
+    s = bulge * c
+    r = (c * c / 4 + s * s) / (2 * abs(s))
+    if kind == "radius":
+        return (kind, b, (r, bulge > 0), key)
+    n = (sub(b, a)[1] / c, -sub(b, a)[0] / c)
+    return (kind, b, add(mul(add(a, b), 0.5), mul(n, s)), key)
 
 
 @st.composite
 def cases(draw):
-    k = draw(st.integers(3, 8))
+    mirrored = draw(st.integers(0, 2)) == 0
+    k = draw(st.integers(3, 6) if mirrored else st.integers(3, 8))
     scale = draw(st.sampled_from([1.0, 1.0, 0.1, 30.0]))
-    centre = (draw(st.floats(-10, 10)) * scale, draw(st.floats(-10, 10)) * scale)
-    step = 2 * math.pi / k
-    corners = []
-    for i in range(k):
-        a = step * i + draw(st.floats(-0.2, 0.2)) * step
-        r = draw(st.floats(8, 20)) * scale
-        corners.append((centre[0] + r * math.cos(a), centre[1] + r * math.sin(a)))
-    edges = []
-    for i in range(k):
-        kind = draw(st.sampled_from(["line", "line", "radius", "through"] + (["tangent"] if i else [])))
-        bulge = 0.0 if kind == "line" else draw(st.floats(0.02, 0.3)) * draw(st.sampled_from([1, -1]))
-        key = draw(st.sampled_from([None, None, f"s{i}"]))
-        edges.append((kind, bulge, key))
-    drawn_last = draw(st.booleans())  # draw the last edge, or leave it to close() as a line
-    if not drawn_last:
-        edges[-1] = ("line", 0.0, edges[-1][2])
-    fillets = {}
-    for v in range(k if drawn_last else k - 1):
-        # vertex v joins edge v-1 (arriving) and edge v (leaving); only line-line corners take a fillet here
-        before, after = edges[(v - 1) % k], edges[v]
-        if v == 0 and not drawn_last:
-            continue
-        if before[0] == after[0] == "line" and draw(st.integers(0, 3)) == 0:
-            fillets[v] = draw(st.floats(0.05, 0.3))  # a fraction of the most the corner allows
-    return {"corners": corners, "edges": edges, "drawn_last": drawn_last, "fillets": fillets, "scale": scale,
-            "turn": draw(st.sampled_from([0.0, 30.0, -75.0, 140.0])), "depth": draw(st.floats(1, 20))}
-
-
-def _arc(a, b, bulge):
-    """(centre, radius, sweep, mid) of the arc a -> b whose midpoint lies
-    `bulge` x chord to the right of travel (outward): sagitta s, radius
-    (c^2/4 + s^2) / 2|s|, the centre r - |s| from the chord on the other side."""
-    c = math.dist(a, b)
-    s = bulge * c
-    r = (c * c / 4 + s * s) / (2 * abs(s))
-    n = _outward(a, b)
-    m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-    off = s - math.copysign(r, s)
-    centre = (m[0] + n[0] * off, m[1] + n[1] * off)
-    mid = (m[0] + n[0] * s, m[1] + n[1] * s)
-    return centre, r, 2 * math.asin(c / (2 * r)), mid
-
-
-def _curve(case, i):
-    """None for a line; else (centre, radius, sweep, ccw) of edge i's arc:
-    from its bulge, or (a tangent arc) the circle through its ends tangent
-    at its start to edge i-1's end direction d: the centre s along d's left
-    normal n, where |a + s n - b| = |s|, so s = |b - a|^2 / (2 n.(b - a))."""
-    p, (kind, bulge, _) = case["corners"], case["edges"][i]
-    a, b = p[i], p[(i + 1) % len(p)]
-    if kind == "line":
-        return None
-    if kind != "tangent":
-        centre, r, sweep, _ = _arc(a, b, bulge)
-        return centre, r, sweep, bulge > 0
-    d = _direction(case, i - 1, True)
-    size = math.hypot(*d)
-    n = (-d[1] / size, d[0] / size)
-    w = _sub(b, a)
-    s = (w[0] ** 2 + w[1] ** 2) / (2 * (n[0] * w[0] + n[1] * w[1]))
-    centre = (a[0] + s * n[0], a[1] + s * n[1])
-    turn = math.atan2(b[1] - centre[1], b[0] - centre[0]) - math.atan2(a[1] - centre[1], a[0] - centre[0])
-    ccw = s > 0
-    return centre, abs(s), (turn if ccw else -turn) % (2 * math.pi), ccw
-
-
-def _straightness(case, i):
-    """How far (as a fraction of its chord) a tangent edge's end lies off
-    the tangent line: near 0 it is barely an arc."""
-    p = case["corners"]
-    a, b = p[i], p[(i + 1) % len(p)]
-    d = _direction(case, i - 1, True)
-    return abs(_cross(d, _sub(b, a))) / (math.hypot(*d) * math.dist(a, b))
-
-
-def _turn(case, v):
-    """The signed turn (radians, left positive) at corner v between two lines."""
-    p = case["corners"]
-    k = len(p)
-    d1, d2 = _sub(p[v], p[(v - 1) % k]), _sub(p[(v + 1) % k], p[v])
-    return math.atan2(_cross(d1, d2), d1[0] * d2[0] + d1[1] * d2[1])
-
-
-def _fillet_radius(case, v):
-    """The fillet at v as its fraction of the largest radius whose tangent
-    points stay within 40% of both lines (r tan(turn/2) is the distance
-    from the corner to each tangent point)."""
-    p = case["corners"]
-    k = len(p)
-    shortest = min(math.dist(p[v], p[(v - 1) % k]), math.dist(p[v], p[(v + 1) % k]))
-    return case["fillets"][v] * 0.4 * shortest / math.tan(abs(_turn(case, v)) / 2)
+    centre = (0.0 if mirrored else draw(st.floats(-10, 10)) * scale, draw(st.floats(-10, 10)) * scale)
+    pts = _star(draw, k, scale, centre, mirrored)
+    if mirrored:
+        if draw(st.booleans()):  # the first segment square to the mirror line: merged with its image
+            pts[1] = (pts[1][0], pts[0][1])
+        if draw(st.booleans()):
+            pts[-2] = (pts[-2][0], pts[-1][1])
+    last = k - 1 if mirrored else k
+    drawn = last if mirrored or draw(st.booleans()) else last - 1  # the rest is close()'s line
+    steps = [_step(draw, pts[i], pts[(i + 1) % k], i, i == 0) for i in range(drawn)]
+    if mirrored:
+        for end in (0, len(steps) - 1):
+            if pts[end][1] == pts[end + 1][1]:
+                steps[end] = ("line", steps[end][1], None, steps[end][3])
+    case = {"start": pts[0], "steps": steps, "fillets": {}, "turn": draw(st.sampled_from([0.0, 30.0, -75.0, 140.0])),
+            "depth": draw(st.floats(1, 20)), "scale": scale,
+            "end": ("mirror",) if mirrored else ("close", draw(st.sampled_from([None, "back"])) if drawn < k else None,
+                                                  None)}
+    corners = range(len(steps) if mirrored else len(steps) - 1)
+    for i in corners:
+        if mirrored and i == len(steps) - 1 and steps[-1][0] == "line" and steps[-1][1][1] == pts[-2][1]:
+            continue  # a merged seam has no corner
+        if draw(st.integers(0, 2)) == 0:
+            size = min(math.dist(pts[i], pts[i + 1]), math.dist(pts[i + 1], pts[(i + 2) % k]))
+            case["fillets"][i] = draw(st.floats(0.02, 0.25)) * size
+            if not _fillet_fits(case):
+                del case["fillets"][i]
+    if not mirrored and draw(st.integers(0, 3)) == 0:
+        size = math.dist(pts[0], pts[1])
+        case["end"] = ("close", case["end"][1], draw(st.floats(0.02, 0.2)) * size)
+        if not _fillet_fits(case):
+            case["end"] = ("close", case["end"][1], None)
+    return case
 
 
 def _sketch(case):
-    p, edges, k = case["corners"], case["edges"], len(case["corners"])
-    path = Sketch.path(start=(p[0][0] * mm, p[0][1] * mm))
-    for i in range(k if case["drawn_last"] else k - 1):
-        kind, bulge, key = edges[i]
-        a, b = p[i], p[(i + 1) % k]
-        to = (b[0] * mm, b[1] * mm)
+    path = Sketch.path(start=(case["start"][0] * mm, case["start"][1] * mm))
+    for i, (kind, to, extra, key) in enumerate(case["steps"]):
+        to = (to[0] * mm, to[1] * mm)
         if kind == "line":
             path = path.line_to(to, key=key)
         elif kind == "tangent":
             path = path.tangent_arc_to(to, key=key)
+        elif kind == "radius":
+            path = path.arc_to(to, radius=extra[0] * mm, ccw=extra[1], key=key)
         else:
-            centre, r, _, mid = _arc(a, b, bulge)
-            if kind == "radius":
-                path = path.arc_to(to, radius=r * mm, ccw=bulge > 0, key=key)
-            else:
-                path = path.arc_to(to, through=(mid[0] * mm, mid[1] * mm), key=key)
-        v = (i + 1) % k
-        if v in case["fillets"]:
-            path = path.fillet(_fillet_radius(case, v) * mm)
-    return path.close(key=None if case["drawn_last"] else edges[-1][2])
+            path = path.arc_to(to, through=(extra[0] * mm, extra[1] * mm), key=key)
+        if i in case["fillets"]:
+            path = path.fillet(case["fillets"][i] * mm)
+    end = case["end"]
+    if end[0] == "mirror":
+        return path.mirror("v")
+    return path.close(key=end[1], fillet=None if end[2] is None else end[2] * mm)
 
 
-def _area(case):
-    p, edges, k = case["corners"], case["edges"], len(case["corners"])
-    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1])) / 2
-    for i in range(k):
-        curve = _curve(case, i)
-        if curve is not None:
-            _, r, sweep, ccw = curve
-            area += (1 if ccw else -1) * r * r / 2 * (sweep - math.sin(sweep))
-    for v in case["fillets"]:
-        turn, r = _turn(case, v), _fillet_radius(case, v)
-        # a left (convex) corner loses the corner region; a right (concave) one gains it
-        area -= math.copysign(r * r * (math.tan(abs(turn) / 2) - abs(turn) / 2), turn)
-    return area
-
-
-def _polyline(case, n=48):
-    """The outline as one list of sample points per edge (fillets ignored:
-    they only round line-line corners within 40% of each line)."""
-    p, edges, k = case["corners"], case["edges"], len(case["corners"])
-    out = []
-    for i in range(k):
-        a, b = p[i], p[(i + 1) % k]
-        curve = _curve(case, i)
-        if curve is None:
-            out.append([a, b])
-            continue
-        centre, r, sweep, ccw = curve
-        start = math.atan2(a[1] - centre[1], a[0] - centre[0])
-        sign = 1 if ccw else -1
-        out.append([(centre[0] + r * math.cos(start + sign * sweep * t / n),
-                     centre[1] + r * math.sin(start + sign * sweep * t / n)) for t in range(n + 1)])
-    return out
+# --- the classifier -----------------------------------------------------------------------------------
 
 
 def _proper_cross(a, b, c, d):
-    o1, o2 = _cross(_sub(b, a), _sub(c, a)), _cross(_sub(b, a), _sub(d, a))
-    o3, o4 = _cross(_sub(d, c), _sub(a, c)), _cross(_sub(d, c), _sub(b, c))
+    o1, o2 = cross(sub(b, a), sub(c, a)), cross(sub(b, a), sub(d, a))
+    o3, o4 = cross(sub(d, c), sub(a, c)), cross(sub(d, c), sub(b, c))
     return o1 * o2 < 0 and o3 * o4 < 0
 
 
 def _point_segment(p, a, b):
-    ab, ap = _sub(b, a), _sub(p, a)
-    t = max(0.0, min(1.0, (ab[0] * ap[0] + ab[1] * ap[1]) / (ab[0] ** 2 + ab[1] ** 2)))
-    return math.dist(p, (a[0] + t * ab[0], a[1] + t * ab[1]))
+    ab, ap = sub(b, a), sub(p, a)
+    t = max(0.0, min(1.0, dot(ab, ap) / dot(ab, ab)))
+    return math.dist(p, add(a, mul(ab, t)))
 
 
-def _direction(case, i, at_end):
-    """The direction of travel of edge i at its end (or start)."""
-    p = case["corners"]
-    a, b = p[i], p[(i + 1) % len(p)]
-    curve = _curve(case, i)
-    if curve is None:
-        return _sub(b, a)
-    centre, _, _, ccw = curve
-    radial = _sub(b if at_end else a, centre)
-    left = (-radial[1], radial[0])
-    return left if ccw else (-left[0], -left[1])
+def _crossing(a, b, c, d):
+    t = cross(sub(c, a), sub(d, c)) / cross(sub(b, a), sub(d, c))
+    return add(a, mul(sub(b, a), t))
 
 
-def _classify(case):
-    """"crosses", "simple" (every pair of non-adjacent edges 0.05mm or more
-    apart, at scale 1, adjacent ones meeting only at their corner) or "near" (also: a
-    corner turning within 0.1 rad of a full reversal, where a crossing may
-    hide inside the first sample piece)."""
-    lines = _polyline(case)
-    k = len(lines)
-    for v in range(k):
-        d1, d2 = _direction(case, (v - 1) % k, True), _direction(case, v, False)
-        if abs(math.atan2(_cross(d1, d2), d1[0] * d2[0] + d1[1] * d2[1])) > math.pi - 0.1:
-            return "near"
-    gap = math.inf
+def _classify(case, outline):
+    """`("crosses", {pairs of keys that may be named})`, `("simple", None)`
+    (every pair of non-adjacent segments 0.05mm apart at scale 1, adjacent
+    ones meeting only at their corner) or `("near", None)` (also a corner
+    turning within 0.1 rad of a full reversal, or crossings found only
+    within 0.05mm of a corner, where the samples cannot tell which of the
+    corner's two segments is crossed). A crossing near a corner may be
+    named with either segment at that corner."""
+    near = 0.05 * case["scale"]
+    k = len(outline)
+    for i in range(k):
+        a, b = outline[i], outline[(i + 1) % k]
+        d1, d2 = a.tangent(a.b), b.tangent(b.a)
+        if abs(math.atan2(cross(d1, d2), dot(d1, d2))) > math.pi - 0.1:
+            return "near", None
+    lines = [s.samples(near / 10) for s in outline]
+    corners = [(outline[i].b, (i, (i + 1) % k)) for i in range(k)]
+    gap, pairs, clear = math.inf, set(), False
     for i in range(k):
         for j in range(i + 1, k):
             adjacent = j == i + 1 or (i == 0 and j == k - 1)
-            si = list(zip(lines[i], lines[i][1:]))
-            sj = list(zip(lines[j], lines[j][1:]))
+            si, sj = list(zip(lines[i], lines[i][1:])), list(zip(lines[j], lines[j][1:]))
             for x, (a, b) in enumerate(si):
                 for y, (c, d) in enumerate(sj):
                     if adjacent and ((j == i + 1 and x == len(si) - 1 and y == 0)
                                      or (i == 0 and j == k - 1 and x == 0 and y == len(sj) - 1)):
                         continue  # the two sample pieces at their shared corner
                     if _proper_cross(a, b, c, d):
-                        return "crosses"
-                    if not adjacent:
+                        at = _crossing(a, b, c, d)
+                        crossed = {(i, j)}
+                        for v, (p, q) in corners:
+                            if math.dist(at, v) < near:  # also the other segment at that corner
+                                crossed |= {(x, y) for x in (i, j) for y in (p, q) if x != y}
+                        clear = clear or len(crossed) == 1
+                        pairs |= {frozenset((str(outline[x].key), str(outline[y].key))) for x, y in crossed}
+                    elif not adjacent:
                         gap = min(gap, _point_segment(a, c, d), _point_segment(c, a, b))
-    return "simple" if gap > 0.05 * case["scale"] else "near"
+    if pairs:
+        return ("crosses", pairs) if clear else ("near", None)
+    return ("simple" if gap > 0.05 * case["scale"] else "near"), None
+
+
+# --- the test -----------------------------------------------------------------------------------------
 
 
 def _placed(p, turn):
@@ -264,17 +499,60 @@ def _cylinder(face):
     return cyl.Radius(), (cyl.Location().X(), cyl.Location().Y())
 
 
-@given(cases())
+_MEETS = re.compile(r"path (?:segment )?(\S+) (?:meets|folds back along) (?:segment )?(\S+)$")
+
+# forced crossings, so the refusal runs in the ci profile too: a triangle whose first side bows in across the
+# other two; a half profile whose middle corner reaches across the mirror line; a filleted outline whose last
+# arc swings out across its first side
+CROSSING = [
+    {"start": (10.0, 0.0), "steps": [("radius", (-5.0, 8.66), (9.0, False), "bow"), ("line", (-5.0, -8.66), None, None)],
+     "fillets": {}, "end": ("close", None, None), "turn": 0.0, "depth": 2.0, "scale": 1.0},
+    {"start": (0.0, -10.0), "steps": [("line", (8.0, -10.0), None, "foot"), ("line", (-3.0, 0.0), None, "over"),
+                                      ("line", (6.0, 10.0), None, None), ("line", (0.0, 12.0), None, None)],
+     "fillets": {0: 1.0}, "end": ("mirror",), "turn": 30.0, "depth": 2.0, "scale": 1.0},
+    {"start": (0.0, 0.0), "steps": [("line", (20.0, 0.0), None, None), ("line", (20.0, 10.0), None, None),
+                                    ("through", (0.0, 10.0), (10.0, -6.0), "swing")],
+     "fillets": {0: 2.0}, "end": ("close", None, None), "turn": 0.0, "depth": 2.0, "scale": 1.0},
+]
+
+
+# found by the fuzz profile: a tangent arc looping round to cross segment 3 0.01mm past its corner with segment 2
+# (the implementation named 3 and 1, rightly; the samples had put the crossing on 2)
+LOOP = {"start": (0.0, -14.125),
+        "steps": [("radius", (12.536665044114667, -13.900490319919417), (8.536374836881691, False), None),
+                  ("tangent", (7.677952297254859, -2.2470087941703354), None, None),
+                  ("line", (8.262303485314145, 2.6845851386323556), None, None),
+                  ("line", (4.702282018339785, 6.47213595499958), None, None), ("line", (0.0, 8.0), None, None)],
+        "fillets": {4: 1.2360679774997898}, "turn": 0.0, "depth": 1.0, "scale": 1.0, "end": ("mirror",)}
+
+
+@example(case=LOOP)
+@example(case=CROSSING[0])
+@example(case=CROSSING[1])
+@example(case=CROSSING[2])
+@given(case=cases())
 def test_random_paths_build_their_oracle_or_are_refused(case):
-    assume(all(_straightness(case, i) > 0.02 for i, e in enumerate(case["edges"]) if e[0] == "tangent"))
-    verdict = _classify(case)
+    got = _outline(case)
+    assume(got is not None)
+    outline, _ = got
+    verdict, pairs = _classify(case, outline)
     event(verdict)
+    event("mirrored" if case["end"][0] == "mirror" else "closed")
+    for j, s in enumerate(outline):
+        if isinstance(s, Arc) and str(s.key).startswith(("fillet[", "mirror[fillet[")):
+            sides = sorted(type(x).__name__.lower() for x in (outline[j - 1], outline[(j + 1) % len(outline)]))
+            event(f"a {'-'.join(sides)} fillet")
+    if case["end"][0] == "mirror" and not any(str(s.key) == "mirror[0]" or str(s.key).startswith("mirror[s0")
+                                              for s in outline):
+        event("a merged first segment")
     assume(verdict != "near")
     if verdict == "crosses":
         with pytest.raises(InvalidSketchError) as exc:
             _sketch(case)
         assert exc.value.code == "invalid-sketch"
-        assert str(exc.value).startswith("path segment") or str(exc.value).startswith("path fillet")
+        named = _MEETS.fullmatch(str(exc.value))
+        assert named is not None, str(exc.value)
+        assert frozenset(named.groups()) in pairs, (str(exc.value), pairs)
         return
     sketch = _sketch(case)
 
@@ -287,26 +565,26 @@ def test_random_paths_build_their_oracle_or_are_refused(case):
     shape = built.body.shape
     assert is_valid(shape) and len(solids_of(shape)) == 1
     assert_all_faces_tagged(built.body)
-    # a signed area (Green's theorem, piece by piece): negative for an outline drawn clockwise, which is
-    # built all the same; its outward normals are then to the left of travel
-    signed = _area(case)
+    # a signed area: negative for an outline drawn clockwise, which is built all the same (outward is then left)
+    signed = sum(s.green() for s in outline)
     assert volume(shape) == pytest.approx(abs(signed) * case["depth"], rel=1e-7)
     out = 1 if signed > 0 else -1
-    p, edges, k = case["corners"], case["edges"], len(case["corners"])
-    fillet_keys = [f"fillet[{n}]" for n in range(len(case["fillets"]))]
-    assert set(sketch.keys) == {e[2] if e[2] is not None else i for i, e in enumerate(edges)} | set(fillet_keys)
-    for i, (kind, bulge, key) in enumerate(edges):
-        face = built.faces(part.prism.side[i if key is None else key]).one().face
-        a, b = p[i], p[(i + 1) % k]
-        if kind == "line":
-            n = _placed(tuple(out * x for x in _outward(a, b)), case["turn"])
-            assert plane_normal(face) == pytest.approx((n[0], n[1], 0.0), abs=1e-6)
+    assert set(sketch.keys) == {s.key for s in outline}
+    tol = 1e-6 * case["scale"]
+    for s in outline:
+        face = built.faces(part.prism.side[s.key]).one().face
+        if isinstance(s, Line):
+            d = unit(sub(s.b, s.a))
+            n = _placed((out * d[1], -out * d[0]), case["turn"])
+            assert plane_normal(face) == pytest.approx((n[0], n[1], 0.0), abs=1e-6), s.key
         else:
-            centre, r, _, _ = _curve(case, i)
             radius, at = _cylinder(face)
-            assert radius == pytest.approx(r, rel=1e-7)
-            assert at == pytest.approx(_placed(centre, case["turn"]), abs=1e-6 * max(1.0, r))
-    called = sorted(case["fillets"], key=lambda v: v or k)  # in the order drawn: vertex 0's comes last
-    for n, v in enumerate(called):
-        radius, _ = _cylinder(built.faces(part.prism.side[f"fillet[{n}]"]).one().face)
-        assert radius == pytest.approx(_fillet_radius(case, v), rel=1e-7)
+            assert radius == pytest.approx(s.r, rel=1e-7), s.key
+            assert at == pytest.approx(_placed(s.c, case["turn"]), abs=max(tol, 1e-7 * s.r)), s.key
+
+
+def test_the_forced_crossings_do_cross():
+    """The `@example` cases are crossings by the test's own classifier."""
+    for case in CROSSING:
+        outline, _ = _outline(case)
+        assert _classify(case, outline)[0] == "crosses"

@@ -42,15 +42,17 @@ METHODS = {Holes: ".through(face | [faces] | pattern.role): drill into one face,
 _SAMPLES = {
     Box: (1 * mm, 1 * mm, 1 * mm), Cylinder: (1 * mm, 1 * mm),
     "rect": ((1 * mm, 1 * mm), {}), "circle": ((1 * mm,), {}), "slot": ((2 * mm, 1 * mm), {}),
-    "polygon": ((6,), {"across_flats": 1 * mm}), "d_shape": ((2 * mm, 1.5 * mm), {}), "path": ((), {}),
+    "polygon": ((6,), {"across_flats": 1 * mm}), "d_shape": ((2 * mm, 1.5 * mm), {}),
 }
 
 # Keys the samples cannot say in general.
 _KEY_NOTES = {
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
-             "mirrored copy. Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
-             '.tangent_arc_to(p), .fillet(r), then .close() or .mirror("v"); points relative to the sketch origin'),
+             "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
+             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
+             '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
+             "sketch origin"),
 }
 
 # The default-pose frame table (spec §3.3, §5.2): (feature, role, n, u, v), for a feature on its

@@ -16,7 +16,7 @@ from OCP.GeomAbs import GeomAbs_Cylinder
 from aicad import Box, Datum, Extrude, Part, Sketch, deg, grid, mm, polar
 from aicad.kernel import evaluate as evaluate_module
 from aicad.kernel.evaluate import evaluate
-from aicad.kernel.faces import faces_of, is_planar, is_valid, plane_normal, volume
+from aicad.kernel.faces import area, faces_of, is_planar, is_valid, plane_normal, volume
 from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import assert_all_faces_tagged
 
@@ -131,8 +131,10 @@ def test_a_rail_profile_extrudes_to_the_oracle_volume():
     assert is_valid(built.body.shape)
     assert volume(built.body.shape) == pytest.approx(rail_area() * RAIL_DEPTH, rel=1e-9)
     assert_all_faces_tagged(built.body)
-    # 10 half segments (one a fillet), mirrored: 20 sides, and the two ends
-    assert len(faces_of(built.body.shape)) == 22
+    # 10 half segments (one a fillet), mirrored: 20, less the foot and crown merged with their images
+    # (square to the mirror line, centred on it), and the two ends
+    assert len(faces_of(built.body.shape)) == 20
+    assert "mirror[foot]" not in p.rail.sketch.keys and "mirror[crown]" not in p.rail.sketch.keys
 
 
 def test_the_rails_web_fillet_is_one_cylindrical_face_of_its_radius():
@@ -149,14 +151,16 @@ def test_the_rails_web_fillet_is_one_cylindrical_face_of_its_radius():
 def test_every_rail_key_names_its_own_face():
     p = Rail()
     built = evaluate(p)
-    half = [("foot", (0, 0), (20, 0)), (1, (20, 0), (20, 2)), ("web", (5, 12), (5, 30)),
+    close(plane_normal(one(built, p.rail.side["foot"])), (0, -1, 0))
+    half = [(1, (20, 0), (20, 2)), ("web", (5, 12), (5, 30)),
             ("head_underside", (9, 34), (12, 34)), ("head_side", (12, 34), (12, 40))]
     for key, a, b in half:
         close(plane_normal(one(built, p.rail.side[key])), (*outward(a, b), 0.0))
         # its mirror image runs from b' to a' (reflected), still counterclockwise
         ma, mb = (-b[0], b[1]), (-a[0], a[1])
         close(plane_normal(one(built, p.rail.side[f"mirror[{key}]"])), (*outward(ma, mb), 0.0))
-    for key, r, centre in (("head_fillet", 4, (9, 30)), ("crown", 20, (0, 24)), ("fillet[0]", 1, None)):
+    axis_passes_through(one(built, p.rail.side["crown"]), (0, 24, 0), (0, 0, 1))
+    for key, r, centre in (("head_fillet", 4, (9, 30)), ("fillet[0]", 1, None)):
         for k, c in ((key, centre), (f"mirror[{key}]", None if centre is None else (-centre[0], centre[1]))):
             face = one(built, p.rail.side[k])
             assert cylinder(face)[0] == pytest.approx(r, abs=1e-9)
@@ -165,6 +169,34 @@ def test_every_rail_key_names_its_own_face():
     # the unnamed segments by index: 1 is the foot's edge, 3 the foot's top
     assert is_planar(one(built, p.rail.side[3]))
     close(plane_normal(one(built, p.rail.side[3])), (*outward((12, 8), (5, 12)), 0.0))
+
+
+CROWN_SWEEP = 2 * (math.pi / 2 - math.atan2(16, 12))  # (12, 40) and (-12, 40) about (0, 24), through (0, 44)
+
+
+class LuggedRail(Part):
+    """The rail with a lug fused onto its end: the fuse runs the kernel's
+    face merging (`ShapeUpgrade_UnifySameDomain`) over the whole body."""
+
+    def build(self):
+        self.rail = Extrude(rail_sketch(), RAIL_DEPTH * mm)
+        self.lug = Extrude(Sketch.rect(4 * mm, 4 * mm).at(0 * mm, 20 * mm, RAIL_DEPTH * mm), 5 * mm)
+
+
+@pytest.mark.parametrize("case", [Rail, LuggedRail], ids=["alone", "after-a-fuse"])
+def test_the_rails_foot_and_crown_are_each_one_face_across_the_mirror_line(case):
+    p = case()
+    built = evaluate(p)
+    foot = built.faces(p.rail.side["foot"])
+    assert len(foot) == 1
+    assert area(foot.one().face) == pytest.approx(40 * RAIL_DEPTH, rel=1e-9)  # the full width, -20 to 20
+    crown = built.faces(p.rail.side["crown"])
+    assert len(crown) == 1
+    assert cylinder(crown.one().face)[0] == pytest.approx(20)
+    assert area(crown.one().face) == pytest.approx(20 * CROWN_SWEEP * RAIL_DEPTH, rel=1e-9)
+    # every other key still names one face of its own
+    for key in p.rail.sketch.keys:
+        assert len(built.faces(p.rail.side[key])) == 1, key
 
 
 def test_the_rails_ends_are_the_profile():
@@ -354,7 +386,36 @@ def test_a_tapered_path_closes_where_its_fillets_vanish():
         evaluate(Post())
     assert exc.value.code == "feature-failed"
     closes = 2 / math.tan(math.radians(20))
-    assert exc.value.cause.startswith(f"taper 20deg closes a 4mm section {closes:.4g}mm from its start")
+    assert exc.value.cause == f"taper 20deg: the 2mm fillet at fillet[0] closes at {closes:.4g}mm from its start; " \
+                              "depth is 10mm"
+
+
+def test_a_tapered_path_names_its_smallest_fillet_by_key():
+    class Post(Part):
+        def build(self):
+            self.post = Extrude(
+                Sketch.path().line_to(P(30, 0)).fillet(3 * mm, key="toe").line_to(P(30, 20)).fillet(5 * mm)
+                .line_to(P(0, 20)).close(), 100 * mm, taper=2 * deg)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Post())
+    closes = 3 / math.tan(math.radians(2))
+    assert exc.value.cause == f"taper 2deg: the 3mm fillet at toe closes at {closes:.4g}mm from its start; " \
+                              "depth is 100mm"
+
+
+def test_a_tapered_path_names_a_convex_arc_that_closes_it():
+    class Post(Part):
+        def build(self):
+            self.post = Extrude(
+                Sketch.path().line_to(P(27, 0)).arc_to(P(30, 3), radius=3 * mm, key="bump")
+                .line_to(P(30, 20)).line_to(P(0, 20)).close(), 100 * mm, taper=2 * deg)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Post())
+    closes = 3 / math.tan(math.radians(2))
+    assert exc.value.cause == f"taper 2deg: the 3mm arc bump closes at {closes:.4g}mm from its start; " \
+                              "depth is 100mm"
 
 
 def test_a_tapered_sharp_path_closes_at_its_inradius():
@@ -400,3 +461,71 @@ def test_a_rails_keyed_tags_survive_the_cache_round_trip():
     assert loaded.table.all_tags() == body.table.all_tags()
     keys = {t.key for t in body.table.all_tags() if t.role == "side"}
     assert {"mirror[web_fillet]", "fillet[0]", "mirror[fillet[0]]", 1, "mirror[1]"} <= keys
+
+
+def test_rail_keys_on_a_tilted_and_turned_datum():
+    """On `Datum.frame(at=(5, -3, 2), normal=(1, 1, 1), turn=20deg)`: n the
+    unit (1, 1, 1); v the part's +z projected onto the plane, u = v x n;
+    both turned 20deg about n. A sketch point (a, b) lands at at + a u' + b v'."""
+    class Tilted(Part):
+        def build(self):
+            self.f = Datum.frame(at=(5 * mm, -3 * mm, 2 * mm), normal=(1, 1, 1), turn=20 * deg)
+            self.rail = Extrude(rail_sketch().on(self.f), RAIL_DEPTH * mm)
+
+    def unit(v):
+        size = math.sqrt(sum(x * x for x in v))
+        return tuple(x / size for x in v)
+
+    n = unit((1, 1, 1))
+    zn = sum(a * b for a, b in zip((0, 0, 1), n))
+    v = unit(tuple(z - zn * k for z, k in zip((0, 0, 1), n)))
+    u = (v[1] * n[2] - v[2] * n[1], v[2] * n[0] - v[0] * n[2], v[0] * n[1] - v[1] * n[0])
+    c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
+    u2 = tuple(c * a + s * b for a, b in zip(u, v))
+    v2 = tuple(-s * a + c * b for a, b in zip(u, v))
+
+    def point(p):
+        return tuple(o + p[0] * a + p[1] * b for o, a, b in zip((5, -3, 2), u2, v2))
+
+    def normal(q):
+        return tuple(q[0] * a + q[1] * b for a, b in zip(u2, v2))
+
+    p = Tilted()
+    built = evaluate(p)
+    assert volume(built.body.shape) == pytest.approx(rail_area() * RAIL_DEPTH, rel=1e-9)
+    close(plane_normal(one(built, p.rail.end)), n)
+    close(plane_normal(one(built, p.rail.side["foot"])), normal((0, -1)))
+    for key, a, b in [(1, (20, 0), (20, 2)), ("web", (5, 12), (5, 30)), ("head_underside", (9, 34), (12, 34)),
+                      ("head_side", (12, 34), (12, 40))]:
+        close(plane_normal(one(built, p.rail.side[key])), normal(outward(a, b)))
+        close(plane_normal(one(built, p.rail.side[f"mirror[{key}]"])),
+              normal(outward((-b[0], b[1]), (-a[0], a[1]))))
+    for key, radius, centre in [("web_fillet", 13, (23.2, 14.6)), ("mirror[web_fillet]", 13, (-23.2, 14.6)),
+                                ("head_fillet", 4, (9, 30)), ("mirror[head_fillet]", 4, (-9, 30)),
+                                ("crown", 20, (0, 24))]:
+        face = one(built, p.rail.side[key])
+        assert cylinder(face)[0] == pytest.approx(radius, abs=1e-9)
+        axis_passes_through(face, point(centre), n)
+
+
+def test_a_segment_the_kernel_cannot_make_is_named_by_its_model_path(monkeypatch):
+    from aicad.kernel import sketch as kernel_sketch
+
+    class NotDone:
+        def __init__(self, *points):
+            pass
+
+        def IsDone(self):
+            return False
+
+    monkeypatch.setattr(kernel_sketch, "GC_MakeArcOfCircle", NotDone)
+
+    class Wedge(Part):
+        def build(self):
+            self.w = Extrude(wedge().close(), 4 * mm)
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(Wedge())
+    assert exc.value.code == "feature-failed"
+    assert exc.value.path == "wedge.w"
+    assert exc.value.message == "wedge.w.side[arc]: the kernel could not make this path segment's arc edge"

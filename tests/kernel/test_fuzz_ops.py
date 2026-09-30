@@ -20,6 +20,8 @@ from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, 
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.tagged import KernelOpError
 from aicad.refs.tags import Tag
+from tests.kernel import fuzz_isolation
+from tests.kernel.fuzz_isolation import note
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
@@ -253,12 +255,14 @@ def run_program(program) -> int:
     assert_frames_on_faces(moved(part, _SPIN))
     completed = 0
     for i, (op, u, v, amount, pick) in enumerate(steps):
+        note(op, i)  # a native crash from here is in `op` (fuzz_isolation.KNOWN_CRASHES)
         try:
             after, direction = apply(part, i, op, u, v, amount, pick)
         except KernelOpError:
             continue
         if after is None:
             continue
+        note(f"{op} checks", i)  # a crash in an invariant check is never a known one
         assert is_valid(after.shape), f"step {i} {op} produced an invalid solid"
         assert_single_solid(after)
         assert_all_faces_tagged(after)
@@ -443,9 +447,12 @@ def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():
 
 @given(programs())
 def test_random_op_sequences_keep_invariants(program):
-    if os.environ.get("AICAD_FUZZ_TRACE"):  # a segfault can't be shrunk: log each program first
+    """Each program runs in a worker process: a native crash in a known
+    OCCT crash class (fillet, shell) is logged to `fuzz_crashes.jsonl` and
+    passes; any other fails (`fuzz_isolation`)."""
+    if os.environ.get("AICAD_FUZZ_TRACE"):  # with AICAD_FUZZ_ISOLATE=0 a segfault can't be shrunk: log each program
         print("PROGRAM", repr(program), file=sys.stderr, flush=True)
-    run_program(program)
+    fuzz_isolation.run(run_program, program)
 
 
 def test_pocket_under_a_boss_keeps_tool_start():

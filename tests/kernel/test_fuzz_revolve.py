@@ -18,6 +18,8 @@ from aicad import Datum, Part, Revolve, Sketch, deg, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_valid, plane_normal, solids_of, volume
 from aicad.kernel.tagged import KernelOpError
+from tests.kernel import fuzz_isolation
+from tests.kernel.fuzz_isolation import note
 from tests.kernel.invariants import assert_all_faces_tagged
 
 NORMALS = ["+z", "-y", "+x", (1.0, 2.0, 3.0), (-1.0, 0.5, -0.2)]
@@ -84,6 +86,11 @@ def _build(points, axis, offset, angle, turn, normal):
            (0.5000000000000001, -0.8660254037844386)], "u", -0.8660254037844386, 360.0, 0.0, "+z"))
 @example(([(0.0, 1.0), (-1.0, 0.0), (0.5, -0.8660254037844386)], "u", -0.8660254037844386, 360.0, 0.0, "+z"))
 def test_random_revolves_are_valid_tagged_and_pappus(case):
+    fuzz_isolation.run(_check, case)  # in a worker process (fuzz_isolation)
+
+
+def _check(case):
+    note("revolve")  # a native crash in here is not a known one (fuzz_isolation)
     points, axis, offset, angle, turn, normal = case
     try:
         p, built = _build(points, axis, offset, angle, turn, normal)

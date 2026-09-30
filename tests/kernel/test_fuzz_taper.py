@@ -21,6 +21,8 @@ from aicad import Box, Extrude, Part, Sketch, deg, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import is_planar, is_valid, plane_normal, solids_of, volume
 from aicad.kernel.tagged import KernelOpError
+from tests.kernel import fuzz_isolation
+from tests.kernel.fuzz_isolation import note
 from tests.kernel.invariants import assert_all_faces_tagged
 
 BLOCK = (200.0, 200.0, 100.0)
@@ -184,9 +186,29 @@ def check(kind, a, b, depth, taper, turn, cut, off_boundary=_off_boundary):
                 assert plane_normal(face_key.face)[2] == pytest.approx(s, abs=1e-7), (key, plane_normal(face_key.face))
 
 
+class _OnBoundary(Exception):
+    pass
+
+
+def _reject_on_boundary(ok: bool) -> None:
+    if not ok:
+        raise _OnBoundary
+
+
+def _check_off_boundary(case) -> bool:
+    """`check(*case)`; False (not checked) for a case on the closing
+    boundary itself. Runs in the fuzz worker, where `assume` cannot."""
+    note("extrude")  # a native crash in here is not a known one (fuzz_isolation)
+    try:
+        check(*case, off_boundary=_reject_on_boundary)
+    except _OnBoundary:
+        return False
+    return True
+
+
 @given(cases)
 def test_random_tapered_extrudes_close_or_build_the_closed_form(case):
-    check(*case, off_boundary=assume)
+    assume(fuzz_isolation.run(_check_off_boundary, case))  # in a worker process (fuzz_isolation)
 
 
 @pytest.mark.parametrize("case", [

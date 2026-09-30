@@ -104,14 +104,58 @@ SHELL_AFTER_TAPER_AND_HOLES = (
 )
 
 
+# Found by fuzzing (M2b Task 4, fuzz profile seeds 2 and 3, 2026-09-30; now
+# logged by `fuzz_isolation` instead of ending the run): a fillet of every
+# edge of a face a loft stands on, the four outer edges and the four
+# concave ones round the loft's foot, segfaults in BRepFilletAPI_MakeFillet
+# ::Build (`ops.fillet`). Seed 2: a 10 x 10 x 19 box with the edges of
+# `back` chamfered 1.04mm, a keyed rect loft (4.3 x 3.8mm to 1.5 times that,
+# turned 40deg, 3.3mm tall) on `top`, then the edges of `top` filleted
+# r1.000005. Seed 3: a 33.7 x 43.8 x 41.2 box with a keyed rect loft (3.3 x
+# 2.8mm to the same, turned 40deg, 2.3mm tall) on `front` (the second,
+# identical loft has no effect and is skipped), then the edges of `front`
+# filleted r1.506. Both as found, cut after the crashing step.
+FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER = (
+    (10.0, 10.000000000000002, 19.008877991839693),
+    [
+        ("chamfer", 0.7953437731311452, 0.6924074739257714, 2.0894873582103015, 324),
+        ("loft", 0.3797185244103145, 0.5, 2.315658428577253, 324),
+        ("fillet", 0.7553875206495757, 0.3797185244103145, 2.00001, 617),
+    ],
+)
+FILLET_AT_A_LOFTS_FOOT = (
+    (33.65023811006837, 43.81176876396515, 41.15475757745076),
+    [
+        ("loft", 0.7521709613085934, 0.6710247659463113, 1.2793818298769812, 968),
+        ("loft", 0.7521709613085934, 0.6710247659463113, 1.2793818298769812, 968),
+        ("fillet", 0.5, 0.5568464899080284, 3.0123096241697005, 968),
+    ],
+)
+
+
+KNOWN = [FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER, SHELL_ACROSS_SPLIT_CHAMFER, SHELL_HOLE_THROUGH_CHAMFERS,
+         SHELL_AFTER_TAPER_AND_HOLES, FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER, FILLET_AT_A_LOFTS_FOOT]
+
+
+def test_each_crash_is_in_a_known_crash_class():
+    """The fuzz passes a native crash only in an op of `KNOWN_CRASHES`
+    (`tests/kernel/fuzz_isolation.py`); every one kept here is."""
+    from tests.kernel.fuzz_isolation import KNOWN_CRASHES
+
+    assert {steps[-1][0] for _, steps in KNOWN} <= set(KNOWN_CRASHES)
+
+
 @pytest.mark.parametrize("program", [
     FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER, SHELL_ACROSS_SPLIT_CHAMFER, SHELL_HOLE_THROUGH_CHAMFERS,
-    SHELL_AFTER_TAPER_AND_HOLES,
+    SHELL_AFTER_TAPER_AND_HOLES, FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER, FILLET_AT_A_LOFTS_FOOT,
 ], ids=["fillet_on_thin_shell", "fillet_after_fillet_and_chamfer", "shell_across_split_chamfer",
-        "shell_hole_through_chamfers", "shell_after_taper_and_holes"])
+        "shell_hole_through_chamfers", "shell_after_taper_and_holes", "fillet_at_a_lofts_foot_after_chamfer",
+        "fillet_at_a_lofts_foot"])
 def test_the_program_still_crashes_occt(program):
     """Each known crash, run as a fuzz program in its own process. If this
-    fails, OCCT no longer crashes on it: move it to the fuzz REGRESSIONS."""
+    fails, OCCT no longer crashes on it: move it to the fuzz REGRESSIONS.
+    Each crashes in an op of `fuzz_isolation.KNOWN_CRASHES`, the list the
+    fuzz passes such crashes by."""
     import signal
     import subprocess
     import sys

@@ -27,6 +27,8 @@ from aicad import Datum, Loft, Part, Sketch, deg, mm
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import exact_volume, is_planar, is_valid, plane_normal, solids_of
 from aicad.kernel.tagged import KernelOpError
+from tests.kernel import fuzz_isolation
+from tests.kernel.fuzz_isolation import note
 from tests.kernel.invariants import assert_all_faces_tagged
 
 NORMALS = ["+z", "-y", "+x", (1.0, 2.0, 3.0), (-1.0, 0.5, -0.2)]
@@ -119,6 +121,7 @@ def _part(sections, ruled, normal):
 
 
 def _check(sections, ruled, normal):
+    note("loft")  # a native crash in here is not a known one (fuzz_isolation)
     p = _part(sections, ruled, normal)
     corners = [_corners(du, dv, t) for du, dv, t, _ in sections]
     crossing = any(_inside_out(a, b) for a, b in zip(corners, corners[1:]))
@@ -175,9 +178,9 @@ def _approx(x, tol):
 # the ci run's first find: a smooth loft whose sides overshoot its last section (refused)
 @example(([(2.0, 2.0, 0.0, 0.0), (2.0, 2.0, 0.0, 2.0), (2.0, 11.0, 0.0, 4.0)], False, "+z"))
 def test_a_random_rect_loft_builds_right_or_is_refused(case):
-    _check(*case)
+    fuzz_isolation.run(_check, *case)  # in a worker process (fuzz_isolation)
 
 
 @given(st.floats(2, 60), st.floats(2, 60), st.floats(0.2, 3), st.floats(2, 50), st.sampled_from(NORMALS))
 def test_an_untwisted_rect_loft_is_its_prismatoid(du, dv, scale, h, normal):
-    _check([(du, dv, 0.0, 0.0), (du * scale, dv * scale, 0.0, h)], False, normal)
+    fuzz_isolation.run(_check, [(du, dv, 0.0, 0.0), (du * scale, dv * scale, 0.0, h)], False, normal)

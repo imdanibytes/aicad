@@ -33,6 +33,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
      - absolute placement (item 1), so the model can follow the design order;
      - new primitives: chamfer, taper/draft on a face, loft between two profiles, and sketch + extrude/revolve (already in §10 "Later").
    - **Priority:** high. "Taper the bottom of the leg" is an ordinary request an AI will get, and the vocabulary for it is missing.
+   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`tests/fixtures/projects/m2a_bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
 
 8. **Structure followed what the tool could express, not the material's conventions.** I stacked a leg segment per shelf because `.on(face)` made that easy, not by design choice. The natural structure depends on material and process:
    - solid wood: continuous posts, shelves in dados or on cleats;

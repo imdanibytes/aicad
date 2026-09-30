@@ -4,6 +4,7 @@ from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, Model
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
 from aicad.core.sketch import Sketch
+from aicad.core.sketch_path import SketchPath
 from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
@@ -159,6 +160,8 @@ class Extrude(Feature):
     def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False):
         super().__init__()
         src = self._source
+        if isinstance(sketch, SketchPath):
+            raise sketch.not_closed(src)
         if not isinstance(sketch, Sketch):
             raise ModelError(
                 f"Extrude needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",

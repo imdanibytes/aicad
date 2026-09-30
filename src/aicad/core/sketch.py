@@ -12,6 +12,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
+| `Sketch.path(start=(u, v))…close()` | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
@@ -24,7 +25,7 @@ from numbers import Integral
 
 from aicad.core.graph import ModelError
 from aicad.core.placement import Placeable, Placement
-from aicad.core.units import Quantity, to_mm, value_text
+from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
 
 Point = tuple[float, float]
@@ -238,6 +239,7 @@ class Sketch(Placeable):
         _check_points(pts, source)
         return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
 
+
     @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":
         """A D-shaft section: a circle of diameter `d`, centred, cut by a
@@ -252,3 +254,15 @@ class Sketch(Placeable):
                 f"d_shape across_flat {_mm(flat_mm)} must be between 0 and d {_mm(d_mm)}", source=source
             )
         return cls("d_shape", {"d": d_mm, "across_flat": flat_mm}, ("arc", "flat"), source=source)
+
+    @classmethod
+    def path(cls, start: tuple = (0 * mm, 0 * mm)):
+        """An outline of lines, arcs and fillets from `start` (u, v),
+        relative to the sketch origin (not centred): a builder
+        (`core.sketch_path.SketchPath`) whose `line_to`, `arc_to`,
+        `tangent_arc_to` and `fillet` add to it and whose `close()` or
+        `mirror("v")` returns the sketch. Keys: each segment's `key=`, else
+        its index; `fillet[i]`; `mirror[<key>]` for a mirrored copy."""
+        from aicad.core.sketch_path import path
+
+        return path(start)

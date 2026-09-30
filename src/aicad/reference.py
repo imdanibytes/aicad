@@ -42,11 +42,16 @@ METHODS = {Holes: ".through(face | [faces] | pattern.role): drill into one face,
 _SAMPLES = {
     Box: (1 * mm, 1 * mm, 1 * mm), Cylinder: (1 * mm, 1 * mm),
     "rect": ((1 * mm, 1 * mm), {}), "circle": ((1 * mm,), {}), "slot": ((2 * mm, 1 * mm), {}),
-    "polygon": ((6,), {"across_flats": 1 * mm}), "d_shape": ((2 * mm, 1.5 * mm), {}),
+    "polygon": ((6,), {"across_flats": 1 * mm}), "d_shape": ((2 * mm, 1.5 * mm), {}), "path": ((), {}),
 }
 
 # Keys the samples cannot say in general.
-_KEY_NOTES = {"polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)"}
+_KEY_NOTES = {
+    "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
+    "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
+             "mirrored copy. Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
+             '.tangent_arc_to(p), .fillet(r), then .close() or .mirror("v"); points relative to the sketch origin'),
+}
 
 # The default-pose frame table (spec §3.3, §5.2): (feature, role, n, u, v), for a feature on its
 # part's origin, no .on(). A datum's role is "—". `tests/kernel/test_reference_frames.py` checks
@@ -150,9 +155,11 @@ def _sketches() -> list[tuple[str, str, str]]:
     for name, value in vars(Sketch).items():
         if not isinstance(value, classmethod) or name.startswith("_"):
             continue
-        args, kwargs = _SAMPLES[name]
-        keys = getattr(Sketch, name)(*args, **kwargs).keys
-        text = _KEY_NOTES.get(name) or (", ".join(map(str, keys)) if keys else "none (its one side is side)")
+        text = _KEY_NOTES.get(name)
+        if text is None:
+            args, kwargs = _SAMPLES[name]
+            keys = getattr(Sketch, name)(*args, **kwargs).keys
+            text = ", ".join(map(str, keys)) if keys else "none (its one side is side)"
         out.append((name, _signature(getattr(Sketch, name), f"Sketch.{name}"), text))
     return out
 

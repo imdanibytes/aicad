@@ -2,13 +2,13 @@
 (spec §3.4, §5.2 "Operation tags").
 
 `sketch_face(kind, dims, frame)` builds the face in `frame`'s (u, v) plane,
-centred on its origin, from one wire whose edges are made one at a time.
-`BRepBuilderAPI_MakeWire` may copy an edge as it joins it to the wire (it
-does for every edge after the first), so each key is mapped to the edge the
-builder reports for it (`Edge()`, the image of the edge last added): the
-edge actually in the wire and the face, which is what a sweep's
-`Generated(edge)` is asked about. A side is therefore named by its key,
-never by edge order.
+centred on its origin (a path is drawn relative to it), from one wire whose
+edges are made one at a time. `BRepBuilderAPI_MakeWire` may copy an edge as
+it joins it to the wire (it does for every edge after the first), so each
+key is mapped to the edge the builder reports for it (`Edge()`, the image
+of the edge last added): the edge actually in the wire and the face, which
+is what a sweep's `Generated(edge)` is asked about. A side is therefore
+named by its key, never by edge order or geometry.
 
 Sizes are validated by the DSL (`core.sketch`, `invalid-sketch`); this
 module assumes a valid sketch and only reports a builder failure."""
@@ -19,7 +19,7 @@ from functools import cached_property
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
-from OCP.GC import GC_MakeArcOfCircle
+from OCP.GC import GC_MakeArcOfCircle, GC_MakeSegment
 from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
 from OCP.TopAbs import TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
@@ -47,17 +47,18 @@ class SketchFace:
     # `(kind, dims)` of a rect or circle, which `ops.extrude` builds as the
     # OCCT box or cylinder primitive (M2a Task 4), else None
     primitive: tuple[str, Mapping[str, float]] | None = None
-    # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon
+    # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon or a path
     closed_inradius: float | None = field(default=None, repr=False)
 
     @cached_property
     def inradius(self) -> float:
         """The radius of the largest circle inside the section, in mm: the
         half-width at which an inward taper closes it (spec §3.4, §5.5). The
-        closed form where the sketch kind has one; for a `points` polygon,
-        found by bisection (to 1e-4 mm) on inward offsets of its boundary
-        (`BRepOffsetAPI_MakeOffset`), the first offset at which the
-        section changes shape (`_offset_inradius`)."""
+        closed form where the sketch kind has one; for a `points` polygon
+        or a path (M2b Task 2b), found by bisection (to 1e-4 mm) on inward
+        offsets of its boundary (`BRepOffsetAPI_MakeOffset`), the first
+        offset at which the section changes shape (`_offset_inradius`): a
+        path's convex arc or fillet of radius r collapses at r."""
         if self.closed_inradius is not None:
             return self.closed_inradius
         return _offset_inradius(self.face)
@@ -149,6 +150,17 @@ def _arc(frame: Frame, a: Point2, mid: Point2, b: Point2) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, a), _pnt(frame, mid), _pnt(frame, b)).Value()).Edge()
 
 
+def _path_edge(frame: Frame, entry: tuple) -> TopoDS_Edge:
+    """One segment of a `path` sketch (`core.sketch_path`: `(key, "line",
+    (a, b))` or `(key, "arc", (a, mid, b), centre, radius, ccw)`), as
+    `GC_MakeSegment` or a three-point `GC_MakeArcOfCircle`."""
+    points = [_pnt(frame, p) for p in entry[2]]
+    curve = GC_MakeSegment(*points) if entry[1] == "line" else GC_MakeArcOfCircle(*points)
+    if not curve.IsDone():
+        raise AicadError(f"path sketch: segment {entry[0]} could not be made", code="feature-failed")
+    return BRepBuilderAPI_MakeEdge(curve.Value()).Edge()
+
+
 def _polygon(points) -> list[tuple[Key, Point2, Point2]]:
     pts = [(float(u), float(v)) for u, v in points]
     return [(i, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
@@ -181,12 +193,14 @@ def _edges(kind: str, dims: Mapping[str, object], frame: Frame) -> list[tuple[Ke
             ("arc", _arc(frame, (-half, flat), (0.0, -r), (half, flat))),
             ("flat", _line(frame, (half, flat), (-half, flat))),
         ]
+    if kind == "path":
+        return [(entry[0], _path_edge(frame, entry)) for entry in dims["segments"]]
     raise AicadError(f"unknown sketch kind {kind!r}", code="feature-failed")
 
 
 def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFace:
     """The face of a `kind` sketch (`rect`, `circle`, `slot`, `polygon`,
-    `d_shape`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
+    `d_shape`, `path`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
     plane, its normal along `frame.n`."""
     try:
         wire = BRepBuilderAPI_MakeWire()

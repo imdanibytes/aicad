@@ -64,18 +64,23 @@ The Gridfinity bin, control knob, pipe flange and picture frame (M2b Task 8), an
     - **Fix:** area quantities (mm²) in arithmetic, or at least a hint in the message ("divide one by the other first").
 12. **`fit()` takes only a catalog `Bearing`.** A wheel pressed onto an axle seat is the same fit as a bearing in a housing, but `fit(24*mm, "press")` does not exist. So the wheelset carries its own `press` parameter, which duplicates the project's `[fits]` press allowance that the fit coupon calibrates.
     - **Fix:** `fit(diameter, mode)` for a plain shaft or bore, reading the project's `[fits]`.
+    - **Fixed** in M2b Task 8 fix round 1: `fit(24*mm, "press")` is the seat plus `[fits] press`, keyed on `fits` like the bearing form. The wheel bores use it, and the project's `[fits] press` is a placeholder until the M3a coupon calibrates it.
 13. **No check says "these two are meant to interfere".** `fits()` checks containment, and `no_interference(wheel, axle)` fails by design on a press fit. The wheelset checks the numbers with `check()` instead, which never looks at the geometry.
     - **Fix:** `press_fit(a, b, on=...)`: the overlap is the ring the bore and seat share, within the fit's allowance, and nothing else.
+    - The same gap blocked the display's "each flange runs inside its railhead", a distance between two parts' faces. That one is **fixed** in M2b Task 8 fix round 1 by `gap(a, b, at_least=, at_most=)` between face ports; the press fit itself is still a numeric `check()`.
 14. **A face's size is only measurable when the face is curved.** `pipe_flange.hub.end.diameter` is `not-measurable`, because the hub's end is a flat annulus. The tapered hub's end diameter is its defining dimension, so the test measures `bbox(pipe_flange.hub.end)` instead.
     - **Fix:** `diameter` and `radius` of a planar face bounded by circles give its outer circle.
 15. **A pattern instance has no `bbox`.** `bbox(control_knob.ribs[0])` is `not-measurable` and asks for a face, so the test uses `bbox(control_knob.ribs[0].side)`.
     - **Fix:** the bbox of a feature or an instance is the bbox of all its faces.
 16. **A parameter and a feature cannot share a name.** A flange's `hub` (its diameter) and its `self.hub` (the feature) collide as `duplicate-name`, and so do `bore` and `self.bore`. The message was clear, and the fix was renaming the parameters to `hub_diameter` and `bore_diameter`. It is a natural first spelling, though.
     - **Fix:** a hint in the message: "name the size `hub_diameter`".
-17. **Shell-last hollows the Gridfinity foot too.** The conventional bin is solid from the bed to a floor above the foot. One `Shell` opening the top, run last as Shell requires, gives a 1.2mm skin following the chamfers instead. A solid foot would need the body built and shelled first, then the foot stacked down from its underside. That means inverting both the build order and the taper signs. The stacking lip (an inward 45deg profile at the rim) is also left out.
-    - **Fix:** a shell that keeps chosen faces solid (`Shell(top, t, keep_solid_below=datum)`), or a floor-thickness argument.
+17. **Shell-last hollows the Gridfinity foot too.** The conventional bin is solid from the bed to a floor above the foot. One `Shell` opening the top, run last as Shell requires, gives a 1.2mm skin following the chamfers instead. A solid foot through `Shell` would need the body built and shelled first, then the foot stacked down from its underside, inverting both the build order and the taper signs.
+    - **Worked around** (M2b Task 8 fix round 1): the bin has no `Shell`. One pocket, `Extrude(Sketch.rect(...).on(body.top), height - foot - floor, cut=True)`, stops a 2mm floor above the foot, so the foot and floor are solid. It reads well, but it means knowing that a pocket, not a shell, is the idiom for "hollow the body above a solid base".
+    - The stacking lip (an inward 45deg profile at the rim, for the bin above) is left out.
+    - **Fix:** say so in the `Shell` guidance, or give `Shell` a way to keep a region solid (`Shell(top, t, keep_solid_below=datum)`).
 18. **The model's frame is its print orientation.** A knob prints best top-down, but it is modelled bore-down, so its blind bore's roof is a `potential-overhang` (a bridge) as in M2a.
-    - **Fix:** a per-part print orientation (`print_on = "top"`) that the FDM lints use, separate from the modelling frame.
+    - What exists: `self.allow("potential-overhang", reason=...)` accepts the warning with a reason, which the knob now does (the 6mm roof bridges). The project's `[fdm] print_direction` sets the build direction the overhang lint uses, but it is project-wide, so one part printed top-down cannot say so without flipping every part.
+    - **Fix:** a per-part print orientation (`print_direction` on the part, or `print_on = "top"`) that the FDM lints use, separate from the modelling frame.
 
 What was easy:
 - Tapered extrudes read like the Gridfinity drawing, one line per step, and the lint agreed that 45deg is not an overhang.

@@ -8,3 +8,6 @@ material = "resin"
 
 [materials.resin]
 density = "1.12g/cm3"       # a standard photopolymer, cured
+
+[fits]
+press = "-0.1mm"            # the wheel bores' press allowance; a placeholder until the M3a resin fit coupon calibrates it

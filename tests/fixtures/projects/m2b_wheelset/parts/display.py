@@ -6,7 +6,7 @@ wheelset is jointed above it at the height where each coned tread touches
 its railhead's crown, with the flanges inside the railheads."""
 import math
 
-from aicad import Assembly, Datum, Length, check, joint, mm, no_interference
+from aicad import Assembly, Datum, Length, deg, gap, joint, mm, no_interference
 from parts.rail import Rail
 from parts.wheelset import Wheelset
 
@@ -23,7 +23,7 @@ class Display(Assembly):
         self.left_bed = Datum.frame(at=(-centre, 0 * mm, 0 * mm))
         self.right_bed = Datum.frame(at=(centre, 0 * mm, 0 * mm))
         joint(self.left_bed, self.left_rail.seat)
-        joint(self.right_bed, self.right_rail.seat)
+        joint(self.right_bed, self.right_rail.seat, turn=180 * deg)  # each rail's gauge side toward the centre
         # The tread (coned 1 in CONE) touches the crown where their slopes agree, at angle atan(1 / CONE) from
         # the crown's top, just inside the rail's centre line: find that point, then the tread's radius there.
         slope = math.atan(1 / wheel.CONE)
@@ -37,7 +37,9 @@ class Display(Assembly):
     def checks(self):
         yield no_interference(self.wheelset, self.left_rail)
         yield no_interference(self.wheelset, self.right_rail)
-        yield check("the flanges have play inside the gauge", self.wheelset.back_to_back < self.gauge)
+        # each flange runs just inside its railhead: close to the gauge face, never touching it
+        yield gap(self.wheelset.left_flange, self.left_rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
+        yield gap(self.wheelset.right_flange, self.right_rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
 
 
 __main_part__ = Display

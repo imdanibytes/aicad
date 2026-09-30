@@ -83,7 +83,7 @@ def test_the_wheel_back_faces_are_170mm_apart_on_the_seats():
 
 
 def test_the_rails_are_179mm_gauge():
-    d = number("distance(display.left_rail.body.side[gauge], display.right_rail.body.side[mirror[gauge]])")
+    d = number("distance(display.left_rail.body.side[gauge], display.right_rail.body.side[gauge])")
     assert d == pytest.approx(179.0)
 
 
@@ -107,8 +107,17 @@ def test_each_flange_runs_inside_its_railhead(side):
     lo, _, _ = box(f"display.wheelset.{side}_wheel.body.side[flange_tip]")
     assert lo[2] < 21.5 - 3
     gap = number(f"distance(display.wheelset.{side}_wheel.body.side[flange], "
-                 f"display.{side}_rail.body.side[{'gauge' if side == 'left' else 'mirror[gauge]'}])")
+                 f"display.{side}_rail.body.side[gauge])")
     assert 0.5 < gap < 3.0
+
+
+def test_the_display_checks_each_flange_against_its_gauge_face():
+    gaps = {c.name: c for c in result_of("display").checks if c.name.startswith("gap(")}
+    assert sorted(gaps) == ["gap(wheelset.left_flange, left_rail.gauge)", "gap(wheelset.right_flange, right_rail.gauge)"]
+    for c in gaps.values():
+        assert c.passed, c.message
+        assert c.measured.value == pytest.approx(1.81, abs=0.01)
+    assert not any(d.code == "unused-port" for d in result_of("display").diagnostics)
 
 
 def test_the_axle_is_level_at_the_contact_height():

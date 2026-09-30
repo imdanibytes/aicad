@@ -35,6 +35,7 @@ class Rail(Part):
                    .mirror("v"))
         self.body = Extrude(profile.on(self.section), self.length)
         self.port("seat", self.body.side["base"])  # the underside of the foot, on the sleeper
+        self.port("gauge", self.body.side["gauge"])  # the head's +u side: laid facing the track's centre
 
     def checks(self):
         yield check("the head overhangs the web", self.web < self.head)

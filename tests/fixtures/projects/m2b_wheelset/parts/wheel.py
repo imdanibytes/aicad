@@ -53,6 +53,7 @@ class Wheel(Part):
         self.lightening = Extrude(Sketch.circle(5 * mm).on(self.body.side["web_front"]).at_each(polar(6, pitch)),
                                   cut=True)
         self.port("back", self.body.side["hub_back"])  # the hub's inner face, square to the axle
+        self.port("flange", self.body.side["flange"])  # the flange's running face, toward the tread
 
     def checks(self):
         yield check("the flange stands proud of the tread", self.flange_depth > 0 * mm)

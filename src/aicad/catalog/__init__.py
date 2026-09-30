@@ -1,5 +1,5 @@
 """Hardware catalog: bolts, heat-set inserts, bearings, and the clearance /
-insert-hole / bearing-fit helpers that turn a catalog item plus a printer
+insert-hole / fit helpers that turn a catalog item plus a printer
 `Profile` into a dimension to model.
 
 Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
@@ -116,14 +116,22 @@ def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity,
     return insert.hole_d + allowance, insert.depth
 
 
-def fit(bearing: Bearing, mode: str, profile: Profile | None = None) -> Quantity:
-    """The housing bore for `bearing`: its OD plus `profile`'s allowance for
-    `mode` (`"press" | "close" | "clearance"`, `profile.fits`'s own keys).
-    `profile` defaults to the active one, as for `clearance()`."""
+def fit(item: "Bearing | Quantity", mode: str, profile: Profile | None = None) -> Quantity:
+    """The bore for `item` at fit `mode` (`"press" | "close" | "clearance"`,
+    `profile.fits`'s own keys): a bearing's OD, or a plain diameter (a
+    shaft or wheel seat, `fit(24*mm, "press")`), plus `profile`'s allowance
+    for `mode` (negative for a press fit: the bore is smaller). `profile`
+    defaults to the active one, as for `clearance()`."""
     p = profile if profile is not None else active_profile()
     if mode not in p.fits:
         raise CatalogError(f"fit: unknown fit {value_text(mode)} (fits: {', '.join(p.fits)})")
-    return bearing.od + p.fits[mode]
+    if isinstance(item, Bearing):
+        d = item.od
+    elif isinstance(item, Quantity):
+        d = require(item, "length", "fit diameter")
+    else:
+        raise CatalogError(f"fit: expected a bearing like BEARING_608 or a diameter like 24*mm, got {value_text(item)}")
+    return d + p.fits[mode]
 
 
 def lookup(query: str) -> list[object]:

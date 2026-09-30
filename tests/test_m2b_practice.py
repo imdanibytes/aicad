@@ -94,6 +94,24 @@ def test_the_gridfinity_chamfers_widen_upward_at_45deg():
     assert hi(bbox("gridfinity_bin", "gridfinity_bin.step2.side"))[2] == pytest.approx(4.75, abs=1e-6)
 
 
+def test_the_gridfinity_foot_and_floor_are_solid_below_a_pocket():
+    """The pocket stops 2mm above the foot: the foot is solid and the floor
+    is 2mm thick. The volume is the three steps (square frustums), the
+    body, less the pocket."""
+    floor = bbox("gridfinity_bin", "gridfinity_bin.pocket.end")
+    assert lo(floor)[2] == pytest.approx(4.75 + 2.0, abs=1e-6)
+    assert size(floor)[:2] == approx_vec([41.5 - 2 * 1.2, 41.5 - 2 * 1.2])
+
+    def frustum(a, b, h):  # a square frustum from side a to side b
+        return h / 3 * (a * a + b * b + a * b)
+
+    w0, w1, w2 = 35.6, 37.2, 41.5
+    foot = frustum(w0, w1, 0.8) + w1 * w1 * 1.8 + frustum(w1, w2, 2.15)
+    body = w2 * w2 * (21 - 4.75)
+    pocket = (w2 - 2.4) ** 2 * (21 - 4.75 - 2)
+    assert value("gridfinity_bin", "gridfinity_bin.volume")["value"] == pytest.approx(foot + body - pocket, rel=1e-6)
+
+
 def test_the_gridfinity_chamfers_raise_no_overhang():
     """45deg is the default limit, and the steps leave no face pointing
     straight down: the M1 practice part's three warnings are gone."""
@@ -137,6 +155,19 @@ def test_the_ribs_run_the_barrel_below_the_chamfer():
     assert hi(box)[0] == pytest.approx(16.0, abs=1e-6)  # 1mm proud of the 15mm barrel
 
 
+def test_the_pointer_is_a_groove_across_the_top():
+    groove = bbox("control_knob", "control_knob.pointer.end")
+    assert lo(groove) == approx_vec([5.0, -0.6, 16.0 - 0.6])
+    assert hi(groove) == approx_vec([12.0, 0.6, 16.0 - 0.6])  # along +x, over rib 0
+    assert vec("control_knob", "control_knob.pointer.end.normal") == approx_vec([0.0, 0.0, 1.0])
+
+
+def test_the_bore_roof_overhang_is_allowed_with_its_reason():
+    [row] = [d for d in result_of("control_knob").diagnostics if d.code == "potential-overhang"]
+    assert "control_knob.bore.end" in row.message
+    assert row.suppressed_reason == "the blind bore's 6mm roof prints as a short bridge"
+
+
 def test_the_knob_bore_has_its_flat():
     assert vec("control_knob", "control_knob.bore.side[flat].normal") == approx_vec([0.0, -1.0, 0.0])
     assert value("control_knob", "control_knob.bore.side[arc].diameter")["value"] == pytest.approx(6.0, abs=1e-9)
@@ -166,7 +197,14 @@ def test_the_flange_volume_is_the_closed_form():
     bolts = 4 * pi * 7**2 * 16
     lead_in = 2 * pi * (17 + 1 / 3) * 0.5  # Pappus: a 1 x 1mm triangle round the bore's edge
     want = plate + raised + hub - bore - bolts - lead_in
-    assert value("pipe_flange", "pipe_flange.volume")["value"] == pytest.approx(want, rel=1e-3)
+    assert value("pipe_flange", "pipe_flange.volume")["value"] == pytest.approx(want, rel=1e-5)
+
+
+def test_the_flange_bore_has_a_1mm_lead_in_at_the_hub_end():
+    assert value("pipe_flange", "pipe_flange.lead_in.faces.count") == 1
+    lo_, hi_, size_ = (f(bbox("pipe_flange", "pipe_flange.lead_in.faces")) for f in (lo, hi, size))
+    assert (lo_[2], hi_[2]) == (pytest.approx(35.0, abs=1e-6), pytest.approx(36.0, abs=1e-6))
+    assert size_[:2] == approx_vec([36.0, 36.0])  # from the 34mm bore out to 36mm at the hub's end
 
 
 def test_the_flange_bolt_holes_are_on_the_85mm_circle():

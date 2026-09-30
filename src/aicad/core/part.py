@@ -175,6 +175,37 @@ def _class_source(cls) -> str | None:
         return None
 
 
+# `self.x = [Fillet(...), ...]`: a container of features, parts or datums
+# records nothing (only a direct assignment registers a node), so it is
+# refused rather than silently dropped.
+_CONTAINERS = (list, tuple, set, frozenset, dict)
+CONTAINER_HINT = ("assign each feature to its own attribute (self.fillet1 = …), or use a pattern (.at_each) for "
+                  "repeats")
+
+
+def _held_node(value: object) -> "Feature | Part | PartPattern | None":
+    """The first feature, datum or part inside the container `value`
+    (searched through nested containers and dict values), else None."""
+    stack, seen = [value], set()
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (Feature, Part, PartPattern)):
+            return item
+        if isinstance(item, _CONTAINERS) and id(item) not in seen:
+            seen.add(id(item))
+            stack.extend(reversed(list(item.values() if isinstance(item, dict) else item)))
+    return None
+
+
+def _kind(node: object) -> str:
+    """How a container error names what it held: features, datums or parts."""
+    from aicad.core.datums import Datum
+
+    if isinstance(node, Datum):
+        return "datums"
+    return "features" if isinstance(node, Feature) else "parts"
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -638,6 +669,14 @@ class Part(Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
+        if not name.startswith("_") and isinstance(value, _CONTAINERS):
+            held = _held_node(value)
+            if held is not None:
+                raise ModelError(
+                    f"a {type(value).__name__} of {_kind(held)} records nothing, so the part would silently lack "
+                    f"them; {CONTAINER_HINT}",
+                    path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
+                )
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())

@@ -220,3 +220,84 @@ def test_type_checking_only_annotation_without_future_import():
 
     assert Noted().params() == {"width": 40 * mm, "bolt": M3}
     assert Noted(width=50 * mm).width == 50 * mm
+
+
+# --- features held in a container ----------------------------------------------------------------------
+
+_CONTAINER_HINT = "assign each feature to its own attribute (self.fillet1 = …), or use a pattern (.at_each) for repeats"
+
+
+def _test_line(fn, offset: int) -> str:
+    return f"test_part.py:{fn.__code__.co_firstlineno + offset}"
+
+
+def test_a_list_of_features_is_refused_naming_the_line():
+    """A list silently recorded nothing (the part lacked the features):
+    it is a `bad-feature-args` error at the assignment."""
+
+    class Listed(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.rounds = [Fillet(1 * mm, edges_of=self.base.top), Fillet(1 * mm, edges_of=self.base.bottom)]
+
+    with pytest.raises(ModelError) as info:
+        Listed().record()
+    err = info.value
+    assert err.code == "bad-feature-args"
+    assert _CONTAINER_HINT in str(err)
+    assert "listed.rounds" in str(err) and "list" in str(err)
+    assert err.source.endswith(_test_line(Listed.build, 2))
+
+
+def test_a_tuple_of_fillets_is_refused():
+    class Tupled(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.rounds = (Fillet(1 * mm, edges_of=self.base.top), Fillet(1 * mm, edges_of=self.base.bottom))
+
+    with pytest.raises(ModelError, match="tuple") as info:
+        Tupled().record()
+    assert info.value.code == "bad-feature-args"
+    assert info.value.source.endswith(_test_line(Tupled.build, 2))
+
+
+def test_a_dict_of_parts_is_refused():
+    class Rack(Part):
+        def build(self):
+            self.plates = {"left": Plate(), "right": Plate(width=30 * mm)}
+
+    with pytest.raises(ModelError, match="dict") as info:
+        Rack().record()
+    assert info.value.code == "bad-feature-args"
+    assert _CONTAINER_HINT in str(info.value)
+    assert info.value.source.endswith(_test_line(Rack.build, 1))
+
+
+def test_a_nested_container_of_datums_is_refused():
+    from aicad.core.datums import Datum
+
+    class Nested(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.planes = [[Datum.offset(self.base.top, 2 * mm)]]
+
+    with pytest.raises(ModelError, match="bad-feature-args|assign each feature") as info:
+        Nested().record()
+    assert info.value.code == "bad-feature-args"
+
+
+def test_plain_data_lists_still_work():
+    class Data(Part):
+        def build(self):
+            self.spots = [(-5 * mm, 0 * mm), (5 * mm, 0 * mm)]
+            self.weights = [1.0, 2.5]
+            self.sizes = {"a": 3 * mm}
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+
+    part = Data().record()
+    assert part.spots == [(-5 * mm, 0 * mm), (5 * mm, 0 * mm)]
+    assert part.weights == [1.0, 2.5]
+    assert [f.path for f in part.features] == ["data.base"]
+    part2 = Data()
+    part2.extra = [1 * mm, 2 * mm]  # external plain data is still external state
+    assert part2._external["extra"] == [1 * mm, 2 * mm]

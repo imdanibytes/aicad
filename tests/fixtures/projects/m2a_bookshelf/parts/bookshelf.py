@@ -1,22 +1,29 @@
-"""A bookshelf: four pine posts, five pine shelves on named levels, and a
-plywood back panel against racking, with a cord hole in the bottom shelf.
+"""A bookshelf: four pine posts, each tapering into its foot on its two
+inner faces, five pine shelves on named levels, and a plywood back panel
+against racking, with a cord hole in the bottom shelf.
 
 Every piece is its own part, so each has its own material, mass and cut
 size. `height` is the one number the levels, the posts and the back panel
 all follow."""
-from aicad import Assembly, Box, Datum, Extrude, Length, Part, Pose, Sketch, check, deg, joint, mm, no_interference
+from aicad import (Angle, Assembly, Box, Datum, Draft, Extrude, Length, Part, Pose, Sketch, Split, check, deg, joint, mm,
+                   no_interference)
 
 
 class Post(Part):
-    """A square post, floor to top. Its +u and +v faces are its inner faces:
-    the assembly turns each post so they face the middle."""
+    """A square post, floor to top. Its +u and +v faces taper over the foot;
+    the assembly turns each post so they face inward."""
 
     material = "pine"
     height: Length = 1600 * mm
     section: Length = 40 * mm
+    foot: Length = 150 * mm  # the length of the taper
+    taper: Angle = 2 * deg
 
     def build(self):
-        self.stock = Box(self.section, self.section, self.height)
+        self.stock = Extrude(Sketch.rect(self.section, self.section), self.height)
+        self.knee = Datum.offset(self.origin, self.foot)
+        self.split = Split([self.stock.side["+u"], self.stock.side["+v"]], at=self.knee)
+        self.draft = Draft(self.split.below, self.taper, neutral=self.knee)
 
 
 class Shelf(Part):
@@ -60,8 +67,8 @@ class Bookshelf(Assembly):
 
     def build(self):
         u, v = self.width / 2 - self.post / 2, self.depth / 2 - self.post / 2
-        self.posts = Post(height=self.height, section=self.post).at_each([
-            Pose(-u, -v, turn=0 * deg), Pose(u, -v, turn=90 * deg),  # each post's +u, +v faces toward the middle
+        self.posts = Post(height=self.height, section=self.post, foot=self.foot).at_each([
+            Pose(-u, -v, turn=0 * deg), Pose(u, -v, turn=90 * deg),  # +u, +v faces turned to the middle
             Pose(u, v, turn=180 * deg), Pose(-u, v, turn=270 * deg),
         ])
         self.levels = Datum.offsets(self.origin, self.undersides())

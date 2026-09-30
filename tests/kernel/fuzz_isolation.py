@@ -28,6 +28,15 @@ started on first use and after each crash) and:
     test: a crash in extrude, revolve, loft, a boolean or an invariant
     check may be ours. Hypothesis shrinks it too (each shrink step that
     crashes restarts the worker, about a second).
+- when the call runs longer than `timeout` seconds (`TIMEOUT`, 120 by
+  default, `AICAD_FUZZ_TIMEOUT` sets another), a hang: OCCT can spin
+  forever in native code. The worker's own watchdog
+  (`faulthandler.dump_traceback_later`, which needs no GIL) dumps its
+  stack and ends it at `timeout`; should that fail, this side kills the
+  worker's whole process group `GRACE` seconds later. Either way the call
+  is logged (`"hang": true`) and raises `FuzzHang`, a failure of its own:
+  a hang is never a known crash, whatever its op. A worker whose test
+  process died mid-call ends itself the same way, instead of spinning on.
 
 `KNOWN_CRASHES` below is THE known-crash list. Add an op to it, or a site
 to `KNOWN_SITES`, only with a program in `test_known_crashes.py` showing
@@ -47,10 +56,12 @@ import json
 import linecache
 import os
 import pickle
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import traceback
 import warnings
@@ -59,6 +70,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CRASH_LOG = Path(os.environ.get("AICAD_FUZZ_CRASH_LOG") or Path(__file__).resolve().parent / "fuzz_crashes.jsonl")
+# Seconds one call may run before it is a hang (`run(timeout=)` overrides),
+# and how much longer this side waits for the worker's own watchdog.
+TIMEOUT = float(os.environ.get("AICAD_FUZZ_TIMEOUT") or 120)
+GRACE = 10.0
 
 # Ops in which OCCT itself is known to crash natively, with where. A crash
 # whose last noted op is one of these, and whose Python stack stands at one
@@ -113,6 +128,10 @@ class NativeCrash(AssertionError):
     """The worker died (a native crash) in an op not in `KNOWN_CRASHES`."""
 
 
+class FuzzHang(AssertionError):
+    """A call ran past its timeout (an OCCT hang, or ours); never known."""
+
+
 class KnownCrashWarning(UserWarning):
     """A fuzz example crashed OCCT in a known crash class; logged, passed."""
 
@@ -146,10 +165,19 @@ _FRAME = re.compile(r'^\s*File "(?P<file>.+)", line (?P<line>\d+) in (?P<func>\S
 def python_stack(text: str) -> list[tuple[str, int, str]]:
     """The crashing thread's Python stack from faulthandler's dump in
     `text` (a worker's stderr), innermost first: `(file, line, function)`
-    per frame. Empty when there is no dump."""
+    per frame. For a watchdog's dump (a hang: `Timeout (…)!`, whose
+    threads are all plain `Thread`), the first thread's. Empty when there
+    is no dump."""
     lines = text.splitlines()
-    start = next((i for i, line in enumerate(lines) if line.startswith("Current thread")
-                  and line.rstrip().endswith("(most recent call first):")), None)
+
+    def header(i, prefix):
+        return lines[i].startswith(prefix) and lines[i].rstrip().endswith("(most recent call first):")
+
+    start = next((i for i in range(len(lines)) if header(i, "Current thread")), None)
+    if start is None:
+        timeout = next((i for i, line in enumerate(lines) if line.startswith("Timeout (")), None)
+        if timeout is not None:
+            start = next((i for i in range(timeout + 1, len(lines)) if header(i, "Thread ")), None)
     if start is None:
         return []
     out = []
@@ -168,11 +196,18 @@ class _Worker:
         code = "from tests.kernel.fuzz_isolation import _serve; _serve()"
         self.proc = subprocess.Popen(
             [sys.executable, "-c", code], cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=fd, text=True, encoding="utf-8", bufsize=1)
+            stderr=fd, text=True, encoding="utf-8", bufsize=1, start_new_session=True)  # a group: kill_tree
         os.close(fd)
-        ready = self.proc.stdout.readline()
-        if not ready:
+        self.lines: queue.Queue = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+        ready = self.lines.get()
+        if ready is None:
             raise RuntimeError(f"fuzz worker failed to start: {self.stderr_tail()}")
+
+    def _read(self):
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
 
     def stderr_tail(self, lines=40) -> str:
         try:
@@ -180,12 +215,27 @@ class _Worker:
         except OSError:
             return ""
 
-    def call(self, func, args, kwargs):
-        """(`"ok"`, value) | (`"raised"`, exception) | (`"crash"`, info)."""
-        self.proc.stdin.write(_pack((func.__module__, func.__qualname__, args, kwargs)) + "\n")
+    def call(self, func, args, kwargs, timeout):
+        """(`"ok"`, value) | (`"raised"`, exception) | (`"crash"` or
+        `"hang"`, info). A hang is the worker's watchdog ending it at
+        `timeout` (status 1 after a `Timeout (…)!` dump), or no reply
+        `GRACE` seconds after that, when the worker is killed here."""
+        from aicad.client import kill_tree, signal_name, worker_returncode
+
+        self.proc.stdin.write(_pack((func.__module__, func.__qualname__, args, kwargs, timeout)) + "\n")
         self.proc.stdin.flush()
         notes = []
-        for line in self.proc.stdout:
+        deadline = time.monotonic() + timeout + GRACE
+        killed = False
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                kill_tree(self.proc)
+                killed = True
+                break
+            if line is None:
+                break
             message = json.loads(line)
             if "note" in message:
                 notes.append(message)
@@ -193,23 +243,30 @@ class _Worker:
                 return "ok", _unpack(message["ok"])
             else:
                 return "raised", _unpack(message["raised"])
-        from aicad.client import signal_name, worker_returncode
-
         returncode = worker_returncode(self.proc.wait())
         try:
             text = self.stderr_path.read_text(errors="replace")
         except OSError:
             text = ""
-        return "crash", {"signal": signal_name(returncode), "notes": notes, "stderr": self.stderr_tail(),
-                         "stack": python_stack(text)}
+        watchdog = returncode == 1 and any(line.startswith("Timeout (") for line in text.splitlines())
+        if watchdog:
+            kill_tree(self.proc)  # whatever it started
+        kind = "hang" if killed or watchdog else "crash"
+        how = ("the worker did not answer and was killed" if killed else
+               "the worker's watchdog ended it" if watchdog else None)
+        return kind, {"signal": "no reply" if killed else signal_name(returncode), "notes": notes,
+                      "stderr": self.stderr_tail(), "stack": python_stack(text), "how": how}
 
     def close(self):
+        from aicad.client import kill_tree
+
         if self.proc.poll() is None:
             self.proc.stdin.close()
             try:
                 self.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
+                kill_tree(self.proc)
+                self.proc.wait()
         self.stderr_path.unlink(missing_ok=True)
 
 
@@ -226,9 +283,10 @@ def _close_worker():
 atexit.register(_close_worker)
 
 
-def run(func, *args, isolate: bool | None = None, **kwargs):
+def run(func, *args, isolate: bool | None = None, timeout: float | None = None, **kwargs):
     """`func(*args, **kwargs)`, in the fuzz worker when isolation is on
-    (`isolate`, else `enabled()`). `func` must be importable by its module
+    (`isolate`, else `enabled()`), a hang after `timeout` seconds (else
+    `TIMEOUT`; in process, none). `func` must be importable by its module
     and qualified name, and its arguments and result picklable."""
     global _worker
     if not (enabled() if isolate is None else isolate):
@@ -237,7 +295,7 @@ def run(func, *args, isolate: bool | None = None, **kwargs):
         _close_worker()
         _worker = _Worker()
     try:
-        kind, value = _worker.call(func, args, kwargs)
+        kind, value = _worker.call(func, args, kwargs, TIMEOUT if timeout is None else timeout)
     except BaseException:  # e.g. Ctrl-C mid-call: the worker's next line would answer this call
         _close_worker()
         raise
@@ -248,11 +306,12 @@ def run(func, *args, isolate: bool | None = None, **kwargs):
     _close_worker()
     last = value["notes"][-1] if value["notes"] else {"note": None, "step": None}
     op, stack = last["note"], value["stack"]
-    known = op in KNOWN_CRASHES and known_site(op, stack)
+    hang = kind == "hang"
+    known = not hang and op in KNOWN_CRASHES and known_site(op, stack)
     call = f"{func.__module__}:{func.__qualname__}"
     entry = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "test": os.environ.get("PYTEST_CURRENT_TEST"),
-        "call": call, "op": op, "step": last["step"], "known": known, "signal": value["signal"],
+        "call": call, "op": op, "step": last["step"], "known": known, "hang": hang, "signal": value["signal"],
         "args": repr(args) if not kwargs else repr((args, kwargs)),
         "ops": [n["note"] for n in value["notes"]], "at": where_text(stack),
         "stack": [f"{file}:{line} in {func}" for file, line, func in stack], "stderr": value["stderr"],
@@ -260,8 +319,14 @@ def run(func, *args, isolate: bool | None = None, **kwargs):
     CRASH_LOG.parent.mkdir(parents=True, exist_ok=True)
     with CRASH_LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
-    where = (f"{value['signal']} in op {op!r}" + ("" if last["step"] is None else f" (step {last['step']})")
-             + f" at {where_text(stack)}")
+    step = "" if last["step"] is None else f" (step {last['step']})"
+    if hang:
+        limit = TIMEOUT if timeout is None else timeout
+        raise FuzzHang(f"hang: no result within {limit:g}s, in op {op!r}{step} at {where_text(stack)}; "
+                       f"{value['how']}, and its process group was killed. A hang is never a known crash: OCCT spinning "
+                       f"is a finding, as is a loop of ours; call {call}{entry['args']}; logged to {CRASH_LOG}\n"
+                       f"{value['stderr']}")
+    where = f"{value['signal']} in op {op!r}{step} at {where_text(stack)}"
     if known:
         _event(f"known OCCT crash: {op}")
         warnings.warn(KnownCrashWarning(f"{where}, a known OCCT crash; logged to {CRASH_LOG.name}"), stacklevel=2)
@@ -314,7 +379,11 @@ def _serve():
     _emit = emit
     emit({"ready": os.getpid()})
     for line in requests:
-        module, qualname, args, kwargs = _unpack(line)
+        module, qualname, args, kwargs, timeout = _unpack(line)
+        # A native watchdog: it fires even while OCCT spins holding the GIL,
+        # dumps the stack and exits 1, so this worker never outlives a hang
+        # (not even when the test process that started it is gone).
+        faulthandler.dump_traceback_later(timeout, exit=True, file=sys.stderr)
         try:
             func = import_module(module)
             for part in qualname.split("."):
@@ -328,3 +397,4 @@ def _serve():
             except Exception:  # noqa: BLE001 - an exception that does not pickle
                 packed = _pack(AssertionError(f"{type(err).__name__}: {err}\n{traceback.format_exc()}"))
             emit({"raised": packed})
+        faulthandler.cancel_dump_traceback_later()

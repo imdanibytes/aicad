@@ -12,7 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests.kernel import fuzz_isolation
-from tests.kernel.fuzz_isolation import KNOWN_CRASHES, KnownCrashWarning, NativeCrash, note, run
+from tests.kernel.fuzz_isolation import KNOWN_CRASHES, FuzzHang, KnownCrashWarning, NativeCrash, note, run
 
 
 def _segfault():
@@ -73,6 +73,56 @@ def crashes_at_ten(x):
     note("extrude_injected")
     if x >= 10:
         _segfault()
+
+
+def _spin():
+    import re
+
+    re.match(r"(a+)+$", "a" * 60 + "b")  # hours in C, holding the GIL, as OCCT can spin
+
+
+def hangs_in(op, pids):
+    """Note `op`, start a child process, write the worker's and the
+    child's pids to `pids`, then spin."""
+    import os
+    import subprocess
+    import sys
+
+    note(op)
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    pids.write_text(f"{os.getpid()} {child.pid}")
+    _spin()
+
+
+def hangs_past_its_watchdog(pids):
+    """A hang the worker's own watchdog does not end (it is cancelled)."""
+    import faulthandler
+    import os
+    import time
+
+    note("loft")
+    faulthandler.cancel_dump_traceback_later()
+    pids.write_text(str(os.getpid()))
+    time.sleep(60)
+
+
+def _gone(pid, within=10.0):
+    """Whether process `pid` has gone (or is a zombie), waiting up to `within` seconds."""
+    import os
+    import subprocess
+    import time
+
+    deadline = time.monotonic() + within
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        if subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.startswith("Z"):
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
 
 
 @pytest.fixture
@@ -181,6 +231,39 @@ def test_an_injected_crash_in_an_unknown_op_fails_the_test_and_shrinks(log):
     with pytest.raises(NativeCrash, match="extrude_injected"):
         prop()
     assert seen[-1] == 10
+
+
+def test_a_hang_is_a_failure_of_its_own_never_a_known_crash(log, tmp_path):
+    """A call past its timeout, even in a known crash op, spinning in C
+    with the GIL held: the worker's watchdog ends it, its child goes with
+    it, and the test fails with `FuzzHang` naming where it stood."""
+    pids = tmp_path / "pids"
+    with pytest.raises(FuzzHang, match=r"^hang: no result within 1\.5s, in op 'shell' at __init__\.py:\d+ "
+                                       r"in match; the worker's watchdog ended it, and its process group was killed. "
+                                       r"A hang is never a known crash") as caught:
+        run(hangs_in, "shell", pids, isolate=True, timeout=1.5)
+    assert not isinstance(caught.value, NativeCrash)
+    [entry] = [json.loads(line) for line in log.read_text().splitlines()]
+    assert (entry["hang"], entry["known"], entry["op"]) == (True, False, "shell")
+    assert entry["stack"][0].endswith(" in match") and entry["stack"][1].endswith(" in _spin")  # re's, then ours
+    worker, child = map(int, pids.read_text().split())
+    assert _gone(worker) and _gone(child)
+    assert run(add, 1, 1, isolate=True) == 2  # a fresh worker
+
+
+def test_a_worker_past_its_watchdog_is_killed_here(log, tmp_path, monkeypatch):
+    monkeypatch.setattr(fuzz_isolation, "GRACE", 0.5)
+    pids = tmp_path / "pids"
+    with pytest.raises(FuzzHang, match=r"^hang: no result within 1s, in op 'loft' at no Python stack; the worker did "
+                                       r"not answer and was killed, and its process group was killed"):
+        run(hangs_past_its_watchdog, pids, isolate=True, timeout=1)
+    assert _gone(int(pids.read_text()))
+    [entry] = [json.loads(line) for line in log.read_text().splitlines()]
+    assert (entry["hang"], entry["known"], entry["signal"]) == (True, False, "no reply")
+
+
+def test_the_default_timeout_is_generous_and_set_by_env():
+    assert fuzz_isolation.TIMEOUT == float(__import__("os").environ.get("AICAD_FUZZ_TIMEOUT") or 120)
 
 
 def test_on_unless_turned_off_by_env(monkeypatch):

@@ -39,7 +39,7 @@ from aicad.kernel.ops import (
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, drop_tilted_frames
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, drop_tilted_frames, is_stale
 from aicad.errors import AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
@@ -537,10 +537,12 @@ def _is_tilted(tagged: TaggedShape, tag: Tag) -> bool:
     """Whether `tag` is a tag drafts tilted whole (spec §5.2, M2b Task 6):
     every face carrying it (at least one) also carries some `Tag(<Draft>,
     "faces")`. No face of it lies on its old nominal frame any more, so it
-    anchors at its centroid frame, as a derived face does; its frame is
-    dropped (`drop_tilted_frames`, after every feature), and
-    `_flat_frame` never reads one that survived (fix round 1: a cut that
-    consumed a tag's undrafted face left its frame stale). The mark is in
+    anchors at its centroid frame, as a derived face does, unless its
+    frame still lies on one of its faces (a coplanar fuse gave a face that
+    lies on its own frame a draft's tag, fix round 2). A frame that no
+    longer holds is dropped (`drop_tilted_frames`, after every feature),
+    and `_flat_frame` never reads one that survived (`is_stale`; fix round
+    1: a cut that consumed a tag's undrafted face left its frame stale). The mark is in
     the tag table itself, so a cache round trip keeps it."""
     keys = tagged.table.faces_with(tag)
     return bool(keys) and all(any(_is_draft_tag(t) for t in tagged.table.faces.get(k, ())) for k in keys)
@@ -563,7 +565,7 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
     tilted = _is_tilted(tagged, ref.tag)
-    nominal = None if tilted else tagged.frames.get(ref.tag)
+    nominal = None if is_stale(tagged, ref.tag, _is_draft_tag) else tagged.frames.get(ref.tag)
     if nominal is not None:
         return nominal
     if not _is_derived(ref.tag) and not tilted:

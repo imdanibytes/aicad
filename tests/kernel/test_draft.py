@@ -942,7 +942,7 @@ def test_a_positive_draft_below_an_existing_lean_warns_draft_reduces():
     w = found[0]
     assert w.level == "warning" and w.path == "oblique.draft"
     assert w.message == ("oblique.body.side[+u]: already leans 5deg from the pull direction; drafting to 2deg moves "
-                         "it outward (adds material). For 7deg in total, use 7deg.")
+                         "it outward (adds material). To lean 7deg in total, use 7deg.")
     face = result.built.faces(result.built.part.body.side["+u"]).one().face
     n = measured_normal(face, result.built.body.shape)
     assert n == pytest.approx((math.cos(math.radians(2)), 0, math.sin(math.radians(2))), abs=1e-9)
@@ -975,7 +975,7 @@ def test_a_loft_side_leaning_18deg_warns():
     assert len(found) == 1
     assert found[0].message.startswith("lofted.body.side[+u]: already leans 18.4349deg from the pull direction; "
                                        "drafting to 2deg moves it outward")
-    assert found[0].message.endswith("For 20.4349deg in total, use 20.4349deg.")
+    assert found[0].message.endswith("To lean 20.4349deg in total, use 20.4349deg.")
 
 
 def test_a_plain_side_does_not_warn():
@@ -1003,26 +1003,60 @@ def test_a_draft_to_the_angle_a_face_already_has_is_no_effect():
     assert err.message == "same.body.side[+u] already stands 5deg from the pull direction"
 
 
-def test_fillet_edges_of_a_face_whose_every_edge_is_smooth_says_so(monkeypatch):
-    """No planar face has only smooth edges, so the smooth test is made to
-    call every edge smooth: the fillet then has nothing to round and says
-    so, rather than handing OCCT no edges."""
-    from aicad.kernel import evaluate as evaluate_module
-    from aicad.kernel.faces import ShapeMap
-
-    def all_smooth(shape, edges):
-        out = ShapeMap()
-        for e in edges:
-            out.Add(e)
-        return out
-
-    monkeypatch.setattr(evaluate_module, "smooth_edges", all_smooth)
-
-    class Round(Block):
-        def more(self):
-            self.round = Fillet(1 * mm, edges_of=self.body.side["+u"])
+def test_fillet_edges_of_a_face_whose_every_edge_is_smooth_says_so():
+    """A box's top rounded once: every edge of the top now meets a fillet
+    face tangentially, so rounding its edges again has no corner to round."""
+    class Round(Part):
+        def build(self):
+            self.box = Box(30 * mm, 20 * mm, 10 * mm)
+            self.first = Fillet(1 * mm, edges_of=self.box.top)
+            self.again = Fillet(1 * mm, edges_of=self.box.top)
 
     err = error_of(Round())
     assert err.code == "feature-failed"
-    assert err.message == ("fillet r=1mm failed: the edges of round.body.side[+u] meet their neighbours smoothly, so "
+    assert err.path == "round.again"
+    assert err.message == ("fillet r=1mm failed: the edges of round.box.top meet their neighbours smoothly, so "
                            "there is no corner to round")
+
+
+def test_a_frame_that_still_lies_on_a_face_is_kept_after_a_coplanar_fuse():
+    """side[+u] drafted 3deg about the bottom, then a loft `wing` beside it
+    (y 10..20) whose +u continues the drafted plane: the coplanar merge
+    gives the wing's face the draft's tag too, but the wing's own frame
+    still lies on it, so it is kept and a peg on wing.side[+u] stands at
+    the wing's frame (y = 15), not the merged face's centroid (y = 5)."""
+    from aicad import Loft
+
+    t = math.tan(math.radians(3))
+
+    class Wing(Tilted):
+        def after(self):
+            top = 10 - 10 * t
+            self.wing = Loft([Sketch.rect(10 * mm, 10 * mm).at(10 * mm, 15 * mm),
+                              Sketch.rect(top * mm, 10 * mm).at((5 + top / 2) * mm, 15 * mm, 10 * mm)])
+            self.peg = Box(2 * mm, 2 * mm, 2 * mm).on(self.wing.side["+u"])
+
+    p = Wing()
+    built = evaluate(p)
+    assert is_valid(built.body.shape)
+    faces = built.faces(p.wing.side["+u"])
+    assert Tag(p.wing, "side", key="+u") in built.body.frames
+    frame = built.frame_of(p.wing.side["+u"])
+    assert frame.origin[1] == pytest.approx(15, abs=1e-6)
+    c, s = math.cos(math.radians(3)), math.sin(math.radians(3))
+    assert frame.n == pytest.approx((c, 0, s), abs=1e-9)
+    assert len(faces) >= 1
+
+
+def test_a_negative_draft_past_an_outward_lean_warns_too():
+    """The mirror case: a -5deg taper (widening) drafted -2deg is set to
+    lean -2deg: it moves inward, removing material."""
+    class Wide(Part):
+        def build(self):
+            self.body = Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm, taper=-5 * deg)
+            self.draft = Draft(self.body.side["+u"], -2 * deg, neutral=self.origin)
+
+    found, result = _warnings(Wide())
+    assert len(found) == 1
+    assert found[0].message == ("wide.body.side[+u]: already leans -5deg from the pull direction; drafting to -2deg "
+                                "moves it inward (removes material). To lean -7deg in total, use -7deg.")

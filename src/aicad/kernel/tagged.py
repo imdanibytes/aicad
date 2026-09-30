@@ -98,15 +98,50 @@ class LocalBody:
     notes: tuple = ()
 
 
+def frame_lies_on(ts: TaggedShape, tag: Tag, frame: Frame) -> bool:
+    """Whether some face carrying `tag` lies on `frame`'s plane: planar,
+    its normal within 1e-9 rad of `frame.n`, its centroid within 1e-6mm of
+    the plane. Geometry only validates a drop (`drop_tilted_frames`); the
+    tags decide which faces count."""
+    import math
+
+    from aicad.kernel.faces import centroid, is_planar, plane_normal
+
+    for key in ts.table.faces_with(tag):
+        if not is_planar(key.face):
+            continue
+        n = plane_normal(key.face)
+        dot = sum(a * b for a, b in zip(n, frame.n))
+        cross = (n[1] * frame.n[2] - n[2] * frame.n[1], n[2] * frame.n[0] - n[0] * frame.n[2],
+                 n[0] * frame.n[1] - n[1] * frame.n[0])
+        if math.atan2(math.sqrt(sum(c * c for c in cross)), dot) > 1e-9:
+            continue
+        if abs(sum((c - o) * x for c, o, x in zip(centroid(key.face), frame.origin, frame.n))) <= 1e-6:
+            return True
+    return False
+
+
+def is_stale(ts: TaggedShape, tag: Tag, is_draft_tag) -> bool:
+    """`tag`'s nominal frame no longer holds: every face carrying it (at
+    least one) carries a tag `is_draft_tag` accepts (a draft's `faces`),
+    and none of them lies on the frame (`frame_lies_on`). A tag whose face
+    a coplanar fuse merged with a drafted face keeps its frame while that
+    face still lies on it (M2b Task 6, fix round 2)."""
+    frame = ts.frames.get(tag)
+    keys = ts.table.faces_with(tag)
+    return (frame is not None and bool(keys)
+            and all(any(is_draft_tag(t) for t in ts.table.faces.get(k, ())) for k in keys)
+            and not frame_lies_on(ts, tag, frame))
+
+
 def drop_tilted_frames(ts: TaggedShape, is_draft_tag) -> TaggedShape:
-    """`ts` without the nominal frame of any tag whose every face (at least
-    one) carries a tag `is_draft_tag` accepts (a draft's `faces`): no face
-    of it lies on that frame any more (M2b Task 6, fix round 1: a later cut
-    that consumed a tag's undrafted face left its frame stale). Evaluation
-    applies it after every feature; `faceops.draft` itself on its result."""
-    stale = {tag for tag in ts.frames
-             if (keys := ts.table.faces_with(tag))
-             and all(any(is_draft_tag(t) for t in ts.table.faces.get(k, ())) for k in keys)}
+    """`ts` without the nominal frames that no longer hold (`is_stale`):
+    every face of the tag was drafted and none lies on the frame (M2b
+    Task 6, fix rounds 1 and 2: a later cut that consumed a tag's undrafted
+    face left its frame stale; a coplanar fuse that gave a face a draft's
+    tag while it still lies on its own frame does not). Evaluation applies
+    it after every feature; `faceops.draft` itself on its result."""
+    stale = {tag for tag in ts.frames if is_stale(ts, tag, is_draft_tag)}
     if not stale:
         return ts
     return TaggedShape(ts.shape, ts.table, {t: f for t, f in ts.frames.items() if t not in stale})

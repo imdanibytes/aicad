@@ -428,8 +428,9 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
     meaning): the face stands `angle` from the pull direction, leaning
     away from the neutral plane. A face already standing at `angle` is
     `no-effect`; on a face that already leans further (a taper, an
-    earlier draft), a positive angle moves it outward, which is built and
-    noted in `notes` (`(label, message)`, the `draft-reduces` warning). OCCT's convention (the M2b spike): a positive OCCT angle
+    earlier draft), a positive angle moves it outward (and, mirrored, a
+    negative angle past an outward lean moves it inward), which is built
+    and noted in `notes` (`(label, message)`, the `draft-reduces` warning). OCCT's convention (the M2b spike): a positive OCCT angle
     moves a face on the n side into the material, a negative one a face on
     the -n side, so each face's OCCT angle takes the sign of its side.
 
@@ -475,11 +476,12 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
             if abs(math.radians(lean - angle)) <= PARALLEL:
                 raise KernelOpError(feature, f"{label} already stands {angle:g}deg from the pull direction",
                                     code="no-effect")
-            if angle > 0 and lean > angle and notes is not None:
+            outward, inward = angle > 0 and lean > angle, angle < 0 and lean < angle
+            if (outward or inward) and notes is not None:
                 old, total = f"{round(lean, 4) + 0.0:g}", f"{round(lean + angle, 4) + 0.0:g}"
+                moves = "outward (adds material)" if outward else "inward (removes material)"
                 notes.append((label, f"{label}: already leans {old}deg from the pull direction; drafting to "
-                                     f"{angle:g}deg moves it outward (adds material). For {total}deg in total, use "
-                                     f"{total}deg."))
+                                     f"{angle:g}deg moves it {moves}. To lean {total}deg in total, use {total}deg."))
         _require_siblings_follow(target, labelled, neutral, neutral_label, feature)
         op = BRepOffsetAPI_DraftAngle(target.shape)
         for label, key in labelled:

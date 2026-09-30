@@ -3,6 +3,7 @@ touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
 import dataclasses
 import sys
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.pattern import PatternMixin
@@ -14,6 +15,22 @@ from aicad.refs.tags import Tag, between
 
 class ModelError(AicadError):
     code = "model-error"
+
+
+# Every node (feature, datum, part, part pattern) made while a part's
+# `build()` runs: `Part.record` sets a fresh list and, once `build()`
+# returns, refuses any node in it that was never assigned, so never
+# recorded (`self.x = []; self.x.append(Fillet(...))`, a bare `Fillet(...)`
+# statement, a feature kept in a local or a custom object). None outside
+# a build.
+_made: ContextVar[list | None] = ContextVar("made", default=None)
+
+
+def note_made(node: object) -> None:
+    """Remember `node` as made by the `build()` now running, if any."""
+    made = _made.get()
+    if made is not None:
+        made.append(node)
 
 
 class EncapsulationError(ModelError):
@@ -100,6 +117,7 @@ class Node:
 
     def __init__(self):
         self._source = caller_source()
+        note_made(self)
 
     @property
     def owner(self) -> "Node | None":

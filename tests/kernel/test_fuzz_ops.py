@@ -7,6 +7,7 @@ surviving tag on its original plane, and move volume the right way."""
 import functools
 import math
 import os
+import re
 import sys
 
 import pytest
@@ -284,6 +285,9 @@ def draft_of(part, u, v, amount, pick):
 
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
+    # Step names are `<op><index>` (`draft3`), and invariants.py relies on it: `_step` reads a step's
+    # index from its name, so `assert_tilted_frames_dropped` can tell a draft that ran after a frame's
+    # feature from one before it. Renaming the steps breaks that invariant, not just the messages.
     name = f"{op}{i}"
     if op in ("prism", "pocket"):
         sweep = sweep_of(part, op, u, v, amount, pick)
@@ -574,6 +578,38 @@ REGRESSIONS = {
          ("revolve", 0.7529009947625582, 0.5869120350296734, 1.9160941707190988, 492), ("hole", 0.2, 0.2, 0.5, 0),
          ("shell", 0.2, 0.2, 0.5, 0)],
     ),
+    # A fillet on a loft side's edge, then split across: the blend face's wire leaves a 1.24e-5mm gap its
+    # vertex tolerance bridges. Within the build tolerance, so the cover allows for it (fuzz profile,
+    # seed 7, M2b hardening review: a 1e-5mm limit had refused it). One earlier step is skipped.
+    "split_of_a_fillet_blend_with_a_micron_gap": (
+        (60.0, 46.22354010343772, 51.0),
+        [("loft", 0.5, 0.5, 1.0, 120), ("chamfer", 0.5, 0.5, 1.0, 0), ("boss", 0.5, 0.5, 1.0, 1),
+         ("fillet", 0.5, 0.5, 0.5, 0), ("split", 0.5, 0.5, 1.0, 16)],
+    ),
+    # Shells OCCT leaves with a mis-ranged loose edge that tightening repairs, each program completing
+    # every step (review M8: a hunt of 800 programs of 1-3 holes and revolves then 2 shells,
+    # random.Random("m2b-hardfix-hunt"), found 6 such shells, none refused as loose). The first
+    # tightens its second shell, on a body already shelled; the others their first (the hunt's
+    # second shell after it, refused for another reason, is left off).
+    "shell_tightened_after_a_shell": (
+        (45.28729827315105, 45.586897683312536, 23.971495699163192),
+        [("hole", 0.32763004488948, 0.2981890134779851, 3.1769466333106378, 901),
+         ("revolve", 0.5386259422311437, 0.5261428630226672, 3.1512638886028883, 553),
+         ("shell", 0.7795728412979122, 0.7310584871636556, 3.2690493488818344, 428),
+         ("shell", 0.637448525186622, 0.6902247475102568, 0.9922082961389368, 884)],
+    ),
+    "shell_tightened_after_two_revolves": (
+        (33.15304317025564, 50.85337738771422, 21.35320865455708),
+        [("revolve", 0.5491423240001685, 0.5741666227917266, 2.32879771633643, 83),
+         ("revolve", 0.20479800535866538, 0.7607849315706869, 2.317102571784372, 164),
+         ("shell", 0.5747874096194864, 0.5614472335051067, 1.2423937754896297, 992)],
+    ),
+    "shell_tightened_after_a_hole_and_a_revolve": (
+        (44.83780095788555, 29.326062322028626, 33.26469443570467),
+        [("hole", 0.5373557262872879, 0.40096004552316233, 0.8089085058465513, 21),
+         ("revolve", 0.29197711912991653, 0.3368673812559265, 2.9802234683834063, 45),
+         ("shell", 0.583273281107011, 0.437812517391689, 1.488802452976786, 977)],
+    ),
     # M2b drafts (pick 0: base.back tilted about its bottom edge; then split across; then its below
     # piece drafted again about the crease, the split's own edge; a hole; base.right about its edge)
     "draft_planar_and_piece_baseline": (
@@ -625,7 +661,8 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
             "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
             "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline",
-            "shell_leaves_a_loose_edge", "split_of_a_face_with_tolerance_gaps",
+            "shell_leaves_a_loose_edge", "split_of_a_face_with_tolerance_gaps", "shell_tightened_after_a_shell",
+            "shell_tightened_after_two_revolves", "shell_tightened_after_a_hole_and_a_revolve",
             "frame_made_on_a_drafted_face_outlives_a_later_draft"]
 
 
@@ -711,6 +748,69 @@ def test_a_shell_whose_inner_wall_crosses_the_outer_is_refused():
     assert exc.value.code == "feature-failed"
 
 
+def _dumbbell():
+    """Two 10mm cubes joined by a 2mm-square neck, 2mm long, along x."""
+    body = fuse(box("a", 10, 10, 10), box("neck", 2, 2, 2, at=(10, 4, 4)), "neck")
+    return fuse(body, box("b", 10, 10, 10, at=(12, 0, 0)), "b")
+
+
+def test_a_shell_that_seals_off_a_void_is_refused():
+    """A dumbbell shelled 1.5mm open at one end: the 2mm neck is no wider
+    than twice the wall, so it stays solid and the far lobe's hollow is a
+    sealed void no opening reaches. OCCT returns it as a valid solid of two
+    shells, apart from each other; the shell is refused, naming the void.
+    A 0.5mm wall leaves the neck open, and builds."""
+    from aicad.kernel.faces import solids_of
+    from aicad.kernel.ops import _shells
+
+    body = _dumbbell()
+    with pytest.raises(KernelOpError, match=r"shell thickness=1.5mm failed: OCCT left a sealed void near \(16\.\d+, 5, 5\) "
+                                            r"that no opening reaches \(the solid has 2 shells, it had 1\)") as exc:
+        shell(body, body.ref("a", "left", None), 1.5, "shell1")
+    assert exc.value.code == "feature-failed"
+    thin = shell(body, body.ref("a", "left", None), 0.5, "shell1")
+    assert [len(_shells(s)) for s in solids_of(thin.shape)] == [1]
+
+
+def test_shells_whose_distance_cannot_be_measured_are_refused(monkeypatch):
+    """`_require_apart_shells` fails closed: when OCCT cannot measure how
+    far two shells are apart, the shell is refused, not passed."""
+    import OCP.BRepExtrema
+
+    class Unmeasured:
+        def __init__(self, a, b):
+            pass
+
+        def IsDone(self):  # noqa: N802 - OCCT's name
+            return False
+
+    body = _dumbbell()
+    monkeypatch.setattr(OCP.BRepExtrema, "BRepExtrema_DistShapeShape", Unmeasured)
+    with pytest.raises(KernelOpError, match=r"distance from the body's own surface cannot be measured"):
+        shell(body, body.ref("a", "left", None), 1.5, "shell1")
+
+
+@pytest.mark.parametrize("name", ["shell_tightened_after_a_shell", "shell_tightened_after_two_revolves",
+                                  "shell_tightened_after_a_hole_and_a_revolve"])
+def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
+    """Each of these programs has a shell whose raw result is loose
+    (an edge above `LOOSE_EDGE`) and that `_require_tight` tightens and
+    keeps; `run_program` then checks it (`assert_tight`, the invariants)."""
+    from aicad.kernel import ops, tighten
+
+    outcomes, require_tight = [], ops._require_tight
+
+    def watched(before, after, feature, head):
+        loose = bool(tighten.loose_edges(after, ops.LOOSE_EDGE))
+        require_tight(before, after, feature, head)
+        outcomes.append((feature, loose))
+
+    monkeypatch.setattr(ops, "_require_tight", watched)
+    program = REGRESSIONS[name]
+    assert run_program(program) == len(program[1])
+    assert any(loose for _, loose in outcomes), outcomes
+
+
 def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     """An edge that is loose for any reason but a range stopping short (here
     a vertex moved 0.2mm off the edge's line) is not tightened: the shell is
@@ -741,6 +841,92 @@ def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
                                             r".*cannot be tightened \(a vertex is 0\.2mm off its curve\)") as exc:
         ops._require_tight(part.shape, shape, "shell2", "shell failed")
     assert exc.value.code == "feature-failed"
+
+
+def test_a_loose_edge_whose_vertex_lies_past_its_tolerance_is_not_stretched_to_it():
+    """Tightening moves an edge's ends only across the gap its tolerance
+    covers (review M6): with the last vertex slid 1mm further along the
+    edge's own line (still on the curve, so not caught as off it), the
+    edge would be stretched over geometry nobody built. Refused, saying so."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.gp import gp_Vec
+    from OCP.TopExp import TopExp
+
+    from aicad.kernel import ops, tighten
+
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for key in part.table.faces_with(planar_tags(part)[0]):
+        removed.Append(key.face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    shape = raw.Shape()
+    (edge,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    curve = BRepAdaptor_Curve(edge)
+    d = curve.DN(curve.LastParameter(), 1)
+    d.Normalize()
+    vertex = TopExp.LastVertex_s(edge)
+    BRep_Builder().UpdateVertex(vertex, BRep_Tool.Pnt_s(vertex).Translated(d.Multiplied(1.0)),
+                                BRep_Tool.Tolerance_s(vertex))
+    why = tighten.tighten_loose_edges(part.shape, shape, ops.LOOSE_EDGE)
+    assert why is not None and re.fullmatch(
+        r"its end vertex lies 1\.\d+mm along its curve from the curve's end, more than its 0\.3\d+mm tolerance covers",
+        why), why
+
+
+def test_tightening_never_loosens_what_the_input_already_had(monkeypatch):
+    """The tolerances updated after tightening are those of the faces
+    around the repaired edge, which can share edges and vertices with the
+    solid being shelled (review M7). If the update raised one of those, it
+    is put back and the edge refused: the input stays as it was."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepLib import BRepLib
+    from OCP.TopExp import TopExp
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.ShapeFix import ShapeFix_ShapeTolerance
+    from OCP.TopAbs import TopAbs_EDGE
+
+    from aicad.kernel import ops, tighten
+
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for key in part.table.faces_with(planar_tags(part)[0]):
+        removed.Append(key.face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    shape = raw.Shape()
+    # this shell's faces around the loose edge are all new; to stand for an input that shares one of
+    # their edges, `before` is such an edge (one not on the loose edge's vertices)
+    (loose,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    ends = [TopExp.FirstVertex_s(loose), TopExp.LastVertex_s(loose)]
+    around = tighten.faces_of_edges(shape).FindFromKey(loose)
+    edge = next(e for f in around for e in edges_of(f)
+                if not any(TopExp.FirstVertex_s(e).IsSame(v) or TopExp.LastVertex_s(e).IsSame(v) for v in ends))
+    was = BRep_Tool.Tolerance_s(edge)
+
+    class Loosening:
+        SameRange_s = staticmethod(BRepLib.SameRange_s)
+        SameParameter_s = staticmethod(BRepLib.SameParameter_s)
+
+        @staticmethod
+        def UpdateTolerances_s(around, flag):  # noqa: N802 - OCCT's name
+            BRepLib.UpdateTolerances_s(around, flag)
+            ShapeFix_ShapeTolerance().SetTolerance(around, 0.05, TopAbs_EDGE)  # every edge, the input's too
+
+    monkeypatch.setattr(tighten, "BRepLib", Loosening)
+    assert tighten.tighten_loose_edges(edge, shape, ops.LOOSE_EDGE) == (
+        "tightening it would loosen an edge or vertex the solid being shelled already had")
+    assert BRep_Tool.Tolerance_s(edge) == was
 
 
 def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():
@@ -908,3 +1094,71 @@ def test_a_ceiling_under_a_sub_micron_feather_is_under_material():
         beyond = BRepClass3d_SolidClassifier(part.shape, gp_Pnt(5, 1.71875 + 2 * thick, z), 1e-9).State()
         assert (inside, beyond) == (TopAbs_IN, TopAbs_OUT)
     assert material_over(part, key.face, sf.frame.n)
+
+
+# --- the cover invariant's slack (review of the M2b hardening, I1) ------------------------------------
+
+
+def _square_short_of_its_vertex(short: float):
+    """A 10mm square face in z=0 whose first edge's line stops `short` mm
+    before the vertex it ends on (its vertices' tolerance bridges the gap),
+    as OCCT's loose shells leave them."""
+    from OCP.BRep import BRep_Builder
+    from OCP.Geom import Geom_Line, Geom_Plane
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+    from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
+    from OCP.TopoDS import TopoDS_Edge, TopoDS_Face, TopoDS_Vertex, TopoDS_Wire
+
+    builder, tol = BRep_Builder(), max(2 * short, 1e-7)
+    corners = [(0, 0), (10, 0), (10, 10), (0, 10)]
+    vertices = []
+    for x, y in corners:
+        v = TopoDS_Vertex()
+        builder.MakeVertex(v, gp_Pnt(x, y, 0), tol)
+        vertices.append(v)
+    wire = TopoDS_Wire()
+    builder.MakeWire(wire)
+    for i, (x, y) in enumerate(corners):
+        nx, ny = corners[(i + 1) % 4]
+        edge = TopoDS_Edge()
+        builder.MakeEdge(edge, Geom_Line(gp_Pnt(x, y, 0), gp_Dir(nx - x, ny - y, 0)), tol)
+        builder.Add(edge, vertices[i].Oriented(TopAbs_FORWARD))
+        builder.Add(edge, vertices[(i + 1) % 4].Oriented(TopAbs_REVERSED))
+        builder.Range(edge, 0.0, 10.0 - (short if i == 0 else 0.0))
+        builder.Add(wire, edge)
+    face = TopoDS_Face()
+    builder.MakeFace(face, Geom_Plane(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))), tol)
+    builder.Add(face, wire)
+    return face
+
+
+def _split_record(face, source):
+    from types import SimpleNamespace
+
+    from aicad.kernel.faces import FaceKey
+
+    return SimpleNamespace(table=SimpleNamespace(faces={FaceKey(face): frozenset({source})}))
+
+
+def test_the_cover_slack_counts_only_gaps_within_modelling_tolerance():
+    """A face whose wire leaves a 0.369mm gap (the raw loose shell's) once
+    read as 1.3mm2 of slack here, enough to hide a lost sliver of 1.8mm2:
+    now it fails outright, naming the gap. A gap within modelling
+    tolerance (seed 6's 3e-7mm) still allows for its measurement noise.
+    The limit is the build tolerance, `ops.SHELL_TOL`."""
+    from aicad.kernel.ops import SHELL_TOL
+    from tests.kernel.invariants import GAP_SLACK_LIMIT, wire_gaps
+
+    source = Tag("base", "top")
+    whole = _square_short_of_its_vertex(0.0)
+    loose = _square_short_of_its_vertex(0.369)
+    assert GAP_SLACK_LIMIT == SHELL_TOL
+    assert max(wire_gaps(loose)) == pytest.approx(0.369)
+    piece = _split_record(loose, Tag("split1", "below", source))
+    with pytest.raises(AssertionError, match=r"an edge ending 0\.369mm from the next, beyond the 0\.001mm"):
+        assert_pieces_cover_source(_split_record(whole, source), piece, "split1")
+
+    fine = _square_short_of_its_vertex(3e-7)  # its area reads 1.5e-6mm2 under the whole's: measurement
+    assert 0 < max(wire_gaps(fine)) <= GAP_SLACK_LIMIT
+    assert_pieces_cover_source(_split_record(whole, source), _split_record(fine, Tag("split1", "below", source)),
+                               "split1")

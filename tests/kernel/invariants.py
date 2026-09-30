@@ -524,11 +524,21 @@ def wire_gaps(face) -> list[float]:
     return out
 
 
+# The largest gap between consecutive edges of a face's wire (mm) that the
+# cover invariant allows for, as measurement: within modelling tolerance.
+# Seed 6's fused backs left 3e-7mm. A larger gap is no measurement noise
+# but a loose face (the raw loose shell left 0.369mm, which read as 1mm2 of
+# slack, enough to hide a lost sliver): the cover cannot be checked, and
+# the invariant fails, naming it (review of the M2b hardening).
+GAP_SLACK_LIMIT = 1e-5
+
+
 def assert_pieces_cover_source(before, result, feature, rel=1e-9):
     """Each face `feature` split is covered by its pieces: the faces of
     `before` carrying exactly the tags T have the area of the pieces whose
     sourced tags name exactly T (`Tag(feature, side, t)` for each t), to
-    within how far the faces' areas are defined (`wire_gaps`)."""
+    within how far the faces' areas are defined (`wire_gaps`, each gap at
+    most `GAP_SLACK_LIMIT`; a face with a larger gap fails outright)."""
     import math
 
     from aicad.kernel.faces import bounds, surface_props
@@ -536,7 +546,7 @@ def assert_pieces_cover_source(before, result, feature, rel=1e-9):
     def area(face):  # to OCCT's exact accuracy: the default is off by 1e-7 of a twisted loft side's B-spline
         return surface_props(face).Mass()
 
-    def gaps(face):
+    def gaps(face, what):
         """How far `face`'s area is defined: its wires need only close to
         within their vertices' tolerances. Each gap between consecutive
         edges (measured: one edge's end to the next one's start) leaves a
@@ -544,9 +554,16 @@ def assert_pieces_cover_source(before, result, feature, rel=1e-9):
         the face's bounding diagonal. 0 for a face whose wires close
         exactly. (Fuzz profile, seed 6: a fuse of two bosses 3e-7mm apart
         merged their backs into a face whose edges end 3e-7mm short of each
-        other; split across, its pieces summed 3e-7mm² over it.)"""
+        other; split across, its pieces summed 3e-7mm² over it.) Only gaps
+        within `GAP_SLACK_LIMIT` count: a larger one fails here."""
+        found = wire_gaps(face)
+        worst = max(found, default=0.0)
         x0, y0, z0, x1, y1, z1 = bounds(face)
-        return sum(wire_gaps(face)) * math.dist((x0, y0, z0), (x1, y1, z1)) / 2
+        assert worst <= GAP_SLACK_LIMIT, (
+            f"{what}: a wire of a face near ({(x0 + x1) / 2:.3g}, {(y0 + y1) / 2:.3g}, {(z0 + z1) / 2:.3g}) has an "
+            f"edge ending {worst:.3g}mm from the next, beyond the {GAP_SLACK_LIMIT:g}mm its area is defined to: a "
+            f"loose face, whose cover cannot be checked")
+        return sum(found) * math.dist((x0, y0, z0), (x1, y1, z1)) / 2
 
     groups: dict[frozenset, list] = {}
     for key, tags in result.table.faces.items():
@@ -561,9 +578,10 @@ def assert_pieces_cover_source(before, result, feature, rel=1e-9):
         # it is a line or circle: an oblique cut of a fillet's cylinder was 3e-9 of it apart (fuzz
         # profile, seed 2, M2b Task 5), so 1e-7 there; `rel` for planar faces, whose edges are exact lines
         tol = rel if all(is_planar(f) for f in faces) else 1e-7
-        slack = sum(gaps(f) for f in faces + originals)
+        what = f"pieces of {sorted(map(str, sources))}"
+        slack = sum(gaps(f, what) for f in faces + originals)
         assert abs(source - pieces) <= tol * max(source, 1.0) + slack, (
-            f"pieces of {sorted(map(str, sources))}: {pieces} != {source} (the boundaries' gaps allow {slack:.3g})")
+            f"{what}: {pieces} != {source} (the boundaries' gaps allow {slack:.3g})")
 
 
 # --- M2b Task 6: draft (spec §8.8, the `Draft` row) --------------------------------------------------

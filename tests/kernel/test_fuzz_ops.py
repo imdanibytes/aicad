@@ -908,3 +908,68 @@ def test_a_ceiling_under_a_sub_micron_feather_is_under_material():
         beyond = BRepClass3d_SolidClassifier(part.shape, gp_Pnt(5, 1.71875 + 2 * thick, z), 1e-9).State()
         assert (inside, beyond) == (TopAbs_IN, TopAbs_OUT)
     assert material_over(part, key.face, sf.frame.n)
+
+
+# --- the cover invariant's slack (review of the M2b hardening, I1) ------------------------------------
+
+
+def _square_short_of_its_vertex(short: float):
+    """A 10mm square face in z=0 whose first edge's line stops `short` mm
+    before the vertex it ends on (its vertices' tolerance bridges the gap),
+    as OCCT's loose shells leave them."""
+    from OCP.BRep import BRep_Builder
+    from OCP.Geom import Geom_Line, Geom_Plane
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+    from OCP.TopAbs import TopAbs_FORWARD, TopAbs_REVERSED
+    from OCP.TopoDS import TopoDS_Edge, TopoDS_Face, TopoDS_Vertex, TopoDS_Wire
+
+    builder, tol = BRep_Builder(), max(2 * short, 1e-7)
+    corners = [(0, 0), (10, 0), (10, 10), (0, 10)]
+    vertices = []
+    for x, y in corners:
+        v = TopoDS_Vertex()
+        builder.MakeVertex(v, gp_Pnt(x, y, 0), tol)
+        vertices.append(v)
+    wire = TopoDS_Wire()
+    builder.MakeWire(wire)
+    for i, (x, y) in enumerate(corners):
+        nx, ny = corners[(i + 1) % 4]
+        edge = TopoDS_Edge()
+        builder.MakeEdge(edge, Geom_Line(gp_Pnt(x, y, 0), gp_Dir(nx - x, ny - y, 0)), tol)
+        builder.Add(edge, vertices[i].Oriented(TopAbs_FORWARD))
+        builder.Add(edge, vertices[(i + 1) % 4].Oriented(TopAbs_REVERSED))
+        builder.Range(edge, 0.0, 10.0 - (short if i == 0 else 0.0))
+        builder.Add(wire, edge)
+    face = TopoDS_Face()
+    builder.MakeFace(face, Geom_Plane(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))), tol)
+    builder.Add(face, wire)
+    return face
+
+
+def _split_record(face, source):
+    from types import SimpleNamespace
+
+    from aicad.kernel.faces import FaceKey
+
+    return SimpleNamespace(table=SimpleNamespace(faces={FaceKey(face): frozenset({source})}))
+
+
+def test_the_cover_slack_counts_only_gaps_within_modelling_tolerance():
+    """A face whose wire leaves a 0.369mm gap (the raw loose shell's) once
+    read as 1.3mm2 of slack here, enough to hide a lost sliver of 1.8mm2:
+    now it fails outright, naming the gap. A gap within modelling
+    tolerance (seed 6's 3e-7mm) still allows for its measurement noise."""
+    from tests.kernel.invariants import GAP_SLACK_LIMIT, wire_gaps
+
+    source = Tag("base", "top")
+    whole = _square_short_of_its_vertex(0.0)
+    loose = _square_short_of_its_vertex(0.369)
+    assert max(wire_gaps(loose)) == pytest.approx(0.369)
+    piece = _split_record(loose, Tag("split1", "below", source))
+    with pytest.raises(AssertionError, match=r"an edge ending 0\.369mm from the next, beyond the 1e-05mm"):
+        assert_pieces_cover_source(_split_record(whole, source), piece, "split1")
+
+    fine = _square_short_of_its_vertex(3e-7)  # its area reads 1.5e-6mm2 under the whole's: measurement
+    assert 0 < max(wire_gaps(fine)) <= GAP_SLACK_LIMIT
+    assert_pieces_cover_source(_split_record(whole, source), _split_record(fine, Tag("split1", "below", source)),
+                               "split1")

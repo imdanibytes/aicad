@@ -602,3 +602,20 @@ def test_a_long_path_is_checked_quickly():
     s = path.line_to(P(120, -5)).line_to(P(0, -5)).close()
     assert len(s.keys) == 40 * 3 + 40 + 3
     assert time.perf_counter() - start < 2.0
+
+
+def test_float_noisy_ends_still_merge_across_the_mirror_line():
+    """0.1 + 0.2 is 0.30000000000000004: an end within about 1e-9 of its
+    length of square to the mirror line (or of centred on it) still merges
+    with its image."""
+    noisy = 0.1 + 0.2
+    assert noisy != 0.3
+    s = (Sketch.path(start=P(0, 0.3)).line_to(P(10, noisy), key="foot").line_to(P(10, 5)).line_to(P(4, 5))
+         .arc_to(P(0, 5 + 4 * noisy / 0.3), radius=4 * mm, key="crown").mirror("v"))
+    assert s.keys == ("foot", 1, 2, "crown", "mirror[2]", "mirror[1]")
+    approx_pt(segments(s)["foot"][1], (-10.0, 0.3))
+    assert seg(s, "crown")[3][0] == pytest.approx(0.0, abs=1e-12)
+    # well past the tolerance, they stay two segments each
+    s = (Sketch.path(start=P(0, 0.3)).line_to(P(10, 0.3 + 1e-6), key="foot").line_to(P(10, 5)).line_to(P(0, 8))
+         .mirror("v"))
+    assert "mirror[foot]" in s.keys

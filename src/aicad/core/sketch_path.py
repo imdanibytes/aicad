@@ -64,6 +64,8 @@ TAU = 2 * math.pi
 _KEY = re.compile(r"[A-Za-z_+\-][A-Za-z0-9_+\-]*")
 # two unit tangents this close (|cross|) are parallel: a smooth corner or a fold
 _PARALLEL = 1e-9
+# an end segment this close (relative to its size) to square to the mirror line, or centred on it, is merged
+_SEAM = 1e-9
 
 
 def _sub(a: Point, b: Point) -> Point:
@@ -195,11 +197,11 @@ def _crosses_square(s: _Seg, i: int, tol: float, line: str) -> bool:
     """Whether a half profile's end segment `s` (with an end on the mirror
     line, where coordinate `i` is 0) meets its mirror image with no corner:
     a line square to the line, or an arc centred on it (which must turn
-    less than half a circle, else it meets its image)."""
+    less than half a circle, else it meets its image). Both within 1e-9
+    of the segment's size, so float noise (`0.1 + 0.2`) still merges."""
     if not s.is_arc:
-        d = _unit(_sub(s.b, s.a))
-        return abs(d[1 - i]) <= _PARALLEL
-    if abs(s.centre[i]) > tol:
+        return abs(s.b[1 - i] - s.a[1 - i]) <= _SEAM * s.length
+    if abs(s.centre[i]) > _SEAM * max(s.radius, s.length):
         return False
     if s.sweep >= math.pi - 1e-9 and not (abs(s.a[i]) <= tol and abs(s.b[i]) <= tol):
         raise InvalidSketchError(

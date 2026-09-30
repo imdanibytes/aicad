@@ -157,6 +157,25 @@ def test_the_knee_bends_each_inner_face_by_the_taper(bookshelf, i):
         assert angle["unit"] == "deg" and angle["value"] == pytest.approx(TAPER, abs=1e-9), (i, key)
 
 
+@pytest.mark.parametrize("i", range(4))
+def test_each_posts_outer_faces_stay_plumb_on_the_outline(bookshelf, i):
+    """The draft tilts only the inner faces: each post's two outer faces
+    stand square to its top, full height, and in world terms lie flat on
+    the bookshelf's outline, one at the corner's x and one at its y."""
+    p = f"bookshelf.posts[{i}]"
+    planes = set()
+    for key in ("-u", "-v"):
+        angle = value(bookshelf, f"angle({p}.stock.side[{key}], {p}.stock.end)")
+        assert angle["unit"] == "deg" and angle["value"] == pytest.approx(90, abs=1e-9), (i, key)
+        box = value(bookshelf, f"bbox({p}.stock.side[{key}])")
+        lo, hi = [mm_of(q) for q in box["min"]], [mm_of(q) for q in box["max"]]
+        assert (lo[2], hi[2]) == pytest.approx((0, 1600), abs=TOL), (i, key)
+        [axis] = [a for a in (0, 1) if abs(hi[a] - lo[a]) < TOL]  # flat across x or y: plumb
+        planes.add((axis, round(lo[axis], 6)))
+    (cx, cy), _ = CORNERS[i]
+    assert planes == {(0, cx), (1, cy)}
+
+
 # --- sweep of foot and taper -------------------------------------------------------------------------------
 
 rng = random.Random("m2b-bookshelf")

@@ -170,6 +170,7 @@ The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
 | `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
+| `Draft(faces, angle, neutral)` | `faces` |  |
 
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.
 

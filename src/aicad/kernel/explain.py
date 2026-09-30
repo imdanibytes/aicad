@@ -320,3 +320,54 @@ def explain_split_miss(face, plane) -> str:
     if lo >= -_TOL:
         return "the face lies above the plane, touching it" if lo <= _TOL else f"the face lies {mm(lo)} above the plane"
     return "the face lies below the plane, touching it" if hi >= -_TOL else f"the face lies {mm(-hi)} below the plane"
+
+
+# --- draft -------------------------------------------------------------------------------------
+
+
+def explain_draft(target, face, neutral, angle: float) -> str | None:
+    """Why drafting planar `face` of `target` by `angle` degrees about the
+    plane `neutral` (a `Frame`) cannot be built (spec §5.5): the tilted
+    plane would cut away the whole of a neighbouring face,
+    `its neighbour post.stock.end would have to shrink past zero`. The
+    tilted plane is worked out here from the rule (spec §3.4): it holds
+    the line where `face` meets the neutral plane and stands `angle` from
+    the pull direction n, narrowing away from the neutral plane on the
+    face's side of it. None when every neighbour keeps some of itself."""
+    from OCP.BRep import BRep_Tool
+
+    from aicad.kernel.faces import centroid, extent_along, vertices_of
+    from aicad.kernel.history import shapes_of
+
+    n = tuple(float(c) for c in neutral.n)
+    n0 = plane_normal(face)
+    lo, hi = extent_along(face, neutral.origin, n)
+    side = 1.0 if hi > _TOL else -1.0
+    h = _unit(_sub(n0, tuple(_dot(n0, n) * c for c in n)))
+    d = _unit(_sub(n, tuple(_dot(n, n0) * c for c in n0)))
+    if h is None or d is None:
+        return None
+    a = math.radians(angle)
+    m = tuple(side * math.sin(a) * x + math.cos(a) * y for x, y in zip(n, h))
+    c = centroid(face)
+    t = -_dot(_sub(c, neutral.origin), n) / _dot(d, n)
+    on_axis = tuple(p + t * x for p, x in zip(c, d))
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    named = []
+    for edge in edges_of(face):
+        if not ancestors.Contains(edge):
+            continue
+        for shape in shapes_of(ancestors.FindFromKey(edge)):
+            other = TopoDS.Face(shape)
+            if other.IsSame(face):
+                continue
+            beyond = []
+            for v in vertices_of(other):
+                p = BRep_Tool.Pnt_s(v)
+                beyond.append(_dot(_sub((p.X(), p.Y(), p.Z()), on_axis), m))
+            if beyond and all(x >= -_TOL for x in beyond) and any(x > _TOL for x in beyond):
+                named.append(face_name(target.table, other) or "(untagged)")
+    if not named:
+        return None
+    return f"its neighbour {sorted(set(named))[0]} would have to shrink past zero"

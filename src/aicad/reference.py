@@ -18,7 +18,7 @@ Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
+from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
 from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
@@ -27,7 +27,7 @@ from aicad.paths import _derived_roles
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split, Draft)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -45,6 +45,9 @@ METHODS = {
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),
+    Draft: ("neutral: a datum, an origin or one planar face; each planar face tilts about the line where it meets "
+            "the neutral plane, set to angle from its normal (the pull direction); angle > 0 narrows the part away "
+            "from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
 }
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.

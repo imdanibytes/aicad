@@ -8,7 +8,8 @@ import math
 from collections.abc import Hashable
 from contextlib import contextmanager
 
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
@@ -17,6 +18,7 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
@@ -1077,19 +1079,19 @@ def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
         return []
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    kept, seen = [], []
+    kept, seen = [], ShapeMap()  # a hashed map, not a list scanned with IsSame (M2b Task 6)
     for key, sides in pieces.items():
         if not any(side == "below" for _, side in sides):
             continue
         splits = {s for s, side in sides if side == "below"}
         for edge in edges_of(key.face):
-            if not ancestors.Contains(edge) or any(edge.IsSame(e) for e in seen):
+            if not ancestors.Contains(edge) or seen.Contains(edge):
                 continue
             for face in shapes_of(ancestors.FindFromKey(edge)):
                 other = pieces.get(FaceKey(TopoDS.Face(face)), set())
                 if any((s, "above") in other for s in splits):
                     kept.append(edge)
-                    seen.append(edge)
+                    seen.Add(edge)
                     break
     return kept
 
@@ -1251,16 +1253,36 @@ def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) 
 
 
 def _one_surface(a, b) -> bool:
-    """Two neighbouring pieces of one split face still lie on one surface:
-    both planar in one plane (1e-9 in normal, 1e-6mm in offset), or both
-    curved."""
+    """Two neighbouring pieces of one split face still lie on one surface
+    (M2b Task 6: compared as surfaces, since a draft can turn one piece
+    away): both planar in one plane (1e-9 in normal, 1e-6mm in offset), or
+    both curved with every sampled point of `b` on `a`'s untrimmed surface
+    (1e-6mm)."""
     if is_planar(a) != is_planar(b):
         return False
     if not is_planar(a):
-        return True
+        return _on_surface(b, a)
     na, nb = plane_normal(a), plane_normal(b)
     offset = sum(n * (p - q) for n, p, q in zip(na, centroid(b), centroid(a)))
     return sum(x * y for x, y in zip(na, nb)) > 1 - 1e-9 and abs(offset) <= 1e-6
+
+
+def _on_surface(face, other, tol: float = 1e-6, n: int = 5) -> bool:
+    """Every point of an n x n grid over `face`'s UV bounds lies within
+    `tol` of `other`'s underlying (untrimmed) surface."""
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    surface = BRepAdaptor_Surface(face)
+    target = BRep_Tool.Surface_s(other)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    for i in range(n):
+        for j in range(n):
+            p = surface.Value(u0 + (u1 - u0) * i / (n - 1), v0 + (v1 - v0) * j / (n - 1))
+            proj = GeomAPI_ProjectPointOnSurf(p, target)
+            if proj.NbPoints() == 0 or proj.LowerDistance() > tol:
+                return False
+    return True
 
 
 def _inner_frames(table: TagTable, frames, thickness: float, feature: Hashable) -> dict:

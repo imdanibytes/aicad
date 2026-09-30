@@ -29,20 +29,48 @@ def _same_plane(p, q, tol=1e-6):
     return all(abs(a - b) <= tol for a, b in zip(n1, n2)) and abs(d1 - d2) <= tol * max(1.0, abs(d1))
 
 
-def assert_planes_preserved(before, after):
+def _is_draft_tag(tag) -> bool:
+    """`Tag(<a draft>, "faces")`: a `Draft` feature's, or a kernel step
+    named `draft...` (the ops fuzz's)."""
+    from aicad.core.features import Draft
+
+    return (tag.role == "faces" and tag.source is None
+            and (isinstance(tag.feature, Draft) or str(tag.feature).startswith("draft")))
+
+
+def _drafted(part, key) -> bool:
+    return any(_is_draft_tag(t) for t in part.table.faces.get(key, ()))
+
+
+def assert_planes_preserved(before, after, draft=None):
     """No surviving tag may jump to a different plane: a tagged planar face
-    can shrink or split, but its plane (normal + offset) is fixed."""
+    can shrink or split, but its plane (normal + offset) is fixed. A draft
+    step (`draft`, its feature) tilts the faces it names: the faces
+    carrying its `Tag(draft, "faces")` are exempt (sanctioned edit 4, M2b
+    Task 6); every other face keeps its plane."""
+    from aicad.refs.tags import Tag
+
+    tilted = set() if draft is None else set(after.table.faces_with(Tag(draft, "faces")))
     for tag in before.table.all_tags() & after.table.all_tags():
-        old, new = _planes(before, tag), _planes(after, tag)
+        old = _planes(before, tag)
+        new = [(n, sum(a * b for a, b in zip(n, centroid(k.face))))
+               for k in after.table.faces_with(tag) if k not in tilted and is_planar(k.face)
+               for n in [plane_normal(k.face)]]
         if old:
             for plane in new:
                 assert any(_same_plane(plane, o) for o in old), f"{tag} moved from {old} to {plane}"
 
 
-def assert_nominal_frames_preserved(before, after):
+def assert_nominal_frames_preserved(before, after, draft=None):
     """Every surviving tag keeps exactly the nominal frame it had: ops never
-    recompute or drop a primitive face's anchor frame (spec §5.2)."""
+    recompute or drop a primitive face's anchor frame (spec §5.2). A draft
+    step (`draft`) drops the frame of a tag it tilted whole (every face now
+    carrying a draft's `faces` tag, `assert_tilted_frames_dropped`): those
+    are exempt here (sanctioned edit 4, M2b Task 6)."""
     for tag in before.frames.keys() & after.table.all_tags():
+        if draft is not None and tag not in after.frames and all(
+                _drafted(after, k) for k in after.table.faces_with(tag)):
+            continue
         assert after.frames.get(tag) == before.frames[tag], f"{tag} nominal frame changed"
 
 
@@ -62,9 +90,14 @@ def assert_volume(before, after, direction):
 def assert_frames_on_faces(part, tol=1e-6):
     """Every surviving nominal frame lies in its face's plane: each face still
     carrying the tag is planar, its outward normal is `frame.n`, and its
-    centroid is on the frame's plane (`(centroid - origin) . n == 0`)."""
+    centroid is on the frame's plane (`(centroid - origin) . n == 0`). A
+    face a draft tilted (carrying a draft's `faces` tag) no longer lies on
+    the frame of a tag it shares with an undrafted face (the post's
+    `side[+u]` over its upper piece): it is exempt (sanctioned edit 4)."""
     for tag, frame in part.frames.items():
         for key in part.table.faces_with(tag):
+            if _drafted(part, key):
+                continue
             assert is_planar(key.face), f"{tag} has a nominal frame but a curved face"
             normal = plane_normal(key.face)
             assert all(abs(a - b) <= tol for a, b in zip(normal, frame.n)), f"{tag}: face normal {normal} != {frame.n}"
@@ -468,3 +501,43 @@ def assert_pieces_cover_source(before, result, feature, rel=1e-9):
         # profile, seed 2, M2b Task 5), so 1e-7 there; `rel` for planar faces, whose edges are exact lines
         tol = rel if all(is_planar(f) for f in faces) else 1e-7
         assert abs(source - pieces) <= tol * max(source, 1.0), f"pieces of {sorted(map(str, sources))}: {pieces} != {source}"
+
+
+# --- M2b Task 6: draft (spec §8.8, the `Draft` row) --------------------------------------------------
+
+
+def assert_draft_volume_direction(before, after, angle):
+    """A draft of faces standing square to the neutral plane (0deg draft
+    before) moves the volume with the sign of `angle`: a positive angle
+    moves them into the material (less volume), a negative one out."""
+    change = exact_volume(after.shape) - exact_volume(before.shape)
+    assert (change < 0) if angle > 0 else (change > 0), f"volume change {change} for a {angle}deg draft"
+
+
+def assert_tilted_frames_dropped(before, after, feature):
+    """A draft step `feature` drops a nominal frame exactly for the tags
+    all of whose faces now carry a draft's `faces` tag (the step's, or an
+    earlier draft's), keeping every other frame."""
+    for tag in before.frames.keys() & after.table.all_tags():
+        keys = after.table.faces_with(tag)
+        whole = bool(keys) and all(_drafted(after, k) for k in keys)
+        assert (tag not in after.frames) == whole, (
+            f"{tag}: frame {'kept' if tag in after.frames else 'dropped'}, but it is "
+            f"{'wholly' if whole else 'not wholly'} tilted by {feature}")
+
+
+def assert_drafted_angles(after, feature, pull, angle, tol=1e-9):
+    """Each face `feature` drafted stands `|angle|` from the pull direction
+    `pull` (unit): the sine of its plane's angle to the neutral plane,
+    |n . pull|, is sin|angle|."""
+    import math
+
+    from aicad.refs.tags import Tag
+
+    keys = after.table.faces_with(Tag(feature, "faces"))
+    assert keys, f"{feature} drafted no face"
+    for key in keys:
+        n = plane_normal(key.face)
+        assert abs(abs(sum(a * b for a, b in zip(n, pull))) - math.sin(math.radians(abs(angle)))) <= tol, (
+            f"{feature}: a face stands {math.degrees(math.asin(min(1.0, abs(sum(a * b for a, b in zip(n, pull)))))):.9g}"
+            f"deg from the pull direction, not {abs(angle)}deg")

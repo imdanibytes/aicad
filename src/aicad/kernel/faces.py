@@ -220,6 +220,70 @@ def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
     return [e for e in edges_of_keys(keys_a) if b_edges.Contains(e)]
 
 
+SMOOTH_ANGLE = 1e-9  # rad: two faces whose normals along their shared edge agree this closely meet smoothly
+
+
+def _normal_along(face: TopoDS_Face, edge: TopoDS_Edge, t: float):
+    """`face`'s outward unit normal at parameter fraction `t` along `edge`
+    (one of its edges), from the edge's curve on the face."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve2d
+    from OCP.BRepLProp import BRepLProp_SLProps
+
+    curve2d = BRepAdaptor_Curve2d(edge, face)
+    first, last = curve2d.FirstParameter(), curve2d.LastParameter()
+    uv = curve2d.Value(first + (last - first) * t)
+    props = BRepLProp_SLProps(BRepAdaptor_Surface(face), uv.X(), uv.Y(), 1, 1e-9)
+    if not props.IsNormalDefined():
+        return None
+    d = props.Normal()
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    return (sign * d.X(), sign * d.Y(), sign * d.Z())
+
+
+def smooth_edges(shape: TopoDS_Shape, edges) -> set:
+    """The edges among `edges` (of `shape`) whose two faces meet smoothly:
+    their outward normals agree (within `SMOOTH_ANGLE`) at both ends and
+    the middle of the edge. Such an edge is no corner (a split's crease
+    between two pieces still in one plane, a tangent join), whatever
+    continuity flag it carries. Decided by the two faces' geometry, so the
+    crease of a piece a draft tilted is a real edge again. Returned as a
+    `ShapeMap` (test with `.Contains(edge)`)."""
+    import math
+
+    from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+
+    from aicad.kernel.history import shapes_of  # history imports this module
+
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    out = ShapeMap()
+    for edge in edges:
+        if not ancestors.Contains(edge):
+            continue
+        faces = [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge))]
+        unique = []
+        for f in faces:
+            if not any(f.IsSame(g) for g in unique):
+                unique.append(f)
+        if len(unique) != 2:
+            continue
+        a, b = unique
+        smooth = True
+        for t in (0.0, 0.5, 1.0):
+            na, nb = _normal_along(a, edge, t), _normal_along(b, edge, t)
+            if na is None or nb is None:
+                smooth = False
+                break
+            dot = sum(x * y for x, y in zip(na, nb))
+            cross = (na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0])
+            if math.atan2(math.sqrt(sum(c * c for c in cross)), dot) > SMOOTH_ANGLE:
+                smooth = False
+                break
+        if smooth:
+            out.Add(edge)
+    return out
+
+
 def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6) -> bool:
     """Whether a hole passes through the planar `face` at `point` (on its
     plane): `point` is off the face's material, and an edge the face shares

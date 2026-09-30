@@ -727,32 +727,8 @@ class Split(Feature):
 
     def __init__(self, faces: "Ref | list[Ref]", at: object):
         super().__init__()
-        items = faces if isinstance(faces, list) else [faces]
-        if not items or not all(isinstance(f, Ref) for f in items):
-            for f in items:
-                _face_refs(self, f)  # a port says why; anything else is bad-feature-args
-            raise ModelError(
-                f"Split faces must be a face reference like self.base.side[\"+u\"], or a list of them, got "
-                f"{value_text(faces)}", path=self.path, code="bad-feature-args", source=self._source,
-            )
-        self.faces = tuple(items)
-        self.at = self._one_plane(at)
-
-    def _one_plane(self, value: object):
-        from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
-        from aicad.core.part import _recording
-
-        refs = frame_refs(value, "Split at", self)
-        if len(refs) != 1:
-            recording = _recording.get()
-            path = recording.path if recording is not None else None
-            if isinstance(value, DatumPattern):
-                hint, path = f"use {value.name or 'the pattern'}[i]", value.path
-            else:
-                hint = "use one of them"
-            raise ModelError(f"Split at= needs one plane; got {len(refs)} frames: {hint}", path=path,
-                             code="bad-feature-args", source=self._source)
-        return refs[0]
+        self.faces = _face_list(self, faces, "Split faces")
+        self.at = _one_plane(self, at, "Split at")
 
     def __getattr__(self, name: str) -> Ref:
         if name in type(self).ROLES:
@@ -764,7 +740,83 @@ class Split(Feature):
         plane's: the timeline and encapsulation checks apply to them."""
         from aicad.core.datums import frame_refs  # datums imports this module
 
-        out = [r for ref in self.faces for r in _face_refs(self, ref)]
-        for ref in frame_refs(self.at, "Split at", self):  # one frame, unless reassigned after recording
-            out.extend(_face_refs(self, ref) if isinstance(ref, Ref) else [ref])
-        return out
+        return _plane_inputs(self, self.faces, self.at, "Split at")
+
+
+def _face_list(feature: Feature, faces: object, what: str) -> tuple:
+    """`faces` (a face ref, or a list of them) as a tuple of refs; anything
+    else (a port says why) is `bad-feature-args`, `what` naming the argument."""
+    items = faces if isinstance(faces, list) else [faces]
+    if not items or not all(isinstance(f, Ref) for f in items):
+        for f in items:
+            _face_refs(feature, f)  # a port says why; anything else is bad-feature-args
+        raise ModelError(
+            f"{what} must be a face reference like self.base.side[\"+u\"], or a list of them, got "
+            f"{value_text(faces)}", path=feature.path, code="bad-feature-args", source=feature._source,
+        )
+    return tuple(items)
+
+
+def _one_plane(feature: Feature, value: object, what: str):
+    """The one frame ref `value` names (a datum, a datum pattern's instance,
+    an origin, a face ref): a datum pattern or a list is `bad-feature-args`,
+    `<what>= needs one plane; got 5 frames: use levels[i]`."""
+    from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
+
+    refs = frame_refs(value, what, feature)
+    if len(refs) != 1:
+        recording = _recording.get()
+        path = recording.path if recording is not None else None
+        if isinstance(value, DatumPattern):
+            hint, path = f"use {value.name or 'the pattern'}[i]", value.path
+        else:
+            hint = "use one of them"
+        raise ModelError(f"{what}= needs one plane; got {len(refs)} frames: {hint}", path=path,
+                         code="bad-feature-args", source=feature._source)
+    return refs[0]
+
+
+def _plane_inputs(feature: Feature, faces: tuple, plane: object, what: str) -> list:
+    """The inputs of a face tool: its faces' refs (with the refs they are
+    derived from) and its plane's."""
+    from aicad.core.datums import frame_refs  # datums imports this module
+
+    out = [r for ref in faces for r in _face_refs(feature, ref)]
+    for ref in frame_refs(plane, what, feature):  # one frame, unless reassigned after recording
+        out.extend(_face_refs(feature, ref) if isinstance(ref, Ref) else [ref])
+    return out
+
+
+class Draft(Feature):
+    """Tilt planar faces about a neutral plane (spec §3.4, Fusion's Draft):
+    each face in `faces` (a face ref, a set ref, a pattern's set role, a
+    split's pieces, or a list of them) turns about the line where its
+    plane meets the plane of `neutral` (a datum, a datum pattern's
+    instance, an origin, or one planar face), so that it stands `angle`
+    from the neutral plane's normal (the pull direction). A positive angle
+    moves the face into the material, more with distance from the neutral
+    plane, on whichever side of it the face lies: the part narrows away
+    from it. `angle` is the face's draft, set, not added to a tilt it
+    already has (M2 decision, 2026-09-29); strictly between -90deg and
+    90deg. A face the neutral plane crosses, one parallel to it, and a
+    curved face cannot be drafted.
+
+    Faces: `faces`, every drafted face (each keeps its own tags too)."""
+
+    ROLES = ("faces",)
+
+    def __init__(self, faces: "Ref | list[Ref]", angle: Quantity, neutral: object):
+        super().__init__()
+        src = self._source
+        self.face_refs = _face_list(self, faces, "Draft faces")
+        tilt = float(require(angle, "angle", "Draft angle", src).value)
+        if not -90 < tilt < 90:
+            raise ModelError(f"Draft angle must be between -90deg and 90deg, got {tilt:g}deg",
+                             code="bad-feature-args", source=src)
+        self.angle = tilt  # degrees, from the pull direction; > 0 into the material
+        self.neutral = _one_plane(self, neutral, "Draft neutral")
+
+    def inputs(self) -> list:
+        """The faces' refs (with the refs they are derived from) and the
+        neutral plane's: the timeline and encapsulation checks apply to them."""
+        return _plane_inputs(self, self.face_refs, self.neutral, "Draft neutral")

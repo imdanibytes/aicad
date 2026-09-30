@@ -813,15 +813,19 @@ def test_draft_keeps_every_tag_and_drops_the_frame_of_a_fully_tilted_tag():
 
 
 def test_draft_a_face_the_neutral_plane_crosses():
-    """Neutral at mid-height: the face's centroid lies on the plane, so it
-    takes the n side's sign: it tilts about its middle, in above and out
-    below, and the volume is unchanged."""
+    """Neutral at mid-height: the face has points on both sides. OCCT
+    tilts it about its middle, in above and out below (pinned, the volume
+    unchanged); since M2b Task 6 the core refuses it (spec §3.4: one face
+    cannot narrow away from the plane both ways; split it there first)."""
     b = _box()
-    d = faceops.draft(b, refs(b, Tag("b", "side", key="+u")), 2, Frame((0.0, 0.0, 5.0), X, Y, Z), "draft")
-    assert all(d.table.faces.values())
-    assert is_valid(d.shape) and volume(d.shape) == pytest.approx(6000, rel=1e-9)
-    c, s = math.cos(math.radians(2)), math.sin(math.radians(2))
-    assert_plane(one(d, "b", "side", "+u"), (c, 0, s), (15, 0, 5))
+    mid = Frame((0.0, 0.0, 5.0), X, Y, Z)
+    op = BRepOffsetAPI_DraftAngle(b.shape)
+    op.Add(one(b, "b", "side", "+u"), gp_Dir(*Z), math.radians(2), gp_Pln(mid.ax3()))
+    op.Build()
+    assert is_valid(op.Shape()) and volume(op.Shape()) == pytest.approx(6000, rel=1e-9)
+    with pytest.raises(KernelOpError, match=r"crosses b\.side\[\+u\]; a draft narrows away") as err:
+        faceops.draft(b, refs(b, Tag("b", "side", key="+u")), 2, mid, "draft")
+    assert err.value.code == "feature-failed"
 
 
 POST_FOOT = 2560000 - (40 * 150**2 * T2 - 150**3 * T2**2 / 3)
@@ -945,10 +949,10 @@ def test_drafting_pieces_of_one_split_face_about_another_plane_fails(pieces):
     """The review's probe 9: `side[+u]` split at z = 3, drafted about z = 0.
     Its below piece alone would leave the plane it shares with its sibling
     at the crease (an invalid solid); both pieces together OCCT cannot build.
-    `feature-failed` either way, never a wrong solid (Task 6 owes a clear
-    diagnostic or rule)."""
+    `feature-failed` either way, never a wrong solid; since M2b Task 6 it
+    is refused before building, saying why."""
     s = _split_side_at_3()
-    with pytest.raises(KernelOpError, match="draft angle=2deg failed") as err:
+    with pytest.raises(KernelOpError, match="lie in one plane and meet along an edge 3mm off the neutral plane") as err:
         faceops.draft(s, refs(s, *(Tag("s1", p) for p in pieces)), 2, Frame((0.0, 0.0, 0.0), X, Y, Z), "d")
     assert err.value.code == "feature-failed"
 
@@ -1006,7 +1010,8 @@ def test_steep_drafts():
     steep.Add(one(b, "b", "side", "+u"), gp_Dir(*Z), math.radians(-75), gp_Pln(top.ax3()))
     steep.Build()
     assert not steep.IsDone()
-    with pytest.raises(KernelOpError, match="draft angle=75deg failed") as err:
+    with pytest.raises(KernelOpError, match=r"draft 75deg failed: b\.side\[\+u\] cannot tilt 75deg; its neighbour "
+                                            r"b\.start would have to shrink past zero") as err:
         faceops.draft(b, refs(b, Tag("b", "side", key="+u")), 75, top, "draft")
     assert err.value.code == "feature-failed"
 

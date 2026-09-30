@@ -21,13 +21,13 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
-from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges
+from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
@@ -439,6 +439,31 @@ def _require_face(body: TaggedShape, sel: SelectorRef, chosen: Ref) -> None:
         raise err
 
 
+def _hint_draft_selector(err: SelectorError, body: TaggedShape | None, sel: SelectorRef) -> None:
+    """A draft's one role, `faces`, has several normals when it tilted
+    several faces (the post's two), so `draft.face(d)` selects nothing:
+    point at the features the faces came from, whose roles have one
+    normal each (M2b Task 6): `select on post.stock (post.stock.face("+x"))
+    or a piece (post.split.below(post.stock.face("+x")))`."""
+    if body is None:
+        return
+    primitive, piece = None, None
+    for key in body.table.faces_with(Tag(sel.node, "faces", index=sel.index)):
+        for tag in sorted(body.table.faces.get(key, ()), key=str):
+            if tag.source is None and not _is_derived(tag) and primitive is None:
+                primitive = tag.feature
+            if isinstance(tag.feature, Split) and tag.source is not None and piece is None:
+                piece = (tag.feature, tag.role)
+    if primitive is None:
+        return
+    text = f'"{sel.text}"' if sel.text[:1] in "+-" else sel.text
+    hint = f"select on {primitive} ({primitive}.face({text}))"
+    if piece is not None:
+        hint += f" or a piece ({piece[0]}.{piece[1]}({primitive}.face({text})))"
+    err.message = f"{err.message}; {hint}"
+    err.args = (err.message,)
+
+
 def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
     """`ref` as a role reference: a scoped selector (`SelectorRef`)
     resolved to the role of its feature whose normal, recorded in `roles`
@@ -450,7 +475,12 @@ def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
     roles on a pattern's instances, or whose role has no face in
     `local_body`, is `reference-cardinality` (`SelectorError`)."""
     if isinstance(ref, SelectorRef):
-        chosen = _choose(roles, ref)
+        try:
+            chosen = _choose(roles, ref)
+        except SelectorError as err:
+            if isinstance(ref.node, Draft) and "several normals" in err.message:
+                _hint_draft_selector(err, local_body, ref)
+            raise
         _require_face(local_body, ref, chosen)
         return chosen
     if ref.source is None:
@@ -473,7 +503,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split"}
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft"}
 
 
 def _derived_op(feature) -> str | None:
@@ -496,6 +526,24 @@ def _is_derived(tag: Tag) -> bool:
     return op is not None and tag.role in DERIVED_ROLES[op]
 
 
+def _is_draft_tag(tag: Tag) -> bool:
+    """`Tag(<a Draft>, "faces")`: the mark every drafted face carries."""
+    return isinstance(tag.feature, Draft) and tag.role == "faces" and tag.source is None
+
+
+def _is_tilted(tagged: TaggedShape, tag: Tag) -> bool:
+    """Whether `tag` is a tag a draft tilted whole (spec §5.2, M2b Task 6):
+    it has no nominal frame and every face carrying it (at least one) also
+    carries some `Tag(<Draft>, "faces")`. Its old nominal frame no longer
+    lies on any of its faces, so it anchors at its centroid frame, as a
+    derived face does. The mark is in the tag table itself, so a cache
+    round trip keeps it."""
+    if tag in tagged.frames:
+        return False
+    keys = tagged.table.faces_with(tag)
+    return bool(keys) and all(any(_is_draft_tag(t) for t in tagged.table.faces.get(k, ())) for k in keys)
+
+
 def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: str | None = None) -> Frame:
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
@@ -503,7 +551,9 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     elsewhere on the face never shift it (spec §5.2). So does a shell's inner
     face offset from a primitive face (its source's frame, moved in by the
     thickness). Any other derived face (hole bottom, fillet, shell rim or
-    blend) has none and anchors at its current centroid frame.
+    blend) has none and anchors at its current centroid frame, and so does
+    a primitive face a draft tilted whole (`_is_tilted`: its frame no
+    longer lies on it).
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
     back to the centroid would silently move whatever is anchored there."""
@@ -513,7 +563,7 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     nominal = tagged.frames.get(ref.tag)
     if nominal is not None:
         return nominal
-    if not _is_derived(ref.tag):
+    if not _is_derived(ref.tag) and not _is_tilted(tagged, ref.tag):
         raise KernelOpError(
             owner,
             f"{ref} has no nominal frame; a primitive face always has one "
@@ -778,6 +828,46 @@ def _apply_split(feature: Split, body: TaggedShape | None, datums: dict, roles: 
     return faceops.split_faces(body, faces, plane, feature, at_label=str(feature.at))
 
 
+def _labelled_faces(feature: Feature, body: TaggedShape, refs, roles: dict) -> list[tuple[str, FaceSet]]:
+    """Every face `refs` name (selectors resolved, each ref at least one
+    face), one per entry, labelled by the most specific tag it carries of
+    its ref's feature and role that the ref names (`standoffs[2].side` for
+    the pattern set role `standoffs.side`, `body.side[+u]` for `body.side`,
+    `split.below[post.stock.side[+u]]` for `split.below`): in instance,
+    then path order, never the table's."""
+    faces: list[tuple[str, FaceSet]] = []
+    for ref in refs:
+        concrete = _concrete(body, ref, feature, roles)
+        found = _nonempty(resolve(body.table, concrete.tag))
+        tag = concrete.tag
+        labelled = []
+        for key in found:
+            named = [t for t in body.table.faces[key] if t == tag or tag.matches(t)
+                     or (tag.source is None and t.feature is tag.feature and t.role == tag.role
+                         and t.key == tag.key and t.index == tag.index and t.source is not None)]
+            best = min(named, key=lambda t: (t.source is None, _label_order(t))) if named else tag
+            labelled.append((best, key))
+        for named, key in sorted(labelled, key=lambda item: _label_order(item[0])):
+            faces.append((str(named), FaceSet(found.ref, (key,), found.cause, found.history)))
+    return faces
+
+
+def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Draft` (spec §3.4): every face its refs name tilted about the
+    plane of `neutral`, as the part is now (a datum's frozen frame, an
+    origin, or a planar face's flat frame), in the part's own coordinates
+    (`faceops.draft`). Each face is labelled for its errors by the tag of
+    its ref it carries (`_labelled_faces`), and so named when it is the
+    face at fault."""
+    if body is None:
+        raise ModelError(f"needs an existing body to draft {feature.face_refs[0]}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    plane = _local_frame(body, datums, feature.neutral, feature, roles)
+    faces = _labelled_faces(feature, body, feature.face_refs, roles)
+    return faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
+                         drafted_before=_is_draft_tag)
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -800,13 +890,22 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
-            edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
+            around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
+            smooth = smooth_edges(body.shape, around)
+            edges = [e for e in around if not smooth.Contains(e)]  # a split's crease is no corner (M2b Task 6)
         else:
             a, b = (_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between)
             edges = shared_edges(a, b)
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
+            smooth = smooth_edges(body.shape, edges)
+            if all(smooth.Contains(e) for e in edges):
+                names = " and ".join(map(str, feature.edges_between))
+                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
+                raise KernelOpError(
+                    feature, f"{what} failed: {names} meet smoothly (in one plane, as the pieces of a split face do "
+                             "until one is drafted, or tangent), so the edge between them is no corner to round")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
@@ -814,6 +913,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature)
     if isinstance(feature, Split):
         return _apply_split(feature, body, datums, roles)
+    if isinstance(feature, Draft):
+        return _apply_draft(feature, body, datums, roles)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,

@@ -26,7 +26,8 @@ from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
     assert_loft_caps, assert_pieces_cover_source, assert_pieces_on_their_side, assert_revolved_sides,
-    assert_tapered_sides, assert_volume, material_over_opening,
+    assert_tapered_sides, assert_volume, material_over_opening, assert_draft_volume_direction,
+    assert_drafted_angles, assert_tilted_frames_dropped,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -39,7 +40,7 @@ _SPIN = mate_transform(
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
 op_choice = st.sampled_from(
-    ["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve", "loft", "split"])
+    ["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve", "loft", "split", "draft"])
 SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
@@ -239,6 +240,48 @@ def split_of(part, u, v, pick):
     return tag, Frame((p.X(), p.Y(), p.Z()), pu, pv, n)
 
 
+def draft_of(part, u, v, amount, pick):
+    """What a "draft" step drafts, or None: one planar face (a side, a
+    split piece, any planar face, by `pick`), about a neutral plane
+    through one of its straight edges (by `pick`), square to the face
+    (so the face stands at 0deg draft before), by an angle in
+    +-[0.5deg, 10deg] (`amount` in [0.5, 4] scaled, its sign from `pick`).
+    Returns `(tag, face_key, plane, angle)`."""
+    from aicad.kernel.faces import FaceKey, edges_of
+
+    tags = planar_tags(part)
+    if not tags:
+        return None
+    k = abs(pick)
+    tag = tags[k % len(tags)]
+    keys = part.table.faces_with(tag)
+    key = keys[(k // 7) % len(keys)]
+    face = key.face
+    lines = []
+    for edge in edges_of(face):
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.GeomAbs import GeomAbs_Line
+
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() == GeomAbs_Line:
+            p0 = curve.Value(curve.FirstParameter())
+            d = curve.Line().Direction()
+            lines.append(((p0.X(), p0.Y(), p0.Z()), (d.X(), d.Y(), d.Z())))
+    if not lines:
+        return None
+    point, d = lines[(k // 11) % len(lines)]
+    normal = plane_normal(face)
+    n = (d[1] * normal[2] - d[2] * normal[1], d[2] * normal[0] - d[0] * normal[2], d[0] * normal[1] - d[1] * normal[0])
+    length = math.sqrt(sum(c * c for c in n))
+    n = tuple(c / length for c in n)
+    a = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
+    pu = (a[1] * n[2] - a[2] * n[1], a[2] * n[0] - a[0] * n[2], a[0] * n[1] - a[1] * n[0])
+    pu = tuple(c / math.sqrt(sum(x * x for x in pu)) for c in pu)
+    pv = (n[1] * pu[2] - n[2] * pu[1], n[2] * pu[0] - n[0] * pu[2], n[0] * pu[1] - n[1] * pu[0])
+    angle = (0.5 + (amount - 0.5) / 3.5 * 9.5) * (1 if pick % 2 == 0 else -1)
+    return tag, FaceKey(face), Frame(point, pu, pv, n), angle
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
@@ -277,6 +320,16 @@ def apply(part, i, op, u, v, amount, pick):
         tag, plane = step
         faces = part.ref(tag.feature, tag.role, tag.source, key=tag.key, index=tag.index)
         return faceops.split_faces(part, [(str(tag), faces)], plane, name), "same"
+    if op == "draft":
+        step = draft_of(part, u, v, amount, pick)
+        if step is None:
+            return None, None
+        tag, key, plane, angle = step
+        from aicad.refs.faceset import FaceSet
+
+        faces = FaceSet(Tag(tag.feature, tag.role, tag.source, key=tag.key, index=tag.index), (key,), None)
+        return faceops.draft(part, [(str(tag), faces)], angle, plane, name,
+                             drafted_before=lambda t: t.role == "faces" and str(t.feature).startswith("draft")), "draft"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -317,11 +370,18 @@ def run_program(program) -> int:
         assert is_valid(after.shape), f"step {i} {op} produced an invalid solid"
         assert_single_solid(after)
         assert_all_faces_tagged(after)
-        assert_planes_preserved(part, after)
-        assert_nominal_frames_preserved(part, after)
+        drafted = f"{op}{i}" if op == "draft" else None
+        assert_planes_preserved(part, after, draft=drafted)
+        assert_nominal_frames_preserved(part, after, draft=drafted)
         assert_frames_on_faces(after)
         assert_frames_on_faces(moved(after, _SPIN))
-        assert_volume(part, after, direction)
+        if op == "draft":
+            _, _, plane, angle = draft_of(part, u, v, amount, pick)
+            assert_draft_volume_direction(part, after, angle)
+            assert_tilted_frames_dropped(part, after, drafted)
+            assert_drafted_angles(after, drafted, plane.n, angle)
+        else:
+            assert_volume(part, after, direction)
         if op in ("prism", "pocket"):
             sf, depth = sweep_of(part, op, u, v, amount, pick)
             name = f"{op}{i}"
@@ -486,6 +546,13 @@ REGRESSIONS = {
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("fillet", 0.5, 0.5, 1.0, 0)],
     ),
+    # M2b drafts (pick 0: base.back tilted about its bottom edge; then split across; then its below
+    # piece drafted again about the crease, the split's own edge; a hole; base.right about its edge)
+    "draft_planar_and_piece_baseline": (
+        (20.0, 20.0, 20.0),
+        [("draft", 0.5, 0.5, 2.0, 0), ("split", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 2.0, 37),
+         ("hole", 0.25, 0.25, 1.0, 0), ("draft", 0.5, 0.5, 3.0, 4)],
+    ),
 }
 
 # Programs whose every step must succeed: if an op started failing always,
@@ -495,7 +562,7 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
             "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
-            "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side"]
+            "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)

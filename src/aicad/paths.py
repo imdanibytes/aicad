@@ -38,7 +38,7 @@ import difflib
 import re
 
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Shell, _EdgeFeature
+from aicad.core.features import Extrude, Revolve, Shell, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -177,7 +177,13 @@ def _role_names(feature: Feature) -> set[str]:
     """The plain role names a path may give `feature`: its declared ones
     (a Box's aliases), and a Box's or Cylinder's canonical `start`, `end`,
     `side`."""
-    return set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))
+    return (set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))) - _absent(feature)
+
+
+def _absent(feature: Feature) -> set[str]:
+    """Declared roles `feature` does not have: a full (360deg) `Revolve`'s
+    `start` and `end`."""
+    return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
 
 
 def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> Ref:
@@ -193,11 +199,13 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         if len(sources) != derived or not all(isinstance(r, Ref) for r in sources):
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
+    if name in _absent(feature):
+        raise _NotThere(f"{owner} has no face {name!r}: a full (360deg) Revolve has no start or end")
     if name not in _role_names(feature):
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
         return Ref(feature, name, index=index)
-    if name != "side" or not isinstance(feature, Extrude):
+    if name != "side" or not isinstance(feature, (Extrude, Revolve)):
         raise _NotThere(f"{owner}.{name} takes no [...]: only an operation's side takes a key, as in side[+u]")
     keys = feature.sketch.keys
     if not keys:
@@ -286,7 +294,7 @@ def _resolve(root: Part, segments: list[Segment]) -> object:
 def _listed_roles(feature: Feature) -> list[str]:
     """A feature's role names as `valid_paths` lists them: the declared
     ones (a Box's aliases), then every other name (canonical, keyed)."""
-    declared = list(type(feature).ROLES)
+    declared = [name for name in type(feature).ROLES if name not in _absent(feature)]
     return declared + [name for name in feature.role_names() if name not in declared]
 
 

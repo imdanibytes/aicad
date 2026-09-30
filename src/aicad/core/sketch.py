@@ -127,6 +127,57 @@ def inradius_of(kind: str, dims) -> float | None:
     return None
 
 
+def _arc_span(a: Point, b: Point, centre: Point, radius: float, ccw: bool, k: int) -> tuple[float, float]:
+    """The least and greatest coordinate `k` of the arc from `a` to `b`
+    about `centre` (counterclockwise when `ccw`): its ends, and the
+    circle's extremes along `k` that the arc passes."""
+    lo, hi = min(a[k], b[k]), max(a[k], b[k])
+    start = math.atan2(a[1] - centre[1], a[0] - centre[0])
+    end = math.atan2(b[1] - centre[1], b[0] - centre[0])
+    sweep = (end - start) % math.tau if ccw else (start - end) % math.tau
+    extremes = ((0.0, 1), (math.pi, -1)) if k == 0 else ((math.pi / 2, 1), (-math.pi / 2, -1))
+    for angle, extreme in extremes:
+        travel = (angle - start) % math.tau if ccw else (start - angle) % math.tau
+        if travel <= sweep:
+            value = centre[k] + extreme * radius
+            lo, hi = min(lo, value), max(hi, value)
+    return lo, hi
+
+
+def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
+    """`Sketch.span` of a `kind` sketch with sizes `dims`, across coordinate `k` (0: u, 1: v)."""
+    if kind == "rect":
+        half = (dims["du"], dims["dv"])[k] / 2
+        return -half, half
+    if kind == "circle":
+        return -dims["r"], dims["r"]
+    if kind == "slot":
+        half = (dims["length"], dims["width"])[k] / 2
+        return -half, half
+    if kind == "d_shape":
+        r = dims["d"] / 2
+        flat = dims["across_flat"] - r  # the flat's v
+        if k == 1:
+            return -r, flat
+        half = r if flat >= 0 else math.sqrt(max(r * r - flat * flat, 0.0))
+        return -half, half
+    if kind == "polygon":
+        values = [p[k] for p in dims["points"]]
+        return min(values), max(values)
+    if kind == "path":
+        lo, hi = math.inf, -math.inf
+        for entry in dims["segments"]:
+            if entry[1] == "line":
+                a, b = entry[2]
+                lo, hi = min(lo, a[k], b[k]), max(hi, a[k], b[k])
+            else:
+                (a, _, b), centre, radius, ccw = entry[2], entry[3], entry[4], entry[5]
+                s = _arc_span(a, b, centre, radius, ccw, k)
+                lo, hi = min(lo, s[0]), max(hi, s[1])
+        return lo, hi
+    raise ModelError(f"unknown sketch kind {value_text(kind)}", code="bad-feature-args")
+
+
 @dataclass(frozen=True)
 class Sketch(Placeable):
     """A sketch value: its `kind`, its sizes `dims` in mm (a polygon's
@@ -142,6 +193,16 @@ class Sketch(Placeable):
 
     def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
         return dataclasses.replace(self, placement=p)
+
+    def span(self, axis: str) -> tuple[float, float]:
+        """The sketch's least and greatest coordinate across a line along
+        `axis` (mm, in its own frame): along v for `axis="u"`, along u for
+        `axis="v"`. An arc's bulge counts, not only its ends (a revolve's
+        one-side check, spec §3.4)."""
+        if axis not in ("u", "v"):
+            raise ModelError(f"span axis must be 'u' or 'v', got {value_text(axis)}", code="bad-feature-args")
+        k = 0 if axis == "v" else 1  # the coordinate measured across the line
+        return _span_of(self.kind, self.dims, k)
 
     def inradius(self) -> float | None:
         """The half-width at which an inward taper closes this section, in

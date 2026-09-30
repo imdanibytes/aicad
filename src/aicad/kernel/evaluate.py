@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFeature
+from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Revolve, Shell, _EdgeFeature
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
@@ -33,8 +33,10 @@ from aicad.kernel.frames import (
     spacing_text, turn_fits, turn_text, turns_text,
 )
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+    DERIVED_ROLES, _instance_named, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes,
+    moved, revolve_cut, shell,
 )
+from aicad.kernel import sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
@@ -223,8 +225,13 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (a hole's start is its opening, which has no face)"
         if cut and role == "start":
             return "never produced (a cut Extrude's start is its opening, which has no face)"
+        if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
+            return "never produced (the cap is the groove's opening, which has no face)"
         return f"never produced ({feature} made no {ref.role} face)"
     cause = faces.cause
+    if (cause is feature and isinstance(feature, Revolve) and role == "side" and ref.key is not None
+            and feature.on_axis(ref.key)):
+        return f"never produced (edge {ref.key} lies on the revolve axis, so it makes no face)"
     placed_on = getattr(feature, "on_ref", None)
     # the face a placed add Extrude (a Box or Cylinder too) stands on: its start (a primitive's bottom)
     merged = (cause is feature and placed_on is not None and isinstance(feature, Extrude) and role == "start"
@@ -454,13 +461,15 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
-_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut"}
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
+                Revolve: "revolve_cut"}
 
 
 def _derived_op(feature) -> str | None:
     """The derived op that evaluates `feature`, or None: an add `Extrude`
-    makes primitive faces, a cut one derived faces (`extrude_cut`)."""
-    if isinstance(feature, Extrude) and not feature.cut:
+    or `Revolve` makes primitive faces, a cut one derived faces
+    (`extrude_cut`, `revolve_cut`)."""
+    if isinstance(feature, (Extrude, Revolve)) and not feature.cut:
         return None
     return _DERIVED_OPS.get(type(feature))
 
@@ -531,7 +540,7 @@ def placement_frame(
     return base.placed(placement.offset, placement.lift, placement.turn)
 
 
-def _sketch_face(feature: Extrude, frame: Frame):
+def _sketch_face(feature: "Extrude | Revolve", frame: Frame):
     sketch = feature.sketch
     try:
         return sketch_face(sketch.kind, sketch.dims, frame, owner=str(feature))
@@ -633,6 +642,12 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
                            taper=feature.taper)
     tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper),
                             feature, f, feature.depth, "start", "end", i) for i, f in frames]
+    return _fuse_batch(feature, body, tools, roles)
+
+
+def _fuse_batch(feature: Feature, body: TaggedShape | None, tools: list[TaggedShape], roles: dict) -> TaggedShape:
+    """An add pattern's instance `tools` (each tagged with its index)
+    joined to `body` as one at a time joins them (`_apply_batch`)."""
     for tool in tools:  # each instance's own roles, before a fuse merges its start away
         record_roles(roles, tool, feature)
     # Instances that touch or overlap each other are fused one at a time, in index order, as
@@ -654,6 +669,52 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     return body
 
 
+def _revolved(feature: Revolve, sf, index: int | None) -> TaggedShape:
+    """One instance of an add `Revolve`: its sketch turned about its own
+    frame's axis line (`sweeps.revolve`), a failure naming the instance."""
+    with _instance_named(feature, index):
+        return sweeps.revolve(feature, sf, feature.axis, feature.angle, offset=feature.offset, index=index)
+
+
+def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Revolve` (spec §3.4), each pattern instance its own application
+    in index order, turned about its own placement frame's axis line and
+    tagged with its `index`; batched as `_apply_extrude` batches (one
+    boolean where the instances' frames are independent, `_batchable`;
+    any batched failure applied again one at a time, so its diagnostic is
+    that route's)."""
+    if feature.cut and body is None:
+        raise ModelError(
+            "a cut Revolve needs an existing body to cut into", path=feature.path, code="needs-body",
+            source=feature._source,
+        )
+    placed = instances(feature.placement)
+    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+        try:
+            frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+            sections = [(_sketch_face(feature, f), i) for i, f in frames]
+            if feature.cut:
+                return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
+            return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
+        except KernelOpError:
+            pass  # applied one at a time below, which reports the first fault in index order
+    for index, placement in placed:
+        frame = placement_frame(body, datums, placement, feature, roles)
+        sf = _sketch_face(feature, frame)
+        try:
+            if feature.cut:
+                body = revolve_cut(body, sf, feature.axis, feature.angle, feature, offset=feature.offset, index=index)
+                continue
+            new = _revolved(feature, sf, index)
+            record_roles(roles, new, feature)
+            body = new if body is None else fuse(body, new, feature)
+        except KernelOpError as err:
+            if err.code == "no-effect" and index is not None:
+                err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            raise
+    return body
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -665,6 +726,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     roles = {} if roles is None else roles
     if isinstance(feature, Extrude):
         return _apply_extrude(feature, body, datums, roles)
+    if isinstance(feature, Revolve):
+        return _apply_revolve(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if not feature.pattern:

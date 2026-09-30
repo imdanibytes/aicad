@@ -451,13 +451,23 @@ def _ceiling(result: TaggedShape, opening: Tag, frame: Frame) -> TaggedShape:
     dropped from the history too (never produced). Where material stands
     over it, that part is the ceiling under the overhang, on `frame`'s
     plane facing −n; it gets `frame.flipped()` as its nominal frame."""
+    if result.table.count(opening):
+        return TaggedShape(result.shape, result.table, {**result.frames, opening: frame.flipped()})
+    return _unmade(result, opening)
+
+
+def _unmade(result: TaggedShape, tag: Tag) -> TaggedShape:
+    """`result` with `tag`, a cut tool's face that left no face (it lay on
+    or outside the body's surface: the opening), dropped from the history:
+    it was never a face of the body, so it reads never produced. A tag
+    with a face is kept."""
     table = result.table
-    if table.count(opening):
-        return TaggedShape(result.shape, table, {**result.frames, opening: frame.flipped()})
+    if table.count(tag):
+        return result
     table = TagTable(
         table.faces,
-        {t: f for t, f in table.last_change.items() if t != opening},
-        {t: h for t, h in table.history.items() if t != opening},
+        {t: f for t, f in table.last_change.items() if t != tag},
+        {t: h for t, h in table.history.items() if t != tag},
     )
     return TaggedShape(result.shape, table, result.frames)
 
@@ -858,6 +868,54 @@ def extrude_cut(
             f = face.frame
             frames[floor] = Frame(f.point(dn=-depth), f.u, f.v, f.n)
     return TaggedShape(result.shape, table, frames)
+
+
+def revolve_cut(
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", axis: str, angle: float,
+    feature: Hashable, *, offset: float = 0.0, index: int | None = None,
+) -> TaggedShape:
+    """A revolved groove: the sketch `sf` turned `angle` degrees about its
+    axis line (`sweeps.revolve`, built exactly as an add is) and cut from
+    `target` (spec §3.4). The tool's `side[key]`, `start` and `end` become
+    the groove's faces where they lie in material; they are derived faces
+    (`DERIVED_ROLES["revolve_cut"]`: no nominal frame, anchored at their
+    centroid). A cap (`start`, `end`) left with no face (it lay on the
+    body's surface, the opening, or outside it) is dropped from the
+    history, as `extrude_cut`'s opening is (`_unmade`): never produced. An
+    edge on the axis keeps its known, faceless `side[key]`.
+
+    `sf` may be a list of `(sketch, index)` pairs (a cut pattern, spec
+    §3.5): each is turned about its own frame's axis line into its own tool
+    tagged with its index, overlapping tools are fused first, and all are
+    cut in one boolean; an instance with no effect is `no-effect` naming it
+    (`feature[i]`), as one at a time names it."""
+    from aicad.kernel import sweeps  # sweeps builds on this module
+
+    batch = isinstance(sf, list)
+    sections = sf if batch else [(sf, index)]
+    tools = []
+    for face, i in sections:
+        with _instance_named(feature, i):
+            tool = sweeps.revolve(feature, face, axis, angle, offset=offset, index=i)
+        tools.append(TaggedShape(tool.shape, tool.table))  # no frames: a groove's faces are derived
+    if len(tools) == 1:
+        tool = tools[0]
+    else:
+        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    result = cut(target, tool, feature)
+    if batch:
+        _require_each_effect(result, target.shape, tools, feature, "cut")
+    # an edge on the axis made no face in any tool: known, with none (a fused group's table forgets it)
+    table = result.table
+    known = {t: feature for tool in tools for t in tool.table.last_change if not table.is_known(t)}
+    if known:
+        table = TagTable(table.faces, {**table.last_change, **known},
+                         {**table.history, **{t: (feature,) for t in known}})
+        result = TaggedShape(result.shape, table, result.frames)
+    for _, i in sections:
+        for role in ("start", "end"):
+            result = _unmade(result, Tag(feature, role, index=i))
+    return result
 
 
 @contextmanager

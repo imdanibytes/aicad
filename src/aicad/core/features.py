@@ -1,11 +1,11 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef
+from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
-from aicad.core.sketch import Sketch
+from aicad.core.sketch import InvalidSketchError, Sketch
 from aicad.core.sketch_path import SketchPath
-from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
+from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity]
@@ -245,6 +245,193 @@ class Extrude(Feature):
 
     def inputs(self) -> list[Ref]:
         return _targets(self, self.sketch.placement)
+
+
+def _straight_edges(sketch: Sketch) -> dict:
+    """`{key: (a, b)}`, the ends (u, v) of each straight edge of `sketch`
+    in its own frame (an arc is never on a line)."""
+    kind, dims = sketch.kind, sketch.dims
+    if kind == "rect":
+        a, b = dims["du"] / 2, dims["dv"] / 2
+        return {"-v": ((-a, -b), (a, -b)), "+u": ((a, -b), (a, b)), "+v": ((a, b), (-a, b)), "-u": ((-a, b), (-a, -b))}
+    if kind == "slot":
+        r = dims["width"] / 2
+        a = dims["length"] / 2 - r
+        return {"-v": ((-a, -r), (a, -r)), "+v": ((a, r), (-a, r))}
+    if kind == "polygon":
+        pts = dims["points"]
+        return {i: (pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))}
+    if kind == "d_shape":
+        r = dims["d"] / 2
+        flat = dims["across_flat"] - r
+        half = (max(r * r - flat * flat, 0.0)) ** 0.5
+        return {"flat": ((half, flat), (-half, flat))}
+    if kind == "path":
+        return {e[0]: e[2] for e in dims["segments"] if e[1] == "line"}
+    return {}
+
+
+# How close (mm) a sketch may come across its revolve axis and still lie on one side (touching allowed).
+AXIS_TOUCH = 1e-9
+
+
+class Revolve(Feature):
+    """Turn a `Sketch` `angle` (0deg < angle <= 360deg), right-handed, about
+    an axis line in its plane (spec §3.4; M2 decision 2026-09-29, an axis
+    line Fusion-style): the sketch frame's `axis` direction (`"u"` or
+    `"v"`) through the sketch origin shifted `offset` along the other
+    in-plane direction (along u for `axis="v"`, along v for `axis="u"`),
+    so any sketch can be revolved: `axis="v", offset=-12*mm` turns a rect
+    centred 12mm off the line into a ring. The sketch lies entirely on one
+    side of the line, touching allowed, else `invalid-sketch`.
+
+    An add (`cut=False`) is fused to the body; a cut (`cut=True`) removes
+    the swept solid from it, and its faces are the groove's (derived: no
+    nominal frame).
+
+    Faces: `side[key]`, the face the sketch edge `key` sweeps (plain `side`
+    for a circle; an edge on the axis sweeps none, so its `side[key]` has
+    no face), and, only when `angle < 360deg`, `start` (the sketch face)
+    and `end` (where the sweep stops). Each instance of a pattern turns
+    about its own axis line, in its own placement frame."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, sketch: Sketch, angle: Quantity = 360 * deg, axis: str = "v", offset: Quantity = 0 * mm,
+                 cut: bool = False):
+        super().__init__()
+        src = self._source
+        if isinstance(sketch, SketchPath):
+            raise sketch.not_closed(src)
+        if not isinstance(sketch, Sketch):
+            raise ModelError(
+                f"Revolve needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",
+                code="bad-feature-args", source=src,
+            )
+        turned = float(require(angle, "angle", "Revolve angle", src).value)
+        if not turned > 0:
+            raise UnitError(f"Revolve angle: must be > 0, got {angle}", code="invalid-size", source=src,
+                            measured=angle, expected=Bound(">", 0))
+        if turned > 360:
+            raise ModelError(f"Revolve angle must be at most 360deg, got {turned:g}deg", code="bad-feature-args",
+                             source=src)
+        if axis not in ("u", "v"):
+            raise ModelError(
+                f'Revolve axis must be "u" or "v" (a direction of the sketch frame; move the line with offset=), '
+                f"got {value_text(axis)}", code="bad-feature-args", source=src,
+            )
+        shift = to_mm(offset, "Revolve offset", src)
+        if not isinstance(cut, bool):
+            raise ModelError(f"Revolve cut= must be True or False, got {value_text(cut)}", code="bad-feature-args",
+                             source=src)
+        self.sketch = sketch
+        self.angle = turned  # degrees
+        self.axis = axis
+        self.offset = shift  # mm, across the axis direction
+        self.cut = cut
+
+    @property
+    def full(self) -> bool:
+        """A whole turn (360deg): no `start` or `end`."""
+        return self.angle == 360
+
+    @property
+    def placement(self) -> Placement | None:
+        """The sketch's placement (None: the owner's origin)."""
+        return self.sketch.placement
+
+    @property
+    def on_ref(self) -> Ref | None:
+        """The face the sketch is placed on, if it is placed on a face."""
+        return _face_on(self.sketch.placement)
+
+    @property
+    def pattern_count(self) -> int | None:
+        """A pattern's instances: one per pose of its sketch's `.at_each()`,
+        or per element its sketch is placed `.on()`; None otherwise."""
+        placement = self.sketch.placement
+        return None if placement is None else placement.count
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        if name in ("start", "end") and self.full:
+            raise UnknownRoleError(
+                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; "
+                f"faces: {self._listing()}", source=caller_source(),
+            )
+        return super().__getattr__(name)
+
+    def _listing(self) -> str:
+        """Its roles as a message lists them: `side, side[0..3]`, or
+        `side, side[±u], side[±v]`."""
+        keys = list(self.sketch.keys)
+        if not keys:
+            return "side"
+        if all(type(k) is int for k in keys) and keys == list(range(len(keys))) and len(keys) > 2:
+            return f"side, side[0..{len(keys) - 1}]"
+        return ", ".join(["side", *_paired([f"side[{k}]" for k in keys])])
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"a Revolve has no .{method}(): place its sketch instead, as in "
+            "Revolve(Sketch.rect(...).on(face), ...) or Revolve(Sketch.rect(...).at_each(poses), ...)",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).at(x, y)`)."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        """`side[key]`: the face swept by the sketch edge `key`, or
+        `unknown-role` for a key the sketch does not have."""
+        return Extrude._side(self, key, index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.sketch.keys] or ["side"]
+        return sides if self.full else ["start", "end", *sides]
+
+    def inputs(self) -> list[Ref]:
+        return _targets(self, self.sketch.placement)
+
+    def on_axis(self, key) -> bool:
+        """Whether the sketch edge `key` lies on the axis line (so it sweeps
+        no face): a straight edge whose ends are both on it."""
+        ends = _straight_edges(self.sketch).get(key)
+        if ends is None:
+            return False
+        k = 0 if self.axis == "v" else 1
+        return all(abs(p[k] - self.offset) <= AXIS_TOUCH * max(1.0, abs(p[k])) for p in ends)
+
+    def check_complete(self) -> None:
+        """The sketch lies on one side of the axis line, touching allowed
+        (spec §3.4): `invalid-sketch` at the sketch's line naming how far it
+        reaches on each side."""
+        lo, hi = self.sketch.span(self.axis)
+        lo, hi = lo - self.offset, hi - self.offset
+        if lo >= -AXIS_TOUCH or hi <= AXIS_TOUCH:
+            return
+        across = "u" if self.axis == "v" else "v"
+        raise InvalidSketchError(
+            f"the sketch crosses its revolve axis (the line along {self.axis} at {across} = {_mm(self.offset)}): "
+            f"it spans {across} from {_mm(lo + self.offset)} to {_mm(hi + self.offset)}, {_mm(-lo)} on the "
+            f"-{across} side of the axis and {_mm(hi)} on the +{across} side; a revolve sketch lies on one side of "
+            "its axis, touching allowed (move the axis with offset=)",
+            path=self.path, source=self.sketch.source or self._source,
+        )
+
+
+def _mm(value: float) -> str:
+    return f"{round(value, 9) + 0.0:g}mm"
 
 
 class Placed(Extrude, Placeable):

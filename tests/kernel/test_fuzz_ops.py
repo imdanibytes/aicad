@@ -13,6 +13,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from aicad.kernel import sweeps
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
@@ -22,7 +23,7 @@ from aicad.refs.tags import Tag
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
-    assert_tapered_sides, assert_volume, material_over_opening,
+    assert_revolved_sides, assert_tapered_sides, assert_volume, material_over_opening,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -34,7 +35,7 @@ _SPIN = mate_transform(
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
-op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper"])
+op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve"])
 SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
@@ -129,6 +130,45 @@ def taper_of(part, u, v, amount, pick):
     return sketch_face(*dims, at), depth, taper, is_cut
 
 
+REVOLVE_ANGLES = (360.0, 90.0, 180.0, 45.0, 270.0, 330.0)
+
+
+def revolve_of(part, u, v, amount, pick):
+    """What a "revolve" step turns, or None: on a planar tag's face frame
+    (by `pick`, offset by `u`, `v`, as a "prism" step's sketch), about its
+    u or v line (by `pick`) and by an angle (by `pick`), either a 3-5 point
+    profile touching the axis (sizes from `amount`) or a rect moved to one
+    side of the axis by `offset` (touching, or 0.5 or 1mm clear, on either
+    side; a profile likewise on either side). Returns `(sketch face, axis,
+    offset, angle)`."""
+    tags = planar_tags(part)
+    if not tags:
+        return None
+    k = abs(pick)
+    tag = tags[k % len(tags)]
+    frame = part.frames.get(tag) or face_frame(part.table.faces_with(tag)[0].face)
+    at = Frame(frame.point(10 * (u - 0.5), 10 * (v - 0.5)), frame.u, frame.v, frame.n)
+    axis = "uv"[(k // 7) % 2]
+    angle = REVOLVE_ANGLES[(k // 14) % len(REVOLVE_ANGLES)]
+    a, b = 1 + amount, 0.5 + amount  # radial and axial sizes
+    if (k // 84) % 2:
+        du, dv = (a, b) if axis == "v" else (b, a)
+        half = (du if axis == "v" else dv) / 2
+        gap = 0.5 * ((k // 168) % 3)
+        offset = (half + gap) * (1 if (k // 504) % 2 else -1)
+        return sketch_face("rect", {"du": du, "dv": dv}, at), axis, offset, angle
+    n = 3 + (k // 168) % 3
+    radial_axial = {3: [(0, 0), (a, 0), (0, b)], 4: [(0, 0), (a, 0), (0.6 * a, b), (0, b)],
+                    5: [(0, 0), (a, 0), (a, 0.5 * b), (0.5 * a, b), (0, b)]}[n]
+    if (k // 504) % 2:  # on the other side of the axis: mirrored, so reversed to stay counterclockwise
+        radial_axial = [(-p, q) for p, q in reversed(radial_axial)]
+    if axis == "v":  # radial along u
+        points = radial_axial
+    else:  # radial along v: swapping the coordinates reverses the turning sense, so reverse the list
+        points = [(q, p) for p, q in reversed(radial_axial)]
+    return sketch_face("polygon", {"points": points}, at), axis, 0.0, angle
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
@@ -148,6 +188,12 @@ def apply(part, i, op, u, v, amount, pick):
         if is_cut:
             return extrude_cut(part, sf, depth, name, taper=taper), "down"
         return fuse(part, extrude(name, sf, depth, taper=taper), name), "up"
+    if op == "revolve":
+        step = revolve_of(part, u, v, amount, pick)
+        if step is None:
+            return None, None
+        sf, axis, offset, angle = step
+        return fuse(part, sweeps.revolve(name, sf, axis, angle, offset=offset), name), "up"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -209,6 +255,9 @@ def run_program(program) -> int:
                 assert_no_tool_start(part, after, sf, name)
             else:
                 assert_start_end_on_sketch_planes(after, name, sf.frame, 0.0, depth)
+        if op == "revolve":
+            sf, axis, offset, angle = revolve_of(part, u, v, amount, pick)
+            assert_revolved_sides(after, sf, f"{op}{i}", axis, offset, angle)
         part = after
         completed += 1
     return completed
@@ -297,6 +346,19 @@ REGRESSIONS = {
         [("taper", 0.5, 0.5, 2.0, 20), ("taper", 0.3, 0.5, 1.0, 51), ("taper", 0.6, 0.4, 1.0, 93),
          ("taper", 0.5, 0.5, 1.0, 21)],
     ),
+    # M2b revolves (pick 0: a full 3-point profile about u; 100: a quarter rect ring about u, touching;
+    # 525: a quarter profile about v on the -u side, turning out of the face; 539: a half profile about v;
+    # 610: a full 4-point profile about u), each on the base's faces and fused.
+    "revolve_profiles_and_rings_baseline": (
+        (30.0, 30.0, 20.0),
+        [("revolve", 0.5, 0.5, 1.5, 0), ("revolve", 0.5, 0.5, 1.5, 100), ("revolve", 0.5, 0.5, 1.5, 525),
+         ("revolve", 0.5, 0.5, 1.5, 539), ("revolve", 0.5, 0.5, 1.5, 610)],
+    ),
+    # Two like quarter revolves side by side (fuzz profile, seed 3, M2b Task 3): the second's side[+u]
+    # merges with the first's on one cone, so its face reaches past its own sweep.
+    "revolve_merged_with_a_twin": (
+        (10.0, 10.0, 10.0), [("revolve", 0.25, 0.21875, 1.0, 126), ("revolve", 0.25, 0.25, 1.0, 126)],
+    ),
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 0)],
@@ -312,7 +374,8 @@ REGRESSIONS = {
 COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_hole_fillet_baseline",
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
-            "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather"]
+            "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
+            "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)

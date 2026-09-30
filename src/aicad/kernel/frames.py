@@ -78,6 +78,14 @@ class Frame:
 WORLD = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
+def cap_frame(section: Frame, solid_on_plus_n: bool) -> Frame:
+    """The cap-frame rule (spec §5.2, M2b): a sweep's cap (a revolve's or a
+    loft's `start` or `end`) has its section's frame as its nominal frame,
+    `flipped()` when the solid lies on that frame's +n side, so its n
+    always points out of the solid. `sweeps` re-exports it."""
+    return section.flipped() if solid_on_plus_n else section
+
+
 def _axes(n: Vec) -> tuple[Vec, Vec]:
     """(u, v) for the unit normal `n` by the face-frame rule: v is +z
     projected onto the plane, or +y when n is (nearly) along z; u = v x n."""

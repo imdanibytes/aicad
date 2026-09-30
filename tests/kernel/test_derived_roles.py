@@ -55,6 +55,8 @@ def _every_op():
     profile = sketch_face("polygon", {"points": [(0, 0), (4, 0), (4, 5), (0, 5)]}, Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
     runs.append(("revolve", "turned", sweeps.revolve("turned", profile, "v", 360)))
     runs.append(("revolve", "quarter", sweeps.revolve("quarter", profile, "v", 90)))
+    groove = sketch_face("polygon", {"points": [(-3, -5), (3, -5), (3, -2), (-3, -2)]}, Frame((15.0, 0.0, 10.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
+    runs.append(("revolve_cut", "groove", ops.revolve_cut(base, groove, "u", 90, "groove")))
     sections = [sketch_face("rect", {"du": 6, "dv": 6}, WORLD), sketch_face("rect", {"du": 3, "dv": 3}, Frame((0.0, 0.0, 5.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))]
     runs.append(("loft", "keyed", sweeps.loft("keyed", sections, True, keyed=True)))
     mixed = [sections[0], sketch_face("circle", {"r": 2}, Frame((0.0, 0.0, 5.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))]

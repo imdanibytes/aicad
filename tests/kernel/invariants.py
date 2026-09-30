@@ -290,3 +290,66 @@ def assert_tapered_sides(result, sf, feature, taper, cut=False, tol=1e-6):
             for end in (a, b):
                 offset = _dot(_sub(end, centroid(face_key.face)), normal)
                 assert abs(offset) <= tol * max(1.0, *map(abs, end)), f"{what}: sketch edge end {end} is {offset} off it"
+
+
+def _rodrigues(p, axis_point, axis_dir, angle):
+    """`p` turned `angle` radians, right-handed, about the line through
+    `axis_point` along the unit `axis_dir` (Rodrigues' formula)."""
+    import math
+
+    r = _sub(p, axis_point)
+    c, s = math.cos(angle), math.sin(angle)
+    kr = _dot(axis_dir, r)
+    k_x_r = _cross(axis_dir, r)
+    return tuple(a + c * x + s * y + kr * (1 - c) * k for a, x, y, k in zip(axis_point, r, k_x_r, axis_dir))
+
+
+def assert_revolved_sides(result, sf, feature, axis, offset, angle, tol=1e-6):
+    """Each `side[k]` face of `feature` (a revolve of `sf` about the line
+    along its frame's `axis` direction, "u" or "v", through the origin
+    shifted `offset` across it) is swept by sketch edge `k`: every vertex
+    of it, turned back about that line into the sketch's half-plane
+    (Rodrigues' formula, by minus its angle from that half-plane), lies on
+    the line of edge `k`. Straight edges only; written from the frame and
+    the edge's end points alone. `angle` (degrees, the sweep) is not a
+    bound: a face merged with a neighbour on the same surface of
+    revolution (the same edge line swept further by an earlier feature)
+    carries this tag past it."""
+    import math
+
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    from aicad.refs.tags import Tag
+
+    f = sf.frame
+    across, along = (f.u, f.v) if axis == "v" else (f.v, f.u)
+    point = tuple(o + offset * a for o, a in zip(f.origin, across))
+    for key, edge in sf.edges.items():
+        if _line_of(edge) is None:
+            continue
+        a, b = _ends_of(edge)
+        da, db = _dot(_sub(a, point), across), _dot(_sub(b, point), across)
+        side = 1.0 if (da if abs(da) > abs(db) else db) > 0 else -1.0
+        home = tuple(side * c for c in across)  # the sketch's half-plane, from the line
+        direction = _unit(_sub(b, a))
+        for face_key in result.table.faces_with(Tag(feature, "side", key=key)):
+            explorer = TopExp_Explorer(face_key.face, TopAbs_VERTEX)
+            while explorer.More():
+                q = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
+                p = (q.X(), q.Y(), q.Z())
+                explorer.Next()
+                rel = _sub(p, point)
+                radial = _sub(rel, tuple(_dot(rel, along) * c for c in along))
+                if _dot(radial, radial) ** 0.5 <= tol:  # on the axis: on every turn of the line
+                    back = p
+                else:
+                    # (a face merged with a neighbour on the same surface may reach past this sweep's angle)
+                    theta = math.atan2(_dot(_cross(home, radial), along), _dot(home, radial))
+                    back = _rodrigues(p, point, along, -theta)
+                off = _sub(back, a)
+                dist = _sub(off, tuple(_dot(off, direction) * c for c in direction))
+                assert _dot(dist, dist) ** 0.5 <= tol * max(1.0, *map(abs, p)), (
+                    f"{feature}.side[{key}]: vertex {p} turned back to {back} is off its edge's line")

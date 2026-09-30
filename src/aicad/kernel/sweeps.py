@@ -24,18 +24,20 @@ The routes, and why (the spike):
 import math
 from collections.abc import Hashable
 
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf
 from OCP.ShapeFix import ShapeFix_Shape
 from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS
 
-from aicad.kernel.faces import FaceKey, faces_of, is_planar, is_valid, solids_of, volume
-from aicad.kernel.frames import face_frame
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, is_valid, solids_of, volume
+from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import CONE_MIN_DR, _kernel_errors, _primitive_cone, _prism, _require_positive, _shape_or_raise
 from aicad.kernel.sketch import SketchFace, closing_depth  # noqa: F401  (closing_depth: sweeps' public name for it)
@@ -213,40 +215,150 @@ def revolve(
     """The sketch `sf` turned `angle` degrees (0 < angle <= 360),
     right-handed, about an axis line in its plane: the frame's `v` (axis
     "v") through `frame.point(offset, 0)`, or its `u` (axis "u") through
-    `frame.point(0, offset)` (spec §3.4, M2 decision 2026-09-29).
+    `frame.point(0, offset)` (spec §3.4, M2 decision 2026-09-29). The axis
+    comes from `sf`'s own frame, turn included, never from world axes.
 
     Faces: `side[key]`, the face each keyed edge sweeps (an edge on the
-    axis sweeps none, so its `side[key]` has no face); `start` (the sketch
-    face) and `end` (where it stops) only when `angle < 360`. Each side is
-    read from the sweep itself (`MakeRevol.Revol().Shape(edge)`), which is
-    complete; `MakeRevol.Generated` is not at 360deg (the M2b spike). The
-    sweep's shape for an on-axis edge is null (its `ShapeType()` would
-    crash OCCT, so it is only asked `IsNull()`)."""
+    axis sweeps none, so its `side[key]` is known with no face); `start`
+    (the sketch face) and `end` (where it stops) only when `angle < 360`.
+    Each side is read from the sweep itself (`MakeRevol.Revol().Shape(edge)`),
+    which is complete; `MakeRevol.Generated` is not at 360deg (the M2b
+    spike). The sweep's shape for an on-axis edge is null (its
+    `ShapeType()` would crash OCCT, so it is only asked `IsNull()`). Where
+    MakeRevol rebuilt a swept face (it does when a vertex on the axis
+    leaves a cone a degenerate apex edge, `HasDegenerated()`), the sweep's
+    face is not the solid's, and the side is its one image in the solid
+    among `MakeRevol.Generated(edge)`; any other count is `feature-failed`.
+
+    Frames: a planar side has its face's frame (the face-frame rule, as an
+    extrude's sides). The caps follow the cap-frame rule (`cap_frame`):
+    `start`'s section is the sketch frame, `end`'s the sketch frame turned
+    `angle` about the axis line, each flipped when the solid lies on its +n
+    side, judged from the sketch face's centroid turned a little way along
+    the sweep (`_turned`)."""
     if axis not in ("u", "v"):
         raise KernelOpError(feature, f"revolve axis must be 'u' or 'v', got {axis!r}")
     if not 0 < angle <= 360:
         raise KernelOpError(feature, f"revolve angle must be in (0, 360]deg, got {angle:g}deg")
-    head = f"revolve angle={angle:g}deg failed"
+    head = f"revolve angle={angle:.12g}deg failed"
+    if angle < 360 and math.radians(360 - angle) <= WHOLE_TURN:
+        raise KernelOpError(feature, head).explained(
+            head, f"{angle:.17g}deg is within {WHOLE_TURN:g} rad of a whole turn, where the kernel closes the sweep "
+                  "and its start and end are one face; use 360deg")
     f = sf.frame
     point, direction = (f.point(offset, 0), f.v) if axis == "v" else (f.point(0, offset), f.u)
+    line = gp_Ax1(gp_Pnt(*point), gp_Dir(*direction))
     with _kernel_errors(feature, head):
-        op = BRepPrimAPI_MakeRevol(sf.face, gp_Ax1(gp_Pnt(*point), gp_Dir(*direction)),
-                                   2 * math.pi if angle == 360 else math.radians(angle))
+        op = BRepPrimAPI_MakeRevol(sf.face, line, 2 * math.pi if angle == 360 else math.radians(angle))
         shape = _shape_or_raise(op, feature, head)
         sweep = op.Revol()
+        solid = {FaceKey(face) for face in faces_of(shape)}
         names = _Names(feature, head, "revolve")
         for key, edge in sf.edges.items():
             swept = sweep.Shape(edge)
             if swept.IsNull():  # an edge on the axis sweeps no face: known, with none
+                _require_on_axis(feature, head, key, edge, point, direction)
                 names.empty.append(Tag(feature, "side", key=key, index=index))
                 continue
             if swept.ShapeType() != TopAbs_FACE:
                 raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept a {swept.ShapeType().name}, expected a face")
-            names.name(swept, Tag(feature, "side", key=key, index=index))
+            face = TopoDS.Face(swept)
+            if FaceKey(face) not in solid:
+                # MakeRevol rebuilt it (a cone whose apex, a vertex on the axis, degenerates: M2b Task 3's
+                # fuzz): its image in the solid is in MakeRevol's own history, `Generated`
+                images = [image for image in _faces(op.Generated(edge)) if FaceKey(image) in solid]
+                if len(images) != 1:
+                    raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces of the "
+                                                 "solid, expected 1")
+                face = images[0]
+            _require_true_surface(feature, head, key, edge, face, point, direction)
+            names.name(face, Tag(feature, "side", key=key, index=index))
         if angle < 360:
             names.name(op.FirstShape(), Tag(feature, "start", index=index))
             names.name(op.LastShape(), Tag(feature, "end", index=index))
-        return names.tagged(shape)
+        tagged = names.tagged(shape)
+        if angle == 360:
+            return tagged
+        frames = dict(tagged.frames)
+        inside = centroid(sf.face)
+        step = min(1.0, angle / 2)  # degrees into the sweep from either cap
+        end = f.transformed(_turned(line, angle))
+        for role, section, turn in (("start", f, step), ("end", end, angle - step)):
+            p = _point(inside, _turned(line, turn))
+            solid_on_plus_n = sum((a - o) * n for a, o, n in zip(p, section.origin, section.n)) > 0
+            frames[Tag(feature, role, index=index)] = cap_frame(section, solid_on_plus_n)
+        return TaggedShape(tagged.shape, tagged.table, frames)
+
+
+# How close (rad) to a whole turn a partial revolve may come: OCCT's MakeRevol closes a sweep within
+# Precision::Angular (1e-12 rad) of 2pi, its start and end then one face (M2b Task 3's fuzz); refused
+# with a margin.
+WHOLE_TURN = 1e-9
+
+# How far (mm) a straight sketch edge's ends may differ in distance from the revolve axis (or along it)
+# and still be swept as a cylinder (or a flat disc or annulus): OCCT's confusion tolerance. OCCT sweeps
+# an edge a little off parallel (square) as a cylinder (a plane) anyway, well past this (an edge 1mm long
+# whose ends are 2e-4mm apart in radius, M2b Task 3's fuzz), changing the solid; refused.
+TRUE_SURFACE = 1e-7
+
+
+def _ends_about(edge, point, direction) -> tuple:
+    """((z, r), (z, r)): each end of the straight `edge` along the axis
+    line (`point`, unit `direction`) and its distance from it."""
+    curve = BRepAdaptor_Curve(edge)
+    out = []
+    for t in (curve.FirstParameter(), curve.LastParameter()):
+        p = curve.Value(t)
+        rel = (p.X() - point[0], p.Y() - point[1], p.Z() - point[2])
+        z = sum(a * b for a, b in zip(rel, direction))
+        radial = [a - z * b for a, b in zip(rel, direction)]
+        out.append((z, math.sqrt(sum(c * c for c in radial))))
+    return tuple(out)
+
+
+def _require_on_axis(feature, head: str, key, edge, point, direction) -> None:
+    """An edge OCCT swept into nothing lies on the axis, or the solid is
+    not the sketch's: `feature-failed`."""
+    if BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line:
+        raise KernelOpError(feature, head).explained(head, f"sketch edge {key} swept no face, though it is curved")
+    (_, ra), (_, rb) = _ends_about(edge, point, direction)
+    if max(ra, rb) > TRUE_SURFACE:
+        raise KernelOpError(feature, head).explained(
+            head, f"sketch edge {key} lies within {max(ra, rb):.2g}mm of the revolve axis without being on it, and "
+                  "the kernel sweeps no face from it; put it on the axis, or move it clear")
+
+
+def _require_true_surface(feature, head: str, key, edge, face, point, direction) -> None:
+    """The face a straight edge swept is the surface that edge sweeps: a
+    plane only for an edge square to the axis, a cylinder only for one
+    parallel to it (within `TRUE_SURFACE`); else `feature-failed`, as the
+    kernel rounded a cone to the wrong surface (silent wrong geometry)."""
+    if BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line:
+        return
+    (za, ra), (zb, rb) = _ends_about(edge, point, direction)
+    kind = BRepAdaptor_Surface(face).GetType()
+    tilt = math.degrees(math.atan2(abs(rb - ra), abs(zb - za)))
+    if kind == GeomAbs_Cylinder and abs(rb - ra) > TRUE_SURFACE:
+        raise KernelOpError(feature, head).explained(
+            head, f"sketch edge {key} is {tilt:.2g}deg off parallel to the revolve axis (its ends {ra:.6g}mm and "
+                  f"{rb:.6g}mm from it), which the kernel sweeps as a cylinder, not a cone; draw it parallel to the "
+                  "axis, or tilt it more")
+    if kind == GeomAbs_Plane and abs(zb - za) > TRUE_SURFACE:
+        raise KernelOpError(feature, head).explained(
+            head, f"sketch edge {key} is {90 - tilt:.2g}deg off square to the revolve axis, which the kernel sweeps "
+                  "as a flat face, not a cone; draw it square to the axis, or tilt it more")
+
+
+def _turned(line: gp_Ax1, degrees: float) -> gp_Trsf:
+    """The turn of `degrees`, right-handed, about `line`."""
+    trsf = gp_Trsf()
+    trsf.SetRotation(line, math.radians(degrees))
+    return trsf
+
+
+def _point(p, trsf: gp_Trsf) -> tuple:
+    q = gp_Pnt(*p).Transformed(trsf)
+    return (q.X(), q.Y(), q.Z())
 
 
 def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: bool) -> TaggedShape:

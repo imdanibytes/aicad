@@ -37,17 +37,19 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
+    Extrude: "taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed",
     Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)",
-    Revolve: ("axis: the line along the sketch's u or v through its origin, moved offset across; the sketch lies on "
-              "one side of it; start and end only when angle < 360deg; an edge on the axis sweeps no face"),
+    Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
+              "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
+              "no face; turns right-handed about the axis"),
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
            "(rect -> rect), else only side; a 2-section loft is ruled"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),
     Draft: ("neutral: a datum, an origin or one planar face; each planar face tilts about the line where it meets "
-            "the neutral plane, set to angle from its normal (the pull direction); angle > 0 narrows the part away "
-            "from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
+            "the neutral plane, set to angle from its normal (the pull direction); a positive angle narrows the part "
+            "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
 }
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
@@ -97,6 +99,10 @@ DEFAULT_FRAMES: tuple[tuple[str, str, str, str, str], ...] = (
     ("Shell", "inner(right)", "-x", "-y", "+z"),
     ("Shell", "inner(left)", "+x", "+y", "+z"),
     ("Extrude(cut=True) on a Box's top", "end", "+z", "+x", "+y"),
+    ('Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")', "start", "-y", "+x", "+z"),
+    ('Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")', "end", "-x", "-y", "+z"),
+    ("Loft(rect, rect above)", "start", "-z", "-x", "+y"),
+    ("Loft(rect, rect above)", "end", "+z", "+x", "+y"),
 )
 
 _FRAME_HEAD = ("feature", "role", "n", "u", "v")

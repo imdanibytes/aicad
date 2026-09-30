@@ -221,6 +221,10 @@ Default-pose frames (on the part's origin, no `.on()`):
 | `Shell` | `inner(right)` | `-x` | `-y` | `+z` |
 | `Shell` | `inner(left)` | `+x` | `+y` | `+z` |
 | `Extrude(cut=True) on a Box's top` | `end` | `+z` | `+x` | `+y` |
+| `Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")` | `start` | `-y` | `+x` | `+z` |
+| `Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")` | `end` | `-x` | `-y` | `+z` |
+| `Loft(rect, rect above)` | `start` | `-z` | `-x` | `+y` |
+| `Loft(rect, rect above)` | `end` | `+z` | `+x` | `+y` |
 <!-- features:end -->
 
 ## The CLI

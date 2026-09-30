@@ -252,10 +252,14 @@ def _union_bounds(shapes) -> tuple:
 
 
 def _label(body, face) -> str | None:
-    tags = sorted(str(t) for t in body.table.faces.get(FaceKey(face), ()))
+    """A face's legend text: a tag naming its sources first (a split piece,
+    `post.split.below[post.stock.side[+u]]`, over `post.draft.faces`, so
+    two pieces never share a label; spec §4.3), else the alphabetically
+    first, plus `(+N)` for the N others."""
+    tags = sorted(body.table.faces.get(FaceKey(face), ()), key=lambda t: (t.source is None, str(t)))
     if not tags:
         return None
-    return tags[0] if len(tags) == 1 else f"{tags[0]} (+{len(tags) - 1})"
+    return str(tags[0]) if len(tags) == 1 else f"{tags[0]} (+{len(tags) - 1})"
 
 
 def _triangles(face):

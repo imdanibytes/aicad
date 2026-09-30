@@ -236,7 +236,8 @@ def _face_state(detail: dict) -> str | None:
 
 def _face_lines(node: dict) -> list[str]:
     """A feature's (or instance's) face lines: `face a.foot.top (end)  n
-    -z`, the canonical name beside a Box's or Cylinder's alias."""
+    -z`, the canonical name beside a Box's or Cylinder's alias; a draft's
+    faces each on its own line below, with its direction."""
     aliases = node.get("aliases") or {}
     lines = []
     for face in node.get("faces", []):
@@ -244,7 +245,20 @@ def _face_lines(node: dict) -> list[str]:
         name = face["path"] + (f" ({canonical})" if canonical and canonical != face["role"] else "")
         state = _face_state(face)
         lines.append(f"  face {name}" + (f"  {state}" if state else ""))
+        lines += [f"    face {each['path']}" + (f"  n {direction_text(each['n'])}" if "n" in each else "")
+                  for each in face.get("each", [])]
     return lines
+
+
+# The tree keys of the arguments that shape a feature (`aicad.tree.feature_args`), in order.
+_ARGS = ("taper", "axis", "offset", "angle", "sections", "ruled", "at", "neutral")
+
+
+def _args_lines(feature: dict) -> list[str]:
+    """`  args  axis=v angle=360deg`: the arguments the tree records for a
+    feature (none: no line)."""
+    args = {key: feature[key] for key in _ARGS if key in feature}
+    return [f"  args  {_params(args)}"] if args else []
 
 
 def inspect_text(out: dict, root) -> list[str]:
@@ -259,7 +273,7 @@ def inspect_text(out: dict, root) -> list[str]:
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]
     if kind == "feature":
-        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_face_lines(node)]
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *_face_lines(node)]
     if kind == "instance":
         count = node["count"]
         head = (f"instance {node['path']} ({node['type']}, {node['index']} of 0-{count - 1})  "

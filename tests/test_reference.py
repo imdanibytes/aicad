@@ -94,3 +94,41 @@ def test_the_mcp_resource_text_equals_the_cli_text():
     contents = anyio.run(read)
     [content] = list(contents)
     assert content.content == reference.features_text()
+
+
+def test_help_features_lists_the_m2b_features(capsys):
+    """M2b Task 7: Revolve, Loft, Split and Draft with their signatures,
+    roles, derived refs and notes; Extrude's signature unchanged."""
+    assert main(["help", "features"]) == 0
+    text = capsys.readouterr().out
+    assert reference.FEATURES == (aicad.Extrude, aicad.Box, aicad.Cylinder, aicad.Revolve, aicad.Loft, aicad.Holes,
+                                  aicad.Fillet, aicad.Chamfer, aicad.Shell, aicad.Split, aicad.Draft)
+    extrude = _block(text, "Extrude(")
+    assert extrude.splitlines()[0].strip() == "Extrude(sketch, depth=None, taper=0*deg, cut=False)"
+    assert "taper > 0 narrows toward end" in extrude
+    revolve = _block(text, "Revolve(")
+    assert revolve.splitlines()[0].strip() == 'Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)'
+    assert "roles  start, end, side[key]" in revolve
+    assert ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
+            "angle < 360deg; the sketch lies on one side of the axis") in revolve
+    loft = _block(text, "Loft(")
+    assert loft.splitlines()[0].strip() == "Loft(sections, ruled=False, cut=False)"
+    assert "roles  start, end, side[key]" in loft
+    assert "side[key] only when every section has the same keys" in loft
+    split = _block(text, "Split(")
+    assert split.splitlines()[0].strip() == "Split(faces, at)"
+    assert "roles  below, above" in split
+    assert "below(ref) -> below[<face>]" in split and "above(ref) -> above[<face>]" in split
+    draft = _block(text, "Draft(")
+    assert draft.splitlines()[0].strip() == "Draft(faces, angle, neutral)"
+    assert "roles  faces" in draft
+    assert "a positive angle narrows the part away from the neutral plane" in draft
+
+
+def test_the_m2b_default_frames_are_listed():
+    rows = set(reference.DEFAULT_FRAMES)
+    revolve = 'Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")'
+    assert (revolve, "start", "-y", "+x", "+z") in rows
+    assert (revolve, "end", "-x", "-y", "+z") in rows
+    assert ("Loft(rect, rect above)", "start", "-z", "-x", "+y") in rows
+    assert ("Loft(rect, rect above)", "end", "+z", "+x", "+y") in rows

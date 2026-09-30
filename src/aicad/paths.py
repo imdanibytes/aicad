@@ -39,7 +39,7 @@ import re
 
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
-from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
+from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
 from aicad.tree import part_state
@@ -305,12 +305,23 @@ def _listed_roles(feature: Feature) -> list[str]:
     return declared + [name for name in feature.role_names() if name not in declared]
 
 
+def _first_piece(feature: Feature) -> str | None:
+    """A split's first piece by source, `post.split.below[post.stock.side[+u]]`
+    (its first face ref that is not a selector: what a selector picks is
+    known only once evaluated), or None."""
+    if not isinstance(feature, Split):
+        return None
+    ref = next((r for r in feature.faces if not isinstance(r, SelectorRef)), None)
+    return None if ref is None else str(Ref(feature, "below", ref))
+
+
 def valid_paths(root: Part) -> list[str]:
     """Every plain path under `root`, in tree order: each part, its features
     and their face refs (aliases, then canonical names and keyed sides; for
     a pattern also its first instance and that instance's refs,
-    `standoffs[0].top`; for a datum pattern its first datum), its ports,
-    then its children (each part-pattern instance). Derived refs and
+    `standoffs[0].top`; for a datum pattern its first datum; for a split
+    its first piece by source, `split.below[<first face>]`), its ports,
+    then its children (each part-pattern instance). Other derived refs and
     selectors are left out: they depend on the evaluated body."""
     out = [root.path]
 
@@ -320,6 +331,9 @@ def valid_paths(root: Part) -> list[str]:
             roles = _listed_roles(feature)
             out.append(feature.path)
             out.extend(f"{feature.path}.{role}" for role in roles)
+            piece = _first_piece(feature)
+            if piece is not None:
+                out.append(piece)
             if feature.pattern_count is not None:
                 out.append(f"{feature.path}[0]")
                 out.extend(f"{feature.path}[0].{role}" for role in roles)

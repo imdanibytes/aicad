@@ -9,6 +9,8 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 
 from OCP.BRep import BRep_Builder
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
@@ -18,6 +20,7 @@ from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopToo
 from OCP.collections import List_TopoDS_Shape
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
+from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
 from OCP.TopExp import TopExp
@@ -141,23 +144,36 @@ def _kernel_errors(feature: Hashable, message: str):
         raise KernelOpError(feature, message) from err
 
 
-# The boolean guards (M2 decision, 2026-09-30, M2b Task 2 fix round 3)
-# measure only tool-sized shapes, never the body: differencing two body
-# volumes put the noise on the body's scale. OCCT's default-accuracy volume
-# is off on freeform faces (8e-4 of the ops fuzz's filleted chamfer) and
-# even on analytic faces trimmed by BSpline intersection edges (1.6e-5 of a
-# pipe tee, which read a cut's change as 18mm3 with the sign flipped); even
-# exact, a boolean that re-trims a freeform face moved a body's volume by
-# 3e-8 of it, so on a 200mm part a 1mm boss drowned in the noise. So with
-# body B, tool T and result R, each volume to a relative accuracy of
-# `GUARD_EPS` (of that small shape):
-# - a fuse must keep all of T (R∩T = T), and adds T − B∩T;
-# - a cut must leave none of T (R∩T = 0), and removes B∩T;
-# within `max(TOOL_NOISE·vol(T), ABS_NOISE)`. A result that fails the first
-# is `feature-failed`, checked before `no-effect`.
+# The boolean guards (M2 decisions, 2026-09-30: M2b Task 2 fix rounds 3
+# and 4) measure only tool-sized shapes, never the body: differencing two
+# body volumes put the noise on the body's scale. OCCT's default-accuracy
+# volume is off on freeform faces (8e-4 of the ops fuzz's filleted
+# chamfer) and even on analytic faces trimmed by BSpline intersection edges
+# (1.6e-5 of a pipe tee, which read a cut's change as 18mm3 with the sign
+# flipped); even exact, a boolean that re-trims a freeform face moved a
+# body's volume by 3e-8 of it, so on a 200mm part a 1mm boss drowned in the
+# noise. So with body B, tool T and result R, each volume to a relative
+# accuracy of `GUARD_EPS` of that small shape, and each one boolean whose
+# result is the quantity itself (the integral of a freeform Common is off
+# by 2e-4 of a 0.05mm cube, so no check differences two of them):
+# - R must lie within the bounds of B (a cut) or of B and T (a fuse);
+# - a fuse adds M = vol(T − B) and must lose none of T: vol(T − R) = 0;
+# - a cut removes M = vol(B ∩ T) and must leave none of it: vol(R ∩ T) = 0;
+# the defect judged within `_noise(M)`, the material the boolean acts on
+# (a through tool is as long as the body's diagonal, so 1e-6 of T hid a
+# membrane left across a big cut), or within the tool's noise when M is
+# (no effect: nothing smaller is measurable against the tool). A result
+# that fails these is `feature-failed`, checked before `no-effect`: M
+# within `_noise(vol(T))`.
+#
+# `GUARD_EPS` keeps every reading a small part of the noise: the parts of
+# a 2mm cube inside and outside a filleted body read up to 1.5e-5 of the
+# cube off at OCCT's default accuracy (15 times the noise), 9e-7 at a
+# requested 1e-2, and within 2e-8 at 1e-7 (tests/kernel/test_boolean_guards.py).
 GUARD_EPS = 1e-7
 TOOL_NOISE = 1e-6
 ABS_NOISE = 1e-9  # mm3
+BOUNDS_GAP = 1e-6  # mm, beyond the result's own tolerance
 
 
 def _guard_volume(shape) -> float:
@@ -166,32 +182,96 @@ def _guard_volume(shape) -> float:
     return props.Mass()
 
 
-def _common_volume(a, b, feature: Hashable, what: str) -> float:
-    """The volume of a ∩ b: tool-sized, as one of them is the tool. A
-    Common that fails means the result cannot be checked: refused."""
-    op = BRepAlgoAPI_Common(a, b)
+def _noise(size: float) -> float:
+    """What a guard reading may be off by, against a shape of volume `size`."""
+    return max(TOOL_NOISE * size, ABS_NOISE)
+
+
+def _done(op, feature: Hashable, what: str):
+    """The result of the guard boolean `op`. One that fails means the
+    result of the boolean `what` cannot be checked: refused."""
     if not op.IsDone():
         raise KernelOpError(feature, f"boolean {what} failed: its result could not be checked against the tool")
-    return _guard_volume(op.Shape())
+    return op.Shape()
+
+
+def _measured(op, feature: Hashable, what: str) -> float:
+    """The volume of the result of the guard boolean `op`: tool-sized, as
+    one of its arguments is the tool."""
+    return _guard_volume(_done(op, feature, what))
+
+
+def _common_volume(a, b, feature: Hashable, what: str) -> float:
+    """vol(a ∩ b)."""
+    return _measured(BRepAlgoAPI_Common(a, b), feature, what)
+
+
+def _cut_volume(a, b, feature: Hashable, what: str) -> float:
+    """vol(a − b)."""
+    return _measured(BRepAlgoAPI_Cut(a, b), feature, what)
+
+
+def _box(shape, optimal: bool = False) -> tuple:
+    """`shape`'s bounds from its geometry, never from a triangulation a
+    mesh left on some faces. Fast, the default is loose: a BSpline's poles
+    and each sub-shape's tolerance, so it holds the shape, but a boolean's
+    new intersection edges can overshoot the body's (0.012mm on a pipe
+    tee). `optimal` is the shape's own extent: tight, and slower (0.05s on a
+    filleted body)."""
+    box = Bnd_Box()
+    if optimal:
+        BRepBndLib.AddOptimal_s(shape, box, False, False)
+    else:
+        BRepBndLib.Add_s(shape, box, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
+    """`feature-failed` when the result `after` reaches past the bounds of
+    the body `before` (a cut can only remove) or, for a fuse, of the body
+    and the tool together, by more than `BOUNDS_GAP` beyond its own
+    tolerance: a gain away from the tool, caught cheaply. The loose bounds
+    of `before` and `tool` hold them; the result's loose bounds are read
+    first, and its tight ones only when those reach outside."""
+    boxes = [_box(before)] + ([_box(tool)] if what == "fuse" else [])
+    lo = [min(b[k] for b in boxes) for k in range(3)]
+    hi = [max(b[k + 3] for b in boxes) for k in range(3)]
+
+    def past(r):
+        return max(max(lo[k] - r[k], r[k + 3] - hi[k]) for k in range(3))
+
+    if past(_box(after)) <= 0:
+        return
+    beyond = past(_box(after, optimal=True))
+    if beyond > BOUNDS_GAP + ShapeAnalysis_ShapeTolerance().Tolerance(after, 1):
+        where = "the body and the tool" if what == "fuse" else "the body"
+        raise KernelOpError(feature, f"boolean {what} failed: the result reaches {beyond:.3g}mm outside {where}")
 
 
 def _require_sound(before, tool, after, feature: Hashable, what: str) -> None:
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
-    into `before` did not do it to `after` (a fuse that lost part of the
-    tool, a cut that left material inside it); then `no-effect` when it
-    added or removed nothing (above). `tool` must not overlap itself (a
-    compound of apart solids)."""
+    into `before` did not do it to `after` (a result reaching outside them,
+    a fuse that lost part of the tool, a cut that left material inside
+    it); then `no-effect` when it added or removed nothing (above). `tool`
+    must not overlap itself (a compound of apart solids)."""
+    _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
-    noise = max(TOOL_NOISE * tool_volume, ABS_NOISE)
-    kept = _common_volume(after, tool, feature, what)
-    if what == "fuse" and tool_volume - kept > noise:
+    if what == "fuse":
+        material = _cut_volume(tool, before, feature, what)
+        defect = _cut_volume(tool, after, feature, what)
+    else:
+        material = _common_volume(before, tool, feature, what)
+        defect = _common_volume(after, tool, feature, what)
+    effect_noise = _noise(tool_volume)
+    noise = _noise(material) if material > effect_noise else effect_noise
+    if what == "fuse" and defect > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
-                                     f"({tool_volume - kept:.3g}mm3 of {tool_volume:.3g}mm3)")
-    if what == "cut" and kept > noise:
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if what == "cut" and defect > noise:
         raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tool "
-                                     f"({kept:.3g}mm3 of {tool_volume:.3g}mm3)")
-    common = _common_volume(before, tool, feature, what)
-    if (tool_volume - common if what == "fuse" else common) <= noise:
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if material <= effect_noise:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
@@ -210,21 +290,44 @@ def _explained(head: str, codes: tuple[str, ...], explainer, *args):
         raise
 
 
+def _boxes_meet(a, b, eps: float = 1e-7) -> bool:
+    return all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3))
+
+
+def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable, what: str) -> float:
+    """What instance `n` of `tools` adds (a fuse: vol(Tn − B)) or removes (a
+    cut: vol(B ∩ Tn)) applied after the instances before it, as one at a
+    time applies it (spec §5.2): less what earlier instances whose bounds
+    meet its own already took. Tool-sized: each boolean has Tn in it."""
+    op = BRepAlgoAPI_Cut(tools[n].shape, before) if what == "fuse" else BRepAlgoAPI_Common(before, tools[n].shape)
+    box = bounds(tools[n].shape)
+    for earlier in tools[:n]:
+        if _boxes_meet(box, bounds(earlier.shape)):
+            op = BRepAlgoAPI_Cut(_done(op, feature, what), earlier.shape)
+    return _measured(op, feature, what)
+
+
 def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
     """After one boolean of several pattern instances (`tools`, each tagged
-    with its own `index`), raise `no-effect` for the first instance none of
-    whose faces is left in `result`, as that instance alone would have
-    (`_require_sound`): its path names it (`feature[i]`), and its cause
-    says where its tool lies relative to the body `before` (a fuse's "lies
+    with its own `index`), raise `no-effect` for the first instance with no
+    effect, as that instance alone would have (`_require_sound`): one none
+    of whose faces is left in `result`, or, as a face coincident with the
+    body's survives, one whose own effect (`_instance_effect`) is within
+    its tool's noise. Its path names it (`feature[i]`), and its cause says
+    where its tool lies relative to the body `before` (a fuse's "lies
     inside the body", a cut's "does not reach the body")."""
     present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
-    for tool in tools:
+    for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
-        for i in sorted(indices - present):
-            err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+        missing = sorted(indices - present)
+        if not missing and _instance_effect(before, tools, n, feature, what) > _noise(_guard_volume(tool.shape)):
+            continue
+        i = missing[0] if missing else min(indices, default=None)
+        err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+        if i is not None:
             err.path = f"{feature}[{i}]"
-            err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
-            raise err
+        err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
+        raise err
 
 
 def _require_positive(feature: Hashable, **sizes: float) -> None:
@@ -385,7 +488,8 @@ def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
 
 
 def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
-    """One group of hole tools as one tool shape (spec §3.4, M2a):
+    """One group of tools (hole or pocket tools, or an add pattern's
+    instances) as one tool shape (spec §3.4, M2a):
     overlapping tools fuse into one solid, so overlapping holes merge
     instead of splitting the cut into an `invalid-solid`. One
     multi-argument fuse and one `propagate`, so every wall keeps its `wall`
@@ -394,7 +498,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
     table starts with no history, as a compound's would."""
     if len(group) == 1:
         return group[0]
-    with _kernel_errors(feature, "fusing hole tools failed"):
+    with _kernel_errors(feature, "fusing overlapping tools failed"):
         arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
         arguments.Append(group[0].shape)
         for tool in group[1:]:
@@ -403,7 +507,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
         op.SetArguments(arguments)
         op.SetTools(others)
         op.Build()
-        shape = _shape_or_raise(op, feature, "fusing hole tools failed", build=False, check=False)
+        shape = _shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
         table = TagTable()
         for tool in group:
             table = table.union(tool.table)
@@ -806,7 +910,8 @@ def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShap
 
 def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
-    If the merge produces an invalid shape, keep the valid un-merged union.
+    If the merge produces an invalid shape, or one the guards refuse (it
+    changed the solid), keep the valid un-merged union.
     `b` may be a list of shapes (an add pattern's instances, spec §3.5):
     all join `a` in one multi-argument boolean and one history pass, so
     the cost stays linear in their number."""
@@ -824,11 +929,35 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             op.SetTools(others)
             op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
+        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+        try:
+            unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+        except KernelOpError as err:
+            merge_failed, merged = err, False  # raised after the guards, which come first
+        else:
+            merge_failed, merged = None, is_valid(unified)
         tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
-        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape, "fuse"):
-            apart = tool_shape if len(tools) == 1 else compound(
-                [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
-            _require_sound(a.shape, apart, shape, feature, "fuse")
+        apart = tool_shape if len(tools) == 1 else compound(
+            [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
+
+        def require_sound(result):
+            with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
+                            "fuse"):
+                _require_sound(a.shape, apart, result, feature, "fuse")
+
+        # The shape returned is the one guarded: a merge that changed the solid is refused
+        # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).
+        if merged:
+            try:
+                require_sound(unified)
+            except KernelOpError as err:
+                if err.code != "feature-failed":
+                    raise
+                merged = False
+        if not merged:
+            require_sound(shape)
+        if merge_failed is not None:
+            raise merge_failed
         table, frames = a.table, dict(a.frames)
         for tool in tools:
             table = table.union(tool.table)
@@ -836,9 +965,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         table = propagate(table, op, shape, feature)
         if isinstance(b, list):
             _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
-        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
-        unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
-        if not is_valid(unified):
+        if not merged:
             return TaggedShape(shape, table, frames)
         return TaggedShape(unified, propagate(table, unify.History(), unified, feature), frames)
 

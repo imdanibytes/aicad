@@ -266,17 +266,16 @@ def test_tools_straddling_a_fillet_build():
 
 def test_a_cut_whose_volume_integral_reads_a_gain_builds():
     """The reviewer's q8: a 0.3mm cube cut at the foot of the D shape's
-    fillet. OCCT's volume integral of the result reads a gain (+0.0057mm3,
+    fillet. OCCT's volume integral of the result read a gain (+0.0057mm3,
     at 1e-10 as at default accuracy), but the result holds nothing outside
     the body and nothing of the tool, and lacks exactly the body's part of
     the tool (a mesh of both agrees: about -0.012mm3). The geometry is
-    right; only the integral is off, so the tool-scale guards build it."""
+    right; only the integral is off, so the tool-scale guards build it.
+    Only the boolean identities are asserted, not OCCT's misreading."""
     body = _drafted_d_shape(1)
     s = 0.3
     t = box("t", s, s, s, at=(26.414 - s / 2, 7.485 - s / 2, 0.008 - s / 2))
-    result = cut(body, t, "t")
-    assert exact_volume(result.shape) - exact_volume(body.shape) > 0  # the integral's misreading, pinned
-    assert_cut(body, t, result)
+    assert_cut(body, t, cut(body, t, "t"))
 
 
 def _pipe_tee():

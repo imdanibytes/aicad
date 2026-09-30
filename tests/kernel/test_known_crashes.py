@@ -61,8 +61,54 @@ FILLET_AFTER_FILLET_AND_CHAMFER = (
 )
 
 
-@pytest.mark.parametrize("program", [FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER],
-                         ids=["fillet_on_thin_shell", "fillet_after_fillet_and_chamfer"])
+# Found by fuzzing (random seed 21, 2026-09-30; before, 3 of 8 unseeded
+# runs): a shell segfaults inside BRepOffsetAPI_MakeThickSolid's own
+# MakeThickSolidByJoin, the first OCCT call `ops.shell` makes. The body is
+# a valid 28 x 37 x 26 box with the four edges of `right` chamfered by
+# 1.84mm, then a 1.83mm-wide slot pocketed in from `left` that runs out
+# through the back-right chamfer, splitting that chamfer face in two. The
+# fuzz opens all five chamfer faces; opening just the two halves of the
+# split one crashes too, at any thickness from 0.5mm to 1.9mm (2.5mm and
+# 3mm build), and the raw OCCT call on the body read back from BREP does
+# the same. Nothing about the input is out of range (the thickness is not
+# too large for the body, the openings are ordinary faces of a valid
+# solid), so there is no cause to refuse it with: an OCCT fault.
+SHELL_ACROSS_SPLIT_CHAMFER = (
+    (28.231112894364735, 37.05178256538359, 25.687323705144586),
+    [
+        ("chamfer", 0.22472343357289903, 0.4142909278864054, 3.6870354413347237, 712),
+        ("pocket", 0.5672485520370385, 0.5986579295939543, 1.8334265085805723, 435),
+        ("shell", 0.7587320780434268, 0.55, 3.6870354413347237, 998),
+    ],
+)
+
+
+# The same fault, found with it (seeds 24 and 28): a 10mm cube with the
+# edges of `back` chamfered 0.5mm and an r3 through hole that breaks into
+# the top and bottom chamfers, shelled open at `top` (crashes at every
+# thickness tried, 0.01mm to 2mm); and a body with a tapered prism and two
+# holes, shelled open at `top` (0.05mm builds, 0.1mm to 1mm crash, the
+# nearest faces 1.17mm apart). Each crash is inside MakeThickSolidByJoin.
+SHELL_HOLE_THROUGH_CHAMFERS = (
+    (10.0, 10.0, 10.0),
+    [("chamfer", 0.5, 0.5, 1.0, 0), ("hole", 0.5, 0.65625, 3.0, 20), ("shell", 0.5, 0.5, 1.0, 5)],
+)
+SHELL_AFTER_TAPER_AND_HOLES = (
+    (18.985927615272928, 10.000000000000002, 18.678646293310944),
+    [
+        ("taper", 0.7706925712985955, 0.3333333333333333, 1.8607583025418577, 233),
+        ("hole", 0.5, 0.3, 1.4770039105291728, 449),
+        ("hole", 0.7215949018319012, 0.5, 0.5, 562),
+        ("shell", 0.44925951426525756, 0.3333333333333333, 0.852281620215173, 191),
+    ],
+)
+
+
+@pytest.mark.parametrize("program", [
+    FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER, SHELL_ACROSS_SPLIT_CHAMFER, SHELL_HOLE_THROUGH_CHAMFERS,
+    SHELL_AFTER_TAPER_AND_HOLES,
+], ids=["fillet_on_thin_shell", "fillet_after_fillet_and_chamfer", "shell_across_split_chamfer",
+        "shell_hole_through_chamfers", "shell_after_taper_and_holes"])
 def test_the_program_still_crashes_occt(program):
     """Each known crash, run as a fuzz program in its own process. If this
     fails, OCCT no longer crashes on it: move it to the fuzz REGRESSIONS."""

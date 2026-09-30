@@ -578,6 +578,14 @@ REGRESSIONS = {
          ("revolve", 0.7529009947625582, 0.5869120350296734, 1.9160941707190988, 492), ("hole", 0.2, 0.2, 0.5, 0),
          ("shell", 0.2, 0.2, 0.5, 0)],
     ),
+    # A fillet on a loft side's edge, then split across: the blend face's wire leaves a 1.24e-5mm gap its
+    # vertex tolerance bridges. Within the build tolerance, so the cover allows for it (fuzz profile,
+    # seed 7, M2b hardening review: a 1e-5mm limit had refused it). One earlier step is skipped.
+    "split_of_a_fillet_blend_with_a_micron_gap": (
+        (60.0, 46.22354010343772, 51.0),
+        [("loft", 0.5, 0.5, 1.0, 120), ("chamfer", 0.5, 0.5, 1.0, 0), ("boss", 0.5, 0.5, 1.0, 1),
+         ("fillet", 0.5, 0.5, 0.5, 0), ("split", 0.5, 0.5, 1.0, 16)],
+    ),
     # Shells OCCT leaves with a mis-ranged loose edge that tightening repairs, each program completing
     # every step (review M8: a hunt of 800 programs of 1-3 holes and revolves then 2 shells,
     # random.Random("m2b-hardfix-hunt"), found 6 such shells, none refused as loose). The first
@@ -1136,15 +1144,18 @@ def test_the_cover_slack_counts_only_gaps_within_modelling_tolerance():
     """A face whose wire leaves a 0.369mm gap (the raw loose shell's) once
     read as 1.3mm2 of slack here, enough to hide a lost sliver of 1.8mm2:
     now it fails outright, naming the gap. A gap within modelling
-    tolerance (seed 6's 3e-7mm) still allows for its measurement noise."""
+    tolerance (seed 6's 3e-7mm) still allows for its measurement noise.
+    The limit is the build tolerance, `ops.SHELL_TOL`."""
+    from aicad.kernel.ops import SHELL_TOL
     from tests.kernel.invariants import GAP_SLACK_LIMIT, wire_gaps
 
     source = Tag("base", "top")
     whole = _square_short_of_its_vertex(0.0)
     loose = _square_short_of_its_vertex(0.369)
+    assert GAP_SLACK_LIMIT == SHELL_TOL
     assert max(wire_gaps(loose)) == pytest.approx(0.369)
     piece = _split_record(loose, Tag("split1", "below", source))
-    with pytest.raises(AssertionError, match=r"an edge ending 0\.369mm from the next, beyond the 1e-05mm"):
+    with pytest.raises(AssertionError, match=r"an edge ending 0\.369mm from the next, beyond the 0\.001mm"):
         assert_pieces_cover_source(_split_record(whole, source), piece, "split1")
 
     fine = _square_short_of_its_vertex(3e-7)  # its area reads 1.5e-6mm2 under the whole's: measurement

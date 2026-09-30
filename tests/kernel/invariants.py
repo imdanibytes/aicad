@@ -525,12 +525,16 @@ def wire_gaps(face) -> list[float]:
 
 
 # The largest gap between consecutive edges of a face's wire (mm) that the
-# cover invariant allows for, as measurement: within modelling tolerance.
-# Seed 6's fused backs left 3e-7mm. A larger gap is no measurement noise
-# but a loose face (the raw loose shell left 0.369mm, which read as 1mm2 of
-# slack, enough to hide a lost sliver): the cover cannot be checked, and
-# the invariant fails, naming it (review of the M2b hardening).
-GAP_SLACK_LIMIT = 1e-5
+# cover invariant allows for, as measurement: the tolerance aicad builds
+# its own results to (`ops.SHELL_TOL`, 1e-3mm). Seed 6's fused backs left
+# 3e-7mm, and a fillet blend on a loft side 1.24e-5mm (fuzz profile, seed
+# 7), each bridged by its vertex tolerance. A larger gap is no measurement
+# noise but a loose face (the raw loose shell left 0.369mm, which read as
+# 1mm2 of slack, enough to hide a lost sliver): the cover cannot be
+# checked, and the invariant fails, naming it (review of the M2b
+# hardening). At the limit, a gap's slack is 1e-3mm times half the face's
+# diagonal: a sliver thinner than the build tolerance.
+GAP_SLACK_LIMIT = 1e-3
 
 
 def assert_pieces_cover_source(before, result, feature, rel=1e-9):

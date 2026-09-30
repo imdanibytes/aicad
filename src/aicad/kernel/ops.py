@@ -608,10 +608,10 @@ def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature:
     to the whole body (a longer tool is always right, only more likely to
     be refused as closing); one that fails silently and comes back short is
     caught after the cut, by the floor it leaves (`extrude_cut`)."""
-    if taper < 0:
-        return _reach_below(target.shape, face.frame)
-    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-    length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
+    whole = _reach_below(target.shape, face.frame)
+    if taper < 0 or whole <= 0:
+        return whole
+    length = whole + 1.0  # past the body's far side, however far the sketch plane lies from it
     with _kernel_errors(feature, "extrude cut through failed"):
         prism, _ = _prism(feature, face, tuple(-length * c for c in face.frame.n), None, "extrude cut through failed")
         op = _footprint_common(target.shape, prism)
@@ -630,7 +630,18 @@ def _through_length(face: SketchFace, taper: float, reach: float) -> float:
     return reach + (1.0 if closes is None else min(1.0, THROUGH_OVERSHOOT * (closes - reach)))
 
 
-def _cut_tool(face: SketchFace, depth: float | None, length: float, taper: float, feature: Hashable,
+def _untapered_length(target: TaggedShape, face: SketchFace, depth: float | None) -> float:
+    """An untapered tool's length: `depth`, or, through, from the sketch
+    plane to the far side of `target` below it and 1mm past (`_reach_below`),
+    however far the plane lies from the body (fix round 3 refused a datum
+    more than the body's bounds diagonal + 2mm away, the tool's old
+    length). Unused by a tapered tool (`_cut_tool`)."""
+    if depth is not None:
+        return depth
+    return _reach_below(target.shape, face.frame) + 1.0
+
+
+def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper: float, feature: Hashable,
               index: int | None, head: str, reach: float | None = None) -> TaggedShape:
     """One pocket's tool: `face` swept along −n from its own plane, tagged
     as `extrude` tags (no frames: its walls are derived faces). Untapered,
@@ -676,8 +687,9 @@ def extrude_cut(
     deep, or through everything with `depth=None` (spec §3.4).
 
     The tool is the sketch swept along −n from its own plane (`depth` long,
-    or, through, the target's bounds diagonal + 2, as `holes` does), so the
-    cut only ever removes material below the sketch plane; it is tagged as
+    or, through, to 1mm past the target's far side below that plane,
+    `_untapered_length`), so the cut only ever removes material below the
+    sketch plane; it is tagged as
     `extrude` tags: its `start` is the sketch face, its `end` the floor.
     After the cut, the tool's
     `side[key]` faces are the pocket's walls and its `end` the floor (blind
@@ -707,12 +719,8 @@ def extrude_cut(
     resolved as above."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
-    if depth is None:
-        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
-    else:
+    if depth is not None:
         _require_positive(feature, depth=depth)
-        length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
     reaches: dict = {}
     if taper and depth is not None:
@@ -723,7 +731,8 @@ def extrude_cut(
             with _instance_named(feature, i):
                 reaches[n] = _through_reach(target, face, taper, feature)
             _require_open(feature, face, reaches[n], taper, through=True, index=i)
-    tools = [_cut_tool(face, depth, length, taper, feature, i, head, reaches.get(n))
+    tools = [_cut_tool(face, depth, None if taper else _untapered_length(target, face, depth), taper, feature, i,
+                       head, reaches.get(n))
              for n, (face, i) in enumerate(pockets)]
     if len(tools) == 1:
         tool = tools[0]
@@ -735,7 +744,7 @@ def extrude_cut(
     if batch:
         _require_each_effect(result, target.shape, tools, feature, "cut")
     if depth is None:
-        _require_through(result, pockets, feature, through_head, None if taper else length)
+        _require_through(result, pockets, feature, through_head)
     for face, i in pockets:
         result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
@@ -768,18 +777,14 @@ def _through_narrowed(pockets, depth, taper, reaches: dict, head: str):
         raise
 
 
-def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str, length: float | None) -> None:
+def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str) -> None:
     """A through cut leaves no floor: a tool whose `end` still has a face
     stopped inside the body, and the pocket it left is not what was asked.
-    `feature-failed`, naming the instance, never kept. A tapered tool's
-    reach came back short (fix round 2); an untapered one is a fixed
-    `length`, the body's bounds diagonal + 2mm from the sketch plane, too
-    short from a sketch plane far from the body (fix round 3)."""
-    if length is None:
-        cause = "the tool stops short of the body's far side, leaving its end face inside the body"
-    else:
-        cause = (f"the tool ends inside the body: a through cut's tool is {length:.4g}mm long (the body's bounds "
-                 "diagonal + 2mm), measured from the sketch plane, which lies too far from the body")
+    `feature-failed`, naming the instance, never kept. Every through tool
+    reaches past the body's far side below its sketch plane (a tapered
+    one's reach came back short in fix round 2), so this guards against a
+    reach OCCT measured wrong."""
+    cause = "the tool stops short of the body's far side, leaving its end face inside the body"
     for _, i in pockets:
         if result.table.count(Tag(feature, "end", index=i)):
             err = KernelOpError(feature, head).explained(head, cause)

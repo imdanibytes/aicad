@@ -936,19 +936,67 @@ def test_footprint_reach_conservatively_refuses_material_the_tool_never_touches(
     assert volume(built.body.shape) == pytest.approx(60 * 60 * 3 + 0.4 * 20 * 40 - cone_frustum(5, 3, 10), rel=1e-9)
 
 
-def test_an_untapered_through_cut_from_a_far_datum_blames_its_fixed_length():
-    """An untapered through tool is the body's bounds diagonal + 2mm long
-    from the sketch plane (32mm for this 20 x 20 x 10 block); from a datum
-    22.5mm above the block it ends 0.5mm inside it: refused, saying so."""
+def test_an_untapered_through_cut_from_a_far_datum_builds():
+    """An untapered through tool reaches from its sketch plane to the
+    body's far side and 1mm past it: from a datum 100mm above a 20mm
+    block (more than the block's bounds diagonal + 2mm, 36.6mm, which the
+    tool once was, so it ended inside the block and was refused) the hole
+    goes through, leaving no `end` face."""
 
     class Far(Part):
         def build(self):
-            self.base = Box(20 * mm, 20 * mm, 10 * mm)
-            self.above = Datum.offset(self.base.top, 22.5 * mm)
+            self.base = Box(20 * mm, 20 * mm, 20 * mm)
+            self.above = Datum.offset(self.base.top, 100 * mm)
+            self.hole = Extrude(Sketch.circle(3 * mm).on(self.above), cut=True)
+
+    built = evaluate(Far())
+    body = built.body
+    assert is_valid(body.shape)
+    assert volume(body.shape) == pytest.approx(20 ** 3 - math.pi * 9 * 20, rel=1e-12)
+    tags = {str(t) for ts in body.table.faces.values() for t in ts}
+    assert "far.hole.side" in tags
+    assert not any(t.startswith("far.hole.end") for t in tags)
+    z = [centroid(f)[2] for f in faces_of(body.shape) if is_planar(f)]
+    assert min(z) == pytest.approx(0, abs=1e-9)  # the bottom, pierced: two circular edges on it
+    bottom = next(f for f in faces_of(body.shape) if is_planar(f) and abs(centroid(f)[2]) < 1e-9)
+    assert sum(BRepAdaptor_Curve(e).GetType() == GeomAbs_Circle for e in edges_of(bottom)) >= 1
+
+
+def test_a_narrowing_through_cut_from_a_far_datum_builds():
+    """A narrowing tool reaches the far side of the material under its
+    footprint, found in the straight prism of the sketch from its plane:
+    that prism reaches past the body's far side too (it was the body's
+    bounds diagonal + 2mm long, and from 100mm above found nothing, so the
+    tool was 1mm long and the cut `no-effect`). r8 narrowing 3deg is r2.29
+    at the block's bottom, 120mm down."""
+
+    class FarTapered(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 20 * mm)
+            self.above = Datum.offset(self.base.top, 100 * mm)
+            self.hole = Extrude(Sketch.circle(8 * mm).on(self.above), cut=True, taper=3 * deg)
+
+    body = evaluate(FarTapered()).body
+    t = math.tan(math.radians(3))
+    assert volume(body.shape) == pytest.approx(20 ** 3 - cone_frustum(8 - 100 * t, 20, 3), rel=1e-9)
+    tags = {str(tag) for ts in body.table.faces.values() for tag in ts}
+    assert not any(tag.startswith("far_tapered.hole.end") for tag in tags)
+
+
+def test_an_untapered_through_tool_that_stops_short_is_still_refused(monkeypatch):
+    """The end-face post-check stays: a through tool that ends inside the
+    body (here forced 5mm short) is `feature-failed`, never kept."""
+    from aicad.kernel import ops
+
+    monkeypatch.setattr(ops, "_untapered_length", lambda target, face, depth: 20.0)
+
+    class Short(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 20 * mm)
+            self.above = Datum.offset(self.base.top, 5 * mm)
             self.hole = Extrude(Sketch.circle(3 * mm).on(self.above), cut=True)
 
     with pytest.raises(KernelOpError) as exc:
-        evaluate(Far())
-    assert exc.value.code == "feature-failed"
-    assert exc.value.cause == ("the tool ends inside the body: a through cut's tool is 32mm long (the body's bounds "
-                               "diagonal + 2mm), measured from the sketch plane, which lies too far from the body")
+        evaluate(Short())
+    assert (exc.value.code, exc.value.path) == ("feature-failed", "short.hole")
+    assert exc.value.cause == "the tool stops short of the body's far side, leaving its end face inside the body"

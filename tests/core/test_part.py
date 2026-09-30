@@ -301,3 +301,28 @@ def test_plain_data_lists_still_work():
     part2 = Data()
     part2.extra = [1 * mm, 2 * mm]  # external plain data is still external state
     assert part2._external["extra"] == [1 * mm, 2 * mm]
+
+
+def test_a_container_of_assigned_nodes_is_a_plain_reference():
+    """Only an unassigned node in a container is lost; nodes already
+    assigned (a tuple of this part's features, or of a sibling handed to a
+    child as external state) are references, and stay allowed."""
+
+    class Refs(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.round = Fillet(1 * mm, edges_of=self.base.top)
+            self.edged = (self.base, self.round)
+
+    part = Refs().record()
+    assert [f.path for f in part.features] == ["refs.base", "refs.round"]
+    assert part.edged == (part.base, part.round)
+
+    class Pair(Part):
+        def build(self):
+            self.a = Plate()
+            self.b = Plate()
+            self.b.others = (self.a,)
+
+    pair = Pair().record()
+    assert pair.b.others == (pair.a,)

@@ -176,21 +176,26 @@ def _class_source(cls) -> str | None:
 
 
 # `self.x = [Fillet(...), ...]`: a container of features, parts or datums
-# records nothing (only a direct assignment registers a node), so it is
-# refused rather than silently dropped.
+# records nothing (only a direct assignment registers a node), so one that
+# holds an unassigned node, which would be silently dropped, is refused. A
+# container of nodes already assigned (`(self.base, self.round)`, or a
+# sibling handed to a child as external state) is a plain reference.
 _CONTAINERS = (list, tuple, set, frozenset, dict)
 CONTAINER_HINT = ("assign each feature to its own attribute (self.fillet1 = …), or use a pattern (.at_each) for "
                   "repeats")
 
 
 def _held_node(value: object) -> "Feature | Part | PartPattern | None":
-    """The first feature, datum or part inside the container `value`
-    (searched through nested containers and dict values), else None."""
+    """The first feature, datum or part not yet assigned to a part inside
+    the container `value` (searched through nested containers and dict
+    values), else None."""
     stack, seen = [value], set()
     while stack:
         item = stack.pop()
         if isinstance(item, (Feature, Part, PartPattern)):
-            return item
+            if item._owner is None:
+                return item
+            continue
         if isinstance(item, _CONTAINERS) and id(item) not in seen:
             seen.add(id(item))
             stack.extend(reversed(list(item.values() if isinstance(item, dict) else item)))

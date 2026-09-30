@@ -581,6 +581,28 @@ REGRESSIONS = {
         [("draft", 0.5, 0.5, 2.0, 0), ("split", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 2.0, 37),
          ("hole", 0.25, 0.25, 1.0, 0), ("draft", 0.5, 0.5, 3.0, 4)],
     ),
+    # Two bosses stacked on the top, 3e-7mm apart in z and 5e-8mm in x (each placed from the body's
+    # bounds, which carry tolerance): the fuse merges their backs into one face whose wire does not
+    # close exactly (its edges end 3e-7mm apart, inside the vertex tolerance). A face's area is only
+    # defined to that gap times its size: split across, the pieces sum to 84.0000024 against the
+    # source's 84.0000021. Not a lost sliver; the cover invariant allows the boundary's gaps (fuzz
+    # profile, seed 6, M2b hardening).
+    "split_of_a_face_with_tolerance_gaps": (
+        (10.0, 10.0, 10.0),
+        [("boss", 0.5, 0.75, 1.0, 0), ("boss", 0.25, 0.5, 1.0, 0), ("boss", 0.25, 0.5, 1.0, 0),
+         ("hole", 0.5, 0.5, 1.0, 0), ("split", 0.5, 0.5, 1.0, 40)],
+    ),
+    # base.bottom drafted (draft1), then a revolve sketched on the drafted face: its `start` cap lies on
+    # that tilted plane and the fuse merges it into the bottom, so the face carries draft1's tag and
+    # revolve2.start, whose frame lies on it. draft3 then tilts base.back only. The frame is made after
+    # draft1 and still lies on its face: kept, rightly. The invariant had counted draft1's tag as
+    # tilting revolve2.start; only a draft after a frame was made can tilt it (fuzz profile, seed 7,
+    # M2b hardening).
+    "frame_made_on_a_drafted_face_outlives_a_later_draft": (
+        (10.0, 10.0, 10.0),
+        [("boss", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 1.0, 1), ("revolve", 0.5, 0.5, 1.0, 77),
+         ("draft", 0.5, 0.5, 1.0, 0)],
+    ),
 }
 
 # Programs whose every step must succeed: if an op started failing always,
@@ -591,7 +613,8 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
             "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
             "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline",
-            "shell_leaves_a_loose_edge"]
+            "shell_leaves_a_loose_edge", "split_of_a_face_with_tolerance_gaps",
+            "frame_made_on_a_drafted_face_outlives_a_later_draft"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -707,7 +730,7 @@ def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():
 @given(programs())
 def test_random_op_sequences_keep_invariants(program):
     """Each program runs in a worker process: a native crash in a known
-    OCCT crash class (fillet, shell) is logged to `fuzz_crashes.jsonl` and
+    OCCT crash class (fillet, shell, draft) is logged to `fuzz_crashes.jsonl` and
     passes; any other fails (`fuzz_isolation`)."""
     if os.environ.get("AICAD_FUZZ_TRACE"):  # with AICAD_FUZZ_ISOLATE=0 a segfault can't be shrunk: log each program
         print("PROGRAM", repr(program), file=sys.stderr, flush=True)

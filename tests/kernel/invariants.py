@@ -1,4 +1,6 @@
 """Generic invariants that must hold after any tagged op, for any inputs."""
+import re
+
 import pytest
 
 from aicad.kernel.faces import centroid, exact_volume, is_planar, plane_normal, solids_of, volume
@@ -494,14 +496,57 @@ def assert_pieces_on_their_side(result, feature, plane, tol=1e-6):
                 assert (d <= tol) if side == "below" else (d >= -tol), f"{side} piece point {p} at {d} from the plane"
 
 
+def wire_gaps(face) -> list[float]:
+    """The distance from each edge's end to the next edge's start, round
+    each wire of `face` in order (degenerate edges skipped): 0 where the
+    wire closes exactly, else a gap its vertices' tolerances bridge."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepTools import BRepTools_WireExplorer
+    from OCP.TopAbs import TopAbs_REVERSED, TopAbs_WIRE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    out = []
+    wires = TopExp_Explorer(face, TopAbs_WIRE)
+    while wires.More():
+        ends = []
+        edges = BRepTools_WireExplorer(TopoDS.Wire(wires.Current()), face)
+        while edges.More():
+            edge = edges.Current()
+            if not BRep_Tool.Degenerated_s(edge):
+                curve = BRepAdaptor_Curve(edge)
+                start, end = curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())
+                ends.append((end, start) if edge.Orientation() == TopAbs_REVERSED else (start, end))
+            edges.Next()
+        out.extend(ends[i][1].Distance(ends[(i + 1) % len(ends)][0]) for i in range(len(ends)))
+        wires.Next()
+    return out
+
+
 def assert_pieces_cover_source(before, result, feature, rel=1e-9):
     """Each face `feature` split is covered by its pieces: the faces of
     `before` carrying exactly the tags T have the area of the pieces whose
-    sourced tags name exactly T (`Tag(feature, side, t)` for each t)."""
-    from aicad.kernel.faces import surface_props
+    sourced tags name exactly T (`Tag(feature, side, t)` for each t), to
+    within how far the faces' areas are defined (`wire_gaps`)."""
+    import math
+
+    from aicad.kernel.faces import bounds, surface_props
 
     def area(face):  # to OCCT's exact accuracy: the default is off by 1e-7 of a twisted loft side's B-spline
         return surface_props(face).Mass()
+
+    def gaps(face):
+        """How far `face`'s area is defined: its wires need only close to
+        within their vertices' tolerances. Each gap between consecutive
+        edges (measured: one edge's end to the next one's start) leaves a
+        triangle out of the integration no larger than the gap times half
+        the face's bounding diagonal. 0 for a face whose wires close
+        exactly. (Fuzz profile, seed 6: a fuse of two bosses 3e-7mm apart
+        merged their backs into a face whose edges end 3e-7mm short of each
+        other; split across, its pieces summed 3e-7mm² over it.)"""
+        x0, y0, z0, x1, y1, z1 = bounds(face)
+        return sum(wire_gaps(face)) * math.dist((x0, y0, z0), (x1, y1, z1)) / 2
 
     groups: dict[frozenset, list] = {}
     for key, tags in result.table.faces.items():
@@ -510,13 +555,15 @@ def assert_pieces_cover_source(before, result, feature, rel=1e-9):
             groups.setdefault(sources, []).append(key.face)
     assert groups, f"{feature} made no pieces"
     for sources, faces in groups.items():
-        pieces = sum(area(f) for f in faces)
-        source = sum(area(k.face) for k, tags in before.table.faces.items() if tags == sources)
+        originals = [k.face for k, tags in before.table.faces.items() if tags == sources]
+        pieces, source = sum(area(f) for f in faces), sum(area(f) for f in originals)
         # on a curved face the plane's section edge is an approximation (`Section.Approximation`) unless
         # it is a line or circle: an oblique cut of a fillet's cylinder was 3e-9 of it apart (fuzz
         # profile, seed 2, M2b Task 5), so 1e-7 there; `rel` for planar faces, whose edges are exact lines
         tol = rel if all(is_planar(f) for f in faces) else 1e-7
-        assert abs(source - pieces) <= tol * max(source, 1.0), f"pieces of {sorted(map(str, sources))}: {pieces} != {source}"
+        slack = sum(gaps(f) for f in faces + originals)
+        assert abs(source - pieces) <= tol * max(source, 1.0) + slack, (
+            f"pieces of {sorted(map(str, sources))}: {pieces} != {source} (the boundaries' gaps allow {slack:.3g})")
 
 
 # --- M2b Task 6: draft (spec §8.8, the `Draft` row) --------------------------------------------------
@@ -530,13 +577,26 @@ def assert_draft_volume_direction(before, after, angle):
     assert (change < 0) if angle > 0 else (change > 0), f"volume change {change} for a {angle}deg draft"
 
 
+def _step(feature) -> int:
+    """A fuzz step's index, from its name (`draft3` is 3); -1 for the base."""
+    match = re.search(r"(\d+)$", str(feature))
+    return int(match.group(1)) if match else -1
+
+
 def assert_tilted_frames_dropped(before, after, feature):
     """A draft step `feature` drops a nominal frame exactly for the tags
-    all of whose faces now carry a draft's `faces` tag (the step's, or an
-    earlier draft's), keeping every other frame."""
+    all of whose faces now carry the `faces` tag of a draft that ran after
+    the tag's feature made it (the step's, or an earlier draft's), keeping
+    every other frame. A draft that ran before only tilted the plane the
+    frame was then made on: a revolve sketched on a drafted face merges
+    its `start` into that face, and its frame lies on it (fuzz profile,
+    seed 7, M2b hardening). Fuzz steps are named `<op><index>`."""
+    def tilted(key, tag) -> bool:
+        return any(_is_draft_tag(t) and _step(t.feature) > _step(tag.feature) for t in after.table.faces.get(key, ()))
+
     for tag in before.frames.keys() & after.table.all_tags():
         keys = after.table.faces_with(tag)
-        whole = bool(keys) and all(_drafted(after, k) for k in keys)
+        whole = bool(keys) and all(tilted(k, tag) for k in keys)
         assert (tag not in after.frames) == whole, (
             f"{tag}: frame {'kept' if tag in after.frames else 'dropped'}, but it is "
             f"{'wholly' if whole else 'not wholly'} tilted by {feature}")

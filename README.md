@@ -164,6 +164,7 @@ The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm
 | `Box(dx, dy, dz)` | `start`, `end`, `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` | `top` = `end`, `bottom` = `start`, `front` = `side[-v]`, `back` = `side[+v]`, `left` = `side[-u]`, `right` = `side[+u]` |
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
+| `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Holes(diameter, depth=None, at=None)` | `wall`, `bottom`, `start` |  |
 | `Fillet(r, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |

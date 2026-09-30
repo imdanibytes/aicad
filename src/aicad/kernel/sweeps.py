@@ -19,28 +19,42 @@ The routes, and why (the spike):
   its sweep (`Revol().Shape(edge)`): at 360deg `MakeRevol.Generated`
   reports an edge perpendicular to the axis as deleted, though its face
   (a disc or an annulus) is in the solid.
-- `loft` is `BRepOffsetAPI_ThruSections`, keyed through `GeneratedFace`.
+- `loft` is `BRepOffsetAPI_ThruSections`, keyed through `GeneratedFace`,
+  its wires ordered by key; its planar sides, which OCCT always makes as
+  B-splines, are rebuilt as planes by a recorded substitution (M2b Task 4).
 """
 import math
 from collections.abc import Hashable
 
+from OCP.BOPAlgo import BOPAlgo_SelfIntersect
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace
 from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepLib import BRepLib
 from OCP.BRepOffsetAPI import BRepOffsetAPI_DraftAngle, BRepOffsetAPI_ThruSections
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
-from OCP.BRepTools import BRepTools
-from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf
+from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
+from OCP.Geom import Geom_Plane
+from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomLProp import GeomLProp_SLProps
+from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeFix import ShapeFix_Shape
-from OCP.TopAbs import TopAbs_FACE
-from OCP.TopoDS import TopoDS
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED
+from OCP.TopExp import TopExp
+from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face, TopoDS_Iterator, TopoDS_Wire
 
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, is_valid, solids_of, volume
+from aicad.kernel.faces import (
+    FaceKey, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, solids_of, volume,
+)
 from aicad.kernel.frames import cap_frame, face_frame  # noqa: F401  (cap_frame: sweeps' public name for it)
 from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import CONE_MIN_DR, _kernel_errors, _primitive_cone, _prism, _require_positive, _shape_or_raise
-from aicad.kernel.sketch import SketchFace, closing_depth  # noqa: F401  (closing_depth: sweeps' public name for it)
+from aicad.kernel.sketch import (  # noqa: F401  (closing_depth, check_sections: sweeps' public names for them)
+    SketchFace, check_sections, closing_depth, sketch_face,
+)
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.tags import Tag, TagTable
 
@@ -240,7 +254,7 @@ def revolve(
         raise KernelOpError(feature, f"revolve axis must be 'u' or 'v', got {axis!r}")
     if not 0 < angle <= 360:
         raise KernelOpError(feature, f"revolve angle must be in (0, 360]deg, got {angle:g}deg")
-    head = f"revolve angle={angle:.12g}deg failed"
+    head = f"revolve angle={_angle_text(angle)}deg failed"
     if angle < 360 and math.radians(360 - angle) <= WHOLE_TURN:
         raise KernelOpError(feature, head).explained(
             head, f"{angle:.17g}deg is within {WHOLE_TURN:g} rad of a whole turn, where the kernel closes the sweep "
@@ -249,8 +263,16 @@ def revolve(
     point, direction = (f.point(offset, 0), f.v) if axis == "v" else (f.point(0, offset), f.u)
     line = gp_Ax1(gp_Pnt(*point), gp_Dir(*direction))
     with _kernel_errors(feature, head):
-        op = BRepPrimAPI_MakeRevol(sf.face, line, 2 * math.pi if angle == 360 else math.radians(angle))
-        shape = _shape_or_raise(op, feature, head)
+        try:
+            op = BRepPrimAPI_MakeRevol(sf.face, line, 2 * math.pi if angle == 360 else math.radians(angle))
+            shape = _shape_or_raise(op, feature, head)
+        except Exception as err:
+            # an edge a hair off the axis can fail the sweep itself, even raising inside MakeRevol (the M2b
+            # Task 3 review): say so
+            cause = None if getattr(err, "cause", None) else _near_axis(sf, point, direction)
+            if cause is None:
+                raise
+            raise KernelOpError(feature, head).explained(head, cause) from err
         sweep = op.Revol()
         solid = {FaceKey(face) for face in faces_of(shape)}
         names = _Names(feature, head, "revolve")
@@ -316,6 +338,38 @@ def _ends_about(edge, point, direction) -> tuple:
     return tuple(out)
 
 
+def _angle_text(angle: float) -> str:
+    """An angle for a revolve's message head: to 12 significant digits,
+    unless that reads as a whole turn it is not (359.99999999999994deg),
+    then in full."""
+    text = f"{angle:.12g}"
+    return f"{angle:.17g}" if text == "360" and angle != 360 else text
+
+
+# How far (mm) from the revolve axis an edge that is not on it may lie and still fail the sweep with no
+# other cause given: the reach of the M2b Task 3 fuzz's refusals (an edge from on the axis to 1e-6 to
+# 1e-5mm off it, or one 1e-7mm off it along it, failed MakeRevol itself: the Task 3 review).
+NEAR_AXIS = 1e-3
+
+
+def _near_axis(sf: SketchFace, point, direction) -> str | None:
+    """The cause of a sweep that failed when a straight sketch edge lies
+    within `NEAR_AXIS` of the axis without being on it (either end more
+    than 1e-12mm off it), as `_require_on_axis` words it; None otherwise."""
+    for key, edge in sf.edges.items():
+        if BRepAdaptor_Curve(edge).GetType() != GeomAbs_Line:
+            continue
+        (_, ra), (_, rb) = _ends_about(edge, point, direction)
+        if 1e-12 < max(ra, rb) <= NEAR_AXIS:
+            return _off_axis_cause(key, max(ra, rb))
+    return None
+
+
+def _off_axis_cause(key, r: float) -> str:
+    return (f"sketch edge {key} lies within {r:.2g}mm of the revolve axis without being on it, and the kernel "
+            "sweeps no face from it; put it on the axis, or move it clear")
+
+
 def _require_on_axis(feature, head: str, key, edge, point, direction) -> None:
     """An edge OCCT swept into nothing lies on the axis, or the solid is
     not the sketch's: `feature-failed`."""
@@ -323,9 +377,7 @@ def _require_on_axis(feature, head: str, key, edge, point, direction) -> None:
         raise KernelOpError(feature, head).explained(head, f"sketch edge {key} swept no face, though it is curved")
     (_, ra), (_, rb) = _ends_about(edge, point, direction)
     if max(ra, rb) > TRUE_SURFACE:
-        raise KernelOpError(feature, head).explained(
-            head, f"sketch edge {key} lies within {max(ra, rb):.2g}mm of the revolve axis without being on it, and "
-                  "the kernel sweeps no face from it; put it on the axis, or move it clear")
+        raise KernelOpError(feature, head).explained(head, _off_axis_cause(key, max(ra, rb)))
 
 
 def _require_true_surface(feature, head: str, key, edge, face, point, direction) -> None:
@@ -361,54 +413,445 @@ def _point(p, trsf: gp_Trsf) -> tuple:
     return (q.X(), q.Y(), q.Z())
 
 
+
+
 def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: bool) -> TaggedShape:
     """A solid through the sections' boundaries, in order
-    (`BRepOffsetAPI_ThruSections`). Faces: `start` (the first section,
-    `FirstShape`), `end` (the last, `LastShape`) and the sides.
+    (`BRepOffsetAPI_ThruSections`), each section in its own frame. Faces:
+    `start` (the first section, `FirstShape`), `end` (the last,
+    `LastShape`) and the sides. A two-section loft is built ruled (the same
+    solid: the M2b spike).
 
-    With `keyed` (every section has the same edge keys, in the same
-    order), OCCT pairs the edges in the wires' own order
-    (`CheckCompatibility(False)`: with it on, OCCT may shift a wire's start
-    and so re-pair the keys), and `side[key]` is `GeneratedFace(edge)` of
-    that key's edge in every section but the last: one face per segment of
-    a ruled loft, one face in all for a smooth one. Without `keyed`, OCCT
+    Refused before building (`check_sections`): two sections in one plane,
+    or two that touch or cross. Each wire is given to the builder running
+    the same way round along the loft (`_section_wires`); with `keyed`
+    (every section has the same edge keys), each wire starts at the same
+    key and runs through the keys in the same order, OCCT pairs the edges
+    in that order (`CheckCompatibility(False)`: with it on, OCCT may shift a
+    wire's start and so re-pair the keys), and `side[key]` is
+    `GeneratedFace(edge)` of that key's edge in every section but the last:
+    one face per segment of a ruled loft, one face in all for a smooth one.
+    Each such face must join that key's edges in the sections it spans
+    (`_require_paired`); a keyed section facing the other way along the
+    loft (its keys running the other way round) is refused. Circles (keyed, with no keys) have their
+    seams lined up (`_aligned_circles`): a circle has no key to pair, and
+    its seam's position must not twist the loft. Without `keyed`, OCCT
     matches the wires itself and every face `Generated` from any section
-    edge is plain `side`."""
+    edge is plain `side`.
+
+    After building: a loft whose sides cross each other
+    (`BRepAlgoAPI_Check` finds a self-intersection) is `feature-failed`
+    naming the segment, never kept; so is any other invalid result. Every
+    side OCCT made as a B-spline that is planar within `PLANAR` is rebuilt
+    as a true plane (`_planar_sides`), its tags carried by that recorded
+    substitution. Frames: a planar side with one face has the face-frame
+    rule's frame; `start` and `end` follow the cap-frame rule (`cap_frame`)
+    with the first and last section's frames, flipped when the solid lies
+    on their +n side (read from the cap's own outward normal)."""
     if len(sections) < 2:
         raise KernelOpError(feature, f"a loft needs at least 2 sections, got {len(sections)}")
     head = "loft failed"
     keys = list(sections[0].edges)
-    if keyed and any(list(s.edges) != keys for s in sections):
+    if keyed and any(set(s.edges) != set(keys) for s in sections):
         raise KernelOpError(feature, f"{head}: keyed sides need every section to have the edge keys {keys}")
+    check_sections(feature, sections)
+    ruled = ruled or len(sections) == 2
     with _kernel_errors(feature, head):
-        op = BRepOffsetAPI_ThruSections(True, ruled)
-        op.CheckCompatibility(not keyed)
-        for section in sections:
-            op.AddWire(BRepTools.OuterWire_s(section.face))
-        shape = _shape_or_raise(op, feature, head)
-        if not BRepAlgoAPI_Check(shape).IsValid():
-            raise KernelOpError(feature, f"{head}: result is not a valid solid")
+        built = _aligned_circles(sections) if keyed and not sections[0].edges.keys() - {None} else list(sections)
+        wires, keys = _section_wires(feature, head, built, keyed)
+        op = _thru(wires, ruled, keyed)
+        shape = _shape_or_raise(op, feature, head, build=False, check=False)
+        _require_uncrossed(feature, head, shape, wires, ruled, keyed)
+        _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
         names = _Names(feature, head, "loft")
         names.name(op.FirstShape(), Tag(feature, "start"))
         names.name(op.LastShape(), Tag(feature, "end"))
         if keyed:
-            expected = len(sections) - 1 if ruled else 1
+            expected = len(built) - 1 if ruled else 1
             for key in keys:
                 images = []
-                for section in sections[:-1]:
+                for i, section in enumerate(built[:-1]):
                     image = op.GeneratedFace(section.edges[key])
-                    if not image.IsNull() and not any(FaceKey(TopoDS.Face(image)) == FaceKey(i) for i in images):
-                        images.append(TopoDS.Face(image))
+                    if image.IsNull():
+                        continue
+                    face = TopoDS.Face(image)
+                    if not any(FaceKey(face) == FaceKey(f) for f in images):
+                        _require_paired(feature, head, op, face, key, built, i, ruled)
+                        images.append(face)
                 if len(images) != expected:
                     raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected {expected}")
                 for image in images:
                     names.name(image, Tag(feature, "side", key=key))
         else:
             seen: set[FaceKey] = set()
-            for section in sections:
+            for section in built:
                 for edge in section.edges.values():
                     for image in _faces(op.Generated(edge)):
                         if FaceKey(image) not in seen:
                             seen.add(FaceKey(image))
                             names.name(image, Tag(feature, "side"))
-        return names.tagged(shape)
+        start, end = TopoDS.Face(op.FirstShape()), TopoDS.Face(op.LastShape())
+        shape, image_of = _planar_sides(feature, head, shape, {FaceKey(start), FaceKey(end)})
+        rebuilt = _Names(feature, head, "loft")
+        for key, tag in names.roles.items():
+            rebuilt.name(image_of(key.face), tag)
+        tagged = rebuilt.tagged(shape)
+        counts: dict[Tag, int] = {}
+        for tag in rebuilt.roles.values():
+            counts[tag] = counts.get(tag, 0) + 1
+        frames = {tag: frame for tag, frame in tagged.frames.items() if counts.get(tag) == 1}
+        for tag, cap, section in ((Tag(feature, "start"), start, sections[0]), (Tag(feature, "end"), end, sections[-1])):
+            outward = plane_normal(image_of(cap))
+            solid_on_plus_n = sum(a * b for a, b in zip(outward, section.frame.n)) < 0
+            frames[tag] = cap_frame(section.frame, solid_on_plus_n)
+        return TaggedShape(tagged.shape, tagged.table, frames)
+
+
+# How far (mm) a loft side OCCT made as a B-spline may stray from a plane and still be rebuilt as one
+# (`_planar_sides`): OCCT's confusion tolerance, as `TRUE_SURFACE`.
+PLANAR = 1e-7
+
+
+def _thru(wires: list, ruled: bool, keyed: bool) -> BRepOffsetAPI_ThruSections:
+    op = BRepOffsetAPI_ThruSections(True, ruled)
+    op.CheckCompatibility(not keyed)
+    for wire in wires:
+        op.AddWire(wire)
+    op.Build()
+    return op
+
+
+def _aligned_circles(sections: list[SketchFace]) -> list[SketchFace]:
+    """Circle sections rebuilt with each seam lined up with the one
+    before: a ruled loft joins the seams' vertices, so a seam turned with
+    its section (a turned placement) would twist a cone into a hyperboloid
+    of another volume (measured, M2b Task 4: 15708 for 21991mm3). Each
+    circle's u is turned to its predecessor's seam direction, projected
+    into its plane (kept where that projection vanishes); the section's
+    own frame, turn included, still gives the caps their frames."""
+    out = [sections[0]]
+    for section in sections[1:]:
+        prev, f = out[-1].frame, section.frame
+        d = [a - sum(x * y for x, y in zip(prev.u, f.n)) * b for a, b in zip(prev.u, f.n)]
+        if sum(c * c for c in d) ** 0.5 < 1e-9 or section.primitive is None:
+            out.append(section)
+            continue
+        turn = math.degrees(math.atan2(sum(a * b for a, b in zip(d, f.v)), sum(a * b for a, b in zip(d, f.u))))
+        kind, dims = section.primitive
+        out.append(sketch_face(kind, dims, f.turned(turn)))
+    return out
+
+
+def _cycle(feature, sf: SketchFace) -> list:
+    """`[(key, edge)]` round the section's outer wire, in the order the
+    wire runs (`BRepTools_WireExplorer`), each edge oriented as the wire
+    uses it, counterclockwise about the section's n (reversed when the
+    wire runs the other way, judged by the signed area of points sampled
+    along it, in the frame's (u, v))."""
+    wire = BRepTools.OuterWire_s(sf.face)
+    explorer = BRepTools_WireExplorer(wire, sf.face)
+    out = []
+    while explorer.More():
+        edge = TopoDS.Edge(explorer.Current())
+        key = next((k for k, e in sf.edges.items() if e.IsSame(edge)), _NO_KEY)
+        if key is _NO_KEY:
+            raise KernelOpError(feature, "loft failed: a section's wire has an edge that is not one of its sketch's edges")
+        out.append((key, edge))
+        explorer.Next()
+    if _signed_area(sf.frame, [e for _, e in out]) < 0:
+        out = [(k, TopoDS.Edge(e.Reversed())) for k, e in reversed(out)]
+    return out
+
+
+_NO_KEY = object()
+
+
+def _signed_area(frame, edges: list) -> float:
+    """The shoelace area, in `frame`'s (u, v), of points sampled along
+    `edges` in the order and direction they run: positive when they run
+    counterclockwise about its n."""
+    pts = []
+    for edge in edges:
+        curve = BRepAdaptor_Curve(edge)
+        t0, t1 = curve.FirstParameter(), curve.LastParameter()
+        if edge.Orientation() == TopAbs_REVERSED:
+            t0, t1 = t1, t0
+        for k in range(8):
+            p = curve.Value(t0 + (t1 - t0) * k / 8)
+            rel = (p.X() - frame.origin[0], p.Y() - frame.origin[1], p.Z() - frame.origin[2])
+            pts.append((sum(a * b for a, b in zip(rel, frame.u)), sum(a * b for a, b in zip(rel, frame.v))))
+    return sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(pts, pts[1:] + pts[:1])) / 2
+
+
+def _section_wires(feature, head: str, sections: list[SketchFace], keyed: bool) -> tuple[list, list]:
+    """`(wires, keys)`: each section's outer wire rebuilt to run the same
+    way round along the loft, and with `keyed` to start at the first
+    section's first key and run through the keys in its order; `keys` in
+    that order ([] unkeyed).
+
+    Which way round: each wire counterclockwise about its section's n
+    (`_cycle`), reversed where the loft travels along the section's −n
+    and the first section's along its +n, or the other way (the travel at
+    a section is from the section before it to the one after, centroid to
+    centroid). A section whose plane holds that travel direction is
+    refused: which way round it runs along the loft is undefined."""
+    centres = [centroid(s.face) for s in sections]
+    signs = []
+    for i, section in enumerate(sections):
+        a, b = centres[max(i - 1, 0)], centres[min(i + 1, len(sections) - 1)]
+        travel = [q - p for p, q in zip(a, b)]
+        along = sum(x * y for x, y in zip(travel, section.frame.n))
+        if abs(along) <= 1e-9 * max(sum(c * c for c in travel) ** 0.5, 1e-300):
+            raise KernelOpError(feature, head).explained(
+                head, f"loft section {i}'s plane runs along the loft (it holds the direction to its neighbours), "
+                      "so which way round it runs is undefined; tilt it")
+        signs.append(along > 0)
+    cycles = []
+    for sign, section in zip(signs, sections):
+        cycle = _cycle(feature, section)
+        if sign != signs[0]:
+            cycle = [(k, TopoDS.Edge(e.Reversed())) for k, e in reversed(cycle)]
+        cycles.append(cycle)
+    keys: list = []
+    if keyed:
+        keys = [k for k, _ in cycles[0]]
+        for i, cycle in enumerate(cycles[1:], 1):
+            order = [k for k, _ in cycle]
+            start = next((j for j, k in enumerate(order) if type(k) is type(keys[0]) and k == keys[0]), None)
+            rotated = cycle if start is None else cycle[start:] + cycle[:start]
+            if start is not None and [k for k, _ in rotated] != keys and \
+                    [k for k, _ in reversed(rotated[1:])] == keys[1:]:
+                raise KernelOpError(feature, head).explained(
+                    head, f"loft section {i} faces the other way to section 0 along the loft, so its keys run the "
+                          f"other way round (section 0: {', '.join(map(str, keys))}; section {i}: "
+                          f"{', '.join(map(str, order))}) and its sides cannot be paired by key; place it on a frame "
+                          "facing the same way as section 0's")
+            if start is None or [k for k, _ in rotated] != keys:
+                raise KernelOpError(feature, head).explained(
+                    head, f"loft sections 0 and {i} have the same keys in a different order round their outlines "
+                          f"(section 0: {', '.join(map(str, keys))}; section {i}: {', '.join(map(str, order))}), so "
+                          "their sides cannot be paired by key")
+            cycles[i] = rotated
+    wires = []
+    builder = BRep_Builder()
+    for cycle in cycles:
+        wire = TopoDS_Wire()
+        builder.MakeWire(wire)
+        for _, edge in cycle:
+            builder.Add(wire, edge)
+        wire.Closed(True)
+        wires.append(wire)
+    return wires, keys
+
+
+def _require_paired(feature, head: str, op, face, key, sections: list[SketchFace], i: int, ruled: bool) -> None:
+    """The side OCCT generated from section `i`'s edge `key` joins that
+    key's edge in each section it spans, else `feature-failed`: the
+    builder paired the keys. A ruled loft's side is bounded by the edge
+    of section `i` and of the next (read from the topology: its edges are
+    the sections' own); a smooth loft rebuilds every edge, so its one side
+    per key must be among what the builder's history says each section's
+    `key` edge generated (`Generated(edge)`). Never matched by geometry."""
+    if ruled:
+        bounded = edges_of(face)
+        joined = all(any(s.edges[key].IsSame(e) for e in bounded) for s in (sections[i], sections[i + 1]))
+    else:
+        joined = all(any(FaceKey(face) == FaceKey(g) for g in _faces(op.Generated(s.edges[key]))) for s in sections)
+    if not joined:
+        raise KernelOpError(feature, f"{head}: the side swept from sketch edge {key!r} of section {i} does not join "
+                                     "that key's edge in the sections it spans")
+
+
+def _require_uncrossed(feature, head: str, shape, wires: list, ruled: bool, keyed: bool) -> None:
+    """A loft whose sides cross each other (`BRepAlgoAPI_Check` finds a
+    self-intersection) is `feature-failed`, naming the segment: for a
+    ruled loft of more than two sections, the first pair whose own loft
+    crosses; else the first and last sections. A smooth loft's sides can
+    cross where its sections' corners never would: its B-spline sides
+    overshoot a section (2 x 2, 2 x 2, 2 x 11mm, 2mm apart, bulged 0.056mm
+    past the last: the M2b Task 4 fuzz)."""
+    check = BRepAlgoAPI_Check(shape)
+    if check.IsValid():
+        return
+    statuses = {r.GetCheckStatus() for r in check.Result()}
+    if BOPAlgo_SelfIntersect not in statuses:
+        raise KernelOpError(feature, f"{head}: result is not a valid solid "
+                                     f"({', '.join(sorted(s.name for s in statuses))})")
+    pair = (0, len(wires) - 1)
+    if ruled and len(wires) > 2:
+        for i in range(len(wires) - 1):
+            if not BRepAlgoAPI_Check(_thru(wires[i:i + 2], True, keyed).Shape()).IsValid():
+                pair = (i, i + 1)
+                break
+    if not ruled:  # a smooth loft of 3 or more sections (2 are always ruled)
+        hint = "a smooth loft's sides curve through its sections and can overshoot them: use ruled=True"
+    elif keyed:
+        hint = "a keyed loft pairs each key's edges: turn the sections less, or use sketches with different keys"
+    else:
+        hint = "the sections are too different for the kernel to join"
+    raise KernelOpError(feature, head).explained(
+        head, f"loft sides cross each other between sections {pair[0]} and {pair[1]} ({hint})")
+
+
+def _planar_sides(feature, head: str, shape, caps: set) -> tuple:
+    """`(shape, image_of)`: `shape` with every face but the `caps` that
+    OCCT made as a B-spline yet is planar within `PLANAR` (`_plane_of`)
+    rebuilt as a face on a true `Geom_Plane`, substituted with
+    `BRepTools_ReShape`; `image_of` maps each face of `shape` to its face
+    in the result through the substitution recorded there
+    (`ReShape.Value`), never by geometry (M2b Task 4, controller decision:
+    OCCT's loft sides are always B-splines, so a planar one could not be
+    placed on, drafted, opened by a shell or merged with a coplanar face).
+
+    Every straight edge all of whose faces are then planes (a planar
+    side's every edge, and the cap edges between planar sides) is rebuilt
+    too, as a fresh line between the same vertices, and every face
+    holding one is rebuilt on its plane with the fresh edges: ThruSections
+    gives those edges B-spline rulings and parameter curves on the
+    B-splines, and a thick solid (`Shell`) opening such a plane side
+    silently left the solid whole until they were fresh (measured, M2b
+    Task 4). Other edges (a cap's arc next to a curved side) and faces are
+    kept. Each rebuilt face must hold every edge within `PLANAR` of its
+    plane; the result must be one valid solid whose every face is the
+    image of exactly one face of `shape`; else `feature-failed`."""
+    planes: dict[FaceKey, gp_Pln] = {}
+    splines = set()
+    for face in faces_of(shape):
+        adaptor = BRepAdaptor_Surface(face)
+        if adaptor.GetType() == GeomAbs_Plane:
+            planes[FaceKey(face)] = adaptor.Plane()
+        elif FaceKey(face) not in caps and (plane := _plane_of(face)) is not None:
+            planes[FaceKey(face)] = plane
+            splines.add(FaceKey(face))
+    if not splines:
+        return shape, lambda face: TopoDS.Face(face)
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    fresh: dict[FaceKey, TopoDS_Edge] = {}  # FaceKey only as an IsSame key for the edge
+    touched = set(splines)
+    for i in range(1, ancestors.Extent() + 1):
+        edge = TopoDS.Edge(ancestors.FindKey(i))
+        faces = [FaceKey(TopoDS.Face(f)) for f in shapes_of(ancestors.FindFromIndex(i))]
+        if not all(f in planes for f in faces) or not _straight(edge):
+            continue
+        forward = TopoDS.Edge(edge.Oriented(TopAbs_FORWARD))
+        fresh[FaceKey(edge)] = BRepBuilderAPI_MakeEdge(TopExp.FirstVertex_s(forward),
+                                                       TopExp.LastVertex_s(forward)).Edge()
+        touched.update(faces)
+    reshape = BRepTools_ReShape()
+    for face in faces_of(shape):
+        if FaceKey(face) not in touched:
+            continue
+        new = _plane_face(feature, head, face, planes[FaceKey(face)], fresh)
+        reshape.Replace(face, new)
+    result = reshape.Apply(shape)
+    images = {}
+    for face in faces_of(shape):
+        image = reshape.Value(face)
+        if image.IsNull() or image.ShapeType() != TopAbs_FACE:
+            raise KernelOpError(feature, f"{head}: a side was lost rebuilding the planar sides")
+        images[FaceKey(face)] = TopoDS.Face(image)
+    if {FaceKey(f) for f in images.values()} != {FaceKey(f) for f in faces_of(result)} or \
+            len({FaceKey(f) for f in images.values()}) != len(images):
+        raise KernelOpError(feature, f"{head}: rebuilding the planar sides changed the loft's faces")
+    if not (is_valid(result) and BRepAlgoAPI_Check(result).IsValid() and len(solids_of(result)) == 1
+            and volume(result) > 0):
+        raise KernelOpError(feature, f"{head}: rebuilding the planar sides made an invalid solid")
+    return result, lambda face: images[FaceKey(TopoDS.Face(face))]
+
+
+def _plane_face(feature, head: str, face, plane: gp_Pln, fresh: dict) -> TopoDS_Face:
+    """`face` rebuilt on `plane` (the plane's natural normal is the old
+    surface's, so the face keeps its orientation), its one wire's edges
+    replaced by their `fresh` lines where there is one, each in the same
+    orientation."""
+    forward = TopoDS.Face(face.Oriented(TopAbs_FORWARD))
+    wires = [w for w in _children(forward)]
+    if len(wires) != 1:
+        raise KernelOpError(feature, f"{head}: a loft face to rebuild has {len(wires)} wires, expected 1")
+    old = TopoDS.Wire(wires[0])
+    wire = TopoDS_Wire()
+    builder = BRep_Builder()
+    builder.MakeWire(wire)
+    for child in _children(old):
+        edge = TopoDS.Edge(child)
+        new = fresh.get(FaceKey(edge))
+        builder.Add(wire, edge if new is None else TopoDS.Edge(new.Oriented(edge.Orientation())))
+    wire.Closed(True)
+    wire.Orientation(old.Orientation())
+    make = BRepBuilderAPI_MakeFace(Geom_Plane(plane), wire, True)
+    if not make.IsDone():
+        raise KernelOpError(feature, f"{head}: a planar face could not be rebuilt on its plane")
+    new_face = make.Face()
+    _require_on_plane(feature, head, new_face, plane)
+    for edge in edges_of(new_face):
+        BRepLib.BuildPCurveForEdgeOnPlane_s(edge, new_face)
+    new_face.Orientation(face.Orientation())
+    return new_face
+
+
+def _children(shape) -> list:
+    """`shape`'s direct sub-shapes, each oriented as `shape` uses it."""
+    out, it = [], TopoDS_Iterator(shape)
+    while it.More():
+        out.append(it.Value())
+        it.Next()
+    return out
+
+
+def _straight(edge) -> bool:
+    """Whether `edge` is a straight segment between its ends: a line, or
+    a curve whose points (9 along it) lie within `PLANAR` of its chord."""
+    curve = BRepAdaptor_Curve(edge)
+    if curve.GetType() == GeomAbs_Line:
+        return True
+    t0, t1 = curve.FirstParameter(), curve.LastParameter()
+    a, b = curve.Value(t0), curve.Value(t1)
+    chord = gp_Vec(a, b)
+    length = chord.Magnitude()
+    if length < 1e-9:
+        return False
+    for k in range(1, 8):
+        p = curve.Value(t0 + (t1 - t0) * k / 8)
+        if gp_Vec(a, p).Crossed(chord).Magnitude() / length > PLANAR:
+            return False
+    return True
+
+
+def _plane_of(face) -> gp_Pln | None:
+    """The plane a B-spline face lies in, within `PLANAR`, or None: the
+    plane through the surface's point at the middle of its face's
+    parameter range, normal to it there (so the face keeps its
+    orientation), when every pole of the surface lies within `PLANAR` of
+    it (a non-rational B-spline, or one with positive weights, lies in its
+    poles' convex hull, so the whole surface does). Poles, not
+    `GeomLib_IsPlanarSurface`, whose fit reported a bilinear patch whose
+    poles are coplanar to 1e-15mm as off its plane by 1e-7 to 1e-6mm."""
+    adaptor = BRepAdaptor_Surface(face, False)
+    if adaptor.GetType() != GeomAbs_BSplineSurface:
+        return None
+    spline = adaptor.BSpline()
+    rational = spline.IsURational() or spline.IsVRational()
+    poles = []
+    for i in range(1, spline.NbUPoles() + 1):
+        for j in range(1, spline.NbVPoles() + 1):
+            if rational and spline.Weight(i, j) <= 0:
+                return None
+            poles.append(spline.Pole(i, j))
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    props = GeomLProp_SLProps(spline, (u0 + u1) / 2, (v0 + v1) / 2, 1, 1e-9)
+    if not props.IsNormalDefined():
+        return None
+    plane = gp_Pln(props.Value(), props.Normal())
+    if any(plane.Distance(p) > PLANAR for p in poles):
+        return None
+    return plane
+
+
+def _require_on_plane(feature, head: str, face, plane: gp_Pln) -> None:
+    for edge in edges_of(face):
+        curve = BRepAdaptor_Curve(edge)
+        t0, t1 = curve.FirstParameter(), curve.LastParameter()
+        for k in range(9):
+            if plane.Distance(curve.Value(t0 + (t1 - t0) * k / 8)) > PLANAR:
+                raise KernelOpError(feature, f"{head}: a side OCCT reports planar strays from its plane")

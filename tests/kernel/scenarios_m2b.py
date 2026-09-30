@@ -311,8 +311,9 @@ CASES = {c.name: c for c in (
     Case("revolve.start", tube_revolve, lambda f: Tag(f, "start"), _revolve_start),
     Case("revolve.side[0]", tube_revolve, lambda f: Tag(f, "side", key=0), _revolve_annulus),
     Case("loft.end", rect_loft, lambda f: Tag(f, "end"), _loft_end),
-    Case("loft.side[+u]", rect_loft, lambda f: Tag(f, "side", key="+u"), _loft_side, sweep=20, bspline=True,
-         shell_opens=False),
+    # OCCT makes it a B-spline; `sweeps.loft` rebuilds it as a plane (M2b Task 4), so it merges with a
+    # coplanar face and a shell opens it at every size
+    Case("loft.side[+u]", rect_loft, lambda f: Tag(f, "side", key="+u"), _loft_side, sweep=20),
     Case("split.below(end)", split_box, lambda f: Tag("cut_plane", "below", Tag(f, "end")), _split_piece,
          scope=lambda f: Tag(f, "end"), shell_opens=False),
     Case("draft.faces", drafted_box, lambda f: Tag("draft", "faces"), _drafted),

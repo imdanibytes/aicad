@@ -23,7 +23,7 @@ from aicad.refs.tags import Tag
 from tests.kernel.invariants import (
     assert_all_faces_tagged, assert_frames_on_faces, assert_keyed_sides_on_edge_planes, assert_no_tool_start,
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
-    assert_revolved_sides, assert_tapered_sides, assert_volume, material_over_opening,
+    assert_loft_caps, assert_revolved_sides, assert_tapered_sides, assert_volume, material_over_opening,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -35,7 +35,8 @@ _SPIN = mate_transform(
 
 size = st.floats(10, 60)
 frac = st.floats(0.2, 0.8)
-op_choice = st.sampled_from(["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve"])
+op_choice = st.sampled_from(
+    ["hole", "boss", "fillet", "chamfer", "shell", "prism", "pocket", "taper", "revolve", "loft"])
 SKETCHES = ("rect", "circle", "slot", "hexagon", "d_shape", "points")
 
 
@@ -169,6 +170,29 @@ def revolve_of(part, u, v, amount, pick):
     return sketch_face("polygon", {"points": points}, at), axis, 0.0, angle
 
 
+def loft_of(part, u, v, amount, pick):
+    """What a "loft" step joins, or None: from a planar tag's face frame
+    (by `pick`, offset by `u`, `v`, as a "prism" step's sketch), a rect
+    (sizes from `amount`) to, `1 + amount` out along the face's n, a rect
+    scaled 0.5 to 1.5 and turned 0, 20, 40 or 60deg, or a circle (all by
+    `pick`). Returns `(sections, keyed)`."""
+    tags = planar_tags(part)
+    if not tags:
+        return None
+    k = abs(pick)
+    tag = tags[k % len(tags)]
+    frame = part.frames.get(tag) or face_frame(part.table.faces_with(tag)[0].face)
+    at = Frame(frame.point(10 * (u - 0.5), 10 * (v - 0.5)), frame.u, frame.v, frame.n)
+    du, dv = 2 + amount, 1.5 + amount
+    first = sketch_face("rect", {"du": du, "dv": dv}, at)
+    top = at.moved_along(1 + amount)
+    if (k // 7) % 5 == 4:
+        return [first, sketch_face("circle", {"r": min(du, dv) / 2}, top)], False
+    scale = 0.5 + 0.25 * ((k // 35) % 5)
+    turned = top.turned(20.0 * ((k // 7) % 4))
+    return [first, sketch_face("rect", {"du": du * scale, "dv": dv * scale}, turned)], True
+
+
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
     name = f"{op}{i}"
@@ -194,6 +218,12 @@ def apply(part, i, op, u, v, amount, pick):
             return None, None
         sf, axis, offset, angle = step
         return fuse(part, sweeps.revolve(name, sf, axis, angle, offset=offset), name), "up"
+    if op == "loft":
+        step = loft_of(part, u, v, amount, pick)
+        if step is None:
+            return None, None
+        sections, keyed = step
+        return fuse(part, sweeps.loft(name, sections, False, keyed=keyed), name), "up"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -258,6 +288,9 @@ def run_program(program) -> int:
         if op == "revolve":
             sf, axis, offset, angle = revolve_of(part, u, v, amount, pick)
             assert_revolved_sides(after, sf, f"{op}{i}", axis, offset, angle)
+        if op == "loft":
+            sections, _ = loft_of(part, u, v, amount, pick)
+            assert_loft_caps(after, f"{op}{i}", sections[0].frame, sections[-1].frame)
         part = after
         completed += 1
     return completed
@@ -359,6 +392,14 @@ REGRESSIONS = {
     "revolve_merged_with_a_twin": (
         (10.0, 10.0, 10.0), [("revolve", 0.25, 0.21875, 1.0, 126), ("revolve", 0.25, 0.25, 1.0, 126)],
     ),
+    # M2b lofts (pick 0: a rect to a half rect on base.back; 7: to a rect turned 20deg; 28: to a circle;
+    # 45: to a rect 0.75 as big turned 20deg; 106: 1.25 times as big turned 60deg), each from a planar
+    # face outward, fused.
+    "loft_rects_and_circles_baseline": (
+        (30.0, 30.0, 20.0),
+        [("loft", 0.5, 0.5, 1.5, 0), ("loft", 0.5, 0.5, 1.5, 7), ("loft", 0.5, 0.5, 1.5, 28),
+         ("loft", 0.5, 0.5, 1.5, 45), ("loft", 0.5, 0.5, 1.5, 106)],
+    ),
     "boss_hole_chamfer_baseline": (
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 0)],
@@ -375,7 +416,7 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "boss_hole_chamfer_baseline", "pocket_under_a_boss_keeps_tool_start",
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
-            "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin"]
+            "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)

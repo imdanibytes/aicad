@@ -61,6 +61,9 @@ def _every_op():
     runs.append(("loft", "keyed", sweeps.loft("keyed", sections, True, keyed=True)))
     mixed = [sections[0], sketch_face("circle", {"r": 2}, Frame((0.0, 0.0, 5.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))]
     runs.append(("loft", "mixed", sweeps.loft("mixed", mixed, False, keyed=False)))
+    funnel = [sketch_face("rect", {"du": 8, "dv": 8}, face_frame(top)),
+              sketch_face("rect", {"du": 4, "dv": 4}, face_frame(top).moved_along(-4))]
+    runs.append(("loft_cut", "funnel", ops.loft_cut(base, funnel, False, "funnel", keyed=True)))
     side = [("box.right", base.ref("box", "right"))]
     runs.append(("split", "split", faceops.split_faces(base, side, Frame((0.0, 0.0, 4.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "split")))
     runs.append(("draft", "draft", faceops.draft(base, side, 3, Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "draft")))

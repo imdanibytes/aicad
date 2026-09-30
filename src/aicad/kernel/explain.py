@@ -267,3 +267,35 @@ def explain_narrow(sf, depth: float, taper: float, through: bool = False) -> str
                 "the kernel's draft could not follow it")
     return (f"taper {taper:g}deg widens a {_length(start)} section to {_length(end)} ({end / start:.3g} times) "
             f"at {_length(depth)} from its start: the kernel's draft could not follow it")
+
+
+# --- loft --------------------------------------------------------------------------------------
+
+# How close (mm) two loft sections may come: closer, they share a plane (their normals parallel) or
+# touch (spec §5.5, M2b Task 4).
+LOFT_GAP = 1e-6
+
+
+def explain_loft(sections) -> str | None:
+    """Why a loft through the sections `sf` (`SketchFace`s, in order)
+    cannot be built, naming the first pair at fault (spec §5.5): two in one
+    plane (parallel normals, their origins under `LOFT_GAP` apart along
+    the normal): `loft sections 0 and 1 share a plane`; two whose faces
+    touch or cross (`BRepExtrema_DistShapeShape` under `LOFT_GAP`): `loft
+    sections 1 and 2 cross`; a pair whose distance OCCT cannot measure is
+    named as such (refused, not guessed). None when no pair does."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    for i, a in enumerate(sections):
+        for j in range(i + 1, len(sections)):
+            b = sections[j]
+            n = a.frame.n
+            parallel = _dot(_cross(n, b.frame.n), _cross(n, b.frame.n)) ** 0.5 < 1e-9
+            if parallel and abs(_dot(_sub(b.frame.origin, a.frame.origin), n)) < LOFT_GAP:
+                return f"loft sections {i} and {j} share a plane"
+            dist = BRepExtrema_DistShapeShape(a.face, b.face)
+            if not dist.IsDone():  # refused, not guessed
+                return f"the distance between loft sections {i} and {j} could not be measured"
+            if dist.Value() < LOFT_GAP:
+                return f"loft sections {i} and {j} cross"
+    return None

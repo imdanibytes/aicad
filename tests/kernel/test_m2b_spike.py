@@ -514,13 +514,17 @@ def _thru(sections, ruled, compat):
 
 @pytest.mark.parametrize("ruled", [True, False])
 def test_loft_sides_are_bsplines_ruled_or_not(ruled):
-    """Even a 2-section rect -> rect loft's (planar) sides are B-splines,
-    ruled or smooth, with the same volume: a loft side gets no plane
-    frame, and a coplanar face never merges with it (Task 4)."""
+    """Even a 2-section rect -> rect loft's (planar) sides are B-splines
+    from OCCT, ruled or smooth, with the same volume. Since M2b Task 4
+    `sweeps.loft` rebuilds each planar one as a true plane, with the
+    face-frame rule's frame (the controller's decision on this finding)."""
+    raw = _thru([square(40, 0), square(20, 30)], ruled, False).Shape()
+    assert sorted(surface(f) for f in faces_of(raw)) == ["BSplineSurface"] * 4 + ["Plane"] * 2
+    assert volume(raw) == pytest.approx(28000)
     lo = sweeps.loft("l", [square(40, 0), square(20, 30)], ruled=ruled, keyed=True)
-    assert {surface(f) for f in faces(lo, "l", "side")} == {"BSplineSurface"}
-    assert volume(lo.shape) == pytest.approx(28000)
-    assert not any(t.role == "side" for t in lo.frames)
+    assert {surface(f) for f in faces(lo, "l", "side")} == {"Plane"}
+    assert volume(lo.shape) == pytest.approx(28000, rel=1e-12)
+    assert {t.key for t in lo.frames if t.role == "side"} == {"+u", "-u", "+v", "-v"}
 
 
 def test_loft_turned_30_keeps_the_keys():

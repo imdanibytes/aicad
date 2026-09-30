@@ -18,7 +18,7 @@ Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Revolve, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Loft, Revolve, Shell
 from aicad.core.graph import Feature
 from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
@@ -27,7 +27,7 @@ from aicad.paths import _derived_roles
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Holes, Fillet, Chamfer, Shell)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
@@ -40,6 +40,8 @@ METHODS = {
     Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)",
     Revolve: ("axis: the line along the sketch's u or v through its origin, moved offset across; the sketch lies on "
               "one side of it; start and end only when angle < 360deg; an edge on the axis sweeps no face"),
+    Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
+           "(rect -> rect), else only side; a 2-section loft is ruled"),
 }
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
@@ -136,7 +138,7 @@ def _roles(cls: type[Feature]) -> list[str]:
     sketch is fixed (a Box), `side[key]` where it is not (an Extrude)."""
     if cls in _SAMPLES:
         return _sample(cls).role_names()
-    return [f"{r}[key]" if r == "side" and issubclass(cls, (Extrude, Revolve)) else r for r in cls.ROLES]
+    return [f"{r}[key]" if r == "side" and issubclass(cls, (Extrude, Revolve, Loft)) else r for r in cls.ROLES]
 
 
 def _aliases(cls: type[Feature]) -> list[tuple[str, str]]:

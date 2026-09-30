@@ -128,7 +128,7 @@ def test_random_revolves_are_valid_tagged_and_pappus(case):
 def _near_a_limit(points, axis, offset, angle):
     """The words a refusal may use when the case is near one of the
     kernel's limits (empty when it is near none): an angle within 1e-8 rad
-    of a whole turn; an edge within 1e-2 rad of parallel or square to the
+    of a whole turn; an edge within 1e-3 rad of parallel or square to the
     axis but not exactly (OCCT sweeps it as a cylinder or a plane); an edge
     within 1e-3mm of the axis but not on it (OCCT sweeps nothing from it)."""
     why = []
@@ -139,9 +139,9 @@ def _near_a_limit(points, axis, offset, angle):
         ra, rb = abs(a[k] - offset), abs(b[k] - offset)
         za, zb = a[1 - k], b[1 - k]
         tilt = math.atan2(abs(rb - ra), abs(zb - za))
-        if 0 < tilt < 1e-2:
+        if 0 < tilt < 1e-3:
             why.append("off parallel")
-        if 0 < math.pi / 2 - tilt < 1e-2:
+        if 0 < math.pi / 2 - tilt < 1e-3:
             why.append("off square")
         if 0 < max(ra, rb) < 1e-3:
             why.append("without being on it")

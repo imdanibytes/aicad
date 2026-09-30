@@ -434,6 +434,133 @@ def _mm(value: float) -> str:
     return f"{round(value, 9) + 0.0:g}mm"
 
 
+def _same_keys(a: tuple, b: tuple) -> bool:
+    """Whether two sketches' edge keys are the same keys, by value and
+    type (`0` is not `"0"`), whatever their order."""
+    return len(a) == len(b) and {(type(k), k) for k in a} == {(type(k), k) for k in b}
+
+
+class Loft(Feature):
+    """A solid through two or more placed sketches, in order (spec §3.4).
+
+    Each section is a `Sketch` placed with `.on()` or `.at()` (unplaced: on
+    the owner's origin), in its own frame, turn included. A section is one
+    placed sketch: to repeat a loft, pattern a part holding it.
+
+    An add (`cut=False`) is fused to the body; a cut (`cut=True`) removes
+    the loft from it, and its faces are the pocket's (derived: no nominal
+    frame). `ruled=True` joins each pair of sections with straight
+    rulings; a two-section loft is always ruled (the same solid).
+
+    Faces: `start` (the first section), `end` (the last), `side`. When
+    every section has the same edge keys (`keyed`: rect → rect, hexagon →
+    hexagon, circle → circle), `side[key]` is the face (one per segment of
+    a ruled loft) swept by that key's edges; otherwise the sides are only
+    `side`, and `side[key]` is `unknown-role` saying why."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, sections: list, ruled: bool = False, cut: bool = False):
+        super().__init__()
+        src = self._source
+        if not isinstance(sections, (list, tuple)):
+            raise ModelError(f"Loft sections must be a list of placed Sketches, got a {type(sections).__name__}",
+                             code="bad-feature-args", source=src)
+        for i, section in enumerate(sections):
+            if isinstance(section, SketchPath):
+                raise section.not_closed(src)
+            if not isinstance(section, Sketch):
+                raise ModelError(f"Loft section {i} must be a Sketch, got a {type(section).__name__}",
+                                 code="bad-feature-args", source=src)
+        if len(sections) < 2:
+            raise ModelError(f"a Loft needs at least 2 sections, got {len(sections)}", code="bad-feature-args",
+                             source=src)
+        for flag, value in (("ruled", ruled), ("cut", cut)):
+            if not isinstance(value, bool):
+                raise ModelError(f"Loft {flag}= must be True or False, got {value_text(value)}",
+                                 code="bad-feature-args", source=src)
+        for section in sections:
+            _one_placement(section, src)
+        self.sections = tuple(sections)
+        self.ruled = ruled
+        self.cut = cut
+
+    @property
+    def keyed(self) -> bool:
+        """Whether every section has the same edge keys (by value and type;
+        circles' `()` counts), so its sides are named by key."""
+        first = self.sections[0].keys
+        return all(_same_keys(first, s.keys) for s in self.sections[1:])
+
+    @property
+    def keys(self) -> tuple:
+        """The sections' shared edge keys when `keyed` (the first section's
+        order), else ()."""
+        return tuple(self.sections[0].keys) if self.keyed else ()
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        return super().__getattr__(name)
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"a Loft has no .{method}(): place its sections instead, as in "
+            "Loft([Sketch.rect(...).on(face), Sketch.rect(...).at(x, y, z)])",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for a Loft: place its sections (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Loft: place its sections (`Sketch.rect(...).at(x, y, z)`)."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Loft: pattern a part holding it (`Part(...).at_each(poses)`)."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        """`side[key]`: the side swept by the sections' edges `key`, or
+        `unknown-role` for a key they do not all have, saying why."""
+        if not self.keyed:
+            listed = "; ".join(f"section {i} {s.kind}: {', '.join(map(str, s.keys)) or 'none'}"
+                               for i, s in enumerate(self.sections))
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)}: its sections have different keys ({listed}), so "
+                "its sides are only side", source=caller_source())
+        keys = self.keys
+        if not keys:
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)}: its sections are circles, with one side: use side",
+                source=caller_source())
+        if not any(type(k) is type(key) and k == key for k in keys):
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)} (keys: {', '.join(map(str, keys))})",
+                source=caller_source())
+        return Ref(self, "side", key=key, index=index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.keys] or ["side"]
+        return ["start", "end", *sides]
+
+    def inputs(self) -> list[Ref]:
+        return [r for section in self.sections for r in _targets(self, section.placement)]
+
+
+def _one_placement(section: Sketch, source: str | None) -> None:
+    """A Loft section placed `.at_each()` or `.on(pattern)` is
+    `bad-feature-args`: a loft is never a feature pattern."""
+    placement = section.placement
+    if placement is not None and placement.count is not None:
+        raise ModelError(
+            "a Loft section is one placed sketch; to repeat a loft, put it in a Part and pattern the part "
+            "(Part(...).at_each(poses))", code="bad-feature-args", source=source,
+        )
+
+
 class Placed(Extrude, Placeable):
     """The shared base of `Box` and `Cylinder`: an `Extrude` of a fixed sketch, placed like a feature (spec §3.3,
     §3.4): without a placement it sits on the owner's origin, centred;

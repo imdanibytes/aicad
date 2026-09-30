@@ -491,11 +491,12 @@ def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
     every instance): a Box's or Cylinder's declared names (its aliases,
     which messages show), an operation's `start`, `end` and each keyed side
     (`side` of a circle), else its declared roles."""
-    from aicad.core.features import Extrude, Revolve
+    from aicad.core.features import Extrude, Loft, Revolve
 
-    if getattr(type(feature), "ALIASES", None) or not isinstance(feature, (Extrude, Revolve)):
+    if getattr(type(feature), "ALIASES", None) or not isinstance(feature, (Extrude, Revolve, Loft)):
         return [Ref(feature, role, index=index) for role in type(feature).ROLES]
-    sides = [Ref(feature, "side", key=k, index=index) for k in feature.sketch.keys] or [
+    keys = feature.keys if isinstance(feature, Loft) else feature.sketch.keys
+    sides = [Ref(feature, "side", key=k, index=index) for k in keys] or [
         Ref(feature, "side", index=index)]
     if isinstance(feature, Revolve) and feature.full:  # a whole turn has no start or end
         return sides

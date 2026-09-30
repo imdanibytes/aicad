@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Revolve, Shell, _EdgeFeature
+from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Loft, Revolve, Shell, _EdgeFeature
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
@@ -34,7 +34,7 @@ from aicad.kernel.frames import (
 )
 from aicad.kernel.ops import (
     DERIVED_ROLES, _instance_named, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes,
-    moved, revolve_cut, shell,
+    loft_cut, moved, revolve_cut, shell,
 )
 from aicad.kernel import sweeps
 from aicad.kernel.sketch import sketch_face
@@ -227,6 +227,8 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (a cut Extrude's start is its opening, which has no face)"
         if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
             return "never produced (the cap is the groove's opening, which has no face)"
+        if isinstance(feature, Loft) and feature.cut and role in ("start", "end"):
+            return "never produced (the cap is the pocket's opening, which has no face)"
         return f"never produced ({feature} made no {ref.role} face)"
     cause = faces.cause
     if (cause is feature and isinstance(feature, Revolve) and role == "side" and ref.key is not None
@@ -462,14 +464,14 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut"}
+                Revolve: "revolve_cut", Loft: "loft_cut"}
 
 
 def _derived_op(feature) -> str | None:
-    """The derived op that evaluates `feature`, or None: an add `Extrude`
-    or `Revolve` makes primitive faces, a cut one derived faces
-    (`extrude_cut`, `revolve_cut`)."""
-    if isinstance(feature, (Extrude, Revolve)) and not feature.cut:
+    """The derived op that evaluates `feature`, or None: an add `Extrude`,
+    `Revolve` or `Loft` makes primitive faces, a cut one derived faces
+    (`extrude_cut`, `revolve_cut`, `loft_cut`)."""
+    if isinstance(feature, (Extrude, Revolve, Loft)) and not feature.cut:
         return None
     return _DERIVED_OPS.get(type(feature))
 
@@ -540,8 +542,10 @@ def placement_frame(
     return base.placed(placement.offset, placement.lift, placement.turn)
 
 
-def _sketch_face(feature: "Extrude | Revolve", frame: Frame):
-    sketch = feature.sketch
+def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None):
+    """The face of `feature`'s sketch (or of `sketch`, a loft section) in
+    `frame`; a failure to build it is the feature's `KernelOpError`."""
+    sketch = feature.sketch if sketch is None else sketch
     try:
         return sketch_face(sketch.kind, sketch.dims, frame, owner=str(feature))
     except AicadError as err:
@@ -715,6 +719,25 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
     return body
 
 
+def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Loft` (spec §3.4): each section's face built in its own placement
+    frame (turn included), on the body as it is before the loft; an add
+    fused to the body, a cut cut from it (`ops.loft_cut`). A loft is never
+    a feature pattern (its repetition is a part pattern)."""
+    if feature.cut and body is None:
+        raise ModelError(
+            "a cut Loft needs an existing body to cut into", path=feature.path, code="needs-body",
+            source=feature._source,
+        )
+    sections = [_sketch_face(feature, placement_frame(body, datums, s.placement, feature, roles), s)
+                for s in feature.sections]
+    if feature.cut:
+        return loft_cut(body, sections, feature.ruled, feature, keyed=feature.keyed)
+    new = sweeps.loft(feature, sections, feature.ruled, keyed=feature.keyed)
+    record_roles(roles, new, feature)
+    return new if body is None else fuse(body, new, feature)
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
            roles: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
@@ -728,6 +751,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_extrude(feature, body, datums, roles)
     if isinstance(feature, Revolve):
         return _apply_revolve(feature, body, datums, roles)
+    if isinstance(feature, Loft):
+        return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if not feature.pattern:

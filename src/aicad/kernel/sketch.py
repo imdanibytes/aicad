@@ -255,3 +255,21 @@ def closing_depth(sf: SketchFace, taper: float) -> float | None:
         return None
     t = math.tan(math.radians(taper))
     return sf.inradius / t if t > 0 else math.inf  # a taper so small its tangent underflows never closes
+
+
+def check_sections(feature, sections: list[SketchFace]) -> None:
+    """Refuse a loft through `sections` before it is built (spec §5.5):
+    two sections in one plane, or two whose faces touch or cross, are
+    `feature-failed`, the cause naming both (`explain.explain_loft`: `loft
+    sections 0 and 1 share a plane`, `loft sections 1 and 2 cross`).
+    `sweeps` re-exports it."""
+    from aicad.kernel.explain import explain_loft  # explain imports this module
+    from aicad.kernel.tagged import KernelOpError
+
+    head = "loft failed"
+    try:
+        cause = explain_loft(sections)
+    except Exception as err:
+        raise KernelOpError(feature, f"{head}: its sections could not be compared") from err
+    if cause:
+        raise KernelOpError(feature, head).explained(head, cause)

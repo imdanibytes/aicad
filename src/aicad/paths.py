@@ -38,7 +38,7 @@ import difflib
 import re
 
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Revolve, Shell, _EdgeFeature
+from aicad.core.features import Extrude, Loft, Revolve, Shell, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -205,9 +205,14 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
         return Ref(feature, name, index=index)
-    if name != "side" or not isinstance(feature, (Extrude, Revolve)):
+    if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft)):
         raise _NotThere(f"{owner}.{name} takes no [...]: only an operation's side takes a key, as in side[+u]")
-    keys = feature.sketch.keys
+    if isinstance(feature, Loft) and not feature.keyed:
+        raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections have different keys, so its sides are "
+                        "only side")
+    keys = feature.keys if isinstance(feature, Loft) else feature.sketch.keys
+    if isinstance(feature, Loft) and not keys:
+        raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections are circles, with one side: use side")
     if not keys:
         raise _NotThere(f"{owner}.side has no key {bracket!r}: a circle has one side: use side")
     key = next((k for k in keys if str(k) == bracket), None)

@@ -918,6 +918,26 @@ def revolve_cut(
     return result
 
 
+def loft_cut(target: TaggedShape, sections: list[SketchFace], ruled: bool, feature: Hashable, *,
+             keyed: bool) -> TaggedShape:
+    """A lofted pocket: the loft through `sections` (`sweeps.loft`, built
+    exactly as an add is) cut from `target` (spec §3.4). The tool's
+    `side[key]` (plain `side` unkeyed), `start` and `end` become the
+    pocket's faces where they lie in material; they are derived faces
+    (`DERIVED_ROLES["loft_cut"]`: no nominal frame, anchored at their
+    centroid). A cap left with no face (it lay on the body's surface, the
+    opening, or outside it) is dropped from the history, as `extrude_cut`'s
+    opening is (`_unmade`): never produced. A loft is never a pattern (a
+    repeated loft is a part pattern), so there is one tool."""
+    from aicad.kernel import sweeps  # sweeps builds on this module
+
+    tool = sweeps.loft(feature, sections, ruled, keyed=keyed)
+    result = cut(target, TaggedShape(tool.shape, tool.table), feature)  # no frames: a pocket's faces are derived
+    for role in ("start", "end"):
+        result = _unmade(result, Tag(feature, role))
+    return result
+
+
 @contextmanager
 def _through_narrowed(pockets, depth, taper, reaches: dict, head: str):
     """A tapered through cut whose boolean fails with some instance's tool

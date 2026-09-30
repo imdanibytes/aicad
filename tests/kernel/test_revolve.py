@@ -989,6 +989,44 @@ def test_an_edge_a_hair_off_the_axis_is_refused():
     assert "sketch edge 0 lies within 0.0001mm of the revolve axis without being on it" in err.cause
 
 
+@pytest.mark.parametrize(("pts", "off"), [
+    ([(1e-7, 0), (10, 0), (10, 20), (1e-7, 20)], 1e-7),  # edge 3 along the axis, 1e-7mm off it
+    ([(0, 0), (10, 0), (10, 20), (1e-6, 20)], 1e-6),  # edge 3 from on the axis to 1e-6mm off
+    ([(0, 0), (10, 0), (10, 20), (3e-6, 20)], 3e-6),
+    ([(0, 0), (10, 0), (10, 20), (1e-5, 20)], 1e-5),
+    ([(0, 0), (10, 0), (10, 20), (3e-5, 20)], 3e-5),
+])
+def test_an_edge_a_hair_off_the_axis_that_fails_the_sweep_says_so(pts, off):
+    """OCCT's MakeRevol itself fails (or raises) for these (the M2b Task 3
+    review): the refusal still names the edge, not a bare failure."""
+    err = _limit(pts)
+    assert err.cause == (f"sketch edge 3 lies within {off:.2g}mm of the revolve axis without being on it, and the "
+                         "kernel sweeps no face from it; put it on the axis, or move it clear")
+
+
+def test_a_near_whole_turn_names_the_angle_it_was_given():
+    err = _limit(SQUARE, angle=359.99999999999994)
+    assert str(err).startswith("axial.body: revolve angle=359.99999999999994deg failed: ")
+    assert "angle=360deg" not in str(err)
+
+
+@pytest.mark.parametrize("ratio", [40, 200])
+@pytest.mark.parametrize("length", [1, 20, 100])
+@pytest.mark.parametrize("mode", ["off parallel", "off square"])
+def test_a_one_in_40_or_200_taper_is_a_cone(ratio, length, mode):
+    """An edge tapered 1:40 or 1:200 from parallel (square) to the axis
+    sweeps its cone, with Pappus's volume: well clear of where OCCT rounds
+    it to a cylinder (plane), so the fuzz's leeway is 1e-3 rad."""
+    if mode == "off parallel":
+        pts, key = [(0, 0), (5, 0), (5 + length / ratio, length), (0, length)], 1
+    else:
+        pts, key = [(0, 0), (length, length / ratio), (length, 5), (0, 5)], 0
+    p = part(lambda s: Revolve(Sketch.polygon(points=[P(*q) for q in pts]).on(s.axial)))
+    built = evaluate(p)
+    assert kind(one(built, p.body.side[key])) == "cone"
+    assert volume(built.body.shape) == pytest.approx(pappus(pts, 360), rel=1e-9)
+
+
 def test_a_revolves_tags_survive_the_cache_round_trip():
     """Every tag, the on-axis side known with no face, the cap frames and
     each role's recorded normal come back from the cache as they went in."""

@@ -353,3 +353,31 @@ def assert_revolved_sides(result, sf, feature, axis, offset, angle, tol=1e-6):
                 dist = _sub(off, tuple(_dot(off, direction) * c for c in direction))
                 assert _dot(dist, dist) ** 0.5 <= tol * max(1.0, *map(abs, p)), (
                     f"{feature}.side[{key}]: vertex {p} turned back to {back} is off its edge's line")
+
+
+def assert_loft_caps(result, feature, first, last, tol=1e-6):
+    """A loft's `start` faces lie on its first section's plane (`first`, a
+    frame) and its `end` faces on its last's (`last`), every vertex within
+    `tol`, each facing out of the loft, away from the solid it came from:
+    `end` along its section's n toward which the loft ran, `start` against
+    its own. Written for a loft whose sections run along their frames' +n
+    (the ops fuzz's, from a face outward); from the frames alone."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    from aicad.refs.tags import Tag
+
+    for role, frame, sign in (("start", first, -1), ("end", last, 1)):
+        for key in result.table.faces_with(Tag(feature, role)):
+            assert is_planar(key.face), f"{feature}.{role} is curved"
+            n = plane_normal(key.face)
+            assert _dot(n, frame.n) == pytest.approx(sign, abs=1e-9), f"{feature}.{role} faces {n}"
+            explorer = TopExp_Explorer(key.face, TopAbs_VERTEX)
+            while explorer.More():
+                q = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
+                p = (q.X(), q.Y(), q.Z())
+                explorer.Next()
+                off = _dot(_sub(p, frame.origin), frame.n)
+                assert abs(off) <= tol * max(1.0, *map(abs, p)), f"{feature}.{role}: vertex {p} is {off} off its plane"

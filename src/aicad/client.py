@@ -23,7 +23,12 @@ build that hangs, costs one worker process and never the caller:
   signal, `worker-exit` for an ordinary exit (`os._exit()` in user code).
   The next request starts a new worker.
 - If a request takes longer than `timeout` seconds, the worker is killed
-  and the reply is a `kernel-timeout` error, named the same way.
+  with everything it started (it runs in its own process group,
+  `kill_tree`) and the reply is a `kernel-timeout` error, named the same
+  way. OpenCascade can spin forever in native code, so each request also
+  tells the worker to end itself `WATCHDOG_GRACE` seconds after that
+  (`"timeout"`, `aicad.worker`): a worker whose client died mid-request
+  never runs on.
 - `cancel()`, from any thread, kills the worker under the request in
   flight, which returns a `cancelled` error, named the same way.
 
@@ -47,6 +52,10 @@ KERNEL_CRASH = "kernel-crash"
 KERNEL_TIMEOUT = "kernel-timeout"
 WORKER_EXIT = "worker-exit"
 CANCELLED = "cancelled"
+
+# A worker ends itself this long after its client's timeout (the request's
+# `"timeout"` field): only a worker whose client is gone ever gets there.
+WATCHDOG_GRACE = 10.0
 
 
 class WorkerError(AicadError):
@@ -137,7 +146,7 @@ class WorkerClient:
         try:
             proc = subprocess.Popen(
                 [self.python, "-m", "aicad.worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=self.stderr, env=env, bufsize=0,
+                stderr=self.stderr, env=env, bufsize=0, start_new_session=True,  # its own group: `kill_tree`
             )
         except OSError as err:
             raise WorkerError(f"cannot start the build worker ({self.python}): {err}") from err
@@ -165,7 +174,7 @@ class WorkerClient:
         if proc is None:
             return None
         if kill:
-            proc.kill()
+            kill_tree(proc)
         else:
             try:
                 proc.stdin.close()
@@ -174,7 +183,7 @@ class WorkerClient:
             try:
                 return worker_returncode(proc.wait(timeout=10))
             except subprocess.TimeoutExpired:
-                proc.kill()
+                kill_tree(proc)
         return worker_returncode(proc.wait())
 
     def close(self) -> None:
@@ -197,10 +206,7 @@ class WorkerClient:
                 return False
             self._cancelled = self._inflight  # first, so the EOF the kill causes reads as cancelled
             self._killed = proc
-            try:
-                proc.kill()
-            except OSError:
-                pass
+            kill_tree(proc)
             return True
 
     def __enter__(self) -> "WorkerClient":
@@ -244,7 +250,7 @@ class WorkerClient:
         with self._cancel_lock:
             self._inflight, self._cancelled = request_id, None
         try:
-            self._send({"id": request_id, **message})
+            self._send({"id": request_id, **message, "timeout": self.timeout + WATCHDOG_GRACE})
             deadline = time.monotonic() + self.timeout
             last = None
             while True:
@@ -311,7 +317,7 @@ class WorkerClient:
         request, it returns `cancelled`, even when the worker had just
         answered. A malformed request (or an `id` or `action` in `params`),
         or a bug in aicad, raises `WorkerError`."""
-        for key in ("id", "action"):
+        for key in ("id", "action", "timeout"):
             if key in params:
                 raise WorkerError(f"{key!r} is not a param: the client sets the request's {key}")
         with self._lock:
@@ -394,6 +400,22 @@ class WorkerClient:
 _EOF = object()
 _TIMEOUT = object()
 _CANCELLED = object()
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill `proc` and every process it started: `proc` leads its own
+    process group (`start_new_session=True`), so the group is killed,
+    stragglers too once `proc` itself has gone. A process already gone is
+    fine."""
+    if sys.platform != "win32":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:

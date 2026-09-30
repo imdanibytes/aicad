@@ -433,9 +433,9 @@ def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: b
     one face per segment of a ruled loft, one face in all for a smooth one.
     Each such face must join that key's edges in the sections it spans
     (`_require_paired`); a keyed section facing the other way along the
-    loft (its keys running the other way round) is refused. Circles (keyed, with no keys) have their
-    seams lined up (`_aligned_circles`): a circle has no key to pair, and
-    its seam's position must not twist the loft. Without `keyed`, OCCT
+    loft (its keys running the other way round) is refused. Every circle
+    section has its seam lined up (`_aligned_circles`): a circle has no key
+    to pair, and its seam's position must not twist the loft. Without `keyed`, OCCT
     matches the wires itself and every face `Generated` from any section
     edge is plain `side`.
 
@@ -457,11 +457,11 @@ def loft(feature: Hashable, sections: list[SketchFace], ruled: bool, *, keyed: b
     check_sections(feature, sections)
     ruled = ruled or len(sections) == 2
     with _kernel_errors(feature, head):
-        built = _aligned_circles(sections) if keyed and not sections[0].edges.keys() - {None} else list(sections)
+        built = _aligned_circles(sections)
         wires, keys = _section_wires(feature, head, built, keyed)
         op = _thru(wires, ruled, keyed)
         shape = _shape_or_raise(op, feature, head, build=False, check=False)
-        _require_uncrossed(feature, head, shape, wires, ruled, keyed)
+        _require_uncrossed(feature, head, shape, wires, ruled, keyed, built, keys)
         _shape_or_raise(op, feature, head, build=False)  # one valid solid of positive volume
         names = _Names(feature, head, "loft")
         names.name(op.FirstShape(), Tag(feature, "start"))
@@ -522,24 +522,66 @@ def _thru(wires: list, ruled: bool, keyed: bool) -> BRepOffsetAPI_ThruSections:
 
 
 def _aligned_circles(sections: list[SketchFace]) -> list[SketchFace]:
-    """Circle sections rebuilt with each seam lined up with the one
-    before: a ruled loft joins the seams' vertices, so a seam turned with
-    its section (a turned placement) would twist a cone into a hyperboloid
-    of another volume (measured, M2b Task 4: 15708 for 21991mm3). Each
-    circle's u is turned to its predecessor's seam direction, projected
-    into its plane (kept where that projection vanishes); the section's
-    own frame, turn included, still gives the caps their frames."""
-    out = [sections[0]]
-    for section in sections[1:]:
-        prev, f = out[-1].frame, section.frame
-        d = [a - sum(x * y for x, y in zip(prev.u, f.n)) * b for a, b in zip(prev.u, f.n)]
-        if sum(c * c for c in d) ** 0.5 < 1e-9 or section.primitive is None:
-            out.append(section)
-            continue
-        turn = math.degrees(math.atan2(sum(a * b for a, b in zip(d, f.v)), sum(a * b for a, b in zip(d, f.u))))
-        kind, dims = section.primitive
-        out.append(sketch_face(kind, dims, f.turned(turn)))
+    """Circle sections rebuilt with each seam lined up: a loft joins a
+    circle's seam vertex to its neighbour's, so a seam turned with its
+    section (a turned placement) twists the loft. Circle to circle, a
+    turned circle made a hyperboloid of another volume (M2b Task 4:
+    15708 for 21991mm3); rect to circle, the volume moved by 4e-4 with the
+    turn and a sliver face came and went (fix round 1).
+
+    The reference is the first section that is not a circle, its seam
+    direction from its centroid to the start of its wire's first edge
+    (`_cycle`), or the first section when all are circles. That direction
+    is carried section by section away from the reference
+    (`_transported`), and each circle's u is turned to it (kept where it
+    vanishes); the
+    section's own frame, turn included, still gives the caps their
+    frames."""
+    def is_circle(s):
+        return s.primitive is not None and s.primitive[0] == "circle"
+
+    ref = next((i for i, s in enumerate(sections) if not is_circle(s)), 0)
+    seams: dict[int, tuple] = {}
+    if is_circle(sections[ref]):
+        seams[ref] = sections[ref].frame.u
+    else:
+        _, edge = _cycle(None, sections[ref])[0]
+        p = BRep_Tool.Pnt_s(TopExp.FirstVertex_s(edge, True))
+        c = centroid(sections[ref].face)
+        seams[ref] = (p.X() - c[0], p.Y() - c[1], p.Z() - c[2])
+    out = list(sections)
+    for order in (range(ref + 1, len(sections)), range(ref - 1, -1, -1)):
+        prev = ref
+        for i in order:
+            section = sections[i]
+            f = section.frame
+            d = _transported(seams[prev], sections[prev].frame.n, f.n)
+            seams[i] = d
+            prev = i
+            if not is_circle(section) or sum(c * c for c in d) ** 0.5 < 1e-9:
+                continue
+            turn = math.degrees(math.atan2(sum(a * b for a, b in zip(d, f.v)), sum(a * b for a, b in zip(d, f.u))))
+            kind, dims = section.primitive
+            out[i] = sketch_face(kind, dims, f.turned(turn))
     return out
+
+
+def _transported(d, n0, n1) -> tuple:
+    """The direction `d` carried from a plane of normal `n0` into one of
+    normal `n1` by the least turn taking `n0` to `n1` (Rodrigues, about
+    n0 x n1), so a seam follows a bending loft (an arch's sections at right
+    angles); where the normals are parallel or opposite, `d` projected into
+    the new plane."""
+    axis = (n0[1] * n1[2] - n0[2] * n1[1], n0[2] * n1[0] - n0[0] * n1[2], n0[0] * n1[1] - n0[1] * n1[0])
+    sin = sum(c * c for c in axis) ** 0.5
+    cos = sum(a * b for a, b in zip(n0, n1))
+    if sin > 1e-9:
+        k = tuple(c / sin for c in axis)
+        kd = sum(a * b for a, b in zip(k, d))
+        kxd = (k[1] * d[2] - k[2] * d[1], k[2] * d[0] - k[0] * d[2], k[0] * d[1] - k[1] * d[0])
+        d = tuple(cos * a + sin * b + kd * (1 - cos) * c for a, b, c in zip(d, kxd, k))
+    along = sum(a * b for a, b in zip(d, n1))
+    return tuple(a - along * b for a, b in zip(d, n1))
 
 
 def _cycle(feature, sf: SketchFace) -> list:
@@ -662,11 +704,14 @@ def _require_paired(feature, head: str, op, face, key, sections: list[SketchFace
                                      "that key's edge in the sections it spans")
 
 
-def _require_uncrossed(feature, head: str, shape, wires: list, ruled: bool, keyed: bool) -> None:
+def _require_uncrossed(feature, head: str, shape, wires: list, ruled: bool, keyed: bool,
+                       sections: list[SketchFace], keys: list) -> None:
     """A loft whose sides cross each other (`BRepAlgoAPI_Check` finds a
     self-intersection) is `feature-failed`, naming the segment: for a
     ruled loft of more than two sections, the first pair whose own loft
-    crosses; else the first and last sections. A smooth loft's sides can
+    crosses; else the first and last sections. The hint says why: a keyed
+    pair whose frames are not turned but whose keys sit at other places
+    round them (`_keys_moved`) is twisted by its keys, not a turn. A smooth loft's sides can
     cross where its sections' corners never would: its B-spline sides
     overshoot a section (2 x 2, 2 x 2, 2 x 11mm, 2mm apart, bulged 0.056mm
     past the last: the M2b Task 4 fuzz)."""
@@ -685,12 +730,36 @@ def _require_uncrossed(feature, head: str, shape, wires: list, ruled: bool, keye
                 break
     if not ruled:  # a smooth loft of 3 or more sections (2 are always ruled)
         hint = "a smooth loft's sides curve through its sections and can overshoot them: use ruled=True"
+    elif keyed and keys and _keys_moved(sections[pair[0]], sections[pair[1]], keys[0]):
+        hint = (f"section {pair[1]}'s keyed edges sit at other places round it than section {pair[0]}'s, though it "
+                "is not turned: pairing them by key twists the loft; key the edges alike round each section")
     elif keyed:
         hint = "a keyed loft pairs each key's edges: turn the sections less, or use sketches with different keys"
     else:
         hint = "the sections are too different for the kernel to join"
     raise KernelOpError(feature, head).explained(
         head, f"loft sides cross each other between sections {pair[0]} and {pair[1]} ({hint})")
+
+
+def _keys_moved(a: SketchFace, b: SketchFace, key) -> bool:
+    """Whether sections `a` and `b` are not turned from each other (`b`'s
+    u, carried into `a`'s plane, is `a`'s u, to 1e-6 rad) while the edge
+    `key` lies in another direction from each one's centre (its midpoint's
+    angle in its own frame's (u, v) differs by more than 1e-6 rad)."""
+    u = _transported(b.frame.u, b.frame.n, a.frame.n)
+    turn = math.atan2(sum(x * y for x, y in zip(u, a.frame.v)), sum(x * y for x, y in zip(u, a.frame.u)))
+    if abs(turn) > 1e-6:
+        return False
+
+    def angle(sf):
+        curve = BRepAdaptor_Curve(sf.edges[key])
+        p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+        c = centroid(sf.face)
+        rel = (p.X() - c[0], p.Y() - c[1], p.Z() - c[2])
+        return math.atan2(sum(x * y for x, y in zip(rel, sf.frame.v)), sum(x * y for x, y in zip(rel, sf.frame.u)))
+
+    diff = (angle(b) - angle(a) + math.pi) % (2 * math.pi) - math.pi
+    return abs(diff) > 1e-6
 
 
 def _planar_sides(feature, head: str, shape, caps: set) -> tuple:

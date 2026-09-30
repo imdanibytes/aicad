@@ -278,9 +278,11 @@ LOFT_GAP = 1e-6
 
 def explain_loft(sections) -> str | None:
     """Why a loft through the sections `sf` (`SketchFace`s, in order)
-    cannot be built, naming the first pair at fault (spec §5.5): two in one
-    plane (parallel normals, their origins under `LOFT_GAP` apart along
-    the normal): `loft sections 0 and 1 share a plane`; two whose faces
+    cannot be built, naming the first pair at fault (spec §5.5): two
+    neighbours in one plane (parallel normals, their origins under
+    `LOFT_GAP` apart along the normal): `loft sections 0 and 1 share a
+    plane` (sections further apart may: an arch's ends, 100mm apart on the
+    floor; M2b Task 4 fix round 1); any two whose faces
     touch or cross (`BRepExtrema_DistShapeShape` under `LOFT_GAP`): `loft
     sections 1 and 2 cross`; a pair whose distance OCCT cannot measure is
     named as such (refused, not guessed). None when no pair does."""
@@ -291,7 +293,7 @@ def explain_loft(sections) -> str | None:
             b = sections[j]
             n = a.frame.n
             parallel = _dot(_cross(n, b.frame.n), _cross(n, b.frame.n)) ** 0.5 < 1e-9
-            if parallel and abs(_dot(_sub(b.frame.origin, a.frame.origin), n)) < LOFT_GAP:
+            if j == i + 1 and parallel and abs(_dot(_sub(b.frame.origin, a.frame.origin), n)) < LOFT_GAP:
                 return f"loft sections {i} and {j} share a plane"
             dist = BRepExtrema_DistShapeShape(a.face, b.face)
             if not dist.IsDone():  # refused, not guessed

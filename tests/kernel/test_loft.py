@@ -312,6 +312,10 @@ def test_a_later_pair_is_named():
     err = _refused(part(lambda s: Loft([Sketch.rect(40 * mm, 40 * mm), Sketch.rect(30 * mm, 30 * mm).at(0 * mm, 0 * mm, 20 * mm),
                                         Sketch.rect(20 * mm, 20 * mm).at(0 * mm, 0 * mm, 20 * mm)])))
     assert err.cause == "loft sections 1 and 2 share a plane"
+    # two non-neighbours in one plane that overlap are refused as crossing
+    err = _refused(part(lambda s: Loft([Sketch.rect(40 * mm, 40 * mm), Sketch.rect(30 * mm, 30 * mm).at(0 * mm, 0 * mm, 20 * mm),
+                                        Sketch.rect(20 * mm, 20 * mm).at(0 * mm, 0 * mm, 0 * mm)])))
+    assert err.cause == "loft sections 0 and 2 cross"
 
 
 def test_a_keyed_loft_whose_sides_cross_is_refused():
@@ -344,6 +348,158 @@ def test_a_later_segment_that_crosses_is_named():
         Sketch.rect(40 * mm, 40 * mm), Sketch.rect(40 * mm, 20 * mm).at(0 * mm, 0 * mm, 20 * mm),
         Sketch.rect(20 * mm, 40 * mm).at(0 * mm, 0 * mm, 50 * mm, turn=150 * deg)], ruled=True)))
     assert err.cause.startswith("loft sides cross each other between sections 1 and 2")
+
+
+# --- fix round 1: non-adjacent coplanar sections, mixed-kind seams, the key-order hint ----------------
+
+
+class Arch(Part):
+    """Three circles: up from z = 0, over at (50, 0, 40) facing +x, and down
+    to (100, 0, 0) facing -z: sections 0 and 2 lie in one plane, 100mm
+    apart, which is fine (only neighbours may not share a plane)."""
+    ruled = False
+
+    def build(self):
+        self.over = Datum.frame(at=(50 * mm, 0 * mm, 40 * mm), normal="+x")
+        self.down = Datum.frame(at=(100 * mm, 0 * mm, 0 * mm), normal="-z")
+        self.arch = Loft([Sketch.circle(10 * mm), Sketch.circle(10 * mm).on(self.over),
+                          Sketch.circle(10 * mm).on(self.down)], ruled=self.ruled)
+
+
+class RuledArch(Arch):
+    ruled = True
+
+
+def tight_bounds(shape):
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def ruled_volume(a, b, n=400, m=20):
+    """The volume a ruled band from the closed curve `a(t)` to `b(t)`
+    (points joined at equal t) contributes by the divergence theorem,
+    1/3 of the integral of S . (S_t x S_s), by the midpoint rule; its caps
+    are left to the caller."""
+    total, h = 0.0, 1e-7
+    for i in range(n):
+        t = (i + 0.5) * 2 * math.pi / n
+        pa, pb, qa, qb = a(t), b(t), a(t + h), b(t + h)
+        for j in range(m):
+            s = (j + 0.5) / m
+            p = tuple((1 - s) * x + s * y for x, y in zip(pa, pb))
+            q = tuple((1 - s) * x + s * y for x, y in zip(qa, qb))
+            total += dot(p, cross(sub(q, p), sub(pb, pa))) / h
+    return total * (2 * math.pi / n) / m / 3
+
+
+def test_a_ruled_arch_whose_end_sections_share_a_plane_builds():
+    """Each circle's seam is carried round the bend, so corresponding points
+    join: the first circle (u +x, v +y), the middle one at (50, 0, 40)
+    facing +x with its seam turned to -z (v +y), the last at (100, 0, 0)
+    facing -z (u -x, v +y). The caps between the two bands cancel, and the
+    end caps lie in z = 0, through the origin, adding nothing."""
+    p = RuledArch()
+    built = evaluate(p)
+    body = built.body
+    assert is_valid(body.shape) and len(solids_of(body.shape)) == 1
+    assert_all_faces_tagged(body)
+
+    def first(t):
+        return (10 * math.cos(t), 10 * math.sin(t), 0.0)
+
+    def middle(t):
+        return (50.0, 10 * math.sin(t), 40 - 10 * math.cos(t))
+
+    def last(t):
+        return (100 - 10 * math.cos(t), 10 * math.sin(t), 0.0)
+
+    expected = abs(ruled_volume(first, middle) + ruled_volume(middle, last))
+    assert exact_volume(body.shape) == pytest.approx(expected, rel=1e-6)
+    close(tight_bounds(body.shape), (-10, -10, 0, 110, 10, 50), 1e-3)
+
+
+def test_a_smooth_arch_whose_end_sections_share_a_plane_builds():
+    p = Arch()
+    built = evaluate(p)
+    body = built.body
+    assert is_valid(body.shape) and len(solids_of(body.shape)) == 1
+    assert_all_faces_tagged(body)
+    x0, y0, z0, x1, y1, z1 = tight_bounds(body.shape)
+    close((x0, z0, x1), (-10, 0, 110), 0.5)  # its curved sides may bulge a little past the circles
+    assert 10 - 1e-3 <= y1 < 11 and -11 < y0 <= -10 + 1e-3 and 50 - 1e-3 <= z1 < 60
+    for role in ("start", "end"):
+        face = one(built, getattr(p.arch, role))
+        close(plane_normal(face), neg(Z), 1e-12)  # both caps face down, out of the arch
+        assert built.frame_of(getattr(p.arch, role)).n == pytest.approx(neg(Z))
+    close(centroid(one(built, p.arch.end)), (100, 0, 0))
+
+
+def test_neighbours_in_one_plane_are_still_refused():
+    class Flat(Part):
+        def build(self):
+            self.far = Datum.frame(at=(100 * mm, 0 * mm, 0 * mm), normal="-z")
+            self.arch = Loft([Sketch.circle(10 * mm), Sketch.circle(10 * mm).on(self.far)])
+
+    assert _refused(Flat()).cause == "loft sections 0 and 1 share a plane"
+
+
+HEXAGON = dict(n=6, across_corners=40 * mm)
+
+
+@pytest.mark.parametrize(("kind", "sides"), [("rect", 4), ("hexagon", 6)])
+def test_a_mixed_loft_does_not_depend_on_the_circles_turn(kind, sides):
+    """The circle's seam is lined up with the other section's first
+    vertex, so turning the circle (which moves only its seam) changes
+    nothing: the same volume, and one plain side per edge of the polygon."""
+    def make(turn):
+        base = Sketch.rect(40 * mm, 30 * mm) if kind == "rect" else Sketch.polygon(**HEXAGON)
+        return part(lambda s: Loft([base, Sketch.circle(10 * mm).at(0 * mm, 0 * mm, 30 * mm, turn=turn * deg)]))
+
+    volumes = []
+    for turn in (0, 10, 45, 90, 137):
+        p = make(turn)
+        built = evaluate(p)
+        assert is_valid(built.body.shape)
+        assert_all_faces_tagged(built.body)
+        assert len(built.faces(p.transition.side)) == sides
+        volumes.append(exact_volume(built.body.shape))
+    assert max(volumes) - min(volumes) <= 1e-9 * volumes[0]
+
+
+def test_a_circle_first_is_lined_up_with_the_polygon_after_it():
+    def volume_at(turn):
+        p = part(lambda s: Loft([Sketch.circle(10 * mm).at(0 * mm, 0 * mm, 0 * mm, turn=turn * deg),
+                                 Sketch.rect(40 * mm, 30 * mm).at(0 * mm, 0 * mm, 30 * mm)]))
+        built = evaluate(p)
+        assert len(built.faces(p.transition.side)) == 4
+        return exact_volume(built.body.shape)
+
+    a, b = volume_at(0), volume_at(137)
+    assert a == pytest.approx(b, rel=1e-9)
+
+
+def test_keys_placed_differently_without_a_turn_say_so():
+    """Section 1 is the same rect, not turned, but keyed so that its a is
+    the +v edge (section 0's a is -v): pairing by key twists it half a
+    turn, and the cause says it is the keys' places, not a turn."""
+    corners = [(-10, -5), (10, -5), (10, 5), (-10, 5)]
+
+    def quad(keys):
+        path = Sketch.path(start=tuple(c * mm for c in corners[0]))
+        for k, nxt in zip(keys[:3], corners[1:]):
+            path = path.line_to(tuple(c * mm for c in nxt), key=k)
+        return path.close(key=keys[3])
+
+    err = _refused(part(lambda s: Loft([quad("abcd"), quad("cdab").at(0 * mm, 0 * mm, 30 * mm)])))
+    assert err.cause == (
+        "loft sides cross each other between sections 0 and 1 (section 1's keyed edges sit at other places round "
+        "it than section 0's, though it is not turned: pairing them by key twists the loft; key the edges alike "
+        "round each section)")
 
 
 # --- cut -------------------------------------------------------------------------------------------
@@ -558,3 +714,21 @@ def test_a_lofts_tags_and_frames_survive_the_cache_round_trip():
         for x, y in zip((a.origin, a.u, a.v, a.n), (b.origin, b.u, b.v, b.n)):
             close(x, y, 1e-12)
     assert all(kind(f) == GeomAbs_Plane for f in faces_of(loaded.shape))
+
+
+def test_the_specs_tapered_through_pocket_recipe():
+    """Spec §3.4: both sections on the top, the far one pushed through with
+    lift, a through pocket whose floor would be the block's bottom: no
+    floor, the prismatoid removed."""
+    class Through(Part):
+        def build(self):
+            self.block = Box(40 * mm, 40 * mm, 20 * mm)
+            self.pocket = Loft([Sketch.rect(20 * mm, 20 * mm).on(self.block.top),
+                                Sketch.rect(10 * mm, 10 * mm).on(self.block.top, lift=-20 * mm)], cut=True)
+
+    p = Through()
+    built = evaluate(p)
+    assert is_valid(built.body.shape)
+    assert volume(built.body.shape) == pytest.approx(
+        32000 - prismatoid(rect_corners(20, 20), rect_corners(10, 10), 20), rel=1e-12)
+    assert len(built.faces(p.pocket.side["+u"])) == 1

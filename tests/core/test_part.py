@@ -326,3 +326,138 @@ def test_a_container_of_assigned_nodes_is_a_plain_reference():
 
     pair = Pair().record()
     assert pair.b.others == (pair.a,)
+
+
+# --- every node build() makes must be assigned (review I2) ----------------------------------------------
+
+_UNASSIGNED_HINT = "assign it to self.<name>, or use a pattern (.at_each) for repeats"
+
+
+class _Holder:
+    def __init__(self, feature):
+        self.feature = feature
+
+
+def _refused_at(cls, line: int) -> ModelError:
+    with pytest.raises(ModelError) as info:
+        cls().record()
+    err = info.value
+    assert err.code == "bad-feature-args", err
+    assert "never assigned" in str(err) and _UNASSIGNED_HINT in str(err), err
+    assert err.source.endswith(_test_line(cls.build, line)), err.source
+    return err
+
+
+def test_a_feature_appended_to_a_list_after_assignment_is_refused():
+    class Appended(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.rounds = []
+            self.rounds.append(Fillet(1 * mm, edges_of=self.base.top))
+
+    err = _refused_at(Appended, 3)
+    assert "the list self.rounds" in str(err)
+
+
+def test_a_feature_from_a_generator_is_refused():
+    class Generated(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.rounds = (Fillet(1 * mm, edges_of=self.base.top) for _ in range(1))
+            list(self.rounds)
+
+    _refused_at(Generated, 2)
+
+
+def test_a_feature_as_a_dict_key_is_refused():
+    class Keyed(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.rounds = {Fillet(1 * mm, edges_of=self.base.top): "top"}
+
+    _refused_at(Keyed, 2)
+
+
+def test_a_feature_in_a_custom_object_is_refused():
+    class Held(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.holder = _Holder(Fillet(1 * mm, edges_of=self.base.top))
+
+    _refused_at(Held, 2)
+
+
+def test_a_feature_in_a_local_list_is_refused():
+    class Local(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            rounds = [Fillet(1 * mm, edges_of=self.base.top)]  # noqa: F841
+
+    _refused_at(Local, 2)
+
+
+def test_bare_feature_statements_are_refused_naming_each():
+    class Bare(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            Fillet(1 * mm, edges_of=self.base.top)
+            Fillet(1 * mm, edges_of=self.base.bottom)
+
+    err = _refused_at(Bare, 2)
+    assert f"1 more never assigned, made at line {Bare.build.__code__.co_firstlineno + 3}" in str(err)
+
+
+def test_an_unassigned_datum_or_part_is_refused():
+    from aicad.core.datums import Datum
+
+    class Planes(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            Datum.offset(self.base.top, 2 * mm)
+
+    assert "a datum" in str(_refused_at(Planes, 2))
+
+    class Rack(Part):
+        def build(self):
+            self.left = Plate()
+            Plate(width=30 * mm)
+
+    assert "a Plate part" in str(_refused_at(Rack, 2))
+
+
+def test_nodes_made_in_helpers_patterns_and_children_are_not_refused():
+    """What build() makes and then assigns, directly or through a helper,
+    or consumes (a part pattern's prototype), is recorded, as is what a
+    child's own build() makes."""
+
+    def rounded(base):
+        return Fillet(1 * mm, edges_of=base.top)
+
+    class Post(Part):
+        def build(self):
+            self.stock = Box(4 * mm, 4 * mm, 20 * mm)
+
+    class Uses(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.round = rounded(self.base)
+            self.plate = Plate()
+            self.posts = Post().at_each([(0 * mm, 0 * mm), (10 * mm, 0 * mm)])
+            self.plate.others = (self.base,)
+            self.plate.features  # the child records inside this build()
+
+    part = Uses().record()
+    assert [f.path for f in part.features] == ["uses.base", "uses.round"]
+    assert set(part.children) == {"plate", "posts[0]", "posts[1]"}
+
+
+def test_a_root_part_in_a_container_is_a_reference():
+    """M5: a root's `_owner` is None, yet it is no lost node."""
+
+    class Root(Part):
+        def build(self):
+            self.plate = Plate()
+            self.plate.others = (self,)
+
+    root = Root().record()
+    assert root.plate.others == (root,)

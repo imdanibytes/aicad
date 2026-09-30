@@ -284,6 +284,9 @@ def draft_of(part, u, v, amount, pick):
 
 def apply(part, i, op, u, v, amount, pick):
     x0, y0, z0, x1, y1, z1 = bounds(part.shape)
+    # Step names are `<op><index>` (`draft3`), and invariants.py relies on it: `_step` reads a step's
+    # index from its name, so `assert_tilted_frames_dropped` can tell a draft that ran after a frame's
+    # feature from one before it. Renaming the steps breaks that invariant, not just the messages.
     name = f"{op}{i}"
     if op in ("prism", "pocket"):
         sweep = sweep_of(part, op, u, v, amount, pick)

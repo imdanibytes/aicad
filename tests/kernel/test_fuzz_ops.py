@@ -714,6 +714,48 @@ def test_a_shell_whose_inner_wall_crosses_the_outer_is_refused():
     assert exc.value.code == "feature-failed"
 
 
+def _dumbbell():
+    """Two 10mm cubes joined by a 2mm-square neck, 2mm long, along x."""
+    body = fuse(box("a", 10, 10, 10), box("neck", 2, 2, 2, at=(10, 4, 4)), "neck")
+    return fuse(body, box("b", 10, 10, 10, at=(12, 0, 0)), "b")
+
+
+def test_a_shell_that_seals_off_a_void_is_refused():
+    """A dumbbell shelled 1.5mm open at one end: the 2mm neck is no wider
+    than twice the wall, so it stays solid and the far lobe's hollow is a
+    sealed void no opening reaches. OCCT returns it as a valid solid of two
+    shells, apart from each other; the shell is refused, naming the void.
+    A 0.5mm wall leaves the neck open, and builds."""
+    from aicad.kernel.faces import solids_of
+    from aicad.kernel.ops import _shells
+
+    body = _dumbbell()
+    with pytest.raises(KernelOpError, match=r"shell thickness=1.5mm failed: OCCT left a sealed void near \(16\.\d+, 5, 5\) "
+                                            r"that no opening reaches \(the solid has 2 shells, it had 1\)") as exc:
+        shell(body, body.ref("a", "left", None), 1.5, "shell1")
+    assert exc.value.code == "feature-failed"
+    thin = shell(body, body.ref("a", "left", None), 0.5, "shell1")
+    assert [len(_shells(s)) for s in solids_of(thin.shape)] == [1]
+
+
+def test_shells_whose_distance_cannot_be_measured_are_refused(monkeypatch):
+    """`_require_apart_shells` fails closed: when OCCT cannot measure how
+    far two shells are apart, the shell is refused, not passed."""
+    import OCP.BRepExtrema
+
+    class Unmeasured:
+        def __init__(self, a, b):
+            pass
+
+        def IsDone(self):  # noqa: N802 - OCCT's name
+            return False
+
+    body = _dumbbell()
+    monkeypatch.setattr(OCP.BRepExtrema, "BRepExtrema_DistShapeShape", Unmeasured)
+    with pytest.raises(KernelOpError, match=r"distance from the body's own surface cannot be measured"):
+        shell(body, body.ref("a", "left", None), 1.5, "shell1")
+
+
 def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     """An edge that is loose for any reason but a range stopping short (here
     a vertex moved 0.2mm off the edge's line) is not tightened: the shell is

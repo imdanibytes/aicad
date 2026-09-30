@@ -557,3 +557,77 @@ def assert_drafted_angles(after, feature, pull, angle, tol=1e-9):
         assert abs(abs(sum(a * b for a, b in zip(n, pull))) - math.sin(math.radians(abs(angle)))) <= tol, (
             f"{feature}: a face stands {math.degrees(math.asin(min(1.0, abs(sum(a * b for a, b in zip(n, pull)))))):.9g}"
             f"deg from the pull direction, not {abs(angle)}deg")
+
+
+# --- shell tightness (M2 decision 2026-10-01, spec §5.2) ------------------------------------------
+
+
+def max_tolerances(shape) -> tuple[float, float]:
+    """The largest edge tolerance and the largest vertex tolerance of `shape`."""
+    from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
+
+    tol = ShapeAnalysis_ShapeTolerance()
+    return tol.Tolerance(shape, 1, TopAbs_EDGE), tol.Tolerance(shape, 1, TopAbs_VERTEX)
+
+
+def assert_tight(before, after, what: str):
+    """`after` has no edge or vertex looser than `ops.LOOSE_EDGE` (or
+    than anything in `before`) by its tolerance flag, and none that really
+    stands further off its vertices or faces (measured, `tighten.edge_gap`,
+    so a flag too small is caught too)."""
+    from aicad.kernel import ops, tighten
+    from aicad.kernel.faces import edges_of
+
+    limit = max(ops.LOOSE_EDGE, *max_tolerances(before.shape))
+    edge, vertex = max_tolerances(after.shape)
+    assert edge <= limit and vertex <= limit, f"{what}: an edge {edge:.3g}mm or vertex {vertex:.3g}mm loose"
+    had, gap = (max((tighten.edge_gap(s, e, faces) for e in edges_of(s)), default=0.0)
+                for s, faces in ((x.shape, tighten.faces_of_edges(x.shape)) for x in (before, after)))
+    assert gap <= max(limit, had), f"{what}: an edge really stands {gap:.3g}mm off its vertices or faces"
+
+
+def shell_wall_disagreements(before, openings, thickness, after, n=1000, seed=0, band=1e-3):
+    """Check a shell pointwise against its definition, independently of
+    OCCT's offset: a point inside the solid `before` belongs to the shell
+    `after` exactly when it lies within `thickness` of a face of `before`
+    that is not one of `openings` (faces). Samples `n` points in `before`'s
+    bounds (seeded); points within `band` of the wall's inner surface are
+    skipped. Returns (points checked, points where `after` disagrees)."""
+    import random
+
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_IN
+    from OCP.TopoDS import TopoDS_Compound
+
+    from aicad.kernel.faces import bounds, faces_of
+
+    kept, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(kept)
+    for face in faces_of(before):
+        if not any(face.IsSame(o) for o in openings):
+            builder.Add(kept, face)
+    x0, y0, z0, x1, y1, z1 = bounds(before)
+    rnd = random.Random(seed)
+    inside, result = BRepClass3d_SolidClassifier(before), BRepClass3d_SolidClassifier(after)
+    dist = BRepExtrema_DistShapeShape()
+    dist.LoadS1(kept)
+    checked = wrong = 0
+    for _ in range(n):
+        p = gp_Pnt(rnd.uniform(x0, x1), rnd.uniform(y0, y1), rnd.uniform(z0, z1))
+        inside.Perform(p, 1e-7)
+        if inside.State() != TopAbs_IN:
+            continue
+        dist.LoadS2(BRepBuilderAPI_MakeVertex(p).Vertex())
+        dist.Perform()
+        d = dist.Value()
+        if abs(d - thickness) < band:
+            continue
+        result.Perform(p, 1e-7)
+        checked += 1
+        wrong += (result.State() == TopAbs_IN) != (d < thickness)
+    return checked, wrong

@@ -24,12 +24,12 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel import explain
+from aicad.kernel import explain, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
     vertices_of, volume,
@@ -1136,8 +1136,8 @@ def _explain_chamfer(target: TaggedShape, edges, d: float) -> str | None:
     return explain.explain_fillet(target, edges, d, "distance")
 
 
-def _explain_shell(target: TaggedShape, thickness: float) -> str | None:
-    return explain.explain_shell(target, thickness)
+def _explain_shell(target: TaggedShape, thickness: float, openings: FaceSet) -> str | None:
+    return explain.explain_shell(target, thickness, [key.face for key in openings])
 
 
 def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set[Tag]]:
@@ -1203,13 +1203,13 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
     _require_whole_faces(target.table, openings, feature)
     head = f"shell thickness={thickness:g}mm failed"
-    with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness),
+    with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness, openings),
           _kernel_errors(feature, head)):
         removed = List_TopoDS_Shape()
         for key in openings:
             removed.Append(key.face)
         op = BRepOffsetAPI_MakeThickSolid()
-        op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
+        op.MakeThickSolidByJoin(target.shape, removed, -thickness, SHELL_TOL)
         shape = _shape_or_raise(op, feature, head)
         _require_tight(target.shape, shape, feature, head)
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
@@ -1229,36 +1229,56 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)})
 
 
-# How loose an edge a shell may leave (mm). The thick solid is built to 1e-3
-# (`shell`) and its sound results stay within it; OCCT can also hand back a
-# valid solid whose edge curve stops short of its vertices, the gap covered
-# by an edge and vertex tolerance of tenths of a mm (0.2-0.41mm in the ops
-# fuzz, seeds 1-3; the line edge between a cone's inner offset and the
-# rolled face along its foot, `shell_leaves_a_loose_edge`). A later boolean
-# snaps its own new vertices onto such a vertex, so a revolve's flat side
-# got a vertex 0.25mm off its plane. None fell between the two.
+# The tolerance the thick solid is built to (mm); its sound results stay
+# within it.
+SHELL_TOL = 1e-3
+
+# How loose an edge a shell may leave (mm). OCCT can also hand back a valid
+# solid whose edge curve stops short of its vertices, the gap covered by an
+# edge and vertex tolerance of tenths of a mm (0.2-0.41mm in the ops fuzz,
+# seeds 1-9; the line edge between a cone's inner offset and the rolled face
+# along its foot, `shell_leaves_a_loose_edge`). A later boolean snaps its own
+# new vertices onto such a vertex, so a revolve's flat side got a vertex
+# 0.25mm off its plane. None fell between the two.
 LOOSE_EDGE = 1e-2
 
 
 def _require_tight(before, after, feature: Hashable, head: str) -> None:
-    """`feature-failed` when `after` has an edge looser than `LOOSE_EDGE`
-    and than anything in `before` (the op made it), naming how loose and
-    where (its curve's midpoint)."""
-    limit = max(LOOSE_EDGE, ShapeAnalysis_ShapeTolerance().Tolerance(before, 1))
-    worst, where, edges = 0.0, None, ShapeMap()
-    TopExp.MapShapes_s(after, TopAbs_EDGE, edges)
-    for i in range(1, edges.Extent() + 1):
-        edge = TopoDS.Edge(edges.FindKey(i))
-        tol = BRep_Tool.Tolerance_s(edge)
-        if tol > worst:
-            worst, where = tol, edge
-    if worst <= limit:
+    """Make sure `after` has no edge looser than `LOOSE_EDGE` and than
+    anything in `before` (the op made it). Such an edge is first tightened
+    in place when it is only mis-ranged (`tighten`: M2 decision 2026-10-01,
+    spec §5.2), and kept only if the result then measures tight (each such
+    edge's real gap, not its flag, within `SHELL_TOL`), is still valid and
+    has the same volume. Otherwise `feature-failed`, naming how loose and
+    where (its curve's midpoint) and why it could not be tightened."""
+    tolerance = ShapeAnalysis_ShapeTolerance()
+    limit = max(LOOSE_EDGE, tolerance.Tolerance(before, 1))
+    edges = tighten.loose_edges(after, limit)
+    if not edges:
         return
+    where = max(edges, key=BRep_Tool.Tolerance_s)
+    worst = BRep_Tool.Tolerance_s(where)
     curve = BRepAdaptor_Curve(where)
     p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+    was = volume(after)
+    why = tighten.tighten_loose_edges(before, after, limit)
+    if why is None:
+        faces = tighten.faces_of_edges(after)
+        gap = max(tighten.edge_gap(after, edge, faces) for edge in edges)
+        if gap > SHELL_TOL:
+            why = f"extended to its vertices it is still {gap:.3g}mm loose"
+        elif tighten.loose_edges(after, limit) or tolerance.Tolerance(after, 1, TopAbs_VERTEX) > limit:
+            why = "an edge or vertex stayed loose"
+        elif not is_valid(after):
+            why = "extended to its vertices the solid is not valid"
+        elif abs(volume(after) - was) > 1e-6 * max(was, 1.0):
+            why = f"extended to its vertices the volume changed by {volume(after) - was:.3g}mm3"
+    if why is None:
+        return
     at = ", ".join(f"{round(c, 6) + 0.0:.3g}" for c in (p.X(), p.Y(), p.Z()))
     cause = (f"OCCT left an edge near ({at}) {worst:.3g}mm loose (its curve does not meet its vertices and faces), "
-             f"which later features would snap onto: try another thickness or opening")
+             f"which later features would snap onto, and it cannot be tightened ({why}): try another thickness "
+             f"or opening")
     raise KernelOpError(feature, head).explained(head, cause)
 
 

@@ -17,7 +17,7 @@ from aicad.core.part import Part
 from aicad.core.units import mm
 from aicad.diagnostics import format_result
 from aicad.kernel import explain
-from aicad.kernel.faces import edges_of_keys
+from aicad.kernel.faces import edges_of_keys, shared_edges
 from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
 from aicad.kernel.tagged import KernelOpError
 from aicad.project import build_file
@@ -79,13 +79,37 @@ def test_a_thick_shell_names_the_bodys_extent():
 
 def test_a_shell_no_thinner_than_a_fillet_names_the_fillet():
     base = box("base", 40, 30, 20)
-    part = fillet(base, edges_of_keys(base.ref("base", "front")), 2, "round")
+    part = fillet(base, shared_edges(base.ref("base", "front"), base.ref("base", "left")), 2, "round")
     err = raised(shell, part, part.ref("base", "top"), 2, "shell")
     assert re.fullmatch(
-        r"the fillet round\.face\[base\.\w+, base\.\w+\] \(r=2mm\) is thinner than the wall; use thickness < 2mm",
+        r"the fillet round\.face\[base\.\w+, base\.\w+\] \(r=2mm\) is thinner than the wall; use thickness < 2mm, "
+        r"or round that edge after the shell",
         err.cause,
     ), err.cause
     assert err.message == f"shell thickness=2mm failed: {err.cause}"
+
+
+def test_a_shell_opening_a_face_tangent_to_a_fillet_names_both():
+    """OCCT's thick solid cannot open a face that a fillet runs into
+    smoothly, at any thickness (the shell corpus's box rounded on every
+    edge, M2 decision 2026-10-01): the cause says so, and what to do."""
+    base = box("base", 40, 30, 20)
+    part = fillet(base, edges_of_keys(base.ref("base", "front")), 2, "round")
+    for thickness in (1, 2):
+        err = raised(shell, part, part.ref("base", "top"), thickness, "shell")
+        assert err.cause == (
+            "the opening base.top runs smoothly into round.face[base.front, base.top] (tangent along their edge), "
+            "and a shell cannot open a face that blends into the next: shell first and round the rim after "
+            "(Fillet(r, edges_of=<shell>.rim)), or leave that edge sharp"), err.cause
+
+
+def test_a_shell_thicker_than_a_post_names_the_post():
+    """A convex round face (a post, a boss) whose radius is no larger than
+    the wall vanishes inward, as a fillet's does."""
+    base = box("base", 40, 30, 20)
+    part = fuse(base, cylinder("post", 2, 6, at=(20, 15, 20)), "post")
+    err = raised(shell, part, part.ref("base", "bottom"), 2, "shell")
+    assert err.cause == "the round face post.side (r=2mm) is thinner than the wall; use thickness < 2mm", err.cause
 
 
 def test_a_failing_shell_thicker_than_a_fillet_names_the_fillet():

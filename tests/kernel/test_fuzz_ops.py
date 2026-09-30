@@ -14,7 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from aicad.kernel import faceops, sweeps
-from aicad.kernel.faces import bounds, centroid, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
+from aicad.kernel.faces import bounds, centroid, edges_of, edges_of_keys, exact_volume, faces_of, is_planar, is_valid, plane_normal
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
 from aicad.kernel.sketch import sketch_face
@@ -27,7 +27,7 @@ from tests.kernel.invariants import (
     assert_nominal_frames_preserved, assert_planes_preserved, assert_single_solid, assert_start_end_on_sketch_planes,
     assert_loft_caps, assert_pieces_cover_source, assert_pieces_on_their_side, assert_revolved_sides,
     assert_tapered_sides, assert_volume, material_over_opening, assert_draft_volume_direction,
-    assert_drafted_angles, assert_tilted_frames_dropped,
+    assert_drafted_angles, assert_tight, assert_tilted_frames_dropped, max_tolerances, shell_wall_disagreements,
 )
 
 # A rigid motion that turns every axis (x -> z, y -> -y, z -> x) and shifts:
@@ -406,6 +406,8 @@ def run_program(program) -> int:
                 assert_no_tool_start(part, after, sf, name)
             else:
                 assert_start_end_on_sketch_planes(after, name, sf.frame, 0.0, depth)
+        if op == "shell":
+            assert_tight(part, after, f"{op}{i}")
         if op == "revolve":
             sf, axis, offset, angle = revolve_of(part, u, v, amount, pick)
             assert_revolved_sides(after, sf, f"{op}{i}", axis, offset, angle)
@@ -555,11 +557,22 @@ REGRESSIONS = {
     # A shell of a cone-sided revolve (fuzz profile, seed 3): OCCT's thick solid left the line edge
     # between the cone's inner offset and the rolled face along its foot 0.31mm loose (its curve stops
     # short of its vertices), so the full revolve's fuse later snapped its side[1] disc's vertex onto
-    # that loose vertex, 0.25mm off the disc's plane. The shell is refused (`ops._require_tight`).
+    # that loose vertex, 0.25mm off the disc's plane. The shell was refused (`ops._require_tight`); the
+    # edge is now extended to its vertices (`tighten`, M2 decision 2026-10-01) and every step builds.
     "shell_leaves_a_loose_edge": (
         (10.0, 10.0, 10.0),
         [("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43), ("shell", 0.5, 0.5, 1.0, 0),
          ("hole", 0.5, 0.5, 1.0, 0), ("revolve", 0.75, 0.5, 1.0, 0)],
+    ),
+    # Two revolves and a hole, shelled 0.25mm (a hunt of revolve-then-shell programs, M2 decision
+    # 2026-10-01): OCCT's thick solid leaves a line edge 0.21mm loose next to a sphere's corner blend
+    # whose own edge ends 0.2mm from its vertex. That is not a range stopping short: it cannot be
+    # tightened, and the shell is refused, saying so.
+    "shell_loose_beyond_tightening": (
+        (13.658588888060255, 26.300121375360813, 16.201704200837046),
+        [("revolve", 0.6864334165083863, 0.6547806519836759, 1.4775628083711263, 77),
+         ("revolve", 0.7529009947625582, 0.5869120350296734, 1.9160941707190988, 492), ("hole", 0.2, 0.2, 0.5, 0),
+         ("shell", 0.2, 0.2, 0.5, 0)],
     ),
     # M2b drafts (pick 0: base.back tilted about its bottom edge; then split across; then its below
     # piece drafted again about the crease, the split's own edge; a hole; base.right about its edge)
@@ -577,7 +590,8 @@ COMPLETE = ["fillet_into_fillet_untagged", "concave_fillet_adds_volume", "boss_h
             "ceiling_on_a_slanted_side_slab_probe_misses", "taper_add_cut_through_baseline",
             "fuse_onto_a_filleted_chamfer_misread_as_a_loss", "ceiling_under_a_sub_micron_fillet_feather",
             "revolve_profiles_and_rings_baseline", "revolve_merged_with_a_twin", "loft_rects_and_circles_baseline",
-            "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline"]
+            "split_planar_and_curved_baseline", "split_of_a_twisted_loft_side", "draft_planar_and_piece_baseline",
+            "shell_leaves_a_loose_edge"]
 
 
 @pytest.mark.parametrize("name", REGRESSIONS)
@@ -591,14 +605,91 @@ def test_some_regressions_complete_every_step(name):
     assert run_program(program) == len(program[1])
 
 
-def test_a_shell_leaving_a_loose_edge_is_refused():
-    """The shell of `shell_leaves_a_loose_edge` comes back valid but with an
-    edge 0.31mm loose: refused, saying so, rather than handed on."""
+def test_a_shell_leaving_a_mis_ranged_edge_is_tightened():
+    """The shell of `shell_leaves_a_loose_edge`: OCCT's thick solid comes
+    back valid but with a line edge 0.31mm loose, its curve stopping short
+    of both vertices. `ops.shell` extends it to them (`tighten`): the result
+    is tight by flag and by measure, keeps its tags from the op's own
+    history (the cone's inner face and the rolled face along its foot), and
+    is the shell its definition gives, point by point."""
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_Cone
+
+    from aicad.kernel import tighten
+    from aicad.refs.tags import between
+
     part = box("base", 10, 10, 10)
     for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
         part, _ = apply(part, i, *step)
-    with pytest.raises(KernelOpError, match=r"shell thickness=0.5mm failed: .*0\.307mm") as exc:
-        apply(part, 2, "shell", 0.5, 0.5, 1.0, 0)
+    opening = planar_tags(part)[0]
+    openings = [k.face for k in part.table.faces_with(opening)]
+    # OCCT's own result: loose by flag and by measure
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for face in openings:
+        removed.Append(face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    assert max_tolerances(raw.Shape())[0] == pytest.approx(0.307, abs=1e-3)
+    assert max(tighten.edge_gap(raw.Shape(), e) for e in edges_of(raw.Shape())) == pytest.approx(0.292, abs=1e-3)
+
+    hollow, _ = apply(part, 2, "shell", 0.5, 0.5, 1.0, 0)
+    assert_tight(part, hollow, "shell2")
+    assert max(max_tolerances(hollow.shape)) <= 1.001e-3  # the thick solid's own 1e-3
+    side = Tag("revolve1", "side", key=0)
+    cone = hollow.table.faces_with(Tag("shell2", "inner", side))
+    rolled = hollow.table.faces_with(Tag("shell2", "inner", between(Tag("base", "bottom"), side)))
+    assert [BRepAdaptor_Surface(k.face).GetType() for k in cone] == [GeomAbs_Cone]
+    assert [BRepAdaptor_Surface(k.face).GetType() for k in rolled] == [GeomAbs_BSplineSurface]
+    checked, wrong = shell_wall_disagreements(part.shape, openings, 0.5, hollow.shape, n=2000)
+    assert checked > 1000 and wrong == 0
+
+
+def test_a_shell_loose_beyond_tightening_is_refused():
+    """`shell_loose_beyond_tightening`: the shell is refused, `feature-failed`,
+    saying how loose, where, and that it cannot be tightened."""
+    (w, d, h), steps = REGRESSIONS["shell_loose_beyond_tightening"]
+    part = box("base", w, d, h)
+    for i, step in enumerate(steps[:-1]):
+        part, _ = apply(part, i, *step)
+    with pytest.raises(KernelOpError, match=r"shell thickness=0.25mm failed: OCCT left an edge near \(7\.58, 15\.5, "
+                                            r"16\.2\) 0\.21mm loose .* and it cannot be tightened \(") as exc:
+        apply(part, len(steps) - 1, *steps[-1])
+    assert exc.value.code == "feature-failed"
+
+
+def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
+    """An edge that is loose for any reason but a range stopping short (here
+    a vertex moved 0.2mm off the edge's line) is not tightened: the shell is
+    refused, saying how loose, where, and why it could not be tightened."""
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.gp import gp_Vec
+    from OCP.TopExp import TopExp
+
+    from aicad.kernel import ops, tighten
+
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    raw = BRepOffsetAPI_MakeThickSolid()
+    removed = List_TopoDS_Shape()
+    for key in part.table.faces_with(planar_tags(part)[0]):
+        removed.Append(key.face)
+    raw.MakeThickSolidByJoin(part.shape, removed, -0.5, 1e-3)
+    raw.Build()
+    shape = raw.Shape()
+    (edge,) = tighten.loose_edges(shape, ops.LOOSE_EDGE)
+    vertex = TopExp.LastVertex_s(edge)
+    moved_to = BRep_Tool.Pnt_s(vertex).Translated(gp_Vec(0, 0, 0.2))
+    BRep_Builder().UpdateVertex(vertex, moved_to, BRep_Tool.Tolerance_s(vertex))
+    with pytest.raises(KernelOpError, match=r"shell failed: OCCT left an edge near \(3\.52, 6\.55, 0\) 0\.307mm loose "
+                                            r".*cannot be tightened \(a vertex is 0\.2mm off its curve\)") as exc:
+        ops._require_tight(part.shape, shape, "shell2", "shell failed")
     assert exc.value.code == "feature-failed"
 
 

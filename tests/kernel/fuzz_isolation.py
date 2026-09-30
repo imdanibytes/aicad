@@ -16,17 +16,22 @@ started on first use and after each crash) and:
   (`tests/kernel/fuzz_crashes.jsonl`, gitignored: one JSON object a line,
   with `args` the `repr` of the arguments, e.g. a ready-to-paste fuzz
   program; `AICAD_FUZZ_CRASH_LOG` names another file), and classifies
-  the crash by the last op `func` announced with `note(op)`:
-  - an op in `KNOWN_CRASHES` (OCCT's own faults) passes, with a
+  the crash by the last op `func` announced with `note(op)` and by where
+  the crashing thread's Python stack stood (faulthandler's dump, which the
+  worker writes to its stderr):
+  - an op in `KNOWN_CRASHES` (OCCT's own faults), crashing at one of that
+    op's `KNOWN_SITES` (the OCCT builder call itself), passes, with a
     `KnownCrashWarning` and a Hypothesis `event` (see
     `--hypothesis-show-statistics`), so the run goes on;
-  - any other op (or none) raises `NativeCrash`, failing the test: a crash
-    in extrude, revolve, loft, a boolean or an invariant check may be ours.
-    Hypothesis shrinks it too (each shrink step that crashes restarts the
-    worker, about a second).
+  - any other op (or none), or a known op crashing anywhere else (a query
+    of ours on its result, a guard), raises `NativeCrash`, failing the
+    test: a crash in extrude, revolve, loft, a boolean or an invariant
+    check may be ours. Hypothesis shrinks it too (each shrink step that
+    crashes restarts the worker, about a second).
 
-`KNOWN_CRASHES` below is THE known-crash list. Add an op to it only with a
-program in `test_known_crashes.py` showing OCCT crashing on it.
+`KNOWN_CRASHES` below is THE known-crash list. Add an op to it, or a site
+to `KNOWN_SITES`, only with a program in `test_known_crashes.py` showing
+OCCT crashing there.
 
 When: always, under every profile; `AICAD_FUZZ_ISOLATE=0` runs in process
 instead (for a debugger or a profiler). It is cheap (measured, M2b Task 4):
@@ -39,8 +44,10 @@ import atexit
 import base64
 import faulthandler
 import json
+import linecache
 import os
 import pickle
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,15 +61,52 @@ ROOT = Path(__file__).resolve().parents[2]
 CRASH_LOG = Path(os.environ.get("AICAD_FUZZ_CRASH_LOG") or Path(__file__).resolve().parent / "fuzz_crashes.jsonl")
 
 # Ops in which OCCT itself is known to crash natively, with where. A crash
-# whose last noted op is one of these is logged and passes.
+# whose last noted op is one of these, and whose Python stack stands at one
+# of that op's `KNOWN_SITES`, is logged and passes.
 KNOWN_CRASHES = {
-    "fillet": "BRepFilletAPI_MakeFillet::Build (and StripeStatus of a failed fillet): on thin shells, after "
-              "fillets and chamfers, on loft-fused faces (test_known_crashes.py)",
+    "fillet": "BRepFilletAPI_MakeFillet::Build: on thin shells, after fillets and chamfers, on loft-fused faces "
+              "(test_known_crashes.py)",
     "shell": "BRepOffsetAPI_MakeThickSolid's MakeThickSolidByJoin: across split chamfers, holes through "
              "chamfers, after tapers (test_known_crashes.py)",
     "draft": "BRepOffsetAPI_DraftAngle::Build (in Draft_Modification::Perform, BRepTools::EvalAndUpdateTol): a "
              "face between chamfers, a face a revolved cone stands on (test_known_crashes.py)",
 }
+
+# Where in our code each known crash class's OCCT call is made: the
+# crashing thread's Python stack (faulthandler's, innermost first) must
+# begin with one of these chains, each frame `(file suffix, function,
+# pattern its source line matches)`. The source line is read back
+# (`linecache`), so the sites survive edits that move them. Only the
+# builder call itself is known: a crash anywhere else in the op (a history
+# query of ours on a bad result, a guard, an explanation) is a finding
+# (review of the M2b hardening: the last note alone covered all of
+# `faceops.draft` after its build).
+KNOWN_SITES = {
+    "fillet": [(("aicad/kernel/ops.py", "_shape_or_raise", r"\bop\.Build\(\)"),
+                ("aicad/kernel/ops.py", "fillet", r"\b_shape_or_raise\(op,"))],
+    "shell": [(("aicad/kernel/ops.py", "shell", r"\bop\.MakeThickSolidByJoin\("),)],
+    "draft": [(("aicad/kernel/faceops.py", "draft", r"^\s*op\.Build\(\)\s*$"),)],
+}
+
+
+def known_site(op: str | None, stack: list[tuple[str, int, str]]) -> bool:
+    """Whether a crash with `stack` (`python_stack`), in noted op `op`,
+    stands at one of `op`'s `KNOWN_SITES`. No stack is never known."""
+    for chain in KNOWN_SITES.get(op, ()):
+        if len(stack) >= len(chain) and all(
+                file.replace("\\", "/").endswith(suffix) and func == name
+                and re.search(pattern, linecache.getline(file, line))
+                for (file, line, func), (suffix, name, pattern) in zip(stack, chain)):
+            return True
+    return False
+
+
+def where_text(stack: list[tuple[str, int, str]]) -> str:
+    """The innermost frame of a crash stack, as `ops.py:92 in _shape_or_raise`."""
+    if not stack:
+        return "no Python stack"
+    file, line, func = stack[0]
+    return f"{file.replace(chr(92), '/').rsplit('/', 1)[-1]}:{line} in {func}"
 
 
 class NativeCrash(AssertionError):
@@ -94,6 +138,27 @@ def _pack(obj) -> str:
 
 def _unpack(text: str):
     return pickle.loads(base64.b64decode(text))
+
+
+_FRAME = re.compile(r'^\s*File "(?P<file>.+)", line (?P<line>\d+) in (?P<func>\S+)\s*$')
+
+
+def python_stack(text: str) -> list[tuple[str, int, str]]:
+    """The crashing thread's Python stack from faulthandler's dump in
+    `text` (a worker's stderr), innermost first: `(file, line, function)`
+    per frame. Empty when there is no dump."""
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith("Current thread")
+                  and line.rstrip().endswith("(most recent call first):")), None)
+    if start is None:
+        return []
+    out = []
+    for line in lines[start + 1:]:
+        match = _FRAME.match(line)
+        if match is None:
+            break
+        out.append((match["file"], int(match["line"]), match["func"]))
+    return out
 
 
 class _Worker:
@@ -131,7 +196,12 @@ class _Worker:
         from aicad.client import signal_name, worker_returncode
 
         returncode = worker_returncode(self.proc.wait())
-        return "crash", {"signal": signal_name(returncode), "notes": notes, "stderr": self.stderr_tail()}
+        try:
+            text = self.stderr_path.read_text(errors="replace")
+        except OSError:
+            text = ""
+        return "crash", {"signal": signal_name(returncode), "notes": notes, "stderr": self.stderr_tail(),
+                         "stack": python_stack(text)}
 
     def close(self):
         if self.proc.poll() is None:
@@ -177,24 +247,28 @@ def run(func, *args, isolate: bool | None = None, **kwargs):
         raise value
     _close_worker()
     last = value["notes"][-1] if value["notes"] else {"note": None, "step": None}
-    op = last["note"]
-    known = op in KNOWN_CRASHES
+    op, stack = last["note"], value["stack"]
+    known = op in KNOWN_CRASHES and known_site(op, stack)
     call = f"{func.__module__}:{func.__qualname__}"
     entry = {
         "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "test": os.environ.get("PYTEST_CURRENT_TEST"),
         "call": call, "op": op, "step": last["step"], "known": known, "signal": value["signal"],
         "args": repr(args) if not kwargs else repr((args, kwargs)),
-        "ops": [n["note"] for n in value["notes"]], "stderr": value["stderr"],
+        "ops": [n["note"] for n in value["notes"]], "at": where_text(stack),
+        "stack": [f"{file}:{line} in {func}" for file, line, func in stack], "stderr": value["stderr"],
     }
     CRASH_LOG.parent.mkdir(parents=True, exist_ok=True)
     with CRASH_LOG.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry) + "\n")
-    where = f"{value['signal']} in op {op!r}" + ("" if last["step"] is None else f" (step {last['step']})")
+    where = (f"{value['signal']} in op {op!r}" + ("" if last["step"] is None else f" (step {last['step']})")
+             + f" at {where_text(stack)}")
     if known:
         _event(f"known OCCT crash: {op}")
         warnings.warn(KnownCrashWarning(f"{where}, a known OCCT crash; logged to {CRASH_LOG.name}"), stacklevel=2)
         return None
-    raise NativeCrash(f"native crash, {where}: not a known OCCT crash class ({', '.join(KNOWN_CRASHES)}); "
+    why = ("not a known OCCT crash class" if op not in KNOWN_CRASHES else
+           f"not at a known OCCT call of {op} (KNOWN_SITES), so it may be ours")
+    raise NativeCrash(f"native crash, {where}: {why} ({', '.join(KNOWN_CRASHES)}); "
                       f"call {call}{entry['args']}; logged to {CRASH_LOG}\n{value['stderr']}")
 
 
@@ -227,6 +301,9 @@ def _serve():
     from aicad.worker import _protocol_streams, quiet_fatal_signals
 
     requests, out = _protocol_streams()
+    # before the signal handlers: loading pytest's config runs tests/conftest.py, whose own
+    # quiet_fatal_signals() would replace faulthandler's handler, so a crash left no stack
+    _rewrite_asserts()
     quiet_fatal_signals()
     faulthandler.enable(file=sys.stderr)
 
@@ -235,7 +312,6 @@ def _serve():
         out.flush()
 
     _emit = emit
-    _rewrite_asserts()
     emit({"ready": os.getpid()})
     for line in requests:
         module, qualname, args, kwargs = _unpack(line)

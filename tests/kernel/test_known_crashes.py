@@ -194,10 +194,16 @@ def test_the_program_still_crashes_occt(program):
     import subprocess
     import sys
 
+    from tests.kernel.fuzz_isolation import known_site, python_stack, where_text
+
     code = ("from aicad.worker import quiet_fatal_signals; quiet_fatal_signals()\n"
+            "import faulthandler, sys; faulthandler.enable(file=sys.stderr)\n"
             "from tests.kernel.test_fuzz_ops import run_program\n"
             f"run_program({program!r})\n")
     root = Path(__file__).resolve().parents[2]
     proc = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, timeout=120)
     fatal = {int(signal.SIGSEGV), int(signal.SIGBUS), -int(signal.SIGSEGV), -int(signal.SIGBUS)}
     assert proc.returncode in fatal, f"exit {proc.returncode}: {proc.stderr.decode()[-2000:]}"
+    # where: at the OCCT builder call of the program's last op, the one the fuzz passes it by
+    op, stack = program[1][-1][0], python_stack(proc.stderr.decode(errors="replace"))
+    assert known_site(op, stack), f"crashed at {where_text(stack)}, not at a known OCCT call of {op}"

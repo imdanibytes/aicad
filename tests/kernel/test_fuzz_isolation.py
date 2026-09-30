@@ -18,13 +18,41 @@ from tests.kernel.fuzz_isolation import KNOWN_CRASHES, KnownCrashWarning, Native
 def _segfault():
     import ctypes
 
-    ctypes.string_at(0)
+    ctypes._string_at(0, -1)  # the C function: this frame is the innermost
 
 
 def crash_in(op):
-    """A test-only op: note `op`, then crash in it."""
+    """A test-only op: note `op`, then crash in it (in our own code, not
+    at an OCCT call)."""
     note(op)
     _segfault()
+
+
+class _CrashingFilletBuilder:
+    """Stands in for `BRepFilletAPI_MakeFillet`: its `Build` reads address
+    0 from C (a partial of ctypes' C function: no Python frame of its own),
+    so the crash stands where OCCT's would, at `ops._shape_or_raise`'s
+    `op.Build()` called from `ops.fillet`."""
+
+    def __init__(self, shape):
+        pass
+
+    def Add(self, r, edge):  # noqa: N802 - OCCT's name
+        pass
+
+
+def crash_in_fillet_build():
+    """A crash at the fillet builder's own call site (`KNOWN_SITES`)."""
+    import ctypes
+    import functools
+    from types import SimpleNamespace
+
+    from aicad.kernel import ops
+
+    _CrashingFilletBuilder.Build = staticmethod(functools.partial(ctypes._string_at, 0, -1))
+    ops.BRepFilletAPI_MakeFillet = _CrashingFilletBuilder
+    note("fillet")
+    ops.fillet(SimpleNamespace(shape=None), [object()], 1.0, "fillet0")
 
 
 def add(a, b):
@@ -64,14 +92,50 @@ def test_a_result_comes_back_from_the_worker(log):
 
 
 def test_a_known_crash_is_logged_and_passes_and_the_worker_restarts(log):
-    with pytest.warns(KnownCrashWarning, match=r"SIG(SEGV|BUS) in op 'fillet'"):
-        assert run(crash_in, "fillet", isolate=True) is None
+    with pytest.warns(KnownCrashWarning, match=r"SIG(SEGV|BUS) in op 'fillet' at ops\.py:\d+ in _shape_or_raise"):
+        assert run(crash_in_fillet_build, isolate=True) is None
     [entry] = [json.loads(line) for line in log.read_text().splitlines()]
     assert entry["op"] == "fillet" and entry["known"] is True
     assert entry["signal"] in ("SIGSEGV", "SIGBUS")
-    assert entry["call"] == "tests.kernel.test_fuzz_isolation:crash_in"
-    assert entry["args"] == repr(("fillet",))
+    assert entry["call"] == "tests.kernel.test_fuzz_isolation:crash_in_fillet_build"
+    assert entry["args"] == repr(())
+    assert entry["at"].startswith("ops.py:") and entry["at"].endswith(" in _shape_or_raise")
     assert run(add, 1, 1, isolate=True) == 2  # a fresh worker
+
+
+@pytest.mark.parametrize("op", ["fillet", "shell", "draft"])
+def test_a_crash_in_a_known_op_but_not_at_its_occt_call_fails(log, op):
+    """The last note alone does not make a crash known: one in our own
+    code while `op` runs (a query of ours on its result) is a finding."""
+    with pytest.raises(NativeCrash, match=rf"in op '{op}' at test_fuzz_isolation\.py:\d+ in _segfault: not at a "
+                                          rf"known OCCT call of {op}"):
+        run(crash_in, op, isolate=True)
+    [entry] = [json.loads(line) for line in log.read_text().splitlines()]
+    assert entry["known"] is False
+
+
+def test_known_sites_match_only_the_builder_calls():
+    from tests.kernel.fuzz_isolation import known_site
+    import aicad.kernel.faceops as faceops
+    import aicad.kernel.ops as ops
+
+    def line_of(module, text, after=0):
+        lines = open(module.__file__).read().splitlines()
+        return next(i for i, line in enumerate(lines, 1) if i > after and text in line)
+
+    draft_build = line_of(faceops, "        op.Build()", after=line_of(faceops, "def draft("))
+    assert known_site("draft", [(faceops.__file__, draft_build, "draft")])
+    assert not known_site("draft", [(faceops.__file__, draft_build + 1, "draft")])  # our own query after it
+    assert not known_site("fillet", [(faceops.__file__, draft_build, "draft")])
+    thick = line_of(ops, "op.MakeThickSolidByJoin(")
+    assert known_site("shell", [(ops.__file__, thick, "shell")])
+    assert not known_site("shell", [(ops.__file__, thick + 1, "shell")])
+    build = line_of(ops, "            op.Build()", after=line_of(ops, "def _shape_or_raise("))
+    call = line_of(ops, "shape = _shape_or_raise(op, feature, head)", after=line_of(ops, "def fillet("))
+    assert known_site("fillet", [(ops.__file__, build, "_shape_or_raise"), (ops.__file__, call, "fillet")])
+    chamfer = line_of(ops, "shape = _shape_or_raise(op, feature, head)", after=line_of(ops, "def chamfer("))
+    assert not known_site("fillet", [(ops.__file__, build, "_shape_or_raise"), (ops.__file__, chamfer, "chamfer")])
+    assert not known_site("fillet", [])
 
 
 def test_a_crash_in_an_op_not_known_to_crash_fails(log):

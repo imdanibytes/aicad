@@ -60,6 +60,8 @@ KNOWN_CRASHES = {
               "fillets and chamfers, on loft-fused faces (test_known_crashes.py)",
     "shell": "BRepOffsetAPI_MakeThickSolid's MakeThickSolidByJoin: across split chamfers, holes through "
              "chamfers, after tapers (test_known_crashes.py)",
+    "draft": "BRepOffsetAPI_DraftAngle::Build (in Draft_Modification::Perform, BRepTools::EvalAndUpdateTol): a "
+             "face between chamfers, a face a revolved cone stands on (test_known_crashes.py)",
 }
 
 

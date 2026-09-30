@@ -54,8 +54,8 @@ def log(tmp_path, monkeypatch):
     return path
 
 
-def test_the_known_crash_classes_are_fillet_and_shell():
-    assert set(KNOWN_CRASHES) == {"fillet", "shell"}
+def test_the_known_crash_classes_are_fillet_shell_and_draft():
+    assert set(KNOWN_CRASHES) == {"fillet", "shell", "draft"}
 
 
 def test_a_result_comes_back_from_the_worker(log):

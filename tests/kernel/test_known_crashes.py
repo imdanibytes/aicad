@@ -133,8 +133,41 @@ FILLET_AT_A_LOFTS_FOOT = (
 )
 
 
+# Found by fuzzing (fuzz profile, seeds 4, 7 and 9, M2b hardening,
+# 2026-09-30): a draft segfaults inside BRepOffsetAPI_DraftAngle::Build
+# (`ops.draft`'s `op.Build()`, before any query of ours runs), in
+# Draft_Modification::Perform or in BRepTools::EvalAndUpdateTol under it.
+# Each body, written to BREP and read back in a fresh process with nothing
+# of aicad imported, crashes the same raw OCCT call (one `Add` of the face,
+# the same pull direction, angle and neutral plane, then `Build`), so it is
+# OCCT's builder, not a query of ours on a failed result (as StripeStatus
+# was). The inputs are ordinary: planar faces of valid solids, the neutral
+# plane through an edge of the face, angles under 5deg.
+# Seed 4: a 10mm cube with the edges of `back` and then of `left` chamfered
+# 0.5mm, `left` drafted -4.57deg about its top chamfer's edge (pull +z).
+DRAFT_BETWEEN_CHAMFERS = (
+    (10.0, 10.0, 10.0),
+    [("chamfer", 0.5, 0.5, 1.0, 0), ("chamfer", 0.5, 0.5, 1.0, 245), ("draft", 0.5, 0.5, 2.0, 3)],
+)
+# Seed 9: a 10mm cube with an r1 hole, a cone (a triangle revolved 360deg
+# about an axis in `back`) standing on `back`, then `back` drafted 1.86deg
+# about its bottom edge. Seed 7 is the same with the pull tilted: `bottom`
+# drafted first, so the neutral plane through `back`'s bottom edge leans
+# 1.86deg too.
+DRAFT_UNDER_A_CONE = (
+    (10.0, 10.0, 10.0),
+    [("hole", 0.5, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 1.0, 0)],
+)
+DRAFT_UNDER_A_CONE_TILTED_PULL = (
+    (10.0, 10.0, 10.0),
+    [("boss", 0.5, 0.5, 1.0, 0), ("draft", 0.5, 0.5, 1.0, 1), ("revolve", 0.5, 0.5, 1.0, 0),
+     ("draft", 0.5, 0.5, 1.0, 0)],
+)
+
+
 KNOWN = [FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER, SHELL_ACROSS_SPLIT_CHAMFER, SHELL_HOLE_THROUGH_CHAMFERS,
-         SHELL_AFTER_TAPER_AND_HOLES, FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER, FILLET_AT_A_LOFTS_FOOT]
+         SHELL_AFTER_TAPER_AND_HOLES, FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER, FILLET_AT_A_LOFTS_FOOT,
+         DRAFT_BETWEEN_CHAMFERS, DRAFT_UNDER_A_CONE, DRAFT_UNDER_A_CONE_TILTED_PULL]
 
 
 def test_each_crash_is_in_a_known_crash_class():
@@ -148,9 +181,10 @@ def test_each_crash_is_in_a_known_crash_class():
 @pytest.mark.parametrize("program", [
     FILLET_ON_THIN_SHELL, FILLET_AFTER_FILLET_AND_CHAMFER, SHELL_ACROSS_SPLIT_CHAMFER, SHELL_HOLE_THROUGH_CHAMFERS,
     SHELL_AFTER_TAPER_AND_HOLES, FILLET_AT_A_LOFTS_FOOT_AFTER_CHAMFER, FILLET_AT_A_LOFTS_FOOT,
+    DRAFT_BETWEEN_CHAMFERS, DRAFT_UNDER_A_CONE, DRAFT_UNDER_A_CONE_TILTED_PULL,
 ], ids=["fillet_on_thin_shell", "fillet_after_fillet_and_chamfer", "shell_across_split_chamfer",
         "shell_hole_through_chamfers", "shell_after_taper_and_holes", "fillet_at_a_lofts_foot_after_chamfer",
-        "fillet_at_a_lofts_foot"])
+        "fillet_at_a_lofts_foot", "draft_between_chamfers", "draft_under_a_cone", "draft_under_a_cone_tilted_pull"])
 def test_the_program_still_crashes_occt(program):
     """Each known crash, run as a fuzz program in its own process. If this
     fails, OCCT no longer crashes on it: move it to the fuzz REGRESSIONS.

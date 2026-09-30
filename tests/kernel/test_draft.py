@@ -835,3 +835,194 @@ def test_a_face_that_comes_out_at_another_angle_is_refused(monkeypatch):
     assert err.code == "feature-failed"
     assert err.message == ("draft 2deg failed: two.body.side[+u] came out 2.5deg from the pull direction, not 2deg "
                            "about its line on the neutral plane")
+
+
+# --- fix round 1 ------------------------------------------------------------------------------------------
+
+
+class Stale(Block):
+    """side[+u] split at z = 4, its below piece drafted -5deg about the
+    split plane, then a 2mm cut down from the top at x = 14..16 removing
+    the whole upper piece: side[+u]'s only face left is the tilted one."""
+
+    def more(self):
+        self.at4 = Datum.offset(self.origin, 4 * mm)
+        self.split = Split(self.body.side["+u"], at=self.at4)
+        self.draft = Draft(self.split.below, -5 * deg, neutral=self.at4)
+        self.notch = Extrude(Sketch.rect(2 * mm, 30 * mm).on(self.body.end, offset=(15 * mm, 0 * mm)), 6 * mm,
+                             cut=True)
+        self.after()
+
+    def after(self):
+        pass
+
+
+C5, S5 = math.cos(math.radians(5)), math.sin(math.radians(5))
+
+
+def test_a_tag_whose_undrafted_face_was_cut_away_reads_its_tilted_face():
+    """Reads: the current plane of the one face left, which a draft tilted
+    to (cos 5, 0, sin 5); never the stale nominal +x at x = 15."""
+    class Plane(Stale):
+        def after(self):
+            self.plane = Datum.offset(self.body.side["+u"], 0 * mm)
+
+    p = Plane()
+    built = evaluate(p)
+    face = built.faces(p.body.side["+u"]).one().face
+    n = measured_normal(face, built.body.shape)
+    assert n == pytest.approx((C5, 0, S5), abs=1e-9)
+    frame = built.frame_of(p.plane)
+    assert frame.n == pytest.approx(n, abs=1e-9)
+    assert abs(dot(sub(frame.origin, points(face)[0]), n)) < 1e-9
+    assert Tag(p.body, "side", key="+u") not in built.body.frames
+    assert _is_tilted(built.body, Tag(p.body, "side", key="+u"))
+
+
+def test_a_box_on_that_tag_stands_on_the_tilted_face():
+    class Boss(Stale):
+        def after(self):
+            self.boss = Box(2 * mm, 2 * mm, 2 * mm).on(self.body.side["+u"])
+
+    plain = evaluate(Stale())
+    built = evaluate(Boss())
+    assert is_valid(built.body.shape)
+    assert volume(built.body.shape) == pytest.approx(volume(plain.body.shape) + 8, rel=1e-9)
+
+
+def test_the_frame_invariant_catches_a_stale_frame_on_wholly_drafted_faces():
+    """`assert_frames_on_faces` checks drafted faces: a frame may stay off
+    a drafted face only while an undrafted face of its tag still lies on
+    it. The kernel ops alone leave the stale frame (the cut knows nothing
+    of drafts); `drop_tilted_frames` drops it, as evaluation does
+    after every feature."""
+    from aicad.kernel import faceops
+    from aicad.kernel.frames import Frame
+    from aicad.kernel.ops import extrude, extrude_cut
+    from aicad.kernel.sketch import sketch_face
+    from aicad.refs.faceset import resolve
+    from aicad.kernel.tagged import drop_tilted_frames
+    from tests.kernel.invariants import assert_frames_on_faces
+
+    world = Frame((0.0, 0.0, 0.0), X, Y, Z)
+    at4 = Frame((0.0, 0.0, 4.0), X, Y, Z)
+    b = extrude("b", sketch_face("rect", {"du": 30, "dv": 20}, world), 10)
+    s = faceops.split_faces(b, [("b.side[+u]", resolve(b.table, Tag("b", "side", key="+u")))], at4, "split")
+    d = faceops.draft(s, [("piece", resolve(s.table, Tag("split", "below")))], -5, at4, "draft")
+    assert_frames_on_faces(d)  # the upper piece still lies on the frame
+    top = Frame((15.0, 0.0, 10.0), X, Y, Z)
+    cut_ = extrude_cut(d, sketch_face("rect", {"du": 2, "dv": 30}, top), 6, "notch")
+    assert len(resolve(cut_.table, Tag("b", "side", key="+u"))) == 1
+    with pytest.raises(AssertionError, match=r"b\.side\[\+u\]"):
+        assert_frames_on_faces(cut_)
+    dropped = drop_tilted_frames(cut_, lambda t: t.role == "faces" and t.feature == "draft")
+    assert Tag("b", "side", key="+u") not in dropped.frames
+    assert_frames_on_faces(dropped)
+
+
+def _warnings(part, code="draft-reduces"):
+    from aicad import build
+
+    result = build(part)
+    assert result.ok, str(result)
+    return [d for d in result.diagnostics if d.code == code], result
+
+
+def test_a_positive_draft_below_an_existing_lean_warns_draft_reduces():
+    """A +5deg taper's side drafted +2deg is set to 2deg from the pull
+    direction: it moves outward. That builds (the geometry as before) and
+    warns, saying how to add instead."""
+    class Oblique(Part):
+        def build(self):
+            self.body = Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm, taper=5 * deg)
+            self.draft = Draft(self.body.side["+u"], 2 * deg, neutral=self.origin)
+
+    found, result = _warnings(Oblique())
+    assert len(found) == 1
+    w = found[0]
+    assert w.level == "warning" and w.path == "oblique.draft"
+    assert w.message == ("oblique.body.side[+u]: already leans 5deg from the pull direction; drafting to 2deg moves "
+                         "it outward (adds material). For 7deg in total, use 7deg.")
+    face = result.built.faces(result.built.part.body.side["+u"]).one().face
+    n = measured_normal(face, result.built.body.shape)
+    assert n == pytest.approx((math.cos(math.radians(2)), 0, math.sin(math.radians(2))), abs=1e-9)
+
+
+def test_draft_reduces_can_be_allowed():
+    class Deliberate(Part):
+        def build(self):
+            self.body = Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm, taper=5 * deg)
+            self.draft = Draft(self.body.side["+u"], 2 * deg, neutral=self.origin)
+            self.allow("draft-reduces", reason="the side is opened up on purpose")
+
+    found, _ = _warnings(Deliberate())
+    assert len(found) == 1 and found[0].suppressed_reason == "the side is opened up on purpose"
+
+
+def test_a_loft_side_leaning_18deg_warns():
+    """A ruled loft from 30 x 20 at z = 0 to 20 x 20 at z = 15: side[+u]
+    leans atan(5/15) = 18.43deg; drafting it +2deg opens it up."""
+    from aicad import Loft
+
+    class Lofted(Part):
+        def build(self):
+            self.body = Loft([Sketch.rect(30 * mm, 20 * mm), Sketch.rect(20 * mm, 20 * mm).at(0 * mm, 0 * mm, 15 * mm)])
+            self.draft = Draft(self.body.side["+u"], 2 * deg, neutral=self.origin)
+
+    found, _ = _warnings(Lofted())
+    lean = math.degrees(math.atan(5 / 15))
+    assert lean == pytest.approx(18.4349, abs=1e-4)
+    assert len(found) == 1
+    assert found[0].message.startswith("lofted.body.side[+u]: already leans 18.4349deg from the pull direction; "
+                                       "drafting to 2deg moves it outward")
+    assert found[0].message.endswith("For 20.4349deg in total, use 20.4349deg.")
+
+
+def test_a_plain_side_does_not_warn():
+    found, _ = _warnings(Tilted())
+    assert found == []
+
+
+def test_a_draft_to_the_angle_a_face_already_has_is_no_effect():
+    class Twice(Tilted):
+        def after(self):
+            self.again = Draft(self.body.side["+u"], 3 * deg, neutral=self.floor)
+
+    err = error_of(Twice())
+    assert err.code == "no-effect"
+    assert err.path == "twice.again"
+    assert err.message == "twice.body.side[+u] already stands 3deg from the pull direction"
+
+    class Same(Part):
+        def build(self):
+            self.body = Extrude(Sketch.rect(30 * mm, 20 * mm), 10 * mm, taper=5 * deg)
+            self.draft = Draft(self.body.side["+u"], 5 * deg, neutral=self.origin)
+
+    err = error_of(Same())
+    assert err.code == "no-effect"
+    assert err.message == "same.body.side[+u] already stands 5deg from the pull direction"
+
+
+def test_fillet_edges_of_a_face_whose_every_edge_is_smooth_says_so(monkeypatch):
+    """No planar face has only smooth edges, so the smooth test is made to
+    call every edge smooth: the fillet then has nothing to round and says
+    so, rather than handing OCCT no edges."""
+    from aicad.kernel import evaluate as evaluate_module
+    from aicad.kernel.faces import ShapeMap
+
+    def all_smooth(shape, edges):
+        out = ShapeMap()
+        for e in edges:
+            out.Add(e)
+        return out
+
+    monkeypatch.setattr(evaluate_module, "smooth_edges", all_smooth)
+
+    class Round(Block):
+        def more(self):
+            self.round = Fillet(1 * mm, edges_of=self.body.side["+u"])
+
+    err = error_of(Round())
+    assert err.code == "feature-failed"
+    assert err.message == ("fillet r=1mm failed: the edges of round.body.side[+u] meet their neighbours smoothly, so "
+                           "there is no corner to round")

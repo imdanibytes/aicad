@@ -22,7 +22,9 @@ LEVELS = (ERROR, WARNING, INFO)
 # still built. Every other code (an error raised while recording or
 # evaluating, e.g. `invalid-solid`) stops the build and cannot be allowed.
 ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
-             "uncacheable-part")
+             "uncacheable-part",
+             # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
+             "draft-reduces")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

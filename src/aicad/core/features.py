@@ -796,9 +796,13 @@ class Draft(Feature):
     from the neutral plane's normal (the pull direction). A positive angle
     moves the face into the material, more with distance from the neutral
     plane, on whichever side of it the face lies: the part narrows away
-    from it. `angle` is the face's draft, set, not added to a tilt it
-    already has (M2 decision, 2026-09-29); strictly between -90deg and
-    90deg. A face the neutral plane crosses, one parallel to it, and a
+    from it. The face stands `angle` from the pull direction, leaning away
+    from the neutral plane: the angle is set, not added to a lean it
+    already has (M2 decision, 2026-09-29), so on a face already drafted or
+    tapered a smaller angle moves it outward (it builds, with the warning
+    `draft-reduces`), and its own angle is `no-effect`. Strictly between
+    -90deg and 90deg; a pocket's walls need a negative angle for mould
+    release. A face the neutral plane crosses, one parallel to it, and a
     curved face cannot be drafted.
 
     Faces: `faces`, every drafted face (each keeps its own tags too)."""

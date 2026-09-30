@@ -9,7 +9,7 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 
 from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
@@ -1211,6 +1211,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         op = BRepOffsetAPI_MakeThickSolid()
         op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
         shape = _shape_or_raise(op, feature, head)
+        _require_tight(target.shape, shape, feature, head)
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
         if not generated_any or volume(shape) >= volume(target.shape):
             raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")
@@ -1226,6 +1227,39 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
         return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)})
+
+
+# How loose an edge a shell may leave (mm). The thick solid is built to 1e-3
+# (`shell`) and its sound results stay within it; OCCT can also hand back a
+# valid solid whose edge curve stops short of its vertices, the gap covered
+# by an edge and vertex tolerance of tenths of a mm (0.2-0.41mm in the ops
+# fuzz, seeds 1-3; the line edge between a cone's inner offset and the
+# rolled face along its foot, `shell_leaves_a_loose_edge`). A later boolean
+# snaps its own new vertices onto such a vertex, so a revolve's flat side
+# got a vertex 0.25mm off its plane. None fell between the two.
+LOOSE_EDGE = 1e-2
+
+
+def _require_tight(before, after, feature: Hashable, head: str) -> None:
+    """`feature-failed` when `after` has an edge looser than `LOOSE_EDGE`
+    and than anything in `before` (the op made it), naming how loose and
+    where (its curve's midpoint)."""
+    limit = max(LOOSE_EDGE, ShapeAnalysis_ShapeTolerance().Tolerance(before, 1))
+    worst, where, edges = 0.0, None, ShapeMap()
+    TopExp.MapShapes_s(after, TopAbs_EDGE, edges)
+    for i in range(1, edges.Extent() + 1):
+        edge = TopoDS.Edge(edges.FindKey(i))
+        tol = BRep_Tool.Tolerance_s(edge)
+        if tol > worst:
+            worst, where = tol, edge
+    if worst <= limit:
+        return
+    curve = BRepAdaptor_Curve(where)
+    p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+    at = ", ".join(f"{round(c, 6) + 0.0:.3g}" for c in (p.X(), p.Y(), p.Z()))
+    cause = (f"OCCT left an edge near ({at}) {worst:.3g}mm loose (its curve does not meet its vertices and faces), "
+             f"which later features would snap onto: try another thickness or opening")
+    raise KernelOpError(feature, head).explained(head, cause)
 
 
 def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) -> None:

@@ -42,9 +42,9 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.ops import _kernel_errors, _shape_or_raise
-from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.tagged import KernelOpError, TaggedShape, drop_tilted_frames
 from aicad.refs.faceset import FaceSet
-from aicad.refs.tags import Tag, face_label
+from aicad.refs.tags import Tag
 
 
 def _side(face, plane: Frame) -> float:
@@ -189,10 +189,20 @@ def _refuse_spread(op, target: TaggedShape, labelled: list[tuple[str, FaceKey]],
     named = {key for _, key in labelled}
     spread = [key for key in target.table.faces
               if key not in named and any(s.ShapeType() == TopAbs_FACE for s in shapes_of(op.Generated(key.face)))]
-    if spread:
-        others = ", ".join(face_label(target.table.faces[k]) or "an untagged face" for k in spread)
-        raise KernelOpError(feature, f"drafting {_drafted_text(labelled)} also tilts {others}, joined to it by a "
-                                     "smooth edge: draft both, or break the edge")
+    if not spread:
+        return
+
+    def name(key):
+        return explain.face_name(target.table, key.face) or "an untagged face"
+
+    others = ", ".join(name(k) for k in spread)
+    fillets = [k for k in spread if not is_planar(k.face)]
+    if fillets:
+        raise KernelOpError(feature, f"drafting {_drafted_text(labelled)} also tilts {others}: a smooth fillet "
+                                     f"({', '.join(name(k) for k in fillets)}) joins it; drafting it would also tilt "
+                                     "the fillet, which cannot be drafted; remove or split around the fillet first")
+    raise KernelOpError(feature, f"drafting {_drafted_text(labelled)} also tilts {others}, joined to it by a "
+                                 "smooth edge: draft both, or break the edge")
 
 
 def _drafted_text(labelled: list[tuple[str, FaceKey]]) -> str:
@@ -222,7 +232,8 @@ def _refuse_tilted(op, target: TaggedShape, labelled: list[tuple[str, FaceKey]],
             if face is not None and is_planar(face) and _angle(before, plane_normal(face)) > PARALLEL:
                 turned = math.degrees(_angle(before, plane_normal(face)))
                 raise KernelOpError(
-                    feature, f"drafting {_drafted_text(labelled)} also tilts {face_label(tags) or 'an untagged face'} "
+                    feature, f"drafting {_drafted_text(labelled)} also tilts "
+                             f"{explain.face_name(target.table, key.face) or 'an untagged face'} "
                              f"(its plane turned {turned:.3g}deg), which was not named: draft both, or break the edge")
 
 
@@ -352,8 +363,9 @@ def _cannot_tilt(op, target: TaggedShape, labelled, angle: float, neutral: Frame
     label, key, owners = _face_at_fault(op, target, labelled)
     cause = explain.cause_of(explain.explain_draft, target, key.face, neutral, angle)
     if cause is None and owners:
-        names = " and ".join(explain.face_name(target.table, o) or "an untagged face" for o in owners)
-        cause = f"its neighbours cannot follow: OCCT could not rebuild where {names} meet ({status})"
+        names = [explain.face_name(target.table, o) or "an untagged face" for o in owners]
+        where = f"{names[0]} meets its neighbours" if len(names) == 1 else f"{' and '.join(names)} meet"
+        cause = f"its neighbours cannot follow: OCCT could not rebuild where {where} ({status})"
     text = f"{label} cannot tilt {angle:g}deg" + (f"; {cause}" if cause else f" ({status})")
     err = KernelOpError(feature, f"{head}: {text}")
     err.cause = text
@@ -405,7 +417,7 @@ def _axis_point(face, n0, neutral: Frame):
 
 
 def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, neutral: Frame, feature: Hashable,
-          neutral_label: str = "the neutral plane", drafted_before=None) -> TaggedShape:
+          neutral_label: str = "the neutral plane", drafted_before=None, notes: list | None = None) -> TaggedShape:
     """Tilt each planar face in `faces` about the line where its plane meets
     the `neutral` plane (spec §3.4), so that it stands `angle` degrees from
     the pull direction `neutral.n`: a positive angle moves the face into
@@ -413,7 +425,11 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
     side of it the face lies (the side of its points, every one of them
     within `DRAFT_TOL` of it). The angle is set, not added to a tilt the
     face already has (M2 decision, 2026-09-29: OCCT's, and Fusion's,
-    meaning). OCCT's convention (the M2b spike): a positive OCCT angle
+    meaning): the face stands `angle` from the pull direction, leaning
+    away from the neutral plane. A face already standing at `angle` is
+    `no-effect`; on a face that already leans further (a taper, an
+    earlier draft), a positive angle moves it outward, which is built and
+    noted in `notes` (`(label, message)`, the `draft-reduces` warning). OCCT's convention (the M2b spike): a positive OCCT angle
     moves a face on the n side into the material, a negative one a face on
     the -n side, so each face's OCCT angle takes the sign of its side.
 
@@ -455,6 +471,15 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
                     feature, f"{neutral_label} crosses {label}; a draft narrows away from the neutral plane on both "
                              f"sides, which one face cannot do: Split it at {neutral_label} first and draft the pieces")
             sides[key] = 1.0 if hi > DRAFT_TOL else -1.0
+            lean = math.degrees(math.asin(max(-1.0, min(1.0, sides[key] * _dot(normal, n)))))
+            if abs(math.radians(lean - angle)) <= PARALLEL:
+                raise KernelOpError(feature, f"{label} already stands {angle:g}deg from the pull direction",
+                                    code="no-effect")
+            if angle > 0 and lean > angle and notes is not None:
+                old, total = f"{round(lean, 4) + 0.0:g}", f"{round(lean + angle, 4) + 0.0:g}"
+                notes.append((label, f"{label}: already leans {old}deg from the pull direction; drafting to "
+                                     f"{angle:g}deg moves it outward (adds material). For {total}deg in total, use "
+                                     f"{total}deg."))
         _require_siblings_follow(target, labelled, neutral, neutral_label, feature)
         op = BRepOffsetAPI_DraftAngle(target.shape)
         for label, key in labelled:
@@ -483,8 +508,7 @@ def draft(target: TaggedShape, faces: list[tuple[str, FaceSet]], angle: float, n
         table = propagate(target.table, op, shape, feature, drafted)
         _require_tagged(target, table, feature, head)
 
-    def tilted_face(k: FaceKey) -> bool:
-        return k in drafted or (drafted_before is not None and any(drafted_before(t) for t in table.faces.get(k, ())))
+    def is_draft(t: Tag) -> bool:
+        return (t.feature == feature and t.role == "faces") or (drafted_before is not None and drafted_before(t))
 
-    tilted = {tag for tag in target.frames if table.count(tag) and all(tilted_face(k) for k in table.faces_with(tag))}
-    return TaggedShape(shape, table, {t: f for t, f in target.frames.items() if t not in tilted})
+    return drop_tilted_frames(TaggedShape(shape, table, target.frames), is_draft)

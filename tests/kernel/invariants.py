@@ -91,11 +91,16 @@ def assert_frames_on_faces(part, tol=1e-6):
     """Every surviving nominal frame lies in its face's plane: each face still
     carrying the tag is planar, its outward normal is `frame.n`, and its
     centroid is on the frame's plane (`(centroid - origin) . n == 0`). A
-    face a draft tilted (carrying a draft's `faces` tag) no longer lies on
-    the frame of a tag it shares with an undrafted face (the post's
-    `side[+u]` over its upper piece): it is exempt (sanctioned edit 4)."""
+    face a draft tilted (carrying a draft's `faces` tag) may leave the
+    frame only while an undrafted face of the same tag still lies on it
+    (the post's `side[+u]` over its upper piece); a frame whose every face
+    was drafted is stale and fails (sanctioned edit 4; M2b Task 6 fix
+    round 1: a cut that took the undrafted face left one)."""
     for tag, frame in part.frames.items():
-        for key in part.table.faces_with(tag):
+        keys = part.table.faces_with(tag)
+        assert not keys or not all(_drafted(part, k) for k in keys), (
+            f"{tag} keeps a nominal frame, but a draft tilted every face of it")
+        for key in keys:
             if _drafted(part, key):
                 continue
             assert is_planar(key.face), f"{tag} has a nominal frame but a curved face"

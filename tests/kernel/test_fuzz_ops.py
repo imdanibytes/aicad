@@ -18,7 +18,7 @@ from aicad.kernel.faces import bounds, centroid, edges_of_keys, exact_volume, fa
 from aicad.kernel.frames import Frame, face_frame, mate_transform
 from aicad.kernel.ops import box, chamfer, cut, cylinder, extrude, extrude_cut, fillet, fuse, moved, shell
 from aicad.kernel.sketch import sketch_face
-from aicad.kernel.tagged import KernelOpError
+from aicad.kernel.tagged import KernelOpError, drop_tilted_frames
 from aicad.refs.tags import Tag
 from tests.kernel import fuzz_isolation
 from tests.kernel.fuzz_isolation import note
@@ -329,7 +329,7 @@ def apply(part, i, op, u, v, amount, pick):
 
         faces = FaceSet(Tag(tag.feature, tag.role, tag.source, key=tag.key, index=tag.index), (key,), None)
         return faceops.draft(part, [(str(tag), faces)], angle, plane, name,
-                             drafted_before=lambda t: t.role == "faces" and str(t.feature).startswith("draft")), "draft"
+                             drafted_before=_is_draft), "draft"
     if op == "hole":
         at = (x0 + u * (x1 - x0), y0 + v * (y1 - y0), z0 - 1)
         return cut(part, cylinder(name, amount, z1 - z0 + 2, at=at), name), "down"
@@ -350,6 +350,10 @@ def apply(part, i, op, u, v, amount, pick):
     return shell(part, faces, amount / 2, name), "down"
 
 
+def _is_draft(tag) -> bool:
+    return tag.role == "faces" and str(tag.feature).startswith("draft")
+
+
 def run_program(program) -> int:
     """Apply a fuzz program step by step, checking invariants after each
     step. Returns how many steps completed (were not skipped)."""
@@ -366,6 +370,8 @@ def run_program(program) -> int:
             continue
         if after is None:
             continue
+        # as evaluation does after every feature: a frame whose faces were all drafted is dropped
+        after = drop_tilted_frames(after, _is_draft)
         note(f"{op} checks", i)  # a crash in an invariant check is never a known one
         assert is_valid(after.shape), f"step {i} {op} produced an invalid solid"
         assert_single_solid(after)
@@ -546,6 +552,15 @@ REGRESSIONS = {
         (20.0, 20.0, 20.0),
         [("boss", 0.5, 0.5, 1.0, 0), ("hole", 0.25, 0.25, 1.0, 0), ("fillet", 0.5, 0.5, 1.0, 0)],
     ),
+    # A shell of a cone-sided revolve (fuzz profile, seed 3): OCCT's thick solid left the line edge
+    # between the cone's inner offset and the rolled face along its foot 0.31mm loose (its curve stops
+    # short of its vertices), so the full revolve's fuse later snapped its side[1] disc's vertex onto
+    # that loose vertex, 0.25mm off the disc's plane. The shell is refused (`ops._require_tight`).
+    "shell_leaves_a_loose_edge": (
+        (10.0, 10.0, 10.0),
+        [("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43), ("shell", 0.5, 0.5, 1.0, 0),
+         ("hole", 0.5, 0.5, 1.0, 0), ("revolve", 0.75, 0.5, 1.0, 0)],
+    ),
     # M2b drafts (pick 0: base.back tilted about its bottom edge; then split across; then its below
     # piece drafted again about the crease, the split's own edge; a hole; base.right about its edge)
     "draft_planar_and_piece_baseline": (
@@ -574,6 +589,17 @@ def test_fuzz_regression(name):
 def test_some_regressions_complete_every_step(name):
     program = REGRESSIONS[name]
     assert run_program(program) == len(program[1])
+
+
+def test_a_shell_leaving_a_loose_edge_is_refused():
+    """The shell of `shell_leaves_a_loose_edge` comes back valid but with an
+    edge 0.31mm loose: refused, saying so, rather than handed on."""
+    part = box("base", 10, 10, 10)
+    for i, step in enumerate([("hole", 0.75, 0.5, 1.0, 0), ("revolve", 0.5, 0.5, 3.0, 43)]):
+        part, _ = apply(part, i, *step)
+    with pytest.raises(KernelOpError, match=r"shell thickness=0.5mm failed: .*0\.307mm") as exc:
+        apply(part, 2, "shell", 0.5, 0.5, 1.0, 0)
+    assert exc.value.code == "feature-failed"
 
 
 def test_consumed_tag_reaches_fillet_and_shell_as_an_empty_set():

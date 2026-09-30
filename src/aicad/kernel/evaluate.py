@@ -39,7 +39,7 @@ from aicad.kernel.ops import (
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, drop_tilted_frames
 from aicad.errors import AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
@@ -83,6 +83,7 @@ class Built:
     datums: dict[tuple[Datum, int | None], Frame] = field(default_factory=dict)
     roles: dict = field(default_factory=dict)
     placed_by: dict[str, dict] = field(default_factory=dict)
+    notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -196,6 +197,7 @@ class Built:
             {key: frame.transformed(trsf) for key, frame in self.datums.items()},
             self.roles,
             self.placed_by,
+            self.notes,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -532,14 +534,14 @@ def _is_draft_tag(tag: Tag) -> bool:
 
 
 def _is_tilted(tagged: TaggedShape, tag: Tag) -> bool:
-    """Whether `tag` is a tag a draft tilted whole (spec §5.2, M2b Task 6):
-    it has no nominal frame and every face carrying it (at least one) also
-    carries some `Tag(<Draft>, "faces")`. Its old nominal frame no longer
-    lies on any of its faces, so it anchors at its centroid frame, as a
-    derived face does. The mark is in the tag table itself, so a cache
-    round trip keeps it."""
-    if tag in tagged.frames:
-        return False
+    """Whether `tag` is a tag drafts tilted whole (spec §5.2, M2b Task 6):
+    every face carrying it (at least one) also carries some `Tag(<Draft>,
+    "faces")`. No face of it lies on its old nominal frame any more, so it
+    anchors at its centroid frame, as a derived face does; its frame is
+    dropped (`drop_tilted_frames`, after every feature), and
+    `_flat_frame` never reads one that survived (fix round 1: a cut that
+    consumed a tag's undrafted face left its frame stale). The mark is in
+    the tag table itself, so a cache round trip keeps it."""
     keys = tagged.table.faces_with(tag)
     return bool(keys) and all(any(_is_draft_tag(t) for t in tagged.table.faces.get(k, ())) for k in keys)
 
@@ -560,10 +562,11 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
-    nominal = tagged.frames.get(ref.tag)
+    tilted = _is_tilted(tagged, ref.tag)
+    nominal = None if tilted else tagged.frames.get(ref.tag)
     if nominal is not None:
         return nominal
-    if not _is_derived(ref.tag) and not _is_tilted(tagged, ref.tag):
+    if not _is_derived(ref.tag) and not tilted:
         raise KernelOpError(
             owner,
             f"{ref} has no nominal frame; a primitive face always has one "
@@ -852,24 +855,31 @@ def _labelled_faces(feature: Feature, body: TaggedShape, refs, roles: dict) -> l
     return faces
 
 
-def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: dict,
+                 notes: list | None = None) -> TaggedShape:
     """A `Draft` (spec §3.4): every face its refs name tilted about the
     plane of `neutral`, as the part is now (a datum's frozen frame, an
     origin, or a planar face's flat frame), in the part's own coordinates
     (`faceops.draft`). Each face is labelled for its errors by the tag of
     its ref it carries (`_labelled_faces`), and so named when it is the
-    face at fault."""
+    face at fault. A face a positive draft moves outward (it already
+    leaned further) adds a `draft-reduces` note `(feature, code, message)`
+    to `notes`: the warning the build reports (M2b Task 6, fix round 1)."""
     if body is None:
         raise ModelError(f"needs an existing body to draft {feature.face_refs[0]}", path=feature.path,
                          code="needs-body", source=feature._source)
     plane = _local_frame(body, datums, feature.neutral, feature, roles)
     faces = _labelled_faces(feature, body, feature.face_refs, roles)
-    return faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
-                         drafted_before=_is_draft_tag)
+    reduced: list = []
+    out = faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
+                        drafted_before=_is_draft_tag, notes=reduced)
+    if notes is not None:
+        notes.extend((feature, "draft-reduces", message) for _, message in reduced)
+    return out
 
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
-           roles: dict | None = None) -> TaggedShape:
+           roles: dict | None = None, notes: list | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
@@ -893,6 +903,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
             around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
             smooth = smooth_edges(body.shape, around)
             edges = [e for e in around if not smooth.Contains(e)]  # a split's crease is no corner (M2b Task 6)
+            if around and not edges:
+                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
+                raise KernelOpError(feature, f"{what} failed: the edges of {feature.edges_of} meet their neighbours "
+                                             "smoothly, so there is no corner to round")
         else:
             a, b = (_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between)
             edges = shared_edges(a, b)
@@ -914,7 +928,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     if isinstance(feature, Split):
         return _apply_split(feature, body, datums, roles)
     if isinstance(feature, Draft):
-        return _apply_draft(feature, body, datums, roles)
+        return _apply_draft(feature, body, datums, roles, notes)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,
@@ -1292,6 +1306,7 @@ def _own_body(part: Part) -> LocalBody:
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
+    notes: list = []
     hook = on_feature.get()
     for feature in part.features:
         if isinstance(part, Assembly):
@@ -1303,11 +1318,13 @@ def _own_body(part: Part) -> LocalBody:
                 frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                 datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
             else:
-                body = _apply(feature, body, datums, roles)
+                body = _apply(feature, body, datums, roles, notes)
+                if body is not None:
+                    body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
                 record_roles(roles, body, feature)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-    return LocalBody(body, datums, roles)
+    return LocalBody(body, datums, roles, tuple(notes))
 
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
@@ -1342,7 +1359,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     if not hit:
         local = _own_body(part)
         if local.body is not None:
-            local = LocalBody(prune_frames(local.body), local.datums, local.roles)
+            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes)
         if key is not None:
             cache.store(part, key, local)
     return local
@@ -1371,7 +1388,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     else:
         _memo = {} if _memo is None else _memo
         local = _cached_body(part, cache, stats, _memo)
-    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles))
+    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):

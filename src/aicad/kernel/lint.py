@@ -78,7 +78,15 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
         diags += [_placed(d, node) for d in found]
     diags += _unused_ports(built)
+    diags += _evaluation_notes(built)
     return diags
+
+
+def _evaluation_notes(built: Built) -> list[Diagnostic]:
+    """The warnings evaluation found (`Built.notes`: a `draft-reduces`, M2b
+    Task 6 fix round 1), each at its feature's path and line, in tree order."""
+    return [Diagnostic(WARNING, code, str(feature), message, source=getattr(feature, "_source", None))
+            for node in _walk(built) for feature, code, message in node.notes]
 
 
 def _placed(d: Diagnostic, node: Built) -> Diagnostic:

@@ -934,7 +934,9 @@ def test_draftangle_spreads_across_a_tangent_edge_and_reports_the_face_generated
 def test_draft_refuses_to_tilt_a_face_nobody_named():
     s = _filleted_split()
     with pytest.raises(KernelOpError, match=r"drafting s\.below\[b\.side\[\+u\]\] also tilts .*f\.face\[b\.side\[\+u\], b\.side\[\+v\]\].*"
-                                            r"joined to it by a smooth edge: draft both, or break the edge") as err:
+                                            r"a smooth fillet \(s\.below\[f\.face\[b\.side\[\+u\], b\.side\[\+v\]\]\]\) joins it; drafting it would "
+                                            r"also tilt the fillet, which cannot be drafted; remove or split around the fillet "
+                                            r"first") as err:
         faceops.draft(s, refs(s, Tag("s", "below", Tag("b", "side", key="+u"))), 2, Frame((0.0, 0.0, 4.0), X, Y, Z), "d")
     assert err.value.code == "feature-failed"
 

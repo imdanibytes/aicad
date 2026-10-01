@@ -135,7 +135,9 @@ def supervised(run: Callable[[], int], *, timeout: float | None, command: str, t
     try:
         # Between the fork and the parent's handlers (and in the child until
         # it restores them), a signal waits: it cannot escape into the wrong code.
-        old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, _PARENT_SIGNALS)
+        # every signal with a Python handler too, so none can raise in the parent before `pid` is kept
+        handled = {sig for sig in signal.valid_signals() if callable(signal.getsignal(sig))}
+        old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, set(_PARENT_SIGNALS) | handled)
         # SIGCHLD ignored (inherited) would auto-reap the child, and `waitpid`
         # could not report its status.
         old_chld = signal.signal(signal.SIGCHLD, signal.SIG_DFL)
@@ -185,7 +187,7 @@ def _loaded_libraries() -> list[str]:
         if sys.platform.startswith("linux"):
             with open("/proc/self/maps") as maps:
                 return [os.path.basename(line.split()[-1]) for line in maps if "/" in line]
-    except (OSError, AttributeError, ValueError):
+    except (OSError, AttributeError, ValueError, ImportError):
         pass
     return []
 
@@ -498,8 +500,10 @@ class _Parent:
         command; another signal as 128 + its number (re-raising a crash
         signal here would bring up the crash dialog)."""
         status = self.status
+        if interrupted:  # a Ctrl-C here ends this run as interrupted, whatever the child's status
+            _die_by_sigint()
         if status is not None and status < 0:
-            if -status == signal.SIGINT or interrupted:
+            if -status == signal.SIGINT:
                 _die_by_sigint()
             return 128 - status
         return status or 0

@@ -39,6 +39,7 @@ from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
+from aicad.guides import matching
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
@@ -80,11 +81,13 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree", "profile"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree", "profile", "guides"}`. Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), `cache` the hits and misses, or None for a build without
         a cache, and `profile` the project defaults a part falls back to,
-        `{"process", "material"}` (None for a result made by hand)."""
+        `{"process", "material"}` (None for a result made by hand), and
+        `guides` the URIs of the design guides the tree points to
+        (`aicad.guides.matching`, M2c)."""
         return {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -95,6 +98,7 @@ class BuildResult:
             "tree": self.tree,
             "profile": ({"process": self.profile.process, "material": self.profile.material}
                         if self.profile is not None else None),
+            "guides": matching(self.tree),
         }
 
     def __str__(self) -> str:

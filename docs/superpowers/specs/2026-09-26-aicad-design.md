@@ -816,6 +816,13 @@ As built in milestone 1d, the tools and commands are:
   - MCP **resources**: `aicad://guides` (the index: name, title, processes, materials), `aicad://guides/<name>`, `aicad://reference/features`, and `aicad://reference/frames` (the frame conventions of §3.3 and §5.2).
   - MCP **prompts**: `design` (`object`, `process?`, `material?`): choose the material and process, read the matching guide, decide the pieces (one `Part` per physical piece) and the `Assembly`, model, build, check and render, iterate. `review-structure` (`file`): compare a model's structure with the guides for its processes and materials, and list what departs from convention.
   - A build reply lists the guides matching the tree's processes and materials: `"guides"` in the result (§4.3), and a last text line `guides: aicad://guides/woodwork-casework`. The CLI prints a guide with `aicad guide NAME`, and lists them with `aicad guide`.
+  - *(M2 decision, 2026-10-01, M2c Task 3: the guide library `aicad.guides`.)*
+    - **Front matter.** A guide file `<name>.md` starts with a line `+++`, TOML, and a line `+++`, with exactly the keys `name` (the file's stem), `title`, `summary` (one sentence), `processes` (a list of process kinds; empty: a topic guide) and `materials` (a list of material names; empty: any material); the body starts with `# <title>`. A fault, or two guides of one name, is `bad-request` naming the file(s). A process kind is not checked on load, so a process add-on can ship a guide for its own kind.
+    - **Where guides come from.** `aicad.guides.GUIDE_DIRS` (the package's own directory first), then each directory in the environment variable `AICAD_GUIDE_DIRS` (`os.pathsep`-separated), which the build worker inherits. A process add-on (the add-on contract's design guide) calls `aicad.guides.register_dir(path)` to add its own directory, once.
+    - **Matching.** A guide matches a build when some node of its tree with `"kind": "part"` has an effective process in the guide's `processes` and, unless its `materials` is empty, an effective material in them. Assemblies never match, and a topic guide is listed in the index but never pointed to. It reads only the tree, so a failed build's partial tree points to guides too. `"guides"` is the matching guides' URIs (`aicad://guides/<name>`), sorted by name (`[]` for a build the worker never answered).
+    - **The text line** `guides: <uri>, <uri>` is the last line of `aicad build`'s text and of the MCP `build` tool's text, after the status line, only when the list is not empty. No other command or tool prints it.
+    - **`aicad guide`** prints the index (a three-line entry per guide: name and title; processes and materials; summary) and exits 0; `aicad guide NAME` prints the guide's body (without its front matter) and exits 0; an unknown name prints `aicad guide: no guide named 'x' (guides: a, b)` to stderr and exits 2, as bad usage does.
+    - **`aicad help frames`** prints the frame conventions in one place (`aicad.reference.frames_text()`, the text of `aicad://reference/frames`): directions, the face-frame rule, `.on()`/`.at()`/joint placement, the datums with the `Datum.axial` table, and the default-pose frames. Every frame row comes from `DEFAULT_FRAMES`, which the kernel tests pin.
 
 **Schema 1 at a glance** (the detail follows; §4.3 has the build result, §5.6 the worker's messages). Every structured reply carries `"schema": 1`:
 ```
@@ -917,7 +924,8 @@ aicad/
   replies.py       the text forms the CLI and MCP share                            (pure Python)
   cli.py           the aicad command
   mcp_server.py    aicad mcp serve --stdio                                          (pure Python)
-  guides/          the design guides served as MCP resources (M2c)               (data)
+  guides/          the design guides (`<name>.md`, package data) and their loader,
+                   matching, index and code blocks (M2c)                          (pure Python)
 ```
 
 ## 8. Testing strategy (for aicad itself)

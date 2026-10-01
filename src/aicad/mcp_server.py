@@ -12,7 +12,9 @@ Every reply is a `CallToolResult`:
 - **text**: the CLI's text form (`aicad.replies`), which is compact, with
   sources relative to the project root. When the build is not ok it starts
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
-  ends with the build's text form.
+  ends with the build's text form. The `build` tool's text ends with
+  `guides: aicad://guides/<name>, ...` when the tree matches design guides
+  (M2c); no other tool's does.
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
@@ -67,9 +69,9 @@ from pydantic import Field
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.reference import features_text
-from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
-                           legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
-                           test_dir, test_text, write_png)
+from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, guides_line,
+                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text, section_error,
+                           short_tree, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -274,9 +276,10 @@ class AicadTools:
 
         Returns the short part tree (a line per part: path, params with values, port count), then one row per
         error, failed check, warning and info (`source  path  level  code  message`), then the status line
-        (`ok — 2 checks passed` or `FAILED — 1 error, ...`). Structured: `BuildResult.to_dict()` (`ok`,
-        `diagnostics`, `checks`, `tree`, `cache`, and `profile`: the project's default `process` and `material`)
-        plus the `build` counts. No images: use `render`."""
+        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last, when the parts' processes and materials
+        match design guides, `guides: aicad://guides/<name>, ...` (read them). Structured: `BuildResult.to_dict()`
+        (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
+        `material`, and `guides`: the matching guides' URIs) plus the `build` counts. No images: use `render`."""
         params = self._params(file, overrides, root, debug)
         try:
             _validate("build", params)
@@ -288,6 +291,9 @@ class AicadTools:
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
+        guides = guides_line(result.get("guides", []))
+        if guides is not None:
+            lines.append(guides)
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
 

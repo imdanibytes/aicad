@@ -9,7 +9,9 @@
     aicad export  TARGET --format stl|3mf|step
     aicad catalog QUERY                       hardware dimensions and hole sizes
     aicad test    [DIR]                       every parts/*.py main part, a line each
-    aicad help    features                    every feature and sketch: arguments, roles, aliases, frames
+    aicad help    features|frames             every feature and sketch (arguments, roles, aliases, frames),
+                                              or how u, v and n are chosen
+    aicad guide   [NAME]                      the design guides' index, or the guide NAME
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 The commands that build take `--override k=v` (repeatable), `--root DIR`
@@ -28,10 +30,13 @@ a command that builds adds the `build` block next to its output (`{"ok",
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
+`aicad build`'s text ends with `guides: <uri>, ...` when the tree points
+to design guides (`"guides"` in the JSON); no other command prints it.
+
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`); 2 for a usage error (argparse's own, or a missing `mcp`
-extra).
+<message>`); 2 for a usage error (argparse's own, a missing `mcp` extra,
+or `aicad guide` of a name no guide has).
 
 Importing this module never loads the kernel or OCP: the building modules
 are imported by the commands that need them, so `aicad mcp serve` stays
@@ -43,8 +48,9 @@ from pathlib import Path
 
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.replies import (build_summary, catalog_text, error_text, export_text, inspect_text, legend_text,
-                           measure_text, part_path, query_text, short_tree, test_dir, test_text, write_png)
+from aicad.replies import (build_summary, catalog_text, error_text, export_text, guides_line, inspect_text,
+                           legend_text, measure_text, part_path, query_text, short_tree, test_dir, test_text,
+                           write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 
@@ -151,11 +157,15 @@ def cmd_build(args) -> int:
     if isinstance(built, int):
         return built
     result, _, root, _ = built
+    reply = result.to_dict()
     if args.json:
-        _print_json(result.to_dict())
+        _print_json(reply)
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root))
+        line = guides_line(reply["guides"])
+        if line is not None:
+            print(line)
     return 0 if result.ok else 1
 
 
@@ -256,9 +266,21 @@ def cmd_test(args) -> int:
 
 
 def cmd_help(args) -> int:
-    from aicad.reference import features_text
+    from aicad.reference import features_text, frames_text
 
-    print(features_text())
+    print(frames_text() if args.topic == "frames" else features_text())
+    return 0
+
+
+def cmd_guide(args) -> int:
+    from aicad.guides import GuideError, guide_text, index_text
+
+    try:
+        text = guide_text(args.name) if args.name else index_text()
+    except GuideError as err:
+        print(f"aicad guide: {err}", file=sys.stderr)
+        return 2
+    print(text)
     return 0
 
 
@@ -344,8 +366,11 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
-              "aliases, sketch keys and default-pose frames", [])
-    cmd.add_argument("topic", choices=("features",))
+              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen", [])
+    cmd.add_argument("topic", choices=("features", "frames"))
+
+    cmd = add("guide", cmd_guide, "the design guides: their index, or the guide NAME", [])
+    cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_command", required=True, metavar="COMMAND")

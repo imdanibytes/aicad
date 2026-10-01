@@ -8,7 +8,8 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 - `build_summary`, the `build` block every building action's structured
   reply carries next to its output (`{"ok", "errors", "warnings",
   "failed_checks"}`), and `build_status`, the one-line status the MCP text
-  starts with when the build is not ok;
+  starts with when the build is not ok, and `guides_line`, the line it
+  ends with when the build points to design guides (M2c);
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
   `PLANE[:OFFSET]`.
@@ -441,6 +442,12 @@ def build_status(build_text: str) -> str:
     line) of a build's text form, labelled."""
     lines = build_text.splitlines()
     return f"build {lines[-1]}" if lines else "build FAILED"
+
+
+def guides_line(guides: list[str]) -> str | None:
+    """`guides: aicad://guides/a, aicad://guides/b`: the last line of
+    `build`'s text (the CLI's and MCP's), or None when no guide matches."""
+    return "guides: " + ", ".join(guides) if guides else None
 
 
 # --- files --------------------------------------------------------------------------------------------

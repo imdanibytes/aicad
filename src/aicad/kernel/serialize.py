@@ -78,7 +78,7 @@ from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
 FORMAT = 6  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
-# 6: adds "tools" (M2c Task 1 fix round 1)
+# 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 

@@ -355,11 +355,42 @@ def test_bbox_of_a_feature_whose_shared_face_a_draft_moved_is_refused():
         assert err["code"] == "not-measurable"
         assert err["message"].startswith(f"{name}: a face it shares with {other} was moved by leaning.draft")
         assert "measure one of its faces" in err["message"]
+        # the suggested path is a face the feature still has (not leaning.a.top, which b consumed): it measures
+        path = err["message"].rsplit(" as in ", 1)[1]
+        assert path.startswith(f"{name}.") and path != "leaning.a.top"
+        value(result, f"bbox({path})")
     lo, hi = box(value(result, "bbox(leaning.a.front)"))  # the face itself measures
     assert lo == pytest.approx([-10, -10 - 20 * math.tan(math.radians(10)), 0], abs=1e-6)
     assert hi == pytest.approx([10, -10, 20], abs=1e-6)
     err = error(result, "bbox(leaning.draft)")  # the draft itself keeps its message
     assert err["message"].startswith("leaning.draft: the box of a draft is not defined")
+
+
+def test_a_draft_before_a_feature_does_not_move_its_tool_box():
+    from aicad import Datum, Draft, Extrude, Sketch, deg
+
+    t = math.tan(math.radians(10))
+
+    class Ordered(Part):
+        def build(self):
+            self.p = Box(60 * mm, 60 * mm, 5 * mm)
+            self.a = Box(20 * mm, 20 * mm, 10 * mm).on(self.p.top)
+            self.floor = Datum.offset(self.origin, 5 * mm)  # the plane a stands on (a.bottom is consumed by p)
+            self.draft = Draft(self.a.front, -10 * deg, neutral=self.floor)
+            # widens like the drafted front (y = -10 - z tan10 above a.bottom), so its front lands coplanar with it
+            self.c = Extrude(Sketch.rect(20 * mm, (20 + 20 * t) * mm).on(self.a.top), 10 * mm, taper=-10 * deg)
+
+    result = build(Ordered())
+    assert result.ok, str(result)
+    # a and c share the drafted front; the draft came after a, so a's tool box is stale: refused
+    err = error(result, "bbox(ordered.a)")
+    assert err["code"] == "not-measurable"
+    assert "was moved by ordered.draft" in err["message"] and "ordered.c" in err["message"]
+    value(result, f"bbox({err['message'].rsplit(' as in ', 1)[1]})")
+    # c came after the draft: its tool box is current, so its share of the front is clipped to it (z 15 to 25)
+    lo, hi = box(value(result, "bbox(ordered.c)"))
+    assert lo[2] == pytest.approx(15, abs=1e-6) and hi[2] == pytest.approx(25, abs=1e-6)
+    assert lo[1] == pytest.approx(-10 - 20 * t, abs=1e-6)
 
 
 def test_a_holes_keeps_one_box_per_hole():

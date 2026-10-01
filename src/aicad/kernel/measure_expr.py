@@ -383,21 +383,34 @@ class _Evaluator:
             (shared if others else own).append((face, tags, others))
         if not shared:
             return [face for face, _, _ in own]
+        def suggest() -> str:
+            """A role of a face the feature still has (one that resolves), own faces first."""
+            for group in (own, shared):
+                found = sorted(t.role for _, tags, _ in group for t in tags
+                               if t.feature is feature and t.index == index)
+                if found:
+                    return found[0]
+            return roles[0]
+
         boxes = owner.tools.get((feature, index))
         if boxes is None:
             kind = type(feature).__name__.lower()
             raise NotMeasurable(
                 f"{name}: the box of a {kind} is not defined (it adds or removes no solid of its own, and its faces "
-                f"are shared with other features); measure one of its faces, as in {name}.{roles[0]}", column=column)
+                f"are shared with other features); measure one of its faces, as in {name}.{suggest()}", column=column)
+        order = {id(f): i for i, f in enumerate(owner.part._features)}
+        mine = order.get(id(feature), -1)
         for _, tags, others in shared:
-            drafts = sorted({str(t.feature.path) for t in tags if isinstance(t.feature, Draft)})
+            # only a draft after the feature moved the face under its tool box; one before it is already in the box
+            drafts = sorted({str(t.feature.path) for t in tags
+                             if isinstance(t.feature, Draft) and order.get(id(t.feature), mine + 1) > mine})
             if drafts:
-                sharer = others[0]
+                sharer = min(others, key=lambda t: (str(t.feature.path), -1 if t.index is None else t.index))
                 label = str(sharer.feature.path) + (f"[{sharer.index}]" if sharer.index is not None else "")
                 raise NotMeasurable(
                     f"{name}: a face it shares with {label} was moved by {' and '.join(drafts)}, so the box of its "
                     f"tool no longer says which part of that face is its own; measure one of its faces, as in "
-                    f"{name}.{roles[0]}", column=column)
+                    f"{name}.{suggest()}", column=column)
         solids = []
         for box in boxes:
             solid_box = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()

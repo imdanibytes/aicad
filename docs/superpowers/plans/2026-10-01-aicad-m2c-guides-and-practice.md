@@ -62,7 +62,7 @@ Every `(M2 decision, confirmed 2026-09-28)` item stays binding, and so does ever
   - Never run a probe that may crash natively as bare `python`: use `uv run python tools/quiet.py probe.py`.
 - **Code sets.** M2c adds **no** diagnostic code. Every error it raises uses a code that spec §4.2 or §6 already names: `bad-feature-args`, `invalid-sketch`, `not-measurable`, `ambiguous-measure`, `duplicate-name`, `unit-mismatch`, `bad-request`. The two meta-tests in `tests/test_meta.py` must pass unchanged.
 - **Schema 1.** Every structured reply carries `"schema": 1`. The only new key is `"guides"` in `BuildResult.to_dict()` (and in `client.synthetic_reply`'s result, as `[]`), which spec §4.3 already lists. Nothing is renamed or removed.
-- **Serialize.** `serialize.FORMAT` keeps its current value: nothing in M2c changes what a cache entry stores.
+- **Serialize.** `serialize.FORMAT` is 6 from Task 1's fix round (controller amendment, 2026-10-01): a cache entry stores one tool box per feature and instance, for `bbox(feature)`. No later M2c task changes what a cache entry stores; the edits of `tests/kernel/test_serialize.py`'s format assertions to 6 are sanctioned.
 - **Source paths:** structured output keeps absolute paths. The text form shows paths relative to the **project root**.
 - **Stdio MCP writes only protocol messages to stdout.** The MCP server process never imports OCP or `aicad.kernel` (`test_importing_the_server_never_loads_the_kernel` still passes).
 - **Binding M2 values** (spec §3, as in M2a and M2b): directions `"+x"` … `"-z"` or a non-zero 3-tuple; turns right-handed about n; `.on()` co-directed, a joint facing; the face-frame rule (v is the node's +z projected onto the plane, or +y when n is along z; u = v × n); placement accuracy 1e-6 mm.

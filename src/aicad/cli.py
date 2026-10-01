@@ -35,18 +35,22 @@ to design guides (`"guides"` in the JSON); no other command prints it.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
-`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0 for no limit; for
-`test`, per part file): a `kernel-timeout` error, exit 1. OpenCascade can
-spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a
-child after 2s. Normal output and exit codes are unchanged
-(`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
+`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
+1e7, for no limit; for `test`, per part file): a `kernel-timeout` error,
+exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
+it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
+unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
 <message>`), or the build hit its time limit, or `aicad guide` meets a
 guide file that does not load; 2 for a usage error (argparse's own, a bad
 `--timeout` or `AICAD_TIMEOUT`, a missing `mcp` extra, or `aicad guide` of
-a name no guide has).
+a name no guide has). A build that crashes natively (a signal) prints a
+`kernel-crash` error, as the MCP server reports its worker's crash, and
+exits with the crash's own status: 128 + the signal's number, or on macOS
+(where the crash is made quiet) the signal's number itself, 11 for SIGSEGV.
+Ctrl-C ends the command by SIGINT (130 in a shell).
 
 Importing this module never loads the kernel or OCP: the building modules
 are imported by the commands that need them, so `aicad mcp serve` stays

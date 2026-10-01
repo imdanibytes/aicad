@@ -127,20 +127,20 @@ All typical, for a 0.4mm nozzle:
   `joint(self.case.board, self.pcb.mount, turn=0*deg)`. A rectangle of
   holes fits at 0 and 180deg, so say which. The lid is jointed on the rim,
   `joint(self.case.rim, self.lid.seat)`.
-- **Vents and openings** in a wall are a `grid` pattern of cuts with a
-  pointed top drawn with `Sketch.path` (45deg sides, the `pointed()` helper
-  below): `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm,
-  0*mm)), wall + 1*mm, cut=True)`, overshooting into the cavity so no
-  face of the cut lies on the body's. A round top (a hole's D) or a
-  `Fillet`'s round underside (its r) wider than `[fdm] max_round_top` (5mm)
-  draws `potential-overhang` ("round top 12mm across; use a teardrop or
-  pointed top"), a `Holes` that wide through an upright wall too. A round
-  underside is exempt when small and steep only within its radius of the
-  plate (a bottom edge's round); anything higher warns ("off the plate": a
-  ball on a post, a peg, rod, bead, curved rod; `allow()` it if it prints). A
-  cone (a drill point) is judged by its angle alone. The point's sides sit
-  on 45deg: with a stricter `max_overhang`, make it steeper. A connector's
-  opening too: `pointed(10*mm, 5*mm)`, not a flat roof and an `allow()`.
+- **Vents and openings** in a wall are a `grid` pattern of cuts with a pointed
+  top drawn with `Sketch.path` (45deg sides, the `pointed()` helper below):
+  `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm, 0*mm)),
+  wall + 1*mm, cut=True)`, overshooting into the cavity so no face of the cut
+  lies on the body's. A round top (a hole's D) or a `Fillet`'s round underside
+  (its r) wider than `[fdm] max_round_top` (5mm) draws `potential-overhang`
+  ("round top 12mm across; use a teardrop or pointed top"), a wide `Holes`
+  too. A round underside is exempt only when small, on the plate and steep
+  within r of it (a bottom edge's round), else it warns ("off the plate": a
+  ball on a short post, a rod on a step; `allow()` it if it prints); a tilted
+  rod warns once its steep band lifts past r, so its length counts. A cone (a
+  drill point) is judged by its angle alone. The point's sides sit on 45deg:
+  with a stricter `max_overhang`, make it steeper. A connector's opening too:
+  `pointed(10*mm, 5*mm)`, not a flat roof and an `allow()`.
 - **Rounded corners.** `Sketch.rect` and `Box` are square: a rounded
   rectangle is a `Sketch.path` with `.fillet(r)` at each corner and
   `close(fillet=r)` at the start. A stepped, tapered profile with rounded

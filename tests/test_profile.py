@@ -485,3 +485,24 @@ def test_profile_rejects_an_unknown_process_or_material():
         Profile(material="unobtainium")
     assert exc.value.code == "bad-profile"
     assert Profile(material="oak", materials={}).material == "oak"
+
+
+@pytest.mark.parametrize("body, message", [
+    ('layer_height = "0mm"', "must be > 0 and at most the nozzle (0.4mm), got 0mm"),
+    ('layer_height = "-0.1mm"', "must be > 0 and at most the nozzle (0.4mm), got -0.1mm"),
+    ('layer_height = "0.5mm"', "must be > 0 and at most the nozzle (0.4mm), got 0.5mm"),
+    ('nozzle = "0.15mm"', "must be > 0 and at most the nozzle (0.15mm), got 0.2mm"),
+])
+def test_a_layer_height_must_be_positive_and_at_most_the_nozzle(tmp_path, body, message):
+    with pytest.raises(AicadError) as exc:
+        _load(tmp_path, f"[fdm]\n{body}\n")
+    assert exc.value.code == "bad-profile"
+    assert str(exc.value) == f"project.toml: fdm.layer_height: {message}"
+
+
+def test_a_layer_height_up_to_the_nozzle_is_accepted(tmp_path):
+    profile = _load(tmp_path, '[fdm]\nnozzle = "0.6mm"\nlayer_height = "0.6mm"\n')
+    assert profile.layer_height == 0.6 * mm
+    with pytest.raises(AicadError) as exc:
+        Profile(layer_height=0 * mm)
+    assert (exc.value.code, exc.value.path) == ("bad-profile", "fdm.layer_height")

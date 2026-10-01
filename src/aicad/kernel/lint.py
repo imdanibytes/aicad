@@ -269,8 +269,8 @@ _DOWN_EPS = 1e-9  # a normal this close to horizontal does not face down
 #   Tiny, so that a round resting on the plate reads its true steepest angle (90deg) and width just
 #   above it: the angle off the plate goes as the square root of the height (an 8mm round at 1e-6mm
 #   reads 89.97deg and 7.996mm across).
-# - A convex round underside is exempt only when every steep point of it lies within its own radius of
-#   the plate (`_judged`).
+# - A convex round underside is exempt only when it reaches the plate (its lowest steep point within
+#   `plate` of it) and every steep point of it lies within its own radius of the plate (`_judged`).
 _PLATE_EPS = 1e-12
 _FLAT_CURVATURE = 1e-6  # 1/mm: a face curving less than this has no round top: it is judged as a plane
 
@@ -287,9 +287,10 @@ class Overhang:
     face's centroid). A round's `width` is its width across its
     downward-facing part (mm), `concave` whether it is a round top (a hole's
     roof, True) or a round underside (a ball's, False), and, for a round
-    underside, `on_plate` whether every steep point of it lies within its
-    radius of the build plate (it rises from the plate, like a bottom
-    edge's round).
+    underside, `on_plate` whether it rises from the build plate, like a
+    bottom edge's round: its lowest steep point within the first layer
+    (`plate`) of the plate, and every steep point of it within its radius
+    of the plate.
     All None for a face that is not a round: a planar face, a cone, or a
     freeform face too flat or not curving one way."""
 
@@ -420,6 +421,46 @@ class _Sampler:
             else:
                 ub, vb = um, vm
         return best
+
+    def steep_edge(self, inside: tuple, outside: tuple, steep_from: float):
+        """The point where the steep part (steeper than `steep_from`) ends
+        between grid points `inside` (steep) and `outside` (not, or off the
+        face): bisected on the angle, like `edge_point`."""
+        (ua, va), (ub, vb) = inside, outside
+        best = None
+        for _ in range(_BISECT):
+            um, vm = (ua + ub) / 2, (va + vb) / 2
+            s = self.at(um, vm)
+            if s is not None and s[1] > steep_from:
+                ua, va, best = um, vm, s
+            else:
+                ub, vb = um, vm
+        return best
+
+    def steep_edges(self, grid: dict, steep: set, steep_from: float) -> list:
+        """The points where the steep part ends between each steep grid key
+        in `steep` and its non-steep grid neighbours (across the seam of a
+        closed face, from the seam's other copy): a steep region's highest
+        point can lie between samples."""
+        n = _GRID - 1
+        out = []
+        for i, j in steep:
+            for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                si, sj = i, j
+                if self.wrap_u and not 0 <= i + di <= n:
+                    si = n - i  # column 0 is column n
+                if self.wrap_v and not 0 <= j + dj <= n:
+                    sj = n - j
+                a, b = si + di, sj + dj
+                if not (0 <= a <= n and 0 <= b <= n):
+                    continue
+                g = grid[a, b][2]
+                if g is not None and g[1] > steep_from:
+                    continue
+                edge = self.steep_edge(grid[si, sj][:2], grid[a, b][:2], steep_from)
+                if edge is not None:
+                    out.append(edge[2])
+        return out
 
     def curvature(self, u: float, v: float) -> float | None:
         """The principal curvature of larger size at (u, v), signed positive
@@ -558,10 +599,13 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     diameter, a box corner's eighth of a sphere its radius), a freeform face
     over the hull of its downward parts. A round top (concave) at most
     `max_round` across prints; a round underside (convex) that narrow prints
-    only when every steep point of it (samples, the climbed point, and a
-    cylinder's, sphere's or torus's steep region's extreme heights in closed
-    form) lies within its radius of the plate: a bottom edge's round (steep
-    within 0.29r of the plate), a small ball on the bed. Anything higher is
+    only when it reaches the plate (its lowest steep point within `plate`
+    of it) and every steep point of it (samples, where the steep part ends
+    between samples, the climbed point, and a cylinder's, sphere's or
+    torus's steep region's extreme heights in closed form) lies within its
+    radius of the plate: a bottom edge's round (steep within 0.29r of the
+    plate), a small ball on the bed. Anything higher, or hanging off the
+    plate however little (a rod across a step, a ball on a short post), is
     judged like a planar underside, whatever is under it: conservative on
     purpose (a ball on a post, a peg, a bead along a wall, a curved rod's
     arms rising from the plate), the author can allow() it. A freeform
@@ -604,8 +648,11 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
             rounds.setdefault(_surface_key(sampler), []).append(found)
         elif everything:
             yield Overhang(found.angle, face, found.point)
+    # Faces on one surface are pooled under its key and judged as one round, even where the surface's
+    # faces lie apart (a torus split into separate arcs): its steep points and width are taken over all of
+    # them. Conservative by design: such a round may warn where each arc alone would pass.
     for parts in rounds.values():
-        yield from _judged(parts, d, max_round)
+        yield from _judged(parts, d, max_round, plate)
 
 
 def _turning(s: _Sampler, kind: str, sin_steep: float, everything: bool):
@@ -681,7 +728,8 @@ def _sampled(s: _Sampler, kind: str, steep_from: float, sin_steep: float, everyt
     grid sample), as a `_Steep` with the points of its downward-facing
     parts that hold a sample steeper than `steep_from` (or the steepest
     one), their edges bisected, and its steep points (the climbed one, the
-    steep samples and, on a sphere or torus, `_round_steep`'s closed-form
+    steep samples, where the steep part ends between samples (bisected on
+    the angle) and, on a sphere or torus, `_round_steep`'s closed-form
     extremes); None if it never faces down (or, without `everything`, is
     nowhere steeper)."""
     grid = s.grid()
@@ -719,7 +767,7 @@ def _sampled(s: _Sampler, kind: str, steep_from: float, sin_steep: float, everyt
             k = s.curvature(gu, gv)
             if k is not None:
                 curvatures.append(k)
-    high = [top[2]] + [grid[key][2][2] for key in steep]
+    high = [top[2]] + [grid[key][2][2] for key in steep] + s.steep_edges(grid, steep, steep_from)
     if kind in ("sphere", "torus"):
         high += _round_steep(s, sin_steep)
     # No sample faces down (a sliver between grid points): its extent is
@@ -862,11 +910,12 @@ def _sphere_width(points: list, centre: Vec, d: Vec) -> float:
     return best
 
 
-def _judged(parts: list[_Steep], d: Vec, max_round: float):
+def _judged(parts: list[_Steep], d: Vec, max_round: float, plate: float):
     """The steep curved faces of one surface, as `Overhang`s, unless they
     are a round that prints: at most `max_round` across, and a round top, or
-    a round underside whose steep points (on every face) all lie within its
-    radius of the plate."""
+    a round underside that reaches the plate (its lowest steep point within
+    `plate`, the first layer, of it) and whose steep points (on every face)
+    all lie within its radius of the plate."""
     steepest = max(parts, key=lambda p: p.angle)
     s, kind = steepest.sampler, steepest.kind
     a = s.adaptor
@@ -929,7 +978,8 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
             concave = ks[0] > 0
     if width is not None:
         if not concave:
-            on_plate = all(part.sampler.height(q) <= radius + _EPS for part in parts for q in part.steep)
+            heights = [part.sampler.height(q) for part in parts for q in part.steep]
+            on_plate = bool(heights) and min(heights) <= plate + _EPS and max(heights) <= radius + _EPS
         if width <= max_round + _EPS and (concave or on_plate):
             return
     for part in parts:
@@ -990,10 +1040,10 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
         elif found.concave:
             what = (f"over a round top {found.width * mm} across; use a teardrop or pointed top (max {limit}, "
                     f"or a round up to {max_round} across; heuristic: ignores bridges/supports)")
-        elif found.width <= max_round.value + _EPS:  # narrow, but steep higher than its radius above the plate
+        elif found.width <= max_round.value + _EPS:  # narrow, but not rising from the plate
             what = (f"over a round underside {found.width * mm} across off the plate; use a chamfer or cone under "
-                    f"it (max {limit}; a round underside up to {max_round} across only where its steep part lies "
-                    "within its radius of the plate; heuristic: ignores bridges/supports)")
+                    f"it (max {limit}; a round underside up to {max_round} across only where it rises from the "
+                    "plate, its steep part within its radius of it; heuristic: ignores bridges/supports)")
         else:
             what = (f"over a round underside {found.width * mm} across; use a chamfer or cone under it "
                     f"(max {limit}, or a round up to {max_round} across; heuristic: ignores bridges/supports)")

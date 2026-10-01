@@ -67,10 +67,12 @@ class Profile:
     # underside rising from the plate (a bottom edge's round: its radius) that
     # prints without support, measured across its downward-facing part: a
     # curved face steeper than `max_overhang` is not flagged when it is this
-    # wide or narrower. A round underside is exempt only when its steep part
-    # lies within its radius of the plate; anything higher is flagged at any
-    # width (`aicad.kernel.lint.overhangs`). `layer_height` is also the
-    # overhang lint's plate: a flat face within the first layer is skipped.
+    # wide or narrower. A round underside is exempt only when it reaches the
+    # plate (its lowest steep point within the first layer) and its steep
+    # part lies within its radius of the plate; anything off the plate or
+    # higher is flagged at any width (`aicad.kernel.lint.overhangs`).
+    # `layer_height` (> 0, at most the nozzle) is also the overhang lint's
+    # plate: a flat face within the first layer is skipped.
     max_round_top: Quantity = 5 * mm
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
@@ -87,6 +89,9 @@ class Profile:
             raise ProfileError(_unknown_process(process), path="project.process")
         if material is not None and not _known_material(material, get("materials")):
             raise ProfileError(_unknown_material(material, get("materials")), path="project.material")
+        problem = _bad_layer_height(get("layer_height"), get("nozzle"))
+        if problem is not None:
+            raise ProfileError(problem, path="fdm.layer_height")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -167,6 +172,15 @@ class ProfileError(AicadError):
 
 def _bad(filename: str, key: str, message: str) -> ProfileError:
     return ProfileError(message, path=key, source=filename)
+
+
+def _bad_layer_height(layer_height: Quantity, nozzle: Quantity) -> str | None:
+    """Why `layer_height` is not a layer height for `nozzle` (it must be
+    > 0 and at most the nozzle: the overhang lint's plate, the mesh
+    tolerance), or None."""
+    if 0 < layer_height.value <= nozzle.value and math.isfinite(layer_height.value):
+        return None
+    return f"must be > 0 and at most the nozzle ({nozzle}), got {layer_height}"
 
 
 def _unknown_process(kind: object) -> str:
@@ -261,7 +275,8 @@ def load_profile(path: Path | None) -> Profile:
     file returns the defaults. Raises `ProfileError` (an `AicadError`, code
     `bad-profile`) on malformed TOML, an unknown section or key (in
     section), an unknown process or material, `[fdm]` and `[printer]`
-    together, a bad unit, a wrong dimension, or a zero `print_direction`:
+    together, a bad unit, a wrong dimension, a zero `print_direction`, or a
+    `layer_height` not > 0 and at most the `nozzle`:
     the file is its `source`, the key its `path`. See the module docstring
     for the sections and the default process."""
     if path is None or not Path(path).exists():
@@ -293,6 +308,11 @@ def load_profile(path: Path | None) -> Profile:
             kwargs[key] = _parse_direction(raw, filename, where)
         elif key == "build_volume":
             kwargs[key] = _parse_lengths(raw, 3, filename, where)
+
+    layer_height, nozzle = kwargs.get("layer_height", Profile.layer_height), kwargs.get("nozzle", Profile.nozzle)
+    problem = _bad_layer_height(layer_height, nozzle)
+    if problem is not None:
+        raise _bad(filename, f"{fdm_section}.layer_height", problem)
 
     for section in ("sls", "cnc"):
         for key in data.get(section, {}):

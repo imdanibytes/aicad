@@ -915,3 +915,115 @@ def test_a_partial_sphere_seeds_its_climb_at_its_pole():
     face = BRepBuilderAPI_MakeFace(sphere, math.pi / 2 + 0.3, math.pi - 0.2, -math.pi / 2, 0.0).Face()
     (seed,) = _straight_down(_Sampler(face, BRepAdaptor_Surface(face), (0.0, 0.0, 1.0), 0.0), "sphere")
     assert math.pi / 2 + 0.3 <= seed[0] <= math.pi - 0.2 and seed[1] == pytest.approx(-math.pi / 2, abs=1e-6)
+
+
+# Fix round 4: a round underside exempt by its steep points lying within its
+# radius of the plate must also reach the plate: its lowest steep point within
+# the first layer (`[fdm] layer_height`). A round hanging up to about 0.71r off
+# the plate was silent.
+
+
+class RodOnAStep(Part):
+    """A 4mm rod 40mm long lying across a 10mm wide, 1mm tall step, sunk
+    0.1mm into it: either side of the step it hangs 0.9mm off the plate."""
+
+    def build(self):
+        self.step = Box(10 * mm, 30 * mm, 1 * mm)
+        self.plane = Datum.frame(at=(-20 * mm, 0 * mm, 2.9 * mm), normal="+x")
+        self.rod = Extrude(Sketch.circle(2 * mm).on(self.plane), 40 * mm)
+
+
+class BallOnAShortPost(Part):
+    """A 4mm ball on a 2mm post whose underside is `up` off the plate: its
+    steep part (from the post, 30deg off its pole, to 45deg) lies between
+    `up` + 0.27mm and `up` + 0.59mm, within its radius for `up` < 1.41mm."""
+
+    up: Length = 0.5 * mm
+
+    def build(self):
+        self.post = Cylinder(1 * mm, self.up + 1 * mm)
+        self.plane = Datum.frame(at=(0 * mm, 0 * mm, self.up), normal="-y")
+        r = 2 * mm
+        half = Sketch.path(start=(0 * mm, 0 * mm)).arc_to((0 * mm, 2 * r), center=(0 * mm, r), ccw=False).close()
+        self.ball = Revolve(half.on(self.plane), axis="v")
+
+
+class BridgingRod(Part):
+    """A 4mm rod bridging two 8mm posts 80mm apart, `gap` off the plate."""
+
+    gap: Length = 1 * mm
+
+    def build(self):
+        self.plane = Datum.frame(at=(-45 * mm, 0 * mm, self.gap + 2 * mm), normal="+x")
+        self.rod = Extrude(Sketch.circle(2 * mm).on(self.plane), 90 * mm)
+        self.posts = Extrude(Sketch.rect(10 * mm, 10 * mm).at_each([(-45 * mm, 0 * mm), (45 * mm, 0 * mm)]), 8 * mm)
+
+
+@pytest.mark.parametrize("fixture,face", [(RodOnAStep(), "rod.side"), (BallOnAShortPost(), "ball.side"),
+                                          (BallOnAShortPost(up=1 * mm), "ball.side"),
+                                          (BridgingRod(gap=0.5 * mm), "rod.side"),
+                                          (BridgingRod(gap=1 * mm), "rod.side"),
+                                          (BridgingRod(gap=1.4 * mm), "rod.side")])
+def test_a_small_round_hanging_just_off_the_plate_is_flagged(fixture, face):
+    diags = [x for x in overhangs(fixture) if face in x.message]
+    assert diags, [x.message for x in overhangs(fixture)]
+    assert all("round underside 4mm across off the plate" in x.message for x in diags)
+
+
+def test_a_small_ball_floating_in_a_multi_solid_body_is_flagged():
+    # a box on the plate and, apart from it, a 4mm ball 0.5mm off the plate
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeSphere
+    from OCP.gp import gp_Pnt
+    from OCP.TopoDS import TopoDS_Compound
+
+    compound, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(compound)
+    builder.Add(compound, BRepPrimAPI_MakeBox(gp_Pnt(-5, -5, 0), 10, 10, 10).Shape())
+    builder.Add(compound, BRepPrimAPI_MakeSphere(gp_Pnt(20, 0, 2.5), 2.0).Shape())
+    (x,) = rounds(compound)
+    assert x.concave is False and x.on_plate is False and x.width == pytest.approx(4.0, abs=1e-6)
+    # resting on the plate (its lowest point at z = 0), it passes
+    compound = TopoDS_Compound()
+    builder.MakeCompound(compound)
+    builder.Add(compound, BRepPrimAPI_MakeBox(gp_Pnt(-5, -5, 0), 10, 10, 10).Shape())
+    builder.Add(compound, BRepPrimAPI_MakeSphere(gp_Pnt(20, 0, 2.0), 2.0).Shape())
+    assert rounds(compound) == []
+
+
+def test_rounds_reaching_the_plate_still_pass():
+    assert overhangs(FilletedFoot(r=2 * mm)) == []
+    assert overhangs(Disc(r=2 * mm)) == []
+    assert overhangs(BallOnThePlate(r=2 * mm)) == []
+    for toward in range(0, 360, 45):
+        assert rounds(half_ring(), tilted(1.0, toward)) == [], toward
+
+
+def tilted_lofted_rod(spin: float, r: float = 2.0, length: float = 40.0, lift: float = 1.5):
+    """A freeform rod of `r` round section lofted along a straight line
+    `length` long, resting on the plate at one end and lifted `lift` at the
+    other; its sections' circles start `spin` degrees about its axis."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
+
+    t = math.atan2(lift, length)
+    axis, side, up = (math.cos(t), 0.0, math.sin(t)), (0.0, 1.0, 0.0), (-math.sin(t), 0.0, math.cos(t))
+    a = math.radians(spin)
+    start = tuple(math.cos(a) * p + math.sin(a) * q for p, q in zip(side, up))
+    loft = BRepOffsetAPI_ThruSections(True, False)
+    for f in (0.0, 0.5, 1.0):
+        circle = gp_Circ(gp_Ax2(gp_Pnt(length * f, 0, r + lift * f), gp_Dir(*axis), gp_Dir(*start)), r)
+        loft.AddWire(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire())
+    loft.Build()
+    return loft.Shape()
+
+
+@pytest.mark.parametrize("spin", [i * 22.5 / 7 for i in range(7)])
+def test_a_slightly_tilted_lofted_rod_warns_however_it_is_spun(spin):
+    # Its far end's steep band lifts to 1.5 + 0.59 = 2.09mm, past r = 2mm. The
+    # highest steep point fell between grid samples (22.5deg apart round the
+    # rod), so the verdict hung on the spin; the steep part's edge is now bisected.
+    found = rounds(tilted_lofted_rod(spin))
+    assert found and all(x.concave is False and x.on_plate is False for x in found), spin
+    assert all(x.width == pytest.approx(4.0, abs=1e-3) for x in found)

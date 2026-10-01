@@ -412,17 +412,20 @@ _CANCELLED = object()
 def kill_tree(proc: subprocess.Popen) -> None:
     """Kill `proc` and every process it started: `proc` leads its own
     process group (`start_new_session=True`), so the group is killed,
-    stragglers too once `proc` itself has gone. A process already gone is
-    fine."""
+    stragglers too, and then `proc` is reaped. The group is signalled
+    **before** the reap: while `proc` is unreaped its pid, and so its group
+    id, cannot have been reused by another process. A group already gone, or
+    one we may not signal, is fine."""
     if sys.platform != "win32":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
+        except (ProcessLookupError, PermissionError):
             pass
     try:
         proc.kill()
     except OSError:
         pass
+    proc.wait()
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:

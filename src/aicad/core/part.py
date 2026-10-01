@@ -239,6 +239,27 @@ def _held_in(part: "Part", node: object) -> str | None:
     return None
 
 
+def _held_privately(part: "Part", node: object, before: frozenset) -> str | None:
+    """`self._x` or `the list self._x` when a private attribute `build()` set
+    on `part` (a `_` name aicad's own machinery had not set: not in `before`,
+    the names `part` had when `build()` began) holds `node` directly or in a
+    container, else None."""
+    for name, value in vars(part).items():
+        if not name.startswith("_") or name in before:
+            continue
+        if value is node:
+            return f"self.{name}"
+        stack, seen = [value], set()
+        while stack:
+            item = stack.pop()
+            if item is node:
+                return f"the {type(value).__name__} self.{name}"
+            if isinstance(item, _CONTAINERS) and id(item) not in seen:
+                seen.add(id(item))
+                stack.extend(list(item.items()) if isinstance(item, dict) else item)
+    return None
+
+
 def _made_at(node: object) -> str | None:
     """The user's line that made `node`: a part's construction call (its
     `_source` is its class line), else the node's own source."""
@@ -359,7 +380,6 @@ class Part(Node):
                         source=call_source,
                     )
                 object.__setattr__(self, name, value)
-        note_made(self)  # once its params are valid: a part whose construction failed was never made
 
     @property
     def owner(self) -> "Part | None":
@@ -601,9 +621,10 @@ class Part(Node):
                 # child's recording collects its own): its cache key holds
                 # only these.
                 with recording_reads() as reads:
+                    before = frozenset(vars(self))
                     self.build()
                 object.__setattr__(self, "_profile_reads", frozenset(reads))
-                self._check_all_assigned(_made.get())
+                self._check_all_assigned(_made.get(), before)
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
@@ -622,7 +643,7 @@ class Part(Node):
                 _recording.reset(token)
         return self
 
-    def _check_all_assigned(self, made: list) -> None:
+    def _check_all_assigned(self, made: list, before: frozenset = frozenset()) -> None:
         """Every feature, datum, part and part pattern `build()` made must
         be assigned to some part (`self.<name> = ...`): only an assignment
         records a node, so one never assigned (a bare `Fillet(...)`, one
@@ -637,17 +658,23 @@ class Part(Node):
             return
         first = lost[0]
         what = _unassigned_what(first)
-        held = _held_in(self, first)
-        where = f" (holding it in {held} records nothing)" if held else ""
+        private = _held_privately(self, first, before)
         others = ""
         if len(lost) > 1:
             lines = ", ".join(_line_of(_made_at(n), _made_at(first)) for n in lost[1:])
             others = f" ({len(lost) - 1} more never assigned, made at {lines})"
-        raise ModelError(
-            f"{what} made here is never assigned, so it records nothing and the part would silently lack it{where}; "
-            f"assign it to self.<name>, or use a pattern (.at_each) for repeats{others}",
-            path=self.path, code="bad-feature-args", source=_made_at(first),
-        )
+        if private:
+            attr = private.rsplit("self.", 1)[1]
+            message = (f"{what} made here is held in {private}, a private attribute, which records nothing: "
+                       f"features, datums and parts are named by public attributes; name it self.{attr.lstrip('_')}"
+                       f"{others}")
+        else:
+            held = _held_in(self, first)
+            where = f" (holding it in {held} records nothing)" if held else ""
+            message = (f"{what} made here is never assigned to self.<name>, so the part does not record it{where}: "
+                       "assign it (self.<name> = ...), or use a pattern (.at_each) for repeats; "
+                       f"a node made only to be thrown away should not be made in build(){others}")
+        raise ModelError(message, path=self.path, code="bad-feature-args", source=_made_at(first))
 
     def _find_deprecations(self) -> list[Diagnostic]:
         """One `deprecated` warning at the class line for a `Part` (not an

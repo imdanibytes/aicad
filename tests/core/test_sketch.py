@@ -267,9 +267,33 @@ def test_an_add_extrude_needs_a_depth():
     assert "an add Extrude needs a depth" in str(err)
 
 
-def test_extrude_taper_arrives_in_m2b():
-    err = _bad_args(lambda: Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm, taper=2 * deg))
-    assert "Extrude taper= arrives in M2b" in str(err)
+def test_extrude_taper_is_an_angle_in_degrees():
+    assert Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm, taper=2 * deg).taper == 2.0
+    assert Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm, taper=-15 * deg, cut=True).taper == -15.0
+    assert Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm).taper == 0.0
+
+
+def test_extrude_taper_must_be_an_angle():
+    with pytest.raises(UnitError) as exc:
+        Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm, taper=2 * mm)
+    assert exc.value.code == "unit-mismatch"
+
+
+@pytest.mark.parametrize("taper", [90, -90, 120])
+def test_extrude_taper_is_strictly_between_minus_and_plus_90deg(taper):
+    err = _bad_args(lambda: Extrude(Sketch.rect(4 * mm, 2 * mm), 3 * mm, taper=taper * deg))
+    assert err.message == f"Extrude taper must be between -90deg and 90deg, got {taper}deg"
+
+
+def test_sketch_inradius_is_the_half_width_a_taper_closes_at():
+    assert Sketch.rect(40 * mm, 60 * mm).inradius() == 20
+    assert Sketch.circle(5 * mm).inradius() == 5
+    assert Sketch.slot(20 * mm, 6 * mm).inradius() == 3
+    assert Sketch.polygon(6, across_flats=10 * mm).inradius() == pytest.approx(5, abs=1e-12)
+    # across corners 10: the apothem is the circumradius 5 times cos(180deg/6)
+    assert Sketch.polygon(6, across_corners=10 * mm).inradius() == pytest.approx(5 * math.sqrt(3) / 2, abs=1e-12)
+    assert Sketch.d_shape(10 * mm, 8 * mm).inradius() == 4
+    assert Sketch.polygon(points=[(0 * mm, 0 * mm), (4 * mm, 0 * mm), (0 * mm, 3 * mm)]).inradius() is None
 
 
 def test_extrude_needs_a_sketch():

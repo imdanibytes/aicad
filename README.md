@@ -163,10 +163,14 @@ The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm
 | `Extrude(sketch, depth=None, taper=0*deg, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Box(dx, dy, dz)` | `start`, `end`, `side[+u]`, `side[-u]`, `side[+v]`, `side[-v]` | `top` = `end`, `bottom` = `start`, `front` = `side[-v]`, `back` = `side[+v]`, `left` = `side[-u]`, `right` = `side[+u]` |
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
+| `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
+| `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Holes(diameter, depth=None, at=None)` | `wall`, `bottom`, `start` |  |
 | `Fillet(r, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |
+| `Split(faces, at)` | `below`, `above`; `below[<face>]` from `below(ref)`; `above[<face>]` from `above(ref)` |  |
+| `Draft(faces, angle, neutral)` | `faces` |  |
 
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.
 
@@ -183,6 +187,7 @@ Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or 
 | `Sketch.slot(length, width)` | +u, -u, +v, -v |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
+| `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), .tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 
 Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y, z=0*mm, turn=0*deg)`, `.at_each(poses)`.
 
@@ -216,6 +221,10 @@ Default-pose frames (on the part's origin, no `.on()`):
 | `Shell` | `inner(right)` | `-x` | `-y` | `+z` |
 | `Shell` | `inner(left)` | `+x` | `+y` | `+z` |
 | `Extrude(cut=True) on a Box's top` | `end` | `+z` | `+x` | `+y` |
+| `Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")` | `start` | `-y` | `+x` | `+z` |
+| `Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")` | `end` | `-x` | `-y` | `+z` |
+| `Loft(rect, rect above)` | `start` | `-z` | `-x` | `+y` |
+| `Loft(rect, rect above)` | `end` | `+z` | `+x` | `+y` |
 <!-- features:end -->
 
 ## The CLI
@@ -277,3 +286,7 @@ docs/            the design spec and the milestone plans
 ```
 
 Run the tests with `uv run pytest -q`. The `crash` tests deliberately crash OpenCascade in a worker subprocess; the worker exits quietly on a fatal signal, so no macOS crash reporter opens. The long random fuzz run is `uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz`; a native crash there prints its stack and stops the run with the signal's number as exit code (11 for SIGSEGV), again without the crash reporter.
+
+## License
+
+Apache-2.0 (see `LICENSE`). Third-party engines under GPL (e.g. CalculiX, Gmsh), if used later, run only as separately installed programs, never imported or bundled.

@@ -33,6 +33,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
      - absolute placement (item 1), so the model can follow the design order;
      - new primitives: chamfer, taper/draft on a face, loft between two profiles, and sketch + extrude/revolve (already in §10 "Later").
    - **Priority:** high. "Taper the bottom of the leg" is an ordinary request an AI will get, and the vocabulary for it is missing.
+   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`tests/fixtures/projects/m2a_bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
 
 8. **Structure followed what the tool could express, not the material's conventions.** I stacked a leg segment per shelf because `.on(face)` made that easy, not by design choice. The natural structure depends on material and process:
    - solid wood: continuous posts, shelves in dados or on cleats;
@@ -51,3 +52,39 @@ What was easy:
 - The first build had the right overall size.
 - `measure` (gaps, mass), `query` (the hole's centre) and `render` (section views) each answered one question without guessing.
 - The back panel and the cord hole were each one or two edits and built first time.
+
+## 2026-09-30: M2b practice parts and the 1:8 wheelset (tests/fixtures/projects/m2b_practice, m2b_wheelset)
+
+The Gridfinity bin, control knob, pipe flange and picture frame (M2b Task 8), and the 1:8 wheelset showcase. Each is now in its conventional design: 45deg stepped foot, revolved knob with polar ribs, tapered hub with a chamfered bore, four mitred rails as parts. These points slowed it down.
+
+9. **Every revolve starts with the same line, `Datum.frame(normal="-y")`.** The knob, the wheel and the axle each needed a plane through the axis with u radial and v along the axis. That frame's u and v are only in the `aicad help features` table.
+   - **Fix:** a named spelling for "the plane through this axis" (`Datum.axial("z")`), or a `Revolve` example in the help that starts from it.
+10. **An arc given by its end point and radius needs exact trigonometry when its centre matters.** The rail's crown must be centred on the rail's axis. The first try placed its end with the usual parabolic sag (`x²/2R`). That put the centre 8µm off the axis. The mirror then kept two crown arcs, and the wheel's tread overlapped the crown by 2e-5 mm³, so `no_interference` failed. The fix was `R·(1 − cos(asin(x/R)))`.
+    - **Fix:** `arc_to(p, centre=c)`, so the author states the centre and `p` only needs to lie on the circle (or is projected onto it).
+11. **A length times a length is `unit-mismatch`.** The crown's sag `x²/2R` had to be written `x * (x / R) / 2`, and `sqrt` meant going through angles.
+    - **Fix:** area quantities (mm²) in arithmetic, or at least a hint in the message ("divide one by the other first").
+12. **`fit()` takes only a catalog `Bearing`.** A wheel pressed onto an axle seat is the same fit as a bearing in a housing, but `fit(24*mm, "press")` does not exist. So the wheelset carries its own `press` parameter, which duplicates the project's `[fits]` press allowance that the fit coupon calibrates.
+    - **Fix:** `fit(diameter, mode)` for a plain shaft or bore, reading the project's `[fits]`.
+    - **Fixed** in M2b Task 8 fix round 1: `fit(24*mm, "press")` is the seat plus `[fits] press`, keyed on `fits` like the bearing form. The wheel bores use it, and the project's `[fits] press` is a placeholder until the M3a coupon calibrates it.
+13. **No check says "these two are meant to interfere".** `fits()` checks containment, and `no_interference(wheel, axle)` fails by design on a press fit. The wheelset checks the numbers with `check()` instead, which never looks at the geometry.
+    - **Fix:** `press_fit(a, b, on=...)`: the overlap is the ring the bore and seat share, within the fit's allowance, and nothing else.
+    - The same gap blocked the display's "each flange runs inside its railhead", a distance between two parts' faces. That one is **fixed** in M2b Task 8 fix round 1 by `gap(a, b, at_least=, at_most=)` between face ports; the press fit itself is still a numeric `check()`.
+14. **A face's size is only measurable when the face is curved.** `pipe_flange.hub.end.diameter` is `not-measurable`, because the hub's end is a flat annulus. The tapered hub's end diameter is its defining dimension, so the test measures `bbox(pipe_flange.hub.end)` instead.
+    - **Fix:** `diameter` and `radius` of a planar face bounded by circles give its outer circle.
+15. **A pattern instance has no `bbox`.** `bbox(control_knob.ribs[0])` is `not-measurable` and asks for a face, so the test uses `bbox(control_knob.ribs[0].side)`.
+    - **Fix:** the bbox of a feature or an instance is the bbox of all its faces.
+16. **A parameter and a feature cannot share a name.** A flange's `hub` (its diameter) and its `self.hub` (the feature) collide as `duplicate-name`, and so do `bore` and `self.bore`. The message was clear, and the fix was renaming the parameters to `hub_diameter` and `bore_diameter`. It is a natural first spelling, though.
+    - **Fix:** a hint in the message: "name the size `hub_diameter`".
+17. **Shell-last hollows the Gridfinity foot too.** The conventional bin is solid from the bed to a floor above the foot. One `Shell` opening the top, run last as Shell requires, gives a 1.2mm skin following the chamfers instead. A solid foot through `Shell` would need the body built and shelled first, then the foot stacked down from its underside, inverting both the build order and the taper signs.
+    - **Worked around** (M2b Task 8 fix round 1): the bin has no `Shell`. One pocket, `Extrude(Sketch.rect(...).on(body.top), height - foot - floor, cut=True)`, stops a 2mm floor above the foot, so the foot and floor are solid. It reads well, but it means knowing that a pocket, not a shell, is the idiom for "hollow the body above a solid base".
+    - The stacking lip (an inward 45deg profile at the rim, for the bin above) is left out.
+    - **Fix:** say so in the `Shell` guidance, or give `Shell` a way to keep a region solid (`Shell(top, t, keep_solid_below=datum)`).
+18. **The model's frame is its print orientation.** A knob prints best top-down, but it is modelled bore-down, so its blind bore's roof is a `potential-overhang` (a bridge) as in M2a.
+    - What exists: `self.allow("potential-overhang", reason=...)` accepts the warning with a reason, which the knob now does (the 6mm roof bridges). The project's `[fdm] print_direction` sets the build direction the overhang lint uses, but it is project-wide, so one part printed top-down cannot say so without flipping every part.
+    - **Fix:** a per-part print orientation (`print_direction` on the part, or `print_on = "top"`) that the FDM lints use, separate from the modelling frame.
+
+What was easy:
+- Tapered extrudes read like the Gridfinity drawing, one line per step, and the lint agreed that 45deg is not an overhang.
+- The picture frame is finally four parts: two part patterns of one `Rail`, turned into place. The mitres met first time and `no_interference` passed.
+- `Sketch.path(...).mirror("v")` drew the 60E1 rail section from its drawing in ten steps. Each face's key (`side[crown]`, `side[gauge]`) made the gauge and contact measurements direct.
+- A parent reading its children's parameters (`rail.crown`, `wheel.CONE`) let the display compute the contact height from the parts, not from copies of their numbers.

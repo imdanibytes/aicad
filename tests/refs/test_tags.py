@@ -206,3 +206,42 @@ def test_key_structure_orders_integers_numerically_and_keeps_bools_apart():
     assert _key_structure(True) != _key_structure(1)
     assert _key_structure(False) != _key_structure(0)
     assert sorted([None, "a", 1, True], key=_key_structure)  # every kind sorts against every other
+
+
+# --- M2b Task 5: a query's source matches as a query (split pieces, spec §3.4) --------------------
+
+
+def test_a_query_source_matches_every_key_of_its_face():
+    assert Tag("s", "below", source=Tag("f", "side")).matches(Tag("s", "below", source=Tag("f", "side", key="+u")))
+
+
+def test_a_concrete_source_matches_only_itself():
+    assert not Tag("s", "below", source=Tag("f", "side", key="+u")).matches(
+        Tag("s", "below", source=Tag("f", "side", key="-u")))
+
+
+def test_a_query_source_matches_every_instance():
+    assert Tag("s", "below", source=Tag("f", "top")).matches(Tag("s", "below", source=Tag("f", "top", index=2)))
+
+
+def test_the_plain_piece_tag_does_not_match_a_sourced_one():
+    """`split.below` is its own tag on each piece, beside the sourced one."""
+    assert not Tag("s", "below").matches(Tag("s", "below", source=Tag("f", "side", key="+u")))
+
+
+def test_a_query_pair_matches_element_wise():
+    a, b = Tag("f", "top"), Tag("g", "side")
+    query = Tag("r", "face", between(a, b))
+    assert query.matches(Tag("r", "face", between(Tag("f", "top", index=1), Tag("g", "side", key="+u"))))
+    assert not query.matches(Tag("r", "face", between(Tag("f", "top", index=1), Tag("h", "side", key="+u"))))
+
+
+def test_a_table_resolves_a_source_query_to_every_piece():
+    table = TagTable({
+        "a": frozenset({Tag("s", "below", source=Tag("f", "side", key="+u"))}),
+        "b": frozenset({Tag("s", "below", source=Tag("f", "side", key="+v"))}),
+        "c": frozenset({Tag("s", "above", source=Tag("f", "side", key="+u"))}),
+    })
+    assert sorted(table.faces_with(Tag("s", "below", source=Tag("f", "side")))) == ["a", "b"]
+    assert table.is_known(Tag("s", "above", source=Tag("f", "side")))
+    assert not table.is_known(Tag("s", "above", source=Tag("f", "end")))

@@ -31,13 +31,19 @@ class Tag:
         they are equal, or they are equal once the fields this tag leaves
         None (`key`, `index`) are cleared on `concrete` too. So
         `Tag(f, "side")` matches every side and `Tag(f, "top")` every
-        instance's `top`."""
+        instance's `top`. A `source` matches as a query too (M2b Task 5,
+        element-wise for a pair): `Tag(s, "below", Tag(f, "side"))` names
+        the pieces of every side, while a concrete source matches only
+        itself. No source matches only no source: the plain `Tag(s,
+        "below")` is its own tag on a piece, never a query over the sourced
+        ones."""
         if self == concrete:
             return True
-        if self.key is not None and self.index is not None:
+        if not _is_query(self):
             return False
         return (
-            self.feature == concrete.feature and self.role == concrete.role and self.source == concrete.source
+            self.feature == concrete.feature and self.role == concrete.role
+            and _source_matches(self.source, concrete.source)
             and (self.key is None or self.key == concrete.key)
             and (self.index is None or self.index == concrete.index)
         )
@@ -166,7 +172,23 @@ def face_label(tags) -> str | None:
 
 
 def _is_query(tag: Tag) -> bool:
-    return tag.key is None or tag.index is None
+    """Whether `tag` can name more than itself: it leaves `key` or `index`
+    None, or its source does (recursively)."""
+    if tag.key is None or tag.index is None:
+        return True
+    sources = tag.source if isinstance(tag.source, tuple) else (tag.source,) if tag.source is not None else ()
+    return any(_is_query(s) for s in sources)
+
+
+def _source_matches(query, concrete) -> bool:
+    """A query tag's `source` against a concrete tag's: none only none, a
+    tag as a query (`Tag.matches`), a pair element-wise."""
+    if query is None or concrete is None:
+        return query is concrete
+    if isinstance(query, tuple):
+        return (isinstance(concrete, tuple) and len(query) == len(concrete)
+                and all(q.matches(c) for q, c in zip(query, concrete)))
+    return isinstance(concrete, Tag) and query.matches(concrete)
 
 
 def _carries(tags: frozenset[Tag], tag: Tag) -> bool:

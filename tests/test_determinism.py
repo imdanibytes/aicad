@@ -34,6 +34,20 @@ def test_the_m2a_projects_are_deterministic(root, target):
     assert check_determinism(target, root=root) == []
 
 
+M2B_PRACTICE = FIXTURES / "m2b_practice"
+M2B_PARTS = [(M2B_PRACTICE, f"parts/{name}.py") for name in ("gridfinity_bin", "control_knob", "pipe_flange",
+                                                              "picture_frame")]
+M2B_PARTS.append((FIXTURES / "m2b_wheelset", "parts/display.py"))
+
+
+@pytest.mark.parametrize(("root", "target"), M2B_PARTS, ids=[t for _, t in M2B_PARTS])
+def test_the_m2b_practice_parts_are_deterministic(root, target):
+    """The M2b practice parts and the wheelset showcase (tapered extrudes,
+    revolves of path sketches, a chamfered bore, mitred rails as a part
+    pattern) build the same twice, each time from a fresh import."""
+    assert check_determinism(target, root=root) == []
+
+
 def test_random_dot_random_is_flagged():
     [diagnostic] = check_determinism("parts/wobbly.py", root=RANDOMNESS)
     assert diagnostic.level == "error"

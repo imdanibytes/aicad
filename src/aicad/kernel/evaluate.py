@@ -21,23 +21,25 @@ from dataclasses import dataclass, field
 from OCP.gp import gp_Pnt, gp_Trsf
 
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
-from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell, _EdgeFeature
+from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
-from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges
+from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
 )
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes, moved, shell,
+    DERIVED_ROLES, _instance_named, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes,
+    loft_cut, moved, revolve_cut, shell,
 )
+from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, drop_tilted_frames, is_stale
 from aicad.errors import AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
@@ -81,6 +83,7 @@ class Built:
     datums: dict[tuple[Datum, int | None], Frame] = field(default_factory=dict)
     roles: dict = field(default_factory=dict)
     placed_by: dict[str, dict] = field(default_factory=dict)
+    notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -194,6 +197,7 @@ class Built:
             {key: frame.transformed(trsf) for key, frame in self.datums.items()},
             self.roles,
             self.placed_by,
+            self.notes,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -223,8 +227,18 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (a hole's start is its opening, which has no face)"
         if cut and role == "start":
             return "never produced (a cut Extrude's start is its opening, which has no face)"
+        if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
+            return "never produced (the cap is the groove's opening, which has no face)"
+        if isinstance(feature, Loft) and feature.cut and role in ("start", "end"):
+            return "never produced (the cap is the pocket's opening, which has no face)"
+        if isinstance(feature, Split) and ref.source is not None:
+            return (f"never produced ({feature} splits {_listed(str(r) for r in feature.faces)}; {ref.source} is not "
+                    "among them)")
         return f"never produced ({feature} made no {ref.role} face)"
     cause = faces.cause
+    if (cause is feature and isinstance(feature, Revolve) and role == "side" and ref.key is not None
+            and feature.on_axis(ref.key)):
+        return f"never produced (edge {ref.key} lies on the revolve axis, so it makes no face)"
     placed_on = getattr(feature, "on_ref", None)
     # the face a placed add Extrude (a Box or Cylinder too) stands on: its start (a primitive's bottom)
     merged = (cause is feature and placed_on is not None and isinstance(feature, Extrude) and role == "start"
@@ -257,6 +271,12 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
         except ReferenceDiagnostic:
             pass
     return why
+
+
+def _listed(names) -> str:
+    """`a`, `a and b`, `a, b and c`."""
+    names = list(names)
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _concrete(body: TaggedShape | None, ref: Ref, feature: Feature, roles: dict) -> Ref:
@@ -421,6 +441,31 @@ def _require_face(body: TaggedShape, sel: SelectorRef, chosen: Ref) -> None:
         raise err
 
 
+def _hint_draft_selector(err: SelectorError, body: TaggedShape | None, sel: SelectorRef) -> None:
+    """A draft's one role, `faces`, has several normals when it tilted
+    several faces (the post's two), so `draft.face(d)` selects nothing:
+    point at the features the faces came from, whose roles have one
+    normal each (M2b Task 6): `select on post.stock (post.stock.face("+x"))
+    or a piece (post.split.below(post.stock.face("+x")))`."""
+    if body is None:
+        return
+    primitive, piece = None, None
+    for key in body.table.faces_with(Tag(sel.node, "faces", index=sel.index)):
+        for tag in sorted(body.table.faces.get(key, ()), key=str):
+            if tag.source is None and not _is_derived(tag) and primitive is None:
+                primitive = tag.feature
+            if isinstance(tag.feature, Split) and tag.source is not None and piece is None:
+                piece = (tag.feature, tag.role)
+    if primitive is None:
+        return
+    text = f'"{sel.text}"' if sel.text[:1] in "+-" else sel.text
+    hint = f"select on {primitive} ({primitive}.face({text}))"
+    if piece is not None:
+        hint += f" or a piece ({piece[0]}.{piece[1]}({primitive}.face({text})))"
+    err.message = f"{err.message}; {hint}"
+    err.args = (err.message,)
+
+
 def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
     """`ref` as a role reference: a scoped selector (`SelectorRef`)
     resolved to the role of its feature whose normal, recorded in `roles`
@@ -432,7 +477,12 @@ def concrete_ref(local_body: TaggedShape, ref: Ref, roles: dict) -> Ref:
     roles on a pattern's instances, or whose role has no face in
     `local_body`, is `reference-cardinality` (`SelectorError`)."""
     if isinstance(ref, SelectorRef):
-        chosen = _choose(roles, ref)
+        try:
+            chosen = _choose(roles, ref)
+        except SelectorError as err:
+            if isinstance(ref.node, Draft) and "several normals" in err.message:
+                _hint_draft_selector(err, local_body, ref)
+            raise
         _require_face(local_body, ref, chosen)
         return chosen
     if ref.source is None:
@@ -454,13 +504,15 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
-_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut"}
+_DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft"}
 
 
 def _derived_op(feature) -> str | None:
-    """The derived op that evaluates `feature`, or None: an add `Extrude`
-    makes primitive faces, a cut one derived faces (`extrude_cut`)."""
-    if isinstance(feature, Extrude) and not feature.cut:
+    """The derived op that evaluates `feature`, or None: an add `Extrude`,
+    `Revolve` or `Loft` makes primitive faces, a cut one derived faces
+    (`extrude_cut`, `revolve_cut`, `loft_cut`)."""
+    if isinstance(feature, (Extrude, Revolve, Loft)) and not feature.cut:
         return None
     return _DERIVED_OPS.get(type(feature))
 
@@ -476,6 +528,26 @@ def _is_derived(tag: Tag) -> bool:
     return op is not None and tag.role in DERIVED_ROLES[op]
 
 
+def _is_draft_tag(tag: Tag) -> bool:
+    """`Tag(<a Draft>, "faces")`: the mark every drafted face carries."""
+    return isinstance(tag.feature, Draft) and tag.role == "faces" and tag.source is None
+
+
+def _is_tilted(tagged: TaggedShape, tag: Tag) -> bool:
+    """Whether `tag` is a tag drafts tilted whole (spec §5.2, M2b Task 6):
+    every face carrying it (at least one) also carries some `Tag(<Draft>,
+    "faces")`. No face of it lies on its old nominal frame any more, so it
+    anchors at its centroid frame, as a derived face does, unless its
+    frame still lies on one of its faces (a coplanar fuse gave a face that
+    lies on its own frame a draft's tag, fix round 2). A frame that no
+    longer holds is dropped (`drop_tilted_frames`, after every feature),
+    and `_flat_frame` never reads one that survived (`is_stale`; fix round
+    1: a cut that consumed a tag's undrafted face left its frame stale). The mark is in
+    the tag table itself, so a cache round trip keeps it."""
+    keys = tagged.table.faces_with(tag)
+    return bool(keys) and all(any(_is_draft_tag(t) for t in tagged.table.faces.get(k, ())) for k in keys)
+
+
 def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: str | None = None) -> Frame:
     """Frame of the single flat face `ref` resolves to in `tagged`. Placement,
     holes and mates need a flat face; a curved one is a `not-planar` error
@@ -483,17 +555,20 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     elsewhere on the face never shift it (spec §5.2). So does a shell's inner
     face offset from a primitive face (its source's frame, moved in by the
     thickness). Any other derived face (hole bottom, fillet, shell rim or
-    blend) has none and anchors at its current centroid frame.
+    blend) has none and anchors at its current centroid frame, and so does
+    a primitive face a draft tilted whole (`_is_tilted`: its frame no
+    longer lies on it).
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
     back to the centroid would silently move whatever is anchored there."""
     face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
-    nominal = tagged.frames.get(ref.tag)
+    tilted = _is_tilted(tagged, ref.tag)
+    nominal = None if is_stale(tagged, ref.tag, _is_draft_tag) else tagged.frames.get(ref.tag)
     if nominal is not None:
         return nominal
-    if not _is_derived(ref.tag):
+    if not _is_derived(ref.tag) and not tilted:
         raise KernelOpError(
             owner,
             f"{ref} has no nominal frame; a primitive face always has one "
@@ -531,10 +606,12 @@ def placement_frame(
     return base.placed(placement.offset, placement.lift, placement.turn)
 
 
-def _sketch_face(feature: Extrude, frame: Frame):
-    sketch = feature.sketch
+def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None):
+    """The face of `feature`'s sketch (or of `sketch`, a loft section) in
+    `frame`; a failure to build it is the feature's `KernelOpError`."""
+    sketch = feature.sketch if sketch is None else sketch
     try:
-        return sketch_face(sketch.kind, sketch.dims, frame)
+        return sketch_face(sketch.kind, sketch.dims, frame, owner=str(feature))
     except AicadError as err:
         raise KernelOpError(feature, err.message, code=err.code) from err
 
@@ -587,10 +664,10 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     §3.5, §5.2). The instances are built one by one and, where their frames
     do not depend on each other (`_batchable`), joined to the body in one
     boolean: the same result as one fuse or cut per instance, in linear
-    rather than quadratic time. A batch that fails `invalid-solid` is
-    applied again one instance at a time, so its diagnostic is the one-at-a-
-    time route's (an instance with no effect is not hidden by another's
-    apart solid)."""
+    rather than quadratic time. A batch that fails in any way is applied
+    again one instance at a time, so its diagnostic is the one-at-a-time
+    route's (an instance with no effect is not hidden by another's apart
+    solid, or by a later instance's tool that fails to build)."""
     if feature.cut and body is None:
         raise ModelError(
             "a cut Extrude needs an existing body to cut into", path=feature.path, code="needs-body",
@@ -600,21 +677,21 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
     if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
         try:
             return _apply_batch(feature, body, datums, roles, placed)
-        except KernelOpError as err:
-            if err.code != "invalid-solid":
-                raise
-            # The one boolean has every instance's faults at once: several solids can hide an
-            # instance that alone has no effect. Applied one at a time, the first fault in index
-            # order is reported, as the reference reports it (only on this failing route).
+        except KernelOpError:
+            # The batch meets every instance's faults at once: several solids, or a later
+            # instance's tool failing to build, can hide an instance that alone has no effect.
+            # Applied one at a time, the first fault in index order is reported, as the
+            # reference reports it (only on this failing route; M2b Task 2, fix round 1).
+            pass
     for index, placement in placed:
         frame = placement_frame(body, datums, placement, feature, roles)
         sf = _sketch_face(feature, frame)
         try:
             if feature.cut:
-                body = extrude_cut(body, sf, feature.depth, feature, index=index)
+                body = extrude_cut(body, sf, feature.depth, feature, index=index, taper=feature.taper)
                 continue
-            new = _placed_frames(extrude(feature, sf, feature.depth, index=index), feature, frame, feature.depth,
-                                 "start", "end", index)
+            new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper), feature, frame,
+                                 feature.depth, "start", "end", index)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
         except KernelOpError as err:
@@ -629,9 +706,16 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     one boolean (`_apply_extrude`)."""
     frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
     if feature.cut:
-        return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature)
-    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i), feature, f,
-                            feature.depth, "start", "end", i) for i, f in frames]
+        return extrude_cut(body, [(_sketch_face(feature, f), i) for i, f in frames], feature.depth, feature,
+                           taper=feature.taper)
+    tools = [_placed_frames(extrude(feature, _sketch_face(feature, f), feature.depth, index=i, taper=feature.taper),
+                            feature, f, feature.depth, "start", "end", i) for i, f in frames]
+    return _fuse_batch(feature, body, tools, roles)
+
+
+def _fuse_batch(feature: Feature, body: TaggedShape | None, tools: list[TaggedShape], roles: dict) -> TaggedShape:
+    """An add pattern's instance `tools` (each tagged with its index)
+    joined to `body` as one at a time joins them (`_apply_batch`)."""
     for tool in tools:  # each instance's own roles, before a fuse merges its start away
         record_roles(roles, tool, feature)
     # Instances that touch or overlap each other are fused one at a time, in index order, as
@@ -653,8 +737,151 @@ def _apply_batch(feature: Extrude, body: TaggedShape | None, datums: dict, roles
     return body
 
 
+def _revolved(feature: Revolve, sf, index: int | None) -> TaggedShape:
+    """One instance of an add `Revolve`: its sketch turned about its own
+    frame's axis line (`sweeps.revolve`), a failure naming the instance."""
+    with _instance_named(feature, index):
+        return sweeps.revolve(feature, sf, feature.axis, feature.angle, offset=feature.offset, index=index)
+
+
+def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Revolve` (spec §3.4), each pattern instance its own application
+    in index order, turned about its own placement frame's axis line and
+    tagged with its `index`; batched as `_apply_extrude` batches (one
+    boolean where the instances' frames are independent, `_batchable`;
+    any batched failure applied again one at a time, so its diagnostic is
+    that route's)."""
+    if feature.cut and body is None:
+        raise ModelError(
+            "a cut Revolve needs an existing body to cut into", path=feature.path, code="needs-body",
+            source=feature._source,
+        )
+    placed = instances(feature.placement)
+    if len(placed) > 1 and BATCH_PATTERNS and _batchable(body, [p for _, p in placed], roles):
+        try:
+            frames = [(index, placement_frame(body, datums, p, feature, roles)) for index, p in placed]
+            sections = [(_sketch_face(feature, f), i) for i, f in frames]
+            if feature.cut:
+                return revolve_cut(body, sections, feature.axis, feature.angle, feature, offset=feature.offset)
+            return _fuse_batch(feature, body, [_revolved(feature, sf, i) for sf, i in sections], roles)
+        except KernelOpError:
+            pass  # applied one at a time below, which reports the first fault in index order
+    for index, placement in placed:
+        frame = placement_frame(body, datums, placement, feature, roles)
+        sf = _sketch_face(feature, frame)
+        try:
+            if feature.cut:
+                body = revolve_cut(body, sf, feature.axis, feature.angle, feature, offset=feature.offset, index=index)
+                continue
+            new = _revolved(feature, sf, index)
+            record_roles(roles, new, feature)
+            body = new if body is None else fuse(body, new, feature)
+        except KernelOpError as err:
+            if err.code == "no-effect" and index is not None:
+                err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            raise
+    return body
+
+
+def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Loft` (spec §3.4): each section's face built in its own placement
+    frame (turn included), on the body as it is before the loft; an add
+    fused to the body, a cut cut from it (`ops.loft_cut`). A loft is never
+    a feature pattern (its repetition is a part pattern)."""
+    if feature.cut and body is None:
+        raise ModelError(
+            "a cut Loft needs an existing body to cut into", path=feature.path, code="needs-body",
+            source=feature._source,
+        )
+    sections = [_sketch_face(feature, placement_frame(body, datums, s.placement, feature, roles), s)
+                for s in feature.sections]
+    if feature.cut:
+        return loft_cut(body, sections, feature.ruled, feature, keyed=feature.keyed)
+    new = sweeps.loft(feature, sections, feature.ruled, keyed=feature.keyed)
+    record_roles(roles, new, feature)
+    return new if body is None else fuse(body, new, feature)
+
+
+def _label_order(tag: Tag) -> tuple:
+    """How a split lists the faces one ref names: by instance, then by path."""
+    return (-1 if tag.index is None else tag.index, str(tag))
+
+
+def _apply_split(feature: Split, body: TaggedShape | None, datums: dict, roles: dict) -> TaggedShape:
+    """A `Split` (spec §3.4): every face its refs name (selectors resolved,
+    each ref at least one face) split along the plane of `at`, as the part
+    is now (a datum's frozen frame, an origin, or a planar face's flat
+    frame: nominal, else centroid; curved `not-planar`), in the part's own
+    coordinates. Each face is labelled for a `no-effect` by the tag it
+    carries that its ref names (`standoffs[2].side` for the pattern set
+    role `standoffs.side`, `body.side[+u]` for `body.side`)."""
+    if body is None:
+        raise ModelError(f"needs an existing body to split {feature.faces[0]}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    plane = _local_frame(body, datums, feature.at, feature, roles)
+    faces: list[tuple[str, FaceSet]] = []
+    for ref in feature.faces:
+        concrete = _concrete(body, ref, feature, roles)
+        found = _nonempty(resolve(body.table, concrete.tag))
+        tag = concrete.tag
+        labelled = []
+        for key in found:
+            named = sorted((t for t in body.table.faces[key] if t == tag or tag.matches(t)), key=_label_order)
+            labelled.append((named[0] if named else concrete.tag, key))
+        for named, key in sorted(labelled, key=lambda item: _label_order(item[0])):  # never the table's order
+            faces.append((str(named), FaceSet(found.ref, (key,), found.cause, found.history)))
+    return faceops.split_faces(body, faces, plane, feature, at_label=str(feature.at))
+
+
+def _labelled_faces(feature: Feature, body: TaggedShape, refs, roles: dict) -> list[tuple[str, FaceSet]]:
+    """Every face `refs` name (selectors resolved, each ref at least one
+    face), one per entry, labelled by the most specific tag it carries of
+    its ref's feature and role that the ref names (`standoffs[2].side` for
+    the pattern set role `standoffs.side`, `body.side[+u]` for `body.side`,
+    `split.below[post.stock.side[+u]]` for `split.below`): in instance,
+    then path order, never the table's."""
+    faces: list[tuple[str, FaceSet]] = []
+    for ref in refs:
+        concrete = _concrete(body, ref, feature, roles)
+        found = _nonempty(resolve(body.table, concrete.tag))
+        tag = concrete.tag
+        labelled = []
+        for key in found:
+            named = [t for t in body.table.faces[key] if t == tag or tag.matches(t)
+                     or (tag.source is None and t.feature is tag.feature and t.role == tag.role
+                         and t.key == tag.key and t.index == tag.index and t.source is not None)]
+            best = min(named, key=lambda t: (t.source is None, _label_order(t))) if named else tag
+            labelled.append((best, key))
+        for named, key in sorted(labelled, key=lambda item: _label_order(item[0])):
+            faces.append((str(named), FaceSet(found.ref, (key,), found.cause, found.history)))
+    return faces
+
+
+def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: dict,
+                 notes: list | None = None) -> TaggedShape:
+    """A `Draft` (spec §3.4): every face its refs name tilted about the
+    plane of `neutral`, as the part is now (a datum's frozen frame, an
+    origin, or a planar face's flat frame), in the part's own coordinates
+    (`faceops.draft`). Each face is labelled for its errors by the tag of
+    its ref it carries (`_labelled_faces`), and so named when it is the
+    face at fault. A face a positive draft moves outward (it already
+    leaned further) adds a `draft-reduces` note `(feature, code, message)`
+    to `notes`: the warning the build reports (M2b Task 6, fix round 1)."""
+    if body is None:
+        raise ModelError(f"needs an existing body to draft {feature.face_refs[0]}", path=feature.path,
+                         code="needs-body", source=feature._source)
+    plane = _local_frame(body, datums, feature.neutral, feature, roles)
+    faces = _labelled_faces(feature, body, feature.face_refs, roles)
+    reduced: list = []
+    out = faceops.draft(body, faces, feature.angle, plane, feature, neutral_label=str(feature.neutral),
+                        drafted_before=_is_draft_tag, notes=reduced)
+    if notes is not None:
+        notes.extend((feature, "draft-reduces", message) for _, message in reduced)
+    return out
+
+
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
-           roles: dict | None = None) -> TaggedShape:
+           roles: dict | None = None, notes: list | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
@@ -664,6 +891,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
     roles = {} if roles is None else roles
     if isinstance(feature, Extrude):
         return _apply_extrude(feature, body, datums, roles)
+    if isinstance(feature, Revolve):
+        return _apply_revolve(feature, body, datums, roles)
+    if isinstance(feature, Loft):
+        return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
         if not feature.pattern:
@@ -671,18 +902,35 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)
     if isinstance(feature, _EdgeFeature):
         if feature.edges_of is not None:
-            edges = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
+            around = edges_of_keys(_nonempty(_face(body, feature.edges_of, feature, roles)))
+            smooth = smooth_edges(body.shape, around)
+            edges = [e for e in around if not smooth.Contains(e)]  # a split's crease is no corner (M2b Task 6)
+            if around and not edges:
+                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
+                raise KernelOpError(feature, f"{what} failed: the edges of {feature.edges_of} meet their neighbours "
+                                             "smoothly, so there is no corner to round")
         else:
             a, b = (_nonempty(_face(body, ref, feature, roles)) for ref in feature.edges_between)
             edges = shared_edges(a, b)
             if not edges:
                 names = " and ".join(map(str, feature.edges_between))
                 raise KernelOpError(feature, f"{names} share no edge", code="no-effect")
+            smooth = smooth_edges(body.shape, edges)
+            if all(smooth.Contains(e) for e in edges):
+                names = " and ".join(map(str, feature.edges_between))
+                what = f"chamfer d={feature.d:g}mm" if isinstance(feature, Chamfer) else f"fillet r={feature.r:g}mm"
+                raise KernelOpError(
+                    feature, f"{what} failed: {names} meet smoothly (in one plane, as the pieces of a split face do "
+                             "until one is drafted, or tangent), so the edge between them is no corner to round")
         if isinstance(feature, Chamfer):
             return chamfer(body, edges, feature.d, feature)
         return fillet(body, edges, feature.r, feature)
     if isinstance(feature, Shell):
         return shell(body, _nonempty(_face(body, feature.openings, feature, roles)), feature.thickness, feature)
+    if isinstance(feature, Split):
+        return _apply_split(feature, body, datums, roles)
+    if isinstance(feature, Draft):
+        return _apply_draft(feature, body, datums, roles, notes)
     raise ModelError(
         f"unsupported feature type {type(feature).__name__}", path=feature.path, code="unsupported-feature",
         source=feature._source,
@@ -1060,6 +1308,7 @@ def _own_body(part: Part) -> LocalBody:
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
+    notes: list = []
     hook = on_feature.get()
     for feature in part.features:
         if isinstance(part, Assembly):
@@ -1071,11 +1320,13 @@ def _own_body(part: Part) -> LocalBody:
                 frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                 datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
             else:
-                body = _apply(feature, body, datums, roles)
+                body = _apply(feature, body, datums, roles, notes)
+                if body is not None:
+                    body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
                 record_roles(roles, body, feature)
         except ReferenceDiagnostic as err:
             raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-    return LocalBody(body, datums, roles)
+    return LocalBody(body, datums, roles, tuple(notes))
 
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
@@ -1110,7 +1361,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     if not hit:
         local = _own_body(part)
         if local.body is not None:
-            local = LocalBody(prune_frames(local.body), local.datums, local.roles)
+            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes)
         if key is not None:
             cache.store(part, key, local)
     return local
@@ -1139,7 +1390,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     else:
         _memo = {} if _memo is None else _memo
         local = _cached_body(part, cache, stats, _memo)
-    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles))
+    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):

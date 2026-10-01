@@ -221,6 +221,9 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    # a port a `gap` check measures from is used, as a jointed one is
+    gapped = {str(port) for c in checks for port in c.ports}
+    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
                        tree=part_tree(part, profile, evaluated_placements(built)), profile=profile)

@@ -14,7 +14,15 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   measure, query, render, export, catalog, ping), whose params schema
   `aicad.actions.validate` checks; `cwd` (any action; the client's working
   directory) is where the worker changes to first, so relative paths read
-  as they do in the client.
+  as they do in the client. `timeout` (any action; seconds, or null) is
+  how long the worker lets the request run before it ends itself:
+  OpenCascade can spin forever in native code, holding the GIL, so
+  `faulthandler`'s own watchdog thread dumps every thread's stack to
+  stderr and exits with status 1 (`_watchdog`). The client kills the
+  worker at its own timeout first, and sends that plus
+  `aicad.client.WATCHDOG_GRACE`, so normally only a worker whose client
+  is gone (killed mid-request, or stalled past that) ends this way, instead
+  of spinning on.
 - `ping` -> `{"schema": 1, "id": n, "pong": true, "pid": <pid>}`.
 - An action that builds (`needs_build`: build, inspect, measure, query,
   render, export; params `target`, `overrides`, `root`, `debug` and its
@@ -121,19 +129,21 @@ class Worker:
             if action is None:
                 raise WorkerError(f"unknown action {name!r} (expected one of: {', '.join(ACTIONS)})")
             cwd = _cwd(request)
+            limit = _timeout(request)
             params = validate(name, action, request)
             if cwd:
                 os.chdir(cwd)
-            if action.needs_build:
-                self.build_then_act(request_id, name, action, params)
-            elif action.flat:
-                self.send({"id": request_id, **run(action, params, self.cache)})
-            else:
-                if name == "test":
-                    self._use_cache_of(Path(params["dir"]).resolve())
-                with self._progress(request_id):
-                    out = run(action, params, self.cache)
-                self.send({"id": request_id, "action": out})
+            with _watchdog(limit):
+                if action.needs_build:
+                    self.build_then_act(request_id, name, action, params)
+                elif action.flat:
+                    self.send({"id": request_id, **run(action, params, self.cache)})
+                else:
+                    if name == "test":
+                        self._use_cache_of(Path(params["dir"]).resolve())
+                    with self._progress(request_id):
+                        out = run(action, params, self.cache)
+                    self.send({"id": request_id, "action": out})
         except WorkerError as err:  # a malformed request: answered plainly
             self.send({"id": request_id, "error": _error(err, None)})
         except Exception as err:  # an aicad bug: answered with its traceback, and the worker carries on
@@ -229,6 +239,31 @@ def _cwd(request: dict) -> str | None:
     if cwd and not os.path.isdir(cwd):
         raise WorkerError(f"cwd {cwd} is not a directory")
     return cwd
+
+
+def _timeout(request: dict) -> float | None:
+    """The request's `timeout` (any action may carry one: seconds before
+    the worker ends itself), checked."""
+    limit = request.get("timeout")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, (int, float)) or not limit > 0):
+        raise WorkerError("timeout must be a positive number of seconds or null")
+    return limit
+
+
+@contextmanager
+def _watchdog(limit: float | None):
+    """While the block runs, end the process `limit` seconds in: a native
+    watchdog (`faulthandler.dump_traceback_later`) that needs no GIL, so it
+    fires even while OpenCascade spins in C++. It dumps every thread's
+    Python stack to stderr, then `_exit(1)`."""
+    if limit is None:
+        yield
+        return
+    faulthandler.dump_traceback_later(limit, exit=True, file=sys.stderr)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
 
 
 def _exit_result(err: SystemExit, target: str):

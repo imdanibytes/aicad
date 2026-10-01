@@ -8,14 +8,15 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 4,
+    {"format": 5,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
      "last_change": [[tag_json, feature_path], ...],
      "history": [[tag_json, [feature_path, ...]], ...],
      "datums": [[datum_path, index, origin, u, v, n], ...],
-     "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...]}
+     "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...],
+     "notes": [[feature_path, code, message], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -33,6 +34,9 @@ The header is
   a tag (feature, role, key, index), with the normal it had when the
   feature was applied (what scoped selectors choose from); consumed roles
   are kept.
+- `notes` holds `LocalBody.notes`: the warnings evaluation found (a
+  `draft-reduces`), each by its feature's path, so a cache hit reports
+  them as the miss did (format 5, M2b Task 6 fix round 1).
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -65,7 +69,7 @@ from aicad.kernel.tagged import LocalBody, TaggedShape
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 4  # 3: adds "history"; 4: adds a tag's "key" and "index"
+FORMAT = 5  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -226,10 +230,26 @@ def _load_roles(rows, node_of) -> dict:
     return roles
 
 
+def _notes_json(notes, path_of) -> list:
+    return [[path_of(feature), code, message] for feature, code, message in (notes or ())]
+
+
+def _load_notes(rows, node_of) -> tuple:
+    if not isinstance(rows, list):
+        raise SerializeError(f"malformed notes: {rows!r}")
+    out = []
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 3 or not all(isinstance(x, str) for x in row)):
+            raise SerializeError(f"malformed note: {row!r}")
+        out.append((node_of(row[0]), row[1], row[2]))
+    return tuple(out)
+
+
 def dump_tagged(
     ts: TaggedShape | None, path_of: Callable[[Hashable], str],
     datums: dict[tuple[Hashable, int | None], Frame] | None = None,
     roles: dict | None = None,
+    notes: tuple = (),
 ) -> bytes:
     """`ts`, the part's `datums` frames and its selector `roles` as bytes
     (see the module docstring); `None` (a part with no body of its own) is
@@ -238,7 +258,8 @@ def dump_tagged(
     the tag table does not cover exactly the shape's faces."""
     if ts is None:
         return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
-                      "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of)}, b"")
+                      "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
+                      "notes": _notes_json(notes, path_of)}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -267,6 +288,7 @@ def dump_tagged(
         "history": sorted(history, key=lambda e: json.dumps(e[0], sort_keys=True)),
         "datums": _datums_json(datums, path_of),
         "roles": _roles_json(roles, path_of),
+        "notes": _notes_json(notes, path_of),
     }
     return _pack(header, brep)
 
@@ -331,7 +353,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
     bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    for name in ("datums", "roles"):
+    for name in ("datums", "roles", "notes"):
         if name not in header:
             raise SerializeError(f"header lacks '{name}'")
     datums = _load_datums(header["datums"], node_of)
@@ -339,11 +361,12 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         roles = _load_roles(header["roles"], node_of)
     except (TypeError, ValueError) as err:
         raise SerializeError(f"malformed roles: {err}") from err
+    notes = _load_notes(header["notes"], node_of)
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):
             raise SerializeError("an entry without a body has BRep bytes or faces")
-        return LocalBody(None, datums, roles)
+        return LocalBody(None, datums, roles, notes)
     if body is not True or not brep:
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
@@ -374,7 +397,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles)
+    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles, notes)
 
 
 def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:

@@ -3,6 +3,7 @@ touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
 import dataclasses
 import sys
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.pattern import PatternMixin
@@ -14,6 +15,22 @@ from aicad.refs.tags import Tag, between
 
 class ModelError(AicadError):
     code = "model-error"
+
+
+# Every node (feature, datum, part, part pattern) made while a part's
+# `build()` runs: `Part.record` sets a fresh list and, once `build()`
+# returns, refuses any node in it that was never assigned, so never
+# recorded (`self.x = []; self.x.append(Fillet(...))`, a bare `Fillet(...)`
+# statement, a feature kept in a local or a custom object). None outside
+# a build.
+_made: ContextVar[list | None] = ContextVar("made", default=None)
+
+
+def note_made(node: object) -> None:
+    """Remember `node` as made by the `build()` now running, if any."""
+    made = _made.get()
+    if made is not None:
+        made.append(node)
 
 
 class EncapsulationError(ModelError):
@@ -100,6 +117,7 @@ class Node:
 
     def __init__(self):
         self._source = caller_source()
+        note_made(self)
 
     @property
     def owner(self) -> "Node | None":
@@ -172,6 +190,27 @@ class SideRef(Ref):
 
     def __getitem__(self, key) -> Ref:
         return self.node._side(key, self.index)
+
+
+@dataclass(frozen=True, eq=False)
+class PieceRef(Ref):
+    """A `Split`'s `below` or `above` (spec §3.4): every piece on that side
+    of the plane (the plain tag), and callable with a face ref for the
+    pieces of that face, `split.below(ref)` (`Ref(split, "below", ref)`,
+    whose tag's source is `ref.tag`; a set ref or a pattern's set role
+    names the pieces of every face it names, `Tag.matches`)."""
+
+    def __call__(self, ref: Ref) -> Ref:
+        if not isinstance(ref, Ref):
+            raise ModelError(
+                f"{self.role}(ref) takes a face reference like self.base.side[\"+u\"], got {_shown_value(ref)}",
+                path=f"{self.node.path}.{self.role}", code="bad-feature-args", source=caller_source(),
+            )
+        return Ref(self.node, self.role, ref, index=self.index)
+
+
+def _shown_value(value: object) -> str:
+    return f"a {type(value).__name__}" if isinstance(value, Node) else value_text(value)
 
 
 @dataclass(frozen=True, eq=False)

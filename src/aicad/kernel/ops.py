@@ -4,30 +4,39 @@
 feature-graph node in the DSL, or a plain string in kernel-level tests.
 """
 import dataclasses
+import math
 from collections.abc import Hashable
 from contextlib import contextmanager
 
-from OCP.BRep import BRep_Builder
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.Bnd import Bnd_Box
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
+from OCP.BRepGProp import BRepGProp
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone, BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Vec
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.GProp import GProp_GProps
+from OCP.ShapeAnalysis import ShapeAnalysis_ShapeTolerance
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
+from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 
-from aicad.kernel import explain
+from aicad.kernel import explain, tighten
 from aicad.kernel.faces import (
-    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, solids_of, vertices_of, volume,
+    FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
+    vertices_of, volume,
 )
 from aicad.kernel.frames import Frame, face_frame
-from aicad.kernel.history import propagate
-from aicad.kernel.sketch import SketchFace
+from aicad.kernel.history import propagate, shapes_of
+from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
@@ -55,6 +64,11 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     # pocket walls; a blind pocket's floor; the ceiling under an overhang
     # (a cut's `start`, M2 decision 2026-09-28)
     "extrude_cut": frozenset({"side", "end", "start"}),
+    # the walls, floor and ceiling a revolved or lofted cut tool leaves (M2b, as `extrude_cut`'s)
+    "revolve_cut": frozenset({"side", "start", "end"}),
+    "loft_cut": frozenset({"side", "start", "end"}),
+    "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
+    "draft": frozenset({"faces"}),  # every drafted face
 }
 
 
@@ -132,9 +146,134 @@ def _kernel_errors(feature: Hashable, message: str):
         raise KernelOpError(feature, message) from err
 
 
-def _require_effect(before, after, feature: Hashable, what: str) -> None:
-    """Raise `no-effect` when an op left the volume unchanged."""
-    if abs(volume(after) - volume(before)) <= 1e-9 * max(volume(before), 1.0):
+# The boolean guards (M2 decisions, 2026-09-30: M2b Task 2 fix rounds 3
+# and 4) measure only tool-sized shapes, never the body: differencing two
+# body volumes put the noise on the body's scale. OCCT's default-accuracy
+# volume is off on freeform faces (8e-4 of the ops fuzz's filleted
+# chamfer) and even on analytic faces trimmed by BSpline intersection edges
+# (1.6e-5 of a pipe tee, which read a cut's change as 18mm3 with the sign
+# flipped); even exact, a boolean that re-trims a freeform face moved a
+# body's volume by 3e-8 of it, so on a 200mm part a 1mm boss drowned in the
+# noise. So with body B, tool T and result R, each volume to a relative
+# accuracy of `GUARD_EPS` of that small shape, and each one boolean whose
+# result is the quantity itself (the integral of a freeform Common is off
+# by 2e-4 of a 0.05mm cube, so no check differences two of them):
+# - R must lie within the bounds of B (a cut) or of B and T (a fuse);
+# - a fuse adds M = vol(T − B) and must lose none of T: vol(T − R) = 0;
+# - a cut removes M = vol(B ∩ T) and must leave none of it: vol(R ∩ T) = 0;
+# the defect judged within `_noise(M)`, the material the boolean acts on
+# (a through tool is as long as the body's diagonal, so 1e-6 of T hid a
+# membrane left across a big cut), or within the tool's noise when M is
+# (no effect: nothing smaller is measurable against the tool). A result
+# that fails these is `feature-failed`, checked before `no-effect`: M
+# within `_noise(vol(T))`.
+#
+# `GUARD_EPS` keeps every reading a small part of the noise: the parts of
+# a 2mm cube inside and outside a filleted body read up to 1.5e-5 of the
+# cube off at OCCT's default accuracy (15 times the noise), 9e-7 at a
+# requested 1e-2, and within 2e-8 at 1e-7 (tests/kernel/test_boolean_guards.py).
+GUARD_EPS = 1e-7
+TOOL_NOISE = 1e-6
+ABS_NOISE = 1e-9  # mm3
+BOUNDS_GAP = 1e-6  # mm, beyond the result's own tolerance
+
+
+def _guard_volume(shape) -> float:
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props, GUARD_EPS)
+    return props.Mass()
+
+
+def _noise(size: float) -> float:
+    """What a guard reading may be off by, against a shape of volume `size`."""
+    return max(TOOL_NOISE * size, ABS_NOISE)
+
+
+def _done(op, feature: Hashable, what: str):
+    """The result of the guard boolean `op`. One that fails means the
+    result of the boolean `what` cannot be checked: refused."""
+    if not op.IsDone():
+        raise KernelOpError(feature, f"boolean {what} failed: its result could not be checked against the tool")
+    return op.Shape()
+
+
+def _measured(op, feature: Hashable, what: str) -> float:
+    """The volume of the result of the guard boolean `op`: tool-sized, as
+    one of its arguments is the tool."""
+    return _guard_volume(_done(op, feature, what))
+
+
+def _common_volume(a, b, feature: Hashable, what: str) -> float:
+    """vol(a ∩ b)."""
+    return _measured(BRepAlgoAPI_Common(a, b), feature, what)
+
+
+def _cut_volume(a, b, feature: Hashable, what: str) -> float:
+    """vol(a − b)."""
+    return _measured(BRepAlgoAPI_Cut(a, b), feature, what)
+
+
+def _box(shape, optimal: bool = False) -> tuple:
+    """`shape`'s bounds from its geometry, never from a triangulation a
+    mesh left on some faces. Fast, the default is loose: a BSpline's poles
+    and each sub-shape's tolerance, so it holds the shape, but a boolean's
+    new intersection edges can overshoot the body's (0.012mm on a pipe
+    tee). `optimal` is the shape's own extent: tight, and slower (0.05s on a
+    filleted body)."""
+    box = Bnd_Box()
+    if optimal:
+        BRepBndLib.AddOptimal_s(shape, box, False, False)
+    else:
+        BRepBndLib.Add_s(shape, box, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
+
+
+def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
+    """`feature-failed` when the result `after` reaches past the bounds of
+    the body `before` (a cut can only remove) or, for a fuse, of the body
+    and the tool together, by more than `BOUNDS_GAP` beyond its own
+    tolerance: a gain away from the tool, caught cheaply. The loose bounds
+    of `before` and `tool` hold them; the result's loose bounds are read
+    first, and its tight ones only when those reach outside."""
+    boxes = [_box(before)] + ([_box(tool)] if what == "fuse" else [])
+    lo = [min(b[k] for b in boxes) for k in range(3)]
+    hi = [max(b[k + 3] for b in boxes) for k in range(3)]
+
+    def past(r):
+        return max(max(lo[k] - r[k], r[k + 3] - hi[k]) for k in range(3))
+
+    if past(_box(after)) <= 0:
+        return
+    beyond = past(_box(after, optimal=True))
+    if beyond > BOUNDS_GAP + ShapeAnalysis_ShapeTolerance().Tolerance(after, 1):
+        where = "the body and the tool" if what == "fuse" else "the body"
+        raise KernelOpError(feature, f"boolean {what} failed: the result reaches {beyond:.3g}mm outside {where}")
+
+
+def _require_sound(before, tool, after, feature: Hashable, what: str) -> None:
+    """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
+    into `before` did not do it to `after` (a result reaching outside them,
+    a fuse that lost part of the tool, a cut that left material inside
+    it); then `no-effect` when it added or removed nothing (above). `tool`
+    must not overlap itself (a compound of apart solids)."""
+    _require_within(before, tool, after, feature, what)
+    tool_volume = _guard_volume(tool)
+    if what == "fuse":
+        material = _cut_volume(tool, before, feature, what)
+        defect = _cut_volume(tool, after, feature, what)
+    else:
+        material = _common_volume(before, tool, feature, what)
+        defect = _common_volume(after, tool, feature, what)
+    effect_noise = _noise(tool_volume)
+    noise = _noise(material) if material > effect_noise else effect_noise
+    if what == "fuse" and defect > noise:
+        raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if what == "cut" and defect > noise:
+        raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tool "
+                                     f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")
+    if material <= effect_noise:
         raise KernelOpError(feature, f"{what} had no effect", code="no-effect")
 
 
@@ -142,31 +281,55 @@ def _require_effect(before, after, feature: Hashable, what: str) -> None:
 def _explained(head: str, codes: tuple[str, ...], explainer, *args):
     """On a `KernelOpError` with one of `codes` leaving the block, look for
     a plain-language cause with `explainer(*args)` (spec §5.5) and, if one
-    is found, reword the error to `"<head>: <cause>"`. The explainer can
-    never raise past this: the original error always survives."""
+    is found, reword the error to `"<head>: <cause>"`. An error that already
+    carries a cause keeps it. The explainer can never raise past this: the
+    original error always survives."""
     try:
         yield
     except KernelOpError as err:
-        if err.code in codes:
+        if err.code in codes and err.cause is None:
             err.explained(head, explain.cause_of(explainer, *args))
         raise
 
 
+def _boxes_meet(a, b, eps: float = 1e-7) -> bool:
+    return all(a[k] <= b[k + 3] + eps and b[k] <= a[k + 3] + eps for k in range(3))
+
+
+def _instance_effect(before, tools: list[TaggedShape], n: int, feature: Hashable, what: str) -> float:
+    """What instance `n` of `tools` adds (a fuse: vol(Tn − B)) or removes (a
+    cut: vol(B ∩ Tn)) applied after the instances before it, as one at a
+    time applies it (spec §5.2): less what earlier instances whose bounds
+    meet its own already took. Tool-sized: each boolean has Tn in it."""
+    op = BRepAlgoAPI_Cut(tools[n].shape, before) if what == "fuse" else BRepAlgoAPI_Common(before, tools[n].shape)
+    box = bounds(tools[n].shape)
+    for earlier in tools[:n]:
+        if _boxes_meet(box, bounds(earlier.shape)):
+            op = BRepAlgoAPI_Cut(_done(op, feature, what), earlier.shape)
+    return _measured(op, feature, what)
+
+
 def _require_each_effect(result: TaggedShape, before, tools: list[TaggedShape], feature: Hashable, what: str) -> None:
     """After one boolean of several pattern instances (`tools`, each tagged
-    with its own `index`), raise `no-effect` for the first instance none of
-    whose faces is left in `result`, as that instance alone would have
-    (`_require_effect`): its path names it (`feature[i]`), and its cause
-    says where its tool lies relative to the body `before` (a fuse's "lies
+    with its own `index`), raise `no-effect` for the first instance with no
+    effect, as that instance alone would have (`_require_sound`): one none
+    of whose faces is left in `result`, or, as a face coincident with the
+    body's survives, one whose own effect (`_instance_effect`) is within
+    its tool's noise. Its path names it (`feature[i]`), and its cause says
+    where its tool lies relative to the body `before` (a fuse's "lies
     inside the body", a cut's "does not reach the body")."""
     present = {t.index for tags in result.table.faces.values() for t in tags if t.feature == feature}
-    for tool in tools:
+    for n, tool in enumerate(tools):
         indices = {t.index for tags in tool.table.faces.values() for t in tags if t.index is not None}
-        for i in sorted(indices - present):
-            err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+        missing = sorted(indices - present)
+        if not missing and _instance_effect(before, tools, n, feature, what) > _noise(_guard_volume(tool.shape)):
+            continue
+        i = missing[0] if missing else min(indices, default=None)
+        err = KernelOpError(feature, f"{what} had no effect", code="no-effect")
+        if i is not None:
             err.path = f"{feature}[{i}]"
-            err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
-            raise err
+        err.explained(f"{what} had no effect", explain.cause_of(explain.explain_no_effect, before, tool.shape, what))
+        raise err
 
 
 def _require_positive(feature: Hashable, **sizes: float) -> None:
@@ -290,13 +453,23 @@ def _ceiling(result: TaggedShape, opening: Tag, frame: Frame) -> TaggedShape:
     dropped from the history too (never produced). Where material stands
     over it, that part is the ceiling under the overhang, on `frame`'s
     plane facing −n; it gets `frame.flipped()` as its nominal frame."""
+    if result.table.count(opening):
+        return TaggedShape(result.shape, result.table, {**result.frames, opening: frame.flipped()})
+    return _unmade(result, opening)
+
+
+def _unmade(result: TaggedShape, tag: Tag) -> TaggedShape:
+    """`result` with `tag`, a cut tool's face that left no face (it lay on
+    or outside the body's surface: the opening), dropped from the history:
+    it was never a face of the body, so it reads never produced. A tag
+    with a face is kept."""
     table = result.table
-    if table.count(opening):
-        return TaggedShape(result.shape, table, {**result.frames, opening: frame.flipped()})
+    if table.count(tag):
+        return result
     table = TagTable(
         table.faces,
-        {t: f for t, f in table.last_change.items() if t != opening},
-        {t: h for t, h in table.history.items() if t != opening},
+        {t: f for t, f in table.last_change.items() if t != tag},
+        {t: h for t, h in table.history.items() if t != tag},
     )
     return TaggedShape(result.shape, table, result.frames)
 
@@ -327,7 +500,8 @@ def _overlapping_groups(tools: list[TaggedShape]) -> list[list[TaggedShape]]:
 
 
 def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
-    """One group of hole tools as one tool shape (spec §3.4, M2a):
+    """One group of tools (hole or pocket tools, or an add pattern's
+    instances) as one tool shape (spec §3.4, M2a):
     overlapping tools fuse into one solid, so overlapping holes merge
     instead of splitting the cut into an `invalid-solid`. One
     multi-argument fuse and one `propagate`, so every wall keeps its `wall`
@@ -336,7 +510,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
     table starts with no history, as a compound's would."""
     if len(group) == 1:
         return group[0]
-    with _kernel_errors(feature, "fusing hole tools failed"):
+    with _kernel_errors(feature, "fusing overlapping tools failed"):
         arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
         arguments.Append(group[0].shape)
         for tool in group[1:]:
@@ -345,7 +519,7 @@ def _fuse_tools(group: list[TaggedShape], feature: Hashable) -> TaggedShape:
         op.SetArguments(arguments)
         op.SetTools(others)
         op.Build()
-        shape = _shape_or_raise(op, feature, "fusing hole tools failed", build=False, check=False)
+        shape = _shape_or_raise(op, feature, "fusing overlapping tools failed", build=False, check=False)
         table = TagTable()
         for tool in group:
             table = table.union(tool.table)
@@ -374,7 +548,7 @@ def _prism(feature: Hashable, sf: SketchFace, vector: Vec, index: int | None, he
     name(op.FirstShape(), Tag(feature, "start", index=index))
     name(op.LastShape(), Tag(feature, "end", index=index))
     for key, edge in sf.edges.items():
-        images = [image for image in op.Generated(edge) if image.ShapeType() == TopAbs_FACE]
+        images = [image for image in shapes_of(op.Generated(edge)) if image.ShapeType() == TopAbs_FACE]
         if len(images) != 1:
             raise KernelOpError(feature, f"{head}: sketch edge {key!r} swept {len(images)} faces, expected 1")
         name(images[0], Tag(feature, "side", key=key, index=index))
@@ -422,20 +596,93 @@ def _primitive_prism(feature: Hashable, sf: SketchFace, depth: float, index: int
     return shape, roles
 
 
+# `BRepPrimAPI_MakeCone` refuses two radii closer than OCCT's confusion
+# tolerance ("cone with two identic radii")
+CONE_MIN_DR = 1e-7
+
+
+def _primitive_cone(feature: Hashable, sf: SketchFace, depth: float, taper: float, direction: int,
+                    index: int | None) -> tuple:
+    """A tapered circle as the OCCT cone primitive (`BRepPrimAPI_MakeCone`),
+    the tapered analogue of `_primitive_prism`'s cylinder (M2 decision,
+    2026-09-29): axis the sketch frame's n (a cut tool's: −n), its x the
+    frame's u (so the seam is at u, where the sketch circle starts), radius
+    r at the sketch plane and `r - depth * tan(taper)` at `depth`. Exact at
+    any taper the section survives, where `DraftAngle`'s drafted cone fails
+    once it narrows below about 1/21 of its radius. Faces from the
+    builder's own accessors, never matched by geometry: `BottomFace()`
+    `start`, `TopFace()` `end`, `LateralFace()` `side`."""
+    frame = sf.frame
+    r1 = sf.primitive[1]["r"]
+    r2 = r1 - depth * math.tan(math.radians(taper))
+    n = tuple(direction * c for c in frame.n)
+    mc = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(*frame.origin), gp_Dir(*n), gp_Dir(*frame.u)), r1, r2, depth)
+    shape, primitive = mc.Shape(), mc.Cone()
+    faces = {("start", None): primitive.BottomFace(), ("end", None): primitive.TopFace(),
+             ("side", None): primitive.LateralFace()}
+    roles = {FaceKey(face): Tag(feature, role, key=key, index=index) for (role, key), face in faces.items()}
+    if len(roles) != len(faces) or any(FaceKey(f) not in roles for f in faces_of(shape)):
+        raise KernelOpError(feature, "the cone primitive's faces are not its solid's faces")
+    return shape, roles
+
+
 def _prism_table(shape, roles: dict[FaceKey, Tag]) -> TagTable:
     return TagTable({FaceKey(f): frozenset({roles[FaceKey(f)]}) for f in faces_of(shape)})
 
 
-def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None) -> TaggedShape:
+def _require_open(feature: Hashable, sf: SketchFace, depth: float, taper: float, *, through: bool = False,
+                  index: int | None = None) -> None:
+    """Refuse, before building anything, a `taper` that closes the section
+    `sf` within `depth` (spec §3.4, §5.5): `feature-failed`, its message
+    and `cause` the closing sentence (`explain.explain_taper`). A through
+    cut's `depth` is how far it must reach, which depends on where the
+    instance stands, so its error names the instance (`feature[i]`)."""
+    closes = closing_depth(sf, taper)
+    if closes is None or depth < closes:
+        return
+    cause = explain.explain_taper(sf, depth, taper, through=through) or (
+        f"taper {taper:g}deg closes the section {closes:.4g}mm from its start")
+    err = KernelOpError(feature, cause)
+    err.cause = cause
+    if through and index is not None:
+        err.path = f"{feature}[{index}]"
+    raise err
+
+
+def _reach_below(shape, frame: Frame) -> float:
+    """How far `shape` reaches below `frame`'s plane, along −n (mm; 0 when
+    it lies wholly above): the far side of its bounds taken in the frame's
+    own axes, from the exact geometry."""
+    trsf = gp_Trsf()
+    trsf.SetTransformation(frame.ax3())  # world coordinates -> the frame's (u, v, n)
+    zmin = explain.bounds(shape.Moved(TopLoc_Location(trsf)))[2]
+    return max(-zmin, 0.0)
+
+
+def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | None = None,
+            taper: float = 0.0) -> TaggedShape:
     """A prism of the sketch `sf` swept `depth` along its frame's +n (spec
     §3.4). Faces: `start` (the sketch's face), `end` (the far face) and
     `side[key]` for each sketch edge key (a circle's one side is plain
     `side`), each carrying `index` (a pattern instance) too. They are
     primitive faces: every planar one gets a nominal frame by the face-frame
-    rule (`face_frame`), as `box`'s do."""
+    rule (`face_frame`), as `box`'s do.
+
+    With a `taper` (degrees; > 0 narrows toward `end`) it is
+    `sweeps.tapered_prism`, never the primitive route, and every side's
+    frame is its tilted face's. A taper that closes the section within
+    `depth` is refused first (`_require_open`)."""
     _require_positive(feature, depth=depth)
+    if taper:
+        from aicad.kernel import sweeps  # sweeps builds on this module
+
+        _require_open(feature, sf, depth, taper)
+        with _instance_named(feature, index), _explained(
+                f"extrude depth={depth:g}mm taper={taper:g}deg failed", ("feature-failed",), _explain_narrow, sf,
+                depth, taper):
+            return sweeps.tapered_prism(feature, sf, depth, taper, index=index)
     head = f"extrude depth={depth:g}mm failed"
-    with _kernel_errors(feature, head):
+    with _instance_named(feature, index), _kernel_errors(feature, head):
         if sf.primitive is not None:
             shape, roles = _primitive_prism(feature, sf, depth, index)
         else:
@@ -446,15 +693,119 @@ def extrude(feature: Hashable, sf: SketchFace, depth: float, *, index: int | Non
     return TaggedShape(shape, _prism_table(shape, roles), frames)
 
 
+@contextmanager
+def _instance_named(feature: Hashable, index: int | None):
+    """A pattern instance's tool that fails to build names that instance
+    (`feature[i]`), as its `no-effect` does, so a batched pattern and the
+    one-at-a-time route report the same path (M2b Task 2, fix round 1)."""
+    try:
+        yield
+    except KernelOpError as err:
+        if index is not None and err.path == str(feature):
+            err.path = f"{feature}[{index}]"
+        raise
+
+
+THROUGH_OVERSHOOT = 0.05  # of the margin left before a through tool's taper closes (`_cut_tool`)
+
+
+def _footprint_common(body, prism) -> BRepAlgoAPI_Common:
+    """The body under a sketch's straight footprint (a seam for tests)."""
+    return BRepAlgoAPI_Common(body, prism)
+
+
+def _through_reach(target: TaggedShape, face: SketchFace, taper: float, feature: Hashable) -> float:
+    """How far a tapered through cut of `face` must reach below its sketch
+    plane: to the far side of the material under its own footprint (the
+    body in the straight prism of the sketch along −n) for a narrowing
+    taper, whose tool only narrows inside that footprint; to the far side
+    of the whole body for a widening one, whose tool spreads beyond it.
+    0 when nothing is below. A `Common` that reports a failure falls back
+    to the whole body (a longer tool is always right, only more likely to
+    be refused as closing); one that fails silently and comes back short is
+    caught after the cut, by the floor it leaves (`extrude_cut`)."""
+    whole = _reach_below(target.shape, face.frame)
+    if taper < 0 or whole <= 0:
+        return whole
+    length = whole + 1.0  # past the body's far side, however far the sketch plane lies from it
+    with _kernel_errors(feature, "extrude cut through failed"):
+        prism, _ = _prism(feature, face, tuple(-length * c for c in face.frame.n), None, "extrude cut through failed")
+        op = _footprint_common(target.shape, prism)
+        if not op.IsDone():  # OCP binds no HasErrors(); a boolean is done exactly when it has none
+            return _reach_below(target.shape, face.frame)
+        under = op.Shape()
+        if not solids_of(under) or volume(under) <= 0:
+            return 0.0
+        return _reach_below(under, face.frame)
+
+
+def _through_length(face: SketchFace, taper: float, reach: float) -> float:
+    """A tapered through tool's length: `reach` and a little more
+    (`_cut_tool`)."""
+    closes = closing_depth(face, taper)
+    return reach + (1.0 if closes is None else min(1.0, THROUGH_OVERSHOOT * (closes - reach)))
+
+
+def _untapered_length(target: TaggedShape, face: SketchFace, depth: float | None) -> float:
+    """An untapered tool's length: `depth`, or, through, from the sketch
+    plane to the far side of `target` below it and 1mm past (`_reach_below`),
+    however far the plane lies from the body (fix round 3 refused a datum
+    more than the body's bounds diagonal + 2mm away, the tool's old
+    length). Unused by a tapered tool (`_cut_tool`)."""
+    if depth is not None:
+        return depth
+    return _reach_below(target.shape, face.frame) + 1.0
+
+
+def _cut_tool(face: SketchFace, depth: float | None, length: float | None, taper: float, feature: Hashable,
+              index: int | None, head: str, reach: float | None = None) -> TaggedShape:
+    """One pocket's tool: `face` swept along −n from its own plane, tagged
+    as `extrude` tags (no frames: its walls are derived faces). Untapered,
+    `length` long (`extrude_cut`). Tapered (`sweeps.tapered_prism`,
+    `direction=-1`, so a positive taper narrows toward the floor): a blind
+    tool is `depth` long; a through tool reaches past `reach`, the far side
+    of the material below it (`_through_reach`), by 1mm or a twentieth of
+    the margin left before its taper closes (`THROUGH_OVERSHOOT`), whichever
+    is less, so the tool's end is hardly narrower than a blind tool's to
+    the far side (fix round 2: a quarter failed a nearly circular slot 3%
+    short of closing, whose blind cut built). A tool that fails to build
+    names its instance; a through tool's failure names no depth (the user
+    wrote none)."""
+    with _instance_named(feature, index):
+        if not taper:
+            with _kernel_errors(feature, head):
+                shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), index, head)
+            return TaggedShape(shape, _prism_table(shape, roles))
+        from aicad.kernel import sweeps  # sweeps builds on this module
+
+        if depth is None:
+            length = _through_length(face, taper, reach)
+            tool_head = f"extrude cut through taper={taper:g}deg failed"
+        else:
+            length = depth
+            tool_head = f"extrude cut depth={depth:g}mm taper={taper:g}deg failed"
+        with _explained(tool_head, ("feature-failed",), _explain_narrow, face, length, taper, depth is None):
+            try:
+                tool = sweeps.tapered_prism(feature, face, length, taper, direction=-1, index=index)
+            except KernelOpError as err:
+                if depth is None and err.cause is None:  # the builder's head names the tool's length
+                    err.message = tool_head
+                    err.args = (tool_head,)
+                raise
+        return TaggedShape(tool.shape, tool.table)
+
+
 def extrude_cut(
-    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *, index: int | None = None,
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", depth: float | None, feature: Hashable, *,
+    index: int | None = None, taper: float = 0.0,
 ) -> TaggedShape:
     """Pocket the sketch `sf` into `target` along its frame's −n, `depth`
     deep, or through everything with `depth=None` (spec §3.4).
 
     The tool is the sketch swept along −n from its own plane (`depth` long,
-    or, through, the target's bounds diagonal + 2, as `holes` does), so the
-    cut only ever removes material below the sketch plane; it is tagged as
+    or, through, to 1mm past the target's far side below that plane,
+    `_untapered_length`), so the cut only ever removes material below the
+    sketch plane; it is tagged as
     `extrude` tags: its `start` is the sketch face, its `end` the floor.
     After the cut, the tool's
     `side[key]` faces are the pocket's walls and its `end` the floor (blind
@@ -468,6 +819,13 @@ def extrude_cut(
     out of the pocket), u and v kept. A ceiling has the sketch frame
     `flipped()`: facing −n, v kept, u reversed.
 
+    With a `taper` (degrees) every tool is tapered (`_cut_tool`): a
+    positive taper narrows toward the floor, a drafted pocket. Walls and
+    floor are tagged and framed as above. A taper that closes the section
+    is refused before any tool is built: a blind one within `depth`; a
+    through one before the far side of `target` below each sketch, naming
+    that instance.
+
     Every face carries `index` (a pattern instance). `sf` may instead be a
     list of `(sketch, index)` pairs (a cut pattern, spec §3.5): each is
     swept into its own tool tagged with its index, tools whose bounding
@@ -477,25 +835,32 @@ def extrude_cut(
     resolved as above."""
     batch = isinstance(sf, list)
     pockets = sf if batch else [(sf, index)]
-    if depth is None:
-        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-        length = ((x1 - x0) ** 2 + (y1 - y0) ** 2 + (z1 - z0) ** 2) ** 0.5 + 2
-    else:
+    if depth is not None:
         _require_positive(feature, depth=depth)
-        length = depth
     head = "extrude cut failed" if depth is None else f"extrude cut depth={depth:g}mm failed"
-    tools = []
-    for face, i in pockets:
-        with _kernel_errors(feature, head):
-            shape, roles = _prism(feature, face, tuple(-length * c for c in face.frame.n), i, head)
-        tools.append(TaggedShape(shape, _prism_table(shape, roles)))
+    reaches: dict = {}
+    if taper and depth is not None:
+        for face, i in pockets:
+            _require_open(feature, face, depth, taper)
+    if taper and depth is None:  # each through tool's reach depends on where it stands: check all before building
+        for n, (face, i) in enumerate(pockets):
+            with _instance_named(feature, i):
+                reaches[n] = _through_reach(target, face, taper, feature)
+            _require_open(feature, face, reaches[n], taper, through=True, index=i)
+    tools = [_cut_tool(face, depth, None if taper else _untapered_length(target, face, depth), taper, feature, i,
+                       head, reaches.get(n))
+             for n, (face, i) in enumerate(pockets)]
     if len(tools) == 1:
         tool = tools[0]
     else:
         tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
-    result = cut(target, tool, feature)
+    through_head = f"extrude cut through taper={taper:g}deg failed" if taper else head
+    with _through_narrowed(pockets, depth, taper, reaches, through_head):
+        result = cut(target, tool, feature)
     if batch:
         _require_each_effect(result, target.shape, tools, feature, "cut")
+    if depth is None:
+        _require_through(result, pockets, feature, through_head)
     for face, i in pockets:
         result = _ceiling(result, Tag(feature, "start", index=i), face.frame)
     table, frames = result.table, dict(result.frames)
@@ -507,20 +872,126 @@ def extrude_cut(
     return TaggedShape(result.shape, table, frames)
 
 
+def revolve_cut(
+    target: TaggedShape, sf: "SketchFace | list[tuple[SketchFace, int | None]]", axis: str, angle: float,
+    feature: Hashable, *, offset: float = 0.0, index: int | None = None,
+) -> TaggedShape:
+    """A revolved groove: the sketch `sf` turned `angle` degrees about its
+    axis line (`sweeps.revolve`, built exactly as an add is) and cut from
+    `target` (spec §3.4). The tool's `side[key]`, `start` and `end` become
+    the groove's faces where they lie in material; they are derived faces
+    (`DERIVED_ROLES["revolve_cut"]`: no nominal frame, anchored at their
+    centroid). A cap (`start`, `end`) left with no face (it lay on the
+    body's surface, the opening, or outside it) is dropped from the
+    history, as `extrude_cut`'s opening is (`_unmade`): never produced. An
+    edge on the axis keeps its known, faceless `side[key]`.
+
+    `sf` may be a list of `(sketch, index)` pairs (a cut pattern, spec
+    §3.5): each is turned about its own frame's axis line into its own tool
+    tagged with its index, overlapping tools are fused first, and all are
+    cut in one boolean; an instance with no effect is `no-effect` naming it
+    (`feature[i]`), as one at a time names it."""
+    from aicad.kernel import sweeps  # sweeps builds on this module
+
+    batch = isinstance(sf, list)
+    sections = sf if batch else [(sf, index)]
+    tools = []
+    for face, i in sections:
+        with _instance_named(feature, i):
+            tool = sweeps.revolve(feature, face, axis, angle, offset=offset, index=i)
+        tools.append(TaggedShape(tool.shape, tool.table))  # no frames: a groove's faces are derived
+    if len(tools) == 1:
+        tool = tools[0]
+    else:
+        tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
+    result = cut(target, tool, feature)
+    if batch:
+        _require_each_effect(result, target.shape, tools, feature, "cut")
+    # an edge on the axis made no face in any tool: known, with none (a fused group's table forgets it)
+    table = result.table
+    known = {t: feature for tool in tools for t in tool.table.last_change if not table.is_known(t)}
+    if known:
+        table = TagTable(table.faces, {**table.last_change, **known},
+                         {**table.history, **{t: (feature,) for t in known}})
+        result = TaggedShape(result.shape, table, result.frames)
+    for _, i in sections:
+        for role in ("start", "end"):
+            result = _unmade(result, Tag(feature, role, index=i))
+    return result
+
+
+def loft_cut(target: TaggedShape, sections: list[SketchFace], ruled: bool, feature: Hashable, *,
+             keyed: bool) -> TaggedShape:
+    """A lofted pocket: the loft through `sections` (`sweeps.loft`, built
+    exactly as an add is) cut from `target` (spec §3.4). The tool's
+    `side[key]` (plain `side` unkeyed), `start` and `end` become the
+    pocket's faces where they lie in material; they are derived faces
+    (`DERIVED_ROLES["loft_cut"]`: no nominal frame, anchored at their
+    centroid). A cap left with no face (it lay on the body's surface, the
+    opening, or outside it) is dropped from the history, as `extrude_cut`'s
+    opening is (`_unmade`): never produced. A loft is never a pattern (a
+    repeated loft is a part pattern), so there is one tool."""
+    from aicad.kernel import sweeps  # sweeps builds on this module
+
+    tool = sweeps.loft(feature, sections, ruled, keyed=keyed)
+    result = cut(target, TaggedShape(tool.shape, tool.table), feature)  # no frames: a pocket's faces are derived
+    for role in ("start", "end"):
+        result = _unmade(result, Tag(feature, role))
+    return result
+
+
+@contextmanager
+def _through_narrowed(pockets, depth, taper, reaches: dict, head: str):
+    """A tapered through cut whose boolean fails with some instance's tool
+    narrowed to a needle (within a tenth of its width of closing, at the
+    length `_cut_tool` gave it) is put down to the narrowing, as a tool
+    that fails to build is: `taper 10deg narrows a 5mm section too close
+    to where it closes (14.18mm) to reach through the body`, not `result
+    is not a valid solid` (fix round 2: a hexagon 1e-6mm short of
+    closing)."""
+    try:
+        yield
+    except KernelOpError as err:
+        if depth is None and taper > 0 and err.code in ("feature-failed", "invalid-solid") and err.cause is None:
+            for n, (face, _) in enumerate(pockets):
+                cause = explain.cause_of(_explain_narrow, face, _through_length(face, taper, reaches[n]), taper, True)
+                if cause:
+                    err.explained(head, cause)
+                    break
+        raise
+
+
+def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str) -> None:
+    """A through cut leaves no floor: a tool whose `end` still has a face
+    stopped inside the body, and the pocket it left is not what was asked.
+    `feature-failed`, naming the instance, never kept. Every through tool
+    reaches past the body's far side below its sketch plane (a tapered
+    one's reach came back short in fix round 2), so this guards against a
+    reach OCCT measured wrong."""
+    cause = "the tool stops short of the body's far side, leaving its end face inside the body"
+    for _, i in pockets:
+        if result.table.count(Tag(feature, "end", index=i)):
+            err = KernelOpError(feature, head).explained(head, cause)
+            if i is not None:
+                err.path = f"{feature}[{i}]"
+            raise err
+
+
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
     with _kernel_errors(feature, "boolean cut failed"):
         op = BRepAlgoAPI_Cut(target.shape, tool.shape)
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
-            _require_effect(target.shape, shape, feature, "cut")
+            _require_sound(target.shape, tool.shape, shape, feature, "cut")
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
 
 def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable) -> TaggedShape:
     """Union, then merge coplanar faces so one logical surface is one face.
-    If the merge produces an invalid shape, keep the valid un-merged union.
+    If the merge produces an invalid shape, or one the guards refuse (it
+    changed the solid), keep the valid un-merged union.
     `b` may be a list of shapes (an add pattern's instances, spec §3.5):
     all join `a` in one multi-argument boolean and one history pass, so
     the cost stays linear in their number."""
@@ -538,21 +1009,91 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
             op.SetTools(others)
             op.Build()
         shape = _shape_or_raise(op, feature, "boolean fuse failed", build=False, kind="fuse")
-        with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape,
-                        compound(tools).shape if len(tools) > 1 else tools[0].shape, "fuse"):
-            _require_effect(a.shape, shape, feature, "fuse")
         table, frames = a.table, dict(a.frames)
         for tool in tools:
             table = table.union(tool.table)
             frames.update(tool.frames)
         table = propagate(table, op, shape, feature)
+        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
+        for edge in _kept_edges(table, shape):  # a split face's pieces never merge back (M2b Task 5)
+            unify.KeepShape(edge)
+        try:
+            unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
+        except KernelOpError as err:
+            merge_failed, merged = err, False  # raised after the guards, which come first
+        else:
+            merge_failed, merged = None, is_valid(unified)
+        tool_shape = compound(tools).shape if len(tools) > 1 else tools[0].shape
+        apart = tool_shape if len(tools) == 1 else compound(
+            [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]).shape
+
+        def require_sound(result):
+            with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
+                            "fuse"):
+                _require_sound(a.shape, apart, result, feature, "fuse")
+
+        # The shape returned is the one guarded: a merge that changed the solid is refused
+        # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).
+        if merged:
+            try:
+                require_sound(unified)
+            except KernelOpError as err:
+                if err.code != "feature-failed":
+                    raise
+                merged = False
+        if not merged:
+            require_sound(shape)
+        if merge_failed is not None:
+            raise merge_failed
         if isinstance(b, list):
             _require_each_effect(TaggedShape(shape, table), a.shape, tools, feature, "fuse")
-        unify = ShapeUpgrade_UnifySameDomain(shape, True, True, True)
-        unified = _shape_or_raise(unify, feature, "coplanar-face merge failed", check=False)
-        if not is_valid(unified):
+        if not merged:
             return TaggedShape(shape, table, frames)
         return TaggedShape(unified, propagate(table, unify.History(), unified, feature), frames)
+
+
+# The roles of a split's pieces (`DERIVED_ROLES["split"]`): the faces on
+# either side of a split edge.
+_PIECE_ROLES = ("below", "above")
+
+
+def _pieces(table: TagTable) -> dict[FaceKey, set[tuple[Hashable, str]]]:
+    """`{face: {(split, side)}}` for every face carrying a split piece's
+    plain tag (`Tag(split, "below" | "above")`)."""
+    out: dict = {}
+    for key, tags in table.faces.items():
+        for tag in tags:
+            if tag.role in _PIECE_ROLES and tag.source is None and tag.key is None:
+                out.setdefault(key, set()).add((tag.feature, tag.role))
+    return out
+
+
+def _kept_edges(table: TagTable, shape) -> list[TopoDS_Edge]:
+    """The edges of `shape` a coplanar merge must keep (M2b Task 5): each
+    edge shared by a face carrying `Tag(s, "below")` and one carrying
+    `Tag(s, "above")` of the same split `s`, the edge a split made between
+    two pieces of one face. `ShapeUpgrade_UnifySameDomain` would otherwise
+    join the pieces again (the M2b spike, §7), silently undoing the split."""
+    pieces = _pieces(table)
+    if not pieces:
+        return []
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    kept, seen = [], ShapeMap()  # a hashed map, not a list scanned with IsSame (M2b Task 6)
+    for key, sides in pieces.items():
+        if not any(side == "below" for _, side in sides):
+            continue
+        splits = {s for s, side in sides if side == "below"}
+        for edge in edges_of(key.face):
+            if not ancestors.Contains(edge) or seen.Contains(edge):
+                continue
+            for face in shapes_of(ancestors.FindFromKey(edge)):
+                other = pieces.get(FaceKey(TopoDS.Face(face)), set())
+                if any((s, "above") in other for s in splits):
+                    kept.append(edge)
+                    seen.Add(edge)
+                    break
+    return kept
 
 
 def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[FaceKey, set[Tag]]:
@@ -581,6 +1122,12 @@ def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[F
     return extra
 
 
+def _explain_narrow(sf: SketchFace, depth: float, taper: float, through: bool = False) -> str | None:
+    """A tapered build that failed: why, when it widens its section past
+    what the draft follows (a refusal with its own cause keeps it)."""
+    return explain.explain_narrow(sf, depth, taper, through)
+
+
 def _explain_fillet(target: TaggedShape, edges, r: float) -> str | None:
     return explain.explain_fillet(target, edges, r)  # looked up per call, so tests can replace it
 
@@ -589,8 +1136,8 @@ def _explain_chamfer(target: TaggedShape, edges, d: float) -> str | None:
     return explain.explain_fillet(target, edges, d, "distance")
 
 
-def _explain_shell(target: TaggedShape, thickness: float) -> str | None:
-    return explain.explain_shell(target, thickness)
+def _explain_shell(target: TaggedShape, thickness: float, openings: FaceSet) -> str | None:
+    return explain.explain_shell(target, thickness, [key.face for key in openings])
 
 
 def _edge_faces(op, target: TaggedShape, feature: Hashable) -> dict[FaceKey, set[Tag]]:
@@ -654,15 +1201,18 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         # With no faces removed OCCT does not raise: it returns a closed
         # offset (a skin or a sealed void) that is not the requested shell.
         raise KernelOpError(feature, f"shell needs at least one opening, {openings.ref} has no faces", code="feature-failed")
+    _require_whole_faces(target.table, openings, feature)
     head = f"shell thickness={thickness:g}mm failed"
-    with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness),
+    with (_explained(head, ("feature-failed", "no-effect"), _explain_shell, target, thickness, openings),
           _kernel_errors(feature, head)):
         removed = List_TopoDS_Shape()
         for key in openings:
             removed.Append(key.face)
         op = BRepOffsetAPI_MakeThickSolid()
-        op.MakeThickSolidByJoin(target.shape, removed, -thickness, 1e-3)
+        op.MakeThickSolidByJoin(target.shape, removed, -thickness, SHELL_TOL)
         shape = _shape_or_raise(op, feature, head)
+        _require_tight(target.shape, shape, feature, head)
+        _require_apart_shells(target.shape, shape, feature, head)
         generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
         if not generated_any or volume(shape) >= volume(target.shape):
             raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")
@@ -678,6 +1228,188 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)
         return TaggedShape(shape, table, {**target.frames, **_inner_frames(table, target.frames, thickness, feature)})
+
+
+# The tolerance the thick solid is built to (mm); its sound results stay
+# within it.
+SHELL_TOL = 1e-3
+
+# How loose an edge a shell may leave (mm). OCCT can also hand back a valid
+# solid whose edge curve stops short of its vertices, the gap covered by an
+# edge and vertex tolerance of tenths of a mm (0.2-0.41mm in the ops fuzz,
+# seeds 1-9; the line edge between a cone's inner offset and the rolled face
+# along its foot, `shell_leaves_a_loose_edge`). A later boolean snaps its own
+# new vertices onto such a vertex, so a revolve's flat side got a vertex
+# 0.25mm off its plane. None fell between the two.
+LOOSE_EDGE = 1e-2
+
+
+def _require_tight(before, after, feature: Hashable, head: str) -> None:
+    """Make sure `after` has no edge looser than `LOOSE_EDGE` and than
+    anything in `before` (the op made it). Such an edge is first tightened
+    in place when it is only mis-ranged (`tighten`: M2 decision 2026-10-01,
+    spec §5.2), and kept only if the result then measures tight (each such
+    edge's real gap, not its flag, within `SHELL_TOL`), is still valid and
+    has the same volume. Otherwise `feature-failed`, naming how loose and
+    where (its curve's midpoint) and why it could not be tightened."""
+    tolerance = ShapeAnalysis_ShapeTolerance()
+    limit = max(LOOSE_EDGE, tolerance.Tolerance(before, 1))
+    edges = tighten.loose_edges(after, limit)
+    if not edges:
+        return
+    where = max(edges, key=BRep_Tool.Tolerance_s)
+    worst = BRep_Tool.Tolerance_s(where)
+    curve = BRepAdaptor_Curve(where)
+    p = curve.Value((curve.FirstParameter() + curve.LastParameter()) / 2)
+    was = volume(after)
+    why = tighten.tighten_loose_edges(before, after, limit)
+    if why is None:
+        faces = tighten.faces_of_edges(after)
+        gap = max(tighten.edge_gap(after, edge, faces) for edge in edges)
+        if gap > SHELL_TOL:
+            why = f"extended to its vertices it is still {gap:.3g}mm loose"
+        elif tighten.loose_edges(after, limit) or tolerance.Tolerance(after, 1, TopAbs_VERTEX) > limit:
+            why = "an edge or vertex stayed loose"
+        elif not is_valid(after):
+            why = "extended to its vertices the solid is not valid"
+        elif abs(volume(after) - was) > 1e-6 * max(was, 1.0):
+            why = f"extended to its vertices the volume changed by {volume(after) - was:.3g}mm3"
+    if why is None:
+        return
+    at = ", ".join(f"{round(c, 6) + 0.0:.3g}" for c in (p.X(), p.Y(), p.Z()))
+    cause = (f"OCCT left an edge near ({at}) {worst:.3g}mm loose (its curve does not meet its vertices and faces), "
+             f"which later features would snap onto, and it cannot be tightened ({why}): try another thickness "
+             f"or opening")
+    raise KernelOpError(feature, head).explained(head, cause)
+
+
+def _shells(solid) -> list:
+    """The shells of `solid`, in its own order."""
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopoDS import TopoDS_Iterator
+
+    shells, it = [], TopoDS_Iterator(solid)
+    while it.More():
+        if it.Value().ShapeType() == TopAbs_SHELL:
+            shells.append(it.Value())
+        it.Next()
+    return shells
+
+
+def _require_apart_shells(before, shape, feature: Hashable, head: str) -> None:
+    """A shell opens the hollow through its openings, so it adds no shell to
+    the solid, and a solid's shells never meet. OCCT's thick solid can hand
+    back a solid that reads valid but breaks either:
+
+    - its inner shell crosses the outer one (fuzz profile, seed 4, M2b
+      hardening: a box shelled open at the floor of a pocket in its bottom
+      came back as a sealed box-shaped void, the pocket's walls running
+      through it), which later booleans turn into internal faces: any two
+      shells of a solid in `shape` within `SHELL_TOL` of each other (or
+      whose distance OCCT cannot measure) are refused, naming where;
+    - a sealed void no opening reaches (a dumbbell opened at one end, its
+      lobes joined by a neck no wider than twice the wall: the far lobe's
+      hollow is closed off): more shells than `before` had is refused,
+      naming where the void is.
+
+    Each is `feature-failed`. A result with only one shell costs nothing
+    extra."""
+    from OCP.BRepClass3d import BRepClass3d
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    def text(p) -> str:
+        return ", ".join(f"{round(c, 6) + 0.0:.3g}" for c in p)
+
+    had = sum(len(_shells(solid)) for solid in solids_of(before))
+    count = 0
+    for solid in solids_of(shape):
+        shells = _shells(solid)
+        count += len(shells)
+        for i, a in enumerate(shells):
+            for b in shells[i + 1:]:
+                distance = BRepExtrema_DistShapeShape(a, b)
+                if not distance.IsDone() or distance.NbSolution() == 0:
+                    cause = ("OCCT left the hollow with a wall whose distance from the body's own surface cannot be "
+                             "measured, so it may cross it: try another thickness or opening")
+                    raise KernelOpError(feature, head).explained(head, cause)
+                if distance.Value() > SHELL_TOL:
+                    continue
+                p = distance.PointOnShape1(1)
+                cause = (f"OCCT left the hollow's wall crossing the body's own surface near ({text((p.X(), p.Y(), p.Z()))}), "
+                         f"so the openings do not open into the hollow: try another thickness or opening")
+                raise KernelOpError(feature, head).explained(head, cause)
+    if count <= had:
+        return
+    for solid in solids_of(shape):
+        outer = BRepClass3d.OuterShell_s(solid)
+        voids = [s for s in _shells(solid) if not s.IsSame(outer)]
+        if voids:
+            x0, y0, z0, x1, y1, z1 = bounds(voids[-1])
+            at = text(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2))
+            break
+    else:  # pragma: no cover - more shells than before means some solid has a void
+        at = "?"
+    cause = (f"OCCT left a sealed void near ({at}) that no opening reaches (the solid has {count} shells, it had "
+             f"{had}): the wall closes that part of the hollow off, as a neck no wider than twice the wall does; "
+             f"use a thinner wall, or open that part too")
+    raise KernelOpError(feature, head).explained(head, cause)
+
+
+def _require_whole_faces(table: TagTable, openings: FaceSet, feature: Hashable) -> None:
+    """A shell opens whole faces only: OCCT's thick solid cannot open one
+    piece of a split face while its coplanar sibling stays (the M2b spike:
+    `did not hollow`, at every size). An opening that is a piece of a
+    face `t` split by `s` (`Tag(s, side, source=t)`) next to another piece
+    of `t` that is not an opening, on the same surface still (both planar
+    in one plane, or both curved), is `feature-failed`, saying to open
+    `t`. A sibling a later feature tilted away (a draft) is no longer one
+    face with it, and is left to OCCT."""
+    opened = set(openings)
+    for key in openings:
+        for tag in sorted(table.faces.get(key, ()), key=str):
+            if tag.role not in _PIECE_ROLES or not isinstance(tag.source, Tag):
+                continue
+            split, source = tag.feature, tag.source
+            siblings = {k for side in _PIECE_ROLES for k in table.faces_with(Tag(split, side, source))}
+            if any(_one_surface(key.face, k.face) and shared_edges([key], [k]) for k in siblings - opened):
+                raise KernelOpError(
+                    feature,
+                    f"shell cannot open {tag} alone: it is a piece of {source}, split by {split}, and a shell opens "
+                    f"whole faces only: open {source} (every piece), or split after the shell",
+                )
+
+
+def _one_surface(a, b) -> bool:
+    """Two neighbouring pieces of one split face still lie on one surface
+    (M2b Task 6: compared as surfaces, since a draft can turn one piece
+    away): both planar in one plane (1e-9 in normal, 1e-6mm in offset), or
+    both curved with every sampled point of `b` on `a`'s untrimmed surface
+    (1e-6mm)."""
+    if is_planar(a) != is_planar(b):
+        return False
+    if not is_planar(a):
+        return _on_surface(b, a)
+    na, nb = plane_normal(a), plane_normal(b)
+    offset = sum(n * (p - q) for n, p, q in zip(na, centroid(b), centroid(a)))
+    return sum(x * y for x, y in zip(na, nb)) > 1 - 1e-9 and abs(offset) <= 1e-6
+
+
+def _on_surface(face, other, tol: float = 1e-6, n: int = 5) -> bool:
+    """Every point of an n x n grid over `face`'s UV bounds lies within
+    `tol` of `other`'s underlying (untrimmed) surface."""
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    surface = BRepAdaptor_Surface(face)
+    target = BRep_Tool.Surface_s(other)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
+    for i in range(n):
+        for j in range(n):
+            p = surface.Value(u0 + (u1 - u0) * i / (n - 1), v0 + (v1 - v0) * j / (n - 1))
+            proj = GeomAPI_ProjectPointOnSurf(p, target)
+            if proj.NbPoints() == 0 or proj.LowerDistance() > tol:
+                return False
+    return True
 
 
 def _inner_frames(table: TagTable, frames, thickness: float, feature: Hashable) -> dict:

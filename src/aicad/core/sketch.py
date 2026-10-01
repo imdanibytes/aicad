@@ -12,6 +12,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
+| `Sketch.path(start=(u, v))…close()` | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
@@ -24,7 +25,7 @@ from numbers import Integral
 
 from aicad.core.graph import ModelError
 from aicad.core.placement import Placeable, Placement
-from aicad.core.units import Quantity, to_mm, value_text
+from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
 
 Point = tuple[float, float]
@@ -104,6 +105,79 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
         )
 
 
+def inradius_of(kind: str, dims) -> float | None:
+    """The radius of the largest circle inside a sketch of `kind` with sizes
+    `dims` (mm): the half-width at which its section, offset inward, closes,
+    so where an inward taper closes it (spec §3.4, §5.5). A rect
+    `min(du, dv)/2`; a circle `r`; a slot `width/2`; a regular polygon its
+    apothem, `across_flats/2` (`across_corners/2 * cos(180deg/n)`); a D
+    shape `across_flat/2`. None for a `points` polygon."""
+    if kind == "rect":
+        return min(dims["du"], dims["dv"]) / 2
+    if kind == "circle":
+        return dims["r"]
+    if kind == "slot":
+        return dims["width"] / 2
+    if kind == "d_shape":
+        return dims["across_flat"] / 2
+    if kind == "polygon" and "n" in dims:
+        if "across_flats" in dims:
+            return dims["across_flats"] / 2
+        return dims["across_corners"] / 2 * math.cos(math.pi / dims["n"])
+    return None
+
+
+def _arc_span(a: Point, b: Point, centre: Point, radius: float, ccw: bool, k: int) -> tuple[float, float]:
+    """The least and greatest coordinate `k` of the arc from `a` to `b`
+    about `centre` (counterclockwise when `ccw`): its ends, and the
+    circle's extremes along `k` that the arc passes."""
+    lo, hi = min(a[k], b[k]), max(a[k], b[k])
+    start = math.atan2(a[1] - centre[1], a[0] - centre[0])
+    end = math.atan2(b[1] - centre[1], b[0] - centre[0])
+    sweep = (end - start) % math.tau if ccw else (start - end) % math.tau
+    extremes = ((0.0, 1), (math.pi, -1)) if k == 0 else ((math.pi / 2, 1), (-math.pi / 2, -1))
+    for angle, extreme in extremes:
+        travel = (angle - start) % math.tau if ccw else (start - angle) % math.tau
+        if travel <= sweep:
+            value = centre[k] + extreme * radius
+            lo, hi = min(lo, value), max(hi, value)
+    return lo, hi
+
+
+def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
+    """`Sketch.span` of a `kind` sketch with sizes `dims`, across coordinate `k` (0: u, 1: v)."""
+    if kind == "rect":
+        half = (dims["du"], dims["dv"])[k] / 2
+        return -half, half
+    if kind == "circle":
+        return -dims["r"], dims["r"]
+    if kind == "slot":
+        half = (dims["length"], dims["width"])[k] / 2
+        return -half, half
+    if kind == "d_shape":
+        r = dims["d"] / 2
+        flat = dims["across_flat"] - r  # the flat's v
+        if k == 1:
+            return -r, flat
+        half = r if flat >= 0 else math.sqrt(max(r * r - flat * flat, 0.0))
+        return -half, half
+    if kind == "polygon":
+        values = [p[k] for p in dims["points"]]
+        return min(values), max(values)
+    if kind == "path":
+        lo, hi = math.inf, -math.inf
+        for entry in dims["segments"]:
+            if entry[1] == "line":
+                a, b = entry[2]
+                lo, hi = min(lo, a[k], b[k]), max(hi, a[k], b[k])
+            else:
+                (a, _, b), centre, radius, ccw = entry[2], entry[3], entry[4], entry[5]
+                s = _arc_span(a, b, centre, radius, ccw, k)
+                lo, hi = min(lo, s[0]), max(hi, s[1])
+        return lo, hi
+    raise ModelError(f"unknown sketch kind {value_text(kind)}", code="bad-feature-args")
+
+
 @dataclass(frozen=True)
 class Sketch(Placeable):
     """A sketch value: its `kind`, its sizes `dims` in mm (a polygon's
@@ -119,6 +193,22 @@ class Sketch(Placeable):
 
     def _set_placement(self, p: Placement, again: bool = False) -> "Sketch":
         return dataclasses.replace(self, placement=p)
+
+    def span(self, axis: str) -> tuple[float, float]:
+        """The sketch's least and greatest coordinate across a line along
+        `axis` (mm, in its own frame): along v for `axis="u"`, along u for
+        `axis="v"`. An arc's bulge counts, not only its ends (a revolve's
+        one-side check, spec §3.4)."""
+        if axis not in ("u", "v"):
+            raise ModelError(f"span axis must be 'u' or 'v', got {value_text(axis)}", code="bad-feature-args")
+        k = 0 if axis == "v" else 1  # the coordinate measured across the line
+        return _span_of(self.kind, self.dims, k)
+
+    def inradius(self) -> float | None:
+        """The half-width at which an inward taper closes this section, in
+        mm (`inradius_of`); None for a `points` polygon, whose inradius the
+        kernel finds from its geometry."""
+        return inradius_of(self.kind, self.dims)
 
     # --- constructors ----------------------------------------------------------------------------
 
@@ -210,6 +300,7 @@ class Sketch(Placeable):
         _check_points(pts, source)
         return cls("polygon", {"points": pts}, tuple(range(len(pts))), source=source)
 
+
     @classmethod
     def d_shape(cls, d: Quantity, across_flat: Quantity) -> "Sketch":
         """A D-shaft section: a circle of diameter `d`, centred, cut by a
@@ -224,3 +315,14 @@ class Sketch(Placeable):
                 f"d_shape across_flat {_mm(flat_mm)} must be between 0 and d {_mm(d_mm)}", source=source
             )
         return cls("d_shape", {"d": d_mm, "across_flat": flat_mm}, ("arc", "flat"), source=source)
+
+    @classmethod
+    def path(cls, start: tuple = (0 * mm, 0 * mm)):
+        """An outline of lines, arcs and fillets from `start` (u, v),
+        relative to the sketch origin (not centred): a builder
+        (`core.sketch_path.SketchPath`) whose `line_to`, `arc_to`,
+        `tangent_arc_to` and `fillet` add to it and whose `close()` or
+        `mirror("v")` returns the sketch. Keys: each segment's `key=`, else
+        its index; `fillet[i]`; `mirror[<key>]` for a mirrored copy."""
+        from aicad.core.sketch_path import path
+        return path(start)

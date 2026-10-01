@@ -1,10 +1,11 @@
 """The v1 feature set. Constructors only record intent and validate units;
 geometry happens in `aicad.kernel.evaluate`."""
-from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, Ref, SideRef
+from aicad.core.graph import EncapsulationError, Feature, FeatureInstance, ModelError, PieceRef, Ref, SideRef, _paired
 from aicad.core.part import Port, _recording
 from aicad.core.placement import Placeable, Placement, pattern_targets
-from aicad.core.sketch import Sketch
-from aicad.core.units import Quantity, deg, mm, positive, require, to_mm, value_text
+from aicad.core.sketch import InvalidSketchError, Sketch
+from aicad.core.sketch_path import SketchPath
+from aicad.core.units import Bound, Quantity, UnitError, deg, mm, positive, require, to_mm, value_text
 from aicad.errors import UnknownRoleError, caller_source
 
 Offset = tuple[Quantity, Quantity]
@@ -140,8 +141,14 @@ class Extrude(Feature):
 
     An add (`cut=False`, the default) is a prism `depth` along +n, fused
     to the body. A cut (`cut=True`) pockets the sketch into the body along
-    -n, `depth` deep, or through everything with `depth=None`. `taper=`
-    arrives in M2b. The sketch's placement is the extrude's.
+    -n, `depth` deep, or through everything with `depth=None`. The sketch's
+    placement is the extrude's.
+
+    `taper` (strictly between -90deg and 90deg) tilts every side: a
+    positive taper narrows the section toward `end` (an add's far face, a
+    cut's floor: a drafted pocket), a negative one widens it. A taper that
+    closes the section before `depth` (at `inradius / tan(taper)`, spec
+    §5.5) is `feature-failed` naming where it closes.
 
     Faces: `start` (the sketch's face; a cut's has a face only as the
     ceiling under an overhang), `end` (the far face; a cut's floor, blind
@@ -153,13 +160,17 @@ class Extrude(Feature):
     def __init__(self, sketch: Sketch, depth: Quantity | None = None, taper: Quantity = 0 * deg, cut: bool = False):
         super().__init__()
         src = self._source
+        if isinstance(sketch, SketchPath):
+            raise sketch.not_closed(src)
         if not isinstance(sketch, Sketch):
             raise ModelError(
                 f"Extrude needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",
                 code="bad-feature-args", source=src,
             )
-        if require(taper, "angle", "Extrude taper", src).value != 0:
-            raise ModelError("Extrude taper= arrives in M2b; leave it at 0*deg", code="bad-feature-args", source=src)
+        angle = float(require(taper, "angle", "Extrude taper", src).value)
+        if not -90 < angle < 90:
+            raise ModelError(f"Extrude taper must be between -90deg and 90deg, got {angle:g}deg",
+                             code="bad-feature-args", source=src)
         if not isinstance(cut, bool):
             raise ModelError(f"Extrude cut= must be True or False, got {value_text(cut)}", code="bad-feature-args", source=src)
         if depth is None and not cut:
@@ -170,6 +181,7 @@ class Extrude(Feature):
         self.sketch = sketch
         self.depth = None if depth is None else positive(depth, "Extrude depth", src)
         self.cut = cut
+        self.taper = angle  # degrees; > 0 narrows toward `end` (a cut's floor)
 
     @property
     def placement(self) -> Placement | None:
@@ -233,6 +245,320 @@ class Extrude(Feature):
 
     def inputs(self) -> list[Ref]:
         return _targets(self, self.sketch.placement)
+
+
+def _straight_edges(sketch: Sketch) -> dict:
+    """`{key: (a, b)}`, the ends (u, v) of each straight edge of `sketch`
+    in its own frame (an arc is never on a line)."""
+    kind, dims = sketch.kind, sketch.dims
+    if kind == "rect":
+        a, b = dims["du"] / 2, dims["dv"] / 2
+        return {"-v": ((-a, -b), (a, -b)), "+u": ((a, -b), (a, b)), "+v": ((a, b), (-a, b)), "-u": ((-a, b), (-a, -b))}
+    if kind == "slot":
+        r = dims["width"] / 2
+        a = dims["length"] / 2 - r
+        return {"-v": ((-a, -r), (a, -r)), "+v": ((a, r), (-a, r))}
+    if kind == "polygon":
+        pts = dims["points"]
+        return {i: (pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))}
+    if kind == "d_shape":
+        r = dims["d"] / 2
+        flat = dims["across_flat"] - r
+        half = (max(r * r - flat * flat, 0.0)) ** 0.5
+        return {"flat": ((half, flat), (-half, flat))}
+    if kind == "path":
+        return {e[0]: e[2] for e in dims["segments"] if e[1] == "line"}
+    return {}
+
+
+# How close (mm) a sketch may come across its revolve axis and still lie on one side (touching allowed).
+AXIS_TOUCH = 1e-9
+
+
+class Revolve(Feature):
+    """Turn a `Sketch` `angle` (0deg < angle <= 360deg), right-handed, about
+    an axis line in its plane (spec §3.4; M2 decision 2026-09-29, an axis
+    line Fusion-style): the sketch frame's `axis` direction (`"u"` or
+    `"v"`) through the sketch origin shifted `offset` along the other
+    in-plane direction (along u for `axis="v"`, along v for `axis="u"`),
+    so any sketch can be revolved: `axis="v", offset=-12*mm` turns a rect
+    centred 12mm off the line into a ring. The sketch lies entirely on one
+    side of the line, touching allowed, else `invalid-sketch`.
+
+    An add (`cut=False`) is fused to the body; a cut (`cut=True`) removes
+    the swept solid from it, and its faces are the groove's (derived: no
+    nominal frame).
+
+    Faces: `side[key]`, the face the sketch edge `key` sweeps (plain `side`
+    for a circle; an edge on the axis sweeps none, so its `side[key]` has
+    no face), and, only when `angle < 360deg`, `start` (the sketch face)
+    and `end` (where the sweep stops). Each instance of a pattern turns
+    about its own axis line, in its own placement frame."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, sketch: Sketch, angle: Quantity = 360 * deg, axis: str = "v", offset: Quantity = 0 * mm,
+                 cut: bool = False):
+        super().__init__()
+        src = self._source
+        if isinstance(sketch, SketchPath):
+            raise sketch.not_closed(src)
+        if not isinstance(sketch, Sketch):
+            raise ModelError(
+                f"Revolve needs a Sketch, like Sketch.rect(10*mm, 5*mm), got a {type(sketch).__name__}",
+                code="bad-feature-args", source=src,
+            )
+        turned = float(require(angle, "angle", "Revolve angle", src).value)
+        if not turned > 0:
+            raise UnitError(f"Revolve angle: must be > 0, got {angle}", code="invalid-size", source=src,
+                            measured=angle, expected=Bound(">", 0))
+        if turned > 360:
+            raise ModelError(f"Revolve angle must be at most 360deg, got {turned:g}deg", code="bad-feature-args",
+                             source=src)
+        if axis not in ("u", "v"):
+            raise ModelError(
+                f'Revolve axis must be "u" or "v" (a direction of the sketch frame; move the line with offset=), '
+                f"got {value_text(axis)}", code="bad-feature-args", source=src,
+            )
+        shift = to_mm(offset, "Revolve offset", src)
+        if not isinstance(cut, bool):
+            raise ModelError(f"Revolve cut= must be True or False, got {value_text(cut)}", code="bad-feature-args",
+                             source=src)
+        self.sketch = sketch
+        self.angle = turned  # degrees
+        self.axis = axis
+        self.offset = shift  # mm, across the axis direction
+        self.cut = cut
+
+    @property
+    def full(self) -> bool:
+        """A whole turn (360deg): no `start` or `end`."""
+        return self.angle == 360
+
+    @property
+    def placement(self) -> Placement | None:
+        """The sketch's placement (None: the owner's origin)."""
+        return self.sketch.placement
+
+    @property
+    def on_ref(self) -> Ref | None:
+        """The face the sketch is placed on, if it is placed on a face."""
+        return _face_on(self.sketch.placement)
+
+    @property
+    def pattern_count(self) -> int | None:
+        """A pattern's instances: one per pose of its sketch's `.at_each()`,
+        or per element its sketch is placed `.on()`; None otherwise."""
+        placement = self.sketch.placement
+        return None if placement is None else placement.count
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        if name in ("start", "end") and self.full:
+            raise UnknownRoleError(
+                f"{self.path} has no face '{name}': a full (360deg) Revolve has no start or end; "
+                f"faces: {self._listing()}", source=caller_source(),
+            )
+        return super().__getattr__(name)
+
+    def _listing(self) -> str:
+        """Its roles as a message lists them: `side, side[0..3]`, or
+        `side, side[±u], side[±v]`."""
+        keys = list(self.sketch.keys)
+        if not keys:
+            return "side"
+        if all(type(k) is int for k in keys) and keys == list(range(len(keys))) and len(keys) > 2:
+            return f"side, side[0..{len(keys) - 1}]"
+        return ", ".join(["side", *_paired([f"side[{k}]" for k in keys])])
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"a Revolve has no .{method}(): place its sketch instead, as in "
+            "Revolve(Sketch.rect(...).on(face), ...) or Revolve(Sketch.rect(...).at_each(poses), ...)",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).at(x, y)`)."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Revolve: place its sketch (`Sketch.rect(...).at_each(poses)`)."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        """`side[key]`: the face swept by the sketch edge `key`, or
+        `unknown-role` for a key the sketch does not have."""
+        return Extrude._side(self, key, index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.sketch.keys] or ["side"]
+        return sides if self.full else ["start", "end", *sides]
+
+    def inputs(self) -> list[Ref]:
+        return _targets(self, self.sketch.placement)
+
+    def on_axis(self, key) -> bool:
+        """Whether the sketch edge `key` lies on the axis line (so it sweeps
+        no face): a straight edge whose ends are both on it."""
+        ends = _straight_edges(self.sketch).get(key)
+        if ends is None:
+            return False
+        k = 0 if self.axis == "v" else 1
+        return all(abs(p[k] - self.offset) <= AXIS_TOUCH * max(1.0, abs(p[k])) for p in ends)
+
+    def check_complete(self) -> None:
+        """The sketch lies on one side of the axis line, touching allowed
+        (spec §3.4): `invalid-sketch` at the sketch's line naming how far it
+        reaches on each side."""
+        lo, hi = self.sketch.span(self.axis)
+        lo, hi = lo - self.offset, hi - self.offset
+        if lo >= -AXIS_TOUCH or hi <= AXIS_TOUCH:
+            return
+        across = "u" if self.axis == "v" else "v"
+        raise InvalidSketchError(
+            f"the sketch crosses its revolve axis (the line along {self.axis} at {across} = {_mm(self.offset)}): "
+            f"it spans {across} from {_mm(lo + self.offset)} to {_mm(hi + self.offset)}, {_mm(-lo)} on the "
+            f"-{across} side of the axis and {_mm(hi)} on the +{across} side; a revolve sketch lies on one side of "
+            "its axis, touching allowed (move the axis with offset=)",
+            path=self.path, source=self.sketch.source or self._source,
+        )
+
+
+def _mm(value: float) -> str:
+    return f"{round(value, 9) + 0.0:g}mm"
+
+
+def _same_keys(a: tuple, b: tuple) -> bool:
+    """Whether two sketches' edge keys are the same keys, by value and
+    type (`0` is not `"0"`), whatever their order."""
+    return len(a) == len(b) and {(type(k), k) for k in a} == {(type(k), k) for k in b}
+
+
+class Loft(Feature):
+    """A solid through two or more placed sketches, in order (spec §3.4).
+
+    Each section is a `Sketch` placed with `.on()` or `.at()` (unplaced: on
+    the owner's origin), in its own frame, turn included. A section is one
+    placed sketch: to repeat a loft, pattern a part holding it.
+
+    An add (`cut=False`) is fused to the body; a cut (`cut=True`) removes
+    the loft from it, and its faces are the pocket's (derived: no nominal
+    frame). `ruled=True` joins each pair of sections with straight
+    rulings; a two-section loft is always ruled (the same solid).
+
+    Faces: `start` (the first section), `end` (the last), `side`. When
+    every section has the same edge keys (`keyed`: rect → rect, hexagon →
+    hexagon, circle → circle), `side[key]` is the face (one per segment of
+    a ruled loft) swept by that key's edges; otherwise the sides are only
+    `side`, and `side[key]` is `unknown-role` saying why."""
+
+    ROLES = ("start", "end", "side")
+
+    def __init__(self, sections: list, ruled: bool = False, cut: bool = False):
+        super().__init__()
+        src = self._source
+        if not isinstance(sections, (list, tuple)):
+            raise ModelError(f"Loft sections must be a list of placed Sketches, got a {type(sections).__name__}",
+                             code="bad-feature-args", source=src)
+        for i, section in enumerate(sections):
+            if isinstance(section, SketchPath):
+                raise section.not_closed(src)
+            if not isinstance(section, Sketch):
+                raise ModelError(f"Loft section {i} must be a Sketch, got a {type(section).__name__}",
+                                 code="bad-feature-args", source=src)
+        if len(sections) < 2:
+            raise ModelError(f"a Loft needs at least 2 sections, got {len(sections)}", code="bad-feature-args",
+                             source=src)
+        for flag, value in (("ruled", ruled), ("cut", cut)):
+            if not isinstance(value, bool):
+                raise ModelError(f"Loft {flag}= must be True or False, got {value_text(value)}",
+                                 code="bad-feature-args", source=src)
+        for section in sections:
+            _one_placement(section, src)
+        self.sections = tuple(sections)
+        self.ruled = ruled
+        self.cut = cut
+
+    @property
+    def keyed(self) -> bool:
+        """Whether every section has the same edge keys (by value and type;
+        circles' `()` counts), so its sides are named by key."""
+        first = self.sections[0].keys
+        return all(_same_keys(first, s.keys) for s in self.sections[1:])
+
+    @property
+    def keys(self) -> tuple:
+        """The sections' shared edge keys when `keyed` (the first section's
+        order), else ()."""
+        return tuple(self.sections[0].keys) if self.keyed else ()
+
+    def __getattr__(self, name: str):
+        if name == "side":
+            return SideRef(self, "side")
+        return super().__getattr__(name)
+
+    def _misplaced(self, method: str):
+        raise ModelError(
+            f"a Loft has no .{method}(): place its sections instead, as in "
+            "Loft([Sketch.rect(...).on(face), Sketch.rect(...).at(x, y, z)])",
+            path=self.path, code="bad-feature-args", source=caller_source(),
+        )
+
+    def on(self, *args, **kwargs):
+        """Not for a Loft: place its sections (`Sketch.rect(...).on(face)`)."""
+        self._misplaced("on")
+
+    def at(self, *args, **kwargs):
+        """Not for a Loft: place its sections (`Sketch.rect(...).at(x, y, z)`)."""
+        self._misplaced("at")
+
+    def at_each(self, *args, **kwargs):
+        """Not for a Loft: pattern a part holding it (`Part(...).at_each(poses)`)."""
+        self._misplaced("at_each")
+
+    def _side(self, key, index: int | None) -> Ref:
+        """`side[key]`: the side swept by the sections' edges `key`, or
+        `unknown-role` for a key they do not all have, saying why."""
+        if not self.keyed:
+            listed = "; ".join(f"section {i} {s.kind}: {', '.join(map(str, s.keys)) or 'none'}"
+                               for i, s in enumerate(self.sections))
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)}: its sections have different keys ({listed}), so "
+                "its sides are only side", source=caller_source())
+        keys = self.keys
+        if not keys:
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)}: its sections are circles, with one side: use side",
+                source=caller_source())
+        if not any(type(k) is type(key) and k == key for k in keys):
+            raise UnknownRoleError(
+                f"{self.path}.side has no key {value_text(key)} (keys: {', '.join(map(str, keys))})",
+                source=caller_source())
+        return Ref(self, "side", key=key, index=index)
+
+    def role_names(self) -> list[str]:
+        sides = [f"side[{k}]" for k in self.keys] or ["side"]
+        return ["start", "end", *sides]
+
+    def inputs(self) -> list[Ref]:
+        return [r for section in self.sections for r in _targets(self, section.placement)]
+
+
+def _one_placement(section: Sketch, source: str | None) -> None:
+    """A Loft section placed `.at_each()` or `.on(pattern)` is
+    `bad-feature-args`: a loft is never a feature pattern."""
+    placement = section.placement
+    if placement is not None and placement.count is not None:
+        raise ModelError(
+            "a Loft section is one placed sketch; to repeat a loft, put it in a Part and pattern the part "
+            "(Part(...).at_each(poses))", code="bad-feature-args", source=source,
+        )
 
 
 class Placed(Extrude, Placeable):
@@ -381,3 +707,120 @@ class Shell(Feature):
 
     def inputs(self) -> list[Ref]:
         return _face_refs(self, self.openings)
+
+
+class Split(Feature):
+    """Split faces along a plane (spec §3.4, Fusion's Split Face): each
+    face in `faces` (a face ref, a set ref such as `stock.side` splitting
+    every face it names, a pattern's set role, or a list of them) is cut
+    along the plane of `at` (a datum, a datum pattern's instance, an
+    origin, or one planar face's nominal frame). The body's geometry is
+    unchanged; only faces are added. Every face must be crossed by the
+    plane, else `no-effect` naming each face it misses.
+
+    Faces, named relative to the plane's n: `above` (the n side) and
+    `below`, each every piece on that side; `above(ref)` and `below(ref)`
+    the pieces of `ref`, which a non-convex or curved face can make
+    several of. Each source tag keeps resolving, to all its pieces."""
+
+    ROLES = ("below", "above")
+
+    def __init__(self, faces: "Ref | list[Ref]", at: object):
+        super().__init__()
+        self.faces = _face_list(self, faces, "Split faces")
+        self.at = _one_plane(self, at, "Split at")
+
+    def __getattr__(self, name: str) -> Ref:
+        if name in type(self).ROLES:
+            return PieceRef(self, name)
+        return super().__getattr__(name)
+
+    def inputs(self) -> list:
+        """The faces' refs (with the refs they are derived from) and the
+        plane's: the timeline and encapsulation checks apply to them."""
+        from aicad.core.datums import frame_refs  # datums imports this module
+
+        return _plane_inputs(self, self.faces, self.at, "Split at")
+
+
+def _face_list(feature: Feature, faces: object, what: str) -> tuple:
+    """`faces` (a face ref, or a list of them) as a tuple of refs; anything
+    else (a port says why) is `bad-feature-args`, `what` naming the argument."""
+    items = faces if isinstance(faces, list) else [faces]
+    if not items or not all(isinstance(f, Ref) for f in items):
+        for f in items:
+            _face_refs(feature, f)  # a port says why; anything else is bad-feature-args
+        raise ModelError(
+            f"{what} must be a face reference like self.base.side[\"+u\"], or a list of them, got "
+            f"{value_text(faces)}", path=feature.path, code="bad-feature-args", source=feature._source,
+        )
+    return tuple(items)
+
+
+def _one_plane(feature: Feature, value: object, what: str):
+    """The one frame ref `value` names (a datum, a datum pattern's instance,
+    an origin, a face ref): a datum pattern or a list is `bad-feature-args`,
+    `<what>= needs one plane; got 5 frames: use levels[i]`."""
+    from aicad.core.datums import DatumPattern, frame_refs  # datums imports this module
+
+    refs = frame_refs(value, what, feature)
+    if len(refs) != 1:
+        recording = _recording.get()
+        path = recording.path if recording is not None else None
+        if isinstance(value, DatumPattern):
+            hint, path = f"use {value.name or 'the pattern'}[i]", value.path
+        else:
+            hint = "use one of them"
+        raise ModelError(f"{what}= needs one plane; got {len(refs)} frames: {hint}", path=path,
+                         code="bad-feature-args", source=feature._source)
+    return refs[0]
+
+
+def _plane_inputs(feature: Feature, faces: tuple, plane: object, what: str) -> list:
+    """The inputs of a face tool: its faces' refs (with the refs they are
+    derived from) and its plane's."""
+    from aicad.core.datums import frame_refs  # datums imports this module
+
+    out = [r for ref in faces for r in _face_refs(feature, ref)]
+    for ref in frame_refs(plane, what, feature):  # one frame, unless reassigned after recording
+        out.extend(_face_refs(feature, ref) if isinstance(ref, Ref) else [ref])
+    return out
+
+
+class Draft(Feature):
+    """Tilt planar faces about a neutral plane (spec §3.4, Fusion's Draft):
+    each face in `faces` (a face ref, a set ref, a pattern's set role, a
+    split's pieces, or a list of them) turns about the line where its
+    plane meets the plane of `neutral` (a datum, a datum pattern's
+    instance, an origin, or one planar face), so that it stands `angle`
+    from the neutral plane's normal (the pull direction). A positive angle
+    moves the face into the material, more with distance from the neutral
+    plane, on whichever side of it the face lies: the part narrows away
+    from it. The face stands `angle` from the pull direction, leaning away
+    from the neutral plane: the angle is set, not added to a lean it
+    already has (M2 decision, 2026-09-29), so on a face already drafted or
+    tapered a smaller angle moves it outward (it builds, with the warning
+    `draft-reduces`), and its own angle is `no-effect`. Strictly between
+    -90deg and 90deg; a pocket's walls need a negative angle for mould
+    release. A face the neutral plane crosses, one parallel to it, and a
+    curved face cannot be drafted.
+
+    Faces: `faces`, every drafted face (each keeps its own tags too)."""
+
+    ROLES = ("faces",)
+
+    def __init__(self, faces: "Ref | list[Ref]", angle: Quantity, neutral: object):
+        super().__init__()
+        src = self._source
+        self.face_refs = _face_list(self, faces, "Draft faces")
+        tilt = float(require(angle, "angle", "Draft angle", src).value)
+        if not -90 < tilt < 90:
+            raise ModelError(f"Draft angle must be between -90deg and 90deg, got {tilt:g}deg",
+                             code="bad-feature-args", source=src)
+        self.angle = tilt  # degrees, from the pull direction; > 0 into the material
+        self.neutral = _one_plane(self, neutral, "Draft neutral")
+
+    def inputs(self) -> list:
+        """The faces' refs (with the refs they are derived from) and the
+        neutral plane's: the timeline and encapsulation checks apply to them."""
+        return _plane_inputs(self, self.face_refs, self.neutral, "Draft neutral")

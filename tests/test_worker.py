@@ -372,6 +372,102 @@ def test_a_hang_in_checks_is_a_timeout_naming_checks(worker_project):
         assert "dimensions" not in d["message"]
 
 
+def _gone(pid: int, within: float = 10) -> bool:
+    """Whether process `pid` has gone (or is a zombie), waiting up to `within` seconds."""
+    import time
+
+    deadline = time.monotonic() + within
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
+        if state.strip().startswith("Z"):
+            return True
+        if time.monotonic() > deadline:
+            return False
+        threading.Event().wait(0.1)
+
+
+def test_a_timeout_kills_the_worker_and_every_process_it_started(worker_project):
+    from aicad.client import WorkerClient
+
+    with WorkerClient(timeout=3) as client:
+        client.ping()
+        worker = client.pid
+        reply = client.build("parts/spawns_and_hangs.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert (d["code"], d["path"]) == ("kernel-timeout", "spawns_and_hangs")
+        assert d["message"].startswith("the build timed out after 3s while running build() of spawns_and_hangs; ")
+        child = int((worker_project / "child.pid").read_text())
+        assert _gone(worker) and _gone(child)
+
+
+def test_a_worker_left_running_a_request_ends_itself_at_the_requests_timeout(worker_project):
+    """The worker's own watchdog, for a client killed mid-request: nothing
+    kills this worker, and its build spins in C holding the GIL, as
+    OpenCascade can. It dumps its stack and exits with status 1."""
+    from aicad.client import kill_tree
+
+    proc = subprocess.Popen([sys.executable, "-m", "aicad.worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        assert json.loads(proc.stdout.readline())["ready"] is True
+        bad = {"id": 1, "action": "ping", "timeout": "soon"}
+        proc.stdin.write(json.dumps(bad) + "\n")
+        proc.stdin.flush()
+        error = json.loads(proc.stdout.readline())["error"]
+        assert error["message"] == "timeout must be a positive number of seconds or null"
+        spin = {"id": 2, "action": "build", "target": "parts/spins.py", "root": str(worker_project), "timeout": 2}
+        proc.stdin.write(json.dumps(spin) + "\n")
+        proc.stdin.flush()
+        assert proc.wait(timeout=60) == 1
+        stderr = proc.stderr.read()
+        assert "Timeout (0:00:02)!" in stderr and "spins.py" in stderr
+    finally:
+        kill_tree(proc)
+        proc.wait()
+
+
+def test_a_worker_ended_by_its_watchdog_under_a_stalled_client_is_a_timeout_not_a_worker_exit(
+    worker_project, monkeypatch
+):
+    """A client stalled past timeout + grace (Ctrl-Z) wakes to the worker's
+    EOF: the watchdog ended an OCCT-style hang, so it is `kernel-timeout`,
+    not a `worker-exit` blaming user code."""
+    import aicad.client as client_module
+    from aicad.client import WorkerClient
+
+    monkeypatch.setattr(client_module, "WATCHDOG_GRACE", 1.0)
+    with WorkerClient(timeout=2) as client:
+        client.ping()
+        proc, real = client._proc, client._lines
+
+        class Stalled:
+            """The client reads nothing until the worker is already gone."""
+
+            def get(self, timeout=None):
+                proc.wait(timeout=60)
+                line = real.get()
+                while line is not None and not real.empty():  # to the EOF, past any progress
+                    line = real.get()
+                return line
+
+        client._lines = Stalled()
+        reply = client.call("build", target="parts/spins.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert (d["code"], d["path"]) == ("kernel-timeout", "parts/spins.py")
+        assert proc.returncode == 1
+
+
+def test_the_client_sets_the_requests_timeout():
+    from aicad.client import WorkerClient, WorkerError
+
+    with pytest.raises(WorkerError, match="'timeout' is not a param: the client sets the request's timeout"):
+        WorkerClient().call("ping", timeout=5)
+
+
 def _failure(**kwargs):
     from aicad.client import failure_diagnostic
 

@@ -99,10 +99,10 @@ BUILD_PARAMS = {
 
 
 def validate(name: str, action: "Action", request: dict) -> dict:
-    """The action's params from `request` (every field but `id`, `action`
-    and `cwd`), defaults filled in: a `WorkerError` naming the first bad
-    field, or a field the action does not take."""
-    fields = {k: v for k, v in request.items() if k not in ("id", "action", "cwd")}
+    """The action's params from `request` (every field but `id`, `action`,
+    `cwd` and `timeout`), defaults filled in: a `WorkerError` naming the
+    first bad field, or a field the action does not take."""
+    fields = {k: v for k, v in request.items() if k not in ("id", "action", "cwd", "timeout")}
     for field in fields:
         if field not in action.params:
             takes = ", ".join(action.params) or "nothing"

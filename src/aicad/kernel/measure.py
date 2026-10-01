@@ -20,25 +20,26 @@ check's own path or the message does not already.
 
 Printed as modelled: `min_wall` and `max_overhang` measure each body as its
 part modelled it (`Built.local_body`), before any mate moved it, like the
-lints. `no_interference` and `fits` measure the placed assembly.
+lints. `no_interference`, `fits` and `gap` measure the placed assembly.
 
 All lengths are in mm, all reported points in world coordinates."""
 import math
 import re
 from collections.abc import Callable
 
+from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.BRepGProp import BRepGProp
-from OCP.GProp import GProp_GProps
+from OCP.TopoDS import TopoDS_Compound
 
-from aicad.checks import FAIL, PASS, Check, CheckResult, Declaration, Fits, MaxOverhang, MinWall, NoInterference
+from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
+                          NoInterference)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume_props
 from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -146,6 +147,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
             return _no_interference(node, decl, *placed)
         if isinstance(decl, Fits):
             return _fits(node, decl, *placed)
+        if isinstance(decl, Gap):
+            return _gap(node, decl)
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -205,8 +208,9 @@ def _units(built: Built) -> list[Built]:
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
             code: str | None = None, location=None) -> CheckResult:
+    ports = tuple(p for p in (decl.a, decl.b) if isinstance(p, Port)) if isinstance(decl, Gap) else ()
     return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
-                       code=code, location=location)
+                       code=code, location=location, ports=ports)
 
 
 def _placed_bodies(node: Built):
@@ -283,8 +287,7 @@ def _common(a, b) -> tuple[float, tuple | None]:
     op = BRepAlgoAPI_Common(a, b)
     if not op.IsDone():
         raise _KernelFailure("boolean common did not finish")
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(op.Shape(), props)
+    props = volume_props(op.Shape())  # exact on a freeform overlap
     v = max(props.Mass(), 0.0)
     if v <= _EPS:
         return 0.0, None
@@ -419,6 +422,60 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         return _result(node, decl, FAIL, message, measured, expected, location=where)
     return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
                    location=closest[1] if closest is not None else None)
+
+
+def _compound(shapes) -> TopoDS_Compound:
+    builder, out = BRep_Builder(), TopoDS_Compound()
+    builder.MakeCompound(out)
+    for shape in shapes:
+        builder.Add(out, shape)
+    return out
+
+
+def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
+    """The placed faces of one end of a gap: a face port of `node`'s part or
+    of a direct child (forwarded ports included), or a face ref of `node`'s
+    own part. Anything else is `encapsulation`; a face that is gone is
+    `not-measurable` with its cause."""
+    owner = node.part
+    if isinstance(face, Port):
+        ok = face.owner is owner or (face.owner.owner is owner and node.children.get(face.owner.name) is not None)
+        ref, what = face.ref, f"port {face}"
+    else:
+        ok = face.node.owner is owner
+        ref, what = face, str(face)
+    if not ok:
+        raise EncapsulationError(
+            f"{decl.label} uses {what}; a check names its own faces or a direct child's ports "
+            f"({', '.join(node.children) or 'no children'}), so declare a port on the child for this face",
+            path=owner.path, source=decl.source,
+        )
+    faces = [key.face for key in node.faces(ref)]
+    if not faces:
+        raise ModelError(node.no_face_message(ref), path=owner.path, code="not-measurable", source=decl.source)
+    return faces
+
+
+def _gap(node: Built, decl: Gap) -> CheckResult:
+    """The smallest distance between the two ends' placed faces, against
+    the bounds; located at the midpoint of the closest pair."""
+    a, b = (_compound(_gap_faces(node, face, decl)) for face in (decl.a, decl.b))
+    value, pairs = _solutions(a, b)
+    value = 0.0 if value <= _EPS else value
+    p, q = pairs[0]
+    location = tuple((i + j) / 2 for i, j in zip(p, q))
+    measured = value * mm
+    problems = []
+    if decl.at_least is not None and value < decl.at_least.value - _EPS:
+        problems.append(f"expected >= {decl.at_least}")
+    if decl.at_most is not None and value > decl.at_most.value + _EPS:
+        problems.append(f"expected <= {decl.at_most}")
+    bounds = [Bound(op, v) for op, v in ((">=", decl.at_least), ("<=", decl.at_most)) if v is not None]
+    expected = bounds[0] if len(bounds) == 1 else " and ".join(map(str, bounds))
+    if problems:
+        return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}", measured, expected,
+                       location=location)
+    return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
 
 
 def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:

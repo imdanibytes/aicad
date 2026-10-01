@@ -7,7 +7,7 @@ import random
 
 import pytest
 
-from aicad import Box, Cylinder, Holes, Part, build, mate, mm
+from aicad import Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, build, deg, mate, mm
 from aicad import Length as aicad_Length
 from aicad.core.features import Fillet
 from aicad.core.units import Quantity
@@ -440,3 +440,202 @@ def test_mass_uses_the_density_from_project_toml(tmp_path):
     assert measure(out, "mass(rig.post)")["value"] == q(POST_VOLUME / 1000 * 2.7, "g")
     # an explicit profile wins over the build's
     assert measure(out, "mass(rig.post)", profile=Profile())["value"] == q(POST_VOLUME / 1000 * 1.24, "g")
+
+
+# --- exact volumes on freeform bodies (M2b Task 2 follow-up) ------------------------------------------------
+#
+# OCCT's default-accuracy volume integration is exact on planes, cylinders,
+# cones, spheres and tori, but not on a BSpline face: there it can be off by
+# 1e-8 (this D shape) to 8e-4 (the ops fuzz's filleted chamfer) of the body.
+# A user-facing volume, mass or centre of mass is measured to 1e-10 relative
+# on a body with a freeform face; an all-analytic body keeps the fast path.
+
+
+class FilletedD(Part):
+    """A 6deg-widening D-shaft prism with every side edge filleted: its
+    fillets on the drafted faces are BSplines."""
+
+    def build(self):
+        self.body = Extrude(Sketch.d_shape(60 * mm, 40 * mm), 30 * mm, taper=-6 * deg)
+        self.round = Fillet(3 * mm, edges_of=self.body.side)
+
+
+class RoundedBox(Part):
+    """A 30 x 20 x 10 box with every edge rounded r3 (cylinders and
+    spheres: all analytic)."""
+
+    def build(self):
+        self.base = Box(30 * mm, 20 * mm, 10 * mm)
+        self.round = Fillet(3 * mm, edges_of=self.base.side)
+
+
+class RoundedCorners(Part):
+    """A 30 x 20 x 10 box with its four vertical edges rounded r3."""
+
+    def build(self):
+        self.base = Box(30 * mm, 20 * mm, 10 * mm)
+        for i, (a, b) in enumerate([(self.base.front, self.base.left), (self.base.front, self.base.right),
+                                    (self.base.back, self.base.left), (self.base.back, self.base.right)]):
+            setattr(self, f"round{i}", Fillet(3 * mm, edges_between=(a, b)))
+
+
+def _occt_props(shape, eps=None):
+    """`(volume, centre)` from OCCT at relative accuracy `eps` (None: its default)."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    if eps is None:
+        BRepGProp.VolumeProperties_s(shape, props)
+    else:
+        BRepGProp.VolumeProperties_s(shape, props, eps)
+    c = props.CentreOfMass()
+    return props.Mass(), (c.X(), c.Y(), c.Z())
+
+
+@pytest.fixture(scope="module")
+def filleted_d():
+    out = build(FilletedD())
+    assert out.ok, str(out)
+    return out
+
+
+def _reference(shape):
+    """The volume and centre at 1e-14 requested accuracy, checked to have
+    converged (it agrees with 1e-13 to 1e-13 of the body)."""
+    v14, c14 = _occt_props(shape, 1e-14)
+    v13, _ = _occt_props(shape, 1e-13)
+    assert abs(v13 - v14) <= 1e-13 * v14
+    return v14, c14
+
+
+def test_a_freeform_part_volume_mass_and_centre_are_exact(filleted_d):
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+
+    shape = filleted_d.built.body.shape
+    assert any(BRepAdaptor_Surface(f).GetType() == GeomAbs_BSplineSurface for f in faces_of(shape))
+    exact, centre = _reference(shape)
+    default, _ = _occt_props(shape)
+    assert abs(default - exact) > 1e-8 * exact  # what `measure` read before: 1.2e-3mm3 off
+
+    for expr in ("filleted_d.volume", "volume(filleted_d)"):
+        out = measure(filleted_d, expr)
+        assert out["value"]["value"] == pytest.approx(exact, rel=1e-10, abs=0), expr
+        assert out["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    for expr in ("filleted_d.mass", "mass(filleted_d)"):
+        out = measure(filleted_d, expr)
+        assert out["value"]["value"] == pytest.approx(exact / 1000 * 1.24, rel=1e-10, abs=1e-9), expr  # 1e-9: rounding
+        assert out["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    assert value(filleted_d, "filleted_d")["volume"]["value"] == pytest.approx(exact, rel=1e-10, abs=0)
+
+
+def test_the_overlap_of_freeform_bodies_is_exact(filleted_d):
+    """`no_interference` and `fits` report overlaps from `_common`: on a
+    freeform overlap it is exact too."""
+    from aicad.kernel.measure import _common
+
+    shape = filleted_d.built.body.shape
+    exact, centre = _reference(shape)
+    overlap, at = _common(shape, shape)
+    assert overlap == pytest.approx(exact, rel=1e-10, abs=0)
+    assert at == pytest.approx(centre, abs=1e-9)
+
+
+@pytest.mark.parametrize("part, closed", [
+    (RoundedBox, (30 - 6) * (20 - 6) * (10 - 6) + 6 * ((30 - 6) * (20 - 6) + (20 - 6) * (10 - 6) + (30 - 6) * (10 - 6))
+     + math.pi * 9 * ((30 - 6) + (20 - 6) + (10 - 6)) + 4 / 3 * math.pi * 27),
+    (RoundedCorners, 30 * 20 * 10 - 4 * (9 - math.pi * 9 / 4) * 10),
+])
+def test_filleted_boxes_match_their_closed_form(part, closed):
+    out = build(part())
+    assert out.ok, str(out)
+    name = out.built.part.path
+    assert value(out, f"{name}.volume")["value"] == pytest.approx(closed, rel=1e-12, abs=0)
+    assert value(out, f"{name}.mass")["value"] == pytest.approx(closed / 1000 * 1.24, abs=1e-9)  # grams to 1e-9
+    assert measure(out, f"{name}.volume")["location"] == pytest.approx([0, 0, 5], abs=1e-9)
+
+
+class PipeTee(Part):
+    """Two crossing pipes of near-equal radius (r20 and r19.5) with two
+    cross bores: every face is analytic, but the pipes meet on BSpline
+    intersection edges, and OCCT's default volume is off by 1.3e-5 of the
+    body there (2.5mm3)."""
+
+    def build(self):
+        self.run = Cylinder(20 * mm, 100 * mm).at(0 * mm, 0 * mm, -50 * mm)
+        self.branch_at = Datum.frame(at=(-50 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.branch = Cylinder(19.5 * mm, 100 * mm).on(self.branch_at)
+        self.bore_at = Datum.frame(at=(0 * mm, 50 * mm, 10 * mm), normal="+y")
+        self.bore = Extrude(Sketch.circle(7 * mm).on(self.bore_at), 100 * mm, cut=True)
+        self.cross_at = Datum.frame(at=(50 * mm, 0 * mm, -3 * mm), normal="+x")
+        self.cross = Extrude(Sketch.circle(5 * mm).on(self.cross_at), 100 * mm, cut=True)
+
+
+def test_an_analytic_body_trimmed_by_bspline_edges_is_exact():
+    """Classifying by faces alone put the tee on the default path."""
+    from aicad.kernel.faces import is_analytic
+
+    out = build(PipeTee())
+    assert out.ok, str(out)
+    shape = out.built.body.shape
+    exact, centre = _reference(shape)
+    default, _ = _occt_props(shape)
+    assert abs(default - exact) > 1e-6 * exact  # what `measure` read before: 2.5mm3 off
+    for expr in ("pipe_tee.volume", "volume(pipe_tee)"):
+        got = measure(out, expr)
+        assert got["value"]["value"] == pytest.approx(exact, rel=1e-10, abs=0), expr
+        assert got["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    for expr in ("pipe_tee.mass", "mass(pipe_tee)"):
+        got = measure(out, expr)
+        assert got["value"]["value"] == pytest.approx(exact / 1000 * 1.24, rel=1e-10, abs=1e-9), expr
+        assert got["location"] == pytest.approx(list(centre), abs=1e-9), expr
+    area, _ = _occt_surface(shape, 1e-14)  # off by 1.6e-5 at default accuracy too
+    assert value(out, "area(pipe_tee)")["value"] == pytest.approx(area, rel=1e-10, abs=0)
+    assert not is_analytic(shape)
+
+
+@pytest.mark.parametrize("part", [RoundedBox, RoundedCorners, Plate])
+def test_analytic_bodies_keep_the_fast_path(part):
+    """Analytic faces bounded by lines, circles and ellipses (and the
+    degenerate edges at a sphere's poles, which have no curve) are
+    integrated exactly at default accuracy: they keep the fast path."""
+    from aicad.kernel.faces import is_analytic
+
+    out = build(part())
+    assert out.ok, str(out)
+    assert is_analytic(out.built.body.shape)
+
+
+def _occt_surface(shape, eps):
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(shape, props, eps)
+    c = props.CentreOfMass()
+    return props.Mass(), [c.X(), c.Y(), c.Z()]
+
+
+def test_freeform_areas_and_face_centres_are_exact(filleted_d):
+    """Areas are off like volumes on a freeform face (by 1e-8 here), and
+    are measured to 1e-10 too, as are face centres."""
+    from aicad.kernel.measure_expr import _compound
+
+    body = filleted_d.built.body
+    whole, _ = _occt_surface(body.shape, 1e-14)
+    assert value(filleted_d, "area(filleted_d)")["value"] == pytest.approx(whole, rel=1e-10, abs=0)
+    fillets = [k.face for k, tags in body.table.faces.items() if "filleted_d.round.faces" in map(str, tags)]
+    area, centre = _occt_surface(_compound(fillets), 1e-14)
+    got = value(filleted_d, "filleted_d.round.faces")
+    assert got["count"] == len(fillets)
+    assert got["area"]["value"] == pytest.approx(area, rel=1e-10, abs=0)
+    assert [c["value"] for c in got["center"]] == pytest.approx(centre, abs=1e-9)
+    from aicad.kernel.query import query
+
+    listed = query(filleted_d, "filleted_d.round.faces")["faces"]
+    assert sum(f["area"]["value"] for f in listed) == pytest.approx(area, rel=1e-10, abs=0)
+    exact = [_occt_surface(f, 1e-14) for f in fillets]
+    for entry in listed:
+        got = (entry["area"]["value"], [c["value"] for c in entry["center"]])
+        assert any(got == (pytest.approx(a, abs=1e-9), pytest.approx(c, abs=1e-9)) for a, c in exact), got

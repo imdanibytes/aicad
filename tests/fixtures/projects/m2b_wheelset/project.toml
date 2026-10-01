@@ -1,0 +1,13 @@
+# A 1:8 wheelset on track (7 1/4 in live steam), a display piece printed in
+# resin on an Elegoo Saturn 2. The resin process (`sla`: hollowing, drain
+# holes, fine-detail lints) arrives in M3a; until then the parts are
+# process "none" in a placeholder resin, so no FDM lint runs on them.
+[project]
+process = "none"
+material = "resin"
+
+[materials.resin]
+density = "1.12g/cm3"       # a standard photopolymer, cured
+
+[fits]
+press = "-0.1mm"            # the wheel bores' press allowance; a placeholder until the M3a resin fit coupon calibrates it

@@ -75,6 +75,7 @@ from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of
 from aicad.kernel.ops import _shape_or_raise
 from aicad.refs.faceset import FaceSet
+from aicad.refs.tags import face_label
 
 # --- look ---------------------------------------------------------------------------------------
 
@@ -252,10 +253,12 @@ def _union_bounds(shapes) -> tuple:
 
 
 def _label(body, face) -> str | None:
-    tags = sorted(str(t) for t in body.table.faces.get(FaceKey(face), ()))
-    if not tags:
-        return None
-    return tags[0] if len(tags) == 1 else f"{tags[0]} (+{len(tags) - 1})"
+    """A face's legend text, as inspect and messages name it
+    (`refs.tags.face_label`, spec §4.3): a tag naming its sources first (a
+    split piece, `post.split.below[post.stock.side[+u]]`, over
+    `post.draft.faces`, so two pieces never share a label), then the
+    longest, plus `(+N)` for the N others."""
+    return face_label(body.table.faces.get(FaceKey(face), ()))
 
 
 def _triangles(face):

@@ -8,8 +8,8 @@ feature, face, port or frame.
 - `enclosure.lid.plate` (a feature, a datum included)
 - `enclosure.lid.plate.top` (a face ref: a role of a feature; a Box's or
   Cylinder's canonical name too, `enclosure.lid.plate.end`)
-- `enclosure.shell.inner[enclosure.base.bottom]`, `enclosure.round.face[enclosure.a.top, enclosure.a.front]`
-  (a derived ref, in the bracket syntax of `str(Tag)`; the paths inside the
+- `enclosure.shell.inner[enclosure.base.bottom]`, `enclosure.round.face[enclosure.a.top, enclosure.a.front]`,
+  `post.split.below[post.stock.side[+u]]` (a derived ref, in the bracket syntax of `str(Tag)`; the paths inside the
   brackets are full paths from the root too, and may nest)
 - `enclosure.lid.hinge` (a port, forwarded or not)
 - from M2a (spec §5.2): `bookshelf.posts[2]` (a part-pattern instance),
@@ -24,7 +24,7 @@ feature, face, port or frame.
 What a bracket means comes from what precedes it, never from its content:
 after a part-pattern, feature-pattern or datum-pattern name it is an
 index, after a `side` role a sketch key, after a derived role
-(`inner`, `face`) its source paths.
+(`inner`, `face`, `below`, `above`) its source paths.
 
 So `resolve(root, str(x))` gives back `x` (or, for a ref, an equal one).
 Anything else is an `unknown-path` error naming close matches, and why
@@ -38,8 +38,8 @@ import difflib
 import re
 
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Shell, _EdgeFeature
-from aicad.core.graph import Feature, FeatureInstance, Ref, role_listing
+from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
 from aicad.tree import part_state
@@ -52,8 +52,10 @@ class UnknownPathError(AicadError):
 
 
 # The derived roles, by feature type: `role -> number of source refs`
-# (`Shell.inner(ref)`, `Fillet.between(a, b)` and `Chamfer.between(a, b)`).
-_DERIVED: tuple[tuple[type, dict[str, int]], ...] = ((Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}))
+# (`Shell.inner(ref)`, `Fillet.between(a, b)` and `Chamfer.between(a, b)`, `Split.below(ref)` and
+# `Split.above(ref)`).
+_DERIVED: tuple[tuple[type, dict[str, int]], ...] = (
+    (Shell, {"inner": 1}), (_EdgeFeature, {"face": 2}), (Split, {"below": 1, "above": 1}))
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _INDEX = re.compile(r"\d+")
@@ -177,7 +179,13 @@ def _role_names(feature: Feature) -> set[str]:
     """The plain role names a path may give `feature`: its declared ones
     (a Box's aliases), and a Box's or Cylinder's canonical `start`, `end`,
     `side`."""
-    return set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))
+    return (set(type(feature).ROLES) | set(getattr(type(feature), "CANONICAL_ROLES", ()))) - _absent(feature)
+
+
+def _absent(feature: Feature) -> set[str]:
+    """Declared roles `feature` does not have: a full (360deg) `Revolve`'s
+    `start` and `end`."""
+    return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
 
 
 def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> Ref:
@@ -193,13 +201,20 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
         if len(sources) != derived or not all(isinstance(r, Ref) for r in sources):
             raise _NotThere(f"{owner}.{name}[...] takes {derived} face path{'s' if derived > 1 else ''}")
         return Ref(feature, name, sources[0] if derived == 1 else tuple(sources))
+    if name in _absent(feature):
+        raise _NotThere(f"{owner} has no face {name!r}: a full (360deg) Revolve has no start or end")
     if name not in _role_names(feature):
         raise _NotThere(f"{owner} has no face {name!r} (faces: {role_listing(feature)})")
     if bracket is None:
-        return Ref(feature, name, index=index)
-    if name != "side" or not isinstance(feature, Extrude):
+        return getattr(feature, name) if isinstance(feature, Split) else Ref(feature, name, index=index)
+    if name != "side" or not isinstance(feature, (Extrude, Revolve, Loft)):
         raise _NotThere(f"{owner}.{name} takes no [...]: only an operation's side takes a key, as in side[+u]")
-    keys = feature.sketch.keys
+    if isinstance(feature, Loft) and not feature.keyed:
+        raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections have different keys, so its sides are "
+                        "only side")
+    keys = feature.keys if isinstance(feature, Loft) else feature.sketch.keys
+    if isinstance(feature, Loft) and not keys:
+        raise _NotThere(f"{owner}.side has no key {bracket!r}: its sections are circles, with one side: use side")
     if not keys:
         raise _NotThere(f"{owner}.side has no key {bracket!r}: a circle has one side: use side")
     key = next((k for k in keys if str(k) == bracket), None)
@@ -286,16 +301,27 @@ def _resolve(root: Part, segments: list[Segment]) -> object:
 def _listed_roles(feature: Feature) -> list[str]:
     """A feature's role names as `valid_paths` lists them: the declared
     ones (a Box's aliases), then every other name (canonical, keyed)."""
-    declared = list(type(feature).ROLES)
+    declared = [name for name in type(feature).ROLES if name not in _absent(feature)]
     return declared + [name for name in feature.role_names() if name not in declared]
+
+
+def _first_piece(feature: Feature) -> str | None:
+    """A split's first piece by source, `post.split.below[post.stock.side[+u]]`
+    (its first face ref that is not a selector: what a selector picks is
+    known only once evaluated), or None."""
+    if not isinstance(feature, Split):
+        return None
+    ref = next((r for r in feature.faces if not isinstance(r, SelectorRef)), None)
+    return None if ref is None else str(Ref(feature, "below", ref))
 
 
 def valid_paths(root: Part) -> list[str]:
     """Every plain path under `root`, in tree order: each part, its features
     and their face refs (aliases, then canonical names and keyed sides; for
     a pattern also its first instance and that instance's refs,
-    `standoffs[0].top`; for a datum pattern its first datum), its ports,
-    then its children (each part-pattern instance). Derived refs and
+    `standoffs[0].top`; for a datum pattern its first datum; for a split
+    its first piece by source, `split.below[<first face>]`), its ports,
+    then its children (each part-pattern instance). Other derived refs and
     selectors are left out: they depend on the evaluated body."""
     out = [root.path]
 
@@ -305,6 +331,9 @@ def valid_paths(root: Part) -> list[str]:
             roles = _listed_roles(feature)
             out.append(feature.path)
             out.extend(f"{feature.path}.{role}" for role in roles)
+            piece = _first_piece(feature)
+            if piece is not None:
+                out.append(piece)
             if feature.pattern_count is not None:
                 out.append(f"{feature.path}[0]")
                 out.extend(f"{feature.path}[0].{role}" for role in roles)

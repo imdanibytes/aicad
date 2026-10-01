@@ -2,27 +2,34 @@
 (spec §3.4, §5.2 "Operation tags").
 
 `sketch_face(kind, dims, frame)` builds the face in `frame`'s (u, v) plane,
-centred on its origin, from one wire whose edges are made one at a time.
-`BRepBuilderAPI_MakeWire` may copy an edge as it joins it to the wire (it
-does for every edge after the first), so each key is mapped to the edge the
-builder reports for it (`Edge()`, the image of the edge last added): the
-edge actually in the wire and the face, which is what a sweep's
-`Generated(edge)` is asked about. A side is therefore named by its key,
-never by edge order.
+centred on its origin (a path is drawn relative to it), from one wire whose
+edges are made one at a time. `BRepBuilderAPI_MakeWire` may copy an edge as
+it joins it to the wire (it does for every edge after the first), so each
+key is mapped to the edge the builder reports for it (`Edge()`, the image
+of the edge last added): the edge actually in the wire and the face, which
+is what a sweep's `Generated(edge)` is asked about. A side is therefore
+named by its key, never by edge order or geometry.
 
 Sizes are validated by the DSL (`core.sketch`, `invalid-sketch`); this
 module assumes a valid sketch and only reports a builder failure."""
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
-from OCP.GC import GC_MakeArcOfCircle
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
+from OCP.GC import GC_MakeArcOfCircle, GC_MakeSegment
+from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
+from OCP.TopAbs import TopAbs_WIRE
+from OCP.TopExp import TopExp_Explorer
 from OCP.gp import gp_Circ, gp_Pln, gp_Pnt
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
 
+from aicad.core.sketch import inradius_of
 from aicad.errors import AicadError
+from aicad.kernel.faces import bounds, edges_of
 from aicad.kernel.frames import Frame
 
 Key = str | int | None
@@ -40,6 +47,23 @@ class SketchFace:
     # `(kind, dims)` of a rect or circle, which `ops.extrude` builds as the
     # OCCT box or cylinder primitive (M2a Task 4), else None
     primitive: tuple[str, Mapping[str, float]] | None = None
+    # the closed-form inradius (`core.sketch.inradius_of`), None for a `points` polygon or a path
+    closed_inradius: float | None = field(default=None, repr=False)
+    # a path's convex arcs, `(key, radius, "fillet" | "arc")`: an inward taper shrinks each to a point at its radius
+    convex_arcs: tuple = field(default=(), repr=False)
+
+    @cached_property
+    def inradius(self) -> float:
+        """The radius of the largest circle inside the section, in mm: the
+        half-width at which an inward taper closes it (spec §3.4, §5.5). The
+        closed form where the sketch kind has one; for a `points` polygon
+        or a path (M2b Task 2b), found by bisection (to 1e-4 mm) on inward
+        offsets of its boundary (`BRepOffsetAPI_MakeOffset`), the first
+        offset at which the section changes shape (`_offset_inradius`): a
+        path's convex arc or fillet of radius r collapses at r."""
+        if self.closed_inradius is not None:
+            return self.closed_inradius
+        return _offset_inradius(self.face)
 
     def moved(self, trsf) -> "SketchFace":
         """This sketch carried by the rigid motion `trsf`: the face and each
@@ -51,7 +75,81 @@ class SketchFace:
             {k: TopoDS.Edge(e.Moved(loc)) for k, e in self.edges.items()},
             self.frame.transformed(trsf),
             self.primitive,
+            self.closed_inradius,
+            self.convex_arcs,
         )
+
+    @property
+    def closing_arc(self) -> tuple | None:
+        """`(key, radius, noun)` of the convex arc (a path's fillet or arc)
+        whose vanishing is where an inward taper closes the section: the
+        smallest, when the inradius is its radius (to the bisection's
+        1e-4 mm); None when the section closes some other way."""
+        if not self.convex_arcs:
+            return None
+        smallest = min(self.convex_arcs, key=lambda arc: arc[1])
+        return smallest if abs(self.inradius - smallest[1]) <= 2e-4 + 1e-9 * smallest[1] else None
+
+
+def _wires_and_edges(face: TopoDS_Face, d: float, join) -> tuple[int, int] | None:
+    """`(wires, edges)` of `face`'s boundary offset `d` mm inward with the
+    corner `join`; None when OCCT cannot make that offset."""
+    try:
+        op = BRepOffsetAPI_MakeOffset(face, join)
+        op.Perform(-d)
+        if not op.IsDone():
+            return None
+        shape = op.Shape()
+        if shape.IsNull():
+            return 0, 0
+        return len(_wires_of(shape)), len(edges_of(shape))
+    except Exception:
+        return None
+
+
+def _wires_of(shape) -> list:
+    out, explorer = [], TopExp_Explorer(shape, TopAbs_WIRE)
+    while explorer.More():
+        out.append(explorer.Current())
+        explorer.Next()
+    return out
+
+
+def _offset_keeps_its_shape(face: TopoDS_Face, d: float, edges: int) -> bool:
+    """Whether `face`'s boundary offset `d` mm inward is still one wire of
+    its `edges` edges: no edge has collapsed, no neck pinched it in two, it
+    has not vanished. With sharp (mitred) corners, as a draft keeps them
+    (`GeomAbs_Intersection`); where OCCT cannot mitre the offset (seen on a
+    dumbbell), with round corners (`GeomAbs_Arc`), which only tells one
+    wire from several or none."""
+    mitred = _wires_and_edges(face, d, GeomAbs_Intersection)
+    if mitred is not None:
+        return mitred == (1, edges)
+    rounded = _wires_and_edges(face, d, GeomAbs_Arc)
+    return rounded is not None and rounded[0] == 1
+
+
+def _offset_inradius(face: TopoDS_Face, tol: float = 1e-4) -> float:
+    """`SketchFace.inradius` of a face with no closed form (a `points`
+    polygon): the first inward offset at which its section changes shape,
+    to `tol` by bisection between 0 and half the face's largest bounding
+    extent. For a convex polygon whose edges all shrink together that is
+    where it vanishes, its inradius; otherwise the first topological event
+    of the mitred offset, where a tapered side would collapse or a neck
+    pinch the section in two (an L's arms vanish at their half-width, a
+    dumbbell pinches at its neck's), and where the taper is taken to close
+    (M2b Task 2, fix round 1). The value returned is the largest offset
+    seen to keep the shape."""
+    edges = len(edges_of(face))
+    x0, y0, z0, x1, y1, z1 = bounds(face)
+    lo, hi = 0.0, max(x1 - x0, y1 - y0, z1 - z0) / 2
+    while hi - lo > tol:
+        mid = (lo + hi) / 2
+        if _offset_keeps_its_shape(face, mid, edges):
+            lo = mid
+        else:
+            hi = mid
+    return lo
 
 
 def _pnt(frame: Frame, p: Point2) -> gp_Pnt:
@@ -66,12 +164,27 @@ def _arc(frame: Frame, a: Point2, mid: Point2, b: Point2) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, a), _pnt(frame, mid), _pnt(frame, b)).Value()).Edge()
 
 
+def _path_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
+    """One segment of a `path` sketch (`core.sketch_path`: `(key, "line",
+    (a, b))` or `(key, "arc", (a, mid, b), centre, radius, ccw)`), as
+    `GC_MakeSegment` or a three-point `GC_MakeArcOfCircle`; a failure is
+    named by the side the segment sweeps (`owner.side[key]`)."""
+    points = [_pnt(frame, p) for p in entry[2]]
+    curve = GC_MakeSegment(*points) if entry[1] == "line" else GC_MakeArcOfCircle(*points)
+    if not curve.IsDone():
+        raise AicadError(f"{owner}.side[{entry[0]}]: the kernel could not make this path segment's {entry[1]} edge",
+                         code="feature-failed")
+    return BRepBuilderAPI_MakeEdge(curve.Value()).Edge()
+
+
 def _polygon(points) -> list[tuple[Key, Point2, Point2]]:
     pts = [(float(u), float(v)) for u, v in points]
     return [(i, pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]
 
 
-def _edges(kind: str, dims: Mapping[str, object], frame: Frame) -> list[tuple[Key, TopoDS_Edge]]:
+def _edges(
+    kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch",
+) -> list[tuple[Key, TopoDS_Edge]]:
     """The boundary edges in order, counterclockwise about `frame.n`."""
     if kind == "rect":
         a, b = float(dims["du"]) / 2, float(dims["dv"]) / 2
@@ -98,17 +211,20 @@ def _edges(kind: str, dims: Mapping[str, object], frame: Frame) -> list[tuple[Ke
             ("arc", _arc(frame, (-half, flat), (0.0, -r), (half, flat))),
             ("flat", _line(frame, (half, flat), (-half, flat))),
         ]
+    if kind == "path":
+        return [(entry[0], _path_edge(frame, entry, owner)) for entry in dims["segments"]]
     raise AicadError(f"unknown sketch kind {kind!r}", code="feature-failed")
 
 
-def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFace:
+def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame, owner: str = "sketch") -> SketchFace:
     """The face of a `kind` sketch (`rect`, `circle`, `slot`, `polygon`,
-    `d_shape`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
-    plane, its normal along `frame.n`."""
+    `d_shape`, `path`; spec §3.4) with sizes `dims` in mm, in `frame`'s (u, v)
+    plane, its normal along `frame.n`. `owner` (the sweeping feature's path)
+    names a segment the kernel cannot make (`plate.rail.side[crown]`)."""
     try:
         wire = BRepBuilderAPI_MakeWire()
         edges: dict[Key, TopoDS_Edge] = {}
-        for key, edge in _edges(kind, dims, frame):
+        for key, edge in _edges(kind, dims, frame, owner):
             wire.Add(edge)
             if not wire.IsDone():
                 raise AicadError(f"{kind} sketch: edge {key!r} does not join the wire", code="feature-failed")
@@ -122,4 +238,38 @@ def sketch_face(kind: str, dims: Mapping[str, object], frame: Frame) -> SketchFa
     except Exception as err:
         raise AicadError(f"{kind} sketch failed: {type(err).__name__}", code="feature-failed") from err
     primitive = (kind, dict(dims)) if kind in ("rect", "circle") else None
-    return SketchFace(face, edges, frame, primitive)
+    convex = ()
+    if kind == "path":  # stored counterclockwise: an arc turning counterclockwise bulges out
+        fillets = set(dims.get("fillets", ()))
+        convex = tuple((e[0], e[4], "fillet" if e[0] in fillets else "arc")
+                       for e in dims["segments"] if e[1] == "arc" and e[5])
+    return SketchFace(face, edges, frame, primitive, inradius_of(kind, dims), convex)
+
+
+def closing_depth(sf: SketchFace, taper: float) -> float | None:
+    """How far from its start (mm) a `taper`-degree inward taper closes the
+    section `sf`: `sf.inradius / tan(taper)`, where the sides, each moving
+    in `tan(taper)` per mm, meet (spec §3.4, §5.5). None when `taper <= 0`:
+    a straight or widening sweep never closes."""
+    if taper <= 0:
+        return None
+    t = math.tan(math.radians(taper))
+    return sf.inradius / t if t > 0 else math.inf  # a taper so small its tangent underflows never closes
+
+
+def check_sections(feature, sections: list[SketchFace]) -> None:
+    """Refuse a loft through `sections` before it is built (spec §5.5):
+    two sections in one plane, or two whose faces touch or cross, are
+    `feature-failed`, the cause naming both (`explain.explain_loft`: `loft
+    sections 0 and 1 share a plane`, `loft sections 1 and 2 cross`).
+    `sweeps` re-exports it."""
+    from aicad.kernel.explain import explain_loft  # explain imports this module
+    from aicad.kernel.tagged import KernelOpError
+
+    head = "loft failed"
+    try:
+        cause = explain_loft(sections)
+    except Exception as err:
+        raise KernelOpError(feature, f"{head}: its sections could not be compared") from err
+    if cause:
+        raise KernelOpError(feature, head).explained(head, cause)

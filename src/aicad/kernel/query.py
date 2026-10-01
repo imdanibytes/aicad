@@ -52,18 +52,19 @@ from OCP.GeomAbs import GeomAbs_SurfaceType as S
 from OCP.gp import gp_Pnt
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef, Origin
+from aicad.core.features import Draft
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, area, faces_of, is_planar, plane_normal, surface_props
 from aicad.kernel.frames import face_frame
 from aicad.kernel.render import render as _render
 from aicad.paths import UnknownPathError, _derived_roles, resolve
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
-from aicad.refs.tags import Tag
+from aicad.refs.tags import Tag, most_specific
 
 BAD_QUERY_CODE = "bad-query"
 TOL = 1e-6  # unit-normal components, mm and mm2: closer than this agree
@@ -393,13 +394,15 @@ def _q(value: float, dim: str) -> dict:
 
 
 def _entry(f: _Face) -> dict:
+    props = surface_props(f.face)  # exact on a freeform face
+    centre = props.CentreOfMass()
     out = {
         "part": f.node.part.path,
         "index": f.index,
         "tags": f.tags,
         "type": _surface_type(f.face),
-        "area": _q(area(f.face), "area"),
-        "center": [_q(c, "length") for c in centroid(f.face)],
+        "area": _q(props.Mass(), "area"),
+        "center": [_q(c, "length") for c in (centre.X(), centre.Y(), centre.Z())],
     }
     if is_planar(f.face):
         out["normal"] = [round(c, 9) + 0.0 for c in plane_normal(f.face)]
@@ -469,7 +472,9 @@ def _ref_of(tag: Tag) -> Ref | None:
 
 def _derived_refs(built: Built, feature: Feature) -> list[Ref]:
     """`feature`'s derived refs in the build (`shell.inner[...]`,
-    `fillet.face[a, b]`), consumed ones included, sorted by path."""
+    `fillet.face[a, b]`, `split.below[...]`), consumed ones included, in
+    the order of the roles they derive from (a split's `below` pieces
+    first), then by path."""
     if not _derived_roles(feature):
         return []
     try:
@@ -481,7 +486,8 @@ def _derived_refs(built: Built, feature: Feature) -> list[Ref]:
     table = owner.body.table
     tags = {t for t in table.all_tags() | set(table.last_change) if t.feature is feature and t.source is not None}
     refs = [r for r in map(_ref_of, tags) if r is not None]
-    return sorted(refs, key=str)
+    roles = type(feature).ROLES  # a split's below pieces, then its above ones
+    return sorted(refs, key=lambda r: (roles.index(r.role) if r.role in roles else len(roles), str(r)))
 
 
 def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
@@ -489,12 +495,15 @@ def _role_refs(feature: Feature, index: int | None) -> list[Ref]:
     every instance): a Box's or Cylinder's declared names (its aliases,
     which messages show), an operation's `start`, `end` and each keyed side
     (`side` of a circle), else its declared roles."""
-    from aicad.core.features import Extrude
+    from aicad.core.features import Extrude, Loft, Revolve
 
-    if getattr(type(feature), "ALIASES", None) or not isinstance(feature, Extrude):
+    if getattr(type(feature), "ALIASES", None) or not isinstance(feature, (Extrude, Revolve, Loft)):
         return [Ref(feature, role, index=index) for role in type(feature).ROLES]
-    sides = [Ref(feature, "side", key=k, index=index) for k in feature.sketch.keys] or [
+    keys = feature.keys if isinstance(feature, Loft) else feature.sketch.keys
+    sides = [Ref(feature, "side", key=k, index=index) for k in keys] or [
         Ref(feature, "side", index=index)]
+    if isinstance(feature, Revolve) and feature.full:  # a whole turn has no start or end
+        return sides
     return [Ref(feature, "start", index=index), Ref(feature, "end", index=index), *sides]
 
 
@@ -509,7 +518,9 @@ def feature_faces(built: Built, feature: Feature, index: int | None = None) -> l
     `n` the outward normal of its face (or faces, when they share a nominal
     frame or one normal); a role never produced has `faces` 0 and a `note`.
     An operation lists its keyed sides (`side[+u]`); a Box or Cylinder its
-    declared names (the tree's `aliases` give the canonical ones)."""
+    declared names (the tree's `aliases` give the canonical ones). A
+    draft's `faces` adds `each` (`_each_face`): each face and its current
+    direction."""
     out = []
     derived = _derived_refs(built, feature) if index is None else []
     for ref in _role_refs(feature, index) + derived:
@@ -522,8 +533,26 @@ def feature_faces(built: Built, feature: Feature, index: int | None = None) -> l
         for key in ("n", "curved", "note"):
             if key in detail:
                 entry[key] = detail[key]
+        if isinstance(feature, Draft) and detail["faces"]:
+            entry["each"] = _each_face(built, ref)
         out.append(entry)
     return out
+
+
+def _each_face(built: Built, ref: Ref) -> list[dict]:
+    """`[{"path", "n"}]`: each face `ref` (a draft's `faces`) names, by the
+    most specific tag it carries besides `ref`'s own feature's
+    (`post.split.below[post.stock.side[+u]]`), with its current outward
+    normal; sorted by path. A drafted face is planar."""
+    owner = built.owner_of(ref)
+    out = []
+    for key in built.faces(ref):
+        tags = [t for t in owner.body.table.faces.get(key, ()) if t.feature is not ref.node]
+        entry = {"path": str(most_specific(tags) or ref)}
+        if is_planar(key.face):
+            entry["n"] = _unit_list(plane_normal(key.face))
+        out.append(entry)
+    return sorted(out, key=lambda e: e["path"])
 
 
 def frame_detail(frame) -> dict:

@@ -66,7 +66,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 4
+    assert header["format"] == 5
     assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
@@ -324,7 +324,15 @@ def test_integer_keys_stay_integers():
 def test_an_entry_of_format_3_is_a_miss():
     from aicad.kernel import serialize
 
-    assert serialize.FORMAT == 4
+    assert serialize.FORMAT == 5
     old = _pack({"format": 3, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 3"):
+        load_tagged(old, lambda path: path)
+
+
+def test_an_entry_of_format_4_is_a_miss():
+    """Format 5 (M2b Task 6, fix round 1) adds the evaluation's notes."""
+    old = _pack({"format": 4, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                 "datums": [], "roles": []}, b"")
+    with pytest.raises(SerializeError, match="unknown entry format 4"):
         load_tagged(old, lambda path: path)

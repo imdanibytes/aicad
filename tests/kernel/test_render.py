@@ -157,7 +157,7 @@ def test_same_build_gives_byte_identical_pngs(bracket):
 
 # --- labels: numbered markers plus a legend -------------------------------------------------
 
-L_FACE = "wall_bracket.base.right"  # merged with upright.right: an L-shaped face
+L_FACE = "wall_bracket.upright.right"  # merged with base.right: an L-shaped face, named as inspect names it
 FILLET = "wall_bracket.corner.face[wall_bracket.base.top, wall_bracket.upright.front]"
 
 

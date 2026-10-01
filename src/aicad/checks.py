@@ -8,13 +8,14 @@ The helpers only record intent (and validate units): measuring happens in
         yield min_wall()                          # the profile's min wall
         yield no_interference(self.lid, self.body)
         yield fits(self.pcb, inside=self.body, margin=1 * mm)
+        yield gap(self.wheel.flange, self.rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.core.graph import ModelError
-from aicad.core.part import Part, PartPattern
+from aicad.core.graph import ModelError, Ref
+from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity, mm, require, value_text
 from aicad.errors import AicadError, _plain, caller_source
 
@@ -43,6 +44,8 @@ class CheckResult:
     source: str | None = None
     code: str | None = None
     location: tuple[float, float, float] | None = None
+    # the ports a `gap` measured between, so they count as used (`unused-port`); not part of the reply
+    ports: tuple = field(default=(), repr=False, compare=False)
 
     def __post_init__(self):
         if self.status not in STATUSES:
@@ -127,6 +130,26 @@ class Fits(Declaration):
         return f"fits({_short(self.x)}, {_short(self.inside)})"
 
 
+def _face_name(face: "Port | Ref") -> str:
+    """A gap end as its check's name shows it: `wheelset.left_flange`, `lug.top`."""
+    if isinstance(face, Port):
+        return f"{_short(face.owner)}.{face.name}"
+    prefix = f"{face.node.owner.path}."
+    text = str(face)
+    return text[len(prefix):] if text.startswith(prefix) else text
+
+
+@dataclass(frozen=True, eq=False)
+class Gap(Declaration):
+    a: "Port | Ref" = None
+    b: "Port | Ref" = None
+    at_least: Quantity | None = None
+    at_most: Quantity | None = None
+
+    def default_name(self) -> str:
+        return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+
+
 @dataclass(frozen=True, eq=False)
 class Check(Declaration):
     ok: bool = False
@@ -196,6 +219,37 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
     return Fits(
         _part(x, "fits x", source), _part(inside, "fits inside", source), margin, name=name, source=source
     )
+
+
+def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
+    """A face port (a direct child's, or the part's own) or a face ref of the
+    part's own; anything else is `bad-check-args`."""
+    if isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face"):
+        return value
+    shown = f"port {value} (a {value.kind} port)" if isinstance(value, Port) else value_text(value)
+    raise ModelError(
+        f"{what}: expected a face, a child's face port like self.wheel.flange or a face of this part like "
+        f"self.base.top, got {shown}",
+        code="bad-check-args", source=source,
+    )
+
+
+def gap(a: "Port | Ref", b: "Port | Ref", *, at_least: Quantity | None = None, at_most: Quantity | None = None,
+        name: str | None = None) -> Gap:
+    """The smallest distance between faces `a` and `b`, as placed, is at
+    least `at_least` and at most `at_most` (give one or both). Each is a
+    face port of a direct child (`self.wheel.flange`, forwarded ports too)
+    or a face of the checking part itself (`self.base.top`); a child's face
+    named other than through a port is `encapsulation`. Touching faces are
+    0mm apart."""
+    source = caller_source()
+    if at_least is None and at_most is None:
+        raise ModelError("gap: give at_least or at_most (or both)", code="bad-check-args", source=source)
+    for bound, what in ((at_least, "gap at_least"), (at_most, "gap at_most")):
+        if bound is not None:
+            require(bound, "length", what, source)
+    return Gap(_gap_face(a, "gap a", source), _gap_face(b, "gap b", source), at_least, at_most, name=name,
+               source=source)
 
 
 def check(name: str, ok: bool, measured=None, expected=None) -> Check:

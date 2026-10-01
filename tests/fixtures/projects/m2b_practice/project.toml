@@ -1,0 +1,16 @@
+# The M2b practice parts (Task 8): the practice designs whose conventional
+# form needed a taper, a revolve, a mitre or a chamfer, redone with M2b's
+# vocabulary. Printed in PLA unless a part says otherwise (the flange is CNC
+# steel, the frame oak).
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+clearance = "0.3mm"

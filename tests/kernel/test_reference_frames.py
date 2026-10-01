@@ -6,7 +6,7 @@ pure `aicad.reference`, so the MCP server can serve it; this test keeps it
 from drifting."""
 import pytest
 
-from aicad import Box, Cylinder, Datum, Extrude, Part, Shell, Sketch, build, mm
+from aicad import Box, Cylinder, Datum, Extrude, Loft, Part, Revolve, Shell, Sketch, build, deg, mm
 from aicad.kernel.frames import Frame
 from aicad.reference import DEFAULT_FRAMES
 
@@ -48,11 +48,24 @@ def _frame(part, role):
     part.f = Datum.frame(normal="+y")
 
 
+def _revolve(part, role):
+    # a 10 x 20 profile on the +u side of its v axis, a quarter turn about +z (the frame's v)
+    part.axial = Datum.frame(normal="-y")
+    profile = Sketch.polygon(points=[(0 * mm, 0 * mm), (10 * mm, 0 * mm), (10 * mm, 20 * mm), (0 * mm, 20 * mm)])
+    part.f = Revolve(profile.on(part.axial), angle=90 * deg)
+
+
+def _loft(part, role):
+    part.f = Loft([Sketch.rect(40 * mm, 30 * mm), Sketch.rect(20 * mm, 10 * mm).at(0 * mm, 0 * mm, 20 * mm)])
+
+
 # the feature column of DEFAULT_FRAMES -> what builds it (as `self.f`)
 BUILDERS = {
     "Box": _box, "Cylinder": _cylinder, "Extrude(Sketch.rect)": _rect, "Extrude(Sketch.circle)": _circle,
     "Shell": _shell, "Extrude(cut=True) on a Box's top": _cut, "origin": None,
     "Datum.offset(origin, h)": _offset, 'Datum.frame(normal="+y")': _frame,
+    'Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")': _revolve,
+    "Loft(rect, rect above)": _loft,
 }
 
 

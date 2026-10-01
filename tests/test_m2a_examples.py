@@ -182,7 +182,7 @@ def test_the_bookshelf_is_an_assembly_of_posts_shelves_and_a_plywood_back(booksh
     assert {type(p).__name__ for p in part.posts.instances} == {"Post"}
     assert [type(p).__name__ for p in [part.bottom, *part.shelves.instances]] == ["Shelf"] * 5
     assert part.back.material == "plywood" and part.posts[0].material == part.bottom.material == "pine"
-    # continuous posts: one Box each, floor to top
+    # continuous posts: one Extrude each, floor to top
     for i in range(4):
         box = value(bookshelf, f"bookshelf.posts[{i}].bbox")
         assert [mm_of(q) for q in box["size"]] == pytest.approx([40, 40, 1600], abs=TOL)
@@ -227,7 +227,8 @@ def test_mass_comes_from_pine_and_plywood(taller):
     """Four posts and five shelves (less the cord hole) of pine at
     0.55g/cm³, and the back of plywood at 0.60g/cm³."""
     height, foot = 1800, 150
-    posts = 4 * 40 * 40 * height
+    t = math.tan(math.radians(2))  # each post tapers 2deg over the foot on its two inner faces
+    posts = 4 * (40 * 40 * height - (40 * foot ** 2 * t - foot ** 3 * t ** 2 / 3))
     shelves = 5 * 720 * 300 * 18 - math.pi * 17.5 ** 2 * 18
     back = 800 * (height - foot) * 6
     expected = (posts + shelves) / 1000 * 0.55 + back / 1000 * 0.60

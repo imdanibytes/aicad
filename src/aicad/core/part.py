@@ -10,8 +10,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref,
-    reserved_name_error,
+    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made,
+    note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
@@ -175,6 +175,97 @@ def _class_source(cls) -> str | None:
         return None
 
 
+# `self.x = [Fillet(...), ...]`: a container of features, parts or datums
+# records nothing (only a direct assignment registers a node), so one that
+# holds an unassigned node, which would be silently dropped, is refused. A
+# container of nodes already assigned (`(self.base, self.round)`, or a
+# sibling handed to a child as external state) is a plain reference.
+_CONTAINERS = (list, tuple, set, frozenset, dict)
+CONTAINER_HINT = ("assign each feature to its own attribute (self.fillet1 = …), or use a pattern (.at_each) for "
+                  "repeats")
+
+
+def _held_node(value: object) -> "Feature | Part | PartPattern | None":
+    """The first feature, datum or part not yet assigned to a part inside
+    the container `value` (searched through nested containers and dict
+    values), else None. The part recording and its ancestors are
+    references, not lost nodes: a root's `_owner` is None too
+    (`self.c.others = (self,)`)."""
+    chain, part = set(), _recording.get()
+    while part is not None:
+        chain.add(id(part))
+        part = part._owner
+    stack, seen = [value], set()
+    while stack:
+        item = stack.pop()
+        if isinstance(item, (Feature, Part, PartPattern)):
+            if item._owner is None and id(item) not in chain:
+                return item
+            continue
+        if isinstance(item, _CONTAINERS) and id(item) not in seen:
+            seen.add(id(item))
+            stack.extend(reversed(list(item.values() if isinstance(item, dict) else item)))
+    return None
+
+
+def _unassigned_what(node: object) -> str:
+    """How the never-assigned message names `node`: `a Fillet`, `a
+    datum`, `a Plate part`, `a pattern of Post`."""
+    from aicad.core.datums import Datum
+
+    if isinstance(node, PartPattern):
+        return f"a pattern of {type(node.prototype).__name__}"
+    if isinstance(node, Datum):
+        return "a datum"
+    if isinstance(node, Part):
+        return f"a {type(node).__name__} part"
+    return f"a {type(node).__name__}"
+
+
+def _held_in(part: "Part", node: object) -> str | None:
+    """`the list self.<name>` when one of `part`'s public attributes is a
+    container holding `node` (appended after assignment), else None."""
+    for name, value in vars(part).items():
+        if name.startswith("_") or not isinstance(value, _CONTAINERS):
+            continue
+        stack, seen = [value], set()
+        while stack:
+            item = stack.pop()
+            if item is node:
+                return f"the {type(value).__name__} self.{name}"
+            if isinstance(item, _CONTAINERS) and id(item) not in seen:
+                seen.add(id(item))
+                stack.extend(list(item.items()) if isinstance(item, dict) else item)
+    return None
+
+
+def _made_at(node: object) -> str | None:
+    """The user's line that made `node`: a part's construction call (its
+    `_source` is its class line), else the node's own source."""
+    return node.__dict__.get("_call_source") or node._source
+
+
+def _line_of(source: str | None, relative_to: str | None) -> str:
+    """`line 12` for a source in the same file as `relative_to`, else
+    `file.py:12` (the file's name only: messages never show absolute
+    paths)."""
+    if source is None:
+        return "an unknown line"
+    file, _, line = source.rpartition(":")
+    if relative_to is not None and relative_to.rpartition(":")[0] == file:
+        return f"line {line}"
+    return f"{file.replace(chr(92), '/').rsplit('/', 1)[-1]}:{line}"
+
+
+def _kind(node: object) -> str:
+    """How a container error names what it held: features, datums or parts."""
+    from aicad.core.datums import Datum
+
+    if isinstance(node, Datum):
+        return "datums"
+    return "features" if isinstance(node, Feature) else "parts"
+
+
 class Part(Node):
     # How the part is made and what of (`aicad.process`, spec §3.1): plain
     # class attributes, not params. None defers to the nearest ancestor that
@@ -268,6 +359,7 @@ class Part(Node):
                         source=call_source,
                     )
                 object.__setattr__(self, name, value)
+        note_made(self)  # once its params are valid: a part whose construction failed was never made
 
     @property
     def owner(self) -> "Part | None":
@@ -503,6 +595,7 @@ class Part(Node):
             object.__setattr__(self, "_profile", active_profile())
             _stage("record", self)
             token = _recording.set(self)
+            made = _made.set([])
             try:
                 # The profile fields this part's own build() reads (a
                 # child's recording collects its own): its cache key holds
@@ -510,6 +603,7 @@ class Part(Node):
                 with recording_reads() as reads:
                     self.build()
                 object.__setattr__(self, "_profile_reads", frozenset(reads))
+                self._check_all_assigned(_made.get())
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
@@ -524,8 +618,36 @@ class Part(Node):
                 self._reset()
                 raise
             finally:
+                _made.reset(made)
                 _recording.reset(token)
         return self
+
+    def _check_all_assigned(self, made: list) -> None:
+        """Every feature, datum, part and part pattern `build()` made must
+        be assigned to some part (`self.<name> = ...`): only an assignment
+        records a node, so one never assigned (a bare `Fillet(...)`, one
+        appended to a list, yielded by a generator, kept in a dict or a
+        custom object, or left in a local) would be silently missing from
+        the part. `bad-feature-args` at the line that made it, naming the
+        others. A part pattern's prototype is consumed by the pattern (its
+        instances are copies), so only the pattern needs assigning."""
+        prototypes = {id(n.prototype) for n in made if isinstance(n, PartPattern)}
+        lost = [n for n in made if n._owner is None and id(n) not in prototypes]
+        if not lost:
+            return
+        first = lost[0]
+        what = _unassigned_what(first)
+        held = _held_in(self, first)
+        where = f" (holding it in {held} records nothing)" if held else ""
+        others = ""
+        if len(lost) > 1:
+            lines = ", ".join(_line_of(_made_at(n), _made_at(first)) for n in lost[1:])
+            others = f" ({len(lost) - 1} more never assigned, made at {lines})"
+        raise ModelError(
+            f"{what} made here is never assigned, so it records nothing and the part would silently lack it{where}; "
+            f"assign it to self.<name>, or use a pattern (.at_each) for repeats{others}",
+            path=self.path, code="bad-feature-args", source=_made_at(first),
+        )
 
     def _find_deprecations(self) -> list[Diagnostic]:
         """One `deprecated` warning at the class line for a `Part` (not an
@@ -638,6 +760,14 @@ class Part(Node):
                 return
             if overrides is not None:
                 overrides.overwritten(self, name, value, caller_source())
+        if not name.startswith("_") and isinstance(value, _CONTAINERS):
+            held = _held_node(value)
+            if held is not None:
+                raise ModelError(
+                    f"a {type(value).__name__} of {_kind(held)} records nothing, so the part would silently lack "
+                    f"them; {CONTAINER_HINT}",
+                    path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
+                )
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
@@ -925,6 +1055,7 @@ class PartPattern(PatternMixin):
         self._name: str | None = None
         self._owner: Part | None = None
         self.instances: list[Part] = []
+        note_made(self)
 
     @property
     def count(self) -> int:
@@ -1241,9 +1372,11 @@ def _body_features() -> tuple[type, ...]:
     """The feature types that make or change a body (spec §3.1): an
     `Assembly` records none of them. M2b adds `Revolve`, `Loft`, `Split`
     and `Draft`."""
-    from aicad.core.features import Chamfer, Extrude, Fillet, Holes, Shell  # features imports this module
+    from aicad.core.features import (  # features imports this module
+        Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split,
+    )
 
-    return (Extrude, Holes, Fillet, Chamfer, Shell)  # Box and Cylinder are Extrudes
+    return (Extrude, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split, Draft)  # Box and Cylinder are Extrudes
 
 
 def __getattr__(name: str):

@@ -9,6 +9,7 @@ failed and each ancestor whose own `build()` was interrupted by it. A child
 registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
 from aicad.core.part import Joint, Part, Port, moved_child
 from aicad.core.placement import Placement
@@ -104,7 +105,33 @@ def _feature(feature: Feature) -> dict:
         out["aliases"] = {role: aliases.get(role, role) for role in type(feature).ROLES}
     if feature.pattern_count is not None:
         out["count"] = feature.pattern_count
+    out.update(feature_args(feature))
     return out
+
+
+def feature_args(feature: Feature) -> dict:
+    """The arguments that shape an M2b feature, as the tree records them
+    (additive, spec §4.3): an `Extrude`'s `taper` when not zero; a
+    `Revolve`'s `axis` (`"u"` or `"v"`), its `offset` when not zero, and
+    its `angle`; a `Loft`'s `sections` (the count) and its effective `ruled`
+    (a two-section loft is always built ruled, so it reads true); a `Split`'s
+    plane `at` and a `Draft`'s `angle` and `neutral` (paths). Angles and
+    lengths are quantities; `{}` for any other feature."""
+    if isinstance(feature, Extrude):
+        return {"taper": _q(feature.taper, "deg")} if feature.taper else {}
+    if isinstance(feature, Revolve):
+        out = {"axis": feature.axis}
+        if feature.offset:
+            out["offset"] = _q(feature.offset)
+        out["angle"] = _q(feature.angle, "deg")
+        return out
+    if isinstance(feature, Loft):
+        return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
+    if isinstance(feature, Split):
+        return {"at": str(feature.at)}
+    if isinstance(feature, Draft):
+        return {"angle": _q(feature.angle, "deg"), "neutral": str(feature.neutral)}
+    return {}
 
 
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None) -> dict:
@@ -128,7 +155,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     part-pattern instance; a feature's `roles` are `role_names()` (keyed
     sides spelled out), a Box's or Cylinder's `aliases` map each of its
     names to the canonical one, a pattern feature has its `count`, and a
-    datum reads `"type": "Datum"`; a port has its `kind`, its `ref` (the
+    datum reads `"type": "Datum"`; an M2b feature has the arguments that
+    shape it (`feature_args`: `taper`, `axis`, `offset`, `angle`,
+    `sections`, `ruled`, `at`, `neutral`); a port has its `kind`, its `ref` (the
     path it names, as `face` still does) and, for a hole pattern, `count`."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)

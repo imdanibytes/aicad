@@ -686,3 +686,11 @@ Each is recorded in the spec by the task named, marked *(M2 decision, 2026-09-29
 | Lessons: quadratic OCP list iteration (`shapes_of`, guards) | 1, 2, 5, 6 |
 | Lessons: oracles independent of the implementation | Global Constraints; every task's tests |
 | Spec §10 M2b status and carry-overs | 9 |
+
+---
+
+## Amendment (2026-09-29): Task 2b — `Sketch.path`
+
+A controller addition, made after the plan was written. It runs between Task 2 and Task 3.
+
+`Sketch.path` builds outlines from lines, arcs and fillets, with keyed segments. Real profiles need it: rail, wheel, knob and Gridfinity. The full brief is in `.superpowers/sdd/m2b-task-2b-brief.md`. Tasks 3 (Revolve), 4 (Loft) and 8 (practice parts) may use path sketches.

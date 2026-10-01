@@ -1,6 +1,7 @@
 """Face identity and geometry queries over OpenCascade shapes."""
 from OCP.Bnd import Bnd_Box
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
 from OCP.BRepClass import BRepClass_FaceClassifier
@@ -8,7 +9,10 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepGProp import BRepGProp
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
-from OCP.GeomAbs import GeomAbs_Plane
+from OCP.GeomAbs import (
+    GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Ellipse, GeomAbs_Line, GeomAbs_Plane, GeomAbs_Sphere,
+    GeomAbs_Torus,
+)
 from OCP.GProp import GProp_GProps
 from OCP.gp import gp_Pnt
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_VERTEX
@@ -104,9 +108,83 @@ def is_valid(shape: TopoDS_Shape) -> bool:
 
 
 def volume(shape: TopoDS_Shape) -> float:
+    """OCCT's default-accuracy volume: fast, and exact only on an analytic
+    shape (`is_analytic`). A number the user reads comes from
+    `volume_props`."""
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props)
     return props.Mass()
+
+
+# OCCT's default-accuracy volume integration is exact on planes, cylinders,
+# cones, spheres and tori bounded by lines, circles and ellipses (float
+# rounding: within 4e-14 of bodies to 4.8e11mm3). On a freeform (BSpline,
+# offset, swept...) face it is not: on the ops fuzz's filleted chamfer it
+# was off by 8e-4 of the body (1.6mm3 of 2026mm3), on a filleted drafted D
+# shape by 1.8e-8. Nor on analytic faces trimmed by a BSpline edge (where
+# two cylinders meet, say): on a pipe tee of r20 and r19.5 pipes it was off
+# by 1.3e-5 of the body (2.5mm3). Such a shape is integrated at a requested
+# relative accuracy of `EXACT_EPS`, which converged there to 1e-11mm3
+# (about 10 times slower: 0.05-0.1s on those bodies). OCCT's adaptive
+# estimate is not a guarantee: on a box with its fillets converted to
+# BSplines it was 4.7e-10 off the closed form. Used by every volume, mass,
+# area and centre the user reads (`measure`, `mass`, `query`, the overlaps
+# of `no_interference` and `fits`); the boolean guards integrate tool-sized
+# shapes at their own accuracy (`ops._guard_volume`).
+ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere, GeomAbs_Torus)
+ANALYTIC_EDGES = (GeomAbs_Line, GeomAbs_Circle, GeomAbs_Ellipse)
+EXACT_EPS = 1e-10
+
+
+# An area's default integration is exact on the same surfaces but the
+# torus: on a fillet's torus faces it was off by 1.3e-7 of the face (a
+# body's volume across them stayed within 4e-16). A BSpline edge spoils it
+# as it does a volume (1.6e-5 of the pipe tee's area).
+AREA_ANALYTIC = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_Sphere)
+
+
+def is_analytic(*shapes: TopoDS_Shape, kinds=ANALYTIC) -> bool:
+    """Every face of `shapes` is a plane, cylinder, cone, sphere or torus
+    (or of `kinds`), and every edge a line, circle or ellipse (a degenerate
+    edge, a sphere's pole, has no curve and is skipped): where OCCT's
+    default-accuracy integration is exact."""
+    return (all(BRepAdaptor_Surface(f).GetType() in kinds for s in shapes for f in faces_of(s))
+            and all(BRep_Tool.Degenerated_s(e) or BRepAdaptor_Curve(e).GetType() in ANALYTIC_EDGES
+                    for s in shapes for e in edges_of(s)))
+
+
+def exact_volume(shape: TopoDS_Shape) -> float:
+    """The volume at a requested relative accuracy of `EXACT_EPS`."""
+    return volume_props(shape, exact=True).Mass()
+
+
+def volume_props(shape: TopoDS_Shape, exact: bool | None = None) -> GProp_GProps:
+    """Volume properties (`Mass()` the volume, `CentreOfMass()`): at OCCT's
+    default accuracy on an analytic shape, else to `EXACT_EPS` (above).
+    `exact` forces one or the other."""
+    props = GProp_GProps()
+    if exact is None:
+        exact = not is_analytic(shape)
+    if exact:
+        BRepGProp.VolumeProperties_s(shape, props, EXACT_EPS)
+    else:
+        BRepGProp.VolumeProperties_s(shape, props)
+    return props
+
+
+def surface_props(shape: TopoDS_Shape) -> GProp_GProps:
+    """Area properties (`Mass()` the area, `CentreOfMass()` its centre), as
+    `volume_props`: OCCT's default accuracy is off on a freeform face by
+    about as much for an area (3e-7 of a face on the filleted D shape),
+    and on a torus too (`AREA_ANALYTIC`), so such a shape is integrated to
+    `EXACT_EPS`. For areas and centres the user reads; `area` and
+    `centroid` stay fast for the kernel's own use."""
+    props = GProp_GProps()
+    if is_analytic(shape, kinds=AREA_ANALYTIC):
+        BRepGProp.SurfaceProperties_s(shape, props)
+    else:
+        BRepGProp.SurfaceProperties_s(shape, props, EXACT_EPS)
+    return props
 
 
 def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, float]:
@@ -117,12 +195,93 @@ def bounds(shape: TopoDS_Shape) -> tuple[float, float, float, float, float, floa
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
 
 
+def extent_along(shape: TopoDS_Shape, origin, n) -> tuple[float, float]:
+    """`(lo, hi)`: the least and greatest signed distance of `shape`'s
+    points from the plane through `origin` with unit normal `n`, from its
+    own geometry (the tight, optimal bounds of the shape moved into that
+    plane's coordinates, never a mesh or a tolerance). A face split by the
+    plane has `lo < 0 < hi`."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Trsf
+
+    trsf = gp_Trsf()
+    trsf.SetTransformation(gp_Ax3(gp_Pnt(*origin), gp_Dir(*n)))  # world -> the plane's coordinates
+    local = BRepBuilderAPI_Transform(shape, trsf, True).Shape()
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(local, box, False, False)
+    return box.CornerMin().Z(), box.CornerMax().Z()
+
+
 def shared_edges(keys_a, keys_b) -> list[TopoDS_Edge]:
     """Edges that lie on both face sets (by `IsSame`)."""
     b_edges = ShapeMap()
     for key in keys_b:
         TopExp.MapShapes_s(key.face, TopAbs_EDGE, b_edges)
     return [e for e in edges_of_keys(keys_a) if b_edges.Contains(e)]
+
+
+SMOOTH_ANGLE = 1e-9  # rad: two faces whose normals along their shared edge agree this closely meet smoothly
+
+
+def _normal_along(face: TopoDS_Face, edge: TopoDS_Edge, t: float):
+    """`face`'s outward unit normal at parameter fraction `t` along `edge`
+    (one of its edges), from the edge's curve on the face."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve2d
+    from OCP.BRepLProp import BRepLProp_SLProps
+
+    curve2d = BRepAdaptor_Curve2d(edge, face)
+    first, last = curve2d.FirstParameter(), curve2d.LastParameter()
+    uv = curve2d.Value(first + (last - first) * t)
+    props = BRepLProp_SLProps(BRepAdaptor_Surface(face), uv.X(), uv.Y(), 1, 1e-9)
+    if not props.IsNormalDefined():
+        return None
+    d = props.Normal()
+    sign = -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
+    return (sign * d.X(), sign * d.Y(), sign * d.Z())
+
+
+def smooth_edges(shape: TopoDS_Shape, edges) -> set:
+    """The edges among `edges` (of `shape`) whose two faces meet smoothly:
+    their outward normals agree (within `SMOOTH_ANGLE`) at both ends and
+    the middle of the edge. Such an edge is no corner (a split's crease
+    between two pieces still in one plane, a tangent join), whatever
+    continuity flag it carries. Decided by the two faces' geometry, so the
+    crease of a piece a draft tilted is a real edge again. Returned as a
+    `ShapeMap` (test with `.Contains(edge)`)."""
+    import math
+
+    from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
+
+    from aicad.kernel.history import shapes_of  # history imports this module
+
+    ancestors = AncestorMap()
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
+    out = ShapeMap()
+    for edge in edges:
+        if not ancestors.Contains(edge):
+            continue
+        faces = [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge))]
+        unique = []
+        for f in faces:
+            if not any(f.IsSame(g) for g in unique):
+                unique.append(f)
+        if len(unique) != 2:
+            continue
+        a, b = unique
+        smooth = True
+        for t in (0.0, 0.5, 1.0):
+            na, nb = _normal_along(a, edge, t), _normal_along(b, edge, t)
+            if na is None or nb is None:
+                smooth = False
+                break
+            dot = sum(x * y for x, y in zip(na, nb))
+            cross = (na[1] * nb[2] - na[2] * nb[1], na[2] * nb[0] - na[0] * nb[2], na[0] * nb[1] - na[1] * nb[0])
+            if math.atan2(math.sqrt(sum(c * c for c in cross)), dot) > SMOOTH_ANGLE:
+                smooth = False
+                break
+        if smooth:
+            out.Add(edge)
+    return out
 
 
 def pierced_at(face: TopoDS_Face, walls, point, radius: float, tol: float = 1e-6) -> bool:

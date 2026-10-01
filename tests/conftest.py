@@ -4,6 +4,12 @@ random hunt, different on every run unless `--hypothesis-seed` is given:
 
     uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz
 
+The op, loft, revolve and taper fuzz run each example in a worker process
+(`tests/kernel/fuzz_isolation.py`, which keeps the list of known OCCT crash
+classes): a native crash there is logged to `tests/kernel/fuzz_crashes.jsonl`
+and passes when known, fails when not. `AICAD_FUZZ_ISOLATE=0` runs them in
+process instead.
+
 Do not register a profile named "default": that mutates Hypothesis's built-in
 default, which every other profile then inherits (e.g. derandomize=True).
 """

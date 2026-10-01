@@ -9,7 +9,7 @@ import pytest
 from aicad.core.features import Box, Chamfer, Cylinder, Fillet, Holes, Shell
 from aicad.core.part import Part
 from aicad.core.units import mm
-from aicad.kernel import ops
+from aicad.kernel import faceops, ops, sweeps
 from aicad.kernel.evaluate import _is_derived, evaluate
 from aicad.kernel.faces import edges_of_keys
 from aicad.kernel.frames import WORLD, Frame, face_frame, mate_transform
@@ -19,7 +19,10 @@ from aicad.kernel.ops import (
 from aicad.kernel.sketch import sketch_face
 from aicad.refs.tags import Tag
 
-PRIMITIVE_ROLES = {"box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES), "extrude": {"start", "end", "side"}}
+PRIMITIVE_ROLES = {
+    "box": set(Box.ROLES), "cylinder": set(Cylinder.ROLES), "extrude": {"start", "end", "side"},
+    "tapered_prism": {"start", "end", "side"}, "revolve": {"start", "end", "side"}, "loft": {"start", "end", "side"},
+}
 
 
 def _roles(shape, feature):
@@ -48,6 +51,22 @@ def _every_op():
     pocket = sketch_face("slot", {"length": 8, "width": 4}, face_frame(top))
     runs.append(("extrude_cut", "extrude_cut", extrude_cut(base, pocket, 3, "extrude_cut")))
     runs.append(("extrude_cut", "through", extrude_cut(base, pocket, None, "through")))
+    runs.append(("tapered_prism", "tapered", sweeps.tapered_prism("tapered", sketch_face("rect", {"du": 4, "dv": 3}, WORLD), 5, 5)))
+    profile = sketch_face("polygon", {"points": [(0, 0), (4, 0), (4, 5), (0, 5)]}, Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
+    runs.append(("revolve", "turned", sweeps.revolve("turned", profile, "v", 360)))
+    runs.append(("revolve", "quarter", sweeps.revolve("quarter", profile, "v", 90)))
+    groove = sketch_face("polygon", {"points": [(-3, -5), (3, -5), (3, -2), (-3, -2)]}, Frame((15.0, 0.0, 10.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, -1.0, 0.0)))
+    runs.append(("revolve_cut", "groove", ops.revolve_cut(base, groove, "u", 90, "groove")))
+    sections = [sketch_face("rect", {"du": 6, "dv": 6}, WORLD), sketch_face("rect", {"du": 3, "dv": 3}, Frame((0.0, 0.0, 5.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))]
+    runs.append(("loft", "keyed", sweeps.loft("keyed", sections, True, keyed=True)))
+    mixed = [sections[0], sketch_face("circle", {"r": 2}, Frame((0.0, 0.0, 5.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))]
+    runs.append(("loft", "mixed", sweeps.loft("mixed", mixed, False, keyed=False)))
+    funnel = [sketch_face("rect", {"du": 8, "dv": 8}, face_frame(top)),
+              sketch_face("rect", {"du": 4, "dv": 4}, face_frame(top).moved_along(-4))]
+    runs.append(("loft_cut", "funnel", ops.loft_cut(base, funnel, False, "funnel", keyed=True)))
+    side = [("box.right", base.ref("box", "right"))]
+    runs.append(("split", "split", faceops.split_faces(base, side, Frame((0.0, 0.0, 4.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "split")))
+    runs.append(("draft", "draft", faceops.draft(base, side, 3, Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "draft")))
     return runs
 
 
@@ -55,10 +74,15 @@ def _shift():
     return mate_transform(Frame((1.0, 2.0, 3.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, -1.0)), WORLD)
 
 
+# the public ops of `faceops`, run under the role registry's names
+FACEOPS_NAMES = {"split_faces": "split", "draft": "draft"}
+
+
 def test_every_public_op_is_exercised():
     public = {
-        name for name, fn in inspect.getmembers(ops, inspect.isfunction)
-        if fn.__module__ == ops.__name__ and not name.startswith("_")
+        FACEOPS_NAMES.get(name, name) for module in (ops, sweeps, faceops)
+        for name, fn in inspect.getmembers(module, inspect.isfunction)
+        if fn.__module__ == module.__name__ and not name.startswith("_")
     }
     assert public == {name for name, _, _ in _every_op()}
 

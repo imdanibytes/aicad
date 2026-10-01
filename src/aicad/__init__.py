@@ -13,10 +13,10 @@ _LAZY = {
         "aicad.catalog",
     ),
     **dict.fromkeys(("BuildResult", "build"), "aicad._build"),
-    **dict.fromkeys(("CheckResult", "check", "fits", "max_overhang", "min_wall", "no_interference"), "aicad.checks"),
+    **dict.fromkeys(("CheckResult", "check", "fits", "gap", "max_overhang", "min_wall", "no_interference"), "aicad.checks"),
     **dict.fromkeys(("Box", "Chamfer", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
     **dict.fromkeys(("Datum",), "aicad.core.datums"),
-    **dict.fromkeys(("Extrude",), "aicad.core.features"),
+    **dict.fromkeys(("Draft", "Extrude", "Loft", "Revolve", "Split"), "aicad.core.features"),
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
     **dict.fromkeys(("Pose", "grid", "polar"), "aicad.core.pattern"),
     **dict.fromkeys(("Assembly", "Part", "joint", "mate"), "aicad.core.part"),
@@ -28,8 +28,8 @@ _LAZY = {
 
 __all__ = [
     "Angle", "Assembly", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Cylinder",
-    "Datum", "Diagnostic", "Extrude", "Fillet", "Holes", "Insert", "Length", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
-    "Pose", "Shell", "Sketch", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "grid", "inch",
+    "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "Length", "Loft", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
+    "Pose", "Revolve", "Shell", "Sketch", "Split", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
     "insert_hole", "joint", "lookup", "mate", "max_overhang", "min_wall", "mm", "no_interference", "polar", "read_project_file",
 ]
 

@@ -3,7 +3,7 @@ from collections.abc import Hashable, Iterator
 from dataclasses import dataclass
 
 from aicad.errors import AicadError
-from aicad.refs.tags import Tag, TagTable
+from aicad.refs.tags import Tag, TagTable, _is_query
 
 
 class ReferenceDiagnostic(AicadError):
@@ -41,15 +41,22 @@ class ReferenceCardinalityError(ReferenceDiagnostic):
     code = "reference-cardinality"
 
     def __init__(self, ref: Tag, expected: int | str, actual: int, cause: Hashable | None,
-                 history: tuple[Hashable, ...] = ()):
-        self.ref, self.actual, self.cause = ref, actual, cause
+                 history: tuple[Hashable, ...] = (), divided_by: Hashable | None = None):
+        self.ref, self.actual, self.cause, self.divided_by = ref, actual, cause, divided_by
         self.history = tuple(history) if history else ((cause,) if cause is not None else ())
         exact = not isinstance(expected, str)
         count = expected if exact else int(expected.removeprefix(">="))
         noun = "face" if count == 1 else "faces"
         msg = f"{ref}: expected {'' if exact else 'at least '}{count} {noun}, got {actual}"
-        if cause is not None:
-            verb = "consumed by" if actual == 0 else "split by" if exact and actual > count else "changed by"
+        split = exact and actual > count
+        if split and divided_by is not None and divided_by != cause:
+            # a split's kept crease divides the faces, not the feature that last changed them (M2b Task 6)
+            msg += f" (split by '{divided_by}', whose crease stays through later merges"
+            if cause is not None:
+                msg += f"; last changed by '{cause}'"
+            msg += ")"
+        elif cause is not None:
+            verb = "consumed by" if actual == 0 else "split by" if split else "changed by"
             msg += f" ({verb} '{cause}'"
             earlier = self.history[:-1] if self.history[-1:] == (cause,) else ()
             if earlier:
@@ -76,6 +83,7 @@ class FaceSet:
     keys: tuple[Hashable, ...]
     cause: Hashable | None
     history: tuple[Hashable, ...] = ()  # every feature that changed the count, oldest first
+    divided_by: Hashable | None = None  # a split whose kept crease divides these faces (`_divided_by`)
 
     def __len__(self) -> int:
         return len(self.keys)
@@ -85,7 +93,7 @@ class FaceSet:
 
     def one(self) -> Hashable:
         if len(self.keys) != 1:
-            raise ReferenceCardinalityError(self.ref, 1, len(self.keys), self.cause, self.history)
+            raise ReferenceCardinalityError(self.ref, 1, len(self.keys), self.cause, self.history, self.divided_by)
         return self.keys[0]
 
 
@@ -127,8 +135,27 @@ def resolve(table: TagTable, ref: Tag) -> FaceSet:
     if not table.is_known(ref):
         raise UnknownReferenceError(ref)
     history = table.history_of(ref)
-    if not history and (ref.key is None or ref.index is None):
+    if not history and _is_query(ref):
         matched = sorted((t for t in table.last_change if ref.matches(t)), key=str)
         history = _merged(table.history_of(t) for t in matched)
     cause = table.last_change.get(ref, history[-1] if history else None)
-    return FaceSet(ref, tuple(table.faces_with(ref)), cause, history)
+    keys = tuple(table.faces_with(ref))
+    return FaceSet(ref, keys, cause, history, _divided_by(table, keys) if len(keys) > 1 else None)
+
+
+# The roles of a split's pieces (`Split.ROLES`, `ops.DERIVED_ROLES["split"]`).
+_PIECE_ROLES = ("below", "above")
+
+
+def _divided_by(table: TagTable, keys) -> Hashable | None:
+    """The split whose pieces these faces are, on both sides (one face
+    carrying its plain `below` tag, another its `above`): the edge between
+    them is its crease, which no later merge removes. None when no split
+    divides them."""
+    sides: dict = {}
+    for key in keys:
+        for tag in table.faces.get(key, ()):
+            if tag.role in _PIECE_ROLES and tag.source is None and tag.key is None:
+                sides.setdefault(tag.feature, set()).add(tag.role)
+    both = [f for f, seen in sides.items() if len(seen) == 2]
+    return sorted(both, key=str)[0] if both else None

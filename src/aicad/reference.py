@@ -18,7 +18,7 @@ Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
 from aicad.core.datums import Datum
-from aicad.core.features import Box, Chamfer, Cylinder, Extrude, Fillet, Holes, Shell
+from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
 from aicad.core.placement import Placeable
 from aicad.core.sketch import Sketch
@@ -27,16 +27,30 @@ from aicad.paths import _derived_roles
 
 # The public features, in the order the reference lists them (`tests/test_reference.py` checks
 # that every feature `aicad` exports is here).
-FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Holes, Fillet, Chamfer, Shell)
+FEATURES: tuple[type[Feature], ...] = (Extrude, Box, Cylinder, Revolve, Loft, Holes, Fillet, Chamfer, Shell, Split, Draft)
 
 # What a shorthand is (spec §3.4).
 SHORTHANDS = {Box: "Extrude(Sketch.rect(dx, dy), dz)", Cylinder: "Extrude(Sketch.circle(r), h)"}
 
 # The method that names each derived role, and its arguments.
-DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)"}
+DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "below(ref)", "above": "above(ref)"}
 
 # Other methods a feature has, as the reference lists them.
-METHODS = {Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)"}
+METHODS = {
+    Extrude: "taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed",
+    Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)",
+    Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
+              "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
+              "no face; turns right-handed about the axis"),
+    Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
+           "(rect -> rect), else only side; a 2-section loft is ruled"),
+    Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
+            "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
+            "side, and a curved or non-convex face can give several"),
+    Draft: ("neutral: a datum, an origin or one planar face; each planar face tilts about the line where it meets "
+            "the neutral plane, set to angle from its normal (the pull direction); a positive angle narrows the part "
+            "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
+}
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
 _SAMPLES = {
@@ -46,7 +60,14 @@ _SAMPLES = {
 }
 
 # Keys the samples cannot say in general.
-_KEY_NOTES = {"polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)"}
+_KEY_NOTES = {
+    "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
+    "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
+             "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
+             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
+             '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
+             "sketch origin"),
+}
 
 # The default-pose frame table (spec §3.3, §5.2): (feature, role, n, u, v), for a feature on its
 # part's origin, no .on(). A datum's role is "—". `tests/kernel/test_reference_frames.py` checks
@@ -78,6 +99,10 @@ DEFAULT_FRAMES: tuple[tuple[str, str, str, str, str], ...] = (
     ("Shell", "inner(right)", "-x", "-y", "+z"),
     ("Shell", "inner(left)", "+x", "+y", "+z"),
     ("Extrude(cut=True) on a Box's top", "end", "+z", "+x", "+y"),
+    ('Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")', "start", "-y", "+x", "+z"),
+    ('Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")', "end", "-x", "-y", "+z"),
+    ("Loft(rect, rect above)", "start", "-z", "-x", "+y"),
+    ("Loft(rect, rect above)", "end", "+z", "+x", "+y"),
 )
 
 _FRAME_HEAD = ("feature", "role", "n", "u", "v")
@@ -125,7 +150,7 @@ def _roles(cls: type[Feature]) -> list[str]:
     sketch is fixed (a Box), `side[key]` where it is not (an Extrude)."""
     if cls in _SAMPLES:
         return _sample(cls).role_names()
-    return [f"{r}[key]" if r == "side" and issubclass(cls, Extrude) else r for r in cls.ROLES]
+    return [f"{r}[key]" if r == "side" and issubclass(cls, (Extrude, Revolve, Loft)) else r for r in cls.ROLES]
 
 
 def _aliases(cls: type[Feature]) -> list[tuple[str, str]]:
@@ -150,9 +175,11 @@ def _sketches() -> list[tuple[str, str, str]]:
     for name, value in vars(Sketch).items():
         if not isinstance(value, classmethod) or name.startswith("_"):
             continue
-        args, kwargs = _SAMPLES[name]
-        keys = getattr(Sketch, name)(*args, **kwargs).keys
-        text = _KEY_NOTES.get(name) or (", ".join(map(str, keys)) if keys else "none (its one side is side)")
+        text = _KEY_NOTES.get(name)
+        if text is None:
+            args, kwargs = _SAMPLES[name]
+            keys = getattr(Sketch, name)(*args, **kwargs).keys
+            text = ", ".join(map(str, keys)) if keys else "none (its one side is side)"
         out.append((name, _signature(getattr(Sketch, name), f"Sketch.{name}"), text))
     return out
 

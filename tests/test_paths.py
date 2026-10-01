@@ -355,7 +355,7 @@ def _feature_classes() -> list[type]:
 
 def _instances() -> dict[type, Feature]:
     face = Ref(Box(1 * mm, 1 * mm, 1 * mm), "top")
-    from aicad import Chamfer, Cylinder, Extrude, Sketch
+    from aicad import Chamfer, Cylinder, Draft, Extrude, Loft, Revolve, Sketch, Split, deg
     from aicad.core.features import Placed
 
     return {
@@ -367,6 +367,10 @@ def _instances() -> dict[type, Feature]:
         Chamfer: Chamfer(1 * mm, edges_of=face),
         Shell: Shell(face, 1 * mm),
         Extrude: Extrude(Sketch.rect(1 * mm, 1 * mm), 1 * mm),
+        Revolve: Revolve(Sketch.rect(1 * mm, 1 * mm), offset=-0.5 * mm),
+        Loft: Loft([Sketch.rect(1 * mm, 1 * mm), Sketch.rect(1 * mm, 1 * mm).at(0 * mm, 0 * mm, 1 * mm)]),
+        Split: Split(face, at=face),
+        Draft: Draft(face, 1 * deg, neutral=face),
     }
 
 
@@ -381,7 +385,8 @@ def test_derived_roles_match_every_derived_ref_method():
     found: dict[type, dict[str, int]] = {}
     for cls in classes:
         feature = instances[cls]
-        for name, method in inspect.getmembers(feature, inspect.ismethod):
+        callables = [(r, getattr(feature, r)) for r in type(feature).ROLES if callable(getattr(feature, r, None))]
+        for name, method in inspect.getmembers(feature, inspect.ismethod) + callables:  # a Split's below(ref)
             if name.startswith("_"):
                 continue
             required = [p for p in inspect.signature(method).parameters.values()

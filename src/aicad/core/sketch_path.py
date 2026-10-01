@@ -21,8 +21,8 @@ and `mirror()` return the `Sketch` (kind `"path"`).
   `arc_to(p, center=c)` (or `centre=c`) the arc about `c`, of the radius
   from the current point to `c`, counterclockwise unless `ccw=False`,
   through any sweep short of a full turn; `p` is projected onto that
-  circle (along the ray from `c`), and may be off it by at most 1% of the
-  radius (M2 decision, 2026-10-01, M2c Task 1).
+  circle (along the ray from `c`), and may be off it by at most 0.01mm; further
+  is `invalid-sketch` naming the point meant (M2 decision, 2026-10-01, M2c Task 1).
 - `tangent_arc_to(p)` draws the arc to `p` tangent to the segment before.
 - `fillet(r)` rounds the corner at the current point, between the segment
   before and the one after (the closing line, or segment 0 when the path
@@ -276,7 +276,7 @@ class SketchPath:
         clockwise) through any sweep short of a full turn. With `center=`,
         `p` only needs to lie on that circle: the arc ends where the circle
         meets the ray from the centre through `p`, which may move `p` by at
-        most 1% of the radius."""
+        most 0.01mm; further is `invalid-sketch`."""
         source = caller_source()
         key, name = self._key(key, source)
         given = [x is not None for x in (radius, through, center, centre)]
@@ -542,11 +542,12 @@ class SketchPath:
                 f"path {name}: arc_to center {_pair(c)} is the current point, so the arc has zero radius",
                 source=source)
         d = math.dist(p, c)
-        if abs(d - r) > 0.01 * r or d == 0:
+        if d == 0 or abs(d - r) > _ARC_TOL:
+            meant = "" if d == 0 else f"; did you mean {_pair(_add(c, _mul(_sub(p, c), r / d)))}?"
             raise InvalidSketchError(
-                f"path {name}: arc_to end {_pair(p)} is {_mm(d)} from the center {_pair(c)}, but the arc starts "
-                f"{_mm(r)} from it; an arc about a center keeps one radius (the end may be off by at most "
-                f"{_mm(0.01 * r)}, 1% of it)", source=source)
+                f"path {name}: arc_to end {_pair(p)} is {_mm(d)} from the center {_pair(c)}; radius {_mm(r)}"
+                f"{meant} (an arc about a center keeps one radius; the end may be off the circle by at most "
+                f"0.01mm)", source=source)
         b = p if d == r else _add(c, _mul(_sub(p, c), r / d))
         if math.dist(a, b) <= self._eps(a, b):
             raise InvalidSketchError(
@@ -562,6 +563,9 @@ class SketchPath:
                                      source=source)
         centre = _circumcentre(a, m, b)
         return _arc(key, name, source, a, b, centre, _cross(_sub(m, a), _sub(b, m)) > 0)
+
+
+_ARC_TOL = 0.01  # mm: an `arc_to(center=)` end this near its circle is projected onto it (8um was the friction-10 case)
 
 
 def _circumcentre(a: Point, m: Point, b: Point) -> Point:

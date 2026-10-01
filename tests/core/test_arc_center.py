@@ -1,6 +1,6 @@
 """`arc_to(p, center=c)` as recorded (M2c Task 1, friction 10): the arc
 about a stated centre, its end projected onto the circle when it is within
-1% of the radius. Pure Python; the swept geometry is in
+0.01mm of it. Pure Python; the swept geometry is in
 `tests/kernel/test_arc_center.py`. Expected values are computed here by
 vector arithmetic, never from `aicad.core.sketch_path` helpers."""
 import math
@@ -55,28 +55,31 @@ def test_a_zero_radius_is_invalid():
     assert "zero radius" in str(err)
 
 
-def test_an_end_off_the_circle_by_more_than_one_percent_is_invalid():
+def test_an_end_off_the_circle_by_more_than_a_hundredth_of_a_mm_is_invalid():
     # the arc starts 10mm from (5, 0); (12, 3) is sqrt(58) = 7.61577mm from it
     err = _invalid(lambda: Sketch.path(start=P(15, 0)).arc_to(P(12, 3), center=P(5, 0)))
     message = str(err)
-    assert "arc_to end (12, 3)mm is 7.61577mm from the center (5, 0)mm" in message
-    assert "but the arc starts 10mm from it" in message
-    assert "an arc about a center keeps one radius (the end may be off by at most 0.1mm, 1% of it)" in message
+    assert "arc_to end (12, 3)mm is 7.61577mm from the center (5, 0)mm; radius 10mm; did you mean (" in message
+    assert "an arc about a center keeps one radius" in message
+
+
+def test_a_half_percent_miss_is_refused_naming_the_point_meant():
+    err = _invalid(lambda: Sketch.path(start=P(50, 0)).arc_to(P(0, 50.45), center=P(0, 0)))
+    assert "end (0, 50.45)mm is 50.45mm from the center (0, 0)mm; radius 50mm; did you mean (0, 50)mm?" in str(err)
 
 
 def test_an_end_on_the_start_is_a_full_circle():
     err = _invalid(lambda: Sketch.path(start=P(15, 0)).arc_to(P(15, 0), center=P(5, 0)))
     assert "is a full circle: use Sketch.circle" in str(err)
-    # projected onto the start, too: (16, 0) lies 11mm from the centre, 10% off, so it is the radius error;
-    # (15.05, 0) is 0.5% off and lands on the start
-    err = _invalid(lambda: Sketch.path(start=P(15, 0)).arc_to(P(15.05, 0), center=P(5, 0)))
+    # projected onto the start, too: (15.005, 0) is 5um off and lands on the start
+    err = _invalid(lambda: Sketch.path(start=P(15, 0)).arc_to(P(15.005, 0), center=P(5, 0)))
     assert "is a full circle: use Sketch.circle" in str(err)
 
 
-def test_an_end_off_by_half_a_percent_is_projected_onto_the_circle():
+def test_an_end_a_few_microns_off_is_projected_onto_the_circle():
     c, r = (5.0, 0.0), 10.0
     angle = math.radians(70)
-    off = 1.005  # 0.5% beyond the circle
+    off = 1.0005  # 5um beyond the circle
     p = (c[0] + off * r * math.cos(angle), c[1] + off * r * math.sin(angle))
     sketch = (Sketch.path(start=P(15, 0)).arc_to(P(*p), center=P(*c), key="crown")
               .line_to(P(5, 0)).close())
@@ -90,7 +93,7 @@ def test_an_end_off_by_half_a_percent_is_projected_onto_the_circle():
 
 def test_centre_is_the_same_as_center():
     def make(**kw):
-        return (Sketch.path(start=P(15, 0)).arc_to(P(5, 10.03), key="a", **kw)
+        return (Sketch.path(start=P(15, 0)).arc_to(P(5, 10.003), key="a", **kw)
                 .line_to(P(5, 0)).close())
 
     american, british = make(center=P(5, 0)), make(centre=P(5, 0))

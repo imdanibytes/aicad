@@ -29,9 +29,11 @@ FRONT = {
 
 @pytest.fixture(autouse=True)
 def package_guides(monkeypatch):
-    """The package's own guides, whatever the environment adds."""
+    """The package's own guides, whatever the environment adds: no installed
+    add-on's entry point, no registered directory, no `AICAD_GUIDE_DIRS`."""
     monkeypatch.setattr(guides, "GUIDE_DIRS", [guides.PACKAGE_DIR])
     monkeypatch.setattr(guides, "REGISTERED", [])
+    monkeypatch.setattr(guides, "_entry_point_dirs", lambda problems=None: [])
     monkeypatch.delenv("AICAD_GUIDE_DIRS", raising=False)
     monkeypatch.delenv("AICAD_GUIDE_DIRS_ONLY", raising=False)
 
@@ -40,6 +42,7 @@ def _shipped() -> dict:
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(guides, "GUIDE_DIRS", [guides.PACKAGE_DIR])
         mp.setattr(guides, "REGISTERED", [])
+        mp.setattr(guides, "_entry_point_dirs", lambda problems=None: [])
         mp.delenv("AICAD_GUIDE_DIRS", raising=False)
         mp.delenv("AICAD_GUIDE_DIRS_ONLY", raising=False)
         return guides.load_guides(strict=True)

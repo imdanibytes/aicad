@@ -40,12 +40,15 @@ standard: a test print on your own printer settles it.
 - **Heat-set inserts** in **bosses**: a brass insert pressed in with a
   soldering iron gives a metal thread that survives many screwings. The
   boss is a cylinder round the hole; the catalog's `insert_hole(M3_HEATSET)`
-  gives the hole's diameter and depth (the designed melt-in size).
+  gives the hole's diameter (the designed melt-in size) and the insert's
+  own length as its depth, so add the extra depth yourself (below).
 - **Screws through clearance holes**: `clearance(M3)` is the ISO 273 hole
   plus the project's `[fits] clearance` allowance, so a printed hole comes
   out the right size.
-- **A lid with a lip** inside the case wall, held by screws, by friction or
-  by a snap.
+- **A lid with a lip** inside the case wall. Fasten it with screws through
+  clearance holes in the lid into inserts in corner bosses that rise to
+  the rim, or with snap features (a bump on the lip into a groove in the
+  wall); a snug lip alone only holds by friction.
 - **Snap fits**: a short cantilever with a hook at its end, printed in the
   plane of the layers so it bends along them. Across the layers it snaps.
 - **Press fits**: a pin or bearing pressed into a bore made a little small,
@@ -63,18 +66,26 @@ All typical, for a 0.4mm nozzle:
 - **Overhangs** up to 45deg from vertical print without support. Beyond
   that, add a chamfer (45deg) instead of a horizontal ledge, or turn the
   part.
-- **Bridges** (a horizontal span between two supports) print cleanly when
-  short: up to about 10mm with ordinary settings, longer with good part
-  cooling. A hole's roof in a vertical wall is a short bridge.
+- **Bridges** (a flat, horizontal span between two supports) print cleanly
+  when short: up to about 10mm with ordinary settings, longer with good
+  part cooling.
+- **Holes in an upright wall.** A round hole's top half is not a bridge: it
+  is an overhang that steepens to flat at its very top. Up to about 5mm
+  across, a round top prints fine; larger, give the hole a teardrop or a
+  pointed top (45deg sides), which prints without support. Only a flat
+  roof bridges.
 - **Holes print undersize** (the plastic flows inward): a 3mm hole prints
   about 2.8mm. `clearance()` absorbs this through the project's
   `[fits] clearance` allowance (0.2–0.3mm is typical).
-- **A boss** keeps at least 1.5mm of wall round its insert: a 7mm boss for
-  an M3 insert's 4mm hole.
+- **A boss** keeps about 2mm of wall round the insert's outside: an M3
+  insert is about 4.5–5mm across, so an 8–9mm boss. The insert's hole runs
+  about 1mm deeper than the insert, to take the plastic it displaces.
 - **A lid's lip** is 0.2–0.3mm clear of the wall on each side, so it drops
   in without forcing.
-- **Ribs** are 0.5–0.75 of the wall they stiffen, so they do not leave sink
-  marks on the far face.
+- **Ribs** are at least 2–3 perimeters thick (about 0.8–1.2mm), ideally a
+  whole number of line widths, no thicker than the wall they stiffen, and
+  never below the part's `min_wall`. (The "half the wall" rib of injection
+  moulding, against sink marks, would fail `min_wall` here.)
 - **The bed edge** gets a 0.4–0.5mm chamfer: the first layer squashes out
   (elephant's foot) and the chamfer hides it.
 - **An insert's hole stays blind**: leave at least one wall's thickness of
@@ -95,8 +106,10 @@ All typical, for a 0.4mm nozzle:
 - **The case** is a `Box`, a `Shell` opening its top, then the standoffs,
   one `Cylinder(...).on(floor).at_each(...)` pattern on the board's hole
   spacing, and the inserts as one `Holes(*insert_hole(...)).through(
-  self.standoffs.top)`. Shell first, then the rest: a `Shell` hollows the
-  whole body built before it, and a vent cut before it makes it fail.
+  self.standoffs.top)`. Shell first, then the rest: a `Shell` offsets every
+  face cut before it, so a pocket cut deeper than the wall grows a skin of
+  its own, and where two such pockets lie closer than twice the wall (a
+  row of vents) the offsets collide and the Shell fails.
 - **Hollow above a solid base with one pocket, not `Shell`.** `Shell`
   gives one skin thickness everywhere, so it would hollow a foot or a base
   too (it follows every step and chamfer). Cut one pocket down from the top
@@ -106,14 +119,17 @@ All typical, for a 0.4mm nozzle:
   `joint(self.case.board, self.pcb.mount, turn=0*deg)`. A rectangle of
   holes fits at 0 and 180deg, so say which. The lid is jointed on the rim,
   `joint(self.case.rim, self.lid.seat)`.
-- **Vents** are a `grid` pattern of `Sketch.slot` cuts through a wall:
-  `Extrude(Sketch.slot(8*mm, 2.4*mm).on(wall, turn=90*deg).at_each(grid(6,
-  1, 6*mm, 0*mm)), wall + 1*mm, cut=True)`. A cut overshoots the wall into
-  the cavity, so no face of the cut lies on a face of the body.
+- **Vents and openings** in a wall are a `grid` pattern of cuts with a
+  pointed top drawn with `Sketch.path` (45deg sides, the `pointed()` helper
+  below): `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm,
+  0*mm)), wall + 1*mm, cut=True)`. A cut overshoots the wall into the
+  cavity, so no face of the cut lies on a face of the body. Round-topped
+  slots draw `potential-overhang` warnings, and rightly so.
 - **Countersinks**: `Chamfer(d, edges_between=(plate.top, holes.wall))`.
-- **An overhang the design accepts** (a vent's top or a bore's roof that
-  prints as a short bridge) is `self.allow("potential-overhang",
-  reason="...")`: the warning stays visible, with your reason.
+- **`allow()` is for a genuine lint misfire**, not a fix: change the
+  geometry first. `self.allow("potential-overhang", reason="...")` covers
+  the whole part and every part below it, so a real overhang added later
+  is accepted too; the warning stays visible, with your reason.
 - **Faces and their u, v.** Offsets on a face run along its u and v; read
   them in `aicad help frames` (MCP: `aicad://reference/frames`). On a
   `Box`, `front` has n -y, u +x and v +z.
@@ -121,9 +137,12 @@ All typical, for a 0.4mm nozzle:
 ### A board enclosure
 
 A case for a 65 × 30mm board with an M3 hole in each corner on a
-58 × 23mm spacing: four standoffs with heat-set inserts, six vent slots in
-the front, and a lid whose lip drops inside the wall. Everything is sized
-from the board.
+58 × 23mm spacing: four standoffs with heat-set inserts, six pointed vents
+in the front, an opening for the board's USB-C socket in the left wall,
+and a lid whose lip, a 1.6mm ring, drops inside the wall. Everything is
+sized from the board. The lid here locates by its lip alone; to screw it
+down, add corner bosses with inserts up to the rim and clearance holes in
+the lid.
 
 ```toml project.toml
 [project]
@@ -145,13 +164,21 @@ density = "1.85g/cm3"
 ```python
 """A printed case for a 65 x 30mm board with an M3 hole in each corner on a
 58 x 23mm spacing: the board on four standoffs with heat-set inserts, a row of
-vent slots in the front, and a lid whose lip drops inside the wall."""
+vents in the front, an opening for the board's USB-C socket in the left wall,
+and a lid whose lip, a ring, drops inside the wall."""
 from aicad import (M3, M3_HEATSET, Assembly, Bolt, Box, Cylinder, Extrude, Holes, Insert, Length, Part, Shell, Sketch,
-                   check, clearance, deg, fits, grid, insert_hole, joint, min_wall, mm, no_interference)
+                   check, deg, fits, grid, insert_hole, joint, min_wall, mm, no_interference)
 
 
 def corners(dx, dy):
     return [(u, v) for u in (-dx / 2, dx / 2) for v in (-dy / 2, dy / 2)]
+
+
+def pointed(width, height):
+    """An opening in an upright wall: a width x height rectangle about the origin
+    with a 45deg pointed top, which prints without support (a flat top is a bridge)."""
+    w, h = width / 2, height / 2
+    return Sketch.path(start=(-w, -h)).line_to((w, -h)).line_to((w, h)).line_to((0 * mm, h + w)).line_to((-w, h)).close()
 
 
 class Pcb(Part):
@@ -166,7 +193,8 @@ class Pcb(Part):
 
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
-        self.holes = Holes(clearance(self.bolt), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
+        # the board's real 3.2mm M3 holes: it is not printed, so no clearance() allowance
+        self.holes = Holes(3.2 * mm, at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
         self.port("mount", self.holes, face=self.board.bottom, hardware=self.bolt)
 
 
@@ -175,12 +203,13 @@ class Case(Part):
 
     width: Length = 75 * mm
     depth: Length = 40 * mm
-    height: Length = 22 * mm
+    height: Length = 23 * mm
     wall: Length = 2 * mm
-    standoff: Length = 6 * mm
-    boss_d: Length = 7 * mm  # 1.5mm of wall round the insert's hole
+    standoff: Length = 7 * mm
+    boss_d: Length = 9 * mm  # about 2mm of wall round the insert's outside
     hole_dx: Length = 58 * mm
     hole_dy: Length = 23 * mm
+    socket_at: Length = 12 * mm  # the USB-C socket's centre above the bed
     insert: Insert = M3_HEATSET
 
     def build(self):
@@ -188,48 +217,55 @@ class Case(Part):
         self.cavity = Shell(self.body.top, self.wall)
         floor = self.cavity.inner(self.body.bottom)
         self.standoffs = Cylinder(self.boss_d / 2, self.standoff).on(floor).at_each(corners(self.hole_dx, self.hole_dy))
-        self.inserts = Holes(*insert_hole(self.insert)).through(self.standoffs.top)
-        # vents above the board: upright slots, each top a 2.4mm arch that prints as a short bridge
-        self.allow("potential-overhang", reason="each vent's 2.4mm-wide top prints as a short bridge")
-        self.vents = Extrude(Sketch.slot(8 * mm, 2.4 * mm).on(self.body.front, offset=(0 * mm, 3 * mm), turn=90 * deg)
+        d, length = insert_hole(self.insert)  # the catalog's depth is the insert's own length
+        self.inserts = Holes(d, length + 1 * mm).through(self.standoffs.top)  # 1mm more for the displaced plastic
+        # each cut overshoots the wall into the cavity, so no face of a cut lies on a face of the body
+        self.vents = Extrude(pointed(3 * mm, 6 * mm).on(self.body.front, offset=(0 * mm, 3 * mm))
                              .at_each(grid(6, 1, 6 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
+        socket = (0 * mm, self.socket_at - self.height / 2)  # left face: u -y, v +z, origin at its centre
+        self.usb = Extrude(pointed(10 * mm, 4 * mm).on(self.body.left, offset=socket), self.wall + 1 * mm, cut=True)
         self.port("board", self.inserts, hardware=self.insert)
         self.port("rim", self.cavity.rim)
 
     def checks(self):
         yield min_wall()
-        yield check("the insert holes stay blind", self.insert.depth < self.wall + self.standoff)
+        yield check("the insert holes stay blind over a wall-thick floor",
+                    self.wall + self.standoff - (self.insert.depth + 1 * mm) >= self.wall)
 
 
 class Lid(Part):
-    """A plate with a lip that drops inside the case wall; printed plate down."""
+    """A plate with a lip, a ring, that drops inside the case wall; printed plate down."""
 
     width: Length = 75 * mm
     depth: Length = 40 * mm
     thickness: Length = 2 * mm
     wall: Length = 2 * mm
     gap: Length = 0.3 * mm  # lip to wall, each side
-    lip: Length = 3 * mm
+    lip_depth: Length = 3 * mm
+    lip_wall: Length = 1.6 * mm  # four lines at 0.4mm
 
     def build(self):
-        inset = 2 * (self.wall + self.gap)
+        w, d = self.width - 2 * (self.wall + self.gap), self.depth - 2 * (self.wall + self.gap)
         self.plate = Box(self.width, self.depth, self.thickness)
-        self.lip_ = Box(self.width - inset, self.depth - inset, self.lip).on(self.plate.top)
+        self.lip = Box(w, d, self.lip_depth).on(self.plate.top)
+        inside = Sketch.rect(w - 2 * self.lip_wall, d - 2 * self.lip_wall)
+        self.lip_pocket = Extrude(inside.on(self.lip.top), self.lip_depth, cut=True)  # a ring, not a slab
         self.port("seat", self.plate.top)
 
 
 class Enclosure(Assembly):
     wall: Length = 2 * mm
     gap: Length = 3 * mm  # board edge to inner wall
-    standoff: Length = 6 * mm
+    standoff: Length = 7 * mm
     headroom: Length = 12 * mm  # above the board
 
     def build(self):
         self.pcb = Pcb()
         width, depth = self.pcb.width + 2 * (self.gap + self.wall), self.pcb.depth + 2 * (self.gap + self.wall)
-        height = self.wall + self.standoff + self.pcb.thickness + self.headroom
-        self.case = Case(width=width, depth=depth, height=height, wall=self.wall, standoff=self.standoff,
-                         hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy)
+        board_top = self.wall + self.standoff + self.pcb.thickness
+        self.case = Case(width=width, depth=depth, height=board_top + self.headroom, wall=self.wall,
+                         standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
+                         socket_at=board_top + 1.6 * mm)  # a USB-C socket's centre, about 1.6mm above the board
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
         joint(self.case.board, self.pcb.mount, turn=0 * deg)  # a rectangle fits at 0 or 180deg: say which
         joint(self.case.rim, self.lid.seat)
@@ -304,7 +340,7 @@ __main_part__ = Holder
 - `no_interference(self.lid, self.case)` and `no_interference(self.lid,
   self.pcb)`: the lid's lip clears the wall and the board's components.
 - `check()` for what aicad does not measure, with the rule in its name:
-  `check("the insert holes stay blind", insert.depth < wall + standoff)`,
+  `check("the insert holes stay blind over a wall-thick floor", ...)`,
   `check("solid floor", floor >= 2*mm)`.
 - `aicad measure parts/holder.py "distance(holder.pocket.end,
   holder.body.start)"` is the floor's thickness.

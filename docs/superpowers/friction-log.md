@@ -88,3 +88,12 @@ What was easy:
 - The picture frame is finally four parts: two part patterns of one `Rail`, turned into place. The mitres met first time and `no_interference` passed.
 - `Sketch.path(...).mirror("v")` drew the 60E1 rail section from its drawing in ten steps. Each face's key (`side[crown]`, `side[gauge]`) made the gauge and contact measurements direct.
 - A parent reading its children's parameters (`rail.crown`, `wheel.CONE`) let the display compute the contact height from the parts, not from copies of their numbers.
+
+## 2026-10-01: M2c design guides (src/aicad/guides/woodwork-casework.md, fdm-enclosures.md)
+
+Writing the guides' bookcase and board enclosure (M2c Task 5 and its fix round). Both build clean and read as the conventional designs. These points slowed it down.
+
+19. **No mirror placement.** A bookcase's right side is the left side's mirror image: its back rebate must stay at the back once it faces inward, and a turn about z moves it to the front. The guide spells the pair as `RightSide(Side)` with a class constant `HAND = -1` that flips the rebate's offset. It works, but the text part tree shows `left` and `right` with the same parameters, so nothing says one is the other's mirror.
+    - **Fix:** a mirror placement (`Side().at(x, 0*mm, mirror="x")`, or `.mirrored("yz")`), shown as such in the tree.
+20. **`feature-failed: shell thickness=2mm failed` gives no cause.** A row of six 3mm-wide vents on a 6mm pitch, cut 3mm into a solid box before a 2mm `Shell`, fails with only that line. Cut 1.5mm deep (less than the wall), or one vent alone, it builds. The Shell offsets each pocket's faces too, and the offsets of neighbouring pockets collide; the message says none of that, so the fix (Shell first, then the cuts) came from trial and error.
+    - **Fix:** name the faces whose offsets failed, and hint "a feature cut before the Shell runs deeper than the wall: cut it after the Shell".

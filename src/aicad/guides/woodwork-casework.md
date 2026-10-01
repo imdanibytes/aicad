@@ -25,7 +25,7 @@ its end:
   at named heights;
 - a **back** fixed into the sides, which stops the case racking (folding
   into a parallelogram). A case with no back needs another brace: a fixed
-  shelf housed deep, a rail, or a diagonal.
+  shelf glued into its dados, a rail, or a diagonal.
 
 The sides and posts run full height, and the shelves sit at levels you
 name. Never build a tall piece as leg segments stacked between shelves, and
@@ -75,14 +75,15 @@ outside faces stay plumb.
   face. Its edges show the plies, so they are usually lipped or banded.
 - **MDF** holds screws poorly in its edges: use confirmat screws, cam
   fittings or glued dados, and keep shelves short (below). It has no grain,
-  so it does not move with the seasons.
+  so it moves much less than solid wood, mostly in its thickness, but it
+  does move with the seasons: do not fit it tight between solid parts.
 
 ## Rules of thumb
 
 All typical, for indoor furniture:
 
 - **Shelf spans for books** (a loaded shelf, small visible sag):
-  - 19mm softwood (pine): up to about 750mm between supports;
+  - 18–19mm softwood (pine): up to about 750mm between supports;
   - 18mm plywood: up to about 800mm;
   - 18mm MDF: up to about 600mm, because MDF creeps (it sags further
     under a load it carries for months).
@@ -90,24 +91,29 @@ All typical, for indoor furniture:
   Longer spans need a thicker board, a hardwood or a front lipping set on
   edge, or a support in the middle. **aicad has no sag check yet** (spec
   §10 "Later"), so state the span rule as a `check()` (In aicad, below).
-- **A dado** is about a third of the side's thickness deep: 6mm in an 18mm
-  side. Deeper weakens the side; shallower holds the shelf poorly.
-- **A back** is 6–12mm plywood, set in a rebate as deep as the back is
-  thick, so it sits flush with the sides' back edges, and about half the
-  side's thickness wide. A 6mm back braces a bookcase; a cabinet that
-  hangs on a wall or carries a heavy load takes 12mm.
+- **A dado** runs about a third of the side's thickness into the side: 6mm
+  into an 18mm side. Further in weakens the side; less holds the shelf
+  poorly.
+- **A back** is 6–12mm plywood, set in a rebate that runs in from the
+  side's back edge as far as the back is thick (6mm for a 6mm back), so it
+  sits flush with the back edges, and about half the side's thickness into
+  the side (9mm into an 18mm side). A 6mm back braces a bookcase; a cabinet
+  that hangs on a wall or carries a heavy load takes 12mm.
 - **Wood movement.** Solid wood moves across its grain with the seasons,
   about 1% of its width (a 500mm wide top moves about 5mm), and hardly at
   all along it. So a solid top is fixed to its apron with buttons or
   figure-8 fasteners that let it slide, never glued or screwed tight all
-  round; a solid panel floats in its groove; a frame's rebate leaves the
-  glass and backing 1–2mm of play.
+  round; a solid panel floats in its groove.
+- **A frame's rebate** leaves the glass and backing 1–2mm of play overall.
+  That is fitting play, so glass cut to a tolerance drops in, not room for
+  wood movement (the frame's rails move across their narrow width, very
+  little).
 - **A tenon** is about a third of the stock's thickness: a 7–8mm tenon on
   a 22mm rail. Its shoulders hide the mortise.
-- **A sliding lid.** Its groove is about a third of the wall's thickness
-  deep; the lid's tongue is 0.5–1mm thinner than the groove is wide, and
-  stops 1–2mm short of the groove's bottom on each side, so it slides when
-  the wood swells.
+- **A sliding lid.** Its groove runs about a third of the wall's thickness
+  into the wall. For a snug slide the lid's tongue is about 0.2–0.4mm
+  thinner than the groove is wide. Swelling is across the lid's width, so
+  the tongue stops 1–2mm short of the groove's bottom on each side.
 - **CNC in wood.** A router bit leaves its radius in every inside corner. A
   square tenon or panel will not seat in a pocket with round corners, so
   cut **dog-bones** (a hole of the bit's diameter at each inside corner, as
@@ -169,9 +175,10 @@ class Leg(Part):
 
 ### A bookcase with housed shelves
 
-Two 18mm pine sides running floor to top, three shelves housed in 6mm
-dados, a top in a rebate across the sides' ends, and a 6mm plywood back in
-a rebate along each side's back edge. The `gap` checks prove each shelf end
+Two 18mm pine sides running floor to top, three shelves housed in dados
+6mm into the sides, a top in a rebate across the sides' ends, and a 6mm
+plywood back in a rebate along each side's back edge (6mm in from the back
+edge, 9mm into the side). The `gap` checks prove each shelf end
 sits in its housing.
 
 ```toml project.toml
@@ -200,9 +207,9 @@ class Side(Part):
     depth: Length = 280 * mm
     board: Length = 18 * mm
     kick: Length = 70 * mm  # floor to the bottom shelf
-    dado: Length = 6 * mm  # a third of the side's thickness
-    back: Length = 6 * mm  # the rebate is as deep (from the back edge) as the back is thick
-    rebate: Length = 9 * mm  # and half the side's thickness wide
+    dado: Length = 6 * mm  # into the side: a third of its thickness
+    back: Length = 6 * mm  # the back rebate runs this far in from the back edge: the back's thickness
+    rebate: Length = 9 * mm  # and the rebates run this far into the side: half its thickness
 
     def build(self):
         self.panel = Extrude(Sketch.rect(self.board, self.depth), self.height)
@@ -307,8 +314,8 @@ class Rail(Part):
     length: Length = 300 * mm  # along the outer edge, mitre tip to mitre tip
     width: Length = 30 * mm
     thickness: Length = 20 * mm
-    rebate_width: Length = 10 * mm
-    rebate_depth: Length = 8 * mm
+    rebate_width: Length = 10 * mm  # in from the inner edge
+    rebate_depth: Length = 8 * mm  # into the rail from its back
 
     def build(self):
         l, b = self.length, self.width
@@ -327,7 +334,7 @@ class Rail(Part):
 class Frame(Assembly):
     picture_width: Length = 210 * mm
     picture_height: Length = 297 * mm
-    play: Length = 2 * mm  # glass to rebate wall, overall: room for the oak to move
+    play: Length = 2 * mm  # glass to rebate walls, overall: fitting play so the glass drops in
     rail: Length = 30 * mm
     rebate: Length = 10 * mm
 

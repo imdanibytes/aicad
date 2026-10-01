@@ -40,7 +40,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume_props
-from aicad.kernel.lint import _tight_bounds, overhangs, thin_walls
+from aicad.kernel.lint import OVERHANG_MARGIN, _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
 
@@ -262,18 +262,20 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
 
 def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResult:
     """The steepest downward face off the plate, over every body in the
-    subtree, each as modelled and on its own plate, leaving out a round top
-    or underside no wider than `max_round_top`, as the lint does. No
-    downward face measures 0deg."""
+    subtree, each as modelled and on its own plate, leaving out a round that
+    prints (`max_round_top`): the lint's own `overhangs` reading against the
+    check's limit, so the two agree face for face. No downward face
+    measures 0deg."""
     limit = decl.a if decl.a is not None else profile.max_overhang
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
-        for found in overhangs(shape, profile.print_direction, -1.0, profile.max_round_top.value):
+        for found in overhangs(shape, profile.print_direction, limit.value, profile.max_round_top.value,
+                               everything=True):
             if found.angle > steepest:
                 steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
     measured = Quantity(steepest, "angle")
-    if steepest > limit.value + 1e-6:
+    if steepest > limit.value + OVERHANG_MARGIN:
         return _result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "
                        "(heuristic: ignores bridges/supports)", measured, expected, location=location)
     return _result(node, decl, PASS, f"steepest overhang is {measured}", measured, expected, location=location)

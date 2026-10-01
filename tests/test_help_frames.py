@@ -137,6 +137,7 @@ def broken(tmp_path, monkeypatch):
     (tmp_path / "extra" / "good.md").write_text(GOOD)
     (tmp_path / "extra" / "README.md").write_text("# Guides\n")
     monkeypatch.setenv("AICAD_GUIDE_DIRS", os.pathsep.join([str(tmp_path / "extra"), str(tmp_path / "gone")]))
+    monkeypatch.setenv("AICAD_GUIDE_DIRS_ONLY", "1")  # these only: the index's column width is theirs
     return tmp_path
 
 

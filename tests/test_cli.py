@@ -127,7 +127,8 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
         "  enclosure.lid  thickness=2mm  1 port",
         "  enclosure.pcb  thickness=1.6mm  1 port",
     ]
-    assert lines[-1].startswith("ok — ")
+    assert lines[-2].startswith("ok — ")
+    assert lines[-1] == "guides: aicad://guides/fdm-enclosures"
 
 
 def test_build_json_is_the_build_result(enclosure, capsys):
@@ -157,7 +158,8 @@ def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--override", "wal=3mm")
     assert code == 1
     assert "did you mean enclosure.wall" in out
-    assert out.splitlines()[-1].startswith("FAILED — 1 error")
+    assert out.splitlines()[-2].startswith("FAILED — 1 error")
+    assert out.splitlines()[-1] == "guides: aicad://guides/fdm-enclosures"
 
 
 def test_a_failed_build_still_shows_the_partial_tree(mixed, capsys):

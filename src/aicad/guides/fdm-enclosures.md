@@ -106,10 +106,11 @@ All typical, for a 0.4mm nozzle:
 - **The case** is a `Box`, a `Shell` opening its top, then the standoffs,
   one `Cylinder(...).on(floor).at_each(...)` pattern on the board's hole
   spacing, and the inserts as one `Holes(*insert_hole(...)).through(
-  self.standoffs.top)`. Shell first, then the rest: a `Shell` offsets every
-  face cut before it, so a pocket cut deeper than the wall grows a skin of
-  its own, and where two such pockets lie closer than twice the wall (a
-  row of vents) the offsets collide and the Shell fails.
+  self.standoffs.top)`. Shell first, then the rest: a pocket cut before the
+  `Shell` and deeper than the wall grows a skin of its own (a shallower one
+  thins the wall there instead), and where two such pockets lie within
+  about twice the wall of each other (a row of vents) the offsets collide
+  and the Shell fails.
 - **Hollow above a solid base with one pocket, not `Shell`.** `Shell`
   gives one skin thickness everywhere, so it would hollow a foot or a base
   too (it follows every step and chamfer). Cut one pocket down from the top
@@ -123,8 +124,13 @@ All typical, for a 0.4mm nozzle:
   pointed top drawn with `Sketch.path` (45deg sides, the `pointed()` helper
   below): `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm,
   0*mm)), wall + 1*mm, cut=True)`. A cut overshoots the wall into the
-  cavity, so no face of the cut lies on a face of the body. Round-topped
-  slots draw `potential-overhang` warnings, and rightly so.
+  cavity, so no face of the cut lies on a face of the body. A round top
+  wider than about 5mm draws `potential-overhang`, rightly; a narrower one
+  prints fine, so its warning is a misfire (a pointed top avoids both). The
+  point's sides sit exactly on the usual 45deg limit: with a stricter
+  `max_overhang`, make the point steeper. The lint does not catch a large
+  round `Holes` through an upright wall (it reads one normal per curved
+  face), so apply the teardrop rule by design.
 - **Countersinks**: `Chamfer(d, edges_between=(plate.top, holes.wall))`.
 - **`allow()` is for a genuine lint misfire**, not a fix: change the
   geometry first. `self.allow("potential-overhang", reason="...")` covers
@@ -222,6 +228,8 @@ class Case(Part):
         # each cut overshoots the wall into the cavity, so no face of a cut lies on a face of the body
         self.vents = Extrude(pointed(3 * mm, 6 * mm).on(self.body.front, offset=(0 * mm, 3 * mm))
                              .at_each(grid(6, 1, 6 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
+        # the opening admits the plug's metal shell, not its moulding: the socket must reach to within about
+        # 1mm of the outside face (or overhang the board edge), or the plug cannot seat
         socket = (0 * mm, self.socket_at - self.height / 2)  # left face: u -y, v +z, origin at its centre
         self.usb = Extrude(pointed(10 * mm, 4 * mm).on(self.body.left, offset=socket), self.wall + 1 * mm, cut=True)
         self.port("board", self.inserts, hardware=self.insert)

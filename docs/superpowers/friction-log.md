@@ -33,7 +33,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
      - absolute placement (item 1), so the model can follow the design order;
      - new primitives: chamfer, taper/draft on a face, loft between two profiles, and sketch + extrude/revolve (already in §10 "Later").
    - **Priority:** high. "Taper the bottom of the leg" is an ordinary request an AI will get, and the vocabulary for it is missing.
-   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`tests/fixtures/projects/m2a_bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
+   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`examples/bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
 
 8. **Structure followed what the tool could express, not the material's conventions.** I stacked a leg segment per shelf because `.on(face)` made that easy, not by design choice. The natural structure depends on material and process:
    - solid wood: continuous posts, shelves in dados or on cleats;
@@ -46,7 +46,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
      - MCP **prompts**, plus a Claude Code skill: a design workflow of choose the material and process, then the structure, then model, then check.
      - Build replies point to the guides for each part's declared process and material.
      - The evals measure it: the same task with and without guides, scored on whether the structure suits the stated material, not only whether it builds.
-   - **Status:** **Fixed** in M2c: the design guides, the MCP resources and prompts, and the pointers in build replies (M2c Tasks 3–5). The with/without-guides comparison of the evals is 1e's. The re-run's 8 of 12 (`practice/m2/REPORT.md`) shows the remaining misses come from guidance not reaching the agent when it decides, which M2d takes up.
+   - **Status:** **Partly addressed in M2c (guides, resources, pointers); open, carried to M2d.** M2c built the design guides, the MCP resources and prompts, and the pointers in build replies (M2c Tasks 3–5). The with/without-guides comparison of the evals is 1e's. The re-run's 8 of 12 (`practice/m2/REPORT.md`) shows the remaining misses come from guidance not reaching the agent when it decides, which M2d takes up.
 
 What was easy:
 - Params and a `build()` loop read like the object.
@@ -164,7 +164,7 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
     - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
 37. **`Holes(at=)` does not take `polar`, and one hole cannot be measured.** The pipe flange's bolt circle was written as four points; `bolts[0]` is refused and `.center` gives the axis, so the PCD was measured through a bbox.
     - **Fix:** `Holes(at=polar(n, radius))`, and a single-instance `bbox` or `center` for a pattern's hole.
-    - **Status:** open (the pattern-instance `bbox` is 15).
+    - **Status:** open, carried to M2d (`bbox(drilled.holes[0])` is still `unknown-path`; item 15 fixed the pattern-instance `bbox` only).
 38. **One pattern instance cannot differ.** The picture frame's rails needed a subclass to vary one of them.
     - **Fix:** a per-instance override on a pattern (`rails[2].set(...)`), or a documented subclass idiom.
     - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.

@@ -1,0 +1,12 @@
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+
+[fits]
+clearance = "0.3mm"
+press = "-0.1mm"

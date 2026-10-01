@@ -1,0 +1,8 @@
+# A pillow block for a 608 bearing, milled from 6061 aluminium.
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+[fits]
+clearance = "0.3mm"
+press = "-0.1mm"   # the bearing seat: fit(BEARING_608, "press") is the 22mm outer ring less this

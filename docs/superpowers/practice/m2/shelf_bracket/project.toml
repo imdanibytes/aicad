@@ -1,0 +1,5 @@
+# A shelf bracket in sintered nylon (PA12): SLS needs no supports, so the gusset
+# and the slotted legs print in any orientation.
+[project]
+process = "sls"
+material = "nylon"

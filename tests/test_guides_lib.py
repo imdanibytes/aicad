@@ -15,7 +15,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "guides"
 @pytest.fixture(autouse=True)
 def fixture_guides(monkeypatch):
     monkeypatch.setattr(guides, "GUIDE_DIRS", [FIXTURE.resolve()])
+    monkeypatch.setattr(guides, "REGISTERED", [])
     monkeypatch.delenv("AICAD_GUIDE_DIRS", raising=False)
+    monkeypatch.delenv("AICAD_GUIDE_DIRS_ONLY", raising=False)
 
 
 GOOD = """+++
@@ -100,7 +102,7 @@ def test_the_fault_is_named(tmp_path):
         "missing key": "missing summary",
         "extra key": "unknown key author",
         "name not the stem": "'other'",
-        "processes not a list": "processes must be a list of strings",
+        "processes not a list": "processes must be a list of non-empty strings",
         "body not the title": "# Good guide",
     }
     for fault, words in cases.items():
@@ -132,7 +134,9 @@ def test_register_dir_adds_a_directory_once(tmp_path):
     guides.register_dir(tmp_path / "addon")
     guides.register_dir(tmp_path / "addon")
     guides.register_dir(str(tmp_path / "addon" / ".." / "addon"))
-    assert guides.GUIDE_DIRS == [FIXTURE.resolve(), (tmp_path / "addon").resolve()]
+    guides.register_dir(FIXTURE)  # already a guide directory
+    assert guides.REGISTERED == [(tmp_path / "addon").resolve()]
+    assert guides.guide_dirs() == [FIXTURE.resolve(), (tmp_path / "addon").resolve()]
     assert list(guides.load_guides()) == ["alpha", "beta", "good", "topic"]
 
 
@@ -273,3 +277,222 @@ def test_project_blocks_pairs_each_building_block_with_its_project():
         ("second = 2\n", '[project]\nprocess = "fdm"\n'),
         ("third = 3\n", '[project]\nprocess = "none"\n'),
     ]
+
+
+# --- fix round 1: reading, names, the matching path, discovery, the cache, fences ---------------------
+
+
+def test_a_byte_order_mark_is_fine(tmp_path):
+    path = tmp_path / "good.md"
+    path.write_bytes(b"\xef\xbb\xbf" + GOOD.encode())
+    assert guides.read_guide(path).name == "good"
+
+
+def test_a_file_that_is_not_utf8_is_a_guide_error_naming_it(tmp_path):
+    path = tmp_path / "good.md"
+    path.write_bytes(GOOD.replace("Body.", "Caf\xe9.").encode("latin-1"))
+    with pytest.raises(GuideError) as caught:
+        guides.read_guide(path)
+    assert str(caught.value).startswith(f"{path}: is not UTF-8 text")
+
+
+def test_a_file_that_cannot_be_read_is_a_guide_error_naming_it(tmp_path):
+    path = tmp_path / "good.md"
+    with pytest.raises(GuideError) as caught:
+        guides.read_guide(path)
+    assert str(caught.value).startswith(f"{path}: cannot be read")
+
+
+def test_only_files_are_read(tmp_path):
+    (tmp_path / "extra" / "x.md").mkdir(parents=True)
+    _write(tmp_path / "extra", "good", GOOD)
+    guides.register_dir(tmp_path / "extra")
+    assert list(guides.load_guides()) == ["alpha", "beta", "good", "topic"]
+
+
+@pytest.mark.parametrize("name", ["Good", "-good", "good_guide", "go od", "gööd"])
+def test_a_name_must_be_a_slug(tmp_path, name):
+    text = GOOD.replace('name = "good"', f'name = "{name}"')
+    with pytest.raises(GuideError, match="must be a slug"):
+        guides.parse_guide(text, tmp_path / f"{name}.md")
+
+
+@pytest.mark.parametrize("key", ["processes", "materials"])
+def test_an_empty_string_in_a_list_is_refused(tmp_path, key):
+    text = GOOD.replace(f"{key} = ", f'{key} = [""] #')
+    with pytest.raises(GuideError, match=f"{key} must be a list of non-empty strings"):
+        guides.parse_guide(text, tmp_path / "good.md")
+
+
+def _broken(directory: Path) -> Path:
+    """A guide directory with a README without front matter, a Latin-1
+    file, a directory named `x.md` and one good guide `good`."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "README.md").write_text("# Guides\n\nThese are guides.\n")
+    (directory / "latin.md").write_bytes(GOOD.replace("good", "latin").replace("Body.", "Caf\xe9.")
+                                         .encode("latin-1"))
+    (directory / "x.md").mkdir()
+    _write(directory, "good", GOOD)
+    return directory
+
+
+def test_the_matching_path_skips_a_bad_guide_and_reports_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(_broken(tmp_path / "broken")))
+    tree = {"kind": "part", "process": {"value": "fdm"}, "material": {"value": "pla"}, "children": []}
+    uris, problems = guides.pointers(tree)
+    assert uris == ["aicad://guides/alpha", "aicad://guides/good"]
+    assert [(Path(p.path).name, p.code) for p in problems] == [("README.md", "bad-request"),
+                                                                ("latin.md", "bad-request")]
+    assert "a guide starts with front matter" in problems[0].message
+    assert "is not UTF-8 text" in problems[1].message
+    assert guides.matching(tree) == uris
+    with pytest.raises(GuideError, match="README.md"):  # the strict path still refuses
+        guides.load_guides()
+
+
+def test_the_matching_path_ignores_unknown_keys(tmp_path):
+    _write(tmp_path / "newer", "good", MALFORMED["extra key"])
+    guides.register_dir(tmp_path / "newer")
+    tree = {"kind": "part", "process": {"value": "fdm"}, "material": {"value": None}, "children": []}
+    assert guides.pointers(tree) == (["aicad://guides/alpha", "aicad://guides/good"], [])
+    with pytest.raises(GuideError) as caught:
+        guides.load_guides()
+    assert "unknown key author" in str(caught.value) and str(tmp_path / "newer" / "good.md") in str(caught.value)
+
+
+def test_on_a_duplicate_name_the_first_directory_wins(tmp_path):
+    second = _write(tmp_path / "second", "alpha",
+                    GOOD.replace('"good"', '"alpha"').replace("Good guide", "Alpha 2").replace('["fdm"]', '["sls"]'))
+    guides.register_dir(tmp_path / "second")
+    tree = {"kind": "part", "process": {"value": "sls"}, "material": {"value": None}, "children": []}
+    uris, problems = guides.pointers(tree)
+    assert uris == []  # the second alpha (sls) is skipped
+    first = FIXTURE.resolve() / "alpha.md"
+    assert [str(p) for p in problems] == [
+        f"{second}: two guides named 'alpha': {first} and {second}; {second} is skipped (the first directory wins)"]
+    with pytest.raises(GuideError) as caught:
+        guides.guide("alpha")
+    assert str(first) in str(caught.value) and str(second) in str(caught.value)
+
+
+def test_a_none_tree_reads_no_guide(tmp_path, monkeypatch):
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(_broken(tmp_path / "broken")))
+    assert guides.pointers(None) == ([], [])
+
+
+def test_guide_loads_the_named_guide_alone(tmp_path):
+    guides.register_dir(_broken(tmp_path / "broken"))
+    assert guides.guide("good").title == "Good guide"
+    assert guides.guide("alpha").name == "alpha"
+    with pytest.raises(GuideError) as caught:
+        guides.guide("latin")
+    assert not isinstance(caught.value, guides.UnknownGuideError) and "not UTF-8" in str(caught.value)
+    with pytest.raises(guides.UnknownGuideError) as caught:
+        guides.guide("nope")
+    assert str(caught.value) == "no guide named 'nope' (guides: alpha, beta, good, topic)"
+
+
+def test_an_environment_entry_that_is_not_a_directory_is_reported(tmp_path, monkeypatch):
+    missing, a_file = tmp_path / "missing", tmp_path / "file.md"
+    a_file.write_text(GOOD)
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", f"{missing}{__import__('os').pathsep}{a_file}")
+    assert guides.guide_dirs() == [FIXTURE.resolve()]
+    assert guides.env_notes() == [
+        f"{missing}: AICAD_GUIDE_DIRS names it, but it is not a directory (skipped)",
+        f"{a_file}: AICAD_GUIDE_DIRS names it, but it is not a directory (skipped)"]
+    problems = []
+    guides.guide_dirs(problems)
+    assert [str(p) for p in problems] == guides.env_notes()
+
+
+def test_guide_dirs_only_replaces_the_directories(tmp_path, monkeypatch):
+    _write(tmp_path / "only", "good", GOOD)
+    guides.register_dir(tmp_path / "only")
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(tmp_path / "only"))
+    monkeypatch.setenv("AICAD_GUIDE_DIRS_ONLY", "1")
+    assert guides.guide_dirs() == [(tmp_path / "only").resolve()]
+    assert list(guides.load_guides()) == ["good"]
+
+
+def _addon(site: Path, dist: str, package: str, entries: dict[str, str]) -> None:
+    """A fake installed distribution in `site` whose `aicad.guides` entry
+    points are `entries`, and a package `package` whose `__init__` raises
+    (so a test sees it was never imported), with `guides/good.md`."""
+    info = site / f"{dist}-0.1.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {dist}\nVersion: 0.1\n")
+    (info / "entry_points.txt").write_text(
+        "[aicad.guides]\n" + "".join(f"{name} = {value}\n" for name, value in entries.items()))
+    (site / package).mkdir()
+    (site / package / "__init__.py").write_text("raise RuntimeError('an add-on was imported')\n")
+    _write(site / package / "guides", "good", GOOD)
+
+
+def test_entry_points_come_after_the_package_and_before_registered_and_the_environment(tmp_path, monkeypatch):
+    import sys
+
+    site = tmp_path / "site"
+    _addon(site, "zeta_addon", "zeta_addon", {"zeta": "zeta_addon.guides", "aaa": "zeta_addon"})
+    monkeypatch.syspath_prepend(str(site))
+    _write(tmp_path / "registered", "other", GOOD.replace('"good"', '"other"'))
+    guides.register_dir(tmp_path / "registered")
+    _write(tmp_path / "env", "third", GOOD.replace('"good"', '"third"'))
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(tmp_path / "env"))
+    assert guides.guide_dirs() == [FIXTURE.resolve(), (site / "zeta_addon").resolve(),  # "aaa" sorts first
+                                   (site / "zeta_addon" / "guides").resolve(), (tmp_path / "registered").resolve(),
+                                   (tmp_path / "env").resolve()]
+    assert list(guides.load_guides()) == ["alpha", "beta", "good", "other", "third", "topic"]
+    assert "zeta_addon" not in sys.modules
+
+
+def test_an_entry_point_that_names_no_package_is_refused_or_reported(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    _addon(site, "bad_addon", "bad_addon", {"gone": "no_such_package.guides", "attr": "bad_addon:guides"})
+    monkeypatch.syspath_prepend(str(site))
+    with pytest.raises(GuideError) as caught:
+        guides.guide_dirs()
+    assert str(caught.value).startswith("entry point attr: the aicad.guides entry point names 'bad_addon:guides'")
+    problems = []
+    assert guides.guide_dirs(problems) == [FIXTURE.resolve()]
+    assert [p.path for p in problems] == ["entry point attr", "entry point gone"]
+    assert "'no_such_package' is not an installed package" in str(problems[1])
+
+
+def test_parsed_guides_are_cached_until_a_file_changes(tmp_path, monkeypatch):
+    path = _write(tmp_path / "cached", "good", GOOD)
+    guides.register_dir(tmp_path / "cached")
+    reads = []
+    real = guides._read
+    monkeypatch.setattr(guides, "_read", lambda p: reads.append(p.name) or real(p))
+    guides._CACHE.clear()
+    guides.load_guides()
+    guides.load_guides()
+    tree = {"kind": "part", "process": {"value": "fdm"}, "material": {"value": None}, "children": []}
+    guides.matching(tree)
+    assert sorted(reads) == ["alpha.md", "beta.md", "good.md", "topic.md"]
+    path.write_text(GOOD.replace("Good guide", "Better guide"))
+    __import__("os").utime(path, ns=(1, 1))  # a different mtime, whatever the clock's resolution
+    assert guides.guide("good").title == "Better guide"
+    assert sorted(reads) == ["alpha.md", "alpha.md", "beta.md", "beta.md", "good.md", "good.md", "topic.md",
+                             "topic.md"]
+
+
+def test_tilde_fences_and_what_is_not_a_fence():
+    text = ("~~~python\nx = 1\n```\n~~~\n"
+            "```inline``` code at line start\n"
+            "    ```python\n    indented code\n"
+            "   ```text\n   three spaces\n   ```\n")
+    assert code_blocks(text) == [CodeBlock("python", "", "x = 1\n```\n", 1),
+                                 CodeBlock("text", "", "three spaces\n", 8)]
+
+
+def test_an_info_string_with_a_backtick_opens_no_fence():
+    assert code_blocks("``` a`b\nx\n") == []
+
+
+def test_an_unclosed_fence_names_its_file(tmp_path):
+    with pytest.raises(GuideError) as caught:
+        code_blocks("~~~python\nx = 1\n```\n", tmp_path / "g.md")
+    assert str(caught.value) == f"{tmp_path / 'g.md'}: unclosed code fence at line 1"
+    with pytest.raises(GuideError, match="g.md: unclosed"):
+        project_blocks("```python\n", "g.md")

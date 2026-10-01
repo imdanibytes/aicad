@@ -35,8 +35,9 @@ to design guides (`"guides"` in the JSON); no other command prints it.
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`); 2 for a usage error (argparse's own, a missing `mcp` extra,
-or `aicad guide` of a name no guide has).
+<message>`), or `aicad guide` meets a guide file that does not load; 2 for
+a usage error (argparse's own, a missing `mcp` extra, or `aicad guide` of a
+name no guide has).
 
 Importing this module never loads the kernel or OCP: the building modules
 are imported by the commands that need them, so `aicad mcp serve` stays
@@ -157,13 +158,12 @@ def cmd_build(args) -> int:
     if isinstance(built, int):
         return built
     result, _, root, _ = built
-    reply = result.to_dict()
     if args.json:
-        _print_json(reply)
+        _print_json(result.to_dict())
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root))
-        line = guides_line(reply["guides"])
+        line = guides_line(result.guides or [])
         if line is not None:
             print(line)
     return 0 if result.ok else 1
@@ -273,13 +273,21 @@ def cmd_help(args) -> int:
 
 
 def cmd_guide(args) -> int:
-    from aicad.guides import GuideError, guide_text, index_text
+    """The strict load: an unknown name is bad usage (2); any other fault
+    of the guides it reads (a broken install) is 1. An `AICAD_GUIDE_DIRS`
+    entry that is not a directory is a note on stderr."""
+    from aicad.guides import GuideError, UnknownGuideError, env_notes, guide_text, index_text
 
+    for note in env_notes():
+        print(f"aicad guide: note: {note}", file=sys.stderr)
     try:
         text = guide_text(args.name) if args.name else index_text()
-    except GuideError as err:
+    except UnknownGuideError as err:
         print(f"aicad guide: {err}", file=sys.stderr)
         return 2
+    except GuideError as err:
+        print(f"aicad guide: {err}", file=sys.stderr)
+        return 1
     print(text)
     return 0
 

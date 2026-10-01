@@ -21,7 +21,10 @@ PRACTICE = Path(__file__).parent / "fixtures" / "projects" / "m2b_practice"
 @pytest.fixture(autouse=True)
 def fixture_guides(monkeypatch):
     monkeypatch.setattr(guides, "GUIDE_DIRS", [FIXTURE])
-    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(FIXTURE))  # the worker's own guides (it inherits the environment)
+    monkeypatch.setattr(guides, "REGISTERED", [])
+    # the worker's guides (it inherits the environment): the fixtures only, not the package's or an add-on's
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", str(FIXTURE))
+    monkeypatch.setenv("AICAD_GUIDE_DIRS_ONLY", "1")
 
 
 # --- matching ---------------------------------------------------------------------------------------
@@ -187,3 +190,96 @@ def test_the_mcp_build_ends_with_the_guides_line(practice, capsys):
         assert result.content[0].text.split("\n")[-1] == "guides: aicad://guides/beta"
     finally:
         client.close()
+
+
+# --- a bad guide never breaks a reply (fix round 1) -------------------------------------------------------
+
+
+GOOD = """+++
+name = "good"
+title = "Good guide"
+summary = "One sentence."
+processes = ["none"]
+materials = ["oak"]
++++
+# Good guide
+"""
+
+
+@pytest.fixture
+def broken(tmp_path, monkeypatch) -> Path:
+    """`AICAD_GUIDE_DIRS` adds a directory with a README without front
+    matter, a Latin-1 file, a directory named `x.md` and a good guide, and a
+    missing directory."""
+    directory = tmp_path / "broken"
+    directory.mkdir()
+    (directory / "README.md").write_text("# Guides\n\nThese are guides.\n")
+    (directory / "latin.md").write_bytes(GOOD.replace("good", "latin").replace("One", "Caf\xe9").encode("latin-1"))
+    (directory / "x.md").mkdir()
+    (directory / "good.md").write_text(GOOD)
+    import os
+
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", os.pathsep.join([str(FIXTURE), str(directory), str(tmp_path / "gone")]))
+    return directory
+
+
+def _bad_guides(diagnostics: list[dict]) -> list[tuple[str, str, str]]:
+    return [(d["level"], Path(d["path"]).name, d["message"].split(" (")[0]) for d in diagnostics
+            if d["code"] == "bad-guide"]
+
+
+BAD = [("warning", "README.md", "a guide starts with front matter: a first line +++, TOML, then a line +++"),
+       ("warning", "latin.md", "is not UTF-8 text"),
+       ("warning", "gone", "AICAD_GUIDE_DIRS names it, but it is not a directory")]
+
+
+def test_a_cli_build_succeeds_with_a_warning_per_bad_guide(practice, broken, capsys):
+    code, out = _run(capsys, "build", "parts/picture_frame.py", "--json")
+    reply = json.loads(out)
+    assert code == 0 and reply["ok"] is True
+    assert sorted(_bad_guides(reply["diagnostics"])) == sorted(BAD)
+    assert reply["guides"] == ["aicad://guides/beta", "aicad://guides/good"]
+
+    code, out = _run(capsys, "build", "parts/picture_frame.py")
+    lines = out.rstrip("\n").split("\n")
+    assert code == 0 and lines[-1] == "guides: aicad://guides/beta, aicad://guides/good"
+    assert lines[-2].startswith("ok — ") and "3 warnings" in lines[-2]
+    assert sum("bad-guide" in line for line in lines) == 3
+    assert any(f"{broken / 'README.md'}  warning  bad-guide" in line for line in lines)
+
+
+def test_aicad_test_succeeds_with_bad_guides(practice, broken, capsys):
+    (practice / "parts" / "fails.py").unlink()
+    code, out = _run(capsys, "test", str(practice), "--json")
+    reply = json.loads(out)
+    assert code == 0 and reply["ok"] is True
+    for entry in reply["parts"]:
+        assert sorted(_bad_guides(entry["result"]["diagnostics"])) == sorted(BAD)
+
+
+def test_the_worker_replies_with_bad_guides(practice, broken):
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.client import WorkerClient
+    from aicad.mcp_server import AicadTools
+
+    client = WorkerClient(timeout=120)  # started after the fixture set AICAD_GUIDE_DIRS
+    try:
+        tools = AicadTools(client)
+        result = anyio.run(lambda: tools.build(file="parts/picture_frame.py"))
+        assert not result.is_error and result.structured_content["ok"] is True
+        assert sorted(_bad_guides(result.structured_content["diagnostics"])) == sorted(BAD)
+        assert result.content[0].text.split("\n")[-1] == "guides: aicad://guides/beta, aicad://guides/good"
+        for call in (lambda: tools.inspect(file="parts/picture_frame.py"),
+                     lambda: tools.measure(file="parts/picture_frame.py", expr="volume(picture_frame)"),
+                     lambda: tools.export(file="parts/picture_frame.py", format="step")):
+            result = anyio.run(call)
+            assert not result.is_error, result.content[0].text
+            assert "error" not in result.structured_content, result.structured_content
+    finally:
+        client.close()
+
+
+def test_matching_reads_a_value_of_any_type():
+    assert matching(part(["fdm"], {"a": 1})) == []  # an unknown-process build's partial tree

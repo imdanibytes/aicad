@@ -37,9 +37,9 @@ from functools import lru_cache
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, _overrides, _stage
-from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, Diagnostic, format_result, sort_diagnostics
+from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
-from aicad.guides import matching
+from aicad.guides import matching, pointers
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
@@ -63,7 +63,11 @@ class BuildResult:
     `tree` is the recorded part tree (`aicad.tree.part_tree`), partial when
     recording failed; None only when no part was ever constructed (a
     loading error). `profile` is the profile it was built under (None for
-    a result made by hand); `measure`'s `mass()` reads its materials."""
+    a result made by hand); `measure`'s `mass()` reads its materials.
+    `guides` is the URIs of the design guides the tree points to, which
+    `build()` sets (with a `bad-guide` warning for each guide that does not
+    load, `_with_guides`); None for a result made by hand, whose `to_dict()`
+    matches its tree then."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -72,6 +76,7 @@ class BuildResult:
     root: str | os.PathLike | None = None
     tree: dict | None = field(default=None, repr=False)
     profile: Profile | None = field(default=None, repr=False)
+    guides: list[str] | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -98,7 +103,7 @@ class BuildResult:
             "tree": self.tree,
             "profile": ({"process": self.profile.process, "material": self.profile.material}
                         if self.profile is not None else None),
-            "guides": matching(self.tree),
+            "guides": list(self.guides) if self.guides is not None else matching(self.tree),
         }
 
     def __str__(self) -> str:
@@ -208,8 +213,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
             raise
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
-        return BuildResult(None, [diagnostic, *_deprecations(part)], [], stats, tree=part_tree(part, profile),
-                           profile=profile)
+        return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
+                                        tree=part_tree(part, profile), profile=profile))
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -229,8 +234,18 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     gapped = {str(port) for c in checks for port in c.ports}
     diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
-    return BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                       tree=part_tree(part, profile, evaluated_placements(built)), profile=profile)
+    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
+                                    tree=part_tree(part, profile, evaluated_placements(built)), profile=profile))
+
+
+def _with_guides(result: BuildResult) -> BuildResult:
+    """Set `result.guides` from its tree (`aicad.guides.pointers`, which
+    never raises) and add a `bad-guide` warning for each guide file or
+    directory that could not be read: its path, and the fault. A broken
+    guide never breaks a build reply."""
+    result.guides, problems = pointers(result.tree)
+    result.diagnostics += [Diagnostic(WARNING, "bad-guide", err.path or "guides", err.message) for err in problems]
+    return result
 
 
 def _deprecations(part: Part) -> list[Diagnostic]:

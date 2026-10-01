@@ -109,3 +109,82 @@ def test_the_guides_ship_as_package_data():
     shipped = sorted(p.name[:-3] for p in files.iterdir() if p.name.endswith(".md"))
     assert sorted(guides.load_guides()) == shipped
     assert guides.GUIDE_DIRS[0] == guides.PACKAGE_DIR
+
+
+# --- aicad guide's exit codes with a broken file (fix round 1) ----------------------------------------
+
+
+GOOD = """+++
+name = "good"
+title = "Good guide"
+summary = "One sentence."
+processes = ["none"]
+materials = []
++++
+# Good guide
+
+Body.
+"""
+
+
+@pytest.fixture
+def broken(tmp_path, monkeypatch):
+    """`AICAD_GUIDE_DIRS`: a good guide, a README without front matter and a
+    missing directory."""
+    import os
+
+    (tmp_path / "extra").mkdir()
+    (tmp_path / "extra" / "good.md").write_text(GOOD)
+    (tmp_path / "extra" / "README.md").write_text("# Guides\n")
+    monkeypatch.setenv("AICAD_GUIDE_DIRS", os.pathsep.join([str(tmp_path / "extra"), str(tmp_path / "gone")]))
+    return tmp_path
+
+
+def test_a_broken_file_elsewhere_does_not_stop_a_good_guide(broken, capsys):
+    assert main(["guide", "good"]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == "# Good guide\n\nBody.\n"
+    assert captured.err == (f"aicad guide: note: {broken / 'gone'}: AICAD_GUIDE_DIRS names it, but it is not a "
+                            "directory (skipped)\n")
+
+
+def test_a_broken_install_exits_1(broken, capsys):
+    assert main(["guide", "README"]) == 1
+    assert f"aicad guide: {broken / 'extra' / 'README.md'}: a guide starts with front matter" in capsys.readouterr().err
+    assert main(["guide"]) == 1  # the index reads every guide
+    captured = capsys.readouterr()
+    assert captured.out == "" and f"{broken / 'extra' / 'README.md'}: a guide starts" in captured.err
+
+
+def test_an_unknown_name_still_exits_2_with_a_broken_file_elsewhere(broken, capsys):
+    assert main(["guide", "nope"]) == 2
+    assert "aicad guide: no guide named 'nope' (guides: " in capsys.readouterr().err
+
+
+def test_a_wheel_ships_the_guides(tmp_path):
+    """A wheel built from a copy of the project (with a probe guide) holds
+    `aicad/guides/*.md` (hatchling ships package data). Skipped without
+    `uv`, or when the build backend is not available offline."""
+    import shutil
+    import subprocess
+    import zipfile
+    from pathlib import Path
+
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not on PATH")
+    repo = Path(__file__).resolve().parents[1]
+    copy = tmp_path / "project"
+    copy.mkdir()
+    for name in ("pyproject.toml", "README.md", "LICENSE"):
+        shutil.copy(repo / name, copy / name)
+    shutil.copytree(repo / "src", copy / "src", ignore=shutil.ignore_patterns("__pycache__"))
+    (copy / "src" / "aicad" / "guides" / "probe-guide.md").write_text("+++\n+++\n")
+    done = subprocess.run([uv, "build", "--wheel", "--offline", "-o", str(tmp_path / "dist"), str(copy)],
+                          capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0 and ("offline" in done.stderr or "network" in done.stderr.lower()):
+        pytest.skip(f"the build backend is not available offline: {done.stderr.strip()[-200:]}")
+    assert done.returncode == 0, done.stderr
+    (wheel,) = (tmp_path / "dist").glob("*.whl")
+    names = zipfile.ZipFile(wheel).namelist()
+    assert "aicad/guides/__init__.py" in names and "aicad/guides/probe-guide.md" in names

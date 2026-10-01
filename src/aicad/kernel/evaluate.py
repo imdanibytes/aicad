@@ -33,8 +33,8 @@ from aicad.kernel.frames import (
     spacing_text, turn_fits, turn_text, turns_text,
 )
 from aicad.kernel.ops import (
-    DERIVED_ROLES, _instance_named, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet, fuse, holes,
-    loft_cut, moved, revolve_cut, shell,
+    DERIVED_ROLES, _instance_named, _note_tool, _overlapping_groups, chamfer, compound, extrude, extrude_cut, fillet,
+    fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
@@ -71,7 +71,11 @@ class Built:
     `body` is (`frame_of` finds any datum, origin or face in the tree).
     `roles` holds, by `(feature, index)`, the normal of every face role each
     feature produced when it was applied, in the part's own axes
-    (`record_roles`): what scoped selectors choose from. `placed_by`
+    (`record_roles`): what scoped selectors choose from. `tools` holds, by
+    `(feature, index)`, the axis-aligned boxes of the tools each feature
+    fused or cut (one per tool), in the part's own frame (`placement` maps
+    them to the world), so `bbox()` of a feature measures what it
+    contributed (M2c Task 1 fix rounds 1 and 2). `placed_by`
     holds, by child name, how this part placed each placed child (the §4.3
     placement record, `placement_of`)."""
 
@@ -84,6 +88,7 @@ class Built:
     roles: dict = field(default_factory=dict)
     placed_by: dict[str, dict] = field(default_factory=dict)
     notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
+    tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -198,6 +203,7 @@ class Built:
             self.roles,
             self.placed_by,
             self.notes,
+            self.tools,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -692,6 +698,7 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
                 continue
             new = _placed_frames(extrude(feature, sf, feature.depth, index=index, taper=feature.taper), feature, frame,
                                  feature.depth, "start", "end", index)
+            _note_tool(feature, index, new.shape)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
         except KernelOpError as err:
@@ -718,6 +725,7 @@ def _fuse_batch(feature: Feature, body: TaggedShape | None, tools: list[TaggedSh
     joined to `body` as one at a time joins them (`_apply_batch`)."""
     for tool in tools:  # each instance's own roles, before a fuse merges its start away
         record_roles(roles, tool, feature)
+        _note_tool(feature, next(iter(tool.table.all_tags())).index, tool.shape)
     # Instances that touch or overlap each other are fused one at a time, in index order, as
     # the reference does: where their faces meet, the order decides which faces a coplanar
     # merge joins (and so which tags a piece carries). Every other instance touches only the
@@ -774,6 +782,7 @@ def _apply_revolve(feature: Revolve, body: TaggedShape | None, datums: dict, rol
                 body = revolve_cut(body, sf, feature.axis, feature.angle, feature, offset=feature.offset, index=index)
                 continue
             new = _revolved(feature, sf, index)
+            _note_tool(feature, index, new.shape)
             record_roles(roles, new, feature)
             body = new if body is None else fuse(body, new, feature)
         except KernelOpError as err:
@@ -798,6 +807,7 @@ def _apply_loft(feature: Loft, body: TaggedShape | None, datums: dict, roles: di
     if feature.cut:
         return loft_cut(body, sections, feature.ruled, feature, keyed=feature.keyed)
     new = sweeps.loft(feature, sections, feature.ruled, keyed=feature.keyed)
+    _note_tool(feature, None, new.shape)
     record_roles(roles, new, feature)
     return new if body is None else fuse(body, new, feature)
 
@@ -1303,30 +1313,36 @@ def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: D
 
 
 def _own_body(part: Part) -> LocalBody:
-    """`part`'s own features, run in timeline order: its local body, and the
-    frames of its datums, each computed when the timeline reaches it."""
+    """`part`'s own features, run in timeline order: its local body, the
+    frames of its datums, each computed when the timeline reaches it, and
+    the boxes of each feature's tools (`ops.tool_boxes`)."""
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}
     notes: list = []
+    tools: dict = {}
     hook = on_feature.get()
-    for feature in part.features:
-        if isinstance(part, Assembly):
-            continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
-        if hook is not None:
-            hook(feature)
-        try:
-            if isinstance(feature, Datum):
-                frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
-                datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
-            else:
-                body = _apply(feature, body, datums, roles, notes)
-                if body is not None:
-                    body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
-                record_roles(roles, body, feature)
-        except ReferenceDiagnostic as err:
-            raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
-    return LocalBody(body, datums, roles, tuple(notes))
+    token = tool_boxes.set(tools)
+    try:
+        for feature in part.features:
+            if isinstance(part, Assembly):
+                continue  # only datums, evaluated with the placements (`evaluate`), as one may use a child's port
+            if hook is not None:
+                hook(feature)
+            try:
+                if isinstance(feature, Datum):
+                    frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
+                    datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
+                else:
+                    body = _apply(feature, body, datums, roles, notes)
+                    if body is not None:
+                        body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
+                    record_roles(roles, body, feature)
+            except ReferenceDiagnostic as err:
+                raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
+    finally:
+        tool_boxes.reset(token)
+    return LocalBody(body, datums, roles, tuple(notes), tools)
 
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
@@ -1361,7 +1377,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     if not hit:
         local = _own_body(part)
         if local.body is not None:
-            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes)
+            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools)
         if key is not None:
             cache.store(part, key, local)
     return local
@@ -1390,7 +1406,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     else:
         _memo = {} if _memo is None else _memo
         local = _cached_body(part, cache, stats, _memo)
-    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes))
+    built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes),
+                  tools=dict(local.tools))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):

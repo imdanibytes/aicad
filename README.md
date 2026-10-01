@@ -2,7 +2,7 @@
 
 AI-native parametric CAD in Python, on OpenCascade. Each part says how it is made (3D printed, sintered, CNC machined, or nothing in particular) and what of, so one assembly can mix printed, milled and wooden parts.
 
-A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for the part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export and the hardware catalog.
+A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. An assembly is a class too: its `build()` assigns child parts and places them. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for each part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON, and it points to the design guides for the processes and materials it uses. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export, the hardware catalog and the guides.
 
 The design is in [docs/superpowers/specs/2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md).
 
@@ -39,11 +39,12 @@ class Bracket(Part):
         yield check("fits the printer bed", self.width < 200 * mm)
 
 
-print(build(Bracket()))
-print(build(Bracket(wall=0.5 * mm)))
+if __name__ == "__main__":
+    print(build(Bracket()))
+    print(build(Bracket(wall=0.5 * mm)))
 ```
 
-`clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. `process = "fdm"` makes the printing lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) apply; without it, and with no project default, only the checks you ask for would catch the thin wall. The second build is too thin:
+`clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. `process = "fdm"` makes the printing lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) apply; without it, and with no project default, only the checks you ask for would catch the thin wall. Run as a script (`python bracket.py`), the second build is too thin:
 
 ```
 ok — 2 checks passed
@@ -53,15 +54,83 @@ bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+
 FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
 
-**Features.** `Box` and `Cylinder` add material; `Holes(d, depth=None, at=[(u, v)]).through(face)` drills (through, or blind with a `depth`); `Fillet(r, ...)` rounds and `Chamfer(d, ...)` bevels edges, picked by `edges_of=face` or `edges_between=(a, b)`; `Shell(openings, thickness)` hollows. A countersink is a chamfer on a hole's rim: `Chamfer(1 * mm, edges_between=(self.plate.top, self.holes.wall))`. `holes.wall` is the wall of every hole in that `Holes` feature, so this countersinks them all: use one `Holes` per group of holes to treat alike. A fillet's or chamfer's faces are `self.round.faces`, or `self.round.between(a, b)` for the one that replaced the a|b edge. A query's `tag=` glob matches these paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, and `tag=*chamfer*` finds nothing unless a feature is named that way, so give features meaningful names.
+`aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the guide for the part's process: `guides: aicad://guides/fdm-enclosures`.
 
-**Face frames.** `.on(face, offset=(u, v))` and `Holes(at=[(u, v)])` measure from the face's centre along its frame. n is the outward normal; u is to your right as you face the face, and v is up (world +Z; world +Y for a horizontal face). So on a box's `top`, u is +x and v is +y; on its `bottom`, u is −x. Role names follow the feature's placed orientation, not the world: a box placed `.on(x.bottom)` hangs down, so its `top` points down (−z) and its `bottom` is fused into `x`. `aicad inspect` shows both: a face gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists which way each of its faces points (`face shelf.foot1.top  n -z`). The spec (§5.2) has the table for every role.
+## An assembly
 
-The examples are fuller:
+A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`.
 
-- [examples/wall_bracket.py](examples/wall_bracket.py) is a single file, with catalog screws and heat-set inserts.
-- [examples/enclosure/](examples/enclosure/) is a project: a case with standoffs and blind insert holes, a lipped lid, and a PCB mated in. Its checks use `fits` and `no_interference`. The case and lid are printed in PETG; the PCB is bought in (`process = "none"`, FR4).
-- [examples/bookshelf/](examples/bookshelf/) is furniture: pine boards on four legs, 1.6m tall. Its project declares `process = "none"`, so the printing lints (a build volume, overhangs) stay quiet.
+```toml project.toml
+[project]
+process = "fdm"
+material = "petg"
+```
+
+```python
+"""A pen pot standing in a desk tray: two printed parts, the tray placed with
+.at() and the pot jointed to the tray's floor, so it moves with the tray."""
+from aicad import Assembly, Extrude, Length, Part, Sketch, deg, gap, joint, min_wall, mm, no_interference
+
+
+class Tray(Part):
+    width: Length = 120 * mm
+    depth: Length = 80 * mm
+    floor: Length = 3 * mm
+    rim: Length = 6 * mm  # the walls' height above the floor
+    wall: Length = 2 * mm
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(self.width, self.depth), self.floor + self.rim)
+        inside = Sketch.rect(self.width - 2 * self.wall, self.depth - 2 * self.wall)
+        self.pocket = Extrude(inside.on(self.body.end), self.rim, cut=True)
+        self.port("seat", self.pocket.end)  # the floor's top: n +z, u +x, v +y, at its centre
+        self.port("end_wall", self.pocket.side["-u"])  # the inside of the -x wall
+
+    def checks(self):
+        yield min_wall()
+
+
+class Pot(Part):
+    radius: Length = 20 * mm
+    height: Length = 90 * mm
+    wall: Length = 2 * mm
+
+    def build(self):
+        self.body = Extrude(Sketch.circle(self.radius), self.height)
+        inside = Sketch.circle(self.radius - self.wall)
+        self.hollow = Extrude(inside.on(self.body.end), self.height - self.wall, cut=True)
+        self.port("foot", self.body.start)
+        self.port("side", self.body.side)
+
+
+class DeskSet(Assembly):
+    def build(self):
+        self.tray = Tray().at(0 * mm, 0 * mm, turn=90 * deg)  # its long side runs front to back
+        self.pot = Pot()
+        joint(self.tray.seat, self.pot.foot, offset=(-30 * mm, 0 * mm, 0 * mm))  # along the tray's own u
+
+    def checks(self):
+        yield gap(self.pot.side, self.tray.end_wall, at_least=5 * mm, at_most=10 * mm)
+        yield no_interference(self.pot, self.tray)
+
+
+__main_part__ = DeskSet
+```
+
+The `toml project.toml` block is the project the file lives in (below). The joint's offset is in the tray's own frame, so turning the tray takes the pot with it. Ports are how an assembly names a child's faces: `self.tray.seat`, not `self.tray.pocket.end`. Ports and params share one namespace: `self.port("floor", ...)` in `Tray` is refused (`duplicate-name`), since `floor` is a param. So in the assembly `self.tray.floor` is always the param, 3mm, and `joint(self.tray.floor, ...)` or `.on(self.tray.floor)` says so: `tray.floor is a parameter of tray (3mm), not a face or port`. Several copies of a part are one pattern, `Pot().at_each([...])` (the bookshelf's posts).
+
+**Face frames.** `.on(face, offset=(u, v))`, `Holes(at=[(u, v)])` and a joint's offset measure from the face's centre along its frame. n is the outward normal; v is the part's +z projected onto the face (its +y when the face is horizontal), and u = v × n, to your right as you face the face. So on a box's `top`, u is +x and v is +y; on its `bottom`, u is −x; on its `front`, u is +x and v is +z. Role names follow the feature's placed orientation, not the world: a box placed `.on(x.bottom)` hangs down, so its `top` points down (−z). `aicad help frames` has the rules, and `aicad help features` the default-pose frames of the common roles. `aicad inspect` shows both: a face gives its frame (`frame  origin (0, 120, 18)mm  n +z  u +x  v +y`) and a feature lists which way each of its faces points (`face shelf.foot1.top  n -z`).
+
+## The examples
+
+Each is built clean in CI (`tests/test_m2c_examples.py`), and each follows a design guide.
+
+- [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket. An L of two `Extrude`s braced by a gusset drawn on a `Datum.frame` square to x, catalog screws either side of it into the wall, heat-set inserts for the shelf in the base's outer face. Printed base down, mounted the other way up, so the gusset is under the shelf. Follows `fdm-enclosures`. [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
+- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, and the bought-in PCB jointed onto the standoffs by its hole pattern; checks with `fits` and `no_interference`. PETG, the board FR4 (`process = "none"`). Follows `fdm-enclosures`. [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
+- [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall. Four pine posts, one part pattern, tapered at the foot with `Split` and `Draft`; five shelves on `Datum.offsets` levels; a plywood back jointed to a datum. `process = "none"`, so no printing lint runs. Follows `woodwork-casework`. [iso](docs/images/m2c/bookshelf-iso.png)
+- [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`. Follows `fdm-enclosures`. [iso](docs/images/m2c/knob-iso.png)
+
+The guides themselves build fuller pieces: a housed bookcase and a mitred frame (`woodwork-casework`), a vented board enclosure and a desk holder (`fdm-enclosures`).
 
 ## A project
 
@@ -69,7 +138,7 @@ The examples are fuller:
 my-enclosure/
   project.toml      # the default process and material, the printer ([fdm]), fits, materials
   parts/
-    enclosure.py    # one top-level part per file; plain imports between files
+    enclosure.py    # one top-level part or assembly per file; plain imports between files
     pcb.py
   out/              # renders and exports (gitignore it)
   .aicad/cache/     # the build cache (gitignore it)
@@ -88,6 +157,10 @@ material = "petg"
 min_wall = "1.2mm"
 build_volume = ["220mm", "220mm", "250mm"]
 
+[fits]                 # allowances: clearance() adds clearance; fit(d, "press") adds press
+clearance = "0.3mm"
+press = "-0.1mm"
+
 [materials.fr4]        # add to, or override, the built-in materials
 density = "1.85g/cm3"
 ```
@@ -96,8 +169,14 @@ density = "1.85g/cm3"
 
 A part can set its own `process` and `material` as class attributes. A part that sets neither inherits its nearest ancestor's, and then the project's. Each part is linted for its own process, and `mass()` uses each part's own material:
 
+```toml project.toml
+[project]
+process = "none"
+material = "oak"
+```
+
 ```python
-from aicad import Box, Part, mm
+from aicad import Assembly, Box, Part, mm
 
 
 class Panel(Part):  # no process or material: inherited, or the project's
@@ -115,17 +194,17 @@ class PrintedPanel(Panel):
     material = "petg"
 
 
-class Kit(Part):
+class Kit(Assembly):  # three parts side by side
     def build(self):
-        self.metal = MilledPanel()
+        self.metal = MilledPanel().at(-90 * mm, 0 * mm)
         self.printed = PrintedPanel()
-        self.veneer = Panel()
+        self.veneer = Panel().at(90 * mm, 0 * mm)
 
 
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build points to the guide for each process and material it uses:
 
 ```
 $ aicad build parts/kit.py
@@ -135,23 +214,91 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
+guides: aicad://guides/fdm-enclosures, aicad://guides/woodwork-casework
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
+  kind assembly
   process none (project default)  material oak 0.75g/cm³ (project default)
   part kit.metal (MilledPanel)  parts/kit.py:9
+    kind part  placed at (-90, 0, 0)mm turn 0deg
     process cnc (own)  material aluminium_6061 2.7g/cm³ (own)
     feature kit.metal.sheet (Box)  parts/kit.py:6
   part kit.printed (PrintedPanel)  parts/kit.py:14
+    kind part  unplaced (on the owner's origin)
     process fdm (own)  material petg 1.27g/cm³ (own)
     feature kit.printed.sheet (Box)  parts/kit.py:6
   part kit.veneer (Panel)  parts/kit.py:4
+    kind part  placed at (90, 0, 0)mm turn 0deg
     process none (project default)  material oak 0.75g/cm³ (project default)
     feature kit.veneer.sheet (Box)  parts/kit.py:6
 $ aicad measure parts/kit.py "mass(kit)"
-mass(kit) = 13.5936g  at (0, 0, 0.3)
+mass(kit) = 13.5936g  at (-37.1822, 0, 0.3)
 ```
 
 The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm³; `pa12` is the same entry; FDM PA6 is about 1.14g/cm³, so define your own), `aluminium_6061`, `steel`, `stainless_316`, `pine`, `oak` and `plywood`. A part with no material named anywhere is the project's anonymous material, shown as `default` (`[material] density`, PLA's 1.24g/cm³ unless set). An unknown process or material stops the build (`unknown-process`, `unknown-material`). Checks you ask for, such as `min_wall()`, run whatever the process.
+
+## Modelling
+
+A shape is a **sketch** placed on a face or a datum, then an operation on it:
+
+- **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`). `Sketch.rect` (and `Box`) has square corners: a rounded rectangle is a path with `.fillet(r)` at each corner and `.close(fillet=r)` at the start (`rounded()` below).
+- **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(d, depth=None, at=[(u, v)]).through(face)`, `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
+- **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
+- **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance.
+- **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
+- **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance.
+- **Measuring**: `aicad measure` takes paths and functions: `knob.bore.side[arc].diameter` (a flat face whose outline is one circle has a `diameter` too), `distance(a, b)`, `mass(x)`, and `bbox(x)` of a part, or of a feature, an instance or a pattern for what it contributes (`bbox(knob.ribs[0])`).
+
+A countersink is a chamfer on a hole's rim: `Chamfer(1 * mm, edges_between=(self.plate.top, self.holes.wall))`. `holes.wall` is the wall of every hole in that `Holes` feature, so this countersinks them all: use one `Holes` per group of holes to treat alike. A query's `tag=` glob matches paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, so give features meaningful names. The table below is `aicad help features`.
+
+**A stepped, tapered profile with rounded corners** is a ruled `Loft` through sections on `Datum.offsets` levels, one section per level where the profile turns. Every section is the same kind of sketch (here each a `rounded()` path), so the loft's sides keep their keys. Assign the datums to `self` (an inline `Datum` is refused) and index them, `self.levels[i]`. The foot of a Gridfinity bin is one, a 45deg step, a vertical, a 45deg step, with its corners rounded; the numbers below are the standard's (a bin is 41.5mm square on a 42mm grid, 3.75mm corner radius), because a baseplate made to it must take the foot, and its corner radii matter as much as its widths:
+
+```toml project.toml
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+min_wall = "1.2mm"
+```
+
+```python
+"""A Gridfinity-style foot: a ruled loft through four rounded rectangles on four
+levels, bottom up, then a slab with the same rounded outline above it."""
+from aicad import Datum, Extrude, Length, Loft, Part, Sketch, check, min_wall, mm
+
+
+def rounded(width, depth, r):
+    """A width x depth rectangle about the origin, its corners rounded to r."""
+    u, v = width / 2, depth / 2
+    return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
+            .line_to((-u, v)).fillet(r).close(fillet=r))
+
+
+# the profile, bottom up: each level's height and its inset from the outline (Gridfinity)
+PROFILE = [(0 * mm, 2.95 * mm), (0.8 * mm, 2.15 * mm), (2.6 * mm, 2.15 * mm), (4.75 * mm, 0 * mm)]
+
+
+class Foot(Part):
+    size: Length = 41.5 * mm  # the 42mm grid less 0.5mm
+    radius: Length = 3.75 * mm  # the outline's corner radius; each section's is this less its inset
+    slab: Length = 2 * mm
+
+    def build(self):
+        self.levels = Datum.offsets(self.origin, [h for h, _ in PROFILE])
+        self.foot = Loft([rounded(self.size - 2 * inset, self.size - 2 * inset, self.radius - inset)
+                          .on(self.levels[i]) for i, (_, inset) in enumerate(PROFILE)], ruled=True)
+        self.body = Extrude(rounded(self.size, self.size, self.radius).on(self.foot.end), self.slab)
+
+    def checks(self):
+        yield min_wall()
+        yield check("the bottom section's corners stay round", self.radius - PROFILE[0][1] > 0 * mm)
+
+
+__main_part__ = Foot
+```
+
+For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](docs/images/m2c/foot-iso.png)
 
 <!-- features:start -->
 ## Features
@@ -179,6 +326,7 @@ Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or 
 | `Datum.offset(plane, h)` |
 | `Datum.offsets(plane, hs)` |
 | `Datum.frame(ref=None, at=(0*mm, 0*mm, 0*mm), normal="+z", turn=0*deg)` |
+| `Datum.axial(axis="+z", *, at=(0*mm, 0*mm, 0*mm), turn=0*deg)` |
 
 | sketch | keys (`side[key]`) |
 |---|---|
@@ -187,7 +335,7 @@ Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or 
 | `Sketch.slot(length, width)` | +u, -u, +v, -v |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
-| `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), .tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
+| `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or .arc_to(p, center=c), .tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 
 Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y, z=0*mm, turn=0*deg)`, `.at_each(poses)`.
 
@@ -198,6 +346,12 @@ Default-pose frames (on the part's origin, no `.on()`):
 | `origin` | — | `+z` | `+x` | `+y` |
 | `Datum.offset(origin, h)` | — | `+z` | `+x` | `+y` |
 | `Datum.frame(normal="+y")` | — | `+y` | `-x` | `+z` |
+| `Datum.axial("+z")` | — | `-y` | `+x` | `+z` |
+| `Datum.axial("-z")` | — | `+y` | `+x` | `-z` |
+| `Datum.axial("+x")` | — | `-z` | `+y` | `+x` |
+| `Datum.axial("-x")` | — | `+z` | `+y` | `-x` |
+| `Datum.axial("+y")` | — | `+z` | `+x` | `+y` |
+| `Datum.axial("-y")` | — | `-z` | `+x` | `-y` |
 | `Extrude(Sketch.rect)` | `start` | `-z` | `-x` | `+y` |
 | `Extrude(Sketch.rect)` | `end` | `+z` | `+x` | `+y` |
 | `Extrude(Sketch.rect)` | `side[+u]` | `+x` | `+y` | `+z` |
@@ -227,18 +381,38 @@ Default-pose frames (on the part's origin, no `.on()`):
 | `Loft(rect, rect above)` | `end` | `+z` | `+x` | `+y` |
 <!-- features:end -->
 
+## Design guides
+
+A design guide says how a kind of object is conventionally made (its structure, its joints and fasteners, the rules of thumb, typical values labelled as such) and how to model it the same way in aicad, with code that builds. Read the guide before modelling: the model should look like the thing a maker would build.
+
+```sh
+uv run aicad guide                      # the index: each guide's processes, materials and summary
+uv run aicad guide woodwork-casework    # one guide, as Markdown
+uv run aicad help frames                # how u, v and n are chosen, for placing anything
+```
+
+The shipped guides are `fdm-enclosures` (printed parts and enclosures) and `woodwork-casework` (casework, furniture, frames and boxes). A build points to the guides that match its parts' processes and materials, in its last text line and in its JSON `"guides"`:
+
+```
+guides: aicad://guides/woodwork-casework
+```
+
+Over MCP the guides are resources: `aicad://guides` (the index) and `aicad://guides/<name>` (one guide), beside `aicad://reference/features` and `aicad://reference/frames`. Two prompts start the work: `design` (an object, and optionally its process and material: choose them, read the guide, decide the pieces, model, check, iterate) and `review-structure` (a part file: compare its structure with the matching guides and report, without editing). A package can ship more guides through an `aicad.guides` entry point, and `AICAD_GUIDE_DIRS` adds directories.
+
 ## The CLI
 
 ```sh
-uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks
+uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks, guides
 uv run aicad inspect parts/enclosure.py enclosure.lid   # params, ports, features with source lines
-uv run aicad measure parts/enclosure.py "distance(enclosure.pcb.board.bottom, enclosure.case.standoff1.top)"
+uv run aicad measure parts/enclosure.py "distance(enclosure.pcb.board.bottom, enclosure.case.standoffs[0].top)"
 uv run aicad query   parts/enclosure.py "faces(enclosure.lid, normal=-z)" --render
 uv run aicad render  parts/enclosure.py --views iso,top --section xz:0 --labels
 uv run aicad export  parts/enclosure.py --format stl --part lid      # refused while errors remain
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
+uv run aicad help    frames                             # how u, v and n are chosen
+uv run aicad guide   fdm-enclosures                     # a design guide
 ```
 
 The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits), `--root DIR`, `--debug` and `--json`. Images and exports go to `<root>/out/`, or to `--out DIR`.
@@ -262,27 +436,29 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images. Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://guides` (`aicad guide`) and `aicad://guides/<name>` (`aicad guide NAME`); its prompts are `design` and `review-structure`.
 
 ## This repository
 
 ```
 src/aicad/
-  core/          Part, params and units, features, the feature graph (pure Python)
+  core/          Part, Assembly, params and units, sketches, features, datums, patterns (pure Python)
   refs/          face tags and face sets (pure Python)
   kernel/        the only code that imports OpenCascade: evaluation, lints, checks, measure, query, render, export
   catalog/       bolts, heat-set inserts, bearings; clearance(), insert_hole(), fit()
+  guides/        the design guides (Markdown with TOML front matter) and their loader (pure Python)
   _build.py      aicad.build(): record, evaluate, lint, check
   project.py     loading part files, overrides
   profile.py     project.toml; process.py: the processes, their lints, the materials
   cache.py       the build cache
   worker.py      the build worker process; client.py talks to it
   actions.py     the actions the CLI and the worker serve
+  reference.py   aicad help features and aicad help frames
   cli.py         the aicad command
-  mcp_server.py  aicad mcp serve --stdio
-examples/        a wall bracket, an enclosure project, a bookshelf
+  mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts (pure Python)
+examples/        a wall bracket, an enclosure, a bookshelf, a knob
 tests/           uv run pytest -q
-docs/            the design spec and the milestone plans
+docs/            the design spec, the milestone plans, the renders
 ```
 
 Run the tests with `uv run pytest -q`. The `crash` tests deliberately crash OpenCascade in a worker subprocess; the worker exits quietly on a fatal signal, so no macOS crash reporter opens. The long random fuzz run is `uv run pytest tests/kernel/test_fuzz_ops.py -k random --hypothesis-profile=fuzz`; a native crash there prints its stack and stops the run with the signal's number as exit code (11 for SIGSEGV), again without the crash reporter.

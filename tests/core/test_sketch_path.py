@@ -381,7 +381,7 @@ def test_arc_to_takes_exactly_one_of_radius_or_through():
         with pytest.raises(ModelError) as exc:
             make()
         assert exc.value.code == "bad-feature-args"
-        assert "path segment 0: arc_to takes radius= or through=, exactly one" in str(exc.value)
+        assert "path segment 0: arc_to takes radius=, through= or center=, exactly one" in str(exc.value)
 
 
 def test_through_fixes_the_side_so_ccw_is_not_taken():

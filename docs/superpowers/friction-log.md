@@ -26,14 +26,14 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
 6. **No structural checks.** "Will it wobble?" and "how much can a shelf hold?" were answered by hand (racking; a simply supported beam, about 30 kg per shelf at 1.7 mm/m of sag).
    - **Fix (later):** materials get stiffness and strength. Add analytic checks first (`sag()`, load per shelf, a racking warning for an unbraced frame), then FEA.
 
-7. **The model's structure didn't follow the design intent.** A furniture maker (the user) would model four continuous posts, with the shelves fixed between them and each post tapering into a foot. aicad forced the opposite: shelves first, with legs stacked between them.
+7. **The model's structure didn't follow the design intent.** A furniture maker would model four continuous posts (the user described this design), with the shelves fixed between them and each post tapering into a foot. aicad forced the opposite: shelves first, with legs stacked between them.
    - Continuous posts are possible today, with each shelf placed on a post's inner side face, but only by guessing that face's u/v directions (item 3).
    - Tapered feet are **not expressible**: there is no taper, draft, chamfer, loft or sketch + extrude/revolve.
    - **Fix:**
      - absolute placement (item 1), so the model can follow the design order;
      - new primitives: chamfer, taper/draft on a face, loft between two profiles, and sketch + extrude/revolve (already in §10 "Later").
    - **Priority:** high. "Taper the bottom of the leg" is an ordinary request an AI will get, and the vocabulary for it is missing.
-   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`tests/fixtures/projects/m2a_bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
+   - **Fixed** in M2a (continuous posts, shelves on datum levels, absolute placement) and M2b Task 9 (the taper): each post is `Extrude` + `Split` at the knee + `Draft` of its +u and +v lower pieces, turned so those faces face the middle (`examples/bookshelf`, `tests/test_m2b_bookshelf.py`, renders `docs/images/m2b/bookshelf-*.png`, `post-foot-*.png`).
 
 8. **Structure followed what the tool could express, not the material's conventions.** I stacked a leg segment per shelf because `.on(face)` made that easy, not by design choice. The natural structure depends on material and process:
    - solid wood: continuous posts, shelves in dados or on cleats;
@@ -46,6 +46,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
      - MCP **prompts**, plus a Claude Code skill: a design workflow of choose the material and process, then the structure, then model, then check.
      - Build replies point to the guides for each part's declared process and material.
      - The evals measure it: the same task with and without guides, scored on whether the structure suits the stated material, not only whether it builds.
+   - **Status:** **Partly addressed in M2c (guides, resources, pointers); open, carried to M2d.** M2c built the design guides, the MCP resources and prompts, and the pointers in build replies (M2c Tasks 3–5). The with/without-guides comparison of the evals is 1e's. The re-run's 8 of 12 (`practice/m2/REPORT.md`) shows the remaining misses come from guidance not reaching the agent when it decides, which M2d takes up.
 
 What was easy:
 - Params and a `build()` loop read like the object.
@@ -59,32 +60,130 @@ The Gridfinity bin, control knob, pipe flange and picture frame (M2b Task 8), an
 
 9. **Every revolve starts with the same line, `Datum.frame(normal="-y")`.** The knob, the wheel and the axle each needed a plane through the axis with u radial and v along the axis. That frame's u and v are only in the `aicad help features` table.
    - **Fix:** a named spelling for "the plane through this axis" (`Datum.axial("z")`), or a `Revolve` example in the help that starts from it.
+   - **Status:** **Fixed** in M2c Task 1: `Datum.axial(axis, at=, turn=)`.
 10. **An arc given by its end point and radius needs exact trigonometry when its centre matters.** The rail's crown must be centred on the rail's axis. The first try placed its end with the usual parabolic sag (`x²/2R`). That put the centre 8µm off the axis. The mirror then kept two crown arcs, and the wheel's tread overlapped the crown by 2e-5 mm³, so `no_interference` failed. The fix was `R·(1 − cos(asin(x/R)))`.
     - **Fix:** `arc_to(p, centre=c)`, so the author states the centre and `p` only needs to lie on the circle (or is projected onto it).
+   - **Status:** **Fixed** in M2c Task 1: `arc_to(p, center=c)`, with `centre=` as an alias.
 11. **A length times a length is `unit-mismatch`.** The crown's sag `x²/2R` had to be written `x * (x / R) / 2`, and `sqrt` meant going through angles.
     - **Fix:** area quantities (mm²) in arithmetic, or at least a hint in the message ("divide one by the other first").
+   - **Status:** Hint added in M2c Task 1; area quantities deferred to M8a (the `Quantity` refactor).
 12. **`fit()` takes only a catalog `Bearing`.** A wheel pressed onto an axle seat is the same fit as a bearing in a housing, but `fit(24*mm, "press")` does not exist. So the wheelset carries its own `press` parameter, which duplicates the project's `[fits]` press allowance that the fit coupon calibrates.
     - **Fix:** `fit(diameter, mode)` for a plain shaft or bore, reading the project's `[fits]`.
     - **Fixed** in M2b Task 8 fix round 1: `fit(24*mm, "press")` is the seat plus `[fits] press`, keyed on `fits` like the bearing form. The wheel bores use it, and the project's `[fits] press` is a placeholder until the M3a coupon calibrates it.
 13. **No check says "these two are meant to interfere".** `fits()` checks containment, and `no_interference(wheel, axle)` fails by design on a press fit. The wheelset checks the numbers with `check()` instead, which never looks at the geometry.
     - **Fix:** `press_fit(a, b, on=...)`: the overlap is the ring the bore and seat share, within the fit's allowance, and nothing else.
     - The same gap blocked the display's "each flange runs inside its railhead", a distance between two parts' faces. That one is **fixed** in M2b Task 8 fix round 1 by `gap(a, b, at_least=, at_most=)` between face ports; the press fit itself is still a numeric `check()`.
+   - **Status:** **Deferred** to M3b, the calibration loop, where press allowances become measured values. A numeric `check()` states the fit meanwhile.
 14. **A face's size is only measurable when the face is curved.** `pipe_flange.hub.end.diameter` is `not-measurable`, because the hub's end is a flat annulus. The tapered hub's end diameter is its defining dimension, so the test measures `bbox(pipe_flange.hub.end)` instead.
     - **Fix:** `diameter` and `radius` of a planar face bounded by circles give its outer circle.
+   - **Status:** **Fixed** in M2c Task 1: a planar face's `diameter` is its outer circle's.
 15. **A pattern instance has no `bbox`.** `bbox(control_knob.ribs[0])` is `not-measurable` and asks for a face, so the test uses `bbox(control_knob.ribs[0].side)`.
     - **Fix:** the bbox of a feature or an instance is the bbox of all its faces.
+   - **Status:** **Fixed** in M2c Task 1: `bbox` of a feature, an instance or a part pattern is the union (the contributed box, for a feature).
 16. **A parameter and a feature cannot share a name.** A flange's `hub` (its diameter) and its `self.hub` (the feature) collide as `duplicate-name`, and so do `bore` and `self.bore`. The message was clear, and the fix was renaming the parameters to `hub_diameter` and `bore_diameter`. It is a natural first spelling, though.
     - **Fix:** a hint in the message: "name the size `hub_diameter`".
+   - **Status:** **Fixed** in M2c Task 1: the message hints at the `_diameter` spelling.
 17. **Shell-last hollows the Gridfinity foot too.** The conventional bin is solid from the bed to a floor above the foot. One `Shell` opening the top, run last as Shell requires, gives a 1.2mm skin following the chamfers instead. A solid foot through `Shell` would need the body built and shelled first, then the foot stacked down from its underside, inverting both the build order and the taper signs.
     - **Worked around** (M2b Task 8 fix round 1): the bin has no `Shell`. One pocket, `Extrude(Sketch.rect(...).on(body.top), height - foot - floor, cut=True)`, stops a 2mm floor above the foot, so the foot and floor are solid. It reads well, but it means knowing that a pocket, not a shell, is the idiom for "hollow the body above a solid base".
     - The stacking lip (an inward 45deg profile at the rim, for the bin above) is left out.
     - **Fix:** say so in the `Shell` guidance, or give `Shell` a way to keep a region solid (`Shell(top, t, keep_solid_below=datum)`).
+   - **Status:** Guidance added in M2c (the pocket idiom in the `fdm-enclosures` guide); `Shell(keep_solid_below=)` deferred (no second use yet).
 18. **The model's frame is its print orientation.** A knob prints best top-down, but it is modelled bore-down, so its blind bore's roof is a `potential-overhang` (a bridge) as in M2a.
     - What exists: `self.allow("potential-overhang", reason=...)` accepts the warning with a reason, which the knob now does (the 6mm roof bridges). The project's `[fdm] print_direction` sets the build direction the overhang lint uses, but it is project-wide, so one part printed top-down cannot say so without flipping every part.
     - **Fix:** a per-part print orientation (`print_direction` on the part, or `print_on = "top"`) that the FDM lints use, separate from the modelling frame.
+   - **Status:** **Deferred** to M3a (the process add-on contract's settings). `allow()` with a reason and `[fdm] print_direction` cover it meanwhile, and the guide says so.
 
 What was easy:
 - Tapered extrudes read like the Gridfinity drawing, one line per step, and the lint agreed that 45deg is not an overhang.
 - The picture frame is finally four parts: two part patterns of one `Rail`, turned into place. The mitres met first time and `no_interference` passed.
 - `Sketch.path(...).mirror("v")` drew the 60E1 rail section from its drawing in ten steps. Each face's key (`side[crown]`, `side[gauge]`) made the gauge and contact measurements direct.
 - A parent reading its children's parameters (`rail.crown`, `wheel.CONE`) let the display compute the contact height from the parts, not from copies of their numbers.
+
+## 2026-10-01: M2c design guides (src/aicad/guides/woodwork-casework.md, fdm-enclosures.md)
+
+Writing the guides' bookcase and board enclosure (M2c Task 5 and its fix round). Both build clean and read as the conventional designs. These points slowed it down.
+
+19. **No mirror placement.** A bookcase's right side is the left side's mirror image: its back rebate must stay at the back once it faces inward, and a turn about z moves it to the front. The guide spells the pair as `RightSide(Side)` with a class constant `HAND = -1` that flips the rebate's offset. It works, but the text part tree shows `left` and `right` with the same parameters, so nothing says one is the other's mirror.
+    - **Fix:** a mirror placement (`Side().at(x, 0*mm, mirror="x")`, or `.mirrored("yz")`), shown as such in the tree.
+   - **Status:** **Open**; M2d's friction sweep (spec section 5) takes it, or it is deferred there with a reason.
+20. **`feature-failed: shell thickness=2mm failed` gives no cause.** A row of six 3mm-wide vents on a 6mm pitch, cut 3mm into a solid box before a 2mm `Shell`, fails with only that line. Cut 1.5mm deep (less than the wall), or one vent alone, it builds. The Shell offsets each pocket's faces too, and the offsets of neighbouring pockets collide; the message says none of that, so the fix (Shell first, then the cuts) came from trial and error.
+    - **Fix:** name the faces whose offsets failed, and hint "a feature cut before the Shell runs deeper than the wall: cut it after the Shell".
+   - **Status:** **Open**; M2d's friction sweep takes it (a message naming the faces and the fix).
+21. **The overhang lint misses large round holes in an upright wall.** A 12mm `Holes` through a wall builds with no warning: the lint reads one normal per curved face, at its UV midpoint, which on a hole's cylinder is a side, not the roof. A 3mm round-topped slot, which prints fine, warns at "90deg". So the guide's rule (teardrop or pointed top above about 5mm) has to be applied by design, and the small slots' warnings are misfires.
+    - **Fix:** sample a curved face's normals (or its upper edge) for the overhang lint, with a size threshold for small round tops.
+   - **Status:** **Open**; M2d's friction sweep takes it, with the measurable lints.
+
+## 2026-10-01: M2 practice re-run (docs/superpowers/practice/m2)
+
+Twelve parts modelled by three fresh agents from the public sources only, scored against their conventional designs (`practice/m2/REPORT.md`: 8 of 12; bar item 2 missed), then two re-runs after the guidance fixes. Every part builds; most misses were the authors', not the language's. Items already in this log are not repeated: per-part print orientation is 18, mirror placement is 19, the overhang lint's misses are 21, the u/v of a `Datum.frame` read from the help table is 9, and a feature sharing a name with a port (`wall`, `shelf`) is 16's collision again. These points slowed it down.
+
+22. **`render --section` overwrites the plain view's file and replaces the views.** Six parts hit it: the iso render was gone after a section was taken, and a section without `--flip` showed the uncut exterior. It cost a re-render and renaming files each time, and the enclosure agent skipped its section.
+    - **Fix:** write sections to their own file names (`-section`), keep the plain views, and say in the help which side is shown.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+23. **The direction of `Extrude(cut=True)` from the origin or a `Datum.frame` is undocumented.** It runs against the plane's normal, not along it. The cable clip and the pillow block each built a cut on the wrong side first.
+    - **Fix:** say it in the features reference, with one example of a cut from a datum.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+24. **`Sketch.slot`'s argument order, and that its length runs along u, are undocumented.** The shelf bracket and the picture frame each had a slot turned 90deg or the wrong size on the first build.
+    - **Fix:** list the arguments and the axis in the help table, and name them in the example.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+25. **An inline `Datum` is refused, and a loop needs `Datum.offsets`.** Every datum must be assigned to `self`. The Gridfinity bin and the pipe flange each failed builds over it. The message was clear; the help and the guides say nothing.
+    - **Fix:** a loop example with `Datum.offsets` in the features reference.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+26. **The views are fixed world directions.** `front` looks along y, so a profile drawn in xy renders as a blank-looking edge-on view (wall hook, cable clip, picture frame).
+    - **Fix:** a `render` view named by a face or datum ("looking at this face"), or a view along a given normal.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+27. **No countersunk teardrop hole, and `Chamfer` needs a `Holes` wall.** The wall hook's countersunk holes could not be chamfered the way the cone is cut, and a horizontal one needs a teardrop.
+    - **Fix:** `Holes(..., teardrop=True)` composing with `countersink=`, which is in M3's hole vocabulary.
+    - **Status:** deferred to M3 (hole vocabulary).
+28. **The overhang lint fires on short bridges, and `allow()` is whole-part.** The 0.5mm bridge in the Gridfinity foot's V-groove, the knob's 6mm bore roof and the enclosure's USB roof each raised `potential-overhang`. The warnings were misfires by the guide's own rule, but `allow("potential-overhang")` then silences every overhang on the part, so a real one would pass. (It is the mirror image of 21, which is a miss.)
+    - **Fix:** an `allow()` scoped to a feature or a face, and a bridge-length threshold from the process profile.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+29. **A cut splits a face, and a port on that face is then refused (`reference-cardinality`).** The enclosure's port on the lid's face stopped working once a cut split it. It cost two build cycles and a datum seat as the workaround; the bookshelf avoided it by luck.
+    - **Fix:** resolve a port to the face's piece that holds the port's anchor, or name the pieces in the error.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+30. **No worked screwed lid, and the connector-reach rule was a code comment.** The enclosure agent worked out boss, lip and board clearances by hand, which drove the case to 89 x 59mm. A uniform 7.5mm gap then put the USB socket 9.5mm inside the outer face, so a plug could not seat.
+    - **Fix:** the reach rule in the guide's prose, a worked screwed lid with 8mm corner bosses, and pointed connector openings.
+    - **Status:** fixed in M2c (commit 0b41afa); the re-run scored yes.
+31. **No SLS or CNC-metal guide, and the index does not say which guide to read.** The shelf bracket, the pipe flange and the pillow block built with no guide listed and no `__main_part__`; the numbers came from memory (and were right).
+    - **Fix:** a CNC guide (stock, inside corner radii, tool access, tapered bosses) shipped with the CNC lints, and an index line that says "no guide for this process yet" instead of silence.
+    - **Status:** deferred to M8 (CNC lints and process outputs).
+32. **The catalog has no D-shaft, flange or Gridfinity tables.** The knob, the pipe flange and the Gridfinity bin took their standard values from memory.
+    - **Fix:** catalog tables of standard dimensions, queryable by name.
+    - **Status:** deferred to spec section 10 "Later".
+33. **No text or engraving.** The hex organizer's pockets could not be labelled with their key sizes, so a task that reads "labelled by depth" is only satisfied by the graded depth.
+    - **Fix:** a text sketch element and an engraved or embossed feature.
+    - **Status:** deferred to spec section 10 "Later".
+34. **`Sketch.rect` has no corner radius, and no example showed a rounded section or a stepped loft.** The Gridfinity bin's square corners made its 41.5mm foot overrun a baseplate pocket by about 0.9mm per axis. A rounded section was expressible (`Sketch.path(...).fillet`, a ruled `Loft` through datum levels, a `Fillet` on a box edge), but nothing said so.
+    - **Fix:** a rounded-section idiom and a Gridfinity-style stepped loft in the README, and "take every dimension from a standard, corner radii included" in the fdm guide. A `Sketch.rect(radius=)` is still a convenience to consider.
+    - **Status:** fixed in M2c (commit 0b41afa); the re-run scored yes.
+35. **No idiom for a loop of differently sized features.** The hex organizer's eight pockets, one per key size, needed `setattr` in a loop.
+    - **Fix:** a documented loop idiom (`self.add(name, feature)`), or a pattern that takes a size per instance.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+36. **A circle at (x, y) on the origin is discoverable only from the README's `.at()` line.** The cable clip's agent tried the centre as an argument first.
+    - **Fix:** show `.at()` in the `Sketch` help next to `circle`.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+37. **`Holes(at=)` does not take `polar`, and one hole cannot be measured.** The pipe flange's bolt circle was written as four points; `bolts[0]` is refused and `.center` gives the axis, so the PCD was measured through a bbox.
+    - **Fix:** `Holes(at=polar(n, radius))`, and a single-instance `bbox` or `center` for a pattern's hole.
+    - **Status:** open, carried to M2d (`bbox(drilled.holes[0])` is still `unknown-path`; item 15 fixed the pattern-instance `bbox` only).
+38. **One pattern instance cannot differ.** The picture frame's rails needed a subclass to vary one of them.
+    - **Fix:** a per-instance override on a pattern (`rails[2].set(...)`), or a documented subclass idiom.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+39. **No stability or measured-value check in `check()`.** The bookshelf's "must not wobble" is prose plus a manual `measure`; nothing checks flat feet or a centre of mass over the support.
+    - **Fix:** checks that take a measured value (`check(measure(...) < x)`), and a stability check with the support polygon.
+    - **Status:** deferred to M8 (stability and measured checks).
+40. **A loft built before the body it joins is refused, so build order matters.** The Gridfinity bin failed until the feet came after the body.
+    - **Fix:** say it in the `Loft` help, or order the joins by dependency.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+41. **`aicad measure` takes one expression per call.** The bookshelf's check went through many calls.
+    - **Fix:** several expressions per call, one result each.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+42. **`min_wall` is project-wide.** A standard's deliberately thin feature (the Gridfinity lip's 0.7mm wall) relaxes it for every part in the project.
+    - **Fix:** a per-part or per-feature `min_wall` override.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+43. **The headroom check is one number.** Nothing checks the components against the lid's lip footprint, so a tall part under the lip passes.
+    - **Fix:** a headroom check over a footprint (the lip's inner outline), not one height.
+    - **Status:** open; carried into M2d's friction sweep (spec section 5), which fixes it or defers it with a reason.
+
+**About the tasks** (not language friction):
+- "30mm from the back" in the bookshelf task is ambiguous (to the hole's edge or its centre, to the back face or the back panel's inside). The "four shelves" task did not say whether the top counts, and the controller overruled the miss. Say it in the task.
+- The knob task can be satisfied by copying `examples/knob`, and the enclosure task is now close to the guide's worked example. Both are weak evidence of independent design, so neither should count as a fresh sample.

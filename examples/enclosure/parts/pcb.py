@@ -1,4 +1,7 @@
-"""The circuit board: 50 x 30 mm, with an M3 mounting hole in each corner."""
+"""The circuit board of the enclosure example: 50 x 30 mm, with an M3 mounting
+hole in each corner. A bought-in part: `process = "none"` and its own
+material, as the fdm-enclosures guide models a board (`aicad guide
+fdm-enclosures`)."""
 from aicad import M3, Bolt, Box, Holes, Length, Part, clearance, mm
 
 
@@ -20,4 +23,6 @@ class Pcb(Part):
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
         self.mounting = Holes(clearance(self.bolt), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
-        self.port("bottom", self.board.bottom)
+        # The board is fastened by its holes: the port is the hole pattern, on
+        # the underside that rests on the standoffs.
+        self.port("mount", self.mounting, face=self.board.bottom, hardware=self.bolt)

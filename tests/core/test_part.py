@@ -330,7 +330,7 @@ def test_a_container_of_assigned_nodes_is_a_plain_reference():
 
 # --- every node build() makes must be assigned (review I2) ----------------------------------------------
 
-_UNASSIGNED_HINT = "assign it to self.<name>, or use a pattern (.at_each) for repeats"
+_UNASSIGNED_HINT = "assign it (self.<name> = ...), or use a pattern (.at_each) for repeats"
 
 
 class _Holder:

@@ -89,7 +89,7 @@ def test_a_bad_bound_operator_is_an_aicad_error():
 DIAGNOSTIC_KEYS = {"level", "code", "path", "source", "message", "measured", "expected", "location",
                    "suppressed_reason"}
 CHECK_KEYS = {"status", "name", "path", "source", "message", "measured", "expected", "code", "location"}
-RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile"}
+RESULT_KEYS = {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides"}
 
 
 def test_diagnostic_to_dict_keys():

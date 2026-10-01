@@ -17,7 +17,12 @@ and `mirror()` return the `Sketch` (kind `"path"`).
 - `line_to(p)` draws a straight segment to `p`.
 - `arc_to(p, radius=r, ccw=True)` draws the minor arc (at most a half turn)
   of radius `r` to `p`, turning counterclockwise about n (`ccw=False`:
-  clockwise); `arc_to(p, through=q)` the arc through `q` instead.
+  clockwise); `arc_to(p, through=q)` the arc through `q` instead;
+  `arc_to(p, center=c)` (or `centre=c`) the arc about `c`, of the radius
+  from the current point to `c`, counterclockwise unless `ccw=False`,
+  through any sweep short of a full turn; `p` is projected onto that
+  circle (along the ray from `c`), and may be off it by at most 0.01mm; further
+  is `invalid-sketch` naming the point meant (M2 decision, 2026-10-01, M2c Task 1).
 - `tangent_arc_to(p)` draws the arc to `p` tangent to the segment before.
 - `fillet(r)` rounds the corner at the current point, between the segment
   before and the one after (the closing line, or segment 0 when the path
@@ -103,6 +108,11 @@ def _angle(p: Point, c: Point) -> float:
 
 def _pt(p: Point) -> str:
     return f"({_mm(p[0] + 0.0)}, {_mm(p[1] + 0.0)})"
+
+
+def _pair(p: Point) -> str:
+    """`(12, 3)mm`: a point with one unit."""
+    return f"({p[0] + 0.0:g}, {p[1] + 0.0:g})mm"
 
 
 def _args(message: str, source: str | None) -> ModelError:
@@ -256,21 +266,35 @@ class SketchPath:
         self._nonzero(a, b, name, source)
         return self._with(_Seg(key, name, source, a, b))
 
-    def arc_to(self, p, *, radius=None, through=None, ccw: bool | None = None, key: str | None = None) -> "SketchPath":
+    def arc_to(self, p, *, radius=None, through=None, center=None, centre=None, ccw: bool | None = None,
+               key: str | None = None) -> "SketchPath":
         """An arc from the current point to `p`: of `radius`, the minor arc
         (at most a half turn) turning counterclockwise about n, or
-        clockwise with `ccw=False`; or the arc `through` a point."""
+        clockwise with `ccw=False`; or the arc `through` a point; or the arc
+        about `center` (`centre=` is the same argument), of the radius from
+        the current point to it, turning counterclockwise (`ccw=False`:
+        clockwise) through any sweep short of a full turn. With `center=`,
+        `p` only needs to lie on that circle: the arc ends where the circle
+        meets the ray from the centre through `p`, which may move `p` by at
+        most 0.01mm; further is `invalid-sketch`."""
         source = caller_source()
         key, name = self._key(key, source)
-        if (radius is None) == (through is None):
-            raise _args(f"path {name}: arc_to takes radius= or through=, exactly one", source)
+        given = [x is not None for x in (radius, through, center, centre)]
+        if sum(given) != 1:
+            both = " (centre= is center= spelled another way: give one of them)" if given[2] and given[3] else ""
+            raise _args(f"path {name}: arc_to takes radius=, through= or center=, exactly one{both}", source)
         if through is not None and ccw is not None:
-            raise _args(f"path {name}: arc_to through= fixes which way the arc turns; ccw= is only for radius=", source)
+            raise _args(f"path {name}: arc_to through= fixes which way the arc turns; ccw= is only for radius= and "
+                        "center=", source)
         if ccw is not None and not isinstance(ccw, bool):
             raise _args(f"path {name}: arc_to ccw= must be True or False, got {value_text(ccw)}", source)
         a, b = self._current, self._point(p, "arc_to", name, source)
+        if center is not None or centre is not None:
+            word = "center" if center is not None else "centre"
+            c = self._point(center if center is not None else centre, f"arc_to {word}=", name, source, word)
+            return self._with(self._about(key, name, source, a, b, c, ccw is not False))
         if through is not None:
-            m = self._point(through, "arc_to through=", name, source)
+            m = self._point(through, "arc_to through=", name, source, "through")
             self._nonzero(a, b, name, source)
             return self._with(self._three_point(key, name, source, a, m, b))
         r = to_mm(radius, f"Sketch.path {name} radius", source)
@@ -496,15 +520,41 @@ class SketchPath:
         self._check_key(key, f"segment {index}", source)
         return key, f"segment {key}"
 
-    def _point(self, p, method: str, name: str, source: str | None) -> Point:
+    def _point(self, p, method: str, name: str, source: str | None, what: str | None = None) -> Point:
+        """`p` in mm; `what` names the argument it came from (`center`,
+        `through`) in a unit mismatch, which otherwise names the segment's end."""
         if not isinstance(p, (tuple, list)) or len(p) != 2:
             raise _args(f"path {name}: {method} needs a point (u, v) of lengths, got {value_text(p)}", source)
-        return (to_mm(p[0], f"Sketch.path {name} u", source), to_mm(p[1], f"Sketch.path {name} v", source))
+        label = f"Sketch.path {name}" + (f" {what}" if what else "")
+        return (to_mm(p[0], f"{label} u", source), to_mm(p[1], f"{label} v", source))
 
     def _nonzero(self, a: Point, b: Point, name: str, source: str | None) -> None:
         if math.dist(a, b) <= self._eps(a, b):
             raise InvalidSketchError(f"path {name} has zero length: it ends where it starts, at {_pt(a)}",
                                      source=source)
+
+    def _about(self, key, name: str, source: str | None, a: Point, p: Point, c: Point, ccw: bool) -> _Seg:
+        """The arc about `c` from `a` to `p` projected onto its circle
+        (`arc_to(p, center=c)`)."""
+        r = math.dist(a, c)
+        if r <= self._eps(a, c):
+            raise InvalidSketchError(
+                f"path {name}: arc_to center {_pair(c)} is the current point, so the arc has zero radius",
+                source=source)
+        d = math.dist(p, c)
+        if d == 0 or abs(d - r) > _ARC_TOL:
+            meant = "" if d == 0 else f"; did you mean {_pair(_add(c, _mul(_sub(p, c), r / d)))}?"
+            raise InvalidSketchError(
+                f"path {name}: arc_to end {_pair(p)} is {_mm(d)} from the center {_pair(c)}; radius {_mm(r)}"
+                f"{meant} (an arc about a center keeps one radius; the end may be off the circle by at most "
+                f"0.01mm)", source=source)
+        b = p if d == r else _add(c, _mul(_sub(p, c), r / d))
+        if math.dist(a, b) <= self._eps(a, b):
+            raise InvalidSketchError(
+                f"path {name}: arc_to end {_pair(p)} is on its start, so the arc about {_pair(c)} is a full circle: "
+                "use Sketch.circle", source=source)
+        seg = _Seg(key, name, source, a, b, c, r, ccw)
+        return dataclasses.replace(seg, sweep=seg.travel(b))
 
     def _three_point(self, key, name: str, source: str | None, a: Point, m: Point, b: Point) -> _Seg:
         chord = _sub(b, a)
@@ -513,6 +563,9 @@ class SketchPath:
                                      source=source)
         centre = _circumcentre(a, m, b)
         return _arc(key, name, source, a, b, centre, _cross(_sub(m, a), _sub(b, m)) > 0)
+
+
+_ARC_TOL = 0.01  # mm: an `arc_to(center=)` end this near its circle is projected onto it (8um was the friction-10 case)
 
 
 def _circumcentre(a: Point, m: Point, b: Point) -> Point:

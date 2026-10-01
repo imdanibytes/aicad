@@ -23,7 +23,8 @@ What each name measures (all in world coordinates, as placed):
   a face port (its face): `.area` (summed), `.normal`
   (planar faces sharing one normal), `.center` (the area centroid),
   `.diameter` / `.radius` (one cylinder, or several of the same radius
-  within 1e-6), `.count` (number of faces: a pattern's instances are
+  within 1e-6; or, M2c, planar faces each bounded outside by one circle,
+  whatever holes they have, located at the circle's centre), `.count` (number of faces: a pattern's instances are
   counted by `inspect`, so `case.standoffs.count` is `not-measurable`
   saying so). The bare path gives each of these that applies, as a dict.
   A selector whose role has no face is `not-measurable` with its cause,
@@ -43,8 +44,19 @@ What each name measures (all in world coordinates, as placed):
   (0..180deg), or the axes of two cylinder sets (0..90deg), or a cone's
   normal and a plane or datum square to its axis (a circle taper reads
   90deg - taper against the end it narrows toward, as a tapered planar
-  side does). `bbox(x)` (a part or face
-  set), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
+  side does). `bbox(x)` (a part or face set; M2c: also a feature, a
+  feature-pattern instance or a whole feature pattern, the box of what it
+  contributes: a face tagged only with it counts in full, a face a fuse
+  merged with another feature's counts only inside the axis-aligned box of
+  its own tool (`Built.tools`, one box per tool: a `Holes` has one per
+  hole), a whole pattern is the union of its instances, and a feature with
+  no tool (a fillet, draft, split, shell) whose faces are shared is
+  `not-measurable`. Only a feature or instance that added or removed solid
+  makes a face shared: a draft's, split's, fillet's, chamfer's or shell's
+  tag never does, so a drafted pocket wall is still the pocket's alone. A
+  shared face a draft also moved is `not-measurable` (the tool's box from
+  before the draft no longer says whose part of it is whose). And a whole
+  part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
 
 A path is a full path from the root (`rig.post.rod.side`) or, when that
@@ -62,15 +74,20 @@ import re
 from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
-from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
+from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.Standard import Standard_Failure
 from OCP.TopAbs import TopAbs_REVERSED
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
+from OCP.gp import gp_Pnt
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef
+from aicad.core.features import Draft
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
@@ -78,7 +95,7 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.faces import plane_normal, surface_props, volume_props
+from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
@@ -242,13 +259,23 @@ class _Evaluator:
         message = f"{err.message[:-1]}, or {hint}?" if err.message.endswith("?") else f"{err.message}; did you mean {hint}?"
         return UnknownPathError(message, path=err.path)
 
-    def target(self, path: PathExpr) -> _Target:
+    def target(self, path: PathExpr, whole: bool = False) -> _Target:
+        """What `path` names. `whole` (for `bbox()`, M2c) also takes a
+        feature, a feature-pattern instance or a whole feature pattern (the
+        faces tagged with it now), and a whole part pattern (its instances'
+        bodies)."""
         name, found = self.resolve(path)
         if isinstance(found, Port):
             if found.kind != "face":
                 frame = port_frame(self.built, found).frame
                 return _Target(name, None, [], None, frame, f"a {found.kind} port")
             found = found.ref
+        if whole and isinstance(found, PartPattern):
+            nodes = [_find(self.built, part) for part in found.instances]
+            solids = [solid for node in nodes if node is not None for solid in node.solids()]
+            if not solids:
+                raise NotMeasurable(f"{name} has no body to measure", column=path.column)
+            return _Target(name, None, [], _compound(s.shape for s in solids))
         if isinstance(found, PartPattern):
             raise NotMeasurable(f"{name} is a part pattern of {found.count} instances; measure one of them, as in "
                                 f"{name}[0], or the part that holds them", column=path.column)
@@ -257,6 +284,8 @@ class _Evaluator:
                                 column=path.column)
         if isinstance(found, (Datum, DatumRef)):
             return _Target(name, None, [], None, self.built.frame_of(found))
+        if whole and isinstance(found, (Feature, FeatureInstance)):
+            return self._feature_target(name, found, path.column)
         if isinstance(found, FeatureInstance):
             roles = ", ".join(f"{name}.{r}" for r in type(found.feature).ROLES)
             raise NotMeasurable(f"{name} is a pattern instance; measure one of its faces: {roles}", column=path.column)
@@ -288,6 +317,114 @@ class _Evaluator:
                 raise NotMeasurable(self.built.no_face_message(found, name), column=path.column)
             return _Target(name, None, faces, _compound(faces))
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
+
+    def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None) -> _Target:
+        """What a feature (one instance, for a `FeatureInstance`) contributes
+        now (M2c Task 1 fix rounds 1 and 2): a face tagged only with it (or
+        also with features that add no solid, a draft's say) counts in
+        full; a face also carried by another feature or instance that added
+        or removed solid (a fuse merged them) counts only where it lies
+        inside the axis-aligned boxes of its own tools (`Built.tools`: the
+        solids it added or removed), unless a draft moved it
+        (`not-measurable`, `_contribution`). A whole feature
+        pattern is the union of its instances. A feature with no tool (a
+        fillet, draft, split or shell) is its faces when they are all its
+        own, else `not-measurable`. None left is `not-measurable`, with why
+        its first role has no face (a role it never produced only when every
+        role is one)."""
+        feature, index = (found.feature, found.index) if isinstance(found, FeatureInstance) else (found, None)
+        roles = type(feature).ROLES
+        if not roles:
+            raise NotMeasurable(f"{name} has no faces to measure", column=column)
+        owner = self.built.owner_of(Ref(feature, roles[0]))
+        table = owner.body.table if owner.body is not None else None
+        carrying = [] if table is None else [
+            (key.face, tags) for key, tags in table.faces.items()
+            if any(t.feature is feature and (index is None or t.index == index) for t in tags)
+        ]
+        if not carrying:
+            if table is None:
+                raise NotMeasurable(f"{name} has no faces left: {owner.part.path} has no body", column=column)
+            whys = [self.built.why_no_face(Ref(feature, role, index=index)) for role in roles]
+            why = next((w for w in whys if not w.startswith("never produced")), whys[0])
+            raise NotMeasurable(f"{name} has no faces left: {why}", column=column)
+        # one instance, or each instance of a whole pattern (a feature that is no pattern has index None)
+        instances = [index] if index is not None else sorted(
+            {t.index for _, tags in carrying for t in tags if t.feature is feature},
+            key=lambda i: -1 if i is None else i)
+        shapes = []
+        for i in instances:
+            shapes += self._contribution(name, feature, i, carrying, owner, roles, column)
+        if not shapes:
+            raise NotMeasurable(f"{name} has no faces of its own left, and none of the faces it shares lies inside "
+                                "its tool's box", column=column)
+        return _Target(name, None, shapes, _compound(shapes))
+
+    @staticmethod
+    def _contribution(name: str, feature: Feature, index: int | None, carrying: list, owner: Built, roles,
+                      column: int | None) -> list:
+        """The faces (or pieces of faces) instance `index` of `feature`
+        contributes: see `_feature_target`.
+
+        A face is shared only when another feature or instance that added or
+        removed solid (one with a tool box) also carries it. The tags of a
+        feature with no tool (a draft, split, fillet, chamfer or shell) do
+        not make it shared: a drafted face keeps its own tags and adds the
+        draft's, and it is still only its feature's (M2c Task 1 fix round 2).
+        A shared face that a draft also moved cannot be clipped honestly to
+        the axis-aligned box its tool had before the draft (which share of the
+        tilted face is whose is no longer defined), so it is refused."""
+        solid = {f for f, _ in owner.tools}  # the features that added or removed solid
+        own, shared = [], []
+        for face, tags in carrying:
+            if not any(t.feature is feature and t.index == index for t in tags):
+                continue
+            others = [t for t in tags if t.feature in solid and not (t.feature is feature and t.index == index)]
+            (shared if others else own).append((face, tags, others))
+        if not shared:
+            return [face for face, _, _ in own]
+        def suggest() -> str:
+            """A role of a face the feature still has (one that resolves), own faces first."""
+            for group in (own, shared):
+                found = sorted(t.role for _, tags, _ in group for t in tags
+                               if t.feature is feature and t.index == index)
+                if found:
+                    return found[0]
+            return roles[0]
+
+        boxes = owner.tools.get((feature, index))
+        if boxes is None:
+            kind = type(feature).__name__.lower()
+            raise NotMeasurable(
+                f"{name}: the box of a {kind} is not defined (it adds or removes no solid of its own, and its faces "
+                f"are shared with other features); measure one of its faces, as in {name}.{suggest()}", column=column)
+        order = {id(f): i for i, f in enumerate(owner.part._features)}
+        mine = order.get(id(feature), -1)
+        for _, tags, others in shared:
+            # only a draft after the feature moved the face under its tool box; one before it is already in the box
+            drafts = sorted({str(t.feature.path) for t in tags
+                             if isinstance(t.feature, Draft) and order.get(id(t.feature), mine + 1) > mine})
+            if drafts:
+                sharer = min(others, key=lambda t: (str(t.feature.path), -1 if t.index is None else t.index))
+                label = str(sharer.feature.path) + (f"[{sharer.index}]" if sharer.index is not None else "")
+                raise NotMeasurable(
+                    f"{name}: a face it shares with {label} was moved by {' and '.join(drafts)}, so the box of its "
+                    f"tool no longer says which part of that face is its own; measure one of its faces, as in "
+                    f"{name}.{suggest()}", column=column)
+        solids = []
+        for box in boxes:
+            solid_box = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()
+            if owner.placement is not None:
+                solid_box = solid_box.Moved(TopLoc_Location(owner.placement))
+            solids.append(solid_box)
+        pieces = [face for face, _, _ in own]
+        for face, _, _ in shared:
+            for solid_box in solids:  # each tool's box (a Holes has one per hole); overlaps repeat, a box ignores that
+                op = BRepAlgoAPI_Common(face, solid_box)
+                if not op.IsDone():
+                    raise _KernelFailure(f"clipping a face of {name} to its tool's box failed")
+                pieces += faces_of(op.Shape())
+        return pieces
 
     # expressions
 
@@ -385,7 +522,10 @@ class _Evaluator:
             return len(target.faces), center
         if name == "normal":
             return _round(list(_planes(target.faces, target.name))), center
-        radius = _cylinders(target.faces, target.name)
+        if all(_surface_type(f) == GeomAbs_Plane for f in target.faces):
+            radius, center = _discs(target.faces, target.name)  # (M2c) a flat face's outline circle
+        else:
+            radius = _cylinders(target.faces, target.name)
         return _q(2 * radius if name == "diameter" else radius, "length"), center
 
     def call(self, node: Call) -> tuple[object, object]:
@@ -397,7 +537,7 @@ class _Evaluator:
                     f"{node.func}() takes paths to parts, faces or ports, got {what} at column {arg.column}",
                     arg.column,
                 )
-            targets.append(self.target(arg))
+            targets.append(self.target(arg, whole=node.func == "bbox"))
         try:
             return getattr(self, f"fn_{node.func}")(*targets)
         except (NotMeasurable, AmbiguousMeasure) as err:
@@ -623,6 +763,49 @@ def _cylinders(faces: list, name: str) -> float:
         shown = ", ".join(str(Quantity(round(r, _DIGITS), "length")) for r in distinct)
         raise AmbiguousMeasure(f"{name} has cylinders of different radii: {shown}; measure one of them")
     return radii[0]
+
+
+def _outline_circle(face) -> tuple[float, tuple] | None:
+    """`(radius, centre)` of a planar face's outer wire when every edge of
+    it is an arc of one circle (one centre and radius within 1e-6 mm), else
+    None."""
+    circles = []
+    for edge in edges_of(BRepTools.OuterWire_s(face)):
+        curve = BRepAdaptor_Curve(edge)
+        if curve.GetType() != GeomAbs_Circle:
+            return None
+        circle = curve.Circle()
+        c = circle.Location()
+        circles.append((circle.Radius(), (c.X(), c.Y(), c.Z())))
+    if not circles:
+        return None
+    r0, c0 = circles[0]
+    if any(abs(r - r0) > _TOL or math.dist(c, c0) > _TOL for r, c in circles):
+        return None
+    return r0, c0
+
+
+def _discs(faces: list, name: str) -> tuple[float, list]:
+    """The one outline radius (mm) of a set of planar faces each bounded
+    outside by one circle (M2c, friction 14), and the location: the
+    circle's centre (the mean of the centres, for several faces)."""
+    circles = [_outline_circle(f) for f in faces]
+    if all(c is None for c in circles):
+        raise NotMeasurable(f"{name} is planar and its outline is not a circle, so it has no diameter or radius")
+    odd = [f for f, c in zip(faces, circles) if c is None]
+    if odd:  # some are circles, some not: say which are not, by where they are
+        shown = ", ".join(f"({', '.join(f'{x:g}' for x in _round(list(centroid(f))))})mm" for f in odd[:3])
+        more = f" and {len(odd) - 3} more" if len(odd) > 3 else ""
+        raise NotMeasurable(
+            f"{name}: some of its faces are planar and not circles ({len(odd)} of {len(faces)}, centred at "
+            f"{shown}{more}), so it has no one diameter or radius; measure the circular ones alone")
+    radii = sorted(r for r, _ in circles)
+    distinct = [r for i, r in enumerate(radii) if i == 0 or r - radii[i - 1] > _TOL]
+    if len(distinct) > 1:
+        shown = ", ".join(str(Quantity(round(r, _DIGITS), "length")) for r in distinct)
+        raise AmbiguousMeasure(f"{name} has flat circles of different radii: {shown}; measure one of them")
+    centre = [sum(c[i] for _, c in circles) / len(circles) for i in range(3)]
+    return radii[0], _round(centre)
 
 
 def _axis(faces: list, name: str) -> tuple:

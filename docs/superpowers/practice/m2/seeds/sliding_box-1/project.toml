@@ -1,0 +1,4 @@
+# A plywood box: furniture, not a print, so no process lints.
+[project]
+process = "none"
+material = "plywood"

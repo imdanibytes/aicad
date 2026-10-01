@@ -1,0 +1,4 @@
+# A 5x7in picture frame in oak: furniture, so no printing lints.
+[project]
+process = "none"
+material = "oak"

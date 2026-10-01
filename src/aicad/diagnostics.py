@@ -76,8 +76,10 @@ STOPPING = frozenset({
 # stayed, see `aicad.project.Overrides.keep`) and `override-overwritten` (the
 # part's own build() replaced an override; `Overrides.overwritten`); and the
 # warning `deprecated` (an old spelling that still builds, spec §3.7): act on
-# it, since M3 removes the spelling.
-ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated"})
+# it, since M3 removes the spelling; and the warning `bad-guide` (a design
+# guide file or directory that could not be read, which the build skipped:
+# `aicad.guides`, M2c).
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

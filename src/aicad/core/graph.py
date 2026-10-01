@@ -2,6 +2,7 @@
 touches geometry. A reference names *which* faces (feature + role + source);
 the kernel resolves it to actual faces during evaluation."""
 import dataclasses
+import functools
 import sys
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -31,6 +32,36 @@ def note_made(node: object) -> None:
     made = _made.get()
     if made is not None:
         made.append(node)
+
+
+_init_depth: dict[int, int] = {}
+
+
+def _noting_made(init):
+    """Wrap a node class's `__init__` so the node joins the build's `_made`
+    list only once its outermost constructor has returned: a constructor
+    that raised (and was caught inside `build()`) made nothing to report."""
+    if getattr(init, "_noting_made", False):
+        return init
+
+    @functools.wraps(init)
+    def wrapper(self, *args, **kwargs):
+        key = id(self)
+        _init_depth[key] = _init_depth.get(key, 0) + 1
+        try:
+            init(self, *args, **kwargs)
+        except BaseException:
+            _init_depth[key] -= 1
+            if _init_depth[key] == 0:
+                del _init_depth[key]
+            raise
+        _init_depth[key] -= 1
+        if _init_depth[key] == 0:
+            del _init_depth[key]
+            note_made(self)
+
+    wrapper._noting_made = True
+    return wrapper
 
 
 class EncapsulationError(ModelError):
@@ -110,6 +141,8 @@ class Node:
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        if "__init__" in vars(cls):
+            cls.__init__ = _noting_made(vars(cls)["__init__"])
         cls._reserved = _reserved_names(cls)
         for name in sorted(cls._reserved):
             if name in vars(cls) and not isinstance(vars(cls)[name], property):
@@ -117,7 +150,6 @@ class Node:
 
     def __init__(self):
         self._source = caller_source()
-        note_made(self)
 
     @property
     def owner(self) -> "Node | None":

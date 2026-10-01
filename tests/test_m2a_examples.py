@@ -25,8 +25,9 @@ from aicad.project import load_part_class
 from aicad.tree import part_state
 
 PROJECTS = Path(__file__).parent / "fixtures" / "projects"
-ENCLOSURE = PROJECTS / "m2a_enclosure"
-BOOKSHELF = PROJECTS / "m2a_bookshelf"
+EXAMPLES = Path(__file__).parent.parent / "examples"
+ENCLOSURE = EXAMPLES / "enclosure"
+BOOKSHELF = EXAMPLES / "bookshelf"
 TOL = 1e-6
 
 

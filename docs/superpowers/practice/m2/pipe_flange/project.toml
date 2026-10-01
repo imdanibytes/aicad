@@ -1,0 +1,4 @@
+# A DN25 PN16 weld-neck flange turned and drilled from steel bar/forging.
+[project]
+process = "cnc"
+material = "steel"

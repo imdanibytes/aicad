@@ -239,6 +239,27 @@ def _held_in(part: "Part", node: object) -> str | None:
     return None
 
 
+def _held_privately(part: "Part", node: object, before: frozenset) -> str | None:
+    """`self._x` or `the list self._x` when a private attribute `build()` set
+    on `part` (a `_` name aicad's own machinery had not set: not in `before`,
+    the names `part` had when `build()` began) holds `node` directly or in a
+    container, else None."""
+    for name, value in vars(part).items():
+        if not name.startswith("_") or name in before:
+            continue
+        if value is node:
+            return f"self.{name}"
+        stack, seen = [value], set()
+        while stack:
+            item = stack.pop()
+            if item is node:
+                return f"the {type(value).__name__} self.{name}"
+            if isinstance(item, _CONTAINERS) and id(item) not in seen:
+                seen.add(id(item))
+                stack.extend(list(item.items()) if isinstance(item, dict) else item)
+    return None
+
+
 def _made_at(node: object) -> str | None:
     """The user's line that made `node`: a part's construction call (its
     `_source` is its class line), else the node's own source."""
@@ -359,7 +380,6 @@ class Part(Node):
                         source=call_source,
                     )
                 object.__setattr__(self, name, value)
-        note_made(self)  # once its params are valid: a part whose construction failed was never made
 
     @property
     def owner(self) -> "Part | None":
@@ -565,7 +585,7 @@ class Part(Node):
                                      path=child.path, source=source)
         raise ModelError(
             f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
-            f"got {_shown(ref)}", path=child.path, code="bad-feature-args", source=source,
+            f"got {_shown(ref)}{_param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
         )
 
     def build(self) -> None:
@@ -601,9 +621,10 @@ class Part(Node):
                 # child's recording collects its own): its cache key holds
                 # only these.
                 with recording_reads() as reads:
+                    before = frozenset(vars(self))
                     self.build()
                 object.__setattr__(self, "_profile_reads", frozenset(reads))
-                self._check_all_assigned(_made.get())
+                self._check_all_assigned(_made.get(), before)
                 self._check_timeline()
                 for feature in self._features:
                     object.__setattr__(feature, "_frozen", True)
@@ -622,7 +643,7 @@ class Part(Node):
                 _recording.reset(token)
         return self
 
-    def _check_all_assigned(self, made: list) -> None:
+    def _check_all_assigned(self, made: list, before: frozenset = frozenset()) -> None:
         """Every feature, datum, part and part pattern `build()` made must
         be assigned to some part (`self.<name> = ...`): only an assignment
         records a node, so one never assigned (a bare `Fillet(...)`, one
@@ -637,17 +658,23 @@ class Part(Node):
             return
         first = lost[0]
         what = _unassigned_what(first)
-        held = _held_in(self, first)
-        where = f" (holding it in {held} records nothing)" if held else ""
+        private = _held_privately(self, first, before)
         others = ""
         if len(lost) > 1:
             lines = ", ".join(_line_of(_made_at(n), _made_at(first)) for n in lost[1:])
             others = f" ({len(lost) - 1} more never assigned, made at {lines})"
-        raise ModelError(
-            f"{what} made here is never assigned, so it records nothing and the part would silently lack it{where}; "
-            f"assign it to self.<name>, or use a pattern (.at_each) for repeats{others}",
-            path=self.path, code="bad-feature-args", source=_made_at(first),
-        )
+        if private:
+            attr = private.rsplit("self.", 1)[1]
+            message = (f"{what} made here is held in {private}, a private attribute, which records nothing: "
+                       f"features, datums and parts are named by public attributes; name it self.{attr.lstrip('_')}"
+                       f"{others}")
+        else:
+            held = _held_in(self, first)
+            where = f" (holding it in {held} records nothing)" if held else ""
+            message = (f"{what} made here is never assigned to self.<name>, so the part does not record it{where}: "
+                       "assign it (self.<name> = ...), or use a pattern (.at_each) for repeats; "
+                       f"a node made only to be thrown away should not be made in build(){others}")
+        raise ModelError(message, path=self.path, code="bad-feature-args", source=_made_at(first))
 
     def _find_deprecations(self) -> list[Diagnostic]:
         """One `deprecated` warning at the class line for a `Part` (not an
@@ -684,6 +711,13 @@ class Part(Node):
         matches the part, so it must not be cached."""
         snapshot = self.__dict__.get("_input_snapshot")
         return self._recorded and snapshot is not None and snapshot != self._inputs()
+
+    def _param_text(self, name: str) -> str:
+        """The parameter `name` as its declaration reads, with its current
+        value: `hub: Length = 24mm`."""
+        kind, meta, _ = self._param_specs[name]
+        annotation = meta.capitalize() if kind == "quantity" else meta.__name__
+        return f"{name}: {annotation} = {self.__dict__.get(name)}"
 
     def _frozen_error(self, name: str, value) -> ModelError:
         used_at = self.__dict__.get("_recorded_at")
@@ -771,6 +805,13 @@ class Part(Node):
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
+            if name in self._param_specs:
+                raise DuplicateNameError(
+                    f"'{name}' is already a parameter ({self._param_text(name)}); parameters, features, datums and "
+                    f"child parts share one namespace: name the parameter for what it holds ({name}_diameter, "
+                    f"{name}_count) or the feature for what it is",
+                    path=self.path, source=caller_source(),
+                )
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
             if name in self._ports:
@@ -1166,7 +1207,34 @@ def _what(value: object) -> str:
         return f"the {type(value).__name__} '{name}'" if name else f"a {type(value).__name__}"
     if isinstance(value, (Ref, Port, DatumRef)):
         return str(value)
+    if isinstance(value, Quantity):
+        return value_text(value)  # 3mm, never Quantity(value=3.0, ...)
     return repr(value)
+
+
+def _param_note(part: "Part", value: object) -> str:
+    """Why a Quantity is not a frame, for a joint's or `.on()`'s message:
+    `self.tray.floor` returns tray's parameter `floor` (a port cannot share
+    its name), so name it. The value is traced by identity to a parameter of
+    one of `part`'s direct children or of `part` itself; when it cannot be
+    traced, the note only names its dimension (a length, an angle). A shared default makes several
+    parameters match: they are all listed. Empty for anything
+    that is not a Quantity."""
+    if not isinstance(value, Quantity):
+        return ""
+    owners = [(f"{key}.", child) for key, child in part.__dict__.get("_children", {}).items()]
+    found = []  # (path, owner's name): default values are shared objects, so collect every match
+    for prefix, owner in [*owners, ("", part)]:
+        for name in getattr(owner, "_param_specs", {}):
+            if owner.__dict__.get(name) is value:
+                found.append((f"{prefix}{name}", prefix.removesuffix(".") or type(part).__name__))
+    tail = "not a face or port; ports and parameters share one namespace"
+    if len(found) == 1:
+        path, whose = found[0]
+        return f": {path} is a parameter of {whose}, {tail}"
+    if found:
+        return f": {' or '.join(p for p, _ in found)} are parameters, {tail}"
+    return f" (a{'n' if value.dim[0] in 'aeiou' else ''} {value.dim}, not a face or port)"
 
 
 def _origin_port(child: "Part") -> "Port | None":
@@ -1233,8 +1301,8 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
             f"{how} takes ports or datums, got the face {value}; declare a port on it (self.port(name, {value}))",
             path=part.path, code="bad-joint", source=source,
         )
-    raise ModelError(f"{how} takes ports or datums, got {_what(value)}", path=part.path, code="bad-joint",
-                     source=source)
+    raise ModelError(f"{how} takes ports or datums, got {_what(value)}{_param_note(part, value)}", path=part.path,
+                     code="bad-joint", source=source)
 
 
 def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None) -> None:

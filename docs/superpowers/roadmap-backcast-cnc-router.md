@@ -1364,7 +1364,7 @@ Every manufacturing process is an add-on that supplies all of its own parts. M3a
 1. **Settings** in its `project.toml` section, validated. For resin: layer height, exposure, shrinkage, and minimum feature size.
 2. **Checks** that run on its parts, each with a code, a location, and a named model with its validity limits.
 3. **Outputs**: STL or 3MF for printing, DXF for laser and sheet metal, `cam.json` and G-code for CNC.
-4. **A design guide** served over MCP.
+4. **A design guide** served over MCP. The add-on ships its guides as package data and names that package in an `aicad.guides` entry point (`[project.entry-points."aicad.guides"]`, `sla = "aicad_sla.guides"`). aicad finds them through `importlib.metadata` without importing the add-on, so the CLI, the MCP server and the build worker all see them. The order is aicad's own guides, then the entry points sorted by name, then `register_dir` (one process only), then `AICAD_GUIDE_DIRS`; on a duplicate name the first wins, so an add-on cannot replace a core guide. A broken add-on guide is a `bad-guide` warning in build replies, never a failed reply (spec §6, M2c).
 5. **A calibration coupon**: an example project and a documented loop from measuring to settings.
 
 **Resin (`sla`) checks:**

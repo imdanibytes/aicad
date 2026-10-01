@@ -412,16 +412,24 @@ _CANCELLED = object()
 def kill_tree(proc: subprocess.Popen) -> None:
     """Kill `proc` and every process it started: `proc` leads its own
     process group (`start_new_session=True`), so the group is killed,
-    stragglers too once `proc` itself has gone. A process already gone is
-    fine."""
+    stragglers too, and then `proc` is reaped. The group is signalled
+    **before** the reap: while `proc` is unreaped its pid, and so its group
+    id, cannot have been reused by another process (this holds only for a
+    caller that has not reaped `proc` already). A group already gone, or one
+    we may not signal, is fine. The reap waits at most 10s: a child stuck in
+    uninterruptible sleep is left to the OS rather than hanging the caller."""
     if sys.platform != "win32":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
+        except (ProcessLookupError, PermissionError):
             pass
     try:
         proc.kill()
     except OSError:
+        pass
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
         pass
 
 
@@ -525,7 +533,7 @@ def synthetic_reply(diagnostic: Diagnostic, root, target: str | None = None) -> 
     return {
         "schema": SCHEMA,
         "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
-                   "cache": None, "tree": None, "profile": None},
+                   "cache": None, "tree": None, "profile": None, "guides": []},
         "text": format_result(_Result(diagnostic), root=project_root(root, target)),
         "cache": None,
     }

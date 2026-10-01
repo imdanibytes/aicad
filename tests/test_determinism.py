@@ -12,7 +12,8 @@ from aicad.diagnostics import STOPPING
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 ENCLOSURE = FIXTURES / "enclosure"
 RANDOMNESS = FIXTURES / "randomness"
-M2A_PROJECTS = [(FIXTURES / "m2a_enclosure", "parts/enclosure.py"), (FIXTURES / "m2a_bookshelf", "parts/bookshelf.py")]
+EXAMPLES = Path(__file__).parent.parent / "examples"
+M2A_PROJECTS = [(EXAMPLES / "enclosure", "parts/enclosure.py"), (EXAMPLES / "bookshelf", "parts/bookshelf.py")]
 
 
 def test_nondeterministic_build_is_registered():

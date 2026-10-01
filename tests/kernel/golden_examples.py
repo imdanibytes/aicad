@@ -17,7 +17,7 @@ from aicad.kernel.fingerprint import describe
 from aicad.tree import part_state
 
 REPO_ROOT = Path(__file__).parents[2]
-EXAMPLES = REPO_ROOT / "examples"
+EXAMPLES = REPO_ROOT / "tests" / "fixtures" / "projects" / "examples_1d"
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden"
 NAMES = ("enclosure", "wall_bracket", "bookshelf")
 

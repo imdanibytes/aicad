@@ -48,6 +48,13 @@ def _frame(part, role):
     part.f = Datum.frame(normal="+y")
 
 
+def _axial(axis):
+    def make(part, role):
+        part.f = Datum.axial(axis)
+
+    return make
+
+
 def _revolve(part, role):
     # a 10 x 20 profile on the +u side of its v axis, a quarter turn about +z (the frame's v)
     part.axial = Datum.frame(normal="-y")
@@ -66,6 +73,7 @@ BUILDERS = {
     "Datum.offset(origin, h)": _offset, 'Datum.frame(normal="+y")': _frame,
     'Revolve(profile on +u, axis v, 90deg) on Datum.frame(normal="-y")': _revolve,
     "Loft(rect, rect above)": _loft,
+    **{f'Datum.axial("{axis}")': _axial(axis) for axis in ("+z", "-z", "+x", "-x", "+y", "-y")},
 }
 
 

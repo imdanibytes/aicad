@@ -206,7 +206,7 @@ def test_a_bare_ref_gives_every_property_it_has(result):
     }
     top = value(result, "rig.post.rod.top")
     assert top["normal"] == pytest.approx([0, 0, 1])
-    assert "diameter" not in top
+    assert top["diameter"] == q(10, "mm")  # a flat disc measures its outline circle (M2c)
 
 
 # --- part properties -------------------------------------------------------------------------------------------
@@ -311,7 +311,7 @@ def test_unknown_property_like_name_suggests_the_property(result):
 
 
 @pytest.mark.parametrize("expr, fragment", [
-    ("rig.plate.base.top.diameter", "rig.plate.base.top is not cylindrical"),
+    ("rig.plate.base.top.diameter", "rig.plate.base.top is planar and its outline is not a circle"),
     ("rig.post.rod.side.normal", "rig.post.rod.side is not planar"),
     ("rig.plate.base.area", "rig.plate.base is a feature; measure one of its faces"),
     ("rig.plate.base.top.volume", "volume is a property of parts"),

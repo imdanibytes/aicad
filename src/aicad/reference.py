@@ -11,8 +11,9 @@ here as data; `tests/kernel/test_reference_frames.py` evaluates every row
 and checks it against the geometry.
 
 `features_text()` is the text form (the CLI prints it, the MCP resource
-serves it); `features_markdown()` the README section. Both are
-deterministic.
+serves it); `features_markdown()` the README section; `frames_text()` the
+frame conventions (`aicad help frames`, M2c), whose rows come from
+`DEFAULT_FRAMES`. All are deterministic.
 
 Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
@@ -64,7 +65,8 @@ _KEY_NOTES = {
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
-             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
+             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or "
+             ".arc_to(p, center=c), "
              '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
              "sketch origin"),
 }
@@ -76,6 +78,12 @@ DEFAULT_FRAMES: tuple[tuple[str, str, str, str, str], ...] = (
     ("origin", "—", "+z", "+x", "+y"),
     ("Datum.offset(origin, h)", "—", "+z", "+x", "+y"),
     ('Datum.frame(normal="+y")', "—", "+y", "-x", "+z"),
+    ('Datum.axial("+z")', "—", "-y", "+x", "+z"),
+    ('Datum.axial("-z")', "—", "+y", "+x", "-z"),
+    ('Datum.axial("+x")', "—", "-z", "+y", "+x"),
+    ('Datum.axial("-x")', "—", "+z", "+y", "-x"),
+    ('Datum.axial("+y")', "—", "+z", "+x", "+y"),
+    ('Datum.axial("-y")', "—", "-z", "+x", "-y"),
     ("Extrude(Sketch.rect)", "start", "-z", "-x", "+y"),
     ("Extrude(Sketch.rect)", "end", "+z", "+x", "+y"),
     ("Extrude(Sketch.rect)", "side[+u]", "+x", "+y", "+z"),
@@ -185,7 +193,7 @@ def _sketches() -> list[tuple[str, str, str]]:
 
 
 def _datums() -> list[str]:
-    return [_signature(getattr(Datum, name), f"Datum.{name}") for name in ("offset", "offsets", "frame")]
+    return [_signature(getattr(Datum, name), f"Datum.{name}") for name in ("offset", "offsets", "frame", "axial")]
 
 
 def _placement() -> list[str]:
@@ -233,6 +241,59 @@ def features_text() -> str:
         *_frame_rows(),
     ]
     return "\n".join(lines)
+
+
+# --- the frames reference -----------------------------------------------------------------------------
+
+
+def _axial_rows() -> list[str]:
+    """The `Datum.axial` table (axis, u, v, n), read from its
+    `DEFAULT_FRAMES` rows, which the kernel tests pin."""
+    rows = [("axis", "u", "v", "n")]
+    for feature, _, n, u, v in DEFAULT_FRAMES:
+        if feature.startswith('Datum.axial("'):
+            rows.append((feature[len('Datum.axial("'):-2], u, v, n))
+    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    return ["    " + "  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
+
+
+def frames_text() -> str:
+    """The frame conventions in one place (`aicad help frames`,
+    `aicad://reference/frames`): directions, face frames, placement,
+    datums and the default-pose frames; no trailing newline. Every frame row
+    comes from `DEFAULT_FRAMES` (its `Datum.axial` rows too)."""
+    offset, _, frame, axial = _datums()
+    return "\n".join([
+        "aicad frames: how u, v and n are chosen", "",
+        "Directions",
+        '  "+x" ... "-z" are the node\'s own axes (a part\'s or an assembly\'s); a general direction is (x, y, z) '
+        "in them",
+        "",
+        "Face frames",
+        "  n is the outward normal; v is the node's +z projected onto the face, or +y when n is along z; u = v x n, "
+        "to your right as you face the face",
+        "  a role names the face in the feature's placed orientation: a Box hung under a shelf has its top facing "
+        "down",
+        "",
+        "Placement",
+        "  .on(ref, offset=(u, v), lift, turn): the placed thing's +x, +y, +z land on ref's u, v, n (co-directed); "
+        "turn is right-handed about n (counterclockwise seen from the n side)",
+        "  .at(x, y, z, turn) is .on(self.origin, offset=(x, y), lift=z, turn=turn)",
+        "  joint(a, b): the two ports' frames face each other (n opposed), offset and turn in a's frame",
+        "",
+        "Datums",
+        f"  {offset}: plane's frame moved h along its n; u and v as plane's",
+        f"  {frame}: origin at (u, v, n) in ref's frame (the owner's origin by default); n along normal in the "
+        "node's axes; u and v by the face-frame rule (v is the node's +z projected onto the plane, or +y when n is "
+        "along z; u = v x n); then turned turn about n, right-handed",
+        f"  {axial}: the plane through an axis, origin at (x, y, z): v along axis, u radial, n = u x v; turn turns "
+        "it right-handed about v",
+        *_axial_rows(),
+        '  Revolve(sketch.on(Datum.axial("+z"))) turns the sketch about the z axis (axis="v", the default)',
+        "",
+        "Default-pose frames (on the part's origin, no .on())",
+        *_frame_rows(),
+    ])
 
 
 # --- the README section -------------------------------------------------------------------------------

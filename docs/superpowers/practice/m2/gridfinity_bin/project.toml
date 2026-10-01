@@ -1,0 +1,7 @@
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "0.7mm"   # the standard's stacking lip is 0.7mm thick

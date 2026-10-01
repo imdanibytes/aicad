@@ -1,0 +1,4 @@
+# A box with a sliding lid in birch-ply style plywood; furniture-style woodwork, so no printing lints.
+[project]
+process = "none"
+material = "plywood"

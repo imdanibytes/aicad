@@ -64,6 +64,8 @@ For each part, record:
 - whether the structure follows the conventional design, and if not, why (the language, the author, or the guidance);
 - friction items, numbered into `friction-log.md`.
 
+The M2 practice re-run (`practice/m2/REPORT.md`): 8 of 12 conventional, so bar item 2 is missed by one part; friction in `friction-log.md`, 22 to 43.
+
 ## Showcase: a 1:8 wheelset on track (resin, Elegoo Saturn 2)
 
 A display piece and the first real print test after the resin fit coupon. Every part is at 1:8, the scale of 7¼″ live-steam railways, so the wheels sit on the rails correctly.

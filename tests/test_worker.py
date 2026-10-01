@@ -430,6 +430,37 @@ def test_a_worker_left_running_a_request_ends_itself_at_the_requests_timeout(wor
         proc.wait()
 
 
+def test_a_worker_ended_by_its_watchdog_under_a_stalled_client_is_a_timeout_not_a_worker_exit(
+    worker_project, monkeypatch
+):
+    """A client stalled past timeout + grace (Ctrl-Z) wakes to the worker's
+    EOF: the watchdog ended an OCCT-style hang, so it is `kernel-timeout`,
+    not a `worker-exit` blaming user code."""
+    import aicad.client as client_module
+    from aicad.client import WorkerClient
+
+    monkeypatch.setattr(client_module, "WATCHDOG_GRACE", 1.0)
+    with WorkerClient(timeout=2) as client:
+        client.ping()
+        proc, real = client._proc, client._lines
+
+        class Stalled:
+            """The client reads nothing until the worker is already gone."""
+
+            def get(self, timeout=None):
+                proc.wait(timeout=60)
+                line = real.get()
+                while line is not None and not real.empty():  # to the EOF, past any progress
+                    line = real.get()
+                return line
+
+        client._lines = Stalled()
+        reply = client.call("build", target="parts/spins.py", root=str(worker_project))
+        [d] = reply["result"]["diagnostics"]
+        assert (d["code"], d["path"]) == ("kernel-timeout", "parts/spins.py")
+        assert proc.returncode == 1
+
+
 def test_the_client_sets_the_requests_timeout():
     from aicad.client import WorkerClient, WorkerError
 

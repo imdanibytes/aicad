@@ -20,8 +20,9 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   `faulthandler`'s own watchdog thread dumps every thread's stack to
   stderr and exits with status 1 (`_watchdog`). The client kills the
   worker at its own timeout first, and sends that plus
-  `aicad.client.WATCHDOG_GRACE`, so only a worker whose client is gone
-  (killed mid-request) ends this way, instead of spinning on.
+  `aicad.client.WATCHDOG_GRACE`, so normally only a worker whose client
+  is gone (killed mid-request, or stalled past that) ends this way, instead
+  of spinning on.
 - `ping` -> `{"schema": 1, "id": n, "pong": true, "pid": <pid>}`.
 - An action that builds (`needs_build`: build, inspect, measure, query,
   render, export; params `target`, `overrides`, `root`, `debug` and its

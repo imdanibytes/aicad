@@ -27,8 +27,10 @@ build that hangs, costs one worker process and never the caller:
   `kill_tree`) and the reply is a `kernel-timeout` error, named the same
   way. OpenCascade can spin forever in native code, so each request also
   tells the worker to end itself `WATCHDOG_GRACE` seconds after that
-  (`"timeout"`, `aicad.worker`): a worker whose client died mid-request
-  never runs on.
+  (`"timeout"`, `aicad.worker`), so a worker whose client died mid-request
+  does not run on for ever. (A client stalled past that, say by Ctrl-Z,
+  can wake to the worker's EOF: that is reported as the timeout, not as
+  `worker-exit`.)
 - `cancel()`, from any thread, kills the worker under the request in
   flight, which returns a `cancelled` error, named the same way.
 
@@ -54,7 +56,8 @@ WORKER_EXIT = "worker-exit"
 CANCELLED = "cancelled"
 
 # A worker ends itself this long after its client's timeout (the request's
-# `"timeout"` field): only a worker whose client is gone ever gets there.
+# `"timeout"` field): normally only a worker whose client is gone (or
+# stalled past it) gets there.
 WATCHDOG_GRACE = 10.0
 
 
@@ -255,6 +258,10 @@ class WorkerClient:
             last = None
             while True:
                 reply = self._next_message(deadline)
+                if reply is _EOF and time.monotonic() >= deadline:
+                    # The worker's own watchdog ended it after our deadline
+                    # (the client was stalled): an OCCT hang, not user code.
+                    reply = _TIMEOUT
                 final = not isinstance(reply, dict) or (reply.get("id") == request_id and "progress" not in reply)
                 if final:
                     # The request ends here: from now on `cancel()` sees

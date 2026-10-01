@@ -99,3 +99,78 @@ Writing the guides' bookcase and board enclosure (M2c Task 5 and its fix round).
     - **Fix:** name the faces whose offsets failed, and hint "a feature cut before the Shell runs deeper than the wall: cut it after the Shell".
 21. **The overhang lint misses large round holes in an upright wall.** A 12mm `Holes` through a wall builds with no warning: the lint reads one normal per curved face, at its UV midpoint, which on a hole's cylinder is a side, not the roof. A 3mm round-topped slot, which prints fine, warns at "90deg". So the guide's rule (teardrop or pointed top above about 5mm) has to be applied by design, and the small slots' warnings are misfires.
     - **Fix:** sample a curved face's normals (or its upper edge) for the overhang lint, with a size threshold for small round tops.
+
+## 2026-10-01: M2 practice re-run (docs/superpowers/practice/m2)
+
+Twelve parts modelled by three fresh agents from the public sources only, scored against their conventional designs (`practice/m2/REPORT.md`: 8 of 12; bar item 2 missed), then two re-runs after the guidance fixes. Every part builds; most misses were the authors', not the language's. Items already in this log are not repeated: per-part print orientation is 18, mirror placement is 19, the overhang lint's misses are 21, the u/v of a `Datum.frame` read from the help table is 9, and a feature sharing a name with a port (`wall`, `shelf`) is 16's collision again. These points slowed it down.
+
+22. **`render --section` overwrites the plain view's file and replaces the views.** Six parts hit it: the iso render was gone after a section was taken, and a section without `--flip` showed the uncut exterior. It cost a re-render and renaming files each time, and the enclosure agent skipped its section.
+    - **Fix:** write sections to their own file names (`-section`), keep the plain views, and say in the help which side is shown.
+    - **Status:** open.
+23. **The direction of `Extrude(cut=True)` from the origin or a `Datum.frame` is undocumented.** It runs against the plane's normal, not along it. The cable clip and the pillow block each built a cut on the wrong side first.
+    - **Fix:** say it in the features reference, with one example of a cut from a datum.
+    - **Status:** open.
+24. **`Sketch.slot`'s argument order, and that its length runs along u, are undocumented.** The shelf bracket and the picture frame each had a slot turned 90deg or the wrong size on the first build.
+    - **Fix:** list the arguments and the axis in the help table, and name them in the example.
+    - **Status:** open.
+25. **An inline `Datum` is refused, and a loop needs `Datum.offsets`.** Every datum must be assigned to `self`. The Gridfinity bin and the pipe flange each failed builds over it. The message was clear; the help and the guides say nothing.
+    - **Fix:** a loop example with `Datum.offsets` in the features reference.
+    - **Status:** open.
+26. **The views are fixed world directions.** `front` looks along y, so a profile drawn in xy renders as a blank-looking edge-on view (wall hook, cable clip, picture frame).
+    - **Fix:** a `render` view named by a face or datum ("looking at this face"), or a view along a given normal.
+    - **Status:** open.
+27. **No countersunk teardrop hole, and `Chamfer` needs a `Holes` wall.** The wall hook's countersunk holes could not be chamfered the way the cone is cut, and a horizontal one needs a teardrop.
+    - **Fix:** `Holes(..., teardrop=True)` composing with `countersink=`, which is in M3's hole vocabulary.
+    - **Status:** deferred to M3 (hole vocabulary).
+28. **The overhang lint fires on short bridges, and `allow()` is whole-part.** The 0.5mm bridge in the Gridfinity foot's V-groove, the knob's 6mm bore roof and the enclosure's USB roof each raised `potential-overhang`. The warnings were misfires by the guide's own rule, but `allow("potential-overhang")` then silences every overhang on the part, so a real one would pass. (It is the mirror image of 21, which is a miss.)
+    - **Fix:** an `allow()` scoped to a feature or a face, and a bridge-length threshold from the process profile.
+    - **Status:** open.
+29. **A cut splits a face, and a port on that face is then refused (`reference-cardinality`).** The enclosure's port on the lid's face stopped working once a cut split it. It cost two build cycles and a datum seat as the workaround; the bookshelf avoided it by luck.
+    - **Fix:** resolve a port to the face's piece that holds the port's anchor, or name the pieces in the error.
+    - **Status:** open.
+30. **No worked screwed lid, and the connector-reach rule was a code comment.** The enclosure agent worked out boss, lip and board clearances by hand, which drove the case to 89 x 59mm. A uniform 7.5mm gap then put the USB socket 9.5mm inside the outer face, so a plug could not seat.
+    - **Fix:** the reach rule in the guide's prose, a worked screwed lid with 8mm corner bosses, and pointed connector openings.
+    - **Status:** fixed in M2c (commit 0b41afa); the re-run scored yes.
+31. **No SLS or CNC-metal guide, and the index does not say which guide to read.** The shelf bracket, the pipe flange and the pillow block built with no guide listed and no `__main_part__`; the numbers came from memory (and were right).
+    - **Fix:** a CNC guide (stock, inside corner radii, tool access, tapered bosses) shipped with the CNC lints, and an index line that says "no guide for this process yet" instead of silence.
+    - **Status:** deferred to M8 (CNC lints and process outputs).
+32. **The catalog has no D-shaft, flange or Gridfinity tables.** The knob, the pipe flange and the Gridfinity bin took their standard values from memory.
+    - **Fix:** catalog tables of standard dimensions, queryable by name.
+    - **Status:** deferred to spec section 10 "Later".
+33. **No text or engraving.** The hex organizer's pockets could not be labelled with their key sizes, so a task that reads "labelled by depth" is only satisfied by the graded depth.
+    - **Fix:** a text sketch element and an engraved or embossed feature.
+    - **Status:** deferred to spec section 10 "Later".
+34. **`Sketch.rect` has no corner radius, and no example showed a rounded section or a stepped loft.** The Gridfinity bin's square corners made its 41.5mm foot overrun a baseplate pocket by about 0.9mm per axis. A rounded section was expressible (`Sketch.path(...).fillet`, a ruled `Loft` through datum levels, a `Fillet` on a box edge), but nothing said so.
+    - **Fix:** a rounded-section idiom and a Gridfinity-style stepped loft in the README, and "take every dimension from a standard, corner radii included" in the fdm guide. A `Sketch.rect(radius=)` is still a convenience to consider.
+    - **Status:** fixed in M2c (commit 0b41afa); the re-run scored yes.
+35. **No idiom for a loop of differently sized features.** The hex organizer's eight pockets, one per key size, needed `setattr` in a loop.
+    - **Fix:** a documented loop idiom (`self.add(name, feature)`), or a pattern that takes a size per instance.
+    - **Status:** open.
+36. **A circle at (x, y) on the origin is discoverable only from the README's `.at()` line.** The cable clip's agent tried the centre as an argument first.
+    - **Fix:** show `.at()` in the `Sketch` help next to `circle`.
+    - **Status:** open.
+37. **`Holes(at=)` does not take `polar`, and one hole cannot be measured.** The pipe flange's bolt circle was written as four points; `bolts[0]` is refused and `.center` gives the axis, so the PCD was measured through a bbox.
+    - **Fix:** `Holes(at=polar(n, radius))`, and a single-instance `bbox` or `center` for a pattern's hole.
+    - **Status:** open (the pattern-instance `bbox` is 15).
+38. **One pattern instance cannot differ.** The picture frame's rails needed a subclass to vary one of them.
+    - **Fix:** a per-instance override on a pattern (`rails[2].set(...)`), or a documented subclass idiom.
+    - **Status:** open.
+39. **No stability or measured-value check in `check()`.** The bookshelf's "must not wobble" is prose plus a manual `measure`; nothing checks flat feet or a centre of mass over the support.
+    - **Fix:** checks that take a measured value (`check(measure(...) < x)`), and a stability check with the support polygon.
+    - **Status:** deferred to M8 (stability and measured checks).
+40. **A loft built before the body it joins is refused, so build order matters.** The Gridfinity bin failed until the feet came after the body.
+    - **Fix:** say it in the `Loft` help, or order the joins by dependency.
+    - **Status:** open.
+41. **`aicad measure` takes one expression per call.** The bookshelf's check went through many calls.
+    - **Fix:** several expressions per call, one result each.
+    - **Status:** open.
+42. **`min_wall` is project-wide.** A standard's deliberately thin feature (the Gridfinity lip's 0.7mm wall) relaxes it for every part in the project.
+    - **Fix:** a per-part or per-feature `min_wall` override.
+    - **Status:** open.
+43. **The headroom check is one number.** Nothing checks the components against the lid's lip footprint, so a tall part under the lip passes.
+    - **Fix:** a headroom check over a footprint (the lip's inner outline), not one height.
+    - **Status:** open.
+
+**About the tasks** (not language friction):
+- "30mm from the back" in the bookshelf task is ambiguous (to the hole's edge or its centre, to the back face or the back panel's inside). The "four shelves" task did not say whether the top counts, and the controller overruled the miss. Say it in the task.
+- The knob task can be satisfied by copying `examples/knob`, and the enclosure task is now close to the guide's worked example. Both are weak evidence of independent design, so neither should count as a fresh sample.

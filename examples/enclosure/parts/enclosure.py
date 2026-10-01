@@ -8,7 +8,9 @@ It shows an `Assembly` of three parts, a `Shell` with a pattern of standoffs
 on its floor, ports with hardware, `joint()` with a `turn`, and the `fits`
 and `no_interference` checks. It follows the fdm-enclosures guide
 (`aicad guide fdm-enclosures`), which builds a fuller case: vents, a USB-C
-opening and a ring lip.
+opening and a ring lip. It departs from the guide in its bosses: 7mm, with
+1.5mm of wall round the insert, against the guide's 8–9mm with 2mm, and
+insert holes only as deep as the insert, without the guide's extra 1mm.
 
     uv run aicad build parts/enclosure.py --root examples/enclosure"""
 from aicad import (

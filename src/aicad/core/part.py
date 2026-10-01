@@ -585,7 +585,7 @@ class Part(Node):
                                      path=child.path, source=source)
         raise ModelError(
             f"{child.path}.on() needs a datum, the owner's origin or a child's port like self.left.shelf, "
-            f"got {_shown(ref)}", path=child.path, code="bad-feature-args", source=source,
+            f"got {_shown(ref)}{_param_note(self, ref)}", path=child.path, code="bad-feature-args", source=source,
         )
 
     def build(self) -> None:
@@ -1207,7 +1207,28 @@ def _what(value: object) -> str:
         return f"the {type(value).__name__} '{name}'" if name else f"a {type(value).__name__}"
     if isinstance(value, (Ref, Port, DatumRef)):
         return str(value)
+    if isinstance(value, Quantity):
+        return value_text(value)  # 3mm, never Quantity(value=3.0, ...)
     return repr(value)
+
+
+def _param_note(part: "Part", value: object) -> str:
+    """Why a Quantity is not a frame, for a joint's or `.on()`'s message:
+    `self.tray.floor` returns tray's parameter `floor` (a port cannot share
+    its name), so name it. The value is traced by identity to a parameter of
+    one of `part`'s direct children or of `part` itself; when it cannot be
+    traced, the note only says it is a parameter value. Empty for anything
+    that is not a Quantity."""
+    if not isinstance(value, Quantity):
+        return ""
+    owners = [(f"{key}.", child) for key, child in part.__dict__.get("_children", {}).items()]
+    for prefix, owner in [*owners, ("", part)]:
+        for name in getattr(owner, "_param_specs", {}):
+            if owner.__dict__.get(name) is value:
+                whose = prefix.removesuffix(".") or type(part).__name__
+                return (f": {prefix}{name} is a parameter of {whose} ({value_text(value)}), not a face or port; "
+                        "ports and parameters share one namespace")
+    return " (a parameter value, not a face or port)"
 
 
 def _origin_port(child: "Part") -> "Port | None":
@@ -1274,8 +1295,8 @@ def _joint_end(part: "Part", value: object, end: str, how: str, source: str | No
             f"{how} takes ports or datums, got the face {value}; declare a port on it (self.port(name, {value}))",
             path=part.path, code="bad-joint", source=source,
         )
-    raise ModelError(f"{how} takes ports or datums, got {_what(value)}", path=part.path, code="bad-joint",
-                     source=source)
+    raise ModelError(f"{how} takes ports or datums, got {_what(value)}{_param_note(part, value)}", path=part.path,
+                     code="bad-joint", source=source)
 
 
 def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source: str | None) -> None:

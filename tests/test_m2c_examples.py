@@ -31,12 +31,11 @@ IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 @pytest.fixture(autouse=True)
 def package_guides(monkeypatch):
-    """The package's own guides, whatever the environment adds (as `test_guides.py`)."""
-    monkeypatch.setattr(guides, "GUIDE_DIRS", [guides.PACKAGE_DIR])
-    monkeypatch.setattr(guides, "REGISTERED", [])
-    monkeypatch.setattr(guides, "_entry_point_dirs", lambda problems=None: [])
-    monkeypatch.delenv("AICAD_GUIDE_DIRS", raising=False)
-    monkeypatch.delenv("AICAD_GUIDE_DIRS_ONLY", raising=False)
+    """The package's own guides only, whatever the environment or an add-on
+    adds: `AICAD_GUIDE_DIRS_ONLY=1` with `AICAD_GUIDE_DIRS` naming the package
+    directory (the environment reaches the script runs' subprocesses too)."""
+    monkeypatch.setenv(guides.ENV, str(guides.PACKAGE_DIR))
+    monkeypatch.setenv(guides.ENV_ONLY, "1")
 
 
 def _cli(*argv) -> tuple[int, str]:
@@ -101,7 +100,7 @@ def test_the_wall_bracket_builds_clean(tmp_path):
     assert code == 0, out
     _clean(reply, "wall_bracket.py")
     assert [c["name"] for c in reply["checks"]] == [
-        "min_wall", "insert holes stay blind", "gusset clears the screws"]
+        "min_wall", "insert holes stay blind over a wall-thick floor", "gusset clears the screws"]
 
 
 def _build_blocks(markdown: str, where: str, tmp: Path) -> list[dict]:
@@ -169,11 +168,54 @@ def test_the_gusset_is_drawn_square_to_x(bracket):
 def test_the_gusset_is_centred_and_two_thirds_of_each_leg(bracket):
     v = _vector(measure(bracket, "bbox(wall_bracket.gusset)"))
     lo, hi = [q["value"] for q in v["min"]], [q["value"] for q in v["max"]]
-    width, depth, height, wall, floor = 40, 30, 50, 4, 8
+    width, depth, height, wall, floor, rib = 40, 30, 50, 4, 11, 4
     corner = depth / 2 - wall
-    assert lo == pytest.approx([-2, corner - (depth - wall) * 2 / 3, floor], abs=1e-6)
-    assert hi == pytest.approx([2, corner, floor + height * 2 / 3], abs=1e-6)
-    assert width / 4 - 7 / 2 > 2  # the screws (M4 heads 7mm across) sit either side of it
+    assert lo == pytest.approx([-rib / 2, corner - (depth - wall) * 2 / 3, floor], abs=1e-6)
+    assert hi == pytest.approx([rib / 2, corner, floor + height * 2 / 3], abs=1e-6)
+    assert width / 4 - 7 / 2 > rib / 2  # the screws (M4 heads 7mm across) sit either side of it
+
+
+SHELF = '''"""An 18mm plank screwed to the wall bracket's shelf port."""
+from aicad import Assembly, Extrude, Part, Sketch, joint, mm, no_interference
+from wall_bracket import WallBracket
+
+
+class Plank(Part):
+    process = "none"
+    material = "pine"
+
+    def build(self):
+        self.body = Extrude(Sketch.rect(200 * mm, 150 * mm), 18 * mm)
+        self.port("underside", self.body.start)
+
+
+class Shelf(Assembly):
+    def build(self):
+        self.bracket = WallBracket()
+        self.plank = Plank()
+        joint(self.bracket.shelf, self.plank.underside)
+
+    def checks(self):
+        yield no_interference(self.plank, self.bracket)
+
+
+__main_part__ = Shelf
+'''
+
+
+def test_a_shelf_on_the_bracket_clears_its_gusset(tmp_path):
+    """The shelf port is the base's outer face, the gusset under it once
+    mounted: a plank jointed there does not run into the gusset."""
+    _bracket(tmp_path)
+    (tmp_path / "shelf.py").write_text(SHELF)
+    result = build_file("shelf.py", root=tmp_path)
+    assert result.ok, str(result)
+    reply = result.to_dict()
+    _clean(reply, "shelf.py")
+    [check] = [c for c in reply["checks"] if c["name"] == "no_interference(plank, bracket)"]
+    assert check["status"] == "pass", check
+    lo, hi = _box(result, "bbox(shelf.plank)")
+    assert hi[2] == pytest.approx(0, abs=1e-6) and lo[2] == pytest.approx(-18, abs=1e-6)  # under the bed face
 
 
 def test_the_wall_bracket_runs_as_a_script(tmp_path):
@@ -181,7 +223,9 @@ def test_the_wall_bracket_runs_as_a_script(tmp_path):
     run = subprocess.run([sys.executable, str(QUIET), path.name], cwd=tmp_path, capture_output=True, text=True,
                          timeout=300)
     assert run.returncode == 0, run.stderr
-    assert run.stdout.strip() == "ok — 3 checks passed"
+    *notes, last = run.stdout.strip().splitlines()
+    assert last == "ok — 3 checks passed"
+    assert all("[allowed: each insert hole's roof prints as a short bridge]" in n for n in notes), notes
 
 
 def test_the_wall_bracket_is_deterministic(tmp_path):

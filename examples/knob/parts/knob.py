@@ -12,8 +12,9 @@ Eighteen grip ribs stand on the barrel, one `polar` pattern, stopping below
 the round. The bore is a D (`Sketch.d_shape`) cut up into the bottom,
 sized with `fit(self.shaft, "press")` from the project's `[fits]`, and a
 groove across the top marks the pointer. Printed as modelled, bottom on the
-bed; it follows the fdm-enclosures guide (`aicad guide fdm-enclosures`)."""
-from aicad import Datum, Extrude, Length, Part, Revolve, Sketch, check, fit, min_wall, mm, polar
+bed, with a 0.5mm chamfer round it; it follows the fdm-enclosures guide
+(`aicad guide fdm-enclosures`)."""
+from aicad import Chamfer, Datum, Extrude, Length, Part, Revolve, Sketch, check, fit, min_wall, mm, polar
 
 
 class Knob(Part):
@@ -42,6 +43,9 @@ class Knob(Part):
         # the pointer: a groove in the top, from 5mm off the axis to 1mm short of the round
         self.pointer = Extrude(Sketch.rect(7 * mm, 1.2 * mm).on(self.body.side[3], offset=(8.5 * mm, 0 * mm)),
                                0.6 * mm, cut=True)
+        # the bed edge, last, so it runs round the ribs' feet too, against the first layer's flare; it also
+        # chamfers the bore's mouth, a lead-in for the shaft
+        self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.side[0])
 
     def checks(self):
         yield min_wall()

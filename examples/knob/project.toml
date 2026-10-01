@@ -11,6 +11,6 @@ max_overhang = "45deg"
 
 [fits]
 # fit(d, "press") is d plus this: the bore prints 0.1mm under the shaft so
-# the knob grips it. A typical starting value, not a measured one: M3's
-# resin and FDM test coupons calibrate it for your printer.
+# the knob grips it. A typical starting value, not a measured one:
+# calibrate it with a test coupon (see the fdm-enclosures guide).
 press = "-0.1mm"

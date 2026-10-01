@@ -40,6 +40,7 @@ This is orchestration: it imports the kernel (lazily, per action), so the
 pure client never imports it."""
 import base64
 import os
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Callable, NamedTuple
 
@@ -358,6 +359,11 @@ def _ping(params, cache) -> dict:
     return {"pong": True, "pid": os.getpid()}
 
 
+# A hook (or None): `on_test_file(target)` is called as `run_tests` starts
+# each part file, so the CLI's time limit can bound each file (`aicad.supervise`).
+on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
+
+
 def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False) -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
     project root; `__init__.py` left out), in name order:
@@ -380,6 +386,9 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
     entries, skipped = [], []
     for file in sorted(p for p in parts_dir.glob("*.py") if p.name != "__init__.py"):
         target = file.relative_to(directory).as_posix()
+        hook = on_test_file.get()
+        if hook is not None:
+            hook(target)
         result = build_file(target, root=directory, cache=cache, debug=debug)
         if [d.code for d in result.diagnostics] == ["no-part"]:
             skipped.append(target)

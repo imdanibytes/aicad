@@ -16,8 +16,8 @@
 
 The commands that build take `--override k=v` (repeatable), `--root DIR`
 (the project root; a relative TARGET is then relative to it, else to the
-working directory), `--debug` (error rows carry the exception chain) and
-`--json`. A project (a root holding `project.toml`) builds through its disk
+working directory), `--debug` (error rows carry the exception chain),
+`--timeout SECONDS` and `--json`. A project (a root holding `project.toml`) builds through its disk
 cache, `<root>/.aicad/cache`, as the worker does.
 
 Output: the text form is concise and deterministic, with sources relative
@@ -33,11 +33,20 @@ temporary directory; their absolute paths are printed.
 `aicad build`'s text ends with `guides: <uri>, ...` when the tree points
 to design guides (`"guides"` in the JSON); no other command prints it.
 
+Timeout: the `aicad` script runs a command that builds (and `test`) in a
+forked child and kills it when the kernel has not finished within
+`--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0 for no limit; for
+`test`, per part file): a `kernel-timeout` error, exit 1. OpenCascade can
+spin in native code where Ctrl-C cannot reach it; Ctrl-C kills such a
+child after 2s. Normal output and exit codes are unchanged
+(`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
+
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`), or `aicad guide` meets a guide file that does not load; 2 for
-a usage error (argparse's own, a missing `mcp` extra, or `aicad guide` of a
-name no guide has).
+<message>`), or the build hit its time limit, or `aicad guide` meets a
+guide file that does not load; 2 for a usage error (argparse's own, a bad
+`--timeout` or `AICAD_TIMEOUT`, a missing `mcp` extra, or `aicad guide` of
+a name no guide has).
 
 Importing this module never loads the kernel or OCP: the building modules
 are imported by the commands that need them, so `aicad mcp serve` stays
@@ -54,6 +63,8 @@ from aicad.replies import (build_summary, catalog_text, error_text, export_text,
                            write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
+from aicad.supervise import ENV as TIMEOUT_ENV
+from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
 MCP_MISSING = "aicad mcp serve needs the mcp extra: uv add 'aicad[mcp]' (or pip install 'aicad[mcp]')"
 
@@ -84,6 +95,13 @@ def parse_section(text: str) -> dict:
     if section is None:
         raise argparse.ArgumentTypeError(section_error(text))
     return section
+
+
+def _timeout(text: str) -> float:
+    try:
+        return parse_timeout(text)
+    except TimeoutSettingError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
 
 
 def _views(text: str) -> list[str]:
@@ -326,6 +344,11 @@ def parser() -> argparse.ArgumentParser:
     builds.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
     builds.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
+    limit = argparse.ArgumentParser(add_help=False)
+    limit.add_argument("--timeout", type=_timeout, metavar="SECONDS",
+                       help=f"stop a build the kernel has not finished in this long: kernel-timeout, exit 1 "
+                       f"(default: ${TIMEOUT_ENV}, else {DEFAULT_TIMEOUT:g}s; 0 for no limit)")
+
     writes = argparse.ArgumentParser(add_help=False)
     writes.add_argument("--out", metavar="DIR", help="where files are written (default: <root>/out)")
 
@@ -334,23 +357,23 @@ def parser() -> argparse.ArgumentParser:
         cmd.set_defaults(handler=handler)
         return cmd
 
-    add("build", cmd_build, "build a part file: a short part tree, then diagnostics and checks", [builds])
+    add("build", cmd_build, "build a part file: a short part tree, then diagnostics and checks", [builds, limit])
 
-    cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds])
+    cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
 
     cmd = add("measure", cmd_measure, "measure an expression, e.g. enclosure.lid.volume, "
-              "distance(a.top, b.bottom), bbox(x), mass(x)", [builds])
+              "distance(a.top, b.bottom), bbox(x), mass(x)", [builds, limit])
     cmd.add_argument("expr")
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
-              [builds, writes])
+              [builds, limit, writes])
     cmd.add_argument("selector")
     cmd.add_argument("--render", action="store_true", help="also write a PNG with the faces highlighted")
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
 
-    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top)", [builds, writes])
+    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top)", [builds, limit, writes])
     cmd.add_argument("--views", type=_views, metavar="V1,V2", help="iso, front, back, left, right, top, bottom")
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
@@ -361,7 +384,7 @@ def parser() -> argparse.ArgumentParser:
                      help="cut with a plane (xy, yz or xz) at OFFSET mm, e.g. xz:5")
     cmd.add_argument("--flip", action="store_true", help="with --section, remove the other side")
 
-    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, writes])
+    cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
 
@@ -369,7 +392,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("query")
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
 
-    cmd = add("test", cmd_test, "build every parts/*.py main part (CI: exits 1 on any failure)", [output])
+    cmd = add("test", cmd_test, "build every parts/*.py main part (CI: exits 1 on any failure; --timeout "
+              "bounds each part file)", [output, limit])
     cmd.add_argument("dir", nargs="?", help="the project root (default: the working directory's project)")
     cmd.add_argument("--determinism", action="store_true", help="also check that each part builds the same twice")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
@@ -389,7 +413,31 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run one command: its exit code (argparse exits 2 itself on bad usage)."""
+BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test}
+
+
+def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
+    """Run one command: its exit code (argparse exits 2 itself on bad usage).
+
+    A command that builds runs under the time limit (`--timeout`, else
+    `AICAD_TIMEOUT`, else 120s; `aicad.supervise`) when `supervise` is
+    true, which by default it is only for the `aicad` script itself
+    (`argv` None): a caller passing `argv` (the tests) runs the command
+    in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
+    error (2) either way."""
     args = parser().parse_args(argv)
-    return args.handler(args)
+    if args.handler not in BUILDING:
+        return args.handler(args)
+    try:
+        timeout = resolve_timeout(args.timeout)
+    except TimeoutSettingError as err:
+        print(f"aicad {args.command}: {err}", file=sys.stderr)
+        return 2
+    if not (argv is None if supervise is None else supervise):
+        return args.handler(args)
+    if args.handler is cmd_test:
+        target, root = args.dir or ".", args.dir
+    else:
+        target, root = args.target, args.root
+    return supervised(lambda: args.handler(args), timeout=timeout, command=args.command, target=target, root=root,
+                      json_out=args.json, debug=args.debug)

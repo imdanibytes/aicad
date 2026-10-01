@@ -1217,7 +1217,7 @@ def _param_note(part: "Part", value: object) -> str:
     `self.tray.floor` returns tray's parameter `floor` (a port cannot share
     its name), so name it. The value is traced by identity to a parameter of
     one of `part`'s direct children or of `part` itself; when it cannot be
-    traced, the note only says it is a length. A shared default makes several
+    traced, the note only names its dimension (a length, an angle). A shared default makes several
     parameters match: they are all listed. Empty for anything
     that is not a Quantity."""
     if not isinstance(value, Quantity):
@@ -1234,7 +1234,7 @@ def _param_note(part: "Part", value: object) -> str:
         return f": {path} is a parameter of {whose}, {tail}"
     if found:
         return f": {' or '.join(p for p, _ in found)} are parameters, {tail}"
-    return " (a length, not a face or port)"
+    return f" (a{'n' if value.dim[0] in 'aeiou' else ''} {value.dim}, not a face or port)"
 
 
 def _origin_port(child: "Part") -> "Port | None":

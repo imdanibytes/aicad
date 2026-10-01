@@ -11,6 +11,11 @@ gusset is underneath, under the base. The shelf lies on the base's outer
 face, the one printed on the bed (`base.start`, the `shelf` port), and the
 inserts go in from that face, clear of the gusset.
 
+The 11mm base is a deliberate departure from the guide's uniform-walls rule:
+a small, stiff block that will not warp (the alternative is a thin base with
+insert bosses). Printing base down puts the layer lines across the
+base-to-upright joint, and the gusset carries that corner.
+
 It is a single file, with no project: the part says its own process. It
 follows the fdm-enclosures guide (`aicad guide fdm-enclosures`): insert
 holes 1mm deeper than the insert over at least a wall of plastic, and a

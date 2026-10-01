@@ -22,7 +22,7 @@ class Pot(Part):
         self.port("foot", self.body.start)
 
 
-NOTE = "tray.floor is a parameter of tray ({}), not a face or port; ports and parameters share one namespace"
+NOTE = "tray.floor is a parameter of tray, not a face or port; ports and parameters share one namespace"
 
 
 def test_a_port_named_like_a_parameter_is_refused():
@@ -45,7 +45,7 @@ def test_a_joint_on_a_childs_parameter_names_it():
     with pytest.raises(ModelError) as info:
         Set().record()
     assert info.value.code == "bad-joint"
-    assert str(info.value).endswith("joint() takes ports or datums, got 3mm: " + NOTE.format("3mm"))
+    assert str(info.value).endswith("joint() takes ports or datums, got 3mm: " + NOTE)
     assert "Quantity(" not in str(info.value)
 
 
@@ -58,10 +58,10 @@ def test_an_on_of_a_childs_parameter_names_it_with_its_override():
     with pytest.raises(ModelError) as info:
         Set().record()
     assert info.value.code == "bad-feature-args"
-    assert str(info.value).endswith("got 4mm: " + NOTE.format("4mm"))
+    assert str(info.value).endswith("got 4mm: " + NOTE)
 
 
-def test_an_untraced_quantity_is_still_called_a_parameter_value():
+def test_an_untraced_quantity_is_x():
     class Set(Assembly):
         def build(self):
             self.tray = Tray()
@@ -70,4 +70,40 @@ def test_an_untraced_quantity_is_still_called_a_parameter_value():
 
     with pytest.raises(ModelError) as info:
         Set().record()
-    assert str(info.value).endswith("got 5mm (a parameter value, not a face or port)")
+    assert str(info.value).endswith("got 5mm (a length, not a face or port)")
+
+
+def test_two_copies_of_a_part_name_both_parameters():
+    class Set(Assembly):
+        def build(self):
+            self.a = Tray()
+            self.b = Tray()
+            self.pot = Pot()
+            joint(self.b.floor, self.pot.foot)
+
+    with pytest.raises(ModelError) as info:
+        Set().record()
+    assert ": a.floor or b.floor are parameters" in str(info.value)
+
+
+THREE = 3 * mm
+
+
+def test_params_sharing_a_default_constant_are_all_listed():
+    class Pair(Part):
+        thick: Length = THREE
+        floor: Length = THREE
+
+        def build(self):
+            self.body = Extrude(Sketch.rect(50 * mm, 50 * mm), self.floor)
+
+    class Set(Assembly):
+        def build(self):
+            self.pair = Pair()
+            self.pot = Pot()
+            joint(self.pair.floor, self.pot.foot)
+
+    with pytest.raises(ModelError) as info:
+        Set().record()
+    msg = str(info.value)
+    assert "pair.thick or pair.floor" in msg or "pair.floor or pair.thick" in msg

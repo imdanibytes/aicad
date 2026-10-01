@@ -1217,18 +1217,24 @@ def _param_note(part: "Part", value: object) -> str:
     `self.tray.floor` returns tray's parameter `floor` (a port cannot share
     its name), so name it. The value is traced by identity to a parameter of
     one of `part`'s direct children or of `part` itself; when it cannot be
-    traced, the note only says it is a parameter value. Empty for anything
+    traced, the note only says it is a length. A shared default makes several
+    parameters match: they are all listed. Empty for anything
     that is not a Quantity."""
     if not isinstance(value, Quantity):
         return ""
     owners = [(f"{key}.", child) for key, child in part.__dict__.get("_children", {}).items()]
+    found = []  # (path, owner's name): default values are shared objects, so collect every match
     for prefix, owner in [*owners, ("", part)]:
         for name in getattr(owner, "_param_specs", {}):
             if owner.__dict__.get(name) is value:
-                whose = prefix.removesuffix(".") or type(part).__name__
-                return (f": {prefix}{name} is a parameter of {whose} ({value_text(value)}), not a face or port; "
-                        "ports and parameters share one namespace")
-    return " (a parameter value, not a face or port)"
+                found.append((f"{prefix}{name}", prefix.removesuffix(".") or type(part).__name__))
+    tail = "not a face or port; ports and parameters share one namespace"
+    if len(found) == 1:
+        path, whose = found[0]
+        return f": {path} is a parameter of {whose}, {tail}"
+    if found:
+        return f": {' or '.join(p for p, _ in found)} are parameters, {tail}"
+    return " (a length, not a face or port)"
 
 
 def _origin_port(child: "Part") -> "Port | None":

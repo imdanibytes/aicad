@@ -193,7 +193,8 @@ class Shelf(Assembly):
     def build(self):
         self.bracket = WallBracket()
         self.plank = Plank()
-        joint(self.bracket.shelf, self.plank.underside)
+        # slid 60mm along the base's v (+y toward the wall): the plank's back edge is flush with the wall face
+        joint(self.bracket.shelf, self.plank.underside, offset=(0 * mm, -60 * mm, 0 * mm))
 
     def checks(self):
         yield no_interference(self.plank, self.bracket)
@@ -216,6 +217,7 @@ def test_a_shelf_on_the_bracket_clears_its_gusset(tmp_path):
     assert check["status"] == "pass", check
     lo, hi = _box(result, "bbox(shelf.plank)")
     assert hi[2] == pytest.approx(0, abs=1e-6) and lo[2] == pytest.approx(-18, abs=1e-6)  # under the bed face
+    assert hi[1] == pytest.approx(15, abs=1e-6)  # the plank's back edge is flush with the wall face
 
 
 def test_the_wall_bracket_runs_as_a_script(tmp_path):

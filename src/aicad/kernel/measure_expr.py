@@ -55,7 +55,7 @@ What each name measures (all in world coordinates, as placed):
   `not-measurable`. Only a feature or instance that added or removed solid
   makes a face shared: a draft's, split's, fillet's, chamfer's or shell's
   tag never does, so a drafted pocket wall is still the pocket's alone. A
-  shared face a draft also moved is `not-measurable` (the tool's box from
+  shared face a draft also moved is `not-measurable` (the tool from
   before the draft no longer says whose part of it is whose). And a whole
   part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
@@ -327,7 +327,9 @@ class _Evaluator:
         or removed solid (a fuse merged them) counts only where it lies
         inside its own tools (`Built.tools`: the solids it added or removed;
         each tool's axis-aligned box when the tool fills it, else the tool
-        solid, harden 3), unless a draft moved it
+        solid, harden 3; a region inside two features' tools counts for
+        each, so a contribution is the final faces inside its tool, not
+        the material it newly removed), unless a draft moved it
         (`not-measurable`, `_contribution`). A whole feature
         pattern is the union of its instances. A feature with no tool (a
         fillet, draft, split or shell) is its faces when they are all its
@@ -374,14 +376,18 @@ class _Evaluator:
         not make it shared: a drafted face keeps its own tags and adds the
         draft's, and it is still only its feature's (M2c Task 1 fix round 2).
         A shared face that a draft also moved cannot be clipped honestly to
-        the axis-aligned box its tool had before the draft (which share of the
-        tilted face is whose is no longer defined), so it is refused.
+        the tool as it was before the draft (which share of the tilted face
+        is whose is no longer defined), so it is refused.
 
-        A tool that does not fill its axis-aligned box (a turned rect, a
-        circle, a taper, a revolve) kept its solid (`ToolBox.solid`), and the
-        shared face is clipped to that solid, not to the box, so it never
-        claims the box's corners (harden 3); a box-shaped tool's box is the
-        tool, and clipping to it is exact."""
+        A face region shared by two features and inside both their tools
+        counts for each: a feature's contribution is the final faces inside
+        its tool, not the material it newly removed.
+
+        Each shared face is clipped to the tool itself. A tool that does
+        not fill its axis-aligned box (a turned rect, a circle, a taper, a
+        revolve) kept its solid (`ToolBox.solid`), so the clip never claims
+        the box's corners (harden 3); a box-shaped tool is stored as its
+        box, and clipping to that is exact."""
         solid = {f for f, _ in owner.tools}  # the features that added or removed solid
         own, shared = [], []
         for face, tags in carrying:
@@ -416,7 +422,7 @@ class _Evaluator:
                 sharer = min(others, key=lambda t: (str(t.feature.path), -1 if t.index is None else t.index))
                 label = str(sharer.feature.path) + (f"[{sharer.index}]" if sharer.index is not None else "")
                 raise NotMeasurable(
-                    f"{name}: a face it shares with {label} was moved by {' and '.join(drafts)}, so the box of its "
+                    f"{name}: a face it shares with {label} was moved by {' and '.join(drafts)}, so its "
                     f"tool no longer says which part of that face is its own; measure one of its faces, as in "
                     f"{name}.{suggest()}", column=column)
         solids = []
@@ -430,7 +436,7 @@ class _Evaluator:
             solids.append(tool)
         pieces = [face for face, _, _ in own]
         for face, _, _ in shared:
-            for tool in solids:  # each tool (a Holes has one per hole); overlaps repeat, a box ignores that
+            for tool in solids:  # each tool (a Holes has one per hole); tools that overlap repeat the shared region
                 op = BRepAlgoAPI_Common(face, tool)
                 if not op.IsDone():
                     raise _KernelFailure(f"clipping a face of {name} to its tool failed")

@@ -598,3 +598,38 @@ def test_a_box_tool_is_unchanged():
         assert tool.solid is None
     lo, hi = box(value(result, "bbox(stack.b)"))
     assert lo == pytest.approx([-10, -10, 10], abs=1e-9) and hi == pytest.approx([10, 10, 20], abs=1e-9)
+
+
+def test_a_tapered_boss_in_a_placed_part_clips_in_the_world():
+    # TaperedBoss placed at (100, 50, 7) and turned 90deg: local +x runs along world +y, so the taper's top edge
+    # reads y = 50 + 10 - 5 tan(10deg), and the box's z is lifted by 7 (10..15 becomes 17..22).
+    from aicad import Assembly, deg
+
+    class Placed(Assembly):
+        def build(self):
+            self.boss = TaperedBoss().at(100 * mm, 50 * mm, 7 * mm, turn=90 * deg)
+
+    result = build(Placed())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(placed.boss.tap)"))
+    assert lo == pytest.approx([90, 40, 17], abs=1e-6)
+    assert hi == pytest.approx([110, 50 + 10 - 5 * math.tan(math.radians(10)), 22], abs=1e-6)
+
+
+class PinPattern(Part):
+    # a 20mm box 2.5mm tall, and four r=4 pins 5mm tall at radius 6mm: each pin is wholly inside the box's outline
+    # and stands 2.5mm clear of it, so the box's top has a hole under each pin
+    def build(self):
+        from aicad import Cylinder, polar
+
+        self.base = Box(40 * mm, 40 * mm, 5 * mm)
+        self.hub = Box(20 * mm, 20 * mm, 2.5 * mm).on(self.base.top)
+        self.pins = Cylinder(4 * mm, 5 * mm).on(self.base.top).at_each(polar(4, 6 * mm))
+
+
+def test_each_pin_of_a_polar_pattern_over_a_box_keeps_its_top_and_exposed_side():
+    # pin i: its top disc, 16 pi, and the side above the box, 2 pi 4 (5 - 2.5) = 20 pi: 36 pi each
+    result = build(PinPattern())
+    assert result.ok, str(result)
+    for i in range(4):
+        assert _contributed_area(result, f"pin_pattern.pins[{i}]") == pytest.approx(36 * math.pi, abs=1e-6)

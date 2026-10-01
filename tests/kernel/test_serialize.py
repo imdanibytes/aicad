@@ -388,9 +388,10 @@ def test_a_tool_that_is_not_its_box_keeps_its_solid():
         assert props.Mass() == pytest.approx(math.pi * 25 * 10, rel=1e-9)
         if body is not None:
             assert len(loaded.body.table.faces) == len(tri.table.faces)
-    header, _ = _unpack(dump_tagged(None, str, tools=tools))
-    bad = _pack({**header, "tools": [["pin", None, [-5, -5, 0, 5, 5, 10], 1]]}, b"")
-    with pytest.raises(SerializeError, match="malformed tool_breps|not a tool solid"):
+    # a real payload (one BRep, index 0), and a row that points at index 1
+    header, payload = _unpack(dump_tagged(None, str, tools=tools))
+    bad = _pack({**header, "tools": [["pin", None, [-5, -5, 0, 5, 5, 10], 1]]}, payload)
+    with pytest.raises(SerializeError, match="not a tool solid"):
         load_local(bad, lambda path: path)
 
 

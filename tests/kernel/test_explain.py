@@ -145,19 +145,34 @@ class _OneVent(_Vented):
 def test_vents_cut_deeper_than_the_wall_name_the_colliding_walls():
     """Friction 20: the vents' walls, offset into the 3mm web between two
     vents, collide (two 2mm walls need 4mm). The cause names both faces,
-    where, how thick the material is, and the fix."""
+    where, how thick the material is, and the fix. A web of exactly two
+    walls (7mm pitch, a 4mm web) fails too, and is named the same way."""
     from aicad import evaluate
 
-    with pytest.raises(KernelOpError) as exc:
-        evaluate(_Vented())
-    err = exc.value
-    assert err.code == "feature-failed"
-    assert re.fullmatch(
-        r"the walls offset from __vented\.vents\[\d\]\.side\[[+-]u\] and __vented\.vents\[\d\]\.side\[[+-]u\] collide "
-        r"near \(-?[\d.]+, -?[\d.]+, -?[\d.]+\): the material between them is only 3mm thick, less than two walls "
-        r"\(4mm\): if a feature cut before the Shell made them, deeper than the wall, cut it after the Shell; or use "
-        r"thickness < 1\.5mm", err.cause), err.cause
-    assert err.message == f"shell thickness=2mm failed: {err.cause}"
+    for pitch, web, limit in ((6, "3", r"1\.5"), (7, "4", "2")):
+        with pytest.raises(KernelOpError) as exc:
+            evaluate(_Vented(pitch=pitch * mm))
+        err = exc.value
+        assert err.code == "feature-failed"
+        assert re.fullmatch(
+            r"the walls offset from __vented\.vents\[\d\]\.side\[[+-]u\] and __vented\.vents\[\d\]\.side\[[+-]u\] "
+            rf"collide near \(-?[\d.]+, -?[\d.]+, -?[\d.]+\): the material between them is only {web}mm thick, no "
+            r"thicker than two walls \(4mm\): if a feature cut before the Shell made them, deeper than the wall, cut "
+            rf"it after the Shell; or use thickness < {limit}mm", err.cause), (pitch, err.cause)
+        assert err.message == f"shell thickness=2mm failed: {err.cause}"
+
+
+def test_walls_meeting_across_a_small_chamfer_do_not_collide():
+    """base.front and base.top share no vertex once the edge between them
+    is chamfered 0.5, and a point a wall behind one lies within a wall of
+    the other, but their walls meet at a corner, not face to face: the
+    cause must not say they collide (this shell fails for another
+    reason)."""
+    base = box("base", 12, 12, 6)
+    part = chamfer(base, shared_edges(base.ref("base", "front"), base.ref("base", "top")), 0.5, "bevel")
+    err = raised(shell, part, part.ref("base", "bottom"), 1.5, "shell")
+    assert "collide" not in (err.cause or ""), err.cause
+    assert explain._colliding_walls(part, 1.5, [key.face for key in part.ref("base", "bottom")]) is None
 
 
 def test_vents_that_leave_room_for_both_walls_still_build():
@@ -166,6 +181,23 @@ def test_vents_that_leave_room_for_both_walls_still_build():
 
     for vented in (_Vented(depth=1.5 * mm), _OneVent(), _Vented(pitch=9 * mm)):
         evaluate(vented)
+
+
+def test_explaining_a_shell_on_a_body_of_many_faces_keeps_to_its_budget():
+    """Spec §5.5: the colliding-walls search stops after `explain._BUDGET`
+    (2s), so explaining a shell refusal on a body of many faces (30 slots,
+    156 faces: the full search takes longer) still returns promptly. The
+    bound is generous for a loaded or throttled machine."""
+    import time
+
+    part = box("base", 200, 50, 30)
+    for i in range(30):
+        part = cut(part, box("slot", 3, 3, 10, at=(5 + 6.5 * i, -1, 10)), "slot")
+    start = time.monotonic()
+    cause = explain.explain_shell(part, 2, [key.face for key in part.ref("base", "top")])
+    elapsed = time.monotonic() - start
+    assert elapsed < explain._BUDGET + 8, elapsed
+    assert cause is not None and "collide" in cause, cause
 
 
 def test_an_opening_too_narrow_for_the_walls_says_so():
@@ -194,8 +226,8 @@ def test_an_opening_with_a_corner_of_four_faces_says_so():
     err = raised(shell, part, part.ref("base", "top"), 1, "shell")
     assert re.fullmatch(
         r"the opening base\.top has a corner near \(0, 2, 30\) where 4 faces meet \(base\.left, "
-        r"bevel\.face\[base\.front, base\.left\], bevel\.face\[base\.front, base\.top\]\), and a shell cannot join "
-        r"its walls at a corner of more than three faces: shell first and add the feature that made that corner after, "
+        r"bevel\.face\[base\.front, base\.left\], bevel\.face\[base\.front, base\.top\]\), and OCCT's shell fails "
+        r"at a corner where more than three faces meet: shell first and add the feature that made that corner after, "
         r"or open another face", err.cause), err.cause
     shell(part, part.ref("base", "bottom"), 1, "shell")
 

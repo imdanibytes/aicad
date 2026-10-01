@@ -200,7 +200,7 @@ def explain_shell(target, thickness: float, openings=()) -> str | None:
     the next, at any thickness: the shell corpus's box rounded on every
     edge, M2 decision 2026-10-01), or a fillet on it has a radius no larger
     than the wall (its inner offset would vanish). Then, measured on the
-    ops fuzz's bare refusals (spec §5.5, harden-m2 2026-10-02): an opening
+    ops fuzz's bare refusals (spec §5.5, harden-m2 2026-10-01): an opening
     too narrow for the walls beside it (`_narrow_opening`), an opening with
     a corner of more than three faces (`_crowded_corner`), and walls whose
     offsets collide inside thin material (`_colliding_walls`, friction 20).
@@ -241,11 +241,13 @@ def explain_shell(target, thickness: float, openings=()) -> str | None:
 
 # An opening reaching no further than this many walls past the faces
 # beside it is "too narrow" (`_narrow_opening`). Every fuzz shell that built
-# reached at least 1.6 walls; 32 of 320 bare refusals reached under 1.05.
+# reached at least 1.65 walls; it names 36 of the 537 fuzz and hunt refusals
+# (docs/superpowers/research/2026-10-01-shell-investigation.md).
 _NARROW = 1.05
 
 # Points sampled per face (a grid of N x N over its UV bounds, those inside
-# it kept) by the shell causes, and how long `_colliding_walls` may look (s).
+# it kept) by the shell causes, and how long `_colliding_walls` may look (s;
+# spec §5.5).
 _GRID = 4
 _BUDGET = 2.0
 
@@ -301,7 +303,7 @@ def _narrow_opening(target, thickness: float, openings) -> str | None:
     across a concave edge bounds nothing and is skipped."""
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
-    best, narrowest = None, None
+    reaches = []  # (reach, opening) for every opening that could be measured
     for opening in openings:
         around = []
         for edge in edges_of(opening):
@@ -316,14 +318,19 @@ def _narrow_opening(target, thickness: float, openings) -> str | None:
                 around.append(other)
         if not around:
             continue
-        reach = 0.0
+        reach = None
         for p, _ in _inside_points(opening, 15):
-            depths = [_signed_depth(f, p) if is_planar(f) else _distance(p, f) for f in around]
-            reach = max(reach, min(d for d in depths if d is not None) if any(d is not None for d in depths) else 0.0)
-        if best is None or reach > best:
-            best, narrowest = reach, opening
-    if best is None or best > _NARROW * thickness:
+            depths = [d for d in (_signed_depth(f, p) if is_planar(f) else _distance(p, f) for f in around)
+                      if d is not None]
+            if depths:
+                reach = min(depths) if reach is None else max(reach, min(depths))
+        if reach is not None:  # an opening that could not be measured is skipped, not taken as closed
+            reaches.append((reach, opening))
+    # The rule: the cause fires only when every measured opening is narrow
+    # (the hollow can still reach a wider one), and it names the narrowest.
+    if not reaches or max(r for r, _ in reaches) > _NARROW * thickness:
         return None
+    best, narrowest = min(reaches, key=lambda item: item[0])
     name = face_name(target.table, narrowest) or "(untagged)"
     return (f"the opening {name} is too narrow for walls of {mm(thickness)}: no point of it lies more than "
             f"{mm(best)} inside the faces around it, so their walls close it off: open a wider face, or use a "
@@ -373,8 +380,8 @@ def _crowded_corner(target, openings) -> str | None:
             p = BRep_Tool.Pnt_s(vertex)
             name = face_name(target.table, opening) or "(untagged)"
             return (f"the opening {name} has a corner near ({_text((p.X(), p.Y(), p.Z()))}) where "
-                    f"{around.Extent()} faces meet ({', '.join(others)}), and a shell cannot join its walls at a "
-                    "corner of more than three faces: shell first and add the feature that made that corner after, "
+                    f"{around.Extent()} faces meet ({', '.join(others)}), and OCCT's shell fails at a corner where "
+                    "more than three faces meet: shell first and add the feature that made that corner after, "
                     "or open another face")
     return None
 
@@ -382,11 +389,14 @@ def _crowded_corner(target, openings) -> str | None:
 def _colliding_walls(target, thickness: float, openings) -> str | None:
     """Two walls whose inner offsets collide (friction 20: a row of vents
     cut deeper than the wall before the Shell, the web between two vents
-    thinner than two walls). A point a wall's thickness behind a face that
-    lies within a wall of a face not touching that face (sharing no vertex:
-    neighbours' offsets meet at every convex edge) is where they collide.
-    The closest such point is named, with the two faces and the material
-    between them (the sampled point's distance to the other face)."""
+    no thicker than two walls). A point a wall's thickness behind a face
+    that lies within a wall of a face not touching that face (sharing no
+    vertex: neighbours' offsets meet at every convex edge) and facing it
+    (the two normals there at more than 120deg: a vent's web is at 180deg,
+    a face across a small chamfer at 90deg, whose walls only meet at a
+    corner) is where they collide. The closest such point is named, with
+    the two faces and the material between them (the sampled point's
+    distance to the other face)."""
     import time
 
     from OCP.BRep import BRep_Builder
@@ -417,21 +427,53 @@ def _colliding_walls(target, thickness: float, openings) -> str | None:
             builder.Add(compound, other)
         for p, n in _inside_points(face, _GRID):
             q = tuple(p[k] - thickness * n[k] for k in range(3))
-            d = _distance(q, compound)
-            if d is not None and d < thickness - _TOL and (worst is None or d < worst[0] - _TOL):
-                worst = (d, p, face, others)
+            hit = _facing(q, n, compound, others, thickness)
+            if hit is not None and (worst is None or hit[0] < worst[0] - _TOL):
+                worst = (hit[0], p, q, face, hit[1])
     if worst is None:
         return None
-    _, p, face, others = worst
-    q = tuple(p[k] - thickness * n_k for k, n_k in enumerate(_normal_of(face, p)))
-    gaps = [(_distance(q, other), i) for i, other in enumerate(others)]
-    _, i = min((g, i) for g, i in gaps if g is not None)
-    other = others[i]
+    _, p, q, face, other = worst
     gap = _distance(p, other)
     a, b = sorted([face_name(target.table, face) or "(untagged)", face_name(target.table, other) or "(untagged)"])
     return (f"the walls offset from {a} and {b} collide near ({_text(q)}): the material between them is only "
-            f"{mm(gap)} thick, less than two walls ({mm(2 * thickness)}): if a feature cut before the Shell made "
+            f"{mm(gap)} thick, no thicker than two walls ({mm(2 * thickness)}): if a feature cut before the Shell made "
             f"them, deeper than the wall, cut it after the Shell; or use thickness < {mm(gap / 2)}")
+
+
+_FACING = -0.5  # two walls face each other when their normals' dot product is below this
+
+
+def _facing(q, n, compound, others, thickness: float):
+    """(distance, face): the face of `others` (gathered in `compound`)
+    closest to `q`, a point a wall behind a face whose outward normal is
+    `n`, when it lies within a wall of `q` and faces that face (its normal
+    at the closest point against `n`); None otherwise. A closest point on
+    an edge or a vertex counts for every face of `others` bounding it."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_FACE as FACE
+
+    from aicad.kernel.faces import vertices_of
+
+    ext = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*q)).Vertex(), compound)
+    # a web of exactly two walls fails too (7mm-pitch vents 3mm deep, 2mm
+    # walls), so a wall's reach counts: d <= t, not d < t
+    if not ext.IsDone() or ext.NbSolution() == 0 or ext.Value() > thickness + _TOL:
+        return None
+    for k in range(1, ext.NbSolution() + 1):
+        support = ext.SupportOnShape2(k)
+        at = ext.PointOnShape2(k)
+        point = (at.X(), at.Y(), at.Z())
+        if support.ShapeType() == FACE:
+            candidates = [f for f in others if f.IsSame(support)]
+        else:
+            subs = edges_of if support.ShapeType() == TopAbs_EDGE else vertices_of
+            candidates = [f for f in others if any(s.IsSame(support) for s in subs(f))]
+        for other in candidates:
+            if _dot(n, _normal_of(other, point)) < _FACING:
+                return ext.Value(), other
+    return None
 
 
 def _normal_of(face, point):

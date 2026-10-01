@@ -613,7 +613,9 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     straight-line overhang: judged by its angle alone.
 
     Limits: a sampled face's downward part narrower than the grid's spacing
-    can pass unseen; bridges (a flat roof), supports, and the body's
+    can pass unseen; closed-form extremes use the face's UV box, not its
+    trim (a trimmed-away point can make a round underside read higher than
+    it is); bridges (a flat roof), supports, and the body's
     orientation on the plate are not modelled; each body is checked on its
     own plate."""
     d = _unit(direction)

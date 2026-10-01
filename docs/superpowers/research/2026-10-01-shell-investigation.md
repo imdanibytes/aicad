@@ -1,6 +1,6 @@
 # Shell investigation: nondeterminism and refusals without a cause
 
-harden-m2, 2026-10-02. OCCT 8.0.1 (cadquery-ocp 8.0.1), `BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin`
+harden-m2, 2026-10-01. OCCT 8.0.1 (cadquery-ocp 8.0.1), `BRepOffsetAPI_MakeThickSolid::MakeThickSolidByJoin`
 as `ops.shell` calls it: `GeomAbs_Arc` join, `BRepOffset_Skin`, `Intersection=False`, `SelfInter=False`,
 `RemoveIntEdges=False`, tolerance `SHELL_TOL` = 1e-3. The two problems come from spec §10's M2b carry-overs and
 `.superpowers/sdd/shell-tight-report.md`.
@@ -15,7 +15,7 @@ as `ops.shell` calls it: `GeomAbs_Arc` join, `BRepOffset_Skin`, `Intersection=Fa
 | What differs? | Validity, volume and shell structure, with the same face and edge counts. One input gave 7695mm³ (valid, two crossing shells) or 77341mm³ (invalid). |
 | Different *accepted* geometry? | Not found. Every variation was between two refusal reasons ("not a valid solid" and "crossing shells"). 292 inputs that build, each rebuilt from 16 address layouts (4672 builds), gave one result each. |
 | Can a setting make it deterministic? | No. No setting controls the map order. |
-| Bare refusals | 363 of 537 refusals had no cause. 132 still do not. Three new causes, each measured against the shells that build, now cover the rest. |
+| Bare refusals | 363 of 537 refusals had no cause. 131 still did not with the first version of the causes, 150 after the final review's corrections (§2, After). Three new causes, each measured against the shells that build, now cover the rest. |
 
 ## 1. Nondeterminism
 
@@ -102,11 +102,17 @@ the message.
 ### Causes found, and how each was checked
 
 Each new cause is a fact about the input that can be measured. Each was kept only if it is rare among the 297
-shells that build:
+shells that build (the 292 fuzz and hunt inputs that build, in the table of §1, and the 5 vent variants below that
+build):
 
 1. **Walls that collide** (`_colliding_walls`; friction 20). A face is offset inward by t. If a point a wall's
-   thickness behind it lies within a wall of another face that shares no vertex with it, the two walls collide.
-   Faces next to each other are left out, because their walls always meet at a convex edge. The friction 20 vents
+   thickness behind it lies within a wall (at most t away) of another face that shares no vertex with it and faces
+   it, the two walls collide. Faces next to each other are left out, because their walls always meet at a convex
+   edge. "Faces it" means the two normals there have a dot product below -0.5: a vent's web is at -1, while a face
+   across a small chamfer is at 0 (final review: a 12x12x6 box with its top-front edge chamfered 0.5, shelled
+   1.5mm open at the bottom, was said to have colliding walls 1.288mm apart; it now gets no cause). A web of
+   exactly two walls counts (`d <= t`): the 7mm pitch below fails, and the first version, testing `d < t`, named
+   nothing there. The friction 20 vents
    show it: six 3mm vents on a 6mm pitch, cut 3mm deep, then a 2mm shell. The web between two vents is 3mm, and
    two walls need 4mm. With the pitch measured:
 
@@ -118,58 +124,66 @@ shells that build:
    | 1.5, 1.9 or 2mm deep (not deeper than the wall) | yes | (it is only asked on failure) |
    | one vent | yes | no |
 
-   It fires on 193 of 369 bare refusals (the vents included) and on 13 of the 297 shells that build (4%). So it is a measured fact
+   The first version (no facing test, `d < t`) fired on 193 of 369 bare refusals (the vents included) and on 13
+   of the 297 shells that build (4%). With the facing test it holds on 9 of the 297 (3%; 3 of them vent variants
+   whose vents are not deeper than the wall), and it is the reported cause of 136 of the 537 refusals. It drops 37
+   refusals the first version named (most of them were given an earlier cause anyway); in the 28 of them from the
+   hunt, the two faces met at about 90deg (|dot| < 0.05) in 18 and ran parallel (dot 1) in 7, and the most
+   nearly facing pair was at dot -0.36. So it is a measured fact
    ("the walls ... collide near"), and the fix it suggests is conditional ("if a feature cut before the Shell made
    them, cut it after the Shell; or use thickness < g/2"). Message:
    `the walls offset from vented.vents[0].side[+u] and vented.vents[1].side[-u] collide near (-11.5, -22.4, 11.2):
-   the material between them is only 3mm thick, less than two walls (4mm): if a feature cut before the Shell made
+   the material between them is only 3mm thick, no thicker than two walls (4mm): if a feature cut before the Shell made
    them, deeper than the wall, cut it after the Shell; or use thickness < 1.5mm`.
 2. **An opening too narrow for its walls** (`_narrow_opening`). The thick solid extends the inward offset of each
    face that meets the opening at a convex edge, and the hollow reaches the opening only where a point of it lies
    more than a wall behind all of them. A 45deg chamfer with legs d opened with walls t needs d > 2t: it reaches
-   d/2. Below that, OCCT hands the body back unchanged. The cause fires at a reach of 1.05 t or less. Of the 297
-   shells that build, the narrowest reached 1.65 t, and none fired. Of the 320 bare refusals that could be
-   measured, 32 fired. Message: `the opening bevel.face[base.back, base.bottom] is too narrow for walls of 1mm: no
+   d/2. Below that, OCCT hands the body back unchanged. The cause fires at a reach of 1.05 t or less, only when every
+   opening that could be measured is that narrow, and names the narrowest; an opening that cannot be measured (no
+   convex neighbour, no sample point) is skipped. Of the 297 shells that build, the narrowest reached 1.65 t, and
+   none fired. It is the reported cause of 36 of the 537 refusals (42 in the first version, which named the
+   widest opening and counted an unmeasured one as reaching 0). Message: `the opening bevel.face[base.back, base.bottom] is too narrow for walls of 1mm: no
    point of it lies more than 0.75mm inside the faces around it, so their walls close it off: open a wider face, or
    use a thinner wall`.
 3. **A corner of more than three faces on the opening** (`_crowded_corner`). Two chamfers or fillets meet at a
    corner of the opening. A 30mm cube had its front-top and front-left edges chamfered or filleted: shelled open
    at the top it does not hollow, and open at the bottom it builds. The cause fired on 57 of 369 bare refusals and
    on none of the 297 shells that build. Message: `the opening base.top has a corner near (0, 2, 30) where 4 faces
-   meet (base.left, bevel.face[base.front, base.left], bevel.face[base.front, base.top]), and a shell cannot join
-   its walls at a corner of more than three faces: shell first and add the feature that made that corner after, or
+   meet (base.left, bevel.face[base.front, base.left], bevel.face[base.front, base.top]), and OCCT's shell fails at
+   a corner where more than three faces meet: shell first and add the feature that made that corner after, or
    open another face`.
 
 They run after the existing causes, in this order: the body too thin, a tangent opening, a fillet or post thinner
 than the wall, then narrow, corner, collide. Explaining a refusal takes a median of 0.19s, a p95 of 0.45s and a
-maximum of 0.9s, shell included. `_colliding_walls` stops looking after 2s.
+maximum of 0.94s, shell included. `_colliding_walls` stops looking after 2s (the budget, spec §5.5).
 
 ### After
 
-The same 537 refusals were run through `ops.shell` again:
+The same 537 refusals were run through `ops.shell` again, with the first version of the causes and again after
+the final review's corrections (the facing test and `d <= t` for colliding walls, unmeasured openings skipped):
 
-| refusal | before | after |
-|---|---|---|
-| with a cause | 174 | 404-406 |
-| the walls collide | — | 148 |
-| an opening runs smoothly into its neighbour (existing) | 97 | 97 |
-| a fillet or round face thinner than the wall (existing) | 53 | 53 |
-| a corner of more than three faces | — | 43 |
-| an opening too narrow | — | 42 |
-| crossing shells, sealed void (existing) | 22 | 22 |
-| **bare** | **363** | **131** |
+| refusal | before | first version | after review |
+|---|---|---|---|
+| with a cause | 174 | 404-406 | 387 |
+| the walls collide | — | 148 | 136 |
+| an opening runs smoothly into its neighbour (existing) | 97 | 97 | 97 |
+| a fillet or round face thinner than the wall (existing) | 53 | 53 | 53 |
+| a corner of more than three faces | — | 43 | 43 |
+| an opening too narrow | — | 42 | 36 |
+| crossing shells, sealed void (existing) | 22 | 22 | 22 |
+| **bare** | **363** | **131** | **150** |
 
 (The counts move by one or two between re-runs: the inputs that flip trade "not a valid solid" for a crossing or colliding cause. All 537 stay refused.)
 
-The 131 still bare:
+The 150 still bare after the review (the first version's 131 in brackets):
 
 | refusal | count | OCCT |
 |---|---|---|
-| `failed` | 54 | `BRepOffset_NotConnectedShell` |
-| `failed` | 25 | `UnknownError` |
-| `failed` | 2 | raised |
-| `did not hollow the solid` | 30 | input returned unchanged |
-| `result is not a valid solid` | 20 | |
+| `failed` | 58 (54) | `BRepOffset_NotConnectedShell` |
+| `failed` | 34 (25) | `UnknownError` |
+| `failed` | 2 (2) | raised |
+| `did not hollow the solid` | 35 (30) | input returned unchanged |
+| `result is not a valid solid` | 21 (20) | |
 
 Most have a cylinder or cone among their faces (holes, revolves, tapers), and no simple measure separated them
 from shells that build. They stay bare.
@@ -179,9 +193,9 @@ from shells that build. They stay bare.
 - **Nondeterminism:** the address dependence is unfixable from Python. The only variations seen are between two
   refusals. A long-lived process (the MCP server, the worker) can still report a different *reason* for the same
   failing shell on a second build.
-- **131 bare refusals per about 870 fuzz and hunt shells** (15%), mostly `NotConnectedShell` and `UnknownError` on
+- **150 bare refusals per about 870 fuzz and hunt shells** (17%; 131 before the final review's corrections), mostly `NotConnectedShell` and `UnknownError` on
   bodies with curved faces.
-- **The colliding-walls cause** also holds on 4% of shells that build. When such a shell fails for another reason,
+- **The colliding-walls cause** also holds on 3% of shells that build (9 of 297). When such a shell fails for another reason,
   the message names a real collision that is not the reason. Its fix is worded as a condition for that reason.
-- **Scratch tooling was not committed:** the capture `sitecustomize`, the hunt, and the variance and
+- **Scratch tooling was not committed** (the final review re-ran it from the session scratchpad): the capture `sitecustomize`, the hunt, and the variance and
   classification scripts.

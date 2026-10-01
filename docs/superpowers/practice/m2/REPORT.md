@@ -92,3 +92,33 @@ The bar is not met (item 2). No M2 feature misbehaved.
 27. The knob task can be satisfied by copying `examples/knob`, so it is not evidence (scorer).
 
 Renders: `docs/superpowers/practice/m2/<slug>/out/score/*.png`; sections in `out/score/sec/` and `gridfinity_bin/out/score/sec2/` (gitignored).
+
+## Improvement round (one, as the brief allows)
+
+The two misses classed as guidance were fixed in the docs (commit 0b41afa: a rounded-section idiom and a Gridfinity-style stepped loft in the README; in the fdm guide, the connector-reach rule in prose, a worked screwed lid with 8mm corner bosses, pointed connector openings, and "take every dimension from a standard, corner radii included"). Each part was then re-modelled once by a new fresh agent (`REPORT-rerun-gridfinity_bin.md`, `REPORT-rerun-enclosure.md`; the first attempts are in commit f6ab7e0) and scored by a new fresh scorer:
+
+| # | slug | builds / checks | **scorer** | key measurements |
+|---|---|---|---|---|
+| 4 | gridfinity_bin | yes / 3 of 3 | **yes** | feet 41.5 × 41.5 × 4.75mm on a 42mm pitch, 3.75mm corner radius, steps 0.8 / 1.8 / 2.15mm, lip on top of 21mm with the 1.9 / 1.8 / 0.7mm profile, solid floor |
+| 12 | enclosure | yes / 7 of 7 | **yes** (adapted from the guide's worked example) | board on its standoffs; socket 1.0mm inside the outer face; 8mm bosses with blind inserts; screwed lid; pointed 10 × 5mm opening; no warnings, no `allow()` |
+
+Both rest heavily on the fixed guidance (the bin on the README foot, the enclosure on the guide's example with the task's sizes), so they show the guidance works more than they show independent design. New friction from the round: `min_wall` is project-wide, so a standard's deliberately thin feature (the lip's 0.7mm wall) relaxes it for the whole project; the headroom check is one number, with nothing checking the components against the lid's lip footprint; the enclosure task is now close to the guide's example (copy risk, like the knob).
+
+## Controller review
+
+- **bookshelf: overruled to yes.** The task said "four shelves" without saying whether the top counts; the agent counted it and said so (its docstring: "the top one is the top"). That ambiguity is the task's wording (the controller wrote it), not the author's. Against wobble, a back housed in rebates on full-height sides is the conventional casework answer to racking. The structure is the guide's casework, one part per board.
+- **pipe_flange: stays partially (author).** practice-parts.md asks only for a revolved hub and disc, but the agent called it a weld neck with a 28mm bore and gave it a straight 46mm hub, which is neither a weld neck (tapered to the pipe) nor a slip-on (bored to take the pipe).
+- **hex_organizer: stays partially, outside M2 scope** (no text), a named gap.
+- **shelf_bracket, sliding_box: stand as author misses.** In both, the example or the guide the agent read showed the conventional design.
+- Everything else as scored.
+
+## Verdict
+
+| bar item | result |
+|---|---|
+| 1. all 12 build and pass their checks | **met** |
+| 2. ≥ 9 of 12 conventional, each miss a gap outside M2 scope | **not met: 8 of 12** (7 by the scorers, plus the bookshelf overrule); misses: hex_organizer (outside scope: text), shelf_bracket, pipe_flange, sliding_box (author) |
+| 3. no silent wrong geometry from orientation | **met** (shelf_bracket's `seat` port on the gusset face noted: the solid is right, the interface is not, and no check catches it) |
+| 4. bookshelf and picture frame are one part per piece | **met** |
+
+**The bar is missed on item 2, by one part, after the one improvement round; per the brief the verdict stands and goes to the user.** No M2 language feature misbehaved: the three in-scope misses are authors not following an example or guide that showed the conventional design. Against 1d (about 1–2 of 10 on the same parts, all for want of language), every remaining in-scope miss is now expressible.

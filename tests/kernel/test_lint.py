@@ -187,8 +187,9 @@ def test_overhang_curved_face_is_sampled_and_a_hanging_round_is_flagged():
     # Friction 21: a curved face is sampled across, not read at its mid-UV
     # normal (45deg here). The round's lower edge meets the flat underside at
     # 90deg. It is 2mm across, under `max_round_top` (5mm), but a round
-    # underside prints only on the plate, and this one's lowest line hangs
-    # off the deck's edge (harden-2 fix rounds 1 and 2): it is flagged at
+    # underside prints only when its steep part lies within its radius of the
+    # plate, and this one hangs off the deck's edge (harden-2 fix rounds 1
+    # to 3): it is flagged at
     # 90deg, at its bottom, at any limit.
     part = RoundedBridge()
     built = evaluate(part)

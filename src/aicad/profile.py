@@ -64,11 +64,13 @@ class Profile:
     min_wall: Quantity = 0.8 * mm
     max_overhang: Quantity = 45 * deg
     # The widest round top (a horizontal hole's roof: its diameter) or round
-    # underside lying on the plate (a bottom edge's round: its radius) that
+    # underside rising from the plate (a bottom edge's round: its radius) that
     # prints without support, measured across its downward-facing part: a
     # curved face steeper than `max_overhang` is not flagged when it is this
-    # wide or narrower. A round underside hanging above the plate is flagged
-    # at any width (`aicad.kernel.lint.overhangs`).
+    # wide or narrower. A round underside is exempt only when its steep part
+    # lies within its radius of the plate; anything higher is flagged at any
+    # width (`aicad.kernel.lint.overhangs`). `layer_height` is also the
+    # overhang lint's plate: a flat face within the first layer is skipped.
     max_round_top: Quantity = 5 * mm
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)

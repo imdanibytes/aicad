@@ -271,7 +271,7 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
         for found in overhangs(shape, profile.print_direction, limit.value, profile.max_round_top.value,
-                               everything=True):
+                               everything=True, plate=profile.layer_height.value):
             if found.angle > steepest:
                 steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
     measured = Quantity(steepest, "angle")

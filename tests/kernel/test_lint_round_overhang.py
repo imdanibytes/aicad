@@ -183,8 +183,8 @@ def test_a_ball_underside_is_flagged():
 
 
 def test_a_small_ball_on_a_post_is_flagged():
-    # 4mm across, but its lowest line (where it meets the post, 1mm off the
-    # axis) hangs above the plate (harden-2 fix round 2): judged like a planar underside
+    # 4mm across, but its steep part (down to where it meets the post) hangs
+    # far above the plate, past its radius: judged like a planar underside
     (x,) = [d for d in overhangs(Ball(r=2 * mm)) if "ball.ball" in d.message]
     assert "round underside 4mm across off the plate; use a chamfer or cone under it" in x.message
     assert x.measured.value == pytest.approx(90.0 - math.degrees(math.asin(1 / 2)), abs=1e-3)
@@ -258,7 +258,7 @@ class RoundedDeck(Part):
 
 
 def test_a_round_on_an_overhang_is_flagged_narrow_or_wide():
-    # its lowest line meets the deck's flat underside, above the plate
+    # its steep part meets the deck's flat underside, 20mm above the plate
     (narrow,) = [d for d in overhangs(RoundedDeck(r=2 * mm)) if "round.face" in d.message]
     assert "round underside 2mm across off the plate" in narrow.message
     wide = [d for d in overhangs(RoundedDeck(r=7 * mm)) if "round.face" in d.message]
@@ -423,7 +423,7 @@ def test_a_narrow_round_underside_off_the_plate_is_flagged(fixture, face, across
 
 
 def test_a_round_underside_on_the_plate_follows_the_size_rule():
-    # FilletedFoot's round lies on the plate along its lowest line
+    # FilletedFoot's round rises from the plate: its steep part lies within 0.29r of it
     assert overhangs(FilletedFoot(r=4.9 * mm)) == []
     (x,) = overhangs(FilletedFoot(r=5.1 * mm))
     assert "round underside 5.1mm across; use a chamfer or cone under it" in x.message
@@ -485,7 +485,8 @@ def freeform_overhangs(part, **fields):
 
     profile = fdm(**fields)
     shape = nurbs(evaluate(part).local_body.shape)
-    return list(raw(shape, profile.print_direction, profile.max_overhang.value, profile.max_round_top.value))
+    return list(raw(shape, profile.print_direction, profile.max_overhang.value, profile.max_round_top.value,
+                    plate=profile.layer_height.value))
 
 
 def test_a_freeform_flat_bottom_on_the_plate_is_not_an_overhang():
@@ -549,9 +550,8 @@ def test_many_holes_lint_fast():
 
 # --- fix round 2: the plate rule, the torus's tube, a sphere's width, tilted faces ----------
 #
-# A convex round underside no wider than `max_round_top` is exempt only when
-# its lowest line lies on the build plate; one hanging above it is judged like
-# a planar underside. Fixtures are turned about the print axis (the evaluated
+# (Round 2's rule, a round underside exempt only when its lowest line lies on
+# the plate, is replaced in fix round 3: see below.) Fixtures are turned about the print axis (the evaluated
 # body rotated about z) and the print direction tilted slightly: a verdict
 # must not flip.
 
@@ -577,7 +577,7 @@ def rounds(shape, direction=(0.0, 0.0, 1.0), max_round=5.0):
     """The rounds the raw reading flags: (width, concave, on_plate, angle)."""
     from aicad.kernel.lint import overhangs as raw
 
-    return [x for x in raw(shape, direction, 45.0, max_round) if x.width is not None]
+    return [x for x in raw(shape, direction, 45.0, max_round, plate=0.2) if x.width is not None]
 
 
 def verdict(found) -> list:
@@ -701,15 +701,18 @@ def test_a_rounded_box_corner_reads_its_radius_like_the_edges_beside_it():
 
 
 @pytest.mark.parametrize("turn", range(0, 360, 15))
-def test_a_ring_lying_on_the_plate_tilted_lifts_off_it(turn):
-    # Tilted 1deg, it touches the plate at one point; it faces straight down
-    # there and at a point on the inner side of its tube, 2 x 15mm x sin(1deg)
-    # (0.52mm) up: its lowest line is both, so it hangs, whichever the climb finds.
+def test_a_ring_lying_on_the_plate_tilted_is_judged_by_how_high_its_steep_part_lifts(turn):
+    # Fix round 3: a round underside prints when every steep point of it lies
+    # within its radius (2mm) of the plate. Tilted 1deg, the ring's steep band
+    # (within 0.29r of its lowest line) rises at most 30mm x sin(1deg) + 0.59mm,
+    # about 1.1mm: it passes, whichever way it tilts. Tilted 6deg, its far side's
+    # steep band is 3.6mm up: it warns, 4mm across, whichever way it tilts.
+    # (Round 2 warned at 1deg: its lowest line lifted more than 0.01mm.)
     shape = rotated(body(RingOnThePlate()), turn)
     for toward in (0.0, 45.0, 200.0):
-        found = rounds(shape, tilted(1.0, toward))
-        assert found and all(x.on_plate is False and x.width == pytest.approx(4.0, rel=0.02) for x in found)
-        assert rounds(shape, tilted(0.01, toward)) == []  # 0.005mm up: still on the plate
+        assert rounds(shape, tilted(1.0, toward)) == []
+        found = rounds(shape, tilted(6.0, toward))
+        assert found and all(x.on_plate is False and x.width == pytest.approx(4.0, abs=1e-6) for x in found)
 
 
 class Bead(Part):
@@ -760,3 +763,155 @@ def test_a_tilted_face_rising_from_the_plate_is_judged():
     assert x.measured.value == pytest.approx(70.0, abs=1e-6)
     assert overhangs(Wedge(rise=45 * deg)) == []  # at the limit
     assert overhangs(Wedge(rise=60 * deg)) == []
+
+
+# --- fix round 3: one rule for round undersides, the first layer -----------------------------------
+#
+# A convex round underside no wider than `max_round_top` prints only when every
+# steep point of it (its steep samples, its climbed steepest point, and a
+# cylinder's, sphere's or torus's steep region's extreme heights in closed form)
+# lies within its own radius of the plate. A planar face lying within the first
+# layer (`[fdm] layer_height`) of the plate is skipped.
+
+
+def torus_arc(half: float, big_r: float = 15.0, r: float = 2.0):
+    """A rod of `r` round section bent round a `big_r` arc about a horizontal
+    axis (y), resting on the plate at its middle and reaching `half` degrees
+    up each way: at 90deg, a U-bend, the lower half of a torus."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeTorus
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    start = math.pi / 2 - math.radians(half)  # u runs from +x through -z (the bottom) with this frame
+    frame = gp_Ax2(gp_Pnt(0, 0, big_r + r), gp_Dir(0, 1, 0), gp_Dir(math.cos(start), 0, -math.sin(start)))
+    return BRepPrimAPI_MakeTorus(frame, big_r, r, 2 * math.radians(half)).Shape()
+
+
+def half_ring(big_r: float = 15.0, r: float = 2.0):
+    """Half a ring of `r` round section, `2 big_r` across, lying flat on the plate."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeTorus
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    return BRepPrimAPI_MakeTorus(gp_Ax2(gp_Pnt(0, 0, r), gp_Dir(0, 0, 1), gp_Dir(1, 0, 0)), big_r, r, math.pi).Shape()
+
+
+@pytest.mark.parametrize("half", [90.0, 40.0])
+def test_a_curved_rod_rising_from_the_plate_is_flagged(half):
+    # Finding 1: a torus's lowest line was its one straight-down point, on the
+    # plate, so the arms passed. The arm's steep part reaches 45deg round the
+    # arc: 17 - 15 cos(min(half, 45deg)) - 2 sin(45deg) up, past 4mm, above r.
+    (x,) = rounds(torus_arc(half))
+    assert x.concave is False and x.on_plate is False and x.width == pytest.approx(4.0, abs=1e-6)
+    assert x.angle == pytest.approx(90.0, abs=1e-3)
+
+
+def test_a_shallow_curved_rod_on_the_plate_passes():
+    # +-10deg round the arc: its steep part is at most 17 - 15 cos(10deg) - 1.41 = 0.82mm up, within r
+    assert rounds(torus_arc(10.0)) == []
+
+
+@pytest.mark.parametrize("tilt", [1.0, 3.0])
+def test_a_long_thin_half_ring_tilted_warns_whichever_way_it_tilts(tilt):
+    # Finding 1: the verdict flipped with the tilt's direction. A 2mm-section
+    # half ring 100mm across lifts its steep part past r = 1mm in every direction.
+    shape = half_ring(50.0, 1.0)
+    for toward in range(0, 360, 45):
+        found = rounds(shape, tilted(tilt, toward))
+        assert found and all(x.on_plate is False and x.width == pytest.approx(2.0, abs=1e-6) for x in found), toward
+
+
+def test_a_half_ring_reads_the_same_whichever_way_it_tilts():
+    # The 30mm half ring of 4mm section: tilted 1deg its steep part stays within
+    # 1.1mm of the plate (inside r = 2mm) in every direction; tilted 6deg it is
+    # past 2mm in every direction.
+    shape = half_ring()
+    for toward in range(0, 360, 45):
+        assert rounds(shape, tilted(1.0, toward)) == [], toward
+        found = rounds(shape, tilted(6.0, toward))
+        assert found and all(x.on_plate is False and x.width == pytest.approx(4.0, abs=1e-6) for x in found), toward
+
+
+def test_a_ring_tilted_reads_one_width_whichever_way_it_tilts():
+    # Minor: measured in the steepest point's meridian plane, across d's part in
+    # it, with that meridian's own arc in closed form (was 3.997 or 4.0 by direction)
+    shape = body(RingOnThePlate())
+    widths = {round(x.width, 9) for toward in range(0, 360, 45) for x in rounds(shape, tilted(3.0, toward))}
+    assert widths == {4.0}
+
+
+def lofted_rod(k: float, r: float = 2.0, rise: float = 20.0):
+    """A freeform rod of `r` round section lofted along z = r + k x^2,
+    resting on the plate at x = 0 and bending up `rise` at its ends."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_ThruSections
+    from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pnt
+
+    end = math.sqrt(rise / k)
+    loft = BRepOffsetAPI_ThruSections(True, False)
+    for i in range(13):
+        x = -end + 2 * end * i / 12
+        circle = gp_Circ(gp_Ax2(gp_Pnt(x, 0, r + k * x * x), gp_Dir(1, 0, 0)), r)
+        loft.AddWire(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire())
+    loft.Build()
+    return loft.Shape()
+
+
+@pytest.mark.parametrize("k", [0.005, 0.01, 0.02])
+def test_a_lofted_rod_bending_up_from_the_plate_is_flagged(k):
+    # Finding 2: a freeform round's lowest line was its steepest point, on the
+    # plate. Its steep points rise to near 20mm, past its radius (2mm): it hangs,
+    # even with a round limit (10mm) its width is under.
+    found = rounds(lofted_rod(k), max_round=10.0)
+    assert found and all(x.concave is False and x.on_plate is False for x in found)
+    assert rounds(lofted_rod(k))  # and at the default limit
+
+
+class FirstLayerChamfer(Part):
+    """A block on the plate whose two bottom edges are chamfered `tall` high
+    and three times as wide: the chamfers face down 71.6deg from vertical."""
+
+    tall: Length = 0.2 * mm
+
+    def build(self):
+        h, w = self.tall.value, 3 * self.tall.value
+        side = (Sketch.path(start=(w * mm, 0 * mm)).line_to(((20 - w) * mm, 0 * mm)).line_to((20 * mm, h * mm))
+                .line_to((20 * mm, 10 * mm)).line_to((0 * mm, 10 * mm)).line_to((0 * mm, h * mm)).close())
+        self.plane = Datum.frame(normal="-y")
+        self.block = Extrude(side.on(self.plane), 20 * mm)
+
+    def checks(self):
+        yield max_overhang()
+
+
+def test_a_first_layer_chamfer_is_not_flagged():
+    # Finding 3: within the first layer (layer_height 0.2mm) it is squashed
+    # into it; round 2 skipped only faces within 0.01mm of the plate.
+    built = evaluate(FirstLayerChamfer())
+    assert [d for d in lint(built, fdm()) if d.code == "potential-overhang"] == []
+    (r,) = [r for r in run_checks(built, Profile()) if r.name == "max_overhang"]
+    assert r.status == "pass" and r.measured.value == pytest.approx(0.0)
+    # thinner layers, or a chamfer two layers tall, warn at its angle
+    steep = math.degrees(math.atan(3.0))
+    thin = overhangs(FirstLayerChamfer(), layer_height=0.1 * mm)
+    assert len(thin) == 2 and all(x.measured.value == pytest.approx(steep, abs=1e-6) for x in thin)
+    assert len(overhangs(FirstLayerChamfer(tall=0.4 * mm))) == 2
+
+
+def test_a_freeform_bottom_edge_round_passes_on_its_radius():
+    # a NURBS r = 2 bottom fillet: steep within 0.29r of the plate, its radius read from its curvature
+    assert freeform_overhangs(FilletedFoot(r=2 * mm)) == []
+    assert freeform_overhangs(FilletedFoot(r=8 * mm))
+
+
+def test_a_partial_sphere_seeds_its_climb_at_its_pole():
+    # Minor: `ElSLib` gives the pole u = 0, outside a partial sphere's u range,
+    # so its straight-down point was dropped; it is now tested on the face itself.
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Sphere
+
+    from aicad.kernel.lint import _Sampler, _straight_down
+
+    sphere = gp_Sphere(gp_Ax3(gp_Pnt(0, 0, 10), gp_Dir(0, 0, 1)), 2.0)
+    face = BRepBuilderAPI_MakeFace(sphere, math.pi / 2 + 0.3, math.pi - 0.2, -math.pi / 2, 0.0).Face()
+    (seed,) = _straight_down(_Sampler(face, BRepAdaptor_Surface(face), (0.0, 0.0, 1.0), 0.0), "sphere")
+    assert math.pi / 2 + 0.3 <= seed[0] <= math.pi - 0.2 and seed[1] == pytest.approx(-math.pi / 2, abs=1e-6)

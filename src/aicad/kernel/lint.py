@@ -59,7 +59,7 @@ from aicad.refs.tags import face_label
 
 Vec = tuple[float, float, float]
 
-_EPS = 1e-6  # mm: separations, overlaps and "on the plate" heights below this are zero
+_EPS = 1e-6  # mm: float noise; separations, overlaps and length excesses below this are zero
 _OPPOSITE_BINS = 1e4  # normals are grouped after rounding to 1e-4
 
 
@@ -261,16 +261,18 @@ OVERHANG_MARGIN = 1e-3
 _GRID = 17  # samples along each of a sampled face's u and v
 _BISECT = 40  # halvings to find where a sampled face's downward part ends
 _DOWN_EPS = 1e-9  # a normal this close to horizontal does not face down
-# mm: a sampled face's point this close to the plate is held up by it. Tiny, so that a round resting on
-# the plate reads its true steepest angle (90deg) and width just above it: the angle off the plate goes
-# as the square root of the height (an 8mm round at 1e-6mm reads 89.97deg and 7.996mm across).
+# The build plate. Heights are measured along the print direction from the body's lowest point.
+# - `plate` (an `overhangs` argument, the profile's `[fdm] layer_height`): a planar or freeform face
+#   lying all within it of the plate is skipped, being squashed into the first layer (a 0.2mm-tall
+#   bottom chamfer). A face rising higher from the plate, at a tilt, is judged.
+# - `_PLATE_EPS`: float noise. A sampled curved face's point this close to the plate is held up by it.
+#   Tiny, so that a round resting on the plate reads its true steepest angle (90deg) and width just
+#   above it: the angle off the plate goes as the square root of the height (an 8mm round at 1e-6mm
+#   reads 89.97deg and 7.996mm across).
+# - A convex round underside is exempt only when every steep point of it lies within its own radius of
+#   the plate (`_judged`).
 _PLATE_EPS = 1e-12
 _FLAT_CURVATURE = 1e-6  # 1/mm: a face curving less than this has no round top: it is judged as a plane
-# mm: a face lies on the build plate when it is all this close to the body's lowest height along the
-# print direction: a planar or freeform face so close is skipped, and a convex round's lowest line so
-# close rests on the plate. A hundredth of a millimetre, far under a first layer, so that a part tilted
-# by a hair (a 30mm edge by 0.01deg rises 0.005mm) reads as it does untilted.
-_ON_PLATE = 1e-2
 
 # Surfaces measured analytically. A cylinder and a cone turn their normal with u alone (`_turning`);
 # a cylinder, a sphere and a torus's tube curve the same all round, so they are rounds. A cone is a
@@ -285,7 +287,9 @@ class Overhang:
     face's centroid). A round's `width` is its width across its
     downward-facing part (mm), `concave` whether it is a round top (a hole's
     roof, True) or a round underside (a ball's, False), and, for a round
-    underside, `on_plate` whether its lowest line lies on the build plate.
+    underside, `on_plate` whether every steep point of it lies within its
+    radius of the build plate (it rises from the plate, like a bottom
+    edge's round).
     All None for a face that is not a round: a planar face, a cone, or a
     freeform face too flat or not curving one way."""
 
@@ -309,6 +313,7 @@ class _Steep(NamedTuple):
     kind: str  # "cylinder", "cone", "sphere", "torus", or "free"
     points: list | None  # points spanning its steep downward-facing parts; None: none sampled
     curvatures: list  # a freeform face's signed curvature across, at each steep sample
+    steep: list  # its points steeper than the limit: samples, the climbed point, closed-form extremes
 
 
 class _Sampler:
@@ -524,7 +529,7 @@ def _hull(pts: list) -> list:
     return lower[:-1] + upper[:-1]
 
 
-def overhangs(shape, direction, limit: float, max_round: float, everything: bool = False):
+def overhangs(shape, direction, limit: float, max_round: float, everything: bool = False, *, plate: float):
     """Yield an `Overhang` for every face of `shape` that faces down
     (against `direction`) more than `limit` degrees (plus `OVERHANG_MARGIN`)
     from vertical somewhere off the build plate, unless it is a round small
@@ -532,9 +537,9 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     less steeply (the `max_overhang()` check's steepest face): the lint and
     the check read the same faces, rounds and verdicts.
 
-    A planar or freeform face lying on the plate (all of it within
-    `_ON_PLATE` of the body's lowest height) is skipped; a face that only
-    touches the plate, rising from it at a tilt, is judged. The angle is
+    A planar or freeform face lying on the plate (all of it within `plate`,
+    the first layer's height, of the body's lowest height) is skipped; a
+    face rising higher from the plate at a tilt is judged. The angle is
     asin(-n.d): 0deg for a vertical wall, 90deg for a flat ceiling.
 
     A planar face has one normal. A cylinder's or cone's normal turns with
@@ -553,11 +558,15 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     diameter, a box corner's eighth of a sphere its radius), a freeform face
     over the hull of its downward parts. A round top (concave) at most
     `max_round` across prints; a round underside (convex) that narrow prints
-    only when its lowest line lies on the plate (a bottom edge's round, a
-    small ball on the bed). One hanging above the plate is judged like a
-    planar underside, whatever is under it: conservative on purpose (a ball
-    on a post, a peg, a bead along a wall), the author can allow() it. A
-    cone is a straight-line overhang: judged by its angle alone.
+    only when every steep point of it (samples, the climbed point, and a
+    cylinder's, sphere's or torus's steep region's extreme heights in closed
+    form) lies within its radius of the plate: a bottom edge's round (steep
+    within 0.29r of the plate), a small ball on the bed. Anything higher is
+    judged like a planar underside, whatever is under it: conservative on
+    purpose (a ball on a post, a peg, a bead along a wall, a curved rod's
+    arms rising from the plate), the author can allow() it. A freeform
+    round's radius is its smallest over its steep samples. A cone is a
+    straight-line overhang: judged by its angle alone.
 
     Limits: a sampled face's downward part narrower than the grid's spacing
     can pass unseen; bridges (a flat roof), supports, and the body's
@@ -573,8 +582,8 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
         adaptor = BRepAdaptor_Surface(face)
         kind = adaptor.GetType()
         if kind == GeomAbs_Plane:
-            if _tight_bounds(face, loc)[5] - floor <= _ON_PLATE:
-                continue  # lying on the build plate (a face rising from it, tilted, is judged)
+            if _tight_bounds(face, loc)[5] - floor <= plate + _EPS:
+                continue  # lying on the build plate, in the first layer (a face rising higher is judged)
             down = -_dot(plane_normal(face), d)
             if down <= 0:
                 continue
@@ -583,12 +592,12 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
                 yield Overhang(angle, face, centroid(face))
             continue
         kind = _KINDS.get(kind, "free")
-        if kind == "free" and _tight_bounds(face, loc)[5] - floor <= _ON_PLATE:
+        if kind == "free" and _tight_bounds(face, loc)[5] - floor <= plate + _EPS:
             continue  # a freeform face lying on the build plate
         sampler = _Sampler(face, adaptor, d, floor)
         found = _turning(sampler, kind, sin_steep, everything) if kind in ("cylinder", "cone") else "sample"
         if found == "sample":
-            found = _sampled(sampler, kind, steep_from, everything)
+            found = _sampled(sampler, kind, steep_from, sin_steep, everything)
         if found is None:
             continue
         if found.angle > steep_from:
@@ -640,15 +649,26 @@ def _turning(s: _Sampler, kind: str, sin_steep: float, everything: bool):
     top = s.normal(u, v)
     if top is None:
         return "sample"
-    points = None
-    if kind == "cylinder":  # the ends of its steep downward arcs, along a line of the surface
-        half = math.acos(min(1.0, max(-1.0, -big_c / reach))) if reach > 0 else 0.0
-        points = []
-        for k in (0.0, turn):
-            lo, hi = max(a, k - half), min(a + span, k + half)
+    points, steep = None, []
+    if kind == "cylinder":
+        def arcs(above: float):  # the u ranges (as x) on the face where down > `above`, about each turn of c
+            half = math.acos(min(1.0, max(-1.0, (above - big_c) / reach))) if reach > 0 else 0.0
+            for k in (0.0, turn):
+                lo, hi = max(a, k - half), min(a + span, k + half)
+                if hi >= lo:
+                    yield k, lo, hi
+
+        points = []  # the ends of its steep downward arcs, along a line of the surface
+        for k, lo, hi in arcs(0.0):
             if hi > lo and down(min(max(k, lo), hi)) > sin_steep:
                 points += [_value(s.adaptor, s.u0 + (e - a), vm) for e in (lo, hi)]
-    return _Steep(top[1], s.face, u, v, top[2], s, kind, points or None, [])
+        # Its steep region's extreme heights: along a line of the surface the height is highest at an end
+        # (v0 or v1); round it, lowest at c and rising both ways, so the steep arcs' ends and their
+        # steepest u. The face's UV box: a trim only removes points.
+        for k, lo, hi in arcs(sin_steep):
+            steep += [_value(s.adaptor, s.u0 + (e - a), ev)
+                      for e in (lo, hi, min(max(k, lo), hi)) for ev in (s.v0, s.v1)]
+    return _Steep(top[1], s.face, u, v, top[2], s, kind, points or None, [], steep)
 
 
 def _value(adaptor, u: float, v: float) -> Vec:
@@ -656,12 +676,14 @@ def _value(adaptor, u: float, v: float) -> Vec:
     return (p.X(), p.Y(), p.Z())
 
 
-def _sampled(s: _Sampler, kind: str, steep_from: float, everything: bool) -> _Steep | None:
+def _sampled(s: _Sampler, kind: str, steep_from: float, sin_steep: float, everything: bool) -> _Steep | None:
     """A sampled curved face's steepest point (climbed from its steepest
     grid sample), as a `_Steep` with the points of its downward-facing
     parts that hold a sample steeper than `steep_from` (or the steepest
-    one), their edges bisected; None if it never faces down (or, without
-    `everything`, is nowhere steeper)."""
+    one), their edges bisected, and its steep points (the climbed one, the
+    steep samples and, on a sphere or torus, `_round_steep`'s closed-form
+    extremes); None if it never faces down (or, without `everything`, is
+    nowhere steeper)."""
     grid = s.grid()
     live = [(g[0], key) for key, (_u, _v, g) in grid.items() if g is not None]
     if not live:
@@ -676,7 +698,7 @@ def _sampled(s: _Sampler, kind: str, steep_from: float, everything: bool) -> _St
     if top[0] <= _DOWN_EPS or (top[1] <= steep_from and not everything):
         return None
     if top[1] <= steep_from:
-        return _Steep(top[1], s.face, u, v, top[2], s, kind, None, [])
+        return _Steep(top[1], s.face, u, v, top[2], s, kind, None, [], [])
     steep = {key for key, (_u, _v, g) in grid.items() if g is not None and g[1] > steep_from}
     points = [top[2]]
     for part in _components(s, grid):
@@ -697,9 +719,12 @@ def _sampled(s: _Sampler, kind: str, steep_from: float, everything: bool) -> _St
             k = s.curvature(gu, gv)
             if k is not None:
                 curvatures.append(k)
+    high = [top[2]] + [grid[key][2][2] for key in steep]
+    if kind in ("sphere", "torus"):
+        high += _round_steep(s, sin_steep)
     # No sample faces down (a sliver between grid points): its extent is
     # unknown, so `_judged` takes the round's diameter alone.
-    return _Steep(top[1], s.face, u, v, top[2], s, kind, points if len(points) > 1 else None, curvatures)
+    return _Steep(top[1], s.face, u, v, top[2], s, kind, points if len(points) > 1 else None, curvatures, high)
 
 
 def _straight_down(s: _Sampler, kind: str) -> list:
@@ -731,6 +756,20 @@ def _straight_down(s: _Sampler, kind: str) -> list:
             p = tuple(c - side * size * e for c, e in zip(centre, s.d))
             if kind == "sphere":
                 u, v = ElSLib.Parameters_s(sphere, gp_Pnt(*p))
+                if abs(abs(v) - math.pi / 2) < 1e-9:
+                    # Its pole (a revolved ball's): every u is this one point, so it is tested on the face at
+                    # the u's the face holds (`ElSLib` gives u = 0, which a partial sphere may not), and the
+                    # climb starts just off it, where the normal is defined.
+                    if not s.v0 - 1e-9 <= v <= s.v1 + 1e-9:
+                        continue
+                    u = next((x for x in ((s.u0 + s.u1) / 2, s.u0, s.u1) if s.on_face(x, v)), None)
+                    if u is None:
+                        continue
+                    v -= math.copysign(1e-7, v)
+                    g = s.normal(u, v)
+                    if g is not None and g[0] >= 1 - 1e-9:
+                        found.append((u, v))
+                    continue
                 u = _into(u, s.u0)
             else:
                 u, v = ElSLib.Parameters_s(torus, gp_Pnt(*p))
@@ -738,27 +777,62 @@ def _straight_down(s: _Sampler, kind: str) -> list:
             if not (s.u0 - 1e-9 <= u <= s.u1 + 1e-9 and s.v0 - 1e-9 <= v <= s.v1 + 1e-9) or not s.on_face(u, v):
                 continue
             g = s.normal(u, v)
-            if g is None and kind == "sphere":  # its pole, where the normal is undefined: read just off it
-                g = s.normal(u, v - math.copysign(1e-7, v))
             if g is not None and g[0] >= 1 - 1e-9:
                 found.append((u, v))
     return found
 
 
-def _lowest_line(part: _Steep) -> list:
-    """Points spanning the lowest line of a convex round's face: where its
-    normal points most nearly straight down. A cylinder's is the line of the
-    surface through its steepest point (its two ends over the face's v
-    range: a straight line is highest at one end). A sphere's, or a tilted
-    torus's, is where it faces straight down (`_straight_down`: a sphere's
-    pole, a torus's points on the outer and inner sides of its tube), when
-    on the face. Otherwise its steepest point stands for it: on a torus
-    about the print axis it faces down the same all round its steepest
-    circle, at one height."""
-    s = part.sampler
-    if part.kind == "cylinder":
-        return [_value(s.adaptor, part.u, v) for v in (s.v0, s.v1)]
-    return [_value(s.adaptor, u, v) for u, v in _straight_down(s, part.kind)] or [part.point]
+def _round_steep(s: _Sampler, sin_steep: float) -> list:
+    """The extreme heights of a sphere's or torus's steep region (where its
+    down exceeds `sin_steep`), in closed form over the face's UV box (a trim
+    only removes points): so a partial arc cannot hide its highest steep
+    point between grid samples.
+
+    Both surfaces are O + (R + r cos v) e(u) + r sin v Z (a sphere: R = 0),
+    with the unit normal +-(cos v e(u) + sin v Z), so down is
+    A(u) cos v + B sin v, with A(u) = rho cos(u - phi). At each u its steep
+    v's are an interval about atan2(B, A), the highest at its ends (down
+    there is least). Over u the height is highest at the u range's ends,
+    where e(u) lies along d (u = phi, phi + pi), where the steep region
+    starts (hypot(A, B) = sin_steep), or where its interval meets the v
+    range's ends: each a root of rho cos(u - phi) = b."""
+    reads = [s.normal(u, v) for u, v in ((0.0, 0.0), (math.pi / 2, 0.0), (0.0, 0.5))]
+    if any(x is None for x in reads):
+        return []
+    alpha, beta, mixed = (x[0] for x in reads)
+    big_b = (mixed - alpha * math.cos(0.5)) / math.sin(0.5)
+    rho, phi = math.hypot(alpha, beta), math.atan2(beta, alpha)
+
+    def roots(b: float) -> list:
+        if rho <= 1e-15 or abs(b) > rho:
+            return []
+        w = math.acos(b / rho)
+        return [phi + w, phi - w]
+
+    us = [s.u0, s.u1, phi, phi + math.pi]
+    if sin_steep * sin_steep >= big_b * big_b:
+        edge = math.sqrt(sin_steep * sin_steep - big_b * big_b)
+        us += roots(edge) + roots(-edge)
+    if not s.wrap_v:
+        us += [x for ve in (s.v0, s.v1) if abs(math.cos(ve)) > 1e-12
+               for x in roots((sin_steep - big_b * math.sin(ve)) / math.cos(ve))]
+    turn = 2 * math.pi
+    out = []
+    for u in us:
+        u = _into(u, s.u0)
+        if u > s.u1 + 1e-9:
+            continue
+        u = min(u, s.u1)
+        big_a = rho * math.cos(u - phi)
+        reach = math.hypot(big_a, big_b)
+        if reach < sin_steep - 1e-12 or reach <= 1e-15:
+            continue
+        centre, w = math.atan2(big_b, big_a), math.acos(min(1.0, sin_steep / reach))
+        for k in range(-2, 3):
+            lo, hi = max(s.v0, centre - w + k * turn), min(s.v1, centre + w + k * turn)
+            if hi >= lo:
+                out += [_value(s.adaptor, u, v) for v in (lo, hi, min(max(centre + k * turn, lo), hi))]
+    return out
 
 
 def _into(x: float, lo: float) -> float:
@@ -791,11 +865,12 @@ def _sphere_width(points: list, centre: Vec, d: Vec) -> float:
 def _judged(parts: list[_Steep], d: Vec, max_round: float):
     """The steep curved faces of one surface, as `Overhang`s, unless they
     are a round that prints: at most `max_round` across, and a round top, or
-    a round underside whose lowest line lies on the plate (on every face)."""
+    a round underside whose steep points (on every face) all lie within its
+    radius of the plate."""
     steepest = max(parts, key=lambda p: p.angle)
     s, kind = steepest.sampler, steepest.kind
     a = s.adaptor
-    width = concave = on_plate = None
+    width = concave = on_plate = radius = None
     known = all(part.points is not None for part in parts)
     points = [p for part in parts for p in (part.points or ())]
     n = s.normal(steepest.u, steepest.v)
@@ -803,7 +878,8 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
         c = a.Cylinder()
         o, axis = _axis(c.Axis())
         across = _cross(_canonical(axis), d)
-        width = 2 * c.Radius()
+        radius = c.Radius()
+        width = 2 * radius
         if known and math.sqrt(_dot(across, across)) > 1e-9:
             width = min(width, _width(points, _unit(across), d))
         concave = _concave(n, steepest.point, _on_line(steepest.point, o, axis))
@@ -811,7 +887,8 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
         sphere = a.Sphere()
         o = sphere.Location()
         centre = (o.X(), o.Y(), o.Z())
-        width = 2 * sphere.Radius()
+        radius = sphere.Radius()
+        width = 2 * radius
         if known:
             width = min(width, _sphere_width(points, centre, d))
         concave = _concave(n, steepest.point, centre)
@@ -821,12 +898,15 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
         p = steepest.point
         radial = tuple(c - e for c, e in zip(p, _on_line(p, o, axis)))  # from the axis out to p
         ring = tuple(c + torus.MajorRadius() * e for c, e in zip(o, _unit(radial)))  # the tube's centre near p
-        width = 2 * torus.MinorRadius()
-        tube = tuple(c - e for c, e in zip(p, ring))
-        across = _cross(_cross(axis, radial), tube)  # the tube's circle's tangent at p
-        across = tuple(c - _dot(across, d) * e for c, e in zip(across, d))
+        radius = torus.MinorRadius()
+        width = 2 * radius
+        out = _unit(radial)
+        # Measured in p's meridian plane (out, axis), across d's part in it: the same tube reads the same
+        # width whichever way d tilts.
+        side = _cross(axis, out)
+        dm = tuple(c - _dot(d, side) * e for c, e in zip(d, side))
+        across = _cross(side, dm)
         if known:  # each point turned about the axis into p's meridian plane: measured across the tube
-            out = _unit(radial)
             meridian = []
             for q in points:
                 rel = tuple(c - e for c, e in zip(q, o))
@@ -834,6 +914,8 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
                 rho = math.sqrt(max(0.0, _dot(rel, rel) - h * h))
                 meridian.append(tuple(c + rho * e + h * f for c, e, f in zip(o, out, axis)))
             flat = math.sqrt(_dot(across, across)) > 1e-6
+            if flat:  # and p's own arc in closed form, so the grid's alignment cannot shorten it
+                meridian += _meridian_arc(s, steepest.u, _unit(across))
             width = min(width, _width(meridian, _unit(across) if flat else None, d))
         concave = _concave(n, p, ring)
     elif kind == "free" and all(part.curvatures for part in parts):
@@ -841,16 +923,45 @@ def _judged(parts: list[_Steep], d: Vec, max_round: float):
         flattest = min(abs(k) for k in ks)
         if flattest > _FLAT_CURVATURE and (all(k > 0 for k in ks) or all(k < 0 for k in ks)):
             width = 2 / flattest
+            radius = 1 / max(abs(k) for k in ks)  # its smallest: conservative
             if known:
                 width = min(width, _width(points, None, d))
             concave = ks[0] > 0
     if width is not None:
         if not concave:
-            on_plate = all(s.height(q) <= _ON_PLATE for part in parts for q in _lowest_line(part))
+            on_plate = all(part.sampler.height(q) <= radius + _EPS for part in parts for q in part.steep)
         if width <= max_round + _EPS and (concave or on_plate):
             return
     for part in parts:
         yield Overhang(part.angle, part.face, part.point, width, concave, on_plate)
+
+
+def _meridian_arc(s: _Sampler, u: float, across: Vec) -> list:
+    """The points of a torus's tube circle at `u` that bound its downward
+    arc's extent along `across` (a direction in that meridian plane): the
+    arc's ends and its extremes along `across`, within the face's v range.
+    Down there is A cos v + B sin v and the position along `across`
+    K + a cos v + b sin v."""
+    reads = [s.normal(u, v) for v in (0.0, math.pi / 2)]
+    if any(x is None for x in reads):
+        return []
+    big_a, big_b = reads[0][0], reads[1][0]
+    at = {v: _dot(_value(s.adaptor, u, v), across) for v in (0.0, math.pi / 2, math.pi, -math.pi / 2)}
+    a, b = (at[0.0] - at[math.pi]) / 2, (at[math.pi / 2] - at[-math.pi / 2]) / 2
+    centre, turn = math.atan2(big_b, big_a), 2 * math.pi
+    out = []
+    for k in range(-2, 3):
+        lo = max(s.v0, centre - math.pi / 2 + k * turn)
+        hi = min(s.v1, centre + math.pi / 2 + k * turn)
+        if hi < lo:
+            continue
+        vs = [lo, hi]
+        for x in (math.atan2(b, a), math.atan2(b, a) + math.pi):
+            x = _into(x, lo)
+            if x <= hi:
+                vs.append(x)
+        out += [_value(s.adaptor, u, v) for v in vs]
+    return out
 
 
 def _on_line(p: Vec, o: Vec, axis: Vec) -> Vec:
@@ -871,17 +982,18 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
     and what to do."""
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top
-    for found in overhangs(shape, profile.print_direction, limit.value, max_round.value):
+    for found in overhangs(shape, profile.print_direction, limit.value, max_round.value,
+                           plate=profile.layer_height.value):
         measured = Quantity(found.angle, "angle")
         if found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"
         elif found.concave:
             what = (f"over a round top {found.width * mm} across; use a teardrop or pointed top (max {limit}, "
                     f"or a round up to {max_round} across; heuristic: ignores bridges/supports)")
-        elif found.width <= max_round.value + _EPS:  # narrow, but its lowest line hangs above the plate
+        elif found.width <= max_round.value + _EPS:  # narrow, but steep higher than its radius above the plate
             what = (f"over a round underside {found.width * mm} across off the plate; use a chamfer or cone under "
-                    f"it (max {limit}; a round underside up to {max_round} across only on the plate; heuristic: "
-                    "ignores bridges/supports)")
+                    f"it (max {limit}; a round underside up to {max_round} across only where its steep part lies "
+                    "within its radius of the plate; heuristic: ignores bridges/supports)")
         else:
             what = (f"over a round underside {found.width * mm} across; use a chamfer or cone under it "
                     f"(max {limit}, or a round up to {max_round} across; heuristic: ignores bridges/supports)")

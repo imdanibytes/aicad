@@ -135,9 +135,9 @@ All typical, for a 0.4mm nozzle:
   `Fillet`'s round underside (its r) wider than `[fdm] max_round_top` (5mm)
   draws `potential-overhang` ("round top 12mm across; use a teardrop or
   pointed top"), a `Holes` that wide through an upright wall too. A round
-  underside within it passes only on the plate (a bottom edge's round):
-  above it, it warns ("off the plate": a ball on a post, a peg, rod, bead,
-  overhanging edge's round; `allow()` it with a reason if it prints). A
+  underside is exempt when small and steep only within its radius of the
+  plate (a bottom edge's round); anything higher warns ("off the plate": a
+  ball on a post, a peg, rod, bead, curved rod; `allow()` it if it prints). A
   cone (a drill point) is judged by its angle alone. The point's sides sit
   on 45deg: with a stricter `max_overhang`, make it steeper. A connector's
   opening too: `pointed(10*mm, 5*mm)`, not a flat roof and an `allow()`.

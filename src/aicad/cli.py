@@ -273,9 +273,10 @@ def cmd_help(args) -> int:
 
 
 def cmd_guide(args) -> int:
-    """The strict load: an unknown name is bad usage (2); any other fault
-    of the guides it reads (a broken install) is 1. An `AICAD_GUIDE_DIRS`
-    entry that is not a directory is a note on stderr."""
+    """Reads the guides as a build's pointers do (a broken guide elsewhere is
+    skipped; the index lists it as `skipped:`). An unknown name is bad usage
+    (2); a named guide that does not load is 1. An `AICAD_GUIDE_DIRS` entry
+    that is not a directory is a note on stderr."""
     from aicad.guides import GuideError, UnknownGuideError, env_notes, guide_text, index_text
 
     for note in env_notes():

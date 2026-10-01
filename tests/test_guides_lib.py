@@ -111,19 +111,24 @@ def test_the_fault_is_named(tmp_path):
         assert words in str(caught.value), (fault, str(caught.value))
 
 
-def test_a_malformed_guide_in_a_directory_stops_the_load(tmp_path):
-    path = _write(tmp_path / "extra", "good", MALFORMED["extra key"])
+def test_a_malformed_guide_in_a_directory_stops_the_strict_load_only(tmp_path):
+    path = _write(tmp_path / "extra", "good", MALFORMED["extra key"].replace("author", "name2"))
+    path.write_text(MALFORMED["missing key"])
     guides.register_dir(tmp_path / "extra")
     with pytest.raises(GuideError, match=str(path)):
-        guides.load_guides()
+        guides.load_guides(strict=True)
+    with pytest.raises(GuideError, match=str(path)):
+        guides.check_guides()
+    assert list(guides.load_guides()) == ["alpha", "beta", "topic"]
 
 
 def test_two_guides_of_one_name_are_a_guide_error_naming_both(tmp_path):
     second = _write(tmp_path / "second", "alpha", GOOD.replace("good", "alpha").replace("Good guide", "Alpha 2"))
     guides.register_dir(tmp_path / "second")
     with pytest.raises(GuideError) as caught:
-        guides.load_guides()
+        guides.load_guides(strict=True)
     assert str(FIXTURE.resolve() / "alpha.md") in str(caught.value) and str(second) in str(caught.value)
+    assert guides.load_guides()["alpha"].path == FIXTURE.resolve() / "alpha.md"  # tolerant: the first wins
 
 
 # --- directories ------------------------------------------------------------------------------------
@@ -346,8 +351,9 @@ def test_the_matching_path_skips_a_bad_guide_and_reports_it(tmp_path, monkeypatc
     assert "a guide starts with front matter" in problems[0].message
     assert "is not UTF-8 text" in problems[1].message
     assert guides.matching(tree) == uris
-    with pytest.raises(GuideError, match="README.md"):  # the strict path still refuses
-        guides.load_guides()
+    with pytest.raises(GuideError, match="README.md"):  # the strict check still refuses
+        guides.load_guides(strict=True)
+    assert list(guides.load_guides()) == ["alpha", "beta", "good", "topic"]
 
 
 def test_the_matching_path_ignores_unknown_keys(tmp_path):
@@ -356,8 +362,9 @@ def test_the_matching_path_ignores_unknown_keys(tmp_path):
     tree = {"kind": "part", "process": {"value": "fdm"}, "material": {"value": None}, "children": []}
     assert guides.pointers(tree) == (["aicad://guides/alpha", "aicad://guides/good"], [])
     with pytest.raises(GuideError) as caught:
-        guides.load_guides()
+        guides.load_guides(strict=True)
     assert "unknown key author" in str(caught.value) and str(tmp_path / "newer" / "good.md") in str(caught.value)
+    assert guides.guide("good").title == "Good guide"  # the reader serves what matching names
 
 
 def test_on_a_duplicate_name_the_first_directory_wins(tmp_path):
@@ -369,10 +376,8 @@ def test_on_a_duplicate_name_the_first_directory_wins(tmp_path):
     assert uris == []  # the second alpha (sls) is skipped
     first = FIXTURE.resolve() / "alpha.md"
     assert [str(p) for p in problems] == [
-        f"{second}: two guides named 'alpha': {first} and {second}; {second} is skipped (the first directory wins)"]
-    with pytest.raises(GuideError) as caught:
-        guides.guide("alpha")
-    assert str(first) in str(caught.value) and str(second) in str(caught.value)
+        f"{second}: two guides named 'alpha': {first} and {second}"]
+    assert guides.guide("alpha").path == first and guides.guide("alpha").title != "Alpha 2"
 
 
 def test_a_none_tree_reads_no_guide(tmp_path, monkeypatch):
@@ -441,7 +446,7 @@ def test_entry_points_come_after_the_package_and_before_registered_and_the_envir
     assert guides.guide_dirs() == [FIXTURE.resolve(), (site / "zeta_addon").resolve(),  # "aaa" sorts first
                                    (site / "zeta_addon" / "guides").resolve(), (tmp_path / "registered").resolve(),
                                    (tmp_path / "env").resolve()]
-    assert list(guides.load_guides()) == ["alpha", "beta", "good", "other", "third", "topic"]
+    assert list(guides.load_guides(strict=True)) == ["alpha", "beta", "good", "other", "third", "topic"]
     assert "zeta_addon" not in sys.modules
 
 
@@ -496,3 +501,120 @@ def test_an_unclosed_fence_names_its_file(tmp_path):
     assert str(caught.value) == f"{tmp_path / 'g.md'}: unclosed code fence at line 1"
     with pytest.raises(GuideError, match="g.md: unclosed"):
         project_blocks("```python\n", "g.md")
+
+
+# --- fix round 2: pointers resolve, entry points, cache ---------------------------------------------------
+
+
+def test_the_index_ends_with_a_skipped_line_per_problem(tmp_path):
+    guides.register_dir(_broken(tmp_path / "broken"))
+    lines = guides.index_text().split("\n")
+    skipped = [line for line in lines if line.startswith("skipped: ")]
+    assert [line.split(": ")[1] for line in skipped] == [str(tmp_path / "broken" / "README.md"),
+                                                         str(tmp_path / "broken" / "latin.md")]
+    assert "a guide starts with front matter" in skipped[0] and "is not UTF-8 text" in skipped[1]
+    assert lines[-2:] == skipped and lines[-3] == ""  # at the end, after a blank line
+    assert any(line.startswith("good") and "Good guide" in line for line in lines)
+    assert guides.guide_text("good") == "# Good guide\n\nBody."
+
+
+def test_every_pointer_resolves_whatever_is_broken(tmp_path):
+    """The invariant: for each URI `pointers` can return, `guide(name)` serves it."""
+    _write(tmp_path / "newer", "good", MALFORMED["extra key"])  # an unknown key
+    _write(tmp_path / "second", "alpha", GOOD.replace('"good"', '"alpha"'))  # a duplicate
+    guides.register_dir(tmp_path / "newer")
+    guides.register_dir(tmp_path / "second")
+    guides.register_dir(_broken(tmp_path / "broken"))
+    seen = set()
+    for process in ("fdm", "none", "cnc", "sls"):
+        for material in (None, "pla", "oak", "pine"):
+            tree = {"kind": "part", "process": {"value": process}, "material": {"value": material}, "children": []}
+            for uri in guides.pointers(tree)[0]:
+                name = uri.rsplit("/", 1)[1]
+                assert guides.guide(name).uri == uri
+                assert guides.guide_text(name)
+                seen.add(name)
+    assert {"alpha", "beta", "good"} <= seen
+
+
+def test_guide_raises_fresh_errors_each_time(tmp_path):
+    guides.register_dir(_broken(tmp_path / "broken"))
+    errors = []
+    for _ in range(2):
+        with pytest.raises(GuideError) as caught:
+            guides.guide("latin")
+        errors.append(caught.value)
+    assert errors[0] is not errors[1] and str(errors[0]) == str(errors[1])
+
+
+def _malformed_entry_points(tmp_path, monkeypatch):
+    site = tmp_path / "site"
+    info = site / "broken_addon-0.1.dist-info"
+    info.mkdir(parents=True)
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: broken_addon\nVersion: 0.1\n")
+    (info / "entry_points.txt").write_text("this is not = [valid\n[aicad.guides\n= = =\n")
+    monkeypatch.syspath_prepend(str(site))
+
+
+def test_entry_points_that_cannot_be_read_are_a_problem_or_an_error(tmp_path, monkeypatch):
+    _malformed_entry_points(tmp_path, monkeypatch)
+
+    def boom(**kwargs):
+        raise ValueError("bad entry_points.txt")
+
+    # a malformed file may be tolerated by importlib.metadata itself; make the failure certain
+    monkeypatch.setattr(guides.importlib.metadata, "entry_points", boom)
+    problems = []
+    assert guides.guide_dirs(problems) == [FIXTURE.resolve()]
+    assert [str(p) for p in problems] == [
+        "the installed distributions' entry points cannot be read: bad entry_points.txt"]
+    with pytest.raises(GuideError, match="entry points cannot be read: bad entry_points.txt"):
+        guides.load_guides(strict=True)
+    # the readers carry on with the guides they have
+    tree = {"kind": "part", "process": {"value": "fdm"}, "material": {"value": None}, "children": []}
+    uris, problems = guides.pointers(tree)
+    assert uris == ["aicad://guides/alpha"] and len(problems) == 1
+    assert guides.guide("alpha").name == "alpha"
+    assert "skipped: the installed distributions' entry points cannot be read" in guides.index_text()
+
+
+def test_a_malformed_dist_info_never_breaks_the_readers(tmp_path, monkeypatch):
+    _malformed_entry_points(tmp_path, monkeypatch)
+    assert guides.guide("alpha").name == "alpha"  # whatever importlib.metadata makes of the file
+    guides.pointers(None)
+    guides.pointers({"kind": "part", "process": {"value": "fdm"}, "material": {"value": None}, "children": []})
+    guides.index_text()
+
+
+def test_a_finder_that_fails_is_a_fault_not_a_crash(monkeypatch):
+    def boom(name):
+        raise RuntimeError("a finder broke")
+
+    monkeypatch.setattr(guides.importlib.util, "find_spec", boom)
+    assert "a finder broke" in guides._package_dir("some.package")
+
+
+def test_a_faulty_file_is_not_cached_so_a_fix_is_seen(tmp_path, monkeypatch):
+    path = _write(tmp_path / "fixme", "good", GOOD)
+    guides.register_dir(tmp_path / "fixme")
+    path.chmod(0)
+    try:
+        if path.read_text(encoding="utf-8", errors="replace") is not None:
+            pytest.skip("cannot make a file unreadable here (running as root?)")
+    except OSError:
+        pass
+    try:
+        with pytest.raises(GuideError, match="cannot be read"):
+            guides.guide("good")
+    finally:
+        path.chmod(0o644)
+    assert guides.guide("good").title == "Good guide"
+
+
+def test_a_cache_key_has_the_change_time(tmp_path):
+    _write(tmp_path / "keyed", "good", GOOD)
+    guides.register_dir(tmp_path / "keyed")
+    guides._CACHE.clear()
+    guides.load_guides()
+    (key,) = guides._CACHE
+    assert all(len(stamp) == 4 and isinstance(stamp[2], int) for stamp in key[1])

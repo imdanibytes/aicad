@@ -107,7 +107,7 @@ def test_the_guides_ship_as_package_data():
     files = importlib.resources.files("aicad.guides")
     assert files.is_dir()
     shipped = sorted(p.name[:-3] for p in files.iterdir() if p.name.endswith(".md"))
-    assert sorted(guides.load_guides()) == shipped
+    assert sorted(guides.load_guides(strict=True)) == shipped
     assert guides.GUIDE_DIRS[0] == guides.PACKAGE_DIR
 
 
@@ -148,12 +148,15 @@ def test_a_broken_file_elsewhere_does_not_stop_a_good_guide(broken, capsys):
                             "directory (skipped)\n")
 
 
-def test_a_broken_install_exits_1(broken, capsys):
+def test_a_guide_that_did_not_load_exits_1_and_the_index_skips_it(broken, capsys):
+    readme = broken / "extra" / "README.md"
     assert main(["guide", "README"]) == 1
-    assert f"aicad guide: {broken / 'extra' / 'README.md'}: a guide starts with front matter" in capsys.readouterr().err
-    assert main(["guide"]) == 1  # the index reads every guide
+    assert f"aicad guide: {readme}: a guide starts with front matter" in capsys.readouterr().err
+    assert main(["guide"]) == 0  # the index lists what loads and names what it skipped
     captured = capsys.readouterr()
-    assert captured.out == "" and f"{broken / 'extra' / 'README.md'}: a guide starts" in captured.err
+    assert "good  Good guide" in captured.out
+    assert captured.out.rstrip().endswith(f"skipped: {readme}: a guide starts with front matter: a first line "
+                                          "+++, TOML, then a line +++")
 
 
 def test_an_unknown_name_still_exits_2_with_a_broken_file_elsewhere(broken, capsys):

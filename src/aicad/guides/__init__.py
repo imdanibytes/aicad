@@ -30,14 +30,20 @@ name the first directory wins:
    (`os.pathsep`-separated), which the build worker inherits. With
    `AICAD_GUIDE_DIRS_ONLY=1` (for tests) these are the only directories.
 
-**Two paths.** The strict one (`load_guides()`, `guide(name)`,
-`index_text()`, `guide_text(name)`: `aicad guide`, the MCP resources, the
-tests) raises a `GuideError` for any fault. The matching path
-(`matching(tree)`, `pointers(tree)`: every build reply) never raises: a
-guide that does not load is skipped and reported as a problem, which a build
-shows as a `bad-guide` warning; a later guide of a name already loaded is
-skipped the same way; front-matter keys it does not know are ignored, so an
-add-on's newer guide still loads in an older core.
+**Tolerant readers, one strict check.** A pointer must always resolve: every
+guide that `matching(tree)` can name is served by `guide(name)`. So the
+readers (`load_guides()`, `guide(name)`, `index_text()`, `guide_text(name)`,
+`matching`, `pointers`: `aicad guide`, the MCP resources, every build reply)
+all load the same way. A guide that does not load is skipped and reported as
+a problem (a build shows a `bad-guide` warning; the index ends with a
+`skipped: <path>: <fault>` line); on a duplicate name the first directory's
+guide wins and the later one is skipped the same way; front-matter keys the
+core does not know are ignored, so an add-on's newer guide still loads in an
+older core. `guide(name)` of a name that did not load raises (`GuideError`
+for a guide that failed, `UnknownGuideError` for none). The strict check is
+`load_guides(strict=True)` (and `check_guides()`): any fault, an unknown key
+and a duplicate included, is a `GuideError`. The tests of the shipped guides
+use it; no reply does.
 
 - `code_blocks(markdown)`, `project_blocks(markdown)`: the fenced blocks of
   a guide or the README, which the tests build.
@@ -121,7 +127,7 @@ def _package_dir(value: str) -> Path | str:
     top, *rest = value.split(".")
     try:
         spec = importlib.util.find_spec(top)  # a top-level name: the finders only, nothing is imported
-    except (ImportError, ValueError) as err:
+    except Exception as err:  # a finder of any kind may fail in any way
         return f"names {value!r}, which cannot be found: {err}"
     if spec is None or not spec.submodule_search_locations:
         return f"names {value!r}, but {top!r} is not an installed package"
@@ -137,7 +143,15 @@ def _entry_point_dirs(problems: list | None) -> list[Path]:
     entry-point name. A fault raises a `GuideError`, or with `problems` is
     appended to it and skipped."""
     out = []
-    for ep in sorted(importlib.metadata.entry_points(group=GROUP), key=lambda ep: (ep.name, ep.value)):
+    try:
+        eps = sorted(importlib.metadata.entry_points(group=GROUP), key=lambda ep: (ep.name, ep.value))
+    except Exception as err:  # a malformed dist-info of any installed distribution
+        fault = GuideError(f"the installed distributions' entry points cannot be read: {err}")
+        if problems is None:
+            raise fault from None
+        problems.append(fault)
+        return out
+    for ep in eps:
         found = _package_dir(ep.value)
         if isinstance(found, Path):
             out.append(found)
@@ -282,7 +296,7 @@ class _Entry:
     fault: GuideError | None
 
 
-# The parsed files, keyed on the directories and each file's path, mtime and size.
+# The parsed files, keyed on the directories and each file's path, mtime, ctime and size.
 _CACHE: dict[tuple, tuple[_Entry, ...]] = {}
 _CACHE_SIZE = 8
 
@@ -302,9 +316,9 @@ def _entries(dirs: list[Path]) -> tuple[_Entry, ...]:
     for path in files:
         try:
             st = path.stat()
-            stamps.append((str(path), st.st_mtime_ns, st.st_size))
+            stamps.append((str(path), st.st_mtime_ns, st.st_ctime_ns, st.st_size))
         except OSError:
-            stamps.append((str(path), None, None))
+            stamps.append((str(path), None, None, None))
     key = (tuple(dirs), tuple(stamps))
     cached = _CACHE.get(key)
     if cached is not None:
@@ -316,67 +330,78 @@ def _entries(dirs: list[Path]) -> tuple[_Entry, ...]:
             entries.append(_Entry(path, guide_, tuple(extra), None))
         except GuideError as err:
             entries.append(_Entry(path, None, (), err))
-    if len(_CACHE) >= _CACHE_SIZE:
-        _CACHE.clear()
-    _CACHE[key] = out = tuple(entries)
+    out = tuple(entries)
+    if all(entry.fault is None for entry in out):  # a faulty file is re-read, so a fix (a chmod) is seen
+        if len(_CACHE) >= _CACHE_SIZE:
+            _CACHE.clear()
+        _CACHE[key] = out
     return out
 
 
-def _duplicate(name: str, first: Path, later: Path, *, skipped: bool) -> GuideError:
-    tail = f"; {later} is skipped (the first directory wins)" if skipped else ""
-    return GuideError(f"two guides named {name!r}: {first} and {later}{tail}", path=str(later))
+def _duplicate(name: str, first: Path, later: Path) -> GuideError:
+    return GuideError(f"two guides named {name!r}: {first} and {later}", path=str(later))
 
 
-def load_guides() -> dict[str, Guide]:
-    """The strict load: every `*.md` file in `guide_dirs()`, by name, sorted
-    by name. Any fault (a file that does not read or parse, an unknown key,
-    two guides of one name, an entry point that names no directory) is a
-    `GuideError`; two guides of one name name both files."""
+def _fresh(err: GuideError) -> GuideError:
+    """A new error like `err` (a cached one would grow its traceback on each raise)."""
+    return type(err)(err.message, path=err.path)
+
+
+def load_guides(*, strict: bool = False) -> dict[str, Guide]:
+    """Every `*.md` file in `guide_dirs()`, by name, sorted by name.
+    Tolerant (the default, what every reader uses): see `_lenient`. With
+    `strict=True` any fault (a file that does not read or parse, an unknown
+    key, two guides of one name, an entry point that names no directory or
+    cannot be read) is a `GuideError`; two guides of one name name both files."""
+    if not strict:
+        return _lenient()[0]
     found: dict[str, Guide] = {}
     for entry in _entries(guide_dirs()):
         if entry.fault is not None:
-            raise entry.fault
+            raise _fresh(entry.fault)
         if entry.extra:
             raise _unknown_keys(entry.path, list(entry.extra))
         g = entry.guide
         if g.name in found:
-            raise _duplicate(g.name, found[g.name].path, entry.path, skipped=False)
+            raise _duplicate(g.name, found[g.name].path, entry.path)
         found[g.name] = g
     return dict(sorted(found.items()))
 
 
+def check_guides() -> dict[str, Guide]:
+    """`load_guides(strict=True)`: the guides, or the first fault as a `GuideError`."""
+    return load_guides(strict=True)
+
+
 def _lenient() -> tuple[dict[str, Guide], list[GuideError]]:
-    """The matching path's load: never raises. Each fault is skipped and
-    returned; on a duplicate name the first directory's guide wins."""
+    """The load every reader shares: never raises. Each fault is skipped and
+    returned as a problem; on a duplicate name the first directory's guide
+    wins; unknown front-matter keys are ignored."""
     problems: list[GuideError] = []
     found: dict[str, Guide] = {}
     for entry in _entries(guide_dirs(problems)):
         if entry.fault is not None:
-            problems.append(entry.fault)
+            problems.append(_fresh(entry.fault))
         elif entry.guide.name in found:
-            problems.append(_duplicate(entry.guide.name, found[entry.guide.name].path, entry.path, skipped=True))
+            problems.append(_duplicate(entry.guide.name, found[entry.guide.name].path, entry.path))
         else:
             found[entry.guide.name] = entry.guide
     return dict(sorted(found.items())), problems
 
 
 def guide(name: str) -> Guide:
-    """The guide `name`, loaded strictly on its own: a broken file elsewhere
-    does not stop it. A name no file has is an `UnknownGuideError` listing
-    the guides; the file's own fault, or a second file of that name, is a
-    `GuideError`."""
-    files = [entry for entry in _entries(guide_dirs()) if entry.path.stem == name]
-    if not files:
-        names = ", ".join(_lenient()[0]) or "none"
-        raise UnknownGuideError(f"no guide named {name!r} (guides: {names})")
-    if len(files) > 1:
-        raise _duplicate(name, files[0].path, files[1].path, skipped=False)
-    entry = files[0]
-    if entry.fault is not None:
-        raise entry.fault
-    if entry.extra:
-        raise _unknown_keys(entry.path, list(entry.extra))
-    return entry.guide
+    """The guide `name`, loaded as matching loads it (the first directory
+    wins on a duplicate, unknown keys are ignored), so it serves every guide a
+    pointer names, whatever is broken elsewhere. A name that did not load
+    raises: the file's own fault (`GuideError`), or, if no file has it, an
+    `UnknownGuideError` listing the guides."""
+    loaded, _ = _lenient()
+    if name in loaded:
+        return loaded[name]
+    for entry in _entries(guide_dirs([])):
+        if entry.path.stem == name and entry.fault is not None:
+            raise _fresh(entry.fault)
+    raise UnknownGuideError(f"no guide named {name!r} (guides: {', '.join(loaded) or 'none'})")
 
 
 # --- text -------------------------------------------------------------------------------------------
@@ -384,23 +409,32 @@ def guide(name: str) -> Guide:
 
 def index_text() -> str:
     """The index (`aicad guide`, `aicad://guides`): a three-line entry per
-    guide, sorted by name; no trailing newline. Strict: any fault raises."""
-    loaded = load_guides()
+    guide, sorted by name; no trailing newline. Tolerant, like `guide`: a
+    guide that did not load is left out, and each problem ends the text as a
+    line `skipped: <path>: <fault>`."""
+    loaded, problems = _lenient()
     lines = [f"aicad design guides: aicad guide NAME prints one (MCP: {URI}/NAME)", ""]
     if not loaded:
-        return "\n".join([*lines, "no guides installed"])
-    width = max(len(name) for name in loaded)
+        lines.append("no guides installed")
+    width = max((len(name) for name in loaded), default=0)
     for g in loaded.values():
         processes = ", ".join(g.processes) or "none listed: a topic guide"
         materials = ", ".join(g.materials) or "any"
         lines += [f"{g.name.ljust(width)}  {g.title}", f"  processes {processes}  materials {materials}",
                   f"  {g.summary}"]
+    if problems:
+        lines.append("")
+        lines += [f"skipped: {_one_line(p)}" for p in problems]
     return "\n".join(lines)
+
+
+def _one_line(problem: GuideError) -> str:
+    return " ".join(str(problem).split())
 
 
 def guide_text(name: str) -> str:
     """A guide's body, trailing whitespace stripped (`aicad guide NAME`,
-    `aicad://guides/<name>`)."""
+    `aicad://guides/<name>`); raises as `guide(name)` does."""
     return guide(name).body.rstrip()
 
 

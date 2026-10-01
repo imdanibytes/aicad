@@ -45,9 +45,13 @@ What each name measures (all in world coordinates, as placed):
   normal and a plane or datum square to its axis (a circle taper reads
   90deg - taper against the end it narrows toward, as a tapered planar
   side does). `bbox(x)` (a part or face set; M2c: also a feature, a
-  feature-pattern instance or a whole feature pattern, the box of every
-  face tagged with it now, a face merged with another feature's included;
-  and a whole part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
+  feature-pattern instance or a whole feature pattern, the box of what it
+  contributes: a face tagged only with it counts in full, a face a fuse
+  merged with another feature's counts only inside its own tool's box
+  (`Built.tools`), a whole pattern is the union of its instances, and a
+  feature with no tool (a fillet, draft, split, shell) whose faces are
+  shared is `not-measurable`; and a whole part pattern, its instances'
+  bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
 
 A path is a full path from the root (`rig.post.rod.side`) or, when that
@@ -66,12 +70,16 @@ from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
 from OCP.Standard import Standard_Failure
 from OCP.TopAbs import TopAbs_REVERSED
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
+from OCP.gp import gp_Pnt
 
 from aicad.core.datums import Datum, DatumPattern, DatumRef
 from aicad.core.graph import Feature, FeatureInstance, Ref
@@ -81,7 +89,7 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.faces import edges_of, plane_normal, surface_props, volume_props
+from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
@@ -305,27 +313,72 @@ class _Evaluator:
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
 
     def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None) -> _Target:
-        """Every face tagged with a feature (of one instance, for a
-        `FeatureInstance`) now: all its roles', keyed sides' and derived
-        faces. None left is `not-measurable`, with why its first role has
-        no face (a role it never produced only when every role is one)."""
+        """What a feature (one instance, for a `FeatureInstance`) contributes
+        now (M2c Task 1 fix round 1): a face tagged only with it counts in
+        full; a face also carried by another feature or instance (a fuse
+        merged them) counts only where it lies inside the box of its own
+        tool (`Built.tools`: the solid it added or removed). A whole feature
+        pattern is the union of its instances. A feature with no tool (a
+        fillet, draft, split or shell) is its faces when they are all its
+        own, else `not-measurable`. None left is `not-measurable`, with why
+        its first role has no face (a role it never produced only when every
+        role is one)."""
         feature, index = (found.feature, found.index) if isinstance(found, FeatureInstance) else (found, None)
         roles = type(feature).ROLES
         if not roles:
             raise NotMeasurable(f"{name} has no faces to measure", column=column)
         owner = self.built.owner_of(Ref(feature, roles[0]))
         table = owner.body.table if owner.body is not None else None
-        faces = [] if table is None else [
-            key.face for key, tags in table.faces.items()
+        carrying = [] if table is None else [
+            (key.face, tags) for key, tags in table.faces.items()
             if any(t.feature is feature and (index is None or t.index == index) for t in tags)
         ]
-        if faces:
-            return _Target(name, None, faces, _compound(faces))
-        if table is None:
-            raise NotMeasurable(f"{name} has no faces left: {owner.part.path} has no body", column=column)
-        whys = [self.built.why_no_face(Ref(feature, role, index=index)) for role in roles]
-        why = next((w for w in whys if not w.startswith("never produced")), whys[0])
-        raise NotMeasurable(f"{name} has no faces left: {why}", column=column)
+        if not carrying:
+            if table is None:
+                raise NotMeasurable(f"{name} has no faces left: {owner.part.path} has no body", column=column)
+            whys = [self.built.why_no_face(Ref(feature, role, index=index)) for role in roles]
+            why = next((w for w in whys if not w.startswith("never produced")), whys[0])
+            raise NotMeasurable(f"{name} has no faces left: {why}", column=column)
+        # one instance, or each instance of a whole pattern (a feature that is no pattern has index None)
+        instances = [index] if index is not None else sorted(
+            {t.index for _, tags in carrying for t in tags if t.feature is feature},
+            key=lambda i: -1 if i is None else i)
+        shapes = []
+        for i in instances:
+            shapes += self._contribution(name, feature, i, carrying, owner, roles, column)
+        if not shapes:
+            raise NotMeasurable(f"{name} has no faces of its own left, and none of the faces it shares lies inside "
+                                "its tool's box", column=column)
+        return _Target(name, None, shapes, _compound(shapes))
+
+    @staticmethod
+    def _contribution(name: str, feature: Feature, index: int | None, carrying: list, owner: Built, roles,
+                      column: int | None) -> list:
+        """The faces (or pieces of faces) instance `index` of `feature`
+        contributes: see `_feature_target`."""
+        own, shared = [], []
+        for face, tags in carrying:
+            mine = [t for t in tags if t.feature is feature and t.index == index]
+            if mine:
+                (own if len(mine) == len(tags) else shared).append(face)
+        if not shared:
+            return own
+        tool = owner.tools.get((feature, index))
+        if tool is None:
+            kind = type(feature).__name__.lower()
+            raise NotMeasurable(
+                f"{name}: the box of a {kind} is not defined (it adds or removes no solid of its own, and its faces "
+                f"are shared with other features); measure one of its faces, as in {name}.{roles[0]}", column=column)
+        box = BRepPrimAPI_MakeBox(gp_Pnt(*tool[:3]), gp_Pnt(*tool[3:])).Solid()
+        if owner.placement is not None:
+            box = box.Moved(TopLoc_Location(owner.placement))
+        pieces = list(own)
+        for face in shared:
+            op = BRepAlgoAPI_Common(face, box)
+            if not op.IsDone():
+                raise _KernelFailure(f"clipping a face of {name} to its tool's box failed")
+            pieces += faces_of(op.Shape())
+        return pieces
 
     # expressions
 
@@ -691,8 +744,15 @@ def _discs(faces: list, name: str) -> tuple[float, list]:
     outside by one circle (M2c, friction 14), and the location: the
     circle's centre (the mean of the centres, for several faces)."""
     circles = [_outline_circle(f) for f in faces]
-    if any(c is None for c in circles):
+    if all(c is None for c in circles):
         raise NotMeasurable(f"{name} is planar and its outline is not a circle, so it has no diameter or radius")
+    odd = [f for f, c in zip(faces, circles) if c is None]
+    if odd:  # some are circles, some not: say which are not, by where they are
+        shown = ", ".join(f"({', '.join(f'{x:g}' for x in _round(list(centroid(f))))})mm" for f in odd[:3])
+        more = f" and {len(odd) - 3} more" if len(odd) > 3 else ""
+        raise NotMeasurable(
+            f"{name}: some of its faces are planar and not circles ({len(odd)} of {len(faces)}, centred at "
+            f"{shown}{more}), so it has no one diameter or radius; measure the circular ones alone")
     radii = sorted(r for r, _ in circles)
     distinct = [r for i, r in enumerate(radii) if i == 0 or r - radii[i - 1] > _TOL]
     if len(distinct) > 1:

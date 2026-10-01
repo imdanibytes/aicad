@@ -113,3 +113,17 @@ def test_ccw_false_turns_clockwise():
     # stored counterclockwise for the kernel (the outline is clockwise, so reversed): the mid is on the far side
     want_mid = (10 * math.cos(math.radians(-135)), 10 * math.sin(math.radians(-135)))
     assert math.dist(mid, want_mid) <= 1e-9
+
+
+@pytest.mark.parametrize("kwargs, label", [
+    ({"center": (5, 0 * mm)}, "Sketch.path segment 0 center u"),
+    ({"centre": (5 * mm, 0)}, "Sketch.path segment 0 centre v"),
+    ({"through": (5 * mm, 3)}, "Sketch.path segment 0 through v"),
+])
+def test_a_unit_mismatch_in_center_or_through_names_it(kwargs, label):
+    from aicad.core.units import UnitError
+
+    with pytest.raises(UnitError) as exc:
+        Sketch.path(start=P(0, 0)).arc_to(P(10, 0), **kwargs)
+    assert exc.value.code == "unit-mismatch"
+    assert str(exc.value).startswith(f"{label}: expected a length")

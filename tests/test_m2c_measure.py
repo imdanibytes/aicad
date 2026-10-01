@@ -112,6 +112,27 @@ def test_flat_discs_of_different_radii_are_ambiguous():
     assert "4mm" in err["message"] and "5mm" in err["message"]
 
 
+def test_a_set_where_only_some_flat_faces_are_circles_says_which_are_not():
+    from aicad import Cylinder
+
+    class Capped(Part):
+        def build(self):
+            self.base = Box(60 * mm, 30 * mm, 5 * mm)
+            self.pins = Cylinder(5 * mm, 10 * mm).on(self.base.top).at_each([(-15 * mm, 0 * mm), (15 * mm, 0 * mm)])
+            # covers the +x half of pin 1's top, leaving a half disc (an arc and a line)
+            self.cap = Box(10 * mm, 10 * mm, 3 * mm).on(self.pins[1].top, offset=(5 * mm, 0 * mm))
+
+    result = build(Capped())
+    assert result.ok, str(result)
+    assert value(result, "capped.pins[0].top.diameter")["value"]["value"] == pytest.approx(10, abs=1e-9)
+    err = error(result, "capped.pins.top.diameter")
+    assert err["code"] == "not-measurable"
+    # the half disc's centroid: 4r/(3 pi) from the centre, toward -x
+    x = 15 - 4 * 5 / (3 * math.pi)
+    assert err["message"].startswith("capped.pins.top: some of its faces are planar and not circles (1 of 2, "
+                                     f"centred at ({x:g}, 0, 15)mm)")
+
+
 # --- bbox of a feature, an instance, a pattern ------------------------------------------------------------
 
 
@@ -138,29 +159,117 @@ def test_bbox_of_all_the_ribs(knob):
     assert hi == pytest.approx([x1, y1, 15], abs=1e-6)
 
 
-def test_bbox_of_one_rib_includes_the_bottom_it_shares(knob):
+def test_bbox_of_one_rib_is_what_its_tool_added(knob):
     # The ribs' starts are coplanar with the barrel's bottom, so the fuse merges them all into one face that
-    # carries every rib's start and the body's side[0]. Rib 0's faces are its own (outside the barrel, x from
-    # sqrt(15^2 - 0.8^2) to 16mm, y within 0.8mm, z 0 to 15mm) and that shared bottom, which spans every rib.
-    (x0, y0), (x1, y1) = _corner_box()
+    # carries every rib's start and the body's side[0]. That shared face counts only inside rib 0's own tool:
+    # its rect is 2mm radially centred on the 15mm barrel (x 14 to 16mm, 1mm of it inside the barrel), 1.6mm
+    # wide (y within 0.8mm), extruded 15mm (to where the chamfer starts). Its own side faces stand outside the
+    # barrel, x from sqrt(15^2 - 0.8^2) to 16mm, so the box is the tool's box.
+    ribs = knob.built.part.ribs
+    assert knob.built.tools[(ribs, 0)] == pytest.approx((14, -0.8, 0, 16, 0.8, 15), abs=1e-9)  # the actual tool
     lo, hi = box(value(knob, "bbox(control_knob.ribs[0])"))
-    assert lo == pytest.approx([x0, y0, 0], abs=1e-6)
-    assert hi == pytest.approx([x1, y1, 15], abs=1e-6)
-    # its own side faces alone: the box the M2b practice measured instead
+    assert lo == pytest.approx([14, -0.8, 0], abs=1e-6)
+    assert hi == pytest.approx([16, 0.8, 15], abs=1e-6)
+    # its own side faces alone
     lo, hi = box(value(knob, "bbox(control_knob.ribs[0].side)"))
     assert lo == pytest.approx([math.sqrt(15 ** 2 - 0.8 ** 2), -0.8, 0], abs=1e-6)
     assert hi == pytest.approx([16, 0.8, 15], abs=1e-6)
 
 
-def test_bbox_of_the_body_is_the_barrel_and_the_shared_bottom(knob):
-    (x0, y0), (x1, y1) = _corner_box()  # the bottom it shares with the ribs
+def test_bbox_of_the_body_is_the_barrel(knob):
+    # The bottom it shares with the ribs counts only inside the barrel's own tool (the revolved section,
+    # 15mm round, 16mm tall), so the ribs' tabs beyond 15mm are theirs, not the body's.
+    body = knob.built.part.body
+    assert knob.built.tools[(body, None)] == pytest.approx((-15, -15, 0, 15, 15, 16), abs=1e-9)
     lo, hi = box(value(knob, "bbox(control_knob.body)"))
-    assert lo == pytest.approx([x0, y0, 0], abs=1e-6)
-    assert hi == pytest.approx([x1, y1, 16], abs=1e-6)
+    assert lo == pytest.approx([-15, -15, 0], abs=1e-6)
+    assert hi == pytest.approx([15, 15, 16], abs=1e-6)
     # the barrel above the bottom: its chamfer reaches 15mm all round
     lo, hi = box(value(knob, "bbox(control_knob.body.side[2])"))
     assert lo == pytest.approx([-15, -15, 15], abs=1e-6)
     assert hi == pytest.approx([15, 15, 16], abs=1e-6)
+
+
+def test_bbox_of_a_cut_is_its_pocket(knob):
+    # the pointer groove: 7mm by 1.2mm, its centre 8.5mm out on the top, 0.6mm deep
+    lo, hi = box(value(knob, "bbox(control_knob.pointer)"))
+    assert lo == pytest.approx([5, -0.6, 15.4], abs=1e-6)
+    assert hi == pytest.approx([12, 0.6, 16], abs=1e-6)
+
+
+class Stack(Part):
+    def build(self):
+        self.a = Box(20 * mm, 20 * mm, 10 * mm)
+        self.b = Box(20 * mm, 20 * mm, 10 * mm).on(self.a.top)
+
+
+def test_bbox_of_stacked_boxes_is_each_box():
+    # the fuse merges each pair of sides into one face 20mm tall carrying a's and b's side: each box counts
+    # it only inside its own tool, so a is z 0 to 10mm and b z 10 to 20mm, not both 0 to 20mm
+    result = build(Stack())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(stack.a)"))
+    assert lo == pytest.approx([-10, -10, 0], abs=1e-9) and hi == pytest.approx([10, 10, 10], abs=1e-9)
+    lo, hi = box(value(result, "bbox(stack.b)"))
+    assert lo == pytest.approx([-10, -10, 10], abs=1e-9) and hi == pytest.approx([10, 10, 20], abs=1e-9)
+
+
+def test_bbox_of_a_feature_reads_the_same_from_the_cache(tmp_path):
+    from aicad.cache import BuildCache
+
+    cache = BuildCache(tmp_path / "cache")
+    first, second = build(Stack(), cache=cache), build(Stack(), cache=cache)
+    assert second.cache["hits"] == ["stack"], second.cache
+    for expr in ("bbox(stack.a)", "bbox(stack.b)"):
+        assert value(second, expr) == value(first, expr)
+
+
+def test_bbox_of_a_placed_part_clips_in_the_world():
+    from aicad import Assembly, deg
+
+    class Turned(Assembly):
+        def build(self):
+            self.stack = Stack().at(100 * mm, 0 * mm, 0 * mm, turn=30 * deg)
+
+    result = build(Turned())
+    assert result.ok, str(result)
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    xs = [100 + 10 * (sx * c - sy * s) for sx in (-1, 1) for sy in (-1, 1)]
+    ys = [10 * (sx * s + sy * c) for sx in (-1, 1) for sy in (-1, 1)]
+    lo, hi = box(value(result, "bbox(turned.stack.b)"))
+    assert lo == pytest.approx([min(xs), min(ys), 10], abs=1e-6)
+    assert hi == pytest.approx([max(xs), max(ys), 20], abs=1e-6)
+
+
+def test_bbox_of_a_fillet_is_its_own_faces():
+    from aicad import Fillet
+
+    class Rounded(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.round = Fillet(2 * mm, edges_of=self.base.top)
+
+    result = build(Rounded())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(rounded.round)"))  # the four rounded edges round the top
+    assert lo == pytest.approx([-10, -10, 8], abs=1e-6) and hi == pytest.approx([10, 10, 10], abs=1e-6)
+
+
+def test_bbox_of_a_feature_with_no_tool_whose_faces_are_shared_is_not_defined():
+    from aicad import Datum, Split
+
+    class Halved(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 10 * mm)
+            self.knee = Datum.offset(self.origin, 4 * mm)
+            self.split = Split(self.base.side["+u"], at=self.knee)
+
+    result = build(Halved())
+    assert result.ok, str(result)
+    err = error(result, "bbox(halved.split)")
+    assert err["code"] == "not-measurable"
+    assert err["message"].startswith("halved.split: the box of a split is not defined")
+    assert "measure one of its faces" in err["message"]
 
 
 def test_other_measures_of_an_instance_keep_their_message(knob):

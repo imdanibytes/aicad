@@ -90,12 +90,18 @@ class LocalBody:
     selectors choose from, whatever later features consume. What the build
     cache stores for a part. `notes` holds the warnings evaluation found,
     as `(feature, code, message)` (a `draft-reduces`, M2b Task 6 fix round
-    1), kept through the cache so a hit reports them too."""
+    1), kept through the cache so a hit reports them too. `tools` holds, by
+    `(feature, index)`, the tight bounds `(xmin, ymin, zmin, xmax, ymax,
+    zmax)` of the tool each feature fused or cut (its placed solid before
+    the boolean; `ops.tool_boxes`): what `bbox()` of a feature clips the
+    faces it shares to (M2c Task 1 fix round 1). A feature that only
+    changes faces (a fillet, draft, split or shell) has none."""
 
     body: TaggedShape | None
     datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)
     roles: Mapping[tuple[Hashable, int | None], Mapping[tuple[str, object], object]] = field(default_factory=dict)
     notes: tuple = ()
+    tools: Mapping[tuple[Hashable, int | None], tuple] = field(default_factory=dict)
 
 
 def frame_lies_on(ts: TaggedShape, tag: Tag, frame: Frame) -> bool:

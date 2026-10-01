@@ -290,10 +290,11 @@ class SketchPath:
             raise _args(f"path {name}: arc_to ccw= must be True or False, got {value_text(ccw)}", source)
         a, b = self._current, self._point(p, "arc_to", name, source)
         if center is not None or centre is not None:
-            c = self._point(center if center is not None else centre, "arc_to center=", name, source)
+            word = "center" if center is not None else "centre"
+            c = self._point(center if center is not None else centre, f"arc_to {word}=", name, source, word)
             return self._with(self._about(key, name, source, a, b, c, ccw is not False))
         if through is not None:
-            m = self._point(through, "arc_to through=", name, source)
+            m = self._point(through, "arc_to through=", name, source, "through")
             self._nonzero(a, b, name, source)
             return self._with(self._three_point(key, name, source, a, m, b))
         r = to_mm(radius, f"Sketch.path {name} radius", source)
@@ -519,10 +520,13 @@ class SketchPath:
         self._check_key(key, f"segment {index}", source)
         return key, f"segment {key}"
 
-    def _point(self, p, method: str, name: str, source: str | None) -> Point:
+    def _point(self, p, method: str, name: str, source: str | None, what: str | None = None) -> Point:
+        """`p` in mm; `what` names the argument it came from (`center`,
+        `through`) in a unit mismatch, which otherwise names the segment's end."""
         if not isinstance(p, (tuple, list)) or len(p) != 2:
             raise _args(f"path {name}: {method} needs a point (u, v) of lengths, got {value_text(p)}", source)
-        return (to_mm(p[0], f"Sketch.path {name} u", source), to_mm(p[1], f"Sketch.path {name} v", source))
+        label = f"Sketch.path {name}" + (f" {what}" if what else "")
+        return (to_mm(p[0], f"{label} u", source), to_mm(p[1], f"{label} v", source))
 
     def _nonzero(self, a: Point, b: Point, name: str, source: str | None) -> None:
         if math.dist(a, b) <= self._eps(a, b):

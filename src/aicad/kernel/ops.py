@@ -7,6 +7,7 @@ import dataclasses
 import math
 from collections.abc import Hashable
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
@@ -70,6 +71,26 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
 }
+
+
+# The box of each feature's tool, by `(feature, index)`, while a part's own
+# body is evaluated (`evaluate._own_body` sets it; M2c Task 1 fix round 1):
+# the tight bounds of the placed solid an add fuses or a cut removes, before
+# the boolean, in the part's own frame. `measure`'s `bbox()` of a feature
+# clips a face the feature shares with another to it. None: not recording.
+tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
+
+
+def _note_tool(feature: Hashable, index: int | None, shape) -> None:
+    """Add `shape`, one tool of `feature` (instance `index`), to the boxes
+    `tool_boxes` is recording (the union with any earlier tool of the same
+    key: a `Holes` drills several)."""
+    boxes = tool_boxes.get()
+    if boxes is None:
+        return
+    b = _box(shape, optimal=True)
+    old = boxes.get((feature, index))
+    boxes[(feature, index)] = b if old is None else (*map(min, old[:3], b[:3]), *map(max, old[3:], b[3:]))
 
 
 def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):
@@ -432,6 +453,7 @@ def holes(
             # A hole's faces are derived: no nominal frame (the tool's end-face frame
             # would face the wrong way: into the hole's bottom, not out of it).
             tools.append(TaggedShape(tool.shape, _indexed(tool.table, i)))
+            _note_tool(feature, i, tool.shape)
     tool = compound([_fuse_tools(group, feature) for group in _overlapping_groups(tools)])
     result = cut(target, tool, feature)
     for f, i in drilled:
@@ -850,6 +872,8 @@ def extrude_cut(
     tools = [_cut_tool(face, depth, None if taper else _untapered_length(target, face, depth), taper, feature, i,
                        head, reaches.get(n))
              for n, (face, i) in enumerate(pockets)]
+    for (_, i), t in zip(pockets, tools):
+        _note_tool(feature, i, t.shape)
     if len(tools) == 1:
         tool = tools[0]
     else:
@@ -900,6 +924,7 @@ def revolve_cut(
         with _instance_named(feature, i):
             tool = sweeps.revolve(feature, face, axis, angle, offset=offset, index=i)
         tools.append(TaggedShape(tool.shape, tool.table))  # no frames: a groove's faces are derived
+        _note_tool(feature, i, tool.shape)
     if len(tools) == 1:
         tool = tools[0]
     else:
@@ -934,6 +959,7 @@ def loft_cut(target: TaggedShape, sections: list[SketchFace], ruled: bool, featu
     from aicad.kernel import sweeps  # sweeps builds on this module
 
     tool = sweeps.loft(feature, sections, ruled, keyed=keyed)
+    _note_tool(feature, None, tool.shape)
     result = cut(target, TaggedShape(tool.shape, tool.table), feature)  # no frames: a pocket's faces are derived
     for role in ("start", "end"):
         result = _unmade(result, Tag(feature, role))

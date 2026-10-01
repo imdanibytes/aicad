@@ -66,7 +66,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 5
+    assert header["format"] == 6
     assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
@@ -324,7 +324,7 @@ def test_integer_keys_stay_integers():
 def test_an_entry_of_format_3_is_a_miss():
     from aicad.kernel import serialize
 
-    assert serialize.FORMAT == 5
+    assert serialize.FORMAT == 6
     old = _pack({"format": 3, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 3"):
         load_tagged(old, lambda path: path)
@@ -336,3 +336,26 @@ def test_an_entry_of_format_4_is_a_miss():
                  "datums": [], "roles": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 4"):
         load_tagged(old, lambda path: path)
+
+
+def test_an_entry_of_format_5_is_a_miss():
+    """Format 6 (M2c Task 1, fix round 1) adds the features' tool boxes."""
+    old = _pack({"format": 5, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                 "datums": [], "roles": [], "notes": []}, b"")
+    with pytest.raises(SerializeError, match="unknown entry format 5"):
+        load_tagged(old, lambda path: path)
+
+
+def test_tool_boxes_round_trip():
+    """`LocalBody.tools` (format 6): each feature's tool box, by feature path
+    and instance, comes back as stored."""
+    from aicad.kernel.serialize import load_local
+
+    tools = {("ribs", 0): (14.0, -0.8, 0.0, 16.0, 0.8, 15.0), ("body", None): (-15.0, -15.0, 0.0, 15.0, 15.0, 16.0)}
+    header, _ = _unpack(dump_tagged(None, str, tools=tools))
+    assert header["tools"] == [["body", None, [-15.0, -15.0, 0.0, 15.0, 15.0, 16.0]],
+                               ["ribs", 0, [14.0, -0.8, 0.0, 16.0, 0.8, 15.0]]]
+    assert load_local(dump_tagged(None, str, tools=tools), lambda path: path).tools == tools
+    bad = _pack({**header, "tools": [["ribs", "0", [0, 0, 0, 1, 1, 1]]]}, b"")
+    with pytest.raises(SerializeError, match="not a tool index"):
+        load_local(bad, lambda path: path)

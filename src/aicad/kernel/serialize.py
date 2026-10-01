@@ -8,7 +8,7 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 5,
+    {"format": 6,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -16,7 +16,8 @@ The header is
      "history": [[tag_json, [feature_path, ...]], ...],
      "datums": [[datum_path, index, origin, u, v, n], ...],
      "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...],
-     "notes": [[feature_path, code, message], ...]}
+     "notes": [[feature_path, code, message], ...],
+     "tools": [[feature_path, index, [xmin, ymin, zmin, xmax, ymax, zmax]], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -37,6 +38,10 @@ The header is
 - `notes` holds `LocalBody.notes`: the warnings evaluation found (a
   `draft-reduces`), each by its feature's path, so a cache hit reports
   them as the miss did (format 5, M2b Task 6 fix round 1).
+- `tools` holds `LocalBody.tools`: the box of each feature's tool (its
+  placed solid before the boolean), `index` null for a feature that is not
+  a pattern, so `bbox()` of a feature reads the same on a hit (format 6,
+  M2c Task 1 fix round 1).
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -69,7 +74,8 @@ from aicad.kernel.tagged import LocalBody, TaggedShape
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 5  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6)
+FORMAT = 6  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
+# 6: adds "tools" (M2c Task 1 fix round 1)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -245,13 +251,34 @@ def _load_notes(rows, node_of) -> tuple:
     return tuple(out)
 
 
+def _tools_json(tools, path_of) -> list:
+    rows = [[path_of(feature), index, [float(c) for c in box]] for (feature, index), box in (tools or {}).items()]
+    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1]))
+
+
+def _load_tools(rows, node_of) -> dict:
+    if not isinstance(rows, list):
+        raise SerializeError(f"malformed tools: {rows!r}")
+    tools = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], str):
+            raise SerializeError(f"malformed tool: {row!r}")
+        path, index, box = row
+        if index is not None and type(index) is not int:
+            raise SerializeError(f"not a tool index: {index!r}")
+        tools[(node_of(path), index)] = _floats(box, 6)
+    return tools
+
+
 def dump_tagged(
     ts: TaggedShape | None, path_of: Callable[[Hashable], str],
     datums: dict[tuple[Hashable, int | None], Frame] | None = None,
     roles: dict | None = None,
     notes: tuple = (),
+    tools: dict | None = None,
 ) -> bytes:
-    """`ts`, the part's `datums` frames and its selector `roles` as bytes
+    """`ts`, the part's `datums` frames, its selector `roles`, its `notes`
+    and its features' `tools` boxes as bytes
     (see the module docstring); `None` (a part with no body of its own) is
     stored too.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
@@ -259,7 +286,7 @@ def dump_tagged(
     if ts is None:
         return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
                       "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
-                      "notes": _notes_json(notes, path_of)}, b"")
+                      "notes": _notes_json(notes, path_of), "tools": _tools_json(tools, path_of)}, b"")
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -289,6 +316,7 @@ def dump_tagged(
         "datums": _datums_json(datums, path_of),
         "roles": _roles_json(roles, path_of),
         "notes": _notes_json(notes, path_of),
+        "tools": _tools_json(tools, path_of),
     }
     return _pack(header, brep)
 
@@ -353,7 +381,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
     bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    for name in ("datums", "roles", "notes"):
+    for name in ("datums", "roles", "notes", "tools"):
         if name not in header:
             raise SerializeError(f"header lacks '{name}'")
     datums = _load_datums(header["datums"], node_of)
@@ -362,11 +390,12 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     except (TypeError, ValueError) as err:
         raise SerializeError(f"malformed roles: {err}") from err
     notes = _load_notes(header["notes"], node_of)
+    tools = _load_tools(header["tools"], node_of)
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):
             raise SerializeError("an entry without a body has BRep bytes or faces")
-        return LocalBody(None, datums, roles, notes)
+        return LocalBody(None, datums, roles, notes, tools)
     if body is not True or not brep:
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
@@ -397,7 +426,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles, notes)
+    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles, notes, tools)
 
 
 def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:

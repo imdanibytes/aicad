@@ -14,11 +14,11 @@ import pytest
 from aicad import build
 from aicad.core.features import Box, Fillet
 from aicad.core.part import Part
-from aicad.core.units import mm
+from aicad.core.units import Length, mm
 from aicad.diagnostics import format_result
 from aicad.kernel import explain
 from aicad.kernel.faces import edges_of_keys, shared_edges
-from aicad.kernel.ops import box, cut, cylinder, fillet, fuse, shell
+from aicad.kernel.ops import box, chamfer, cut, cylinder, fillet, fuse, shell
 from aicad.kernel.tagged import KernelOpError
 from aicad.project import build_file
 
@@ -119,6 +119,96 @@ def test_a_failing_shell_thicker_than_a_fillet_names_the_fillet():
     assert err.code == "feature-failed"
     assert "(r=2mm) is thinner than the wall; use thickness < 2mm" in err.cause
     assert err.message.startswith("shell thickness=3mm failed: the fillet round.face")
+
+
+class _Vented(Part):
+    """Friction 20: a row of COUNT 3mm vents on a `pitch` cut `depth` into
+    the front of a solid box, then a 2mm `Shell` open at the top."""
+
+    COUNT = 6
+    depth: Length = 3 * mm
+    pitch: Length = 6 * mm
+
+    def build(self):
+        from aicad import Extrude, Shell, Sketch, grid
+
+        b = self.body = Box(80 * mm, 50 * mm, 30 * mm)
+        self.vents = Extrude(Sketch.rect(3 * mm, 10 * mm).on(b.front).at_each(
+            grid(self.COUNT, 1, self.pitch, 0 * mm)), self.depth, cut=True)
+        self.cavity = Shell(b.top, 2 * mm)
+
+
+class _OneVent(_Vented):
+    COUNT = 1
+
+
+def test_vents_cut_deeper_than_the_wall_name_the_colliding_walls():
+    """Friction 20: the vents' walls, offset into the 3mm web between two
+    vents, collide (two 2mm walls need 4mm). The cause names both faces,
+    where, how thick the material is, and the fix."""
+    from aicad import evaluate
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(_Vented())
+    err = exc.value
+    assert err.code == "feature-failed"
+    assert re.fullmatch(
+        r"the walls offset from __vented\.vents\[\d\]\.side\[[+-]u\] and __vented\.vents\[\d\]\.side\[[+-]u\] collide "
+        r"near \(-?[\d.]+, -?[\d.]+, -?[\d.]+\): the material between them is only 3mm thick, less than two walls "
+        r"\(4mm\): if a feature cut before the Shell made them, deeper than the wall, cut it after the Shell; or use "
+        r"thickness < 1\.5mm", err.cause), err.cause
+    assert err.message == f"shell thickness=2mm failed: {err.cause}"
+
+
+def test_vents_that_leave_room_for_both_walls_still_build():
+    """The same vents shallower than the wall, alone, or 6mm apart build."""
+    from aicad import evaluate
+
+    for vented in (_Vented(depth=1.5 * mm), _OneVent(), _Vented(pitch=9 * mm)):
+        evaluate(vented)
+
+
+def test_an_opening_too_narrow_for_the_walls_says_so():
+    """A 45deg chamfer 1.5mm on the legs, opened with 1mm walls: the walls
+    offset from the two faces beside it meet behind it (a leg must be over
+    two walls), so the opening opens onto the wall. OCCT returns the body
+    unchanged."""
+    base = box("base", 20, 20, 20)
+    part = chamfer(base, shared_edges(base.ref("base", "back"), base.ref("base", "bottom")), 1.5, "bevel")
+    err = raised(shell, part, part.ref("bevel", "faces"), 1, "shell")
+    assert err.code == "no-effect"
+    assert re.fullmatch(
+        r"the opening bevel\.face\[base\.back, base\.bottom\] is too narrow for walls of 1mm: no point of it lies "
+        r"more than 0\.7\d*mm inside the faces around it, so their walls close it off: open a wider face, or use a "
+        r"thinner wall", err.cause), err.cause
+
+
+def test_an_opening_with_a_corner_of_four_faces_says_so():
+    """Two chamfers meeting at a corner of the opening (top): four faces
+    meet at that vertex, and OCCT's thick solid returns the body unhollowed
+    (opening the bottom, away from that corner, builds)."""
+    base = box("base", 30, 30, 30)
+    edges = (shared_edges(base.ref("base", "front"), base.ref("base", "top"))
+             + shared_edges(base.ref("base", "front"), base.ref("base", "left")))
+    part = chamfer(base, edges, 2, "bevel")
+    err = raised(shell, part, part.ref("base", "top"), 1, "shell")
+    assert re.fullmatch(
+        r"the opening base\.top has a corner near \(0, 2, 30\) where 4 faces meet \(base\.left, "
+        r"bevel\.face\[base\.front, base\.left\], bevel\.face\[base\.front, base\.top\]\), and a shell cannot join "
+        r"its walls at a corner of more than three faces: shell first and add the feature that made that corner after, "
+        r"or open another face", err.cause), err.cause
+    shell(part, part.ref("base", "bottom"), 1, "shell")
+
+
+def test_a_shell_the_builder_did_not_finish_names_offsets_error_in_the_detail():
+    """The debug detail of a thick solid that is not done says which
+    `BRepOffset_Error` OCCT reported."""
+    from aicad import evaluate
+
+    with pytest.raises(KernelOpError) as exc:
+        evaluate(_Vented())
+    assert re.fullmatch(r"BRepOffsetAPI_MakeThickSolid: IsDone\(\)=False, Error\(\)=BRepOffset_\w+",
+                        exc.value.builder_status), exc.value.builder_status
 
 
 # --- cut and fuse ------------------------------------------------------------------------------

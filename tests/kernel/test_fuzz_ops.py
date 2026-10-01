@@ -811,6 +811,55 @@ def test_hunted_shells_are_tightened_not_refused(name, monkeypatch):
     assert any(loose for _, loose in outcomes), outcomes
 
 
+@pytest.mark.parametrize("name", ["shell_leaves_a_loose_edge", "shell_tightened_after_a_shell",
+                                  "shell_tightened_after_two_revolves", "shell_tightened_after_a_hole_and_a_revolve"])
+def test_a_hunted_shell_does_not_depend_on_where_its_input_lives(name):
+    """OCCT's thick solid keys its internal maps by the address of each
+    sub-shape, so the same geometry held in other objects can come back
+    different (docs/superpowers/research/2026-10-02-shell-investigation.md:
+    seen only between two refusals). These shells' raw results, which the
+    hunted regressions assert are loose, are the same on fresh copies of
+    their input (new addresses each), so those tests do not hang on what
+    ran before them."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeThickSolid
+    from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+    from OCP.collections import List_TopoDS_Shape
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp
+    from OCP.TopoDS import TopoDS
+
+    from aicad.kernel.faces import volume
+
+    (w, d, h), steps = REGRESSIONS[name]
+    part = box("base", w, d, h)
+    k = max(i for i, step in enumerate(steps) if step[0] == "shell")
+    for i, step in enumerate(steps[:k]):
+        part = apply(part, i, *step)[0]
+    _, _, _, amount, pick = steps[k]
+    tags = planar_tags(part)
+    tag = tags[pick % len(tags)]
+    faces = ShapeMap()
+    TopExp.MapShapes_s(part.shape, TopAbs_FACE, faces)
+    opened = [faces.FindIndex(key.face) for key in part.ref(tag.feature, tag.role, tag.source)]
+
+    def raw(shape):
+        mine = ShapeMap()
+        TopExp.MapShapes_s(shape, TopAbs_FACE, mine)
+        removed = List_TopoDS_Shape()
+        for i in opened:
+            removed.Append(TopoDS.Face(mine.FindKey(i)))
+        op = BRepOffsetAPI_MakeThickSolid()
+        op.MakeThickSolidByJoin(shape, removed, -amount / 2, 1e-3)
+        result = op.Shape()
+        return round(volume(result), 6), len(faces_of(result)), max(BRep_Tool.Tolerance_s(e) for e in edges_of(result))
+
+    first = raw(part.shape)
+    assert first[2] > 1e-2  # loose, as the hunted regressions need
+    assert all(raw(BRepBuilderAPI_Copy(part.shape).Shape()) == first for _ in range(6))
+
+
 def test_a_loose_edge_that_is_not_mis_ranged_is_refused():
     """An edge that is loose for any reason but a range stopping short (here
     a vertex moved 0.2mm off the edge's line) is not tightened: the shell is

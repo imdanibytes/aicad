@@ -148,7 +148,8 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
 def _builder_status(op) -> str | None:
     """What the OCCT builder `op` reports about itself, for the debug detail:
     `BRepFilletAPI_MakeFillet: IsDone()=False` (or `BRepFilletAPI_MakeChamfer`), plus a fillet's faulty
-    contours. None when it cannot say (querying never raises). Not asked:
+    contours, a thick solid's `BRepOffset_Error` (`Error()=BRepOffset_NotConnectedShell`).
+    None when it cannot say (querying never raises). Not asked:
     `StripeStatus` of a faulty contour, which can segfault inside OCCT
     (fuzz regression `stripe_status_of_failed_fillet_segfaults`)."""
     try:
@@ -158,6 +159,8 @@ def _builder_status(op) -> str | None:
             parts.append(f"NbFaultyContours()={faulty}")
             if faulty:
                 parts.append(f"faulty contours {[op.FaultyContour(i) for i in range(1, faulty + 1)]}")
+        if isinstance(op, BRepOffsetAPI_MakeThickSolid) and not op.IsDone():
+            parts.append(f"Error()={op.MakeOffset().Error().name}")
     except Exception:
         return None
     return f"{type(op).__name__}: {', '.join(parts)}" if parts else None

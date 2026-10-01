@@ -26,7 +26,7 @@ The task, given in steps: five shelves on four legs; don't assume it is 3D print
 6. **No structural checks.** "Will it wobble?" and "how much can a shelf hold?" were answered by hand (racking; a simply supported beam, about 30 kg per shelf at 1.7 mm/m of sag).
    - **Fix (later):** materials get stiffness and strength. Add analytic checks first (`sag()`, load per shelf, a racking warning for an unbraced frame), then FEA.
 
-7. **The model's structure didn't follow the design intent.** A furniture maker (the user) would model four continuous posts, with the shelves fixed between them and each post tapering into a foot. aicad forced the opposite: shelves first, with legs stacked between them.
+7. **The model's structure didn't follow the design intent.** A furniture maker would model four continuous posts (the user described this design), with the shelves fixed between them and each post tapering into a foot. aicad forced the opposite: shelves first, with legs stacked between them.
    - Continuous posts are possible today, with each shelf placed on a post's inner side face, but only by guessing that face's u/v directions (item 3).
    - Tapered feet are **not expressible**: there is no taper, draft, chamfer, loft or sketch + extrude/revolve.
    - **Fix:**

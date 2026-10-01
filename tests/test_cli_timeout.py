@@ -229,7 +229,7 @@ def test_ctrl_c_stops_a_native_spin(project):
     proc = subprocess.Popen([AICAD, "build", "parts/native_hang.py", "--timeout", "600"], cwd=project,
                             env=_env(project), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             start_new_session=True,
-                          preexec_fn=_default_sigint)
+                            preexec_fn=_default_sigint)
     try:
         _started(proc, project)
         start = time.monotonic()
@@ -246,7 +246,7 @@ def test_ctrl_c_stops_a_native_spin(project):
 def test_ctrl_c_in_python_code_ends_as_it_always_did(project):
     proc = subprocess.Popen([AICAD, "build", "parts/py_hang.py"], cwd=project, env=_env(project),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
-                          preexec_fn=_default_sigint)
+                            preexec_fn=_default_sigint)
     try:
         _started(proc, project)
         os.killpg(proc.pid, signal.SIGINT)
@@ -434,7 +434,7 @@ def test_crash_diagnostics_blame_opencascade_only_while_evaluating():
 def _popen(project: Path, *argv) -> subprocess.Popen:
     return subprocess.Popen([AICAD, *argv], cwd=project, env=_env(project), stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True,
-                          preexec_fn=_default_sigint)
+                            preexec_fn=_default_sigint)
 
 
 def test_sigint_to_the_parent_alone_is_forwarded(project):

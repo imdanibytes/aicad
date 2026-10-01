@@ -4,6 +4,7 @@ index in `TopExp.MapShapes`, tags stored as paths and resolved back to
 nodes of the freshly recorded feature graph."""
 import io
 import json
+import math
 import struct
 
 import pytest
@@ -66,7 +67,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 6
+    assert header["format"] == 7
     assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
@@ -324,7 +325,7 @@ def test_integer_keys_stay_integers():
 def test_an_entry_of_format_3_is_a_miss():
     from aicad.kernel import serialize
 
-    assert serialize.FORMAT == 6
+    assert serialize.FORMAT == 7
     old = _pack({"format": 3, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 3"):
         load_tagged(old, lambda path: path)
@@ -344,6 +345,53 @@ def test_an_entry_of_format_5_is_a_miss():
                  "datums": [], "roles": [], "notes": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 5"):
         load_tagged(old, lambda path: path)
+
+
+def test_an_entry_of_format_6_is_a_miss():
+    """Format 7 (harden 3) adds the solids of tools that are not their own box."""
+    old = _pack({"format": 6, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                 "datums": [], "roles": [], "notes": [], "tools": []}, b"")
+    with pytest.raises(SerializeError, match="unknown entry format 6"):
+        load_tagged(old, lambda path: path)
+
+
+def test_a_tool_that_is_not_its_box_keeps_its_solid():
+    """Format 7 (harden 3): a tool whose solid does not fill its box (a
+    turned, round or tapered tool) stores that solid's BRep after the
+    body's, indexed by a fourth element of its row; a box tool stores none."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.GProp import GProp_GProps
+
+    from aicad.kernel.frames import WORLD
+    from aicad.kernel.ops import extrude
+    from aicad.kernel.serialize import load_local
+    from aicad.kernel.sketch import sketch_face
+    from aicad.kernel.tagged import ToolBox
+
+    cylinder = BRepPrimAPI_MakeCylinder(5.0, 10.0).Solid()
+    tools = {("pin", None): (ToolBox((-5, -5, 0, 5, 5, 10), cylinder),),
+             ("block", None): (ToolBox((0, 0, 0, 1, 1, 1)),)}
+    tri = extrude("tri", sketch_face("polygon", {"points": [(0, 0), (10, 0), (0, 10)]}, WORLD), 5)
+    for body in (None, tri):
+        data = dump_tagged(body, str, tools=tools)
+        header, _ = _unpack(data)
+        assert header["tools"] == [["block", None, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]],
+                                   ["pin", None, [-5.0, -5.0, 0.0, 5.0, 5.0, 10.0], 0]]
+        assert len(header["tool_breps"]) == 1
+        loaded = load_local(data, lambda path: path)
+        assert loaded.tools == tools
+        assert loaded.tools[("block", None)][0].solid is None
+        solid = loaded.tools[("pin", None)][0].solid
+        props = GProp_GProps()
+        BRepGProp.VolumeProperties_s(solid, props)
+        assert props.Mass() == pytest.approx(math.pi * 25 * 10, rel=1e-9)
+        if body is not None:
+            assert len(loaded.body.table.faces) == len(tri.table.faces)
+    header, _ = _unpack(dump_tagged(None, str, tools=tools))
+    bad = _pack({**header, "tools": [["pin", None, [-5, -5, 0, 5, 5, 10], 1]]}, b"")
+    with pytest.raises(SerializeError, match="malformed tool_breps|not a tool solid"):
+        load_local(bad, lambda path: path)
 
 
 def test_tool_boxes_round_trip():

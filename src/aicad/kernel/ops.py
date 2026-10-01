@@ -38,7 +38,7 @@ from aicad.kernel.faces import (
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate, shapes_of
 from aicad.kernel.sketch import SketchFace, closing_depth
-from aicad.kernel.tagged import KernelOpError, TaggedShape
+from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
 
@@ -86,12 +86,19 @@ tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 def _note_tool(feature: Hashable, index: int | None, shape) -> None:
     """Add the box of `shape`, one tool of `feature` (instance `index`), to
     the boxes `tool_boxes` is recording (after any earlier tool of the same
-    key: a `Holes` drills several, each kept as its own box)."""
+    key: a `Holes` drills several, each kept as its own box), as a
+    `ToolBox`. A tool whose volume falls short of its box's by more than
+    the guard noise (a turned rect, a circle, a taper, a revolve) keeps
+    `shape` itself too, so `bbox()` clips to the tool, not its box
+    (harden 3); a box-shaped tool keeps only its box."""
     boxes = tool_boxes.get()
     if boxes is None:
         return
+    box = _box(shape, optimal=True)
+    full = (box[3] - box[0]) * (box[4] - box[1]) * (box[5] - box[2])
+    solid = shape if _guard_volume(shape) < full - _noise(full) else None
     key = (feature, index)
-    boxes[key] = (*boxes.get(key, ()), tuple(_box(shape, optimal=True)))
+    boxes[key] = (*boxes.get(key, ()), ToolBox(box, solid))
 
 
 def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):

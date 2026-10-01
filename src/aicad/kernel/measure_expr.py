@@ -47,9 +47,10 @@ What each name measures (all in world coordinates, as placed):
   side does). `bbox(x)` (a part or face set; M2c: also a feature, a
   feature-pattern instance or a whole feature pattern, the box of what it
   contributes: a face tagged only with it counts in full, a face a fuse
-  merged with another feature's counts only inside the axis-aligned box of
-  its own tool (`Built.tools`, one box per tool: a `Holes` has one per
-  hole), a whole pattern is the union of its instances, and a feature with
+  merged with another feature's counts only inside its own tool
+  (`Built.tools`, one per tool: a `Holes` has one per hole): its
+  axis-aligned box when the tool fills it, else the tool solid itself (a
+  turned, round or tapered tool; harden 3), a whole pattern is the union of its instances, and a feature with
   no tool (a fillet, draft, split, shell) whose faces are shared is
   `not-measurable`. Only a feature or instance that added or removed solid
   makes a face shared: a draft's, split's, fillet's, chamfer's or shell's
@@ -324,8 +325,9 @@ class _Evaluator:
         also with features that add no solid, a draft's say) counts in
         full; a face also carried by another feature or instance that added
         or removed solid (a fuse merged them) counts only where it lies
-        inside the axis-aligned boxes of its own tools (`Built.tools`: the
-        solids it added or removed), unless a draft moved it
+        inside its own tools (`Built.tools`: the solids it added or removed;
+        each tool's axis-aligned box when the tool fills it, else the tool
+        solid, harden 3), unless a draft moved it
         (`not-measurable`, `_contribution`). A whole feature
         pattern is the union of its instances. A feature with no tool (a
         fillet, draft, split or shell) is its faces when they are all its
@@ -357,7 +359,7 @@ class _Evaluator:
             shapes += self._contribution(name, feature, i, carrying, owner, roles, column)
         if not shapes:
             raise NotMeasurable(f"{name} has no faces of its own left, and none of the faces it shares lies inside "
-                                "its tool's box", column=column)
+                                "its tool", column=column)
         return _Target(name, None, shapes, _compound(shapes))
 
     @staticmethod
@@ -373,7 +375,13 @@ class _Evaluator:
         draft's, and it is still only its feature's (M2c Task 1 fix round 2).
         A shared face that a draft also moved cannot be clipped honestly to
         the axis-aligned box its tool had before the draft (which share of the
-        tilted face is whose is no longer defined), so it is refused."""
+        tilted face is whose is no longer defined), so it is refused.
+
+        A tool that does not fill its axis-aligned box (a turned rect, a
+        circle, a taper, a revolve) kept its solid (`ToolBox.solid`), and the
+        shared face is clipped to that solid, not to the box, so it never
+        claims the box's corners (harden 3); a box-shaped tool's box is the
+        tool, and clipping to it is exact."""
         solid = {f for f, _ in owner.tools}  # the features that added or removed solid
         own, shared = [], []
         for face, tags in carrying:
@@ -413,16 +421,19 @@ class _Evaluator:
                     f"{name}.{suggest()}", column=column)
         solids = []
         for box in boxes:
-            solid_box = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()
+            # the tool itself when it does not fill its box (a turned, round or tapered tool: harden 3), else its box
+            tool = getattr(box, "solid", None)
+            if tool is None:
+                tool = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()
             if owner.placement is not None:
-                solid_box = solid_box.Moved(TopLoc_Location(owner.placement))
-            solids.append(solid_box)
+                tool = tool.Moved(TopLoc_Location(owner.placement))
+            solids.append(tool)
         pieces = [face for face, _, _ in own]
         for face, _, _ in shared:
-            for solid_box in solids:  # each tool's box (a Holes has one per hole); overlaps repeat, a box ignores that
-                op = BRepAlgoAPI_Common(face, solid_box)
+            for tool in solids:  # each tool (a Holes has one per hole); overlaps repeat, a box ignores that
+                op = BRepAlgoAPI_Common(face, tool)
                 if not op.IsDone():
-                    raise _KernelFailure(f"clipping a face of {name} to its tool's box failed")
+                    raise _KernelFailure(f"clipping a face of {name} to its tool failed")
                 pieces += faces_of(op.Shape())
         return pieces
 

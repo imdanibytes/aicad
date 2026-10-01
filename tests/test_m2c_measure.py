@@ -444,3 +444,157 @@ def test_bbox_of_a_datum_is_unchanged(knob):
     err = error(knob, "bbox(control_knob.axial)")
     assert err["code"] == "not-measurable"
     assert "bbox() measures parts and faces; control_knob.axial is a datum (a frame)" in err["message"]
+
+
+# --- harden 3: a tool that is not its own axis-aligned box clips exactly --------------------------------------
+#
+# A shared face counts only inside the feature's tool. When the tool fills its axis-aligned box (a Box, an
+# untapered rect), clipping to the box is exact. When it does not (a turned rect, a circle, a taper, a revolve),
+# the tool solid itself is kept (`ToolBox.solid`, cache format 7) and the shared face is clipped to it, never to
+# the box. Oracles below are closed forms: diamond and disc areas, the taper's top half-width 10 - 5 tan(10deg).
+
+_DIAMOND = 20 / math.sqrt(2)  # a 45deg-turned square whose corners reach 10mm from its centre
+
+
+def _contributed_area(result, path):
+    """The area of the faces and pieces of faces `bbox(path)` measures."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    from aicad.kernel.measure_expr import _Evaluator
+    from aicad.measure_parse import parse
+    from aicad.profile import Profile
+
+    target = _Evaluator(result.built, Profile()).target(parse(f"bbox({path})").args[0], whole=True)
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(target.shape, props)
+    return props.Mass()
+
+
+class DiamondPockets(Part):
+    # the M2c review's case: a 20mm square pocket at x 0..20, then a 45deg diamond pocket at the origin, 5mm deep
+    def build(self):
+        from aicad import Extrude, Sketch, deg
+
+        self.base = Box(60 * mm, 60 * mm, 20 * mm)
+        self.sq = Extrude(Sketch.rect(20 * mm, 20 * mm).on(self.base.top, offset=(10 * mm, 0 * mm)), 5 * mm, cut=True)
+        self.dia = Extrude(Sketch.rect(_DIAMOND * mm, _DIAMOND * mm).on(self.base.top, turn=45 * deg), 5 * mm,
+                           cut=True)
+
+
+def test_a_turned_tool_keeps_its_solid_and_a_box_tool_does_not():
+    result = build(DiamondPockets())
+    assert result.ok, str(result)
+    part = result.built.part
+    [dia] = result.built.tools[(part.dia, None)]
+    [sq] = result.built.tools[(part.sq, None)]
+    assert dia == pytest.approx((-10, -10, 15, 10, 10, 20), abs=1e-9)  # still its box, as a tuple
+    assert dia.solid is not None  # a diamond fills half its box
+    assert sq.solid is None and result.built.tools[(part.base, None)][0].solid is None
+
+
+def test_bbox_of_the_diamond_pocket_is_the_diamond():
+    # The floor splits along the diamond's outline: its right half (x 0..10) is one face both pockets carry, and
+    # it lies inside the diamond, so it is the diamond's as much as the square's. The diamond measures its own
+    # walls (x -10..0) plus that half of the floor: x -10..10, y -10..10 (its corners), z 15..20. Its area is
+    # the diamond floor (side^2 = 200mm2) and its two left walls (2 * side * 5mm).
+    result = build(DiamondPockets())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(diamond_pockets.dia)"))
+    assert lo == pytest.approx([-10, -10, 15], abs=1e-6) and hi == pytest.approx([10, 10, 20], abs=1e-6)
+    assert _contributed_area(result, "diamond_pockets.dia") == pytest.approx(_DIAMOND ** 2 + 2 * _DIAMOND * 5,
+                                                                              abs=1e-6)
+
+
+class DiamondBosses(Part):
+    # the fused counterpart: a 20mm square boss at x 0..20 and a 45deg diamond boss at the origin, both 5mm tall,
+    # whose tops a fuse merges into one face carrying both
+    def build(self):
+        from aicad import deg
+
+        self.base = Box(60 * mm, 60 * mm, 10 * mm)
+        self.sq = Box(20 * mm, 20 * mm, 5 * mm).on(self.base.top, offset=(10 * mm, 0 * mm))
+        self.dia = Box(_DIAMOND * mm, _DIAMOND * mm, 5 * mm).on(self.base.top, turn=45 * deg)
+
+
+def test_a_merged_face_counts_only_inside_the_diamond_not_its_box():
+    # The merged top spans the square and the diamond's left half. Inside the diamond's box it also holds the
+    # square's top at x 0..10 outside the diamond (200mm2 - 100mm2 = 100mm2 more); inside the diamond itself it is
+    # just the diamond (200mm2). Its own faces are its two left walls (2 * side * 5mm); the right ones fused away.
+    result = build(DiamondBosses())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(diamond_bosses.dia)"))
+    assert lo == pytest.approx([-10, -10, 10], abs=1e-6) and hi == pytest.approx([10, 10, 15], abs=1e-6)
+    assert _contributed_area(result, "diamond_bosses.dia") == pytest.approx(_DIAMOND ** 2 + 2 * _DIAMOND * 5,
+                                                                             abs=1e-6)
+    # the square is a box tool: its share is unchanged, its own top and walls plus the shared top inside its box
+    lo, hi = box(value(result, "bbox(diamond_bosses.sq)"))
+    assert lo == pytest.approx([0, -10, 10], abs=1e-6) and hi == pytest.approx([20, 10, 15], abs=1e-6)
+
+
+class CylinderBoss(Part):
+    # a 10mm-radius round boss at the origin and a 20mm square boss at x 0..20, both 5mm tall: the square covers
+    # the boss's right half, and the fuse merges their tops
+    def build(self):
+        from aicad import Extrude, Sketch
+
+        self.base = Box(60 * mm, 60 * mm, 10 * mm)
+        self.sq = Box(20 * mm, 20 * mm, 5 * mm).on(self.base.top, offset=(10 * mm, 0 * mm))
+        self.round = Extrude(Sketch.circle(10 * mm).on(self.base.top), 5 * mm)
+
+
+def test_a_cylinder_tool_sharing_a_face_clips_to_the_cylinder():
+    # The round boss counts the merged top only inside the cylinder: the disc (pi r^2), not the disc's left half
+    # plus the square's top inside its box (50pi + 200mm2). Its own side is the left half of the cylinder wall.
+    result = build(CylinderBoss())
+    assert result.ok, str(result)
+    [tool] = result.built.tools[(result.built.part.round, None)]
+    assert tool.solid is not None
+    lo, hi = box(value(result, "bbox(cylinder_boss.round)"))
+    assert lo == pytest.approx([-10, -10, 10], abs=1e-6) and hi == pytest.approx([10, 10, 15], abs=1e-6)
+    assert _contributed_area(result, "cylinder_boss.round") == pytest.approx(math.pi * 100 + math.pi * 10 * 5,
+                                                                             abs=1e-6)
+
+
+class TaperedBoss(Part):
+    # a 20mm square boss tapered 10deg (narrowing toward its top) at x -10..10, and a 20mm square boss at x 0..20,
+    # both 5mm tall: the fuse merges their tops
+    def build(self):
+        from aicad import Extrude, Sketch, deg
+
+        self.base = Box(60 * mm, 60 * mm, 10 * mm)
+        self.sq = Box(20 * mm, 20 * mm, 5 * mm).on(self.base.top, offset=(10 * mm, 0 * mm))
+        self.tap = Extrude(Sketch.rect(20 * mm, 20 * mm).on(self.base.top), 5 * mm, taper=10 * deg)
+
+
+def test_a_tapered_tool_clips_to_its_narrowed_top_not_its_box():
+    # The tapered boss's top is 10 - 5 tan(10deg) from its centre; its box reaches 10mm. Clipped to the box, the
+    # merged top would reach x 10 (the square's top); clipped to the tool, it stops at the taper's top edge.
+    result = build(TaperedBoss())
+    assert result.ok, str(result)
+    top = 10 - 5 * math.tan(math.radians(10))
+    lo, hi = box(value(result, "bbox(tapered_boss.tap)"))
+    assert lo == pytest.approx([-10, -10, 10], abs=1e-6)
+    assert hi == pytest.approx([top, 10, 15], abs=1e-6)
+
+
+def test_an_exact_clip_reads_the_same_from_the_cache(tmp_path):
+    from aicad.cache import BuildCache
+
+    cache = BuildCache(tmp_path / "cache")
+    first, second = build(TaperedBoss(), cache=cache), build(TaperedBoss(), cache=cache)
+    assert second.cache["hits"] == ["tapered_boss"], second.cache
+    [tool] = second.built.tools[(second.built.part.tap, None)]
+    assert tool.solid is not None
+    assert value(second, "bbox(tapered_boss.tap)") == value(first, "bbox(tapered_boss.tap)")
+
+
+def test_a_box_tool_is_unchanged():
+    # stacked boxes fill their boxes: no solid is kept, and each still measures its own 10mm
+    result = build(Stack())
+    assert result.ok, str(result)
+    for feature in (result.built.part.a, result.built.part.b):
+        [tool] = result.built.tools[(feature, None)]
+        assert tool.solid is None
+    lo, hi = box(value(result, "bbox(stack.b)"))
+    assert lo == pytest.approx([-10, -10, 10], abs=1e-9) and hi == pytest.approx([10, 10, 20], abs=1e-9)

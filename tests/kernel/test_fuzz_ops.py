@@ -1142,7 +1142,7 @@ def _split_record(face, source):
 
 def test_the_cover_slack_counts_only_gaps_within_modelling_tolerance():
     """A face whose wire leaves a 0.369mm gap (the raw loose shell's) once
-    read as 1.3mm2 of slack here, enough to hide a lost sliver of 1.8mm2:
+    read as 2.6mm2 (0.369 x 14.14/2) of slack here, enough to hide a lost sliver of 1.8mm2:
     now it fails outright, naming the gap. A gap within modelling
     tolerance (seed 6's 3e-7mm) still allows for its measurement noise.
     The limit is the build tolerance, `ops.SHELL_TOL`."""

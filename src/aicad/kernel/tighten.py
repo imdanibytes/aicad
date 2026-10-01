@@ -126,7 +126,7 @@ def _extend(edge, faces, builder: BRep_Builder) -> str | None:
     if not t1 < t2:
         return "its vertices are out of order on its curve"
     # each end moves only across the gap the edge's tolerance already covers (measured along the
-    # curve): further would stretch or cut the edge over geometry nobody built. Not only outward: in
+    # curve; the move is bounded by the edge's tolerance, and OCCT keeps vertex tolerance at or above it): further would stretch or cut the edge over geometry nobody built. Not only outward: in
     # the loose shells found the line overshoots one vertex while stopping short of the other
     # (`shell_leaves_a_loose_edge`: 0.077mm in at the start, 0.29mm out at the end, tolerance 0.31mm)
     tolerance = BRep_Tool.Tolerance_s(edge)

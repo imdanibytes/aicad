@@ -902,6 +902,9 @@ The maintainer approved the direction above (2026-09-29) and asked for smaller s
 
 | Slice | Goal | Exit demo | Depends on | Size | Old |
 |---|---|---|---|---|---|
+| **M2d** AI-facing surface (proposed) | part-to-part booleans and the wood kit, load direction and measurable lints, knowledge as skills, `aicad compare`, the discoverability sweep (spec `2026-10-01-aicad-m2d-ai-facing-surface-design.md`) | the three systematic practice misses **match in every attempt** of the skill-testing rounds | M2c | M | new (2026-10-01) |
+| **G1** Gears I: involute gears | smooth curves in `Sketch.path` (core); `aicad.kits.mech`: spur and internal (ring) gears, rack and pinion, `mesh()` placement and mesh checks, a planetary set as an assembly helper; process-aware defaults (minimum module on FDM vs resin) | a **printed planetary gearbox** (sun, three planets, ring, carrier) that turns by hand | M2d | M | new (2026-10-01) |
+| **G2** Gears II: worm, bevel, pulleys | helical sweeps (core, from spec §10 "Later"); worm and worm wheel, bevel gears, helical spur gears, GT2 and timing pulleys shared with M7b | a **printed worm drive and a rack-and-pinion slide** | G1 (soft: M6b for turning joints) | M | new (2026-10-01) |
 | **M3a** Process profiles | `sla` process, per-process fits, resin lints, coupon projects; deprecations removed | a **resin fit coupon** printed and measured | 1e | M | new |
 | **M3b** Calibration loop | measure → `[fits]` loop, `aicad calibrate`, calibration guide | the **enclosure example printed** after calibration; lid and board fit | M3a | S | new |
 | **M4a** Flat output and laser | 2D outline export (DXF/SVG), `laser` process, kerf, measured sheet thickness | a **kerf and fit coupon** cut, or an audited DXF | M3a | M | from M6 |
@@ -935,6 +938,7 @@ The maintainer approved the direction above (2026-09-29) and asked for smaller s
 The slices form tracks. Within a track the order is fixed; across tracks the maintainer can pick by interest, or by which machine arrives first.
 
 ```
+M2d ── G1 ── G2                                 (gears: before the plotter; G2's pulleys feed M7b)
 1e ─┬─ M3a ─┬─ M3b                               (resin now; FDM when the printer arrives)
     │       └─ M4a ─┬─ M4b                       (laser: only if a laser is bought, or via a cutting service)
     │               └─ M5a ── M5b                (sheet metal: via a sheet-metal service)
@@ -1377,3 +1381,13 @@ Every manufacturing process is an add-on that supplies all of its own parts. M3a
 - **Sub-resolution features.**
 
 Islands and peel area need layer slicing. The section-render machinery is the starting point for that.
+
+## Addendum (2026-10-01): gears and the mechanical kit
+
+The maintainer asked for gears as a first-class abstraction: planetary sets, worm gears, rack and pinion. They follow the kit pattern M2d sets up for wood joints: the core gains only general capabilities, and `aicad.kits.mech` builds gears from ordinary features that stay visible and editable.
+
+- **Core capabilities the kit needs.** Smooth curves in `Sketch.path` (splines, or an exact involute) for tooth profiles (G1). Helical sweeps for worms and helical teeth (G2; spec §10 lists sweeps as "Later").
+- **What a gear is.** A part made from a few numbers: module, tooth count, pressure angle (20deg default), face width, bore, profile shift. Internal (ring) gears and racks are the same profile, inside out and unrolled.
+- **Meshing.** `mesh(a, b)` places the second gear at the centre distance m(z₁+z₂)/2 (plus profile shift), turned so the teeth interlock. Checks refuse mismatched modules or pressure angles and report backlash and the contact ratio. A planetary helper checks the assembly condition, (ring + sun) divisible by the planet count, and spaces the planets.
+- **Process-aware defaults** through the skills: a minimum module per process (coarser on FDM; resin, such as the maintainer's Saturn 2, holds finer teeth), tooth clearance from the project's `[fits]`, and print orientation with the teeth in the layer plane.
+- **Machines.** GT2 and timing pulleys are toothed profiles too, so G2 provides them for M7b's motion hardware. Gearing ratios feed M8c's drive-train checks.

@@ -64,7 +64,8 @@ _KEY_NOTES = {
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
-             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True) or .arc_to(p, through=q), "
+             "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or "
+             ".arc_to(p, center=c), "
              '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
              "sketch origin"),
 }
@@ -76,6 +77,12 @@ DEFAULT_FRAMES: tuple[tuple[str, str, str, str, str], ...] = (
     ("origin", "—", "+z", "+x", "+y"),
     ("Datum.offset(origin, h)", "—", "+z", "+x", "+y"),
     ('Datum.frame(normal="+y")', "—", "+y", "-x", "+z"),
+    ('Datum.axial("+z")', "—", "-y", "+x", "+z"),
+    ('Datum.axial("-z")', "—", "+y", "+x", "-z"),
+    ('Datum.axial("+x")', "—", "-z", "+y", "+x"),
+    ('Datum.axial("-x")', "—", "+z", "+y", "-x"),
+    ('Datum.axial("+y")', "—", "+z", "+x", "+y"),
+    ('Datum.axial("-y")', "—", "-z", "+x", "-y"),
     ("Extrude(Sketch.rect)", "start", "-z", "-x", "+y"),
     ("Extrude(Sketch.rect)", "end", "+z", "+x", "+y"),
     ("Extrude(Sketch.rect)", "side[+u]", "+x", "+y", "+z"),
@@ -185,7 +192,7 @@ def _sketches() -> list[tuple[str, str, str]]:
 
 
 def _datums() -> list[str]:
-    return [_signature(getattr(Datum, name), f"Datum.{name}") for name in ("offset", "offsets", "frame")]
+    return [_signature(getattr(Datum, name), f"Datum.{name}") for name in ("offset", "offsets", "frame", "axial")]
 
 
 def _placement() -> list[str]:

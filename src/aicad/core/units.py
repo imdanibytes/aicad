@@ -61,7 +61,11 @@ class Quantity:
 
     def __mul__(self, k):
         if isinstance(k, Quantity):
-            raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
+            hint = ""
+            if self.dim == "length" and k.dim == "length":
+                hint = (": aicad has no area quantities yet; divide one length by another first, "
+                        "as in x * (x / r) / 2, which is a length")
+            raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers){hint}")
         if not _number(k):
             return NotImplemented
         return Quantity(self.value * k, self.dim)

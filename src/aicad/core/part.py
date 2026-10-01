@@ -685,6 +685,13 @@ class Part(Node):
         snapshot = self.__dict__.get("_input_snapshot")
         return self._recorded and snapshot is not None and snapshot != self._inputs()
 
+    def _param_text(self, name: str) -> str:
+        """The parameter `name` as its declaration reads, with its current
+        value: `hub: Length = 24mm`."""
+        kind, meta, _ = self._param_specs[name]
+        annotation = meta.capitalize() if kind == "quantity" else meta.__name__
+        return f"{name}: {annotation} = {self.__dict__.get(name)}"
+
     def _frozen_error(self, name: str, value) -> ModelError:
         used_at = self.__dict__.get("_recorded_at")
         used = f" (it was used at {used_at})" if used_at else ""
@@ -771,6 +778,13 @@ class Part(Node):
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
+            if name in self._param_specs:
+                raise DuplicateNameError(
+                    f"'{name}' is already a parameter ({self._param_text(name)}); parameters, features, datums and "
+                    f"child parts share one namespace: name the parameter for what it holds ({name}_diameter, "
+                    f"{name}_count) or the feature for what it is",
+                    path=self.path, source=caller_source(),
+                )
             if name in self.__dict__:
                 raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=caller_source())
             if name in self._ports:

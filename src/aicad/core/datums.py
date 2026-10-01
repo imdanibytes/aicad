@@ -7,6 +7,9 @@ this records intent; `aicad.kernel.datums` computes the frames.
 - `Datum.frame(ref=None, at=(u, v, n), normal="+z", turn=0*deg)`: a frame
   at `at` in `ref`'s frame (the owner's origin by default), n along
   `normal` in the part's axes, u and v by the face-frame rule, then turned.
+- `Datum.axial(axis="+z", at=(x, y, z), turn=0*deg)`: the plane through
+  an axis (M2c): v along `axis`, u radial, n = u x v, turned about v; a
+  `Datum.frame` underneath.
 
 `plane` and `ref` are frame references (`FrameRef`): a datum, a datum
 pattern's instance, an origin, or one planar face (by its nominal frame).
@@ -14,12 +17,50 @@ Every part has its own origin, `part.origin` (an `Origin`): the identity
 frame in the part's own coordinates, never in `part.features`."""
 from dataclasses import dataclass
 
-from aicad.core.directions import direction
+import math
+
+from aicad.core.directions import DIRECTIONS, Vec, direction
 from aicad.core.features import _face_refs
 from aicad.core.graph import Feature, ModelError, Ref
 from aicad.core.pattern import PatternMixin
 from aicad.core.part import Assembly, Port, _origin_port, _recording
 from aicad.core.units import Quantity, deg, mm, require, to_mm, value_text
+from aicad.errors import caller_source
+
+# `Datum.axial`'s radial direction u at turn 0, for each axis (v): n = u x v.
+AXIAL_U = {"+x": "+y", "-x": "+y", "+y": "+x", "-y": "+x", "+z": "+x", "-z": "+x"}
+
+
+def _cross(a: Vec, b: Vec) -> Vec:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _cos_sin(degrees: float) -> tuple[float, float]:
+    """cos and sin of an angle in degrees, exact at multiples of 90deg."""
+    quarter = degrees / 90
+    if quarter == int(quarter):
+        return ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))[int(quarter) % 4]
+    a = math.radians(degrees)
+    return math.cos(a), math.sin(a)
+
+
+def _axial_frame(u: Vec, v: Vec, turn: float) -> tuple[Vec, float]:
+    """`(normal, frame turn in degrees)` of `Datum.axial`: u turned `turn`
+    degrees about v (u' = cos t u + sin t (v x u)), n = u' x v, and the
+    `Datum.frame` turn that takes the face-frame rule's u for n onto u'.
+    The rule is spelled here as `aicad.kernel.frames._axes` spells it (v is
+    +z projected onto the plane, or +y when n is along z; u = v x n)."""
+    c, s = _cos_sin(turn)
+    w = _cross(v, u)
+    u1 = tuple(c * a + s * b for a, b in zip(u, w))
+    n = tuple(0.0 if abs(x) < 1e-15 else x + 0.0 for x in _cross(u1, v))
+    up = (0.0, 1.0, 0.0) if abs(n[2]) > 0.9 else (0.0, 0.0, 1.0)
+    u0 = _cross(up, n)
+    length = math.sqrt(sum(x * x for x in u0))
+    u0 = tuple(x / length for x in u0)
+    v0 = _cross(n, u0)
+    frame_turn = math.degrees(math.atan2(sum(a * b for a, b in zip(u1, v0)), sum(a * b for a, b in zip(u1, u0))))
+    return n, frame_turn + 0.0
 
 
 @dataclass(frozen=True)
@@ -162,6 +203,32 @@ class Datum(Feature):
         datum.normal = direction(normal, "normal", source)
         datum.turn = require(turn, "angle", "Datum.frame turn", source).value
         return datum
+
+    @classmethod
+    def axial(cls, axis: str = "+z", *, at: tuple = (0 * mm, 0 * mm, 0 * mm), turn: Quantity = 0 * deg) -> "Datum":
+        """The plane through an axis, the plane a revolve's half-section is
+        drawn on (M2c): its origin `at` = (x, y, z) in the owner's origin
+        frame, v along `axis` (one of `"+x"` ... `"-z"`), u radial and
+        n = u x v; `turn` turns the plane about the axis, right-handed about
+        v. With `turn=0`, u is +x for an axis along y or z and +y for one
+        along x (`AXIAL_U`), so `Datum.axial("+z")` is
+        `Datum.frame(normal="-y")`. It is a `Datum.frame` whose `normal` and
+        `turn` give that u and v by the face-frame rule."""
+        source = caller_source()
+        if not isinstance(axis, str) or axis not in AXIAL_U:
+            raise ModelError(
+                f"Datum.axial axis must be one of {', '.join(AXIAL_U)} (the axis the plane contains), got "
+                f"{value_text(axis)}", code="bad-feature-args", source=source,
+            )
+        if not isinstance(at, (tuple, list)) or len(at) != 3:
+            raise ModelError(
+                f"Datum.axial at must be (x, y, z), three lengths like (0*mm, 0*mm, 10*mm), got {value_text(at)}",
+                code="bad-feature-args", source=source,
+            )
+        at_mm = tuple(to_mm(c, f"Datum.axial at {name}", source) for c, name in zip(at, "xyz"))
+        t = require(turn, "angle", "Datum.axial turn", source).value
+        normal, frame_turn = _axial_frame(DIRECTIONS[AXIAL_U[axis]], DIRECTIONS[axis], t)
+        return cls.frame(at=tuple(c * mm for c in at_mm), normal=normal, turn=frame_turn * deg)
 
     # --- helpers --------------------------------------------------------------------------------
 

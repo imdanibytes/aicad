@@ -6,8 +6,8 @@ FDM printer's settings, the fit allowances and the materials.
   `material = "<name>"`, the defaults for every part that does not set
   its own `process` / `material` (nor inherit one from an ancestor).
 - `[fdm]`: the FDM printer's settings (nozzle, layer height, min wall, max
-  overhang, print direction, build volume). `[printer]` is its old name,
-  still read; both at once is `bad-profile`.
+  overhang, max round top, print direction, build volume). `[printer]` is
+  its old name, still read; both at once is `bad-profile`.
 - `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
 - `[fits]`: the catalog's fit allowances, shared by every process.
 - `[materials.<name>]`: a named material, whose one key is `density`; it
@@ -63,6 +63,11 @@ class Profile:
     layer_height: Quantity = 0.2 * mm
     min_wall: Quantity = 0.8 * mm
     max_overhang: Quantity = 45 * deg
+    # The widest round top (a horizontal hole's roof) or round underside (a
+    # ball's) that prints without support, measured across its downward-
+    # facing part: a curved face steeper than `max_overhang` is not flagged
+    # when it is this wide or narrower (`aicad.kernel.lint.overhangs`).
+    max_round_top: Quantity = 5 * mm
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
@@ -135,7 +140,7 @@ def using(profile: Profile):
         _active.reset(token)
 
 
-_LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall"}
+_LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
 _KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density", "process", "material", "materials"}
 _PROJECT_KEYS = ("process", "material")

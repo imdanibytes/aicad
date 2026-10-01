@@ -262,15 +262,16 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
 
 def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResult:
     """The steepest downward face off the plate, over every body in the
-    subtree, each as modelled and on its own plate. No downward face
-    measures 0deg."""
+    subtree, each as modelled and on its own plate, leaving out a round top
+    or underside no wider than `max_round_top`, as the lint does. No
+    downward face measures 0deg."""
     limit = decl.a if decl.a is not None else profile.max_overhang
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
-        for angle, face in overhangs(shape, profile.print_direction, -1.0):
-            if angle > steepest:
-                steepest, where, location = angle, built.part.path, built.to_world(centroid(face))
+        for found in overhangs(shape, profile.print_direction, -1.0, profile.max_round_top.value):
+            if found.angle > steepest:
+                steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
     measured = Quantity(steepest, "angle")
     if steepest > limit.value + 1e-6:
         return _result(node, decl, FAIL, f"a face in {where} overhangs {measured} from vertical, expected {expected} "

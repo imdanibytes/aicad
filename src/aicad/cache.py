@@ -39,8 +39,8 @@ mates are re-applied on every build, which is cheap. Entries are
   it recorded (`Part.record()` collects them with
   `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
   `clearance()`), under the profile it was recorded under. A field only
-  the lints read (`min_wall`, `max_overhang`, `print_direction`,
-  `build_volume`) is not keyed, so changing it misses nothing; a child's
+  the lints read (`min_wall`, `max_overhang`, `max_round_top`,
+  `print_direction`, `build_volume`) is not keyed, so changing it misses nothing; a child's
   reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the whole
   aicad package (engine and catalog), build123d's and OCP's versions, and

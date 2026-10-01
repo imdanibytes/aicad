@@ -103,9 +103,10 @@ All typical, for a 0.4mm nozzle:
 ## In aicad
 
 - `process = "fdm"` in `[project]` (or on a part's class). The project's
-  `[fdm]` section sets `nozzle`, `min_wall`, `max_overhang` and
-  `build_volume`; the `thin-wall`, `potential-overhang` and
-  `exceeds-build-volume` lints run on fdm parts only. A bought-in part
+  `[fdm]` section sets `nozzle`, `min_wall`, `max_overhang`,
+  `max_round_top` and `build_volume`; the `thin-wall`,
+  `potential-overhang` and `exceeds-build-volume` lints run on fdm parts
+  only. A bought-in part
   (the board) says `process = "none"` and names its own material.
 - **Model each part in its print orientation**, bed face on z = 0. The
   project's `[fdm] print_direction` sets the build direction for every
@@ -132,12 +133,12 @@ All typical, for a 0.4mm nozzle:
   below): `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm,
   0*mm)), wall + 1*mm, cut=True)`. A cut overshoots the wall into the
   cavity, so no face of the cut lies on a face of the body. A round top
-  wider than about 5mm draws `potential-overhang`, rightly; a narrower one
-  prints fine, so its warning is a misfire (a pointed top avoids both). The
-  point's sides sit exactly on the usual 45deg limit: with a stricter
-  `max_overhang`, make the point steeper. The lint does not catch a large
-  round `Holes` through an upright wall (it reads one normal per curved
-  face), so apply the teardrop rule by design. A connector's opening too:
+  wider than `[fdm] max_round_top` (5mm by default) draws
+  `potential-overhang` ("round top 12mm across; use a teardrop or pointed
+  top"), and so does a round `Holes` that wide through an upright wall; a
+  narrower round top prints and is not flagged. The point's sides sit
+  exactly on the usual 45deg limit: with a stricter `max_overhang`, make
+  the point steeper. A connector's opening too:
   `pointed(10*mm, 5*mm)` is the 10 × 5mm opening with a point above it;
   change the geometry so, rather than a flat roof and an `allow()`.
 - **Rounded corners.** `Sketch.rect` and `Box` are square: a rounded

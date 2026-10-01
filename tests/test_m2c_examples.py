@@ -7,6 +7,7 @@ frozen under `tests/fixtures/projects/examples_1d/` (`test_examples.py`)."""
 import contextlib
 import io
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -123,6 +124,25 @@ def test_every_readme_block_builds_clean(tmp_path):
     replies = _build_blocks(_readme(), "README.md", tmp_path)
     assert len(replies) >= 3  # a part, an assembly, the kit
     assert [r["tree"]["kind"] for r in replies].count("assembly") >= 2
+
+
+def test_the_readme_foot_is_a_rounded_ruled_loft(tmp_path):
+    """The README's stepped foot: a keyed ruled loft of rounded `Sketch.path`
+    sections, its bottom the area it states (a 35.6mm square, 0.8mm corners)."""
+    text = _readme()
+    [(block, project)] = [(b, p) for b, p in project_blocks(text) if "class Foot(Part)" in b.code]
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "project.toml").write_text(project)
+    (tmp_path / "parts" / "foot.py").write_text(block.code)
+    result = build_file("parts/foot.py", root=tmp_path)
+    assert result.ok, str(result)
+    _clean(result.to_dict(), "README foot")
+    area = _value(result, "foot.foot.start")["value"]["area"]
+    assert area["value"] == pytest.approx(35.6 ** 2 - (4 - math.pi) * 0.8 ** 2, abs=0.01)
+    assert "1266.81mm²" in text
+    assert _value(result, "foot.foot.side[fillet[0]]")["value"]["count"] == 3  # keyed: one face per ruled step
+    lo, hi = _box(result, "bbox(foot)")
+    assert hi[0] - lo[0] == pytest.approx(41.5, abs=1e-6) and hi[2] == pytest.approx(6.75, abs=1e-6)
 
 
 def test_every_readme_fragment_compiles():

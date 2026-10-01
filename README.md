@@ -241,7 +241,7 @@ The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm
 
 A shape is a **sketch** placed on a face or a datum, then an operation on it:
 
-- **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`).
+- **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`). `Sketch.rect` (and `Box`) has square corners: a rounded rectangle is a path with `.fillet(r)` at each corner and `.close(fillet=r)` at the start (`rounded()` below).
 - **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(d, depth=None, at=[(u, v)]).through(face)`, `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
 - **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
 - **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance.
@@ -250,6 +250,55 @@ A shape is a **sketch** placed on a face or a datum, then an operation on it:
 - **Measuring**: `aicad measure` takes paths and functions: `knob.bore.side[arc].diameter` (a flat face whose outline is one circle has a `diameter` too), `distance(a, b)`, `mass(x)`, and `bbox(x)` of a part, or of a feature, an instance or a pattern for what it contributes (`bbox(knob.ribs[0])`).
 
 A countersink is a chamfer on a hole's rim: `Chamfer(1 * mm, edges_between=(self.plate.top, self.holes.wall))`. `holes.wall` is the wall of every hole in that `Holes` feature, so this countersinks them all: use one `Holes` per group of holes to treat alike. A query's `tag=` glob matches paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, so give features meaningful names. The table below is `aicad help features`.
+
+**A stepped, tapered profile with rounded corners** is a ruled `Loft` through sections on `Datum.offsets` levels, one section per level where the profile turns. Every section is the same kind of sketch (here each a `rounded()` path), so the loft's sides keep their keys. Assign the datums to `self` (an inline `Datum` is refused) and index them, `self.levels[i]`. The foot of a Gridfinity bin is one, a 45deg step, a vertical, a 45deg step, with its corners rounded; the numbers below are the standard's (a bin is 41.5mm square on a 42mm grid, 3.75mm corner radius), because a baseplate made to it must take the foot, and its corner radii matter as much as its widths:
+
+```toml project.toml
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+min_wall = "1.2mm"
+```
+
+```python
+"""A Gridfinity-style foot: a ruled loft through four rounded rectangles on four
+levels, bottom up, then a slab with the same rounded outline above it."""
+from aicad import Datum, Extrude, Length, Loft, Part, Sketch, check, min_wall, mm
+
+
+def rounded(width, depth, r):
+    """A width x depth rectangle about the origin, its corners rounded to r."""
+    u, v = width / 2, depth / 2
+    return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
+            .line_to((-u, v)).fillet(r).close(fillet=r))
+
+
+# the profile, bottom up: each level's height and its inset from the outline (Gridfinity)
+PROFILE = [(0 * mm, 2.95 * mm), (0.8 * mm, 2.15 * mm), (2.6 * mm, 2.15 * mm), (4.75 * mm, 0 * mm)]
+
+
+class Foot(Part):
+    size: Length = 41.5 * mm  # the 42mm grid less 0.5mm
+    radius: Length = 3.75 * mm  # the outline's corner radius; each section's is this less its inset
+    slab: Length = 2 * mm
+
+    def build(self):
+        self.levels = Datum.offsets(self.origin, [h for h, _ in PROFILE])
+        self.foot = Loft([rounded(self.size - 2 * inset, self.size - 2 * inset, self.radius - inset)
+                          .on(self.levels[i]) for i, (_, inset) in enumerate(PROFILE)], ruled=True)
+        self.body = Extrude(rounded(self.size, self.size, self.radius).on(self.foot.end), self.slab)
+
+    def checks(self):
+        yield min_wall()
+        yield check("the bottom section's corners stay round", self.radius - PROFILE[0][1] > 0 * mm)
+
+
+__main_part__ = Foot
+```
+
+For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](docs/images/m2c/foot-iso.png)
 
 <!-- features:start -->
 ## Features

@@ -182,6 +182,20 @@ def test_the_enclosure(built):
     assert any(n.startswith("min_wall") for n in names)
 
 
+def test_the_enclosure_lid_is_screwed_and_the_socket_reaches_the_outside(built):
+    root, target, reply, _, _ = _by_class(built, "fdm-enclosures", "Enclosure")
+    [reach] = [c for c in reply["checks"] if c["name"] == "gap(pcb.plug, case.outside)"]
+    assert reach["status"] == "pass" and reach["measured"]["value"] <= 1.5
+    code, out = _cli("measure", target, "distance(enclosure.pcb.socket.left, enclosure.case.body.left)", "--root",
+                     str(root), "--json")
+    assert code == 0, out
+    assert json.loads(out)["value"]["value"] == pytest.approx(1.077, abs=1e-3)  # 1mm back, to the opening's edge
+    code, out = _cli("inspect", target, "enclosure.lid", "--root", str(root))
+    assert code == 0 and "enclosure.lid.screws" in out and "enclosure.lid.notches" in out, out
+    code, out = _cli("inspect", target, "enclosure.case", "--root", str(root))
+    assert code == 0 and "enclosure.case.lid_inserts" in out and "enclosure.case.bosses" in out, out
+
+
 def test_the_holder_keeps_a_solid_floor(built):
     root, target, reply, _, _ = _by_class(built, "fdm-enclosures", "Holder")
     assert reply["guides"] == ["aicad://guides/fdm-enclosures"]

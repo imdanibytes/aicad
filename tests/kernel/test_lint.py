@@ -183,19 +183,26 @@ def test_overhang_planar_face_just_past_limit_fires():
     assert all(d.measured.value == pytest.approx(53.130102, abs=1e-4) for d in diags)
 
 
-def test_overhang_curved_face_at_limit_uses_mid_uv_normal():
+def test_overhang_curved_face_is_sampled_and_a_hanging_round_is_flagged():
+    # Friction 21: a curved face is sampled across, not read at its mid-UV
+    # normal (45deg here). The round's lower edge meets the flat underside at
+    # 90deg. It is 2mm across, under `max_round_top` (5mm), but a round
+    # underside prints only when its steep part lies within its radius of the
+    # plate, and this one hangs off the deck's edge (harden-2 fix rounds 1
+    # to 3): it is flagged at
+    # 90deg, at its bottom, at any limit.
     part = RoundedBridge()
     built = evaluate(part)
-    rounded = [centroid(k.face) for k in built.faces(part.round.faces)]
+    rounded = [k.face for k in built.faces(part.round.faces)]
     assert rounded
-    diags = of(lint(built, fdm()), "potential-overhang")
-    assert diags, "the flat deck underside still overhangs"
-    for c in rounded:
-        assert not any(d.location == pytest.approx(c) for d in diags)
-    # A stricter limit flags the 45deg fillet too.
-    strict = of(lint(built, fdm(max_overhang=40 * deg)), "potential-overhang")
-    assert any(d.location == pytest.approx(c) and d.measured.value == pytest.approx(45.0)
-               for d in strict for c in rounded)
+    lo, hi = bounds(rounded[0])[2], bounds(rounded[0])[5]
+    for profile in (fdm(), fdm(max_overhang=40 * deg)):
+        diags = of(lint(built, profile), "potential-overhang")
+        assert [d for d in diags if "round.face" not in d.message], "the flat deck underside still overhangs"
+        found = [d for d in diags if "round.face" in d.message]
+        assert found and all(d.measured.value == pytest.approx(90.0, abs=1e-3) for d in found)
+        assert all("round underside 2mm across off the plate" in d.message for d in found)
+        assert all(d.location[2] == pytest.approx(lo, abs=1e-6) and hi > lo for d in found)  # at the round's bottom
 
 
 # --- exceeds-build-volume --------------------------------------------------------

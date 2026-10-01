@@ -415,7 +415,7 @@ uv run aicad help    frames                             # how u, v and n are cho
 uv run aicad guide   fdm-enclosures                     # a design guide
 ```
 
-The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits), `--root DIR`, `--debug` and `--json`. Images and exports go to `<root>/out/`, or to `--out DIR`.
+The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 120s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit) is stopped with a `kernel-timeout` error, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`.
 
 ## Use with Claude Code
 

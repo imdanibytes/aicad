@@ -39,7 +39,7 @@ from aicad.kernel.ops import (
 from aicad.kernel import faceops, sweeps
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, drop_tilted_frames, is_stale
+from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
 from aicad.errors import AicadError
 from aicad.profile import active_profile
 from aicad.refs.faceset import (
@@ -73,9 +73,10 @@ class Built:
     feature produced when it was applied, in the part's own axes
     (`record_roles`): what scoped selectors choose from. `tools` holds, by
     `(feature, index)`, the axis-aligned boxes of the tools each feature
-    fused or cut (one per tool), in the part's own frame (`placement` maps
-    them to the world), so `bbox()` of a feature measures what it
-    contributed (M2c Task 1 fix rounds 1 and 2). `placed_by`
+    fused or cut (one `ToolBox` per tool, holding the tool solid too when
+    the tool does not fill its box and shares a face; harden 3), in the
+    part's own frame (`placement` maps them to the world), so `bbox()` of a
+    feature measures what it contributed (M2c Task 1 fix rounds 1 and 2). `placed_by`
     holds, by child name, how this part placed each placed child (the §4.3
     placement record, `placement_of`)."""
 
@@ -1342,7 +1343,25 @@ def _own_body(part: Part) -> LocalBody:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     finally:
         tool_boxes.reset(token)
-    return LocalBody(body, datums, roles, tuple(notes), tools)
+    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools))
+
+
+def _shared_tool_solids(body: TaggedShape | None, tools: dict) -> dict:
+    """`tools` with a tool's solid (`ToolBox.solid`) kept only where
+    `bbox()` can clip to it: for a `(feature, index)` some face of the
+    final `body` carries together with a tag of another feature or instance
+    that has tools (what `measure_expr._contribution` calls shared). The
+    others keep just their box, so neither memory nor the cache holds a
+    solid nothing will clip to (harden 3)."""
+    if not any(box.solid is not None for boxes in tools.values() for box in boxes):
+        return tools
+    solid = {feature for feature, _ in tools}
+    shared: set = set()
+    for tags in ([] if body is None else body.table.faces.values()):
+        keys = {(t.feature, t.index) for t in tags if t.feature in solid}
+        if len(keys) > 1:
+            shared |= keys
+    return {key: boxes if key in shared else tuple(ToolBox(box) for box in boxes) for key, boxes in tools.items()}
 
 
 def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:

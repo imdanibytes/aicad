@@ -73,7 +73,7 @@ All typical, for a 0.4mm nozzle:
   is an overhang that steepens to flat at its very top. Up to about 5mm
   across, a round top prints fine; larger, give the hole a teardrop or a
   pointed top (45deg sides), which prints without support. Only a flat
-  roof bridges.
+  roof bridges. A peg or rod hanging in the air, however thin, overhangs.
 - **Holes print undersize** (the plastic flows inward): a 3mm hole prints
   about 2.8mm. `clearance()` absorbs this through the project's
   `[fits] clearance` allowance (0.2–0.3mm is typical).
@@ -103,10 +103,10 @@ All typical, for a 0.4mm nozzle:
 ## In aicad
 
 - `process = "fdm"` in `[project]` (or on a part's class). The project's
-  `[fdm]` section sets `nozzle`, `min_wall`, `max_overhang` and
-  `build_volume`; the `thin-wall`, `potential-overhang` and
-  `exceeds-build-volume` lints run on fdm parts only. A bought-in part
-  (the board) says `process = "none"` and names its own material.
+  `[fdm]` section sets `nozzle`, `min_wall`, `max_overhang`, `max_round_top`
+  and `build_volume`; the `thin-wall`, `potential-overhang` and
+  `exceeds-build-volume` lints run on fdm parts only. A bought-in part (the
+  board) says `process = "none"` and names its own material.
 - **Model each part in its print orientation**, bed face on z = 0. The
   project's `[fdm] print_direction` sets the build direction for every
   part; a per-part print orientation is not in aicad yet, so a part that
@@ -127,19 +127,20 @@ All typical, for a 0.4mm nozzle:
   `joint(self.case.board, self.pcb.mount, turn=0*deg)`. A rectangle of
   holes fits at 0 and 180deg, so say which. The lid is jointed on the rim,
   `joint(self.case.rim, self.lid.seat)`.
-- **Vents and openings** in a wall are a `grid` pattern of cuts with a
-  pointed top drawn with `Sketch.path` (45deg sides, the `pointed()` helper
-  below): `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm,
-  0*mm)), wall + 1*mm, cut=True)`. A cut overshoots the wall into the
-  cavity, so no face of the cut lies on a face of the body. A round top
-  wider than about 5mm draws `potential-overhang`, rightly; a narrower one
-  prints fine, so its warning is a misfire (a pointed top avoids both). The
-  point's sides sit exactly on the usual 45deg limit: with a stricter
-  `max_overhang`, make the point steeper. The lint does not catch a large
-  round `Holes` through an upright wall (it reads one normal per curved
-  face), so apply the teardrop rule by design. A connector's opening too:
-  `pointed(10*mm, 5*mm)` is the 10 × 5mm opening with a point above it;
-  change the geometry so, rather than a flat roof and an `allow()`.
+- **Vents and openings** in a wall are a `grid` pattern of cuts with a pointed
+  top drawn with `Sketch.path` (45deg sides, the `pointed()` helper below):
+  `Extrude(pointed(3*mm, 6*mm).on(wall).at_each(grid(6, 1, 6*mm, 0*mm)),
+  wall + 1*mm, cut=True)`, overshooting into the cavity so no face of the cut
+  lies on the body's. A round top (a hole's D) or a `Fillet`'s round underside
+  (its r) wider than `[fdm] max_round_top` (5mm) draws `potential-overhang`
+  ("round top 12mm across; use a teardrop or pointed top"), a wide `Holes`
+  too. A round underside is exempt only when small, on the plate and steep
+  within r of it (a bottom edge's round), else it warns ("off the plate": a
+  ball on a short post, a rod on a step; `allow()` it if it prints); a tilted
+  rod warns once its steep band lifts past r, so its length counts. A cone (a
+  drill point) is judged by its angle alone. The point's sides sit on 45deg:
+  with a stricter `max_overhang`, make it steeper. A connector's opening too:
+  `pointed(10*mm, 5*mm)`, not a flat roof and an `allow()`.
 - **Rounded corners.** `Sketch.rect` and `Box` are square: a rounded
   rectangle is a `Sketch.path` with `.fillet(r)` at each corner and
   `close(fillet=r)` at the start. A stepped, tapered profile with rounded

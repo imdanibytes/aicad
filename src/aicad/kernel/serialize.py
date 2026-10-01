@@ -1,14 +1,14 @@
 """Tagged shapes to bytes and back (spec §5.3, "identity in memory, paths on
 disk"). Never pickles: the format is JSON plus OCCT's binary BRep.
 
-    MAGIC | sha256 (32 bytes) | header length (4 bytes, big-endian) | JSON header | BRep bytes
+    MAGIC | sha256 (32 bytes) | header length (4 bytes, big-endian) | JSON header | BRep bytes | tool BReps
 
 The sha256 covers everything after it (length, header and BRep), so a
 damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 6,
+    {"format": 7,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -17,7 +17,8 @@ The header is
      "datums": [[datum_path, index, origin, u, v, n], ...],
      "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...],
      "notes": [[feature_path, code, message], ...],
-     "tools": [[feature_path, index, [xmin, ymin, zmin, xmax, ymax, zmax]], ...]}
+     "tools": [[feature_path, index, [xmin, ymin, zmin, xmax, ymax, zmax]] (+ [solid]), ...],
+     "tool_breps": [length, ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -44,7 +45,14 @@ The header is
   key), `index` null for a feature that is not a pattern, so `bbox()` of a
   feature reads the same on a hit (format 6, M2c Task 1 fix rounds 1 and
   2; an entry written by round 1, one union box per key, still reads, as
-  one coarser box).
+  one coarser box). A tool that does not fill its box (`ToolBox.solid`: a
+  turned, round or tapered tool) has a fourth element, `solid`, the
+  0-based index of its BRep among the tool BReps that follow the body's
+  BRep bytes, each zlib-compressed and `tool_breps[i]` bytes long
+  (format 7, harden 3); only a tool that shares a face of the body with
+  another feature's tool keeps its solid (`evaluate._shared_tool_solids`); a
+  box-shaped tool has none, so an entry of only box tools stores no BRep
+  beyond the body's.
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -60,6 +68,7 @@ import hashlib
 import io
 import json
 import struct
+import zlib
 from collections.abc import Callable, Hashable
 
 from OCP.BinTools import BinTools, BinTools_FormatVersion
@@ -73,12 +82,13 @@ from aicad.core.part import Part
 from aicad.errors import AicadError
 from aicad.kernel.faces import FaceKey
 from aicad.kernel.frames import Frame
-from aicad.kernel.tagged import LocalBody, TaggedShape
+from aicad.kernel.tagged import LocalBody, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 6  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
-# 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2)
+FORMAT = 7  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
+# 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2);
+# 7: adds "tool_breps", the solids of tools that are not their own box (harden 3)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -254,24 +264,38 @@ def _load_notes(rows, node_of) -> tuple:
     return tuple(out)
 
 
-def _tools_json(tools, path_of) -> list:
-    rows = [[path_of(feature), index, [float(c) for c in box]]
-            for (feature, index), boxes in (tools or {}).items() for box in boxes]
-    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1], r[2]))
+def _tools_json(tools, path_of) -> tuple[list, list[bytes]]:
+    """The `tools` rows, sorted, and the BRep bytes of each tool solid a
+    row's fourth element indexes (a tool that is not its own box)."""
+    rows = sorted(([path_of(feature), index, [float(c) for c in box], getattr(box, "solid", None)]
+                   for (feature, index), boxes in (tools or {}).items() for box in boxes),
+                  key=lambda r: (r[0], -1 if r[1] is None else r[1], r[2]))
+    breps = []
+    for row in rows:
+        solid = row.pop()
+        if solid is not None:
+            row.append(len(breps))
+            breps.append(zlib.compress(_write_brep(solid), 6))  # a few kB of BRep, about 5x smaller
+    return rows, breps
 
 
-def _load_tools(rows, node_of) -> dict:
+def _load_tools(rows, node_of, solids: list) -> dict:
     if not isinstance(rows, list):
         raise SerializeError(f"malformed tools: {rows!r}")
     tools = {}
     for row in rows:
-        if not isinstance(row, list) or len(row) != 3 or not isinstance(row[0], str):
+        if not isinstance(row, list) or len(row) not in (3, 4) or not isinstance(row[0], str):
             raise SerializeError(f"malformed tool: {row!r}")
-        path, index, box = row
+        path, index, box, *rest = row
         if index is not None and type(index) is not int:
             raise SerializeError(f"not a tool index: {index!r}")
+        solid = None
+        if rest:
+            if type(rest[0]) is not int or not 0 <= rest[0] < len(solids):
+                raise SerializeError(f"not a tool solid: {rest[0]!r}")
+            solid = solids[rest[0]]
         key = (node_of(path), index)
-        tools[key] = (*tools.get(key, ()), _floats(box, 6))  # a key with several tools has a row for each
+        tools[key] = (*tools.get(key, ()), ToolBox(_floats(box, 6), solid))  # a key with several tools has a row for each
     return tools
 
 
@@ -288,10 +312,12 @@ def dump_tagged(
     stored too.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
     the tag table does not cover exactly the shape's faces."""
+    tool_rows, tool_breps = _tools_json(tools, path_of)
     if ts is None:
         return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
                       "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
-                      "notes": _notes_json(notes, path_of), "tools": _tools_json(tools, path_of)}, b"")
+                      "notes": _notes_json(notes, path_of), "tools": tool_rows,
+                      "tool_breps": [len(b) for b in tool_breps]}, b"".join(tool_breps))
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -321,9 +347,10 @@ def dump_tagged(
         "datums": _datums_json(datums, path_of),
         "roles": _roles_json(roles, path_of),
         "notes": _notes_json(notes, path_of),
-        "tools": _tools_json(tools, path_of),
+        "tools": tool_rows,
+        "tool_breps": [len(b) for b in tool_breps],
     }
-    return _pack(header, brep)
+    return _pack(header, brep + b"".join(tool_breps))
 
 
 def _pack(header: dict, brep: bytes) -> bytes:
@@ -386,16 +413,27 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
     bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    for name in ("datums", "roles", "notes", "tools"):
+    for name in ("datums", "roles", "notes", "tools", "tool_breps"):
         if name not in header:
             raise SerializeError(f"header lacks '{name}'")
+    lengths = header["tool_breps"]
+    if not isinstance(lengths, list) or not all(type(n) is int and n > 0 for n in lengths) or sum(lengths) > len(brep):
+        raise SerializeError(f"malformed tool_breps: {lengths!r}")
+    start = len(brep) - sum(lengths)
+    brep, rest, solids = brep[:start], brep[start:], []
+    for n in lengths:  # each tool solid's BRep, in order after the body's
+        try:
+            solids.append(_read_brep(zlib.decompress(rest[:n])))
+        except zlib.error as err:
+            raise SerializeError(f"unreadable tool BRep: {err}") from err
+        rest = rest[n:]
     datums = _load_datums(header["datums"], node_of)
     try:
         roles = _load_roles(header["roles"], node_of)
     except (TypeError, ValueError) as err:
         raise SerializeError(f"malformed roles: {err}") from err
     notes = _load_notes(header["notes"], node_of)
-    tools = _load_tools(header["tools"], node_of)
+    tools = _load_tools(header["tools"], node_of, solids)
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):

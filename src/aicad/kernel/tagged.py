@@ -79,6 +79,28 @@ class TaggedShape:
         return resolve(self.table, Tag(feature, role, source, key=key, index=index))
 
 
+class ToolBox(tuple):
+    """One tool's tight axis-aligned bounds `(xmin, ymin, zmin, xmax, ymax,
+    zmax)`, a plain tuple to compare and sort, plus `solid`: the placed tool
+    solid itself when it does not fill that box (a turned rect, a circle, a
+    taper, a revolve; its volume short of the box's by more than the guard
+    noise), else None. `bbox()` of a feature clips a face it shares to
+    `solid` when there is one, else to the box (exact for a tool that is its
+    box), so a turned or round tool never claims the corners of its box
+    (harden 3). Only tools that are not boxes keep a solid, so the cache
+    stores (and memory holds) no BRep for the common box-shaped tool."""
+
+    solid: TopoDS_Shape | None
+
+    def __new__(cls, box, solid: TopoDS_Shape | None = None):
+        out = super().__new__(cls, (float(c) for c in box))
+        out.solid = solid
+        return out
+
+    def __reduce__(self):  # copy keeps the solid
+        return (ToolBox, (tuple(self), self.solid))
+
+
 @dataclass(frozen=True)
 class LocalBody:
     """A part's own evaluation, in its own frame, before any placement: its
@@ -94,8 +116,10 @@ class LocalBody:
     `(feature, index)`, a tuple of the tight axis-aligned bounds `(xmin,
     ymin, zmin, xmax, ymax, zmax)` of each tool the feature fused or cut
     (its placed solid before the boolean; one per hole of a `Holes`;
-    `ops.tool_boxes`): what `bbox()` of a feature clips the faces it shares
-    to (M2c Task 1 fix rounds 1 and 2). A feature that only changes faces
+    `ops.tool_boxes`), each a `ToolBox` that also holds the tool solid when
+    the tool does not fill its box: what `bbox()` of a feature clips the
+    faces it shares to (M2c Task 1 fix rounds 1 and 2; harden 3). A plain
+    6-tuple (a hand-built `LocalBody`) reads as a box tool. A feature that only changes faces
     (a fillet, draft, split or shell) has none."""
 
     body: TaggedShape | None

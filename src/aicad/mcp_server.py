@@ -46,7 +46,13 @@ thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
 The resource `aicad://reference/features` is the text of `aicad help
-features` (`aicad.reference`, pure).
+features`, and `aicad://reference/frames` that of `aicad help frames`
+(`aicad.reference`, pure); both are `text/plain`. `aicad://guides` is the
+guide index (`aicad guide`, `text/plain`) and the template
+`aicad://guides/{name}` one guide (`aicad guide NAME`, `text/markdown`), from
+`aicad.guides` (pure): an unknown name is a resource error whose message
+lists the guides. The prompts `design` (`object`, and optionally `process`
+and `material`) and `review-structure` (`file`) are `aicad.prompts` (M2c).
 
 With `AICAD_MCP_DEBUG=1` in the environment the server also has an
 `aicad_debug` tool that reports its pid, its worker's pid, and whether OCP
@@ -63,12 +69,15 @@ from typing import Annotated, Literal
 import anyio
 import anyio.to_thread
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
-from aicad.reference import features_text
+from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
+from aicad.prompts import design_prompt, review_structure_prompt
+from aicad.reference import features_text, frames_text
 from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, guides_line,
                            inspect_text, legend_text, measure_text, parse_section, part_path, query_text, section_error,
                            short_tree, test_dir, test_text, write_png)
@@ -91,7 +100,10 @@ Edit the part files with your own file tools, then call `build` to see diagnosti
 part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP. Every building
 tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
 for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
-failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix."""
+failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
+Before modelling, read aicad://guides and the guide for the part's process and material (a build's reply lists the
+matching ones), and aicad://reference/frames for how u, v and n are chosen; the design prompt walks through the
+workflow."""
 
 # --- parameter types (their descriptions reach the AI through the tool schema) --------------------------
 
@@ -491,7 +503,28 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
 
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
+FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
+GUIDES_URI = "aicad://guides"  # `aicad guide`: the index
+GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME`
 WRITING_TOOLS = frozenset({"render", "export"})
+
+
+class GuideResourceError(GuideError, ResourceError):
+    """A guide that cannot be served, as the SDK's anticipated resource
+    error, so the client reads its message (any other exception reaches the
+    client as a bare `Error reading resource <uri>`)."""
+
+
+class UnknownGuideResourceError(GuideResourceError, UnknownGuideError, ResourceNotFoundError):
+    """`aicad://guides/<name>` of a name no guide has; its message lists the guides."""
+
+
+def _guide_resource(name: str) -> str:
+    try:
+        return guide_text(name)
+    except GuideError as err:
+        cls = UnknownGuideResourceError if isinstance(err, UnknownGuideError) else GuideResourceError
+        raise cls(err.message, path=err.path, code=err.code) from err
 
 
 def create_server(tools: AicadTools | None = None) -> MCPServer:
@@ -506,6 +539,20 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(FEATURES_URI, name="features", mime_type="text/plain",
                     description="every feature and sketch: arguments, roles, aliases, sketch keys and default-pose "
                                 "frames (the text of `aicad help features`)")(features_text)
+    server.resource(FRAMES_URI, name="frames", mime_type="text/plain",
+                    description="the frame conventions: directions, face frames (u, v, n), placement, datums "
+                                "including Datum.axial, and the default-pose frames (the text of aicad help "
+                                "frames)")(frames_text)
+    server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
+                    description="the design guides: name, title, processes, materials and summary of each (the "
+                                "text of aicad guide)")(index_text)
+    server.resource(GUIDE_TEMPLATE, name="guide", mime_type="text/markdown",
+                    description="one design guide: structure, joinery and fasteners, rules of thumb, and the aicad "
+                                "idiom as code that builds (aicad guide NAME)")(_guide_resource)
+    server.prompt(name="design", description="design an object with aicad: choose the process and material, read "
+                                             "the guide, decide the pieces, model, check and iterate")(design_prompt)
+    server.prompt(name="review-structure", description="review a part file's structure against the design guides "
+                                                       "that match it; report only")(review_structure_prompt)
     server.aicad_tools = tools
     return server
 

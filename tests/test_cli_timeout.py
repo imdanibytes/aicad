@@ -103,11 +103,19 @@ def _env(root: Path, **extra) -> dict:
     return env
 
 
+def _default_sigint() -> None:
+    """In each spawned aicad: SIGINT back to its default, as at a terminal; a
+    suite run as a background job inherits it ignored, and the Ctrl-C tests
+    would then wait out their timeout."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def _run(cmd: list[str], cwd: Path, env: dict, timeout: float) -> subprocess.CompletedProcess:
     """`subprocess.run` in a session of its own; on its timeout the whole
     group is killed (the supervisor and its child), then reaped."""
     with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                          start_new_session=True) as proc:
+                          start_new_session=True,
+                          preexec_fn=_default_sigint) as proc:
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -220,7 +228,8 @@ def test_json_reports_the_timeout_in_the_shape_of_an_unanswered_build(project):
 def test_ctrl_c_stops_a_native_spin(project):
     proc = subprocess.Popen([AICAD, "build", "parts/native_hang.py", "--timeout", "600"], cwd=project,
                             env=_env(project), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                            start_new_session=True)
+                            start_new_session=True,
+                          preexec_fn=_default_sigint)
     try:
         _started(proc, project)
         start = time.monotonic()
@@ -236,7 +245,8 @@ def test_ctrl_c_stops_a_native_spin(project):
 
 def test_ctrl_c_in_python_code_ends_as_it_always_did(project):
     proc = subprocess.Popen([AICAD, "build", "parts/py_hang.py"], cwd=project, env=_env(project),
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+                          preexec_fn=_default_sigint)
     try:
         _started(proc, project)
         os.killpg(proc.pid, signal.SIGINT)
@@ -423,7 +433,8 @@ def test_crash_diagnostics_blame_opencascade_only_while_evaluating():
 
 def _popen(project: Path, *argv) -> subprocess.Popen:
     return subprocess.Popen([AICAD, *argv], cwd=project, env=_env(project), stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stderr=subprocess.PIPE, text=True, start_new_session=True,
+                          preexec_fn=_default_sigint)
 
 
 def test_sigint_to_the_parent_alone_is_forwarded(project):

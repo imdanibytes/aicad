@@ -347,13 +347,17 @@ def test_an_entry_of_format_5_is_a_miss():
 
 
 def test_tool_boxes_round_trip():
-    """`LocalBody.tools` (format 6): each feature's tool box, by feature path
-    and instance, comes back as stored."""
+    """`LocalBody.tools` (format 6): each feature's tool boxes, by feature
+    path and instance, come back as stored, one row per box (a `Holes`
+    keeps one per hole)."""
     from aicad.kernel.serialize import load_local
 
-    tools = {("ribs", 0): (14.0, -0.8, 0.0, 16.0, 0.8, 15.0), ("body", None): (-15.0, -15.0, 0.0, 15.0, 15.0, 16.0)}
+    tools = {("ribs", 0): ((14.0, -0.8, 0.0, 16.0, 0.8, 15.0),), ("body", None): ((-15.0, -15.0, 0.0, 15.0, 15.0, 16.0),),
+             ("holes", None): ((-14.0, -2.0, 5.0, -10.0, 2.0, 10.0), (10.0, -2.0, 5.0, 14.0, 2.0, 10.0))}
     header, _ = _unpack(dump_tagged(None, str, tools=tools))
     assert header["tools"] == [["body", None, [-15.0, -15.0, 0.0, 15.0, 15.0, 16.0]],
+                               ["holes", None, [-14.0, -2.0, 5.0, -10.0, 2.0, 10.0]],
+                               ["holes", None, [10.0, -2.0, 5.0, 14.0, 2.0, 10.0]],
                                ["ribs", 0, [14.0, -0.8, 0.0, 16.0, 0.8, 15.0]]]
     assert load_local(dump_tagged(None, str, tools=tools), lambda path: path).tools == tools
     bad = _pack({**header, "tools": [["ribs", "0", [0, 0, 0, 1, 1, 1]]]}, b"")

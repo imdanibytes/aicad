@@ -91,11 +91,12 @@ class LocalBody:
     cache stores for a part. `notes` holds the warnings evaluation found,
     as `(feature, code, message)` (a `draft-reduces`, M2b Task 6 fix round
     1), kept through the cache so a hit reports them too. `tools` holds, by
-    `(feature, index)`, the tight bounds `(xmin, ymin, zmin, xmax, ymax,
-    zmax)` of the tool each feature fused or cut (its placed solid before
-    the boolean; `ops.tool_boxes`): what `bbox()` of a feature clips the
-    faces it shares to (M2c Task 1 fix round 1). A feature that only
-    changes faces (a fillet, draft, split or shell) has none."""
+    `(feature, index)`, a tuple of the tight axis-aligned bounds `(xmin,
+    ymin, zmin, xmax, ymax, zmax)` of each tool the feature fused or cut
+    (its placed solid before the boolean; one per hole of a `Holes`;
+    `ops.tool_boxes`): what `bbox()` of a feature clips the faces it shares
+    to (M2c Task 1 fix rounds 1 and 2). A feature that only changes faces
+    (a fillet, draft, split or shell) has none."""
 
     body: TaggedShape | None
     datums: Mapping[tuple[Hashable, int | None], Frame] = field(default_factory=dict)

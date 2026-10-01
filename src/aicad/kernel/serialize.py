@@ -38,10 +38,13 @@ The header is
 - `notes` holds `LocalBody.notes`: the warnings evaluation found (a
   `draft-reduces`), each by its feature's path, so a cache hit reports
   them as the miss did (format 5, M2b Task 6 fix round 1).
-- `tools` holds `LocalBody.tools`: the box of each feature's tool (its
-  placed solid before the boolean), `index` null for a feature that is not
-  a pattern, so `bbox()` of a feature reads the same on a hit (format 6,
-  M2c Task 1 fix round 1).
+- `tools` holds `LocalBody.tools`: the axis-aligned box of each of a
+  feature's tools (its placed solid before the boolean), one row per tool
+  (a `Holes` with several holes under one index has several rows for one
+  key), `index` null for a feature that is not a pattern, so `bbox()` of a
+  feature reads the same on a hit (format 6, M2c Task 1 fix rounds 1 and
+  2; an entry written by round 1, one union box per key, still reads, as
+  one coarser box).
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -252,8 +255,9 @@ def _load_notes(rows, node_of) -> tuple:
 
 
 def _tools_json(tools, path_of) -> list:
-    rows = [[path_of(feature), index, [float(c) for c in box]] for (feature, index), box in (tools or {}).items()]
-    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1]))
+    rows = [[path_of(feature), index, [float(c) for c in box]]
+            for (feature, index), boxes in (tools or {}).items() for box in boxes]
+    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1], r[2]))
 
 
 def _load_tools(rows, node_of) -> dict:
@@ -266,7 +270,8 @@ def _load_tools(rows, node_of) -> dict:
         path, index, box = row
         if index is not None and type(index) is not int:
             raise SerializeError(f"not a tool index: {index!r}")
-        tools[(node_of(path), index)] = _floats(box, 6)
+        key = (node_of(path), index)
+        tools[key] = (*tools.get(key, ()), _floats(box, 6))  # a key with several tools has a row for each
     return tools
 
 

@@ -72,9 +72,10 @@ class Built:
     `roles` holds, by `(feature, index)`, the normal of every face role each
     feature produced when it was applied, in the part's own axes
     (`record_roles`): what scoped selectors choose from. `tools` holds, by
-    `(feature, index)`, the box of the tool each feature fused or cut, in
-    the part's own frame (`placement` maps it to the world), so `bbox()` of
-    a feature measures what it contributed (M2c Task 1 fix round 1). `placed_by`
+    `(feature, index)`, the axis-aligned boxes of the tools each feature
+    fused or cut (one per tool), in the part's own frame (`placement` maps
+    them to the world), so `bbox()` of a feature measures what it
+    contributed (M2c Task 1 fix rounds 1 and 2). `placed_by`
     holds, by child name, how this part placed each placed child (the §4.3
     placement record, `placement_of`)."""
 
@@ -87,7 +88,7 @@ class Built:
     roles: dict = field(default_factory=dict)
     placed_by: dict[str, dict] = field(default_factory=dict)
     notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
-    tools: dict = field(default_factory=dict)  # each feature's tool box, in the part's own frame (`LocalBody.tools`)
+    tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -1314,7 +1315,7 @@ def _local_frame(body: TaggedShape | None, datums: dict, ref: FrameRef, datum: D
 def _own_body(part: Part) -> LocalBody:
     """`part`'s own features, run in timeline order: its local body, the
     frames of its datums, each computed when the timeline reaches it, and
-    the box of each feature's tool (`ops.tool_boxes`)."""
+    the boxes of each feature's tools (`ops.tool_boxes`)."""
     body = None
     datums: dict[tuple[Datum, int | None], Frame] = {}
     roles: dict = {}

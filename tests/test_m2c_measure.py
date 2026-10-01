@@ -166,7 +166,8 @@ def test_bbox_of_one_rib_is_what_its_tool_added(knob):
     # wide (y within 0.8mm), extruded 15mm (to where the chamfer starts). Its own side faces stand outside the
     # barrel, x from sqrt(15^2 - 0.8^2) to 16mm, so the box is the tool's box.
     ribs = knob.built.part.ribs
-    assert knob.built.tools[(ribs, 0)] == pytest.approx((14, -0.8, 0, 16, 0.8, 15), abs=1e-9)  # the actual tool
+    [tool] = knob.built.tools[(ribs, 0)]
+    assert tool == pytest.approx((14, -0.8, 0, 16, 0.8, 15), abs=1e-9)  # the actual tool
     lo, hi = box(value(knob, "bbox(control_knob.ribs[0])"))
     assert lo == pytest.approx([14, -0.8, 0], abs=1e-6)
     assert hi == pytest.approx([16, 0.8, 15], abs=1e-6)
@@ -180,7 +181,8 @@ def test_bbox_of_the_body_is_the_barrel(knob):
     # The bottom it shares with the ribs counts only inside the barrel's own tool (the revolved section,
     # 15mm round, 16mm tall), so the ribs' tabs beyond 15mm are theirs, not the body's.
     body = knob.built.part.body
-    assert knob.built.tools[(body, None)] == pytest.approx((-15, -15, 0, 15, 15, 16), abs=1e-9)
+    [tool] = knob.built.tools[(body, None)]
+    assert tool == pytest.approx((-15, -15, 0, 15, 15, 16), abs=1e-9)
     lo, hi = box(value(knob, "bbox(control_knob.body)"))
     assert lo == pytest.approx([-15, -15, 0], abs=1e-6)
     assert hi == pytest.approx([15, 15, 16], abs=1e-6)
@@ -270,6 +272,112 @@ def test_bbox_of_a_feature_with_no_tool_whose_faces_are_shared_is_not_defined():
     assert err["code"] == "not-measurable"
     assert err["message"].startswith("halved.split: the box of a split is not defined")
     assert "measure one of its faces" in err["message"]
+
+
+# --- fix round 2: a draft's tag does not make a face shared ----------------------------------------------
+
+
+class Tray(Part):
+    def build(self):
+        from aicad import Draft, Extrude, Sketch, deg
+
+        self.base = Box(40 * mm, 40 * mm, 20 * mm)
+        self.pocket = Extrude(Sketch.rect(20 * mm, 20 * mm).on(self.base.top), 10 * mm, cut=True)
+        self.draft = Draft(self.pocket.side, 10 * deg, neutral=self.pocket.end)  # opens 10deg toward the top
+
+
+def test_bbox_of_a_drafted_pocket_is_its_walls_and_floor():
+    # The drafted walls keep pocket.side and add tray.draft.faces; the draft adds or removes no solid, so its
+    # tag does not make them shared: they count in full, not clipped to the pocket's tool from before the draft
+    # (which collapsed the box to the floor). Each wall leans 10deg out from the floor (z 10mm) to the rim
+    # (z 20mm): 10mm + 10mm tan 10deg = 11.763mm.
+    result = build(Tray())
+    assert result.ok, str(result)
+    reach = 10 + 10 * math.tan(math.radians(10))
+    lo, hi = box(value(result, "bbox(tray.pocket)"))
+    assert lo == pytest.approx([-reach, -reach, 10], abs=1e-6) and hi == pytest.approx([reach, reach, 20], abs=1e-6)
+    (slo, shi), (elo, ehi) = box(value(result, "bbox(tray.pocket.side)")), box(value(result, "bbox(tray.pocket.end)"))
+    assert lo == pytest.approx([min(a, b) for a, b in zip(slo, elo)], abs=1e-9)
+    assert hi == pytest.approx([max(a, b) for a, b in zip(shi, ehi)], abs=1e-9)
+
+
+def test_bbox_of_a_box_drafted_outward_under_a_wider_one():
+    from aicad import Draft, deg
+
+    class Capped(Part):
+        def build(self):
+            self.a = Box(20 * mm, 20 * mm, 10 * mm)
+            self.b = Box(30 * mm, 30 * mm, 10 * mm).on(self.a.top)  # covers a's top
+            self.draft = Draft([self.a.front, self.a.back, self.a.left, self.a.right], -10 * deg,
+                               neutral=self.a.bottom)
+
+    # a's four sides lean out from its bottom to 10mm + 10mm tan 10deg at its top (z 10mm); they are a's
+    # alone (b is wider, so no fuse merged them), whatever the draft's tag
+    result = build(Capped())
+    assert result.ok, str(result)
+    reach = 10 + 10 * math.tan(math.radians(10))
+    lo, hi = box(value(result, "bbox(capped.a)"))
+    assert lo == pytest.approx([-reach, -reach, 0], abs=1e-6) and hi == pytest.approx([reach, reach, 10], abs=1e-6)
+    lo, hi = box(value(result, "bbox(capped.b)"))
+    assert lo == pytest.approx([-15, -15, 10], abs=1e-6) and hi == pytest.approx([15, 15, 20], abs=1e-6)
+
+
+def test_bbox_of_a_feature_a_later_cut_trimmed_shrinks():
+    from aicad import Extrude, Sketch
+
+    class Trimmed(Part):
+        def build(self):
+            self.a = Box(20 * mm, 20 * mm, 10 * mm)
+            self.slot = Extrude(Sketch.rect(10 * mm, 40 * mm).on(self.a.top, offset=(5 * mm, 0 * mm)), 10 * mm,
+                                cut=True)  # removes x 0 to 10mm, all through
+
+    result = build(Trimmed())
+    assert result.ok, str(result)
+    lo, hi = box(value(result, "bbox(trimmed.a)"))
+    assert lo == pytest.approx([-10, -10, 0], abs=1e-6) and hi == pytest.approx([0, 10, 10], abs=1e-6)
+
+
+def test_bbox_of_a_feature_whose_shared_face_a_draft_moved_is_refused():
+    from aicad import Draft, deg
+
+    class Leaning(Part):
+        def build(self):
+            self.a = Box(20 * mm, 20 * mm, 10 * mm)
+            self.b = Box(20 * mm, 20 * mm, 10 * mm).on(self.a.top)
+            self.draft = Draft(self.a.front, -10 * deg, neutral=self.a.bottom)
+
+    # a's and b's fronts are one face 20mm tall; the draft tilts it whole, so a's tool (z 0 to 10mm, as it was
+    # before the draft) cannot say which part of the tilted face is a's: refused, not guessed
+    result = build(Leaning())
+    assert result.ok, str(result)
+    for name, other in (("leaning.a", "leaning.b"), ("leaning.b", "leaning.a")):
+        err = error(result, f"bbox({name})")
+        assert err["code"] == "not-measurable"
+        assert err["message"].startswith(f"{name}: a face it shares with {other} was moved by leaning.draft")
+        assert "measure one of its faces" in err["message"]
+    lo, hi = box(value(result, "bbox(leaning.a.front)"))  # the face itself measures
+    assert lo == pytest.approx([-10, -10 - 20 * math.tan(math.radians(10)), 0], abs=1e-6)
+    assert hi == pytest.approx([10, -10, 20], abs=1e-6)
+    err = error(result, "bbox(leaning.draft)")  # the draft itself keeps its message
+    assert err["message"].startswith("leaning.draft: the box of a draft is not defined")
+
+
+def test_a_holes_keeps_one_box_per_hole():
+    from aicad import Holes
+
+    class Drilled(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 10 * mm)
+            self.holes = Holes(4 * mm, at=[(-12 * mm, 0 * mm), (12 * mm, 0 * mm)], depth=5 * mm).through(self.base.top)
+
+    result = build(Drilled())
+    assert result.ok, str(result)
+    boxes = sorted(result.built.tools[(result.built.part.holes, None)])
+    assert len(boxes) == 2
+    assert boxes[0] == pytest.approx((-14, -2, 5, -10, 2, 10), abs=1e-9)
+    assert boxes[1] == pytest.approx((10, -2, 5, 14, 2, 10), abs=1e-9)
+    lo, hi = box(value(result, "bbox(drilled.holes)"))
+    assert lo == pytest.approx([-14, -2, 5], abs=1e-6) and hi == pytest.approx([14, 2, 10], abs=1e-6)
 
 
 def test_other_measures_of_an_instance_keep_their_message(knob):

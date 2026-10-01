@@ -73,24 +73,25 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
 }
 
 
-# The box of each feature's tool, by `(feature, index)`, while a part's own
-# body is evaluated (`evaluate._own_body` sets it; M2c Task 1 fix round 1):
-# the tight bounds of the placed solid an add fuses or a cut removes, before
-# the boolean, in the part's own frame. `measure`'s `bbox()` of a feature
-# clips a face the feature shares with another to it. None: not recording.
+# The boxes of each feature's tools, by `(feature, index)`, while a part's
+# own body is evaluated (`evaluate._own_body` sets it; M2c Task 1 fix rounds
+# 1 and 2): a tuple of the tight axis-aligned bounds of each placed solid an
+# add fuses or a cut removes, before the boolean, in the part's own frame
+# (one box per tool: a `Holes` with several `at` points under one index has
+# one per hole, not their union). `measure`'s `bbox()` of a feature clips a
+# face the feature shares with another to them. None: not recording.
 tool_boxes: ContextVar[dict | None] = ContextVar("tool_boxes", default=None)
 
 
 def _note_tool(feature: Hashable, index: int | None, shape) -> None:
-    """Add `shape`, one tool of `feature` (instance `index`), to the boxes
-    `tool_boxes` is recording (the union with any earlier tool of the same
-    key: a `Holes` drills several)."""
+    """Add the box of `shape`, one tool of `feature` (instance `index`), to
+    the boxes `tool_boxes` is recording (after any earlier tool of the same
+    key: a `Holes` drills several, each kept as its own box)."""
     boxes = tool_boxes.get()
     if boxes is None:
         return
-    b = _box(shape, optimal=True)
-    old = boxes.get((feature, index))
-    boxes[(feature, index)] = b if old is None else (*map(min, old[:3], b[:3]), *map(max, old[3:], b[3:]))
+    key = (feature, index)
+    boxes[key] = (*boxes.get(key, ()), tuple(_box(shape, optimal=True)))
 
 
 def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, check: bool = True, kind: str | None = None):

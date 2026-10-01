@@ -1,9 +1,19 @@
-"""A printed case for the board in pcb.py. The board sits on four standoffs,
-fastened with M3 screws into heat-set inserts; a lid with a locating lip
-closes the top. Each part is modelled in the pose it prints in."""
+"""An example project: a printed case for the board in pcb.py. The board sits
+on four standoffs, fastened with M3 screws into heat-set inserts; a lid with
+a locating lip closes the top. Each part is modelled in the pose it prints
+in, and the assembly joints them together: the board by its hole pattern,
+the lid by its seat on the rim.
+
+It shows an `Assembly` of three parts, a `Shell` with a pattern of standoffs
+on its floor, ports with hardware, `joint()` with a `turn`, and the `fits`
+and `no_interference` checks. It follows the fdm-enclosures guide
+(`aicad guide fdm-enclosures`), which builds a fuller case: vents, a USB-C
+opening and a ring lip.
+
+    uv run aicad build parts/enclosure.py --root examples/enclosure"""
 from aicad import (
-    M3_HEATSET, Box, Cylinder, Holes, Insert, Length, Part, Shell, fits, insert_hole, mate, min_wall, mm,
-    no_interference,
+    M3_HEATSET, Assembly, Box, Cylinder, Holes, Insert, Length, Part, Shell, deg, fits, insert_hole, joint,
+    min_wall, mm, no_interference,
 )
 from parts.pcb import Pcb, corners
 
@@ -25,14 +35,9 @@ class Case(Part):
         self.body = Box(self.width, self.depth, self.height)
         self.cavity = Shell(self.body.top, self.wall)
         floor = self.cavity.inner(self.body.bottom)
-        for i, at in enumerate(corners(self.hole_dx, self.hole_dy), start=1):
-            post = Cylinder(self.boss_d / 2, self.standoff).on(floor, offset=at)
-            setattr(self, f"standoff{i}", post)
-            setattr(self, f"insert{i}", Holes(*insert_hole(self.insert)).through(post.top))
-        # mate() centres the board on a single face, so a post under its centre
-        # carries the port; the standoffs are level with it.
-        self.center_post = Cylinder(self.boss_d / 2, self.standoff).on(floor)
-        self.port("board_seat", self.center_post.top)
+        self.standoffs = Cylinder(self.boss_d / 2, self.standoff).on(floor).at_each(corners(self.hole_dx, self.hole_dy))
+        self.inserts = Holes(*insert_hole(self.insert)).through(self.standoffs.top)  # one in each standoff
+        self.port("board", self.inserts, hardware=self.insert)  # frame at the pattern centre, n +z
         self.port("rim", self.cavity.rim)
 
     def checks(self):
@@ -56,7 +61,7 @@ class Lid(Part):
         self.port("seat", self.plate.top)  # the face that rests on the case rim
 
 
-class Enclosure(Part):
+class Enclosure(Assembly):
     """Everything is sized from the board: change Pcb and the case follows."""
 
     wall: Length = 2 * mm
@@ -73,11 +78,11 @@ class Enclosure(Part):
             wall=self.wall, standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
         )
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
-        mate(self.case.board_seat, self.pcb.bottom)
-        mate(self.case.rim, self.lid.seat)
+        joint(self.case.board, self.pcb.mount, turn=0 * deg)  # 43 x 23mm fits at 0 or 180deg: say which
+        joint(self.case.rim, self.lid.seat)
 
     def checks(self):
-        yield fits(self.pcb, inside=self.case, margin=2 * mm)
+        yield fits(self.pcb, inside=self.case, margin=2 * mm)  # the standoff tops it rests on are left out
         yield no_interference(self.lid, self.case)
         yield no_interference(self.lid, self.pcb)
 

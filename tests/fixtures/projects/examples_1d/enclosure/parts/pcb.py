@@ -20,6 +20,4 @@ class Pcb(Part):
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
         self.mounting = Holes(clearance(self.bolt), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
-        # The board is fastened by its holes: the port is the hole pattern, on
-        # the underside that rests on the standoffs.
-        self.port("mount", self.mounting, face=self.board.bottom, hardware=self.bolt)
+        self.port("bottom", self.board.bottom)

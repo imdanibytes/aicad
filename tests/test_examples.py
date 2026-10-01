@@ -13,7 +13,7 @@ from aicad.cli import main
 from aicad.kernel.faces import is_valid, plane_normal
 from tests.kernel.invariants import assert_all_faces_tagged
 
-EXAMPLES = Path(__file__).parent.parent / "examples"
+EXAMPLES = Path(__file__).parent / "fixtures" / "projects" / "examples_1d"
 BRACKET = str(EXAMPLES / "wall_bracket.py")
 
 

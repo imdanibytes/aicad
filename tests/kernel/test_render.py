@@ -12,7 +12,7 @@ from aicad import Box, Length, Part, build, mm
 from aicad.errors import AicadError
 from aicad.kernel.render import BACKGROUND, HATCH, RenderedView, render
 
-EXAMPLES = Path(__file__).parents[2] / "examples"
+EXAMPLES = Path(__file__).parents[2] / "tests" / "fixtures" / "projects" / "examples_1d"
 WallBracket = runpy.run_path(str(EXAMPLES / "wall_bracket.py"))["WallBracket"]
 
 

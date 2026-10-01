@@ -26,6 +26,7 @@ from aicad.kernel.tagged import KernelOpError
 from tests.kernel.invariants import assert_tight, max_tolerances, shell_wall_disagreements
 
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
+EXAMPLES = Path(__file__).parent.parent / "examples"
 
 
 def _corners(dx, dy):
@@ -344,13 +345,13 @@ def test_every_corpus_refusal_says_why(name):
 
 
 @pytest.mark.parametrize("project,target", [
-    ("m2a_enclosure", "parts/enclosure.py"), ("m2a_scene", "parts/scene.py:Case"),
-    ("m2a_practice", "parts/sliding_box.py"),
-])
+    (EXAMPLES / "enclosure", "parts/enclosure.py"), (FIXTURES / "m2a_scene", "parts/scene.py:Case"),
+    (FIXTURES / "m2a_practice", "parts/sliding_box.py"),
+], ids=["enclosure", "m2a_scene", "m2a_practice"])
 def test_the_fixture_projects_shells_are_tight(project, target):
     """The M2a fixture projects' shelled parts build and stay tight (the M2b
     fixtures have no shell: their parts are shelled in the corpus above)."""
-    result = build_file(target, root=FIXTURES / project)
+    result = build_file(target, root=project)
     assert result.ok, result.diagnostics
     bodies, stack = [], [result.built]
     while stack:

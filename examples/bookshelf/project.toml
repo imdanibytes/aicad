@@ -1,4 +1,4 @@
-# Furniture, not a print: no process lints, and the parts are pine.
+# Furniture, not a print: no process lints. Each part names its own
+# material: pine for the posts and shelves, plywood for the back.
 [project]
 process = "none"
-material = "pine"

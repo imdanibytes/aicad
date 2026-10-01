@@ -12,6 +12,7 @@ from aicad import Box, Part, build, build_file, mm
 from aicad.kernel.measure_expr import measure
 
 PROJECTS = Path(__file__).parent / "fixtures" / "projects"
+EXAMPLES = Path(__file__).parent.parent / "examples"
 
 
 def _copy(tmp_path_factory, name):
@@ -48,7 +49,9 @@ def gridfinity(practice):
 
 @pytest.fixture(scope="module")
 def bookshelf(tmp_path_factory):
-    return _result(_copy(tmp_path_factory, "m2a_bookshelf"), "parts/bookshelf.py:Bookshelf")
+    root = tmp_path_factory.mktemp("bookshelf") / "bookshelf"
+    shutil.copytree(EXAMPLES / "bookshelf", root, ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__"))
+    return _result(root, "parts/bookshelf.py:Bookshelf")
 
 
 def value(result, expr):

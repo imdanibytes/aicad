@@ -135,11 +135,11 @@ All typical, for a 0.4mm nozzle:
   `Fillet`'s round underside (its r) wider than `[fdm] max_round_top` (5mm)
   draws `potential-overhang` ("round top 12mm across; use a teardrop or
   pointed top"), a `Holes` that wide through an upright wall too. A round
-  underside within it passes only resting on the plate or the part below:
-  a hanging peg, rod or overhanging edge's round warns ("with nothing under
-  it"), as do a bottom-edge round over 5mm and a ball on the bed. A cone
-  (a drill point) is judged by its angle alone. The point's sides sit on
-  45deg: with a stricter `max_overhang`, make it steeper. A connector's
+  underside within it passes only on the plate (a bottom edge's round):
+  above it, it warns ("off the plate": a ball on a post, a peg, rod, bead,
+  overhanging edge's round; `allow()` it with a reason if it prints). A
+  cone (a drill point) is judged by its angle alone. The point's sides sit
+  on 45deg: with a stricter `max_overhang`, make it steeper. A connector's
   opening too: `pointed(10*mm, 5*mm)`, not a flat roof and an `allow()`.
 - **Rounded corners.** `Sketch.rect` and `Box` are square: a rounded
   rectangle is a `Sketch.path` with `.fillet(r)` at each corner and

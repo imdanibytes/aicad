@@ -182,8 +182,12 @@ def test_a_ball_underside_is_flagged():
     assert x.measured.value == pytest.approx(90.0 - math.degrees(math.asin(1 / 10)), abs=1e-3)
 
 
-def test_a_small_ball_underside_is_not_flagged():
-    assert [d for d in overhangs(Ball(r=2 * mm)) if "ball.ball" in d.message] == []
+def test_a_small_ball_on_a_post_is_flagged():
+    # 4mm across, but its lowest line (where it meets the post, 1mm off the
+    # axis) hangs above the plate (harden-2 fix round 2): judged like a planar underside
+    (x,) = [d for d in overhangs(Ball(r=2 * mm)) if "ball.ball" in d.message]
+    assert "round underside 4mm across off the plate; use a chamfer or cone under it" in x.message
+    assert x.measured.value == pytest.approx(90.0 - math.degrees(math.asin(1 / 2)), abs=1e-3)
 
 
 class BallOnThePlate(Part):
@@ -254,9 +258,9 @@ class RoundedDeck(Part):
 
 
 def test_a_round_on_an_overhang_is_flagged_narrow_or_wide():
-    # its lowest line meets the deck's flat underside: nothing is below it
+    # its lowest line meets the deck's flat underside, above the plate
     (narrow,) = [d for d in overhangs(RoundedDeck(r=2 * mm)) if "round.face" in d.message]
-    assert "round underside 2mm across with nothing under it" in narrow.message
+    assert "round underside 2mm across off the plate" in narrow.message
     wide = [d for d in overhangs(RoundedDeck(r=7 * mm)) if "round.face" in d.message]
     assert len(wide) == 1
     assert "round underside 7mm across" in wide[0].message
@@ -313,7 +317,7 @@ def test_max_round_top_reads_from_the_fdm_section(tmp_path):
         load_profile(path)
 
 
-# --- fix round 1: cones, unsupported convex rounds, freeform faces, speed -------------------
+# --- fix round 1: cones, hanging convex rounds, freeform faces, speed ----------------------
 
 
 def turned_plane(turn: float, at=(0.0, 0.0, 0.0)):
@@ -408,27 +412,27 @@ class HangingRing(Part):
 
 @pytest.mark.parametrize("fixture,face,across", [(Peg, "peg.side", 4.8), (Rod, "rod.side", 4.0),
                                                  (HangingRing, "ring.side", 4.0)])
-def test_a_narrow_round_underside_with_nothing_below_it_is_flagged(fixture, face, across):
+def test_a_narrow_round_underside_off_the_plate_is_flagged(fixture, face, across):
     diags = [x for x in overhangs(fixture()) if face in x.message]
     assert len(diags) >= 1, [x.message for x in overhangs(fixture())]
     for x in diags:
         assert x.measured.value == pytest.approx(90.0, abs=1e-3)
-        assert f"round underside {across:g}mm across with nothing under it; use a chamfer or cone under it" in x.message
+        assert f"round underside {across:g}mm across off the plate; use a chamfer or cone under it" in x.message
     assert any(x.location[2] == pytest.approx(18.0 if fixture is not Peg else WALL_H / 2 - 2.4, abs=1e-3)
                for x in diags)  # on the round's lowest line
 
 
 def test_a_round_underside_on_the_plate_follows_the_size_rule():
-    # FilletedFoot's round rests on the plate along its lowest line
+    # FilletedFoot's round lies on the plate along its lowest line
     assert overhangs(FilletedFoot(r=4.9 * mm)) == []
     (x,) = overhangs(FilletedFoot(r=5.1 * mm))
     assert "round underside 5.1mm across; use a chamfer or cone under it" in x.message
-    assert "nothing under it" not in x.message
+    assert "off the plate" not in x.message
 
 
-def test_a_small_ball_on_a_post_rests_on_it():
-    # the 4mm ball's lowest line is where it meets the post: material below it
-    assert [d for d in overhangs(Ball(r=2 * mm)) if "ball.ball" in d.message] == []
+def test_a_small_ball_on_the_plate_passes():
+    # its lowest point is on the plate: a 4mm round underside resting on it
+    assert overhangs(BallOnThePlate(r=2 * mm)) == []
 
 
 def arc_opening():
@@ -541,3 +545,218 @@ def test_many_holes_lint_fast():
     assert diags == [] and elapsed < 0.5, elapsed
     elapsed, diags = _lint_time(evaluate(HoleWall()))
     assert len(diags) == 420 and elapsed < 1.5, elapsed
+
+
+# --- fix round 2: the plate rule, the torus's tube, a sphere's width, tilted faces ----------
+#
+# A convex round underside no wider than `max_round_top` is exempt only when
+# its lowest line lies on the build plate; one hanging above it is judged like
+# a planar underside. Fixtures are turned about the print axis (the evaluated
+# body rotated about z) and the print direction tilted slightly: a verdict
+# must not flip.
+
+
+def rotated(shape, turn: float):
+    """`shape` turned `turn` degrees about the world z axis."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
+
+    t = gp_Trsf()
+    t.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(turn))
+    return BRepBuilderAPI_Transform(shape, t, True).Shape()
+
+
+def tilted(tilt: float, toward: float = 0.0):
+    """+z tilted `tilt` degrees toward the horizontal direction `toward`
+    degrees about z from +x."""
+    t, a = math.radians(tilt), math.radians(toward)
+    return (math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), math.cos(t))
+
+
+def rounds(shape, direction=(0.0, 0.0, 1.0), max_round=5.0):
+    """The rounds the raw reading flags: (width, concave, on_plate, angle)."""
+    from aicad.kernel.lint import overhangs as raw
+
+    return [x for x in raw(shape, direction, 45.0, max_round) if x.width is not None]
+
+
+def verdict(found) -> list:
+    return sorted((round(x.width, 2), x.concave, x.on_plate) for x in found)
+
+
+def body(part):
+    return evaluate(part).local_body.shape
+
+
+class Cove(Part):
+    """A 10mm post under a 40mm deck, the inside corner between them rounded
+    with radius `r`: a concave torus about the print axis, steepest (90deg)
+    where it meets the deck."""
+
+    r: Length = 2 * mm
+
+    def build(self):
+        self.post = Cylinder(5 * mm, 20 * mm)
+        self.deck = Box(40 * mm, 40 * mm, 5 * mm).on(self.post.top)
+        self.cove = Fillet(self.r, edges_between=(self.post.side, self.deck.bottom))
+
+
+class Disc(Part):
+    """A 30mm disc on the plate, its bottom edge rounded with radius `r`: a
+    convex torus about the print axis whose lowest circle lies on the plate."""
+
+    r: Length = 2 * mm
+
+    def build(self):
+        self.disc = Cylinder(15 * mm, 10 * mm)
+        self.round = Fillet(self.r, edges_between=(self.disc.side, self.disc.bottom))
+
+
+class RingOnThePlate(Part):
+    """A ring of 4mm round section, 30mm across, lying on the plate."""
+
+    def build(self):
+        self.plane = Datum.frame(at=(15 * mm, 0 * mm, 2 * mm), normal="-y")
+        self.ring = Revolve(Sketch.circle(2 * mm).on(self.plane), axis="v", offset=-15 * mm)
+
+
+def rounded_box(r: float):
+    """A 30 x 30 x 20mm box on the plate with every edge rounded `r`: its
+    corners are eighths of a sphere (OCCT's corner blend for equal radii)."""
+    from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    box = BRepPrimAPI_MakeBox(gp_Pnt(-15, -15, 0), 30, 30, 20).Shape()
+    fillet = BRepFilletAPI_MakeFillet(box)
+    edges = TopExp_Explorer(box, TopAbs_EDGE)
+    while edges.More():
+        fillet.Add(r, TopoDS.Edge(edges.Current()))
+        edges.Next()
+    return fillet.Shape()
+
+
+# (shape, its expected flagged rounds as (width, concave, on_plate)), widths
+# from the fixtures' numbers: a torus across its tube (a quarter-turn round
+# its radius, a whole tube's underside its diameter), a sphere through its
+# centre (a ball its diameter, a box corner its radius).
+TORI = {
+    "hanging ring": (lambda: body(HangingRing()), [(4.0, False, False)]),
+    "cove r2": (lambda: body(Cove(r=2 * mm)), []),
+    "cove r6": (lambda: body(Cove(r=6 * mm)), [(6.0, True, None)]),
+    "disc r2": (lambda: body(Disc(r=2 * mm)), []),
+    "disc r6": (lambda: body(Disc(r=6 * mm)), [(6.0, False, True)]),
+    "ring on the plate": (lambda: body(RingOnThePlate()), []),
+}
+SPHERES = {
+    "ball r2 on a post": (lambda: body(Ball(r=2 * mm)), [(4.0, False, False)]),
+    "ball r10 on a post": (lambda: body(Ball(r=10 * mm)), [(20.0, False, False)]),
+    "ball r2 on the plate": (lambda: body(BallOnThePlate(r=2 * mm)), []),
+    "dome": (lambda: body(Dome()), [(20.0, True, None)]),
+    "rounded box r4": (lambda: rounded_box(4.0), []),
+}
+
+
+@pytest.mark.parametrize("name", list(TORI) + list(SPHERES))
+def test_a_round_reads_the_same_at_every_turn_about_the_print_axis(name):
+    # Finding 1 (re-review): a torus's tube centre was taken at p's height on
+    # the axis, so about the print axis concave vs convex was float noise.
+    make, expected = {**TORI, **SPHERES}[name]
+    shape = make()
+    angles = set()
+    for turn in range(0, 360, 5):
+        found = rounds(rotated(shape, turn))
+        assert sorted(set(verdict(found))) == expected, (turn, verdict(found))
+        angles |= {round(x.angle, 3) for x in found}
+    assert len(angles) <= 1, angles  # a ball on a post at its steepest, where it meets the post; else 90deg
+
+
+# Tilted 1deg, a line or circle lying on the plate lifts off it (the rounded
+# box's bottom edges, the ring on the plate: see the tests below); a round
+# that faces straight down at one point keeps it on the plate, or off it.
+@pytest.mark.parametrize("name,tilt", [(n, t) for n in list(TORI) + list(SPHERES) for t in (0.01, 1.0)
+                                       if t < 0.1 or n not in ("rounded box r4", "ring on the plate")])
+def test_a_round_reads_the_same_tilted_slightly(name, tilt):
+    make, expected = {**TORI, **SPHERES}[name]
+    shape = make()
+    for turn in (0, 25, 90):
+        for toward in (0.0, 45.0, 200.0):
+            found = rounds(rotated(shape, turn), tilted(tilt, toward))
+            got = sorted({(x.concave, x.on_plate) for x in found})
+            assert got == [(c, p) for _w, c, p in expected], (turn, toward, verdict(found))
+            for x in found:  # the width read across the tilted round moves with the tilt, no more
+                assert x.width == pytest.approx(expected[0][0], rel=0.02), (turn, toward, verdict(found))
+
+
+def test_a_rounded_box_corner_reads_its_radius_like_the_edges_beside_it():
+    # Finding 4: the corner's eighth of a sphere read r*sqrt(2) (its hull's
+    # diameter seen from above), so it warned while its edges (r) passed.
+    assert rounds(rounded_box(4.0)) == []
+    found = rounds(rounded_box(4.0), max_round=3.9)
+    assert len(found) == 8  # four bottom edges, four bottom corners
+    assert all(x.width == pytest.approx(4.0, abs=1e-3) and x.concave is False and x.on_plate for x in found)
+
+
+@pytest.mark.parametrize("turn", range(0, 360, 15))
+def test_a_ring_lying_on_the_plate_tilted_lifts_off_it(turn):
+    # Tilted 1deg, it touches the plate at one point; it faces straight down
+    # there and at a point on the inner side of its tube, 2 x 15mm x sin(1deg)
+    # (0.52mm) up: its lowest line is both, so it hangs, whichever the climb finds.
+    shape = rotated(body(RingOnThePlate()), turn)
+    for toward in (0.0, 45.0, 200.0):
+        found = rounds(shape, tilted(1.0, toward))
+        assert found and all(x.on_plate is False and x.width == pytest.approx(4.0, rel=0.02) for x in found)
+        assert rounds(shape, tilted(0.01, toward)) == []  # 0.005mm up: still on the plate
+
+
+class Bead(Part):
+    """A 4mm round bead along an upright wall, 20mm up, its axis `out` from
+    the wall's front face: 0 half-embedded, 1.9mm just into it (it must
+    overlap to fuse), reaching 3.9mm out from the wall."""
+
+    out: Length = 0 * mm
+
+    def build(self):
+        self.wall = Box(60 * mm, 4 * mm, WALL_H * mm)
+        self.plane = Datum.frame(at=(-25 * mm, -2 * mm - self.out, 20 * mm), normal="+x")
+        self.bead = Extrude(Sketch.circle(2 * mm).on(self.plane), 50 * mm)
+
+
+@pytest.mark.parametrize("out,across", [(0.0, 2.0), (1.9, 3.9)])
+def test_a_bead_along_a_wall_is_flagged_embedded_or_touching(out, across):
+    # Finding 3: a probe landing ON the wall counted as support, so a bead
+    # half in the wall passed while the same bead touching it warned. Its
+    # lowest line hangs above the plate either way.
+    diags = [x for x in overhangs(Bead(out=out * mm)) if "bead" in x.message]
+    assert diags, [x.message for x in overhangs(Bead(out=out * mm))]
+    for x in diags:
+        assert x.measured.value == pytest.approx(90.0, abs=1e-3)
+        assert f"round underside {across:g}mm across off the plate" in x.message
+        assert x.location[2] == pytest.approx(18.0, abs=1e-3)
+
+
+class Wedge(Part):
+    """A block on the plate whose front underside rises from the plate at
+    `rise` from horizontal: a planar face touching the plate along one edge."""
+
+    rise: Angle = 20 * deg
+
+    def build(self):
+        run = 10.0 / math.tan(math.radians(self.rise.value))
+        side = (Sketch.path(start=(0 * mm, 0 * mm)).line_to((20 * mm, 0 * mm)).line_to(((20 + run) * mm, 10 * mm))
+                .line_to(((20 + run) * mm, 20 * mm)).line_to((0 * mm, 20 * mm)).close())
+        self.plane = Datum.frame(normal="-y")
+        self.block = Extrude(side.on(self.plane), 20 * mm)
+
+
+def test_a_tilted_face_rising_from_the_plate_is_judged():
+    # Finding 7: a planar face was skipped when its lowest point was on the
+    # plate, so a 70deg underside rising from it passed; only a face lying on
+    # the plate is skipped now.
+    (x,) = overhangs(Wedge(rise=20 * deg))
+    assert x.measured.value == pytest.approx(70.0, abs=1e-6)
+    assert overhangs(Wedge(rise=45 * deg)) == []  # at the limit
+    assert overhangs(Wedge(rise=60 * deg)) == []

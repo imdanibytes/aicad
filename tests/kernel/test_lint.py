@@ -187,9 +187,9 @@ def test_overhang_curved_face_is_sampled_and_a_hanging_round_is_flagged():
     # Friction 21: a curved face is sampled across, not read at its mid-UV
     # normal (45deg here). The round's lower edge meets the flat underside at
     # 90deg. It is 2mm across, under `max_round_top` (5mm), but a round
-    # underside prints only resting on the plate or material below, and this
-    # one's lowest line hangs off the deck's edge (harden-2 fix round 1): it
-    # is flagged at 90deg, at its bottom, at any limit.
+    # underside prints only on the plate, and this one's lowest line hangs
+    # off the deck's edge (harden-2 fix rounds 1 and 2): it is flagged at
+    # 90deg, at its bottom, at any limit.
     part = RoundedBridge()
     built = evaluate(part)
     rounded = [k.face for k in built.faces(part.round.faces)]
@@ -200,7 +200,7 @@ def test_overhang_curved_face_is_sampled_and_a_hanging_round_is_flagged():
         assert [d for d in diags if "round.face" not in d.message], "the flat deck underside still overhangs"
         found = [d for d in diags if "round.face" in d.message]
         assert found and all(d.measured.value == pytest.approx(90.0, abs=1e-3) for d in found)
-        assert all("round underside 2mm across with nothing under it" in d.message for d in found)
+        assert all("round underside 2mm across off the plate" in d.message for d in found)
         assert all(d.location[2] == pytest.approx(lo, abs=1e-6) and hi > lo for d in found)  # at the round's bottom
 
 

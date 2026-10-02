@@ -33,7 +33,8 @@ BEARING_608 = Bearing(name="BEARING_608", bore=8 * mm, od=22 * mm, width=7 * mm)
 # USB Type-C (M2d Task 3), typical values: the receptacle's opening is 8.94 x 3.26mm (the USB Type-C
 # specification's receptacle); a plug's tip about 8.25 x 2.40mm, inserted about 6.65mm; its overmold about 11 to
 # 13 x 6 to 8mm (the M2d research, docs/superpowers/research/2026-10-01-construction-conventions.md §6), taken
-# here as 12.4 x 6.5mm and 20mm long. A datasheet's numbers go in a `Connector(...)` of their own.
+# here as 12.4 x 6.5mm and 20mm long; its mouth within 1mm of the outside (`max_recess`, the default: the research's
+# "socket near flush", "within about 1 mm"). A datasheet's numbers go in a `Connector(...)` of their own.
 USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.25 * mm, tip_h=2.40 * mm,
                   tip_length=6.65 * mm, overmold_w=12.4 * mm, overmold_h=6.5 * mm, overmold_length=20 * mm,
                   typical=True)

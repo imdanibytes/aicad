@@ -66,9 +66,12 @@ TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; exp
              "no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat")
 
 
-PLUG_HEAD = "Plug(connector=USB_C, clearance=0.3mm, point=0mm)  (aicad.kits.electronics; a Tool)"
+PLUG_HEAD = ("Plug(connector=USB_C, clearance=0.3mm, point=0mm, counterbore=0mm)  (aicad.kits.electronics; "
+             "a Tool)")
 PLUG_NOTE = ("a plug's clearance envelope: the tip (grown by clearance per side) from the tip face at its origin back "
              "along -z, the overmold behind it (grown by clearance too); point gives each box's top a 45deg roof; "
+             "counterbore runs the overmold that far over the tip (USB_C.tip_length: up to the socket's mouth, "
+             "a counterbore of the outside); "
              "port tip (n +z, into the socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the "
              "opening-too-small lint sweeps along")
 

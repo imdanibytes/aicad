@@ -1408,20 +1408,26 @@ def _own_body(part: Part) -> LocalBody:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     finally:
         tool_boxes.reset(token)
-    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools))
+    ported = {id(port.ref.node) for port in part.ports.values()
+              if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
+    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported))
 
 
-def _shared_tool_solids(body: TaggedShape | None, tools: dict) -> dict:
+def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
     """`tools` with a tool's solid (`ToolBox.solid`) kept only where
     `bbox()` can clip to it: for a `(feature, index)` some face of the
     final `body` carries together with a tag of another feature or instance
     that has tools (what `measure_expr._contribution` calls shared). The
     others keep just their box, so neither memory nor the cache holds a
-    solid nothing will clip to (harden 3)."""
+    solid nothing will clip to (harden 3). A feature whose face carries a
+    face port (`ported`: the features' ids) keeps its solids too: the
+    `port-obstructed` lint grids the port's face on the tool's own outline
+    (a round pocket's floor is its circle, not its box; M2d Task 5 fix
+    round 1)."""
     if not any(box.solid is not None for boxes in tools.values() for box in boxes):
         return tools
     solid = {feature for feature, _ in tools}
-    shared: set = set()
+    shared: set = {key for key in tools if id(key[0]) in ported}
     for tags in ([] if body is None else body.table.faces.values()):
         keys = {(t.feature, t.index) for t in tags if t.feature in solid}
         if len(keys) > 1:

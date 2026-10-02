@@ -95,3 +95,57 @@ def test_aicad_catalog_usb_lists_usb_c_marked_typical(capsys):
     assert main(["catalog", "usb"], supervise=False) == 0
     [line] = [x for x in capsys.readouterr().out.splitlines() if "USB_C" in x]
     assert line.startswith("connector USB_C") and "typical" in line and "socket_w=8.94mm" in line
+
+
+# --- fix round 1 (M2d Task 5): how far a socket's mouth may sit inside a wall, and the counterbore ---------------
+
+
+def test_a_connector_carries_its_typical_maximum_mouth_recess():
+    # the research (§6): the socket's face flush with, or within about 1mm of, the outer wall
+    assert USB_C.max_recess == 1 * mm
+    mine = Connector("JST_XH", 7 * mm, 5 * mm, 6 * mm, 4 * mm, 5 * mm, 9 * mm, 7 * mm, 10 * mm)
+    assert mine.max_recess == 1 * mm
+    assert Connector("X", 7 * mm, 5 * mm, 6 * mm, 4 * mm, 5 * mm, 9 * mm, 7 * mm, 10 * mm,
+                     max_recess=0.5 * mm).max_recess == 0.5 * mm
+
+
+@pytest.mark.parametrize("clearance", [0.0, 0.3])
+def test_a_counterbored_plug_runs_its_overmold_up_to_the_mouth(clearance):
+    # the overmold's box (grown by the clearance) runs from the tip face back over the tip and the overmold:
+    # one prism, the tip inside it
+    built = evaluate(Plug(clearance=clearance * mm, counterbore=USB_C.tip_length))
+    ow, oh, olength = OVERMOLD
+    expected = (ow + 2 * clearance) * (oh + 2 * clearance) * (TIP[2] + olength)
+    assert vol(built.body.shape) == pytest.approx(expected, rel=1e-9)
+    b = bounds(built.body.shape)
+    assert b[5] == pytest.approx(0.0, abs=1e-6) and b[2] == pytest.approx(-(6.65 + 20), abs=1e-6)
+
+
+def test_a_counterbored_plugs_tip_port_is_unchanged():
+    plug = Plug(counterbore=USB_C.tip_length, point=1 * mm)
+    built = evaluate(plug)
+    frame = port_frame(built, plug.ports["tip"])
+    assert frame.origin == pytest.approx((0, 0, 0), abs=1e-9)
+    assert frame.n == pytest.approx((0, 0, 1), abs=1e-12)
+    # the overmold's box keeps the plug's 1mm roof; the counterbore, cut into a wall, a full 45deg point (half its
+    # width high), so its top is no bridge; the tip (its roof 1.5 + 1mm high) lies inside it
+    ow, oh = OVERMOLD[0] + 0.6, OVERMOLD[1] + 0.6
+    expected = (ow * oh * OVERMOLD[2] + roof(ow, 1.0, OVERMOLD[2])
+                + ow * oh * TIP[2] + roof(ow, ow / 2, TIP[2]))
+    assert vol(built.body.shape) == pytest.approx(expected, rel=1e-9)
+
+
+def test_a_partial_counterbore_runs_the_overmold_that_far_over_the_tip():
+    built = evaluate(Plug(clearance=0 * mm, counterbore=4 * mm))
+    w, h, length = TIP
+    ow, oh, olength = OVERMOLD
+    expected = w * h * (length - 4) + ow * oh * (olength + 4)
+    assert vol(built.body.shape) == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("depth", [-1.0, 7.0])
+def test_a_counterbore_outside_the_tip_is_refused(depth):
+    from aicad import build
+
+    [d] = build(Plug(counterbore=depth * mm)).diagnostics
+    assert d.code == "bad-feature-args" and "6.65mm" in d.message

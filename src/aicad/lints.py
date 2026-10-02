@@ -105,9 +105,12 @@ for _info in (
         "every other part but its host (after cuts): an overlap over max(1e-3mm³, the boolean noise floor), "
         "and where along the approach it starts and ends (measured: its length); and a connector's plug that "
         "cuts its opening but seats deeper than its tip's insertion length from the part's outer face, so the "
-        "overmold must enter the wall (measured: how far), naming the overmold size cut and the typical range",
+        "overmold must enter the wall (measured: how far), naming the overmold size cut and the typical range; "
+        "and a socket's mouth deeper behind the outer face (or a counterboring plug's overmold front) than the "
+        "connector's max_recess (USB_C: 1mm, typical) or the part's min_wall where larger (measured: the recess)",
         "cut the opening with the tool (Cut(self.case, by=self.plug)), through the whole wall, and bring the "
-        "seat within the plug's insertion length of the outer face",
+        "mouth within about 1mm of the outside: thin the wall from inside round the socket, or counterbore the "
+        "outside (Plug(connector=USB_C, counterbore=USB_C.tip_length))",
     ),
 ):
     register(_info)

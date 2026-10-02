@@ -11,7 +11,18 @@ by `clearance` on each side) from the tip face at its origin back along
 its own -z for the tip's insertion length, then the overmold box behind it
 (the connector's overmold, grown by `clearance` on each side too: it is
 the part that must clear the wall's outside). With `point > 0`, each box's top (+y) gains a 45deg roof
-of that height, so the opening it cuts prints without support. Port `tip`
+of that height, so the opening it cuts prints without support. With
+`counterbore > 0` the overmold's box runs on that far over the tip, toward
+the tip face: cut from a case, it counterbores the outside with the
+overmold's outline. `counterbore=USB_C.tip_length` runs it up to the
+socket's mouth, so a socket deep in the wall (a board flush with its edge,
+0.5mm from the inner wall) is reached by the overmold, and no thin web is
+left in front of it:
+
+    self.plug = Plug(connector=USB_C, counterbore=USB_C.tip_length)
+
+With `point > 0` the counterbore's roof is a full 45deg point (half its
+width high), since it is cut into the wall. Port `tip`
 is the tip face (n +z, into the socket), carrying the connector as its
 hardware; `approach` is `"-z"`: the plug leaves its seat backwards, which
 the `opening-too-small` lint sweeps along.
@@ -34,6 +45,7 @@ class Plug(Tool):
     connector: Connector = USB_C
     clearance: Length = 0.3 * mm  # per side, on the tip and the overmold
     point: Length = 0 * mm  # the height of a 45deg roof on each box's top; 0: none
+    counterbore: Length = 0 * mm  # how far the overmold's box runs on over the tip; its tip_length: to the mouth
     approach = "-z"
 
     def build(self):
@@ -55,13 +67,23 @@ class Plug(Tool):
         self.overmold_base = Datum.frame(at=(0 * mm, 0 * mm, -(c.tip_length + c.overmold_length)))
         self.overmold = Extrude(self._section(over_w, over_h).on(self.overmold_base),
                                 c.overmold_length)
+        if self.counterbore < 0 * mm or self.counterbore > c.tip_length:
+            raise ModelError(
+                f"counterbore must be from 0mm to the tip's length ({c.tip_length}: up to the socket's mouth), "
+                f"got {self.counterbore}", path=self.path, code="bad-feature-args", source=source,
+            )
+        if self.counterbore > 0 * mm:  # the overmold's outline on over the tip, toward the tip face
+            # cut into the wall, its roof (with point > 0) is a full 45deg point: a flat top there is a bridge
+            roof = over_w / 2 if self.point > 0 * mm else 0 * mm
+            self.counterbore_box = Extrude(self._section(over_w, over_h, roof).on(self.tip_base), self.counterbore)
         self.port("tip", self.tip_box.end, hardware=c)
 
-    def _section(self, w, h) -> Sketch:
-        """A `w` x `h` rectangle about the origin, with a 45deg roof `point` high on its +v (top) edge."""
-        if self.point <= 0 * mm:
+    def _section(self, w, h, point=None) -> Sketch:
+        """A `w` x `h` rectangle about the origin, with a 45deg roof `point` (default: the plug's) high on its +v
+        (top) edge."""
+        p = self.point if point is None else point
+        if p <= 0 * mm:
             return Sketch.rect(w, h)
-        p = self.point
         top = [(w / 2 - p, h / 2 + p), (-w / 2 + p, h / 2 + p)]
         if 2 * p >= w:  # the roof closes: a full point
             top = [(0 * mm, h / 2 + p)]

@@ -363,12 +363,13 @@ class Box_(Assembly):
     gap = 7.5
     opening = True
     cut = False
+    counterbore = 0.0
 
     def build(self):
         self.pcb = Board()
         x = -30 - self.gap - self.t / 2
         self.wall = type("Wall", (Wall,), {"t": self.t, "opening": self.opening})().at(x * mm, 0 * mm, -7 * mm)
-        self.plug = Plug()
+        self.plug = Plug(counterbore=self.counterbore * mm)
         joint(self.pcb.usb, self.plug.tip)
         if self.cut:
             self.opening_cut = Cut(self.wall, by=self.plug)
@@ -681,3 +682,126 @@ def test_a_forward_with_the_child_turned_90deg_is_square_to_neither_threshold():
     # world down lies along the child's top face (theta 90deg: not in 10..80 or over 100), so the
     # spec's thresholds leave it silent; it is not the pull-off the flipped case is
     assert _mounted(90) == []
+
+
+# --- port-obstructed on a pocket's floor (M2d Task 5 fix round 1) ------------------------------------
+# A pocket's floor is gridded on its own outline (the circle, the hexagon, the slot), never on its tool's
+# square box: the base round the pocket stands on the box's corners, not on the floor.
+
+
+class PocketBlock(Part):
+    """A 40 x 40 x 12mm block with a 7mm deep pocket cut in its top, the port on the pocket's floor; `pin`
+    stands a 5mm tall pin of radius `pin[1]` at `pin[0]` along u on the floor."""
+
+    process = "fdm"
+    shape = "round"
+    pin = None
+
+    def build(self):
+        self.base = Box(40 * mm, 40 * mm, 12 * mm)
+        profile = {"round": Sketch.circle(10.95 * mm),  # a 608's 22mm less a 0.1mm press
+                   "hex": Sketch.polygon(6, across_flats=20 * mm),
+                   "slot": Sketch.slot(24 * mm, 10 * mm)}[self.shape]
+        self.pocket = Extrude(profile.on(self.base.top), 7 * mm, cut=True)
+        if self.pin is not None:
+            at, r = self.pin
+            self.peg = Extrude(Sketch.circle(r * mm).on(self.pocket.end, offset=(at * mm, 0 * mm)), 5 * mm)
+        self.port("seat", self.pocket.end, load="down")
+
+
+class Ring(Part):
+    """A 608 as a 22mm ring, 7mm wide, with its 8mm bore."""
+
+    process = "none"
+    material = "steel"
+
+    def build(self):
+        self.ring = Extrude(Sketch.circle(11 * mm), 7 * mm)
+        self.bore = Holes(8 * mm).through(self.ring.end)
+        self.port("face", self.ring.start)
+
+
+def pocket_block(**attrs) -> Part:
+    return type("PocketBlock", (PocketBlock,), attrs)()
+
+
+class Seated(Assembly):
+    block_attrs: dict = {}
+
+    def build(self):
+        self.block = pocket_block(**self.block_attrs)
+        self.bearing = Ring()
+        joint(self.block.seat, self.bearing.face)
+
+
+@pytest.mark.parametrize("shape", ["round", "hex", "slot"])
+def test_a_pockets_floor_is_its_own_outline_not_its_tools_box(shape):
+    assert of(build(pocket_block(shape=shape)), "port-obstructed") == []
+
+
+@pytest.mark.parametrize("shape", ["round", "hex", "slot"])
+def test_a_pockets_floor_with_its_mate_jointed_is_silent(shape):
+    seated = type("Seated", (Seated,), {"block_attrs": {"shape": shape}})()
+    assert of(build(seated), "port-obstructed") == []
+
+
+def test_a_pin_inside_a_round_pocket_under_the_bearing_fires():
+    # a 2mm pin 6mm off centre stands under the ring (4..11mm from the axis): the bearing would cut it. Its
+    # share is measured on the circle: pi·2² / (pi·10.95²) = 3.3%, not on the box round it (2.6%).
+    seated = type("Seated", (Seated,), {"block_attrs": {"pin": (6, 2)}})()
+    [d] = of(build(seated), "port-obstructed")
+    assert d.message.startswith("seated.block.seat is on pocket.end, but peg stands on ")
+    pct = float(re.search(r"stands on (\d+(?:\.\d+)?)% of it", d.message).group(1))
+    assert pct == pytest.approx(100 * 2 ** 2 / 10.95 ** 2, abs=0.1)
+
+
+def test_a_pin_merged_with_the_pockets_wall_fires_with_nothing_jointed():
+    # a 3mm pin 9mm off centre runs into the wall (9 + 3 > 10.95): not an island, not an edge band
+    [d] = of(build(pocket_block(pin=(9, 3))), "port-obstructed")
+    assert d.message.startswith("pocket_block.seat is on pocket.end, but peg stands on ")
+
+
+# --- opening-too-small: the socket's mouth within about 1mm of the outside (M2d Task 5 fix round 1) -------------
+# The wall's inner face is `gap` mm out from the mouth (negative: behind it), so the mouth sits gap + t inside
+# the outer face. The limit is the connector's max_recess (USB_C: 1mm, typical), or the printer's min_wall where
+# that is larger: a web thinned in front of the socket is as close as a printed wall comes.
+
+
+def test_a_mouth_deeper_than_its_connectors_max_recess_fires():
+    # 0.5mm out, a 2mm wall: the mouth 2.5mm inside; the tip (6.65mm) enters only 6.65 - 2.5 = 4.15mm when a
+    # cable's overmold stops on the wall
+    [d] = of(build(box(gap=0.5, opening=False, cut=True)), "opening-too-small")
+    _level([d], "opening-too-small")
+    assert d.path == "box.plug"
+    assert d.message.startswith("box.plug (USB_C plug) seats 2.50mm inside box.wall's outer face: the plug's tip "
+                                "enters only 4.15mm of its 6.65mm")
+    assert "the mouth must be within about 1.00mm of the outside (USB_C's max_recess, typical)" in d.message
+    assert "counterbore=USB_C.tip_length" in d.message
+    assert d.measured.value == pytest.approx(2.5)
+    assert d.expected.value.value == pytest.approx(1.0)
+
+
+def test_a_mouth_within_its_max_recess_does_not_fire():
+    assert of(build(box(gap=-1.0, opening=False, cut=True)), "opening-too-small") == []  # 1mm inside
+
+
+@pytest.mark.parametrize(("gap", "fires"), [(-0.8, False), (-0.7, True)])
+def test_a_web_at_the_printers_min_wall_is_close_enough(gap, fires):
+    # min_wall 1.2mm: a mouth 1.2mm inside passes (the web left in front of it prints), 1.3mm does not
+    profile = Profile(min_wall=1.2 * mm)
+    diags = of(build(box(gap=gap, opening=False, cut=True), profile), "opening-too-small")
+    if not fires:
+        assert diags == []
+        return
+    [d] = diags
+    assert d.message.startswith("box.plug (USB_C plug) seats 1.30mm inside box.wall's outer face")
+    assert "within about 1.20mm of the outside (box.wall's min_wall, the thinnest wall it prints)" in d.message
+
+
+def test_a_counterbored_plug_seats_a_mouth_deep_in_the_wall():
+    # the mouth 2.5mm inside a 2mm wall, as a board flush with its edge sits 0.5mm from the inner wall: the
+    # counterbore cuts the overmold's outline in to the mouth, so nothing is left in front of the socket
+    result = build(box(gap=0.5, opening=False, cut=True, counterbore=6.65))
+    assert result.ok, str(result)
+    assert of(result, "opening-too-small") == []
+    assert of(result, "thin-wall") == []

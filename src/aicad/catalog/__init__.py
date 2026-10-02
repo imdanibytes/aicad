@@ -83,7 +83,8 @@ class Connector:
     """A cable connector (M2d): the socket's opening (`socket_w` x
     `socket_h`), the plug's tip that enters it (`tip_w` x `tip_h`, inserted
     `tip_length`) and the overmold behind the tip (`overmold_w` x
-    `overmold_h`, `overmold_length` long). The catalog's values are typical
+    `overmold_h`, `overmold_length` long), and `max_recess`, how far the
+    socket's mouth may sit behind the outside (1mm, typical). The catalog's values are typical
     (`typical`); `Connector(...)` takes a datasheet's numbers. A `Plug`
     (`aicad.kits.electronics`) is the clearance envelope it cuts."""
 
@@ -97,15 +98,19 @@ class Connector:
     overmold_h: Quantity
     overmold_length: Quantity
     typical: bool = False  # the values are typical ones, not one maker's datasheet
+    # how far the socket's mouth may sit behind the outer face of the wall in front of it (typical: the M2d
+    # research §6, "flush with, or just short of" the outside, "within about 1 mm"): a cable's overmold stops
+    # on the wall, so a deeper mouth leaves the plug short of its seat. The `opening-too-small` lint reads it.
+    max_recess: Quantity = 1 * mm
     kind: str = field(default="connector", init=False, repr=False)
     # Words `lookup()` also matches.
     aliases: ClassVar[tuple[str, ...]] = ("connector", "plug", "socket", "receptacle", "usb-c", "type-c")
 
     def __post_init__(self):
         for name in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length", "overmold_w", "overmold_h",
-                     "overmold_length"):
+                     "overmold_length", "max_recess"):
             value = require(getattr(self, name), "length", f"Connector {name}")
-            if value.value <= 0:
+            if value.value < 0 or (value.value == 0 and name != "max_recess"):  # a mouth may have to be flush
                 raise CatalogError(f"Connector {name} must be positive, got {value}", code="bad-feature-args")
 
     def __str__(self) -> str:

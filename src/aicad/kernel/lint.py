@@ -94,7 +94,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
         diags += [_placed(d, node) for d in found]
     diags += _port_lints(built, profile)
-    diags += _openings(built)
+    diags += _openings(built, profile)
     diags += _unused_ports(built)
     diags += _evaluation_notes(built)
     return diags
@@ -1453,7 +1453,11 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     now) is gridded 25 x 25 by cell centres; each point offset 1e-3mm
     along +n and -n is classified against the body: material on both sides
     is covered. Only points inside another feature's tool box can be
-    covered (that box is what stands there), so only those are classified.
+    covered (that box is what stands there), so only those are classified;
+    and only points on the face the port's feature made (`_OwnOutline`:
+    within its own tools, so a round pocket's floor is its circle, not the
+    square box round it). On a cut's floor, features before the cut stand
+    nowhere: it removed them there (M2d Task 5 fix round 1).
     The outline's area is the face's area now plus the covered area.
 
     Of the covered cells, these do not count: when parts are joined to the
@@ -1492,8 +1496,13 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     if not rects:
         return []
     others = [(key, box) for key, bs in node.tools.items() if key[0] is not tag.feature for box in bs]
+    if getattr(tag.feature, "cut", False) is True:  # a cut's floor: what stood there before it was cut away
+        timeline = {id(f): k for k, f in enumerate(node.part.features)}
+        at = timeline.get(id(tag.feature), -1)
+        others = [(key, box) for key, box in others if timeline.get(id(key[0]), at + 1) > at]
     shape = node.local_body.shape
     classifier = None
+    mine = _OwnOutline(boxes)
     regions = []
     for lo, hi in rects:
         region = _Region(lo, hi, u, v, n, w0)
@@ -1502,7 +1511,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
                 p = region.point(i, j)
                 above = region.side(p, 1)
                 holders = [key for key, box in others if _inside_box(above, box)]
-                if not holders:
+                if not holders or not mine.holds(region, p):
                     continue
                 classifier = classifier or _Classifier(shape)
                 if classifier.inside(above) and classifier.inside(region.side(p, -1)):
@@ -1532,7 +1541,7 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     joined = f"{cutters[0].part.path}, joined here, cuts" if cutters else "a part joined here would cut"
     # The grid decides; the share the message gives is measured exactly: the material in a thin slab
     # just over each piece of the outline, as an area.
-    exact = [_standing_area(shape, u, v, n, r.lo, r.hi, w0, port) for r in regions]
+    exact = [_standing_area(shape, u, v, n, r.lo, r.hi, w0, port, mine.solids) for r in regions]
     share = covered_area
     if all(x is not None for x in exact):
         share = sum(exact)
@@ -1554,20 +1563,66 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
                        location=location, flags=frozenset(flags))]
 
 
+class _OwnOutline:
+    """The port feature's own tools, which bound the face it made: a sample
+    point of the outline counts only if it lies on that face's footprint,
+    within a tool (a round pocket's floor is its circle, not the square
+    box round it). A tool kept as a solid (`ToolBox.solid`: a circle, a
+    hexagon, a slot, a revolve) holds a point when the point offset
+    either way along the face's normal is inside it (a cut's tool lies
+    over its floor, an add's under its end); a box-shaped tool holds what
+    its box holds. No tools: every point."""
+
+    def __init__(self, boxes):
+        self.boxes = list(boxes)
+        self.solids = [box.solid for box in self.boxes if getattr(box, "solid", None) is not None]
+        self._classifiers: dict = {}
+
+    def holds(self, region: "_Region", p: Vec) -> bool:
+        if not self.boxes or not self.solids:
+            return True
+        for box in self.boxes:
+            solid = getattr(box, "solid", None)
+            if solid is None:
+                if _inside_box(p, box):
+                    return True
+                continue
+            if not _inside_box(p, box, 1e-3):
+                continue
+            c = self._classifiers.get(id(solid)) or self._classifiers.setdefault(id(solid), _Classifier(solid))
+            if c.inside(region.side(p, 1)) or c.inside(region.side(p, -1)):
+                return True
+        return False
+
+
 _SLAB = 1e-2  # mm: the slab over a port face whose material, divided by this, is the area standing on it
 
 
-def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature) -> float | None:
+def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, solids=()) -> float | None:
     """The area of `shape`'s material standing on the rectangle `lo`..`hi`
     (in (u, v)) of the plane n.p = w0: its volume within a `_SLAB`-thick
     slab just over the plane, over the slab's thickness (exact for walls
-    square to the plane). None if the boolean fails (the grid's figure
-    stands)."""
+    square to the plane). With the port feature's tool `solids`, only what
+    stands within them counts (the face's own outline, as the grid clips
+    it): each solid as it lies (a cut's tool, over its floor) or moved
+    `_SLAB` along n (an add's tool, under its end), whichever holds more.
+    None if the boolean fails (the grid's figure stands)."""
     origin = tuple(lo[0] * a + lo[1] * b + w0 * c for a, b, c in zip(u, v, n))
     try:
         slab = BRepPrimAPI_MakeBox(gp_Ax2(gp_Pnt(*origin), gp_Dir(*n), gp_Dir(*u)), hi[0] - lo[0], hi[1] - lo[1],
                                    _SLAB).Shape()
-        return _overlap(shape, slab, feature) / _SLAB
+        if not solids:
+            return _overlap(shape, slab, feature) / _SLAB
+        with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+            common = _done(BRepAlgoAPI_Common(shape, slab), feature, "overlap")
+        if not faces_of(common):
+            return 0.0
+        up = gp_Trsf()
+        up.SetTranslation(gp_Vec(*(_SLAB * c for c in n)))
+        total = 0.0
+        for solid in solids:
+            total += max(_overlap(common, solid, feature), _overlap(common, solid.Moved(TopLoc_Location(up)), feature))
+        return total / _SLAB
     except Exception:  # measuring only: the grid's figure stands
         return None
 
@@ -1730,14 +1785,14 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
 # --- opening-too-small (M2d Task 3) -------------------------------------------------------------------
 
 
-def _openings(built: Built) -> list[Diagnostic]:
+def _openings(built: Built, profile: Profile) -> list[Diagnostic]:
     """`opening-too-small` for every placed `Tool` with an `approach`, in
     each assembly of the tree, in tree order."""
     diags = []
     for node in _walk(built):
         for child in node.children.values():
             if child.part.kind == "tool" and child.body is not None and approach_of(child.part) is not None:
-                diags += _opening(node, child)
+                diags += _opening(node, child, profile)
     return diags
 
 
@@ -1764,7 +1819,7 @@ def _hosts(assembly: Part, tool: Part) -> set[int]:
     return out
 
 
-def _opening(asm: Built, tool: Built) -> list[Diagnostic]:
+def _opening(asm: Built, tool: Built, profile: Profile) -> list[Diagnostic]:
     """The tool's placed body swept out along its approach (in the world)
     by the assembly's diagonal, against every other part's placed body
     (after cuts) but its host's: each overlap over max(1e-3mm³, the boolean
@@ -1801,22 +1856,31 @@ def _opening(asm: Built, tool: Built) -> list[Diagnostic]:
             b = _tight_bounds(common, loc)
             diags.append(_opening_diag(asm.part, part, node.part, a, b[2] - seat_w, b[5] - seat_w))
             hit.add(id(node))
-        diags += _overmold_inside(asm, tool, loc, seat_w, hit)
+        diags += _overmold_inside(asm, tool, loc, seat_w, hit, profile)
     return diags
 
 
-def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set) -> list[Diagnostic]:
+def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set, profile: Profile) -> list[Diagnostic]:
     """For a connector's plug that cuts a part (`Cut(..., by=plug)`) and
     clears it: the part's outer face, along the approach from the seat, is
     where the plug's body leaves the part's material as modelled (before
     the cut). Deeper than the tip's insertion length, the overmold must
     enter the wall; the opening fits this plug's overmold, but cables'
-    overmolds vary, so it warns, naming the size cut and the typical
-    range."""
+    overmolds vary, so it warns, naming the size cut and the typical range.
+
+    And the mouth's recess (M2d Task 5 fix round 1): where a cable's
+    overmold stops, the outer face or, for a plug that counterbores
+    (`counterbore`), the front of its overmold's box, whichever is nearer
+    the mouth. Deeper than the connector's `max_recess` (typical: about
+    1mm), or than the part's `min_wall` where that is larger (a web thinned
+    in front of the socket prints no thinner), it warns: the plug's tip
+    enters only what is left of its length."""
     connector = tool.part.params().get("connector")
     if connector is None:
         return []
     tip = connector.tip_length.value
+    bore = tool.part.params().get("counterbore")
+    bore = 0.0 if bore is None else bore.value
     diags = []
     for cut in asm.part.cuts:
         if not any(t is tool.part for t in cut.tools):
@@ -1831,10 +1895,31 @@ def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set) -> l
         if not faces_of(common) or volume_props(common).Mass() <= _OPENING_MIN:
             continue
         outer = _tight_bounds(common, loc)[5] - seat_w
-        if outer <= tip + 1e-6:
+        if outer > tip + 1e-6 and bore <= 0:
+            diags.append(_overmold_diag(tool.part, target.part, connector, outer))
             continue
-        diags.append(_overmold_diag(tool.part, target.part, connector, outer))
+        recess = min(outer, tip - bore)
+        limit, why = connector.max_recess.value, f"{connector}'s max_recess"
+        if getattr(connector, "typical", False):
+            why += ", typical"
+        if "thin-wall" in PROCESSES[process_of(target.part, profile).value].lints and \
+                profile.min_wall.value > limit:
+            limit, why = profile.min_wall.value, f"{target.part.path}'s min_wall, the thinnest wall it prints"
+        if recess > limit + 1e-6:
+            diags.append(_recess_diag(tool.part, target.part, connector, recess, limit, why))
     return diags
+
+
+def _recess_diag(tool: Part, target: Part, connector, recess: float, limit: float, why: str) -> Diagnostic:
+    tip = connector.tip_length.value
+    message = (f"{tool.path} ({connector} plug) seats {recess:.2f}mm inside {target.path}'s outer face: the plug's tip "
+               f"enters only {max(tip - recess, 0.0):.2f}mm of its {tip:.2f}mm when a cable's overmold stops on the "
+               f"wall; the mouth must be within about {limit:.2f}mm of the outside ({why}): thin the wall from "
+               f"inside round the socket, or counterbore the outside with the plug "
+               f"(Plug(connector={connector}, counterbore={connector}.tip_length))")
+    return Diagnostic(WARNING, "opening-too-small", tool.path, message, source=_made_at(tool),
+                      measured=Quantity(recess, "length"), expected=Bound("<=", Quantity(limit, "length")),
+                      flags=frozenset({tool}))
 
 
 def _overmold_diag(tool: Part, target: Part, connector, outer: float) -> Diagnostic:

@@ -349,7 +349,7 @@ def catalog_item(item, profile) -> dict:
         out["fit"] = {mode: _plain(fit(item, mode, profile)) for mode in profile.fits}
     elif isinstance(item, Connector):
         out.update({k: _plain(getattr(item, k)) for k in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length",
-                                                          "overmold_w", "overmold_h", "overmold_length")})
+                                                          "overmold_w", "overmold_h", "overmold_length", "max_recess")})
         out["values"] = "typical" if item.typical else "datasheet"
     return out
 

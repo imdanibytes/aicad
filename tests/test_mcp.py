@@ -459,9 +459,10 @@ def test_the_tools_and_their_annotations(monkeypatch):
     monkeypatch.delenv("AICAD_MCP_DEBUG", raising=False)
     server = create_server(AicadTools(WorkerClient()))
     listed = {t.name: t for t in anyio.run(server.list_tools)}
-    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog"}
+    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog",
+                           "compare"}  # compare: M2d Task 7
     for name, tool in listed.items():
-        assert tool.annotations.read_only_hint is (name not in ("render", "export")), name
+        assert tool.annotations.read_only_hint is (name not in ("render", "export", "compare")), name
         assert len(tool.description) > 80, name  # written for an AI: what it returns, when to use it
     for name in ("build", "inspect", "measure", "query", "render", "export"):
         assert {"file", "overrides", "root", "debug"} <= set(listed[name].input_schema["properties"]), name

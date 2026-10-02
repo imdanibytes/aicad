@@ -7,6 +7,9 @@
     aicad query   TARGET SELECTOR [--render]  the matching faces
     aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
+    aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
+                                              two or more options side by side: one sheet of
+                                              renders, numbers, checks, lints and differences
     aicad catalog QUERY                       hardware dimensions and hole sizes
     aicad test    [DIR]                       every parts/*.py main part, a line each
     aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
@@ -42,10 +45,22 @@ it; `aicad test --json` carries `"skills"` in each part's reply. The M2c
 `guides:` line is no longer printed (`"guides"` stays in the JSON,
 deprecated), and `aicad guide` notes its deprecation on stderr.
 
+`aicad compare` (M2d Task 7) builds each option (a positional FILE, named
+after its stem, or `--option "NAME FILE [-o K=V ...]"`) one after another
+through the cache and writes `<out>/compare/compare.png` (the iso renders
+side by side, at one scale, each labelled with its name),
+`<out>/compare/compare.md` and each `<name>-iso.png`; it prints the table
+(option, status, size, mass, parts, checks, lints), each option's errors
+and failed checks, and the differences (`aicad.compare.sheet_text`), then
+the files written. `--json` prints `{"schema": 1, "options": [...],
+"differences": [...], "sheet": <path>}`. A failed build is a row; the
+command exits 0 once the sheet is written, 2 for fewer than two options.
+
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
 `--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
-1e7, for no limit; for `test`, per part file): a `kernel-timeout` error,
+1e7, for no limit; for `test`, per part file; for `compare`, per option's
+build and per option's render): a `kernel-timeout` error,
 exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
 it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
@@ -72,9 +87,9 @@ from pathlib import Path
 
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.replies import (build_summary, catalog_text, error_text, export_text, inspect_text, legend_text,
-                           measure_text, part_path, query_text, short_tree, skills_lines, test_dir, test_text,
-                           write_png)
+from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
+                           legend_text, measure_text, part_path, query_text, short_tree, skills_lines, test_dir,
+                           test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
@@ -295,6 +310,50 @@ def cmd_test(args) -> int:
     return 0 if out.get("ok") else 1
 
 
+def _compare_option(text: str):
+    from aicad.compare import OptionError, parse_option
+
+    try:
+        return parse_option(text)
+    except OptionError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
+
+
+def cmd_compare(args) -> int:
+    """`aicad compare` (M2d Task 7): each positional FILE is an option named
+    after its stem, then each `--option` in order. Prints the table, the
+    errors and failed checks, the differences and the files written; exits
+    0 once the sheet is written, whatever the options' builds did; 2 for
+    a request `compare` refuses (`bad-request`: fewer than two options, a
+    name given twice); 1 for any other error (a sheet that cannot be
+    written)."""
+    from aicad.cache import BuildCache
+    from aicad.compare import Option, sheet_text
+
+    options = [Option(None, file, ()) for file in args.files] + list(args.option)
+    params = {"options": [{"name": o.name, "file": o.file, "overrides": list(o.overrides)} for o in options],
+              "root": args.root, "out": str(Path(args.out).resolve()) if args.out else None, "debug": args.debug}
+    try:
+        params = validate("compare", ACTIONS["compare"], params)
+    except WorkerError as err:
+        print(f"aicad compare: {err}", file=sys.stderr)
+        return 2
+    out = run(ACTIONS["compare"], params, BuildCache(None))
+    if "error" in out:
+        if args.json:
+            _print_json(out)
+        else:
+            _print(error_text(out["error"]))
+        return 2 if out["error"]["code"] == "bad-request" else 1
+    out.pop("png")
+    if args.json:
+        _print_json(out)
+    else:
+        print(sheet_text(out["options"], out["differences"]))
+        _print(compare_files(out))
+    return 0
+
+
 def cmd_help(args) -> int:
     from aicad.lints import lints_text
     from aicad.reference import features_text, frames_text
@@ -445,6 +504,18 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
 
+    cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
+              "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
+              "checks and lints, and what differs", [output, limit, writes])
+    cmd.add_argument("files", nargs="*", metavar="FILE", help="a part file, an option named after its stem "
+                     "(parts/box.py, or parts/box.py:Box)")
+    cmd.add_argument("--option", action="append", default=[], type=_compare_option,
+                     metavar="\"NAME FILE [-o K=V ...]\"",
+                     help="an option: a name, a part file and its overrides, in one quoted string "
+                     "(repeatable), e.g. --option \"thick parts/box.py -o wall=3mm\"")
+    cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
+    cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
+
     cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608", [output])
     cmd.add_argument("query")
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
@@ -478,7 +549,7 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test}
+BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare}
 
 
 def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
@@ -502,6 +573,9 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         return args.handler(args)
     if args.handler is cmd_test:
         target, root = args.dir or ".", args.dir
+    elif args.handler is cmd_compare:
+        files = list(args.files) + [o.file for o in args.option]
+        target, root = (files[0] if files else "compare"), args.root
     else:
         target, root = args.target, args.root
     return supervised(lambda: args.handler(args), timeout=timeout, command=args.command, target=target, root=root,

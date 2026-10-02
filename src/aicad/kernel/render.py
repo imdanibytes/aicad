@@ -571,8 +571,11 @@ def _neighbour_max(buf: np.ndarray) -> np.ndarray:
     return np.max([padded[i:i + h, j:j + w] for i in range(3) for j in range(3)], axis=0)
 
 
-def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool = False) -> RenderedView:
-    """One view. `panel` px on the right are kept free for the legend."""
+def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool = False,
+               fit_box=None) -> RenderedView:
+    """One view. `panel` px on the right are kept free for the legend.
+    `fit_box` (a box's size along x, y and z, mm) sets the scale: the view is
+    fitted to that box, or to what it shows when that is larger."""
     w, h = size
     wm = w - panel  # the model's share of the width
     d, right, up = _camera(name)
@@ -587,6 +590,9 @@ def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool
         lo = hi = np.zeros(2)
     cx, cy = (lo + hi) / 2
     extent = np.maximum(hi - lo, 1e-6)
+    if fit_box is not None:  # one scale for several pictures (`aicad compare`): a box this size, wherever it is
+        box = np.abs(np.asarray(fit_box, dtype=float))
+        extent = np.maximum(extent, [np.abs(right) @ box, np.abs(up) @ box])
     scale = float(min(wm * (1 - 2 * MARGIN) / extent[0], h * (1 - 2 * MARGIN) / extent[1]))
     ox = wm / 2
     px = ox + (sx - cx) * scale
@@ -875,13 +881,17 @@ def render(
     labels: bool = False,
     section=None,
     debug: bool = False,
+    fit=None,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
     `result` is a `BuildResult` (or a `Built`); `part` narrows the picture
     to one part of the tree (a `Part` or its dotted path) and its children.
     See the module docstring for `highlight`, `labels` and `section`;
-    `debug` adds each view's `face_ids`."""
+    `debug` adds each view's `face_ids`. `fit` (x, y and z sizes, mm) fits
+    each view to a box of that size instead of to what it shows (when the
+    box is the larger), so pictures of several builds share one scale
+    (`aicad compare` passes the largest option's box)."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -925,4 +935,4 @@ def render(
     scene.labels = labels
     font = ImageFont.load_default(size=FONT_SIZE)  # Pillow's bundled scalable font: no system lookup
     panel = _legend_width(scene, w, font) if labels else 0
-    return [_draw_view(scene, name, (w, h), font, panel, debug) for name in names]
+    return [_draw_view(scene, name, (w, h), font, panel, debug, fit) for name in names]

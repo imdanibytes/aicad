@@ -12,6 +12,7 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
   build's text ends with: the skills it points to and their Check items
   (M2d); `guides_line`, the line it ended with when it pointed to design
   guides (M2c, deprecated: no longer printed);
+- `compare_files`, the lines naming what `compare` wrote;
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
   `PLANE[:OFFSET]`.
@@ -552,6 +553,13 @@ def skills_lines(skills: list[dict]) -> list[str]:
 
 
 # --- files --------------------------------------------------------------------------------------------
+
+
+def compare_files(out: dict) -> list[str]:
+    """The files `compare` wrote, after its sheet's text (M2d Task 7): the
+    sheet and the markdown beside it."""
+    sheet = Path(out["sheet"])
+    return [f"wrote {sheet}", f"wrote {sheet.with_name('compare.md')}"]
 
 
 def part_path(tree: dict | None, part: str | None) -> str:

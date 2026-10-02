@@ -13,7 +13,7 @@ skills your build lists.
 ## Check
 
 - [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
-- [ ] options: The docstring lists at least two options considered, the one chosen, and why.
+- [ ] options: The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences).
 - [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
 - [ ] loads: Every port where the object carries something or is carried states load=, pointing into the face (the force the mating part puts on it), on a face that really bears there: no load-unsupported warning (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface; a lid resting on its box needs none.
 - [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
@@ -41,7 +41,14 @@ skills your build lists.
    what it holds or carries, plain or fancy, constraints. Mark each line
    `given` or `assumed`. `resources/intake.md` has the questions.
 2. **Options.** Name two or more ways to make it (a different structure, joint
-   or process), pick one, say why in the docstring.
+   or process), pick one, say why in the docstring. When two structures are
+   both plausible, model each (two part files, or one file under different
+   `-o` overrides when only sizes change) and compare them:
+   `aicad compare parts/box.py --option "rebated parts/box_rebated.py"`
+   builds both and writes one sheet: the renders side by side, size, mass,
+   part count, which checks and lints pass, and what differs (parts, params,
+   joints). Cite its numbers in the why. Mockups from image generation or
+   a web search stay outside aicad.
 3. **Pieces.** One `Part` per physical piece, as a maker's cutting or parts
    list would have it; bought-in parts (a board, a bearing) too, with
    `process = "none"` and their material. An `Assembly` places them with
@@ -86,6 +93,8 @@ More in `resources/sounds-like.md`.
 - `aicad inspect FILE` lists parts, processes, materials, ports and loads.
 - `aicad measure FILE "distance(a, b)"`, `"bbox(part)"`, `"mass(part)"`.
 - `aicad render FILE --views iso,front` and `--section xz:0`.
+- `aicad compare A.py B.py`, or `--option "thick FILE -o wall=3mm"`: options
+  side by side, with their numbers and differences.
 - `self.allow("code", reason="...", on=self.port_name)` covers one port only;
   a genuine misfire only, never a fix.
 

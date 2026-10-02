@@ -29,6 +29,7 @@ flat)`:
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
+| `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
@@ -365,12 +366,147 @@ def _test(params, cache) -> dict:
     return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"])
 
 
+def use_cache_of(cache, root: Path) -> None:
+    """Point `cache`'s disk store at `root`'s project cache: only a project
+    (a root holding project.toml) gets one, never an `.aicad/` next to
+    loose files (the worker does this for each request's root)."""
+    from aicad.profile import PROJECT_FILE
+
+    cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
+
+
+COMPARE_SIZE = (600, 450)  # px, each option's iso render on the comparison sheet
+
+
+def _compare(params, cache) -> dict:
+    """`aicad compare` (M2d Task 7): build each option (`aicad.compare`:
+    a name, a file and its overrides), one after another through `cache`
+    (each in its own project's disk cache), measure its box and mass
+    (`bbox(<root>)`, `mass(<root>)`) and render its iso view, every view at
+    one scale (`render(fit=...)`, the largest size along each axis of any
+    option); then write the sheet to `<out>/compare/` (`out` defaults to
+    the first option's `<root>/out`): each render as `<name>-iso.png`, the
+    renders side by side as `compare.png` (`aicad.kernel.compare_sheet`)
+    and the table and differences as `compare.md`.
+
+    A failed build is a row (`status` `"FAILED"`, its `errors`, and no
+    render when it made no geometry), never the command's failure. Too few
+    options, or a malformed one, is `bad-request` before anything builds; a
+    file that cannot be written, `export-failed`. Output: `{"options":
+    [row], "differences": [line], "sheet": <path of compare.png>, "png":
+    <it, base64>}` (a row as `aicad.compare` describes it). `on_test_file`,
+    when set, is called with the option's file as each option starts its
+    build and its render, so the CLI's time limit bounds each one."""
+    from aicad.cache import BuildCache
+    from aicad.compare import differences, numbers, options_from, overrides_of, sheet_markdown
+    from aicad.kernel.compare_sheet import compose
+    from aicad.project import build_file, resolve_target
+
+    options = options_from(params["options"])
+    cache = cache if cache is not None else BuildCache(None)
+    hook = on_test_file.get()
+    builds = []
+    for option in options:
+        if hook is not None:
+            hook(option.file)
+        target, root = resolve_target(option.file, params["root"])
+        use_cache_of(cache, root)
+        result = build_file(target, overrides=overrides_of(option) or None, root=root, cache=cache,
+                            debug=params["debug"])
+        builds.append((option, target, result, *_measured(result)))
+    first_root = resolve_target(options[0].file, params["root"])[1]
+    out_dir = (Path(params["out"]).resolve() if params["out"] else first_root / "out") / "compare"
+    sizes = [size for *_, size, _ in builds if size]
+    fit = [max(s[axis]["value"] for s in sizes) for axis in range(3)] if sizes else None
+    rows, trees, figures, images, files = [], {}, {}, [], set()
+    for option, target, result, size, mass in builds:
+        if hook is not None:
+            hook(option.file)
+        path = _compare_render(result, _file_name(option.name, files), out_dir, fit)
+        data = result.to_dict()
+        figures[option.name] = numbers({"result": data, "size": size, "mass": mass})
+        trees[option.name] = data["tree"]
+        errors = [{"code": d["code"], "path": d["path"], "message": d["message"]} for d in data["diagnostics"]
+                  if d["level"] == ERROR and d["suppressed_reason"] is None]
+        rows.append({"name": option.name, "file": option.file, "overrides": list(option.overrides),
+                     "target": target, "status": "ok" if result.ok else "FAILED", **figures[option.name],
+                     "errors": errors, "render": str(path) if path is not None else None})
+        images.append((option.name, path))
+    lines = differences(trees, figures)
+    sheet = out_dir / "compare.png"
+    try:
+        compose(images, sheet)
+        (out_dir / "compare.md").write_text(sheet_markdown(rows, lines, sheet.name), encoding="utf-8")
+        png = sheet.read_bytes()
+    except OSError as err:
+        raise AicadError(f"{out_dir}: cannot write the comparison sheet ({err.strerror or err})",
+                         code="export-failed") from None
+    return {"options": rows, "differences": lines, "sheet": str(sheet), "png": _b64(png)}
+
+
+def _file_name(name: str, taken: set) -> str:
+    """An option's name as a file name: anything but letters, digits, `_`,
+    `.` and `-` becomes `_`; a clash gets `-2`, `-3`, ..."""
+    import re
+
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip(".") or "option"
+    out, n = base, 1
+    while out in taken:
+        n += 1
+        out = f"{base}-{n}"
+    taken.add(out)
+    return out
+
+
+def _measured(result) -> tuple[list | None, dict | None]:
+    """`(size, mass)` of a build's root (`bbox(<root>).size`, three
+    quantities in mm, and `mass(<root>)` in g), each None when the build
+    has no geometry to measure."""
+    if result.built is None or result.tree is None:
+        return None, None
+    from aicad.kernel.measure_expr import measure
+
+    root, out = result.tree["path"], []
+    for expr in (f"bbox({root})", f"mass({root})"):
+        try:
+            out.append(measure(result, expr)["value"])
+        except AicadError as err:
+            if err.code in INTERNAL:
+                raise
+            out.append(None)
+    size, mass = out
+    return (size["size"] if size else None), mass
+
+
+def _compare_render(result, name: str, out_dir: Path, fit) -> Path | None:
+    """An option's iso render at the sheet's scale, written to
+    `<out_dir>/<name>-iso.png`; None when its build has nothing to render."""
+    if result.built is None:
+        return None
+    from aicad.kernel.render import render
+
+    try:
+        (view,) = render(result, views=["iso"], size=COMPARE_SIZE, fit=fit)
+    except AicadError as err:
+        if err.code in INTERNAL:
+            raise
+        return None
+    path = out_dir / f"{name}-iso.png"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(view.png)
+    except OSError as err:
+        raise AicadError(f"{path}: cannot write the render ({err.strerror or err})", code="export-failed") from None
+    return path
+
+
 def _ping(params, cache) -> dict:
     return {"pong": True, "pid": os.getpid()}
 
 
 # A hook (or None): `on_test_file(target)` is called as `run_tests` starts
-# each part file, so the CLI's time limit can bound each file (`aicad.supervise`).
+# each part file (and as `compare` starts each option's build and its
+# render), so the CLI's time limit can bound each file (`aicad.supervise`).
 on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 
@@ -441,5 +577,10 @@ ACTIONS: dict[str, Action] = {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
+    "compare": Action(_compare, {
+        "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",
+                         required=True),
+        "root": STRING_OR_NULL, "out": STRING_OR_NULL, "debug": BOOL,
+    }, needs_build=False),
     "ping": Action(_ping, {}, needs_build=False, flat=True),
 }

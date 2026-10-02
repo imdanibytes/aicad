@@ -1,7 +1,9 @@
 """The aicad MCP server (spec §6): `aicad mcp serve --stdio`.
 
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
-`query`, `render`, `export` and `catalog`. Their parameters mirror the CLI:
+`query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
+a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
+and `debug`). Their parameters mirror the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -21,7 +23,10 @@ Every reply is a `CallToolResult`:
   reads as success.
 - **images**: `render` and `query` with `render=true` return one PNG
   (`ImageContent`) per view, and also write it to `<root>/out/` (or `out`)
-  as the CLI does.
+  as the CLI does. `compare` returns the CLI's text (the table, errors,
+  failed checks, differences and the files written) and the sheet, the
+  renders side by side, as one PNG; a failed option is a row, not an
+  error, and fewer than two options is `bad-request`.
 
 `isError` is set for an invalid request or an aicad-internal failure, and
 only then (`REQUEST_ERRORS`, `_request_error`): a malformed param
@@ -75,7 +80,7 @@ import sys
 import threading
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 import anyio
 import anyio.to_thread
@@ -92,9 +97,10 @@ from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
-from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
-                           legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
-                           skills_lines, test_dir, test_text, write_png)
+from aicad.compare import sheet_text as compare_sheet_text
+from aicad.replies import (build_status, build_summary, catalog_text, compare_files, error_text, export_text,
+                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
+                           section_error, short_tree, skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -136,6 +142,18 @@ Size = Annotated[list[Pixels] | None, Field(min_length=2, max_length=2,
 Out = Annotated[str | None, Field(description="the directory files are written to (default: <root>/out)")]
 Part = Annotated[str | None, Field(description="a sub-part's dotted path, full or relative to the root part, "
                                                "e.g. lid")]
+
+
+
+class CompareOption(TypedDict):
+    """One option of `compare`: a label (null: the file's stem), a part file
+    (relative to `root` if given, else to the server's working directory)
+    and its overrides as `KEY=VALUE` strings."""
+
+    name: NotRequired[str | None]
+    file: str
+    overrides: NotRequired[list[str]]
+
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
@@ -464,6 +482,48 @@ class AicadTools:
         params = {"dir": str(test_dir(dir)), "debug": debug, "determinism": determinism}
         return await self._plain("test", params, test_text)
 
+    async def compare(self, options: Annotated[list[CompareOption], Field(
+            description="two or more options to compare, each {\"name\": a label or null (the file's stem), "
+                        "\"file\": a part file, \"overrides\": [\"KEY=VALUE\", ...]}; one file may be several "
+                        "options under different overrides")],
+            root: Root = None, out: Out = None, debug: Debug = False) -> CallToolResult:
+        """Build two or more design options and compare them on one sheet: use it to choose between structural
+        options (a finger joint or a rebate, a bracket or a cleat), separate files or one file under different
+        overrides. Each option is built and its iso view rendered, all at one scale.
+
+        Returns a table (`option  status  size  mass  parts  checks  lints`: size and mass of the root, the
+        part count without tools, checks passed of total, lint counts), each option's errors and failed checks,
+        then `differences:` (parts in only some options, process, material, params, feature counts, kit calls such
+        as `fl: wood.finger_joint (a) vs wood.rebate (b)`, size or mass beyond 1%), and the files written; plus
+        the sheet as an image: the renders side by side, labelled. It writes <root>/out/compare/ (or under
+        `out`): compare.png, compare.md and each <name>-iso.png. A failed build is a row, not an error.
+        Structured: `{"options": [{"name", "file", "overrides", "target", "status", "size", "mass", "parts",
+        "checks", "lints", "errors", "render"}], "differences", "sheet"}`."""
+        from aicad.compare import OptionError, options_from
+
+        items = [dict(o) for o in options]
+        params = {"options": items, "root": root, "out": None, "debug": debug}
+        try:
+            _validate("compare", params)
+            first = options_from(items)[0].file
+        except (WorkerError, OptionError) as err:
+            return self._refused(str(err))
+        if out:
+            params["out"] = str(self._out_dir(out, root, project_root(root, first)))
+        reply, internal = await self._reply("compare", params, None, root)
+        output = reply.get("action")
+        if output is None:  # the worker never answered, or could not serve it
+            first_error = next(d for d in reply["result"]["diagnostics"] if d["level"] == ERROR)
+            output = {"schema": SCHEMA, "error": {"code": first_error["code"], "message": first_error["message"]}}
+            return self._result(error_text(output["error"]), output, error=internal)
+        if "error" in output:
+            code = output["error"]["code"]
+            flagged = code in REQUEST_ERRORS or (code == WRITE_FAILED and bool(out))
+            return self._result(error_text(output["error"]), output, error=flagged)
+        png = output.pop("png")
+        lines = [compare_sheet_text(output["options"], output["differences"]), *compare_files(output)]
+        return self._result(lines, output, images=[png])
+
     async def _plain(self, action: str, params: dict, text) -> CallToolResult:
         """A tool that does not build: `catalog`, `test`."""
         try:
@@ -515,7 +575,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
@@ -525,7 +585,7 @@ SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
 SKILL_TEMPLATE = "aicad://skills/{name}"  # `aicad skill NAME`
 SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad skill NAME FILE`
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
-WRITING_TOOLS = frozenset({"render", "export"})
+WRITING_TOOLS = frozenset({"render", "export", "compare"})
 
 
 class GuideResourceError(GuideError, ResourceError):

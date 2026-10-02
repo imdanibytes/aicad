@@ -217,7 +217,7 @@ ok — 0 checks passed, 1 warning
 skills: designing-an-object, making-joints (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
-  [ ] options: The docstring lists at least two options considered, the one chosen, and why.
+  [ ] options: The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences).
   [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
   [ ] loads: Every port where the object carries something or is carried states load=, pointing into the face (the force the mating part puts on it), on a face that really bears there: no load-unsupported warning (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface; a lid resting on its box needs none.
   [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
@@ -466,6 +466,8 @@ uv run aicad measure parts/enclosure.py "distance(enclosure.pcb.board.bottom, en
 uv run aicad query   parts/enclosure.py "faces(enclosure.lid, normal=-z)" --render
 uv run aicad render  parts/enclosure.py --views iso,top --section xz:0 --labels
 uv run aicad export  parts/enclosure.py --format stl --part lid      # refused while errors remain
+uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
+                                                        # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames

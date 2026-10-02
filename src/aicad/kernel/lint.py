@@ -1164,7 +1164,8 @@ class _Classifier:
 def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
     """`port-obstructed` on every face port declared on a part's own face,
     and the load lints on every loaded port (a forwarded one only when it
-    gives a load of its own), in tree order. Locations are world points."""
+    gives a load of its own, even one equal to its child's: the child may be
+    turned), in tree order. Locations are world points."""
     diags = []
     for node in _walk(built):
         if node.part.kind == "tool":
@@ -1172,11 +1173,11 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
         for port in node.part.ports.values():
             if port.via is None and port.kind == "face" and node.local_body is not None:
                 diags += [_placed(d, node) for d in _obstructed(node, port, _mates(built, port))]
-            if port.load is not None and (port.via is None or port.load != port.via.load):
+            if port.load is not None and (port.via is None or port.own_load):
                 face_node = _face_node(built, port)
                 if face_node is not None and face_node.local_body is not None and face_node.part.kind != "tool":
                     load = _load_in(node, face_node, port.load)
-                    given = None if face_node is node else (node.part, _unit(port.load))
+                    given = None if face_node is node else (node.part, _unit(port.load), port.via and port.via.load)
                     diags += [_placed(d, face_node) for d in _loaded(face_node, port, load, profile, given)]
     return diags
 
@@ -1634,6 +1635,11 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None) ->
         back = tuple(-c + 0.0 for c in given[1])
     n = normals[0] if len(normals) == 1 else None
     message = None
+    note = ""
+    if given is not None and given[2] is not None and _angle_deg(load, _unit(given[2])) > 10.0:
+        note = (f"; {node.part.path} is mounted so its declared load {_shown(given[2])} is not {given[0].path}'s: "
+                f"the load given there is {_shown(load)} in {node.part.path}'s axes, "
+                f"{_angle_deg(load, _unit(given[2])):.0f}deg from it")
     if len(normals) > 1:
         theta = max(_angle_deg(load, tuple(-c for c in m)) for m in normals)
         listed = _listed([direction_name(m) if not direction_name(m).startswith("(") else _shown(m) for m in normals])
@@ -1651,6 +1657,7 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None) ->
                        f"{_shown(n)[1:-1]}{axes}): the mating part would slide down it, as on a brace's diagonal; "
                        f"carry it on a face square to the load (within {_SLOPE[0]:.0f}deg), with the brace below")
     if message is not None:
+        message += note
         diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
                                 measured=Quantity(theta, "angle"), location=centroid(faces[0]),
                                 flags=frozenset({port})))

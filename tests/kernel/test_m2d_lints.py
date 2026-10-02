@@ -647,3 +647,37 @@ def test_the_plugs_overmold_grows_by_its_clearance():
     # cut by the plug, the opening clears the overmold by the clearance too: nothing hits when the socket is
     # within the tip's length of the outer face (1mm inside)
     assert of(build(box(gap=-1.0, opening=False, cut=True)), "opening-too-small") == []
+
+
+class Mounted(Assembly):
+    """The arm (load "down" declared in its own axes, on its top) placed turned about x by `angle`, its
+    shelf forwarded with the same load "down" given in the assembly's axes."""
+
+    angle = 0
+
+    def build(self):
+        self.under = Datum.frame(normal={0: "+z", 180: "-z", 90: "+y"}[self.angle])
+        self.arm = arm().on(self.under)
+        self.port("shelf", self.arm.shelf, load="down")
+
+
+def _mounted(angle):
+    return of(build(type("Mounted", (Mounted,), {"angle": angle})()), "load-on-brace")
+
+
+def test_a_forwarded_load_equal_to_the_childs_is_still_checked_when_the_child_is_flipped():
+    [d] = _mounted(180)
+    assert d.path == "mounted.shelf"
+    assert "pulls the mating part off its face" in d.message
+    assert "mounted.arm is mounted so its declared load (-z) is not mounted's" in d.message
+    assert "(+z) in mounted.arm's axes, 180deg from it" in d.message
+
+
+def test_the_same_forward_with_the_child_upright_stays_silent():
+    assert _mounted(0) == []
+
+
+def test_a_forward_with_the_child_turned_90deg_is_square_to_neither_threshold():
+    # world down lies along the child's top face (theta 90deg: not in 10..80 or over 100), so the
+    # spec's thresholds leave it silent; it is not the pull-off the flipped case is
+    assert _mounted(90) == []

@@ -76,6 +76,7 @@ class Port:
     kind: str = "face"
     face: Ref | None = None
     load: tuple[float, float, float] | None = None
+    own_load: bool = False  # a forwarding port that gave `load=` itself, in its assembly's axes
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -1032,7 +1033,7 @@ class Part(Node):
             forwarded = hardware if hardware is not None else ref.hardware
             loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
             self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
-                                     load=loaded)
+                                     load=loaded, own_load=load is not None)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
         loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)

@@ -21,7 +21,10 @@ Check item's full id is `<skill>/<id>`.
 
 `aicad.toml` holds one `[match]` table with exactly the keys of `Match`,
 each optional (false or empty by default): `always`, `processes`,
-`materials`, `kits`, `hardware`, `tools`, `loads` and `lints`.
+`materials`, `kits`, `hardware`, `tools`, `loads` and `lints`. Unknown
+`[match]` keys and other tables are ignored by the readers (a newer add-on's
+new key must not hide its skill from an older core) and kept in
+`Skill.extra`; the strict check refuses them.
 
 **Where skills come from** (`skill_dirs()`), in this order; on a duplicate
 name the first directory wins: `SKILL_DIRS` (the package's own directory;
@@ -40,8 +43,8 @@ build points to is served by `skill(name)`. The readers
 `example_text`, `matching`, `pointers`) skip a skill that does not load and
 report it (a build's `bad-skill` warning; the index's `skipped:` line); on a
 duplicate name the first directory's skill wins. `load_skills(strict=True)`
-(`check_skills()`) refuses any fault, an unknown front-matter key and a
-duplicate included. Parsed skills are cached on the directories and each
+(`check_skills()`) refuses any fault, an unknown front-matter key, an
+unknown `aicad.toml` entry and a duplicate included. Parsed skills are cached on the directories and each
 folder's `SKILL.md` and `aicad.toml` (path, mtime, ctime, size); a set with
 a fault is not cached.
 
@@ -148,6 +151,7 @@ class Skill:
     checks: tuple[CheckItem, ...]
     match: Match
     path: Path  # the folder
+    extra: tuple[str, ...] = ()  # unknown `aicad.toml` entries: readers ignore them, the strict check refuses
 
     @property
     def uri(self) -> str:
@@ -274,22 +278,26 @@ def _checks(body: str, name: str, fault) -> tuple[CheckItem, ...]:
     return tuple(items)
 
 
-def _match(folder: Path, fault) -> Match:
+def _match(folder: Path, fault) -> tuple[Match, tuple[str, ...]]:
+    """The `Match` of `aicad.toml` and its unknown entries (`colours in
+    [match]`, or another table or key by name), which the `Match` drops."""
     path = folder / MATCH_FILE
+    if path.is_dir():
+        raise fault(f"{MATCH_FILE} is not a file")
     if not path.is_file():
         raise fault(f"has no {MATCH_FILE}")
     try:
         data = tomllib.loads(_text(path))
     except tomllib.TOMLDecodeError as err:
         raise fault(f"{MATCH_FILE} is not valid TOML: {err}") from None
-    if set(data) != {"match"} or not isinstance(data["match"], dict):
-        raise fault(f"{MATCH_FILE} must hold a [match] table and nothing else")
+    if not isinstance(data.get("match"), dict):
+        raise fault(f"{MATCH_FILE} must hold a [match] table")
     table = data["match"]
-    extra = [k for k in table if k not in MATCH_KEYS]
-    if extra:
-        raise fault(f"{MATCH_FILE}'s [match] has unknown key {', '.join(extra)} (keys: {', '.join(MATCH_KEYS)})")
+    extra = tuple([f"{k} in [match]" for k in table if k not in MATCH_KEYS] + [k for k in data if k != "match"])
     values = {}
     for key, value in table.items():
+        if key not in MATCH_KEYS:
+            continue
         if key in _BOOLS:
             if not isinstance(value, bool):
                 raise fault(f"{MATCH_FILE}: {key} must be true or false, got {value!r}")
@@ -298,7 +306,7 @@ def _match(folder: Path, fault) -> Match:
             if not (isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)):
                 raise fault(f"{MATCH_FILE}: {key} must be a list of non-empty strings, got {value!r}")
             values[key] = tuple(value)
-    return Match(**values)
+    return Match(**values), extra
 
 
 def _parse(folder: Path, text: str) -> tuple[Skill, list[str]]:
@@ -326,13 +334,15 @@ def _parse(folder: Path, text: str) -> tuple[Skill, list[str]]:
         raise fault(f"description is {len(description)} characters (at most {DESCRIPTION_MAX})")
     body = "\n".join(text.split("\n")[end + 1:])
     checks = _checks(body, name, fault)
-    match = _match(folder, fault)
+    match, match_extra = _match(folder, fault)
     extra = [k for k in meta if k not in KEYS and k not in ALLOWED_KEYS]
-    return Skill(name, description, body, checks, match, folder), extra
+    return Skill(name, description, body, checks, match, folder, match_extra), extra
 
 
 def _read(folder: Path) -> tuple[Skill, list[str]]:
     path = folder / SKILL_FILE
+    if path.is_dir():
+        raise SkillError(f"{SKILL_FILE} is not a file", path=str(folder))
     if not path.is_file():
         raise SkillError(f"has no {SKILL_FILE}", path=str(folder))
     return _parse(folder, _text(path))
@@ -343,6 +353,11 @@ def _unknown_keys(folder: Path, extra) -> SkillError:
                       f"also allowed: {', '.join(ALLOWED_KEYS)})", path=str(folder))
 
 
+def _unknown_match(folder: Path, extra) -> SkillError:
+    return SkillError(f"{MATCH_FILE} has unknown {', '.join(extra)} (keys of [match]: {', '.join(MATCH_KEYS)}; "
+                      "no other table)", path=str(folder))
+
+
 def read_skill(folder: str | os.PathLike) -> Skill:
     """The skill in `folder`, checked strictly: any fault, an unknown
     front-matter key included, is a `SkillError` naming it."""
@@ -350,6 +365,8 @@ def read_skill(folder: str | os.PathLike) -> Skill:
     found, extra = _read(folder)
     if extra:
         raise _unknown_keys(folder, extra)
+    if found.extra:
+        raise _unknown_match(folder, found.extra)
     return found
 
 
@@ -445,6 +462,8 @@ def load_skills(*, strict: bool = False) -> dict[str, Skill]:
             raise _fresh(entry.fault)
         if entry.extra:
             raise _unknown_keys(entry.path, entry.extra)
+        if entry.skill.extra:
+            raise _unknown_match(entry.path, entry.skill.extra)
         if entry.skill.name in found:
             raise _duplicate(entry.skill.name, found[entry.skill.name].path, entry.path)
         found[entry.skill.name] = entry.skill
@@ -557,13 +576,20 @@ def example_text(name: str) -> str:
     """The skill's example project, each file under a `# file: <path>`
     line (its path in `example/`, sorted), files apart by a blank line
     (`aicad skill NAME --example`, `aicad://skills/<name>/example`). A skill
-    without an example is an `UnknownSkillError`."""
+    without an example is an `UnknownSkillError`. Examples are text: a file
+    that is not UTF-8 is listed with a `# skipped:` note."""
     s = skill(name)
     directory = s.path / EXAMPLE
     if not directory.is_dir():
         raise UnknownSkillError(f"skill {name!r} has no example")
-    return "\n\n".join(f"# file: {p.relative_to(directory).as_posix()}\n{_text(p).rstrip()}"
-                       for p in _example_files(directory))
+    blocks = []
+    for p in _example_files(directory):
+        rel = p.relative_to(directory).as_posix()
+        try:
+            blocks.append(f"# file: {rel}\n{_text(p).rstrip()}")
+        except SkillError as err:  # examples are text; anything else is noted, not fatal
+            blocks.append(f"# file: {rel}\n# skipped: {err.message}")
+    return "\n\n".join(blocks)
 
 
 # --- matching ---------------------------------------------------------------------------------------

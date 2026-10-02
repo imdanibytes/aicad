@@ -132,7 +132,7 @@ def _block(capsys, file: str) -> list[str]:
     return skills_lines(json.loads(_run(capsys, "build", file, "--json")[1])["skills"])
 
 
-def test_a_cli_build_ends_with_the_guides_line(practice, capsys):
+def test_a_cli_build_ends_with_the_skills_block_and_no_guides_line(practice, capsys):
     code, out = _run(capsys, "build", "parts/picture_frame.py")
     assert code == 0
     lines = _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/picture_frame.py"))

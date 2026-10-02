@@ -2,6 +2,7 @@
   "name": "aicad",
   "description": "AI-native parametric CAD: the aicad MCP server, and skills for designing objects with it (intake, joints, mounting and bracing, fits, housing electronics)",
   "version": "0.0.1",
+  "author": {"name": "aicad contributors"},
   "license": "Apache-2.0",
   "skills": "./src/aicad/skills/",
   "mcpServers": {

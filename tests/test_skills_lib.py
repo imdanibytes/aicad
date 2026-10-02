@@ -133,11 +133,9 @@ MALFORMED = {
     "a duplicate id": ("md", GOOD_MD.replace("second-item:", "first:")),
     "13 items": ("md", GOOD_MD.replace("- [ ] first: The first item.\n",
                                        "".join(f"- [ ] item-{i}: Item {i}.\n" for i in range(12)))),
-    "an unknown match key": ("toml", GOOD_TOML + "colours = [\"red\"]\n"),
     "a wrong match type": ("toml", "[match]\nprocesses = \"fdm\"\n"),
     "a wrong bool type": ("toml", "[match]\nalways = 1\n"),
     "no match table": ("toml", "processes = [\"fdm\"]\n"),
-    "another table": ("toml", GOOD_TOML + "[other]\nx = 1\n"),
     "bad toml": ("toml", "[match\n"),
     "no aicad.toml": ("toml", None),
     "an empty string in a list": ("toml", "[match]\nmaterials = [\"\"]\n"),
@@ -176,7 +174,6 @@ def test_the_faults_are_named(tmp_path):
         "a bad item line": "'- [x] first: The first item.' is not a Check item",
         "a duplicate id": "two Check items 'first'",
         "13 items": "has 13 items (1 to 12)",
-        "an unknown match key": "unknown key colours",
         "a wrong match type": "processes must be a list of non-empty strings",
         "a wrong bool type": "always must be true or false",
         "no match table": "a [match] table",
@@ -190,6 +187,55 @@ def test_the_faults_are_named(tmp_path):
             skills.read_skill(folder)
         assert words in str(caught.value), (fault, str(caught.value))
         assert str(caught.value).startswith(str(folder)), (fault, str(caught.value))
+
+
+UNKNOWN_TOML = {
+    "a match key": (GOOD_TOML + "colours = [\"red\"]\n", "colours in [match]"),
+    "another table": (GOOD_TOML + "[other]\nx = 1\n", "other"),
+    "a top-level key": ("printers = [\"x\"]\n" + GOOD_TOML, "printers"),
+}
+
+
+@pytest.mark.parametrize("which", UNKNOWN_TOML)
+def test_unknown_aicad_toml_entries_are_ignored_by_readers_and_refused_by_the_strict_check(
+        tmp_path, monkeypatch, which):
+    text, words = UNKNOWN_TOML[which]
+    folder = _skill(tmp_path, toml=text)
+    _use(monkeypatch, tmp_path)
+    assert list(skills.load_skills()) == sorted(NAMES + ["good"])
+    assert skills.skill("good").match.processes == ("fdm",)
+    _, problems = skills.pointers(None, [])
+    assert problems == []
+    with pytest.raises(SkillError) as caught:
+        skills.load_skills(strict=True)
+    assert "unknown" in str(caught.value) and words in str(caught.value) and str(folder) in str(caught.value)
+    with pytest.raises(SkillError) as caught:
+        skills.check_skills()
+    assert words in str(caught.value)
+    with pytest.raises(SkillError) as caught:
+        skills.read_skill(folder)
+    assert words in str(caught.value) and "aicad.toml" in str(caught.value)
+
+
+@pytest.mark.parametrize("file", ["SKILL.md", "aicad.toml"])
+def test_a_skill_file_that_is_a_directory_is_not_a_file(tmp_path, file):
+    folder = _skill(tmp_path)
+    (folder / file).unlink()
+    (folder / file).mkdir()
+    with pytest.raises(SkillError) as caught:
+        skills.read_skill(folder)
+    assert f"{file} is not a file" in str(caught.value)
+
+
+def test_an_example_file_that_is_not_text_is_skipped_with_a_note(tmp_path, monkeypatch):
+    folder = _skill(tmp_path)
+    (folder / "example" / "parts").mkdir(parents=True)
+    (folder / "example" / "project.toml").write_text("name = \"x\"\n")
+    (folder / "example" / "parts" / "blob.bin").write_bytes(b"\xff\xfe\x00\x80")
+    _use(monkeypatch, tmp_path)
+    text = skills.example_text("good")
+    assert "# file: project.toml\nname = \"x\"" in text
+    assert "# file: parts/blob.bin\n# skipped: is not UTF-8 text" in text
 
 
 @pytest.mark.parametrize("name", ["Good", "-good", "good-", "good--x", "good_skill", "x" * 65])
@@ -356,8 +402,10 @@ def test_parsed_skills_are_cached_until_a_file_changes(tmp_path, monkeypatch):
     skills.load_skills()
     skills.matching(None, [])
     assert sorted(reads) == ["alpha", "always", "beta", "gamma", "good"]
+    original = (folder / "aicad.toml").stat()
     (folder / "aicad.toml").write_text("[match]\nprocesses = [\"sla\"]\n")
-    os.utime(folder / "aicad.toml", ns=(1, 1))
+    assert (folder / "aicad.toml").stat().st_size == original.st_size  # same size,
+    os.utime(folder / "aicad.toml", ns=(original.st_atime_ns, original.st_mtime_ns))  # same mtime: only ctime differs
     assert skills.skill("good").match.processes == ("sla",)
     assert len(reads) == 10
 

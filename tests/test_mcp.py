@@ -279,7 +279,7 @@ def test_an_action_error_from_the_input_is_an_error(tools, enclosure):
     assert text_of(result).splitlines() == [
         "error: bad-expression: expected a name at column 15, got the end",
         "  enclosure.lid.",
-        "                ^",
+        "                ^ bad-expression: expected a name at column 15, got the end",
     ]
     result = call(tools.render, file="parts/enclosure.py", views=["sideways"])
     assert result.is_error and not [c for c in result.content if c.type == "image"]

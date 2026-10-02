@@ -19,7 +19,7 @@ port it acts on, and the lints check the rest.
 - [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
 - [ ] wall-fixing: A wall-mounted object's fixings: two or more in its wall leg or plate, the top one within 15mm of the arm's top (typical); into studs, or the anchors named for plasterboard.
 - [ ] shelf-fixing: A shelf bracket's shelf is fixed to its arm (screw holes up through the arm, or a named clip).
-- [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back.
+- [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back. A cleat's wall strip is low at the wall and high at the front, bevelled 45deg (its rise equal to its thickness); its wall face is the loaded port (load="up") and the cabinet strip's flat face on the cabinet is (load="down"); neither 45deg bevel is ported (if one is, allow("load-on-brace", on=port, reason=...)).
 - [ ] print-orientation: An FDM-printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning. An SLS or MJF part is near-isotropic: the service decides its orientation (say so).
 
 ## Decide first
@@ -31,7 +31,8 @@ port it acts on, and the lints check the rest.
 | a printed bracket | a solid gusset web, not a slim strut; printed on its side; PETG or better, not PLA |
 | a metal L, narrow shelf, heavy load | the long leg along the shelf |
 | a hook or hanger | a wall plate, an arm with a flat seat, a lip at its tip; printed on its side |
-| a cabinet, rack or shelf unit on a wall | a French cleat (two 45deg strips: the wall strip's bevel up and toward the wall) or a hanging rail, into studs |
+| a cabinet, rack or shelf unit on a wall | a French cleat (two 45deg strips: the wall strip low at the wall, high at the front, its bevel up and toward the wall) or a hanging rail, into studs |
+| a French cleat's ports | the wall strip's wall face `load="up"`, the cabinet strip's flat face on the cabinet `load="down"`; no port on either bevel |
 | fixings | into studs; two or more screws per bracket, the top one as high as possible; plasterboard anchors named and rated |
 
 More in `resources/decisions.md`; numbers in `resources/numbers.md`.
@@ -52,7 +53,9 @@ More in `resources/decisions.md`; numbers in `resources/numbers.md`.
    second `Extrude` of a triangle in the corner below the arm.
 4. **Ports with loads**:
    `self.port("shelf", self.profile.side["top"], load="down")` and the wall
-   face `load="up"` (the wall holds it up). The lints then check:
+   face `load="up"` (the wall holds it up). A French cleat: the wall strip's
+   wall face `load="up"`, the cabinet strip's face on the cabinet
+   `load="down"`, the bevels unported (`resources/decisions.md`). The lints then check:
    `port-obstructed` (something stands on the face), `load-on-brace` (the
    load bears on a slope, or pulls the part off the face: upside down),
    `load-across-layers` (a printed part loaded across its layers).

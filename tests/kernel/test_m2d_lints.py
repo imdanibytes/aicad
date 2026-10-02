@@ -805,3 +805,76 @@ def test_a_counterbored_plug_seats_a_mouth_deep_in_the_wall():
     assert result.ok, str(result)
     assert of(result, "opening-too-small") == []
     assert of(result, "thin-wall") == []
+
+
+# --- a French cleat, ported as mounting-and-bracing says (M2d Task 6, round 1 revisions) ---------------------
+# Drawn on a plane square to y (u +x out of the wall, v +z up). The wall strip is low at the wall and high at
+# the front: its top a 45deg bevel rising its thickness, facing up and toward the wall. The cabinet strip
+# hooks over it, its bevel facing down and away from the wall; its front face is glued to the cabinet's back.
+
+T, H, W = 18.0, 80.0, 300.0  # mm: thickness, the wall strip's front height, length
+
+
+class WallStrip(Part):
+    process = "none"
+    material = "pine"
+    bevel_load = None  # a load on the bevel: the mistake the skill warns against
+    allowed = False
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, W / 2 * mm, 0 * mm), normal="-y")
+        self.strip = Extrude(
+            Sketch.path(start=(0 * mm, 0 * mm))
+            .line_to((T * mm, 0 * mm), key="foot")
+            .line_to((T * mm, H * mm), key="front")
+            .line_to((0 * mm, (H - T) * mm), key="bevel")
+            .close(key="wall")
+            .on(self.plane), W * mm)
+        self.port("wall", self.strip.side["wall"], load="up")  # the wall holds it up, through the screws
+        if self.bevel_load is not None:
+            bevel = self.port("bevel", self.strip.side["bevel"], load=self.bevel_load)
+            if self.allowed:
+                self.allow("load-on-brace", on=bevel, reason="the cleat's bevel bears the cabinet by design")
+
+
+class CabinetStrip(Part):
+    process = "none"
+    material = "pine"
+
+    def build(self):
+        self.plane = Datum.frame(at=(0 * mm, W / 2 * mm, 0 * mm), normal="-y")
+        self.strip = Extrude(
+            Sketch.path(start=(0 * mm, (H - T) * mm))
+            .line_to((T * mm, H * mm), key="bevel")
+            .line_to((T * mm, (H + 40) * mm), key="cabinet")
+            .line_to((0 * mm, (H + 40) * mm), key="top")
+            .close(key="back")
+            .on(self.plane), W * mm)
+        self.port("cabinet", self.strip.side["cabinet"], load="down")  # the cabinet hangs from it
+
+
+class Cleat(Assembly):
+    wall = WallStrip
+
+    def build(self):
+        self.wall_strip = self.wall()
+        self.cabinet_strip = CabinetStrip()
+
+
+def cleat(**attrs) -> Part:
+    return type("Cleat", (Cleat,), {"wall": type("WallStrip", (WallStrip,), attrs)})()
+
+
+def test_a_cleat_ported_on_its_wall_and_cabinet_faces_is_clean():
+    result = build(cleat())
+    assert result.ok, str(result)
+    assert of(result, "load-on-brace") == []
+    assert of(result, "unused-port") == []  # both ports carry a load: interfaces to the world by intent
+
+
+def test_a_cleats_bevel_ported_with_a_load_fires_and_can_be_allowed():
+    [d] = of(build(cleat(bevel_load="down")), "load-on-brace")
+    assert d.path == "cleat.wall_strip.bevel"
+    assert "sloped 45deg" in d.message
+    [d] = of(build(cleat(bevel_load="down", allowed=True)), "load-on-brace")
+    assert d.suppressed_reason == "the cleat's bevel bears the cabinet by design"

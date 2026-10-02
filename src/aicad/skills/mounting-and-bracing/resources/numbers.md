@@ -21,7 +21,7 @@ are listed at the end.
 | PLA under a lasting load | creeps; softens at about 55 to 60°C, typical | research §5 |
 | `load-across-layers` fires | a load within 45deg of the print direction | aicad's lint (spec §4.2, M2d Task 3) |
 | `load-on-brace` fires | the load 10 to 80deg from the face's inward normal, or more than 100deg | aicad's lint (spec §4.2, M2d Task 3) |
-| French cleat bevel | 45deg, typical | research §5 (Wikipedia; The Handyman's Daughter) |
+| French cleat bevel | 45deg, the bevel's rise equal to the strip's thickness, typical | research §5 (Wikipedia; The Handyman's Daughter) |
 
 Sources (research §5, §7):
 - https://sawmillcreek.org/threads/which-way-do-shelf-brackets-go.298068/

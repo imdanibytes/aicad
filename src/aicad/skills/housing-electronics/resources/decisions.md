@@ -48,12 +48,16 @@ the plug could not seat.
   - Measure the mouth: `distance(pcb.usb, case.body.<outer face>)`, and
     state it in a `check()`.
 - Give the opening a 45deg roof (`Plug(point=...)`): a flat roof is a bridge.
+  With a counterbore the roof is a full point, half the overmold's width
+  high above the overmold's top (USB_C: 6.5mm, its apex about 10mm above
+  the socket's centre): leave the lid that much room, or cut it with the plug.
 - Buttons and LEDs need a way through (a hole, a light pipe, a flexure).
 
 ## Lids
 
 - Screws for durable or rugged use: through clearance holes in the lid into
-  inserts in bosses (8 to 9mm round an M3 insert) in the corners, rising to
+  inserts in bosses (about 2mm of wall round the insert: 8 to 9mm for M3,
+  about 7 to 7.5mm for M2.5) in the corners, rising to
   the rim; the lid's lip notched round them.
 - Snaps for occasional opening: PETG or nylon (PLA snaps are brittle), the
   beam along the layers.

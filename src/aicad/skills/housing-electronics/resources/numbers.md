@@ -14,6 +14,8 @@ are in the fitting-parts skill.
 | standoff height | 3 to 5mm, more for parts underneath, typical | research §6 |
 | standoffs on the board's pattern | within 0.2mm of its holes, typical | research §6 checklist |
 | boss round an M3 insert | 8 to 9mm, about 2mm of wall, typical | the guide |
+| boss round an M2.5 insert | about 7 to 7.5mm, about 2mm of wall round a 3.5mm hole, typical | the guide (the same 2mm wall); the catalog's M2_5_HEATSET |
+| a counterbored Plug's pointed roof | half the overmold's width above its top (USB_C: 6.5mm), typical | the Plug's geometry (`aicad.kits.electronics`) |
 | insert hole | the insert's length plus 1mm, blind over a wall-thick floor, typical | the guide |
 | socket face to the outside | within about 1mm (`USB_C.max_recess`), or a `min_wall` web (1.2mm) where the wall is thinned, typical | research §6 ("flush with, or just short of"); the guide |
 | face to outside, at most | the plug's insertion depth (USB-C about 6.5mm), typical | research §6 checklist |

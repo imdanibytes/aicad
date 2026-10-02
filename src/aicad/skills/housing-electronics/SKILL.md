@@ -18,7 +18,7 @@ screws into inserts, or snaps. Everything is sized from the board.
 - [ ] connectors-declared: Each edge connector is a port on the board with its Connector as hardware (a Datum.frame at the socket's mouth), with a Plug jointed on it.
 - [ ] connector-flush: Each socket's mouth is within about 1mm of the outer face (a web thinned to min_wall counts), measured with aicad measure FILE "distance(pcb.usb, case.body.<face>)" and checked by a gap() between the socket's face and the case's outer face; or the Plug counterbores the outside down to the mouth (counterbore=USB_C.tip_length). No opening-too-small warning.
 - [ ] board-clearance: The board keeps 0.5mm or more from the inner walls (a check() or gap()), and no_interference(board, case) passes.
-- [ ] lid: The lid has a locating lip and is held by screws into inserts in 8 to 9mm bosses, or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them.
+- [ ] lid: The lid has a locating lip and is held by screws into inserts in bosses with about 2mm of wall round the insert (8 to 9mm for M3; about 7 to 7.5mm for M2.5), or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them.
 - [ ] vents: The case has vents: pointed slots or a grid, about 2mm slots on 2mm webs (typical), clear of the board.
 - [ ] walls: Walls are 2mm or more and uniform: min_wall() passes, and no thin-wall warning.
 
@@ -65,6 +65,12 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
      counterbore=USB_C.tip_length)`: it counterbores the outside down to
      the mouth with the overmold's outline, so the overmold seats on the
      socket and no thin web is left.
+   - **Leave room for the roof.** With `point > 0` the counterbore's roof
+     is a full 45deg point: it rises half the overmold's width above the
+     overmold's top (USB_C: 13mm wide with clearance, so 6.5mm; its apex
+     about 10mm above the socket's centre). Keep the lid and its lip above
+     it (`no_interference(self.lid, self.plug)`), or cut the lid with the
+     plug too.
 5. **Vents** as one pointed `Sketch.path` cut at `grid(...)` from the outside,
    overshooting into the cavity by 1mm.
 6. **The lid**: a plate, a lip ring 0.2 to 0.3mm inside the wall, notched

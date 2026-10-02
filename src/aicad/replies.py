@@ -19,6 +19,7 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
 import base64
 import os
+import re
 from pathlib import Path
 
 from aicad.diagnostics import ERROR, WARNING, _display_source
@@ -402,9 +403,18 @@ def query_text(out: dict) -> list[str]:
     return lines
 
 
+# How to declare a bolt or insert the catalog lacks (M2d Task 6): shown under any bolt or insert, and under no match.
+CUSTOM_HARDWARE = [
+    'your own: Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm, nut_h=1.6*mm, '
+    'clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose": 2.6*mm})',
+    '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
+    'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
+]
+
+
 def catalog_text(out: dict) -> list[str]:
     if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}"]
+        return [f"no catalog item matches {out['query']!r}", *CUSTOM_HARDWARE]
     lines = []
     for item in out["items"]:
         flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
@@ -415,6 +425,8 @@ def catalog_text(out: dict) -> list[str]:
             cells.append(_params(flat))
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
         lines.append("  ".join(cells))
+    if any(item["kind"] in ("bolt", "insert") for item in out["items"]):
+        lines += CUSTOM_HARDWARE
     return lines
 
 
@@ -446,11 +458,14 @@ def export_text(out: dict) -> list[str]:
 
 def error_text(error: dict, text: str | None = None) -> list[str]:
     """`error: <code>: <message>`, and a caret under `text` at the error's
-    1-based `column` when it has one."""
+    1-based `column` when it has one, labelled with the code and what was
+    not understood (the message up to its first `: ` or `;`), so the caret
+    line read alone still says what is wrong (M2d Task 6)."""
     lines = [f"error: {error['code']}: {error['message']}"]
     column = error.get("column")
     if text is not None and isinstance(column, int) and column >= 1:
-        lines += [f"  {text}", "  " + " " * (column - 1) + "^"]
+        head = re.split(r": |; ", error["message"], maxsplit=1)[0]
+        lines += [f"  {text}", "  " + " " * (column - 1) + f"^ {error['code']}: {head}"]
     return lines
 
 

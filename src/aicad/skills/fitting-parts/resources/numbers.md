@@ -13,7 +13,7 @@ guide" is the M2c fdm-enclosures guide.
 | screw clearance hole | nominal plus 0.25mm, typical (clearance() uses ISO 273 plus [fits] clearance) | research §6 (Hubs) |
 | self-tap hole | nominal less 0.25mm, typical | research §6 (Hubs) |
 | self-tap boss wall | at least one hole diameter (M2.5: a 5.5 to 6mm boss), typical | research §6, §7 |
-| boss round a heat-set insert | about 2mm of wall: an M3 insert (4.5 to 5mm across) takes an 8 to 9mm boss, typical | the guide; research §6 (Digi-Key) |
+| boss round a heat-set insert | about 2mm of wall: an M3 insert (4.5 to 5mm across) takes an 8 to 9mm boss, an M2.5 one about 7 to 7.5mm, typical | the guide; research §6 (Digi-Key) |
 | insert hole depth | the insert's length plus about 1mm, typical | the guide |
 | floor under an insert's hole | at least a wall's thickness, typical | the guide |
 | printed press fit | the bore about 0.1mm under the part, typical (calibrate [fits] press) | the guide |

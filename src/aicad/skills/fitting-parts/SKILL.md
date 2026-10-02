@@ -40,9 +40,11 @@ calibrate them with a test coupon on your printer. Numbers in
 
 ## Steps
 
-1. **Name the mating part** from the catalog (`aicad catalog`): `M3`,
-   `M3_HEATSET`, `BEARING_608`, `USB_C`; or a `Connector(...)` with a
-   datasheet's numbers.
+1. **Name the mating part** from the catalog (`aicad catalog`): `M2_5` to
+   `M5`, `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`; or your
+   own `Bolt(...)`, `Insert(...)` or `Connector(...)` with a datasheet's
+   numbers (`aicad catalog bolt` shows the constructors; a bolt of your
+   own gives `clearances=` so `clearance()` takes it).
 2. **Size the hole from it** (the table above). Give the port its hardware:
    `self.port("mount", self.holes, hardware=M3)`; a bearing seat or a plug's
    socket too (`hardware=BEARING_608`, `hardware=USB_C`).

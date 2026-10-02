@@ -15,7 +15,7 @@ skills your build lists.
 - [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
 - [ ] options: The docstring lists at least two options considered, the one chosen, and why.
 - [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
-- [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
+- [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface.
 - [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
 - [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
 - [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
@@ -51,10 +51,17 @@ skills your build lists.
    `insert_hole()` or a `Plug` (`fitting-parts`), boards in cases
    (`housing-electronics`), brackets and hooks (`mounting-and-bracing`).
    Declare a port wherever the object carries or is carried, with its load:
-   `self.port("seat", self.body.side["seat"], load="down")`.
+   `self.port("seat", self.body.side["seat"], load="down")`. A hole-pattern
+   port (`self.port("fixings", self.screws, hardware=M4)`) takes no `load=`:
+   state the load on a face port at the same interface, the face the holes
+   pass through (`self.port("wall", self.plate.side["back"], load="up")`).
 5. **Check.** Build after every edit. Add a `check()` for each rule aicad does
    not measure, with the rule in its name (`"arm 2/3 to 3/4 of the shelf's
-   depth (typical)"`). The build's reply ends with the skills that apply and
+   depth (typical)"`), computed from the model's own numbers; prefer a
+   `gap()` or `aicad measure` where aicad can measure it. A trivially true
+   `check("...", True)` proves nothing: bought-in hardware (hinges, a lid
+   stay, anchors, screws) is named in the docstring's bill of materials,
+   not checked. The build's reply ends with the skills that apply and
    their Check items: answer every one, with evidence, or mark it not
    applicable and say why (a skill listed for a bolt has a bearing item).
 6. **Explain.** In your answer: what you built, the evidence for each Check

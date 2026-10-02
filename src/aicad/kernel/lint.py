@@ -2003,7 +2003,9 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     the tree names it, a child is placed on it (`.on()`), an assembly datum is built
     on it, or if a port forwards it and that forwarding port is used or
     belongs to the root (the root's ports are the model's external
-    interface). A port that is only forwarded is left to the forwarding
+    interface). A port that states a load (`load=`) is an interface to the
+    world by intent (a wall face the wall holds up), so it is not reported
+    (M2d Task 6). A port that is only forwarded is left to the forwarding
     port's own report, so one unused chain yields one diagnostic."""
     root = built.part
     parts = list(_parts(root))
@@ -2027,7 +2029,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     diags = []
     for part in parts[1:]:
         for name, port in part.ports.items():
-            if used(port) or id(port) in forwarded_by:
+            # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat)
+            if used(port) or id(port) in forwarded_by or port.load is not None:
                 continue
             # Points at the port itself: its path and its `self.port(...)` line.
             diags.append(Diagnostic(

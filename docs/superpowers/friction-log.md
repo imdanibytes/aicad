@@ -193,3 +193,50 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 44. **A tool wholly inside its target leaves an internal void, silently.** `Cut(self.side, by=self.core)` with `core` inside `side` builds one solid with a closed cavity (spec §3.1: accepted as asked, tested in `tests/kernel/test_m2d_cut.py`). Nothing says the cavity cannot be made: no tool reaches it from outside, so no process can cut it, and an fdm print would need it sealed on purpose.
     - **Fix:** a candidate lint (an assembly cut that leaves a void: the cut body has more than one shell), warning for every process except where a void is intended.
     - **Status:** open; a candidate lint, not in M2d's lint set (Task 3).
+
+## 2026-10-02: M2d proof loop, round 1 (docs/superpowers/practice/m2d/round-1)
+
+The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"), in its order. Those fixed by the round 1 revisions say so; the rest go to Task 8, the friction sweep.
+
+45. **`render --section` overwrites the plain view** (M2 item 1, recurring).
+    - **Status:** open → Task 8.
+46. **Assembly sections show the uncut side without `--flip`; a plane that misses returns an empty image silently.**
+    - **Status:** open → Task 8.
+47. **No M2.5 hardware; the `Bolt`/`Insert` constructors are undocumented (both enclosure agents introspected them); `clearance()` refuses a custom bolt.**
+    - **Fix:** `M2_5` and `M2_5_HEATSET` in the catalog (ISO 4762, ISO 4032, ISO 273; the insert typical); `aicad catalog` shows the `Bolt(...)` and `Insert(...)` constructors under any bolt or insert and under no match; `clearance()` takes a custom bolt's `clearances=`, or the catalog bolt's of the same `d`.
+    - **Status:** fixed in M2d (round 1 revisions).
+48. **No woodwork hardware** (screws, anchors, hinges, stays).
+    - **Status:** open → Task 8 (the skills now say to name them in the docstring's bill of materials).
+49. **`abs()` on a Quantity raises TypeError** (three reports, in a `check()`).
+    - **Fix:** `Quantity.__abs__`.
+    - **Status:** fixed in M2d (round 1 revisions).
+50. **The Plug's pointed roof height is undocumented** (both enclosures hit the lid).
+    - **Fix:** the `Plug` docstring and `housing-electronics` say a counterbore's roof rises half the overmold's width above its top (USB_C: 6.5mm, its apex about 10mm above the socket's centre).
+    - **Status:** fixed in M2d (round 1 revisions).
+51. **`wood.rebate(a, b)` direction undocumented.**
+    - **Fix:** its docstring and `making-joints` say `a` gets the step and keeps its length, `b` is shortened.
+    - **Status:** fixed in M2d (round 1 revisions).
+52. **No rail idiom at a side's front edge.**
+    - **Fix:** `making-joints`: a front rail flush with a side's front edge is a rebate, set back a dado; the jar-lift rule.
+    - **Status:** fixed in M2d (round 1 revisions).
+53. **`unused-port` on loaded world-facing ports** (three reports).
+    - **Fix:** a port that states `load=` is an interface to the world by intent and is never reported.
+    - **Status:** fixed in M2d (round 1 revisions).
+54. **No French cleat in the kit or examples.**
+    - **Status:** open → Task 8 (`mounting-and-bracing` now gives the cleat's profile and its ports; no kit part or example yet).
+55. **`bool`/`tuple` params are refused with no list of the allowed types.**
+    - **Status:** open → Task 8.
+56. **`fitting-parts` is listed for a non-Plug `Tool`.**
+    - **Status:** open → Task 8.
+57. **`designing-an-object/loads` is unclear for hole-pattern ports** (which refuse `load=`).
+    - **Fix:** the skill says to state the load on a face port at the same interface.
+    - **Status:** fixed in M2d (round 1 revisions).
+58. **A bad measure path prints a bare caret.**
+    - **Fix:** the caret line names the error's code and what was not understood (`^ unknown-path: enclosure.lid.nope`).
+    - **Status:** fixed in M2d (round 1 revisions).
+59. **The 15mm top-screw rule against screw-head clearance.**
+    - **Status:** open → Task 8.
+60. **No worked joint-offset sign in `help frames`.**
+    - **Status:** open → Task 8.
+61. **The default views hide brackets under a shelf** (no view from below).
+    - **Status:** open → Task 8.

@@ -59,9 +59,33 @@ attempt at a printed shelf bracket modelled it upside down.
   into studs, its bevel facing up and toward the wall; the cabinet's strip
   hooks over it. Or a **hanging rail** across the top of the back, screwed
   into the studs through the rail.
+- **The cleat's profile**: the wall strip is low at the wall and high at the
+  front; its top is the 45deg bevel, rising its own thickness from the wall
+  face to the front face. Drawn on a plane square to its length (u out of
+  the wall, v up), with `t` its thickness and `h` its front height:
+
+      profile = (Sketch.path(start=(0*mm, 0*mm))
+                 .line_to((t, 0*mm), key="foot")
+                 .line_to((t, h), key="front")
+                 .line_to((0*mm, h - t), key="bevel")  # up and toward the wall
+                 .close(key="wall"))
+
+  The cabinet strip is the same profile turned over: its bevel faces down
+  and away from the wall, sitting on the wall strip's, its flat face glued
+  and screwed to the cabinet's back (or to a rail behind it).
+- **Its ports and loads**, like a bracket's leg and arm:
+  - the wall strip's **wall face**: `self.port("wall", ...side["wall"],
+    load="up")`, the wall holding it up through its screws;
+  - the cabinet strip's **flat face on the cabinet**: `load="down"`, the
+    cabinet hanging from it;
+  - **no port on either 45deg bevel**: a load on a 45deg face is what
+    `load-on-brace` warns of. If you port one anyway, accept it narrowly:
+    `self.allow("load-on-brace", on=bevel_port, reason="the cleat's bevel
+    bears by design")`.
+  A loaded port is an interface to the world, so it needs no joint (no
+  `unused-port`).
 - Never screws through a thin back panel alone: the back pulls off its
   rebates.
-- State the load at the hanging interface (the cleat's face, `load="down"`).
 
 ## Alternatives
 

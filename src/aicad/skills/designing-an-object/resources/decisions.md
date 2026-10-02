@@ -37,10 +37,32 @@ each, `aicad measure` of mass and size) before choosing.
 | claim | evidence |
 |---|---|
 | a size the user gave | `aicad measure` of it on the built model |
-| a rule aicad does not measure | a `check()` with the rule and its source in its name |
+| a rule aicad does not measure | a `check()` with the rule and its source in its name, computed from the model (never `check("...", True)`) |
+| bought-in hardware (hinges, a stay, anchors) | named with its size and count in the docstring's bill of materials |
 | an orientation (which way up, which side out) | a render, and a port's `load=` the lints read |
 | two parts fit | `no_interference`, `gap`, `fits` |
 | a lint is wrong here | the measured reason, in `allow(..., on=port, reason=...)` |
+
+## Bought-in hardware
+
+Hinges, lid stays, wall anchors, screws and cleats bought by the metre are
+named, not checked. List each in a **bill of materials** in the part
+file's docstring: what, its size or rating, and how many
+(`- 2 x 50mm brass butt hinges, mortised`; `- 1 x soft-close lid stay, for
+a 3 to 5kg lid`; `- 4 x 5 x 50mm wood screws into studs`). A
+`check("a lid stay is fitted", True)` is always true: it proves nothing,
+and reads as evidence it is not. A `check()` computes its result from the
+model's numbers (a hinge's distance from the end, a mortise's depth
+against the leaf's thickness).
+
+## Loads on a hole pattern
+
+A hole-pattern port (`self.port("fixings", self.screws, hardware=M4)`) is
+where the screws go; it takes no `load=` (`bad-port`). The load at that
+interface goes on a face port beside it, the face the holes pass through
+and that bears on the mating part: a wall plate's back, `load="up"`; a
+board's underside on its standoffs, `load="down"`. Joint by the pattern;
+let the lints read the face.
 
 ## Departures
 

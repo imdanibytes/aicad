@@ -17,11 +17,12 @@ sources are listed at the end. The guide is the M2c woodwork-casework guide.
 | a bottom's size, plywood | the inside size plus two groove depths, less the groove's clearance (about 0.2mm a side): plywood does not move, typical | `wood.groove`'s clearance; research §1's checklist gives about 1mm short a side for any panel, which this relaxes for plywood |
 | a bottom's size, solid wood | the inside size plus two groove depths, less about 1mm each side, more across a wide panel, typical | research §1 checklist |
 | a sliding lid's finger notch | no deeper than about half the lid's thickness, typical | woodworking practice (no research source; check your lid) |
-| butt hinges | set in from each end by about the hinge's length; the leaf's mortise as deep as the leaf is thick, typical | woodworking practice (no research source) |
+| butt hinges | set in from each end by about the hinge's length; the leaf's mortise as deep as the leaf is thick; one leaf in the back's top edge, one in the lid's underside, typical | woodworking practice (no research source) |
 | a piano hinge | for a lid wider than about 600mm, or one that must not twist, typical | woodworking practice (no research source) |
 | a solid-wood bottom wider than 300mm | floats in its groove with room to expand, typical | research §1 (FineWoodworking forum) |
 | sliding-lid groove | about 3mm by 3mm (1/8 in), cut slightly deeper than the tongue, typical | research §1 (single source: Woodsmith) |
-| sliding-lid tongue | 0.2 to 0.5mm thinner than its groove, typical | research §1 checklist |
+| sliding-lid tongue | 0.2 to 0.5mm thinner than its groove (0.1 to 0.25mm a face, measured by `gap()`), typical | research §1 checklist |
+| a front rail's height against a jar | the headroom above the jar at least the rail's height, or the jar tilts out, typical | woodworking practice (no research source) |
 | a bevelled sliding lid | 10 to 15deg, typical | research §1 |
 | fingers of a finger joint | about as wide as the board is thick, an odd count, at least 3, typical | `wood.finger_joint` (research §1) |
 | shelf span for books, 18mm pine | up to about 750mm, typical | the guide |

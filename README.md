@@ -219,7 +219,7 @@ check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
   [ ] options: The docstring lists at least two options considered, the one chosen, and why.
   [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
-  [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
+  [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface.
   [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
   [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
@@ -231,7 +231,8 @@ check making-joints (process none; material oak):
   [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support.
   [ ] back-rebated: A carcass back sits in rebates (wood.rebate) or a groove in the sides.
   [ ] depth-limit: No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error.
-  [ ] sliding-lid: A sliding lid runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove (a check()).
+  [ ] sliding-lid: A sliding lid runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove, measured: a gap() from each of the lid's faces to a grooved wall's inside face (0.1 to 0.25mm each), not constant arithmetic.
+  [ ] hinged-lid: A hinged lid's butt hinges have one leaf mortised into the back wall's top edge and the other into the lid's underside, the knuckle just behind the back face on the joint line, each about one hinge length in from its end; no leaf is screwed into the lid's plywood edge; a lid stay is named (a soft-close or safety stay on a toy box or chest). Not applicable without a hinged lid.
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly
@@ -263,7 +264,7 @@ A shape is a **sketch** placed on a face or a datum, then an operation on it:
 - **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
 - **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance.
 - **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
-- **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance.
+- **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance. The catalog has M2.5 to M5 bolts and M2.5 to M4 inserts; `aicad catalog bolt` shows how to declare one it lacks (`Bolt(..., clearances={...})`, `Insert(...)`).
 - **Joints between parts**: in an `Assembly`, `Cut(target, by=tool)` cuts one child by another (or by a `Tool`, a body that only cuts), and `meeting(a, b)` is where two children overlap. The wood kit names the joints a woodworker cuts, made of exactly these: `self.fl = wood.finger_joint(self.front, self.left, reason="...")`, `wood.rebate`, `wood.dado`, `wood.groove`, `wood.mitre`, `wood.butt` (`from aicad.kits import wood`). Size the boards to overlap by the joint's depth (`wood.dado_depth(18*mm)` is 6mm) and the kit cuts it; a joint a woodworker would not cut is `bad-joinery`, with the fix (the `making-joints` skill).
 - **Loads and plugs**: `self.port("shelf", self.arm.top, load="down")` says which way the mating part pushes, in the part's own axes. The load lints read it: `port-obstructed` (material stands on the port's face), `load-on-brace` (the load bears on a slope, or pulls the part off the face: a bracket upside down) and `load-across-layers` (a printed part loaded across its layers; `[fdm] print_direction` says how it prints). A `Plug(connector=USB_C)` (`aicad.kits.electronics`) jointed to a board's socket port and cut from the case makes the opening the plug needs; `opening-too-small` warns if the plug cannot reach its seat. `aicad help lints` lists every lint (the `mounting-and-bracing` and `fitting-parts` skills).
 - **Measuring**: `aicad measure` takes paths and functions: `knob.bore.side[arc].diameter` (a flat face whose outline is one circle has a `diameter` too), `distance(a, b)`, `mass(x)`, and `bbox(x)` of a part, or of a feature, an instance or a pattern for what it contributes (`bbox(knob.ribs[0])`).

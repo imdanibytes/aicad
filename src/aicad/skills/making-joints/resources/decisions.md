@@ -48,6 +48,29 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 - A top flush with the sides' top sits in a **rebate** across each side's end
   (a dado at a board's end is a rebate: the kit says so).
 
+## Which board is cut
+
+- `wood.rebate(a, b)`: `a` gets the step and keeps its length; `b` sits in
+  it and is shortened, its end reaching `wood.rebate_depth(t)` into `a`.
+  A rebated box: the two walls that are `a` run the full outside size; the
+  other two are shorter than it by two times `t - wood.rebate_depth(t)`
+  (by `t` at half depth). A carcass back: `wood.rebate(side, back)`, the
+  side stepped, the back sized to reach into the steps.
+- `wood.dado(a, b)` and `wood.groove(a, b)` likewise cut `a` (the side, the
+  wall) and size `b` (the shelf, the panel) to reach in.
+
+## Rails
+
+- A **front rail** (a bar or lip across the front that keeps jars or books
+  on a shelf) flush with a side's front edge sits in a **rebate** on that
+  edge: `wood.rebate(side, rail)`. Set back from the edge, it sits in a
+  **dado** across the side's face: `wood.dado(side, rail)`. The kit says
+  which when it refuses the other.
+- **Jar lift**: the headroom above a jar (the shelf to the next shelf's or
+  the top's underside, less the jar's height) is at least the rail's height
+  above the shelf, so a jar lifts straight over the rail; with less, say
+  that a jar is tilted out over it (a `check()` either way).
+
 ## Sliding lids
 
 - Grooves near the top of the two long walls and the back; the front wall is
@@ -56,7 +79,16 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   leave a tongue, or bevelled (10 to 15deg). Its grain runs the way it
   slides. Give it clearance: a lid that fits exactly jams in humid weather.
 - In the kit: `wood.groove(wall, lid, clearance=0.15*mm)` for each of the
-  three walls, and a `check()` for the tongue's thickness against the groove.
+  three walls. Measure the tongue's clearance, not the constants that made
+  it: give the lid a port on its top and underside and each wall one on its
+  inside face, and in the assembly's `checks()`:
+
+      for face in (self.lid.top, self.lid.underside):
+          yield gap(face, self.left.inside, at_least=0.1 * mm, at_most=0.25 * mm)
+
+  Each face clears the groove by the groove's clearance (0.15mm), so the
+  tongue is 0.2 to 0.5mm thinner than its groove. `aicad measure FILE
+  "distance(box.lid.top, box.left.inside)"` shows the same number.
 - **A finger notch** to slide it by: a shallow scoop or slot near the lid's
   front edge, across the grain, no deeper than about half the lid's
   thickness, typical (a through slot weakens a thin lid). Or a small knob,
@@ -65,13 +97,24 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 
 ## Hinged lids and doors
 
-aicad has no hinge or stay parts yet: model the lid and the box, leave the
-hinge's room, and name the hardware in the docstring and a `check()`.
+aicad has no hinge or stay parts yet: model the lid and the box and the
+hinges' mortises, and name the hardware (hinges, stay) in the docstring and
+the bill of materials.
 
 - **Butt hinges** (a pair, or three on a tall door): the usual for a box lid
-  or a cabinet door. Each leaf sits in a mortise as deep as the leaf is
-  thick, so the lid closes flush; the knuckle's centre on the joint line.
-  Set them in from each end by about the hinge's own length, typical.
+  or a cabinet door. Which faces the leaves lie on:
+  - one leaf in a mortise in the **back wall's top edge**, the other in a
+    mortise in the **lid's underside**, along its back edge; each mortise
+    as deep as the leaf is thick, so the lid closes flush;
+  - the **knuckle** just behind the back wall's outside face, its centre on
+    the joint line between the back's top and the lid's underside, so the
+    lid turns clear of the back;
+  - never a leaf screwed into the **lid's edge**: a plywood edge is end-on
+    plies, and its screws split them (as do screws in any thin edge); never
+    both leaves flat on the outside of the back;
+  - set in from each end by about the hinge's own length, typical.
+  Cut the mortises as `Extrude(..., cut=True)` on the back's top face and
+  the lid's bottom face, and measure where they are.
 - **A piano (continuous) hinge**: a long lid that must not twist or sag (a
   chest, a toy box, a lid wider than about 600mm, typical), or thin stock a
   butt hinge's screws would split. Surface-mounted, no mortise.
@@ -79,9 +122,11 @@ hinge's room, and name the hardware in the docstring and a `check()`.
   so it cannot slam or fall back: a friction or soft-close stay on a toy
   box or a chest, where it matters for fingers. Mount it so it does not
   foul the box's contents; its rating matches the lid's weight.
-- **Check**: the lid's width leaves room for the knuckle (a gap or a
-  rebate along the back), the lid clears the back wall as it turns (a
-  `check()` on the knuckle's offset), and the stay is named.
+- **Check**: the leaves' mortises are on the back's top edge and the lid's
+  underside (measured), the lid clears the back wall as it turns (the
+  knuckle's centre on the joint line, at or just behind the back face), and
+  the hinges and the stay are named in the docstring and the bill of
+  materials (a `check("...", True)` proves nothing: see designing-an-object).
 
 ## Writing a joint out
 

@@ -22,7 +22,10 @@ left in front of it:
     self.plug = Plug(connector=USB_C, counterbore=USB_C.tip_length)
 
 With `point > 0` the counterbore's roof is a full 45deg point (half its
-width high), since it is cut into the wall. Port `tip`
+width high), since it is cut into the wall: it rises half the overmold's
+width (with clearance) above the overmold's top. For USB_C that is 13mm /
+2 = 6.5mm, its apex 3.55 + 6.5 = 10.05mm above the socket's centre, so
+leave the lid that much room (or cut the lid with the plug too). Port `tip`
 is the tip face (n +z, into the socket), carrying the connector as its
 hardware; `approach` is `"-z"`: the plug leaves its seat backwards, which
 the `opening-too-small` lint sweeps along.
@@ -40,7 +43,11 @@ __all__ = ["Plug"]
 
 
 class Plug(Tool):
-    """A plug's clearance envelope (see the module docstring)."""
+    """A plug's clearance envelope (see the module docstring). With
+    `counterbore > 0` and `point > 0`, the counterbore's pointed roof rises
+    half the overmold's width (with clearance) above the overmold's top:
+    USB_C's 6.5mm, its apex about 10mm above the socket's centre. Leave the
+    lid room for it."""
 
     connector: Connector = USB_C
     clearance: Length = 0.3 * mm  # per side, on the tip and the overmold

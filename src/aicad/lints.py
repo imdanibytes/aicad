@@ -66,7 +66,8 @@ for _info in (
     ),
     LintInfo(
         "unused-port", "info", None,
-        "a port of a non-root part that no joint, placement, datum or gap check uses",
+        "a port of a non-root part that no joint, placement, datum or gap check uses and that states no load= "
+        "(a loaded port faces the world by intent: a wall face)",
         "joint something to it, or remove it",
     ),
     LintInfo(

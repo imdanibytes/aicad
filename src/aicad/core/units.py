@@ -59,6 +59,10 @@ class Quantity:
     def __neg__(self):
         return Quantity(-self.value, self.dim)
 
+    def __abs__(self):
+        # `abs(a - b) <= 0.2 * mm` in a check()
+        return Quantity(abs(self.value), self.dim)
+
     def __mul__(self, k):
         if isinstance(k, Quantity):
             hint = ""

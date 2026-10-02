@@ -352,6 +352,13 @@ def rebate(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     it: size `b` with `wood.rebate_depth(t)` (half of `a`'s thickness;
     typical half to two thirds).
 
+    Which board is which: `a` gets the step and keeps its length; `b` sits
+    in it and is the one shortened, its end reaching `rebate_depth(t)` into
+    `a`. In a rebated box of `t`-thick walls, the walls that are `a` run the
+    full outside size and the others are shorter than it by
+    `2 * (t - rebate_depth(t))` (by `t` at half depth). A carcass back is
+    `wood.rebate(side, back)`: the side is stepped, the back reaches in.
+
     When: a box corner made with hand tools or in plywood (glued, plus pins);
     the back panel of a carcass, in a rebate on the sides' back edges.
 

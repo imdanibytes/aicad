@@ -335,13 +335,12 @@ def catalog_item(item, profile) -> dict:
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
     insert's hole, a bearing's housing bore per fit (`fit()`); a
     connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d)."""
-    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, fit
-    from aicad.catalog.data import CLEARANCE
+    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, clearance_table, fit
 
     out = {"kind": item.kind, "name": item.name}
     if isinstance(item, Bolt):
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
-        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in CLEARANCE.get(item.name, {})}
+        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
     elif isinstance(item, Insert):
         out.update({"bolt": item.bolt.name, "hole_d": _plain(item.hole_d), "depth": _plain(item.depth)})
     elif isinstance(item, Bearing):

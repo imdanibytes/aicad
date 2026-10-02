@@ -11,6 +11,7 @@ from aicad.core.units import mm
 from aicad.catalog import Bearing, Bolt, Connector, Insert
 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
+M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm)
 M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
 M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm)
 M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm)
@@ -18,12 +19,15 @@ M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm
 # ISO 273 clearance-hole diameters, fine/medium/coarse series, mapped to
 # close/normal/loose. mm, keyed by bolt name.
 CLEARANCE = {
+    "M2_5": {"close": 2.7 * mm, "normal": 2.9 * mm, "loose": 3.1 * mm},
     "M3": {"close": 3.2 * mm, "normal": 3.4 * mm, "loose": 3.6 * mm},
     "M4": {"close": 4.3 * mm, "normal": 4.5 * mm, "loose": 4.8 * mm},
     "M5": {"close": 5.3 * mm, "normal": 5.5 * mm, "loose": 5.8 * mm},
 }
 
-# Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief.
+# Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5 (M2d Task 6):
+# typical, a short M2.5 insert's 3.5mm hole, 4mm deep (makers list about 3.5 to 3.6mm; check the datasheet).
+M2_5_HEATSET = Insert(name="M2_5_HEATSET", bolt=M2_5, hole_d=3.5 * mm, depth=4.0 * mm)
 M3_HEATSET = Insert(name="M3_HEATSET", bolt=M3, hole_d=4.0 * mm, depth=5.7 * mm)
 M4_HEATSET = Insert(name="M4_HEATSET", bolt=M4, hole_d=5.6 * mm, depth=8.1 * mm)
 
@@ -43,4 +47,4 @@ USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.
 # same research. The `opening-too-small` lint names the range when an overmold must enter a wall.
 OVERMOLD_RANGES = {"USB_C": ((11 * mm, 13 * mm), (6 * mm, 8 * mm))}
 
-ITEMS = [M3, M4, M5, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]
+ITEMS = [M2_5, M3, M4, M5, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]

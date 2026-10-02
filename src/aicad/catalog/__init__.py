@@ -11,6 +11,9 @@ from aicad.errors import AicadError
 from aicad.profile import Profile, active_profile
 
 
+FITS = ("close", "normal", "loose")  # ISO 273's fine, medium and coarse series
+
+
 class CatalogError(AicadError):
     """An unknown fit name, or an item this catalog has no data for."""
 
@@ -20,7 +23,11 @@ class CatalogError(AicadError):
 @dataclass(frozen=True)
 class Bolt:
     """A machine screw: ISO 4762 socket-head cap screw dimensions, plus the
-    ISO 4032 hex nut it takes."""
+    ISO 4032 hex nut it takes. One the catalog lacks is your own:
+    `Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm,
+    nut_h=1.6*mm, clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose":
+    2.6*mm})`; `clearances` (its ISO 273 holes per fit) is optional when a
+    catalog bolt has the same `d`, whose holes `clearance()` then uses."""
 
     name: str
     d: Quantity
@@ -28,9 +35,20 @@ class Bolt:
     head_h: Quantity
     nut_af: Quantity
     nut_h: Quantity
+    clearances: dict | None = field(default=None, compare=False, hash=False, repr=False)
     kind: str = field(default="bolt", init=False, repr=False)
     # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
     aliases: ClassVar[tuple[str, ...]] = ("bolt", "screw", "cap screw", "nut", "hex nut")
+
+    def __post_init__(self):
+        if self.clearances is None:
+            return
+        if not isinstance(self.clearances, dict) or not self.clearances or not set(self.clearances) <= set(FITS):
+            raise CatalogError(f"Bolt {self.name} clearances= takes a dict of fits {', '.join(FITS)} to hole "
+                               f"diameters, like {{\"normal\": 2.4*mm}}, got {value_text(self.clearances)}",
+                               code="bad-feature-args")
+        for f, d in self.clearances.items():
+            require(d, "length", f"Bolt {self.name} clearances[{value_text(f)}]")
 
     def __str__(self) -> str:
         return self.name
@@ -42,7 +60,9 @@ class Bolt:
 @dataclass(frozen=True)
 class Insert:
     """A heat-set threaded insert: the hole it needs (diameter x depth) and
-    the bolt it takes."""
+    the bolt it takes. One the catalog lacks is your own:
+    `Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)` (the
+    maker's recommended hole)."""
 
     name: str
     bolt: Bolt
@@ -126,6 +146,8 @@ from aicad.catalog.data import (  # noqa: E402
     BEARING_608,
     CLEARANCE,
     ITEMS,
+    M2_5,
+    M2_5_HEATSET,
     M3,
     M3_HEATSET,
     M4,
@@ -141,13 +163,31 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
     fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`), plus
     the printing clearance allowance `profile.fits["clearance"]`. `profile`
     defaults to the active one: the profile passed to `aicad.build()` inside
-    a build, `Profile()` outside."""
-    table = CLEARANCE.get(bolt.name)
-    if table is None or fit not in table:
-        fits = ", ".join(sorted(table)) if table else "none"
+    a build, `Profile()` outside. A bolt of your own uses its `clearances`,
+    or, without them, the catalog bolt of the same `d`'s."""
+    table = clearance_table(bolt)
+    if table is None:
+        raise CatalogError(
+            f"clearance: no ISO 273 data for {bolt} (d {value_text(bolt.d)}: no catalog bolt of that size); give "
+            f"its holes: Bolt(..., clearances={{\"close\": ..., \"normal\": ..., \"loose\": ...}}), or use "
+            f"fit({bolt.name}.d, \"clearance\")")
+    if fit not in table:
+        fits = ", ".join(sorted(table))
         raise CatalogError(f"clearance: no ISO 273 data for {bolt} fit {value_text(fit)} (fits: {fits})")
     p = profile if profile is not None else active_profile()
     return table[fit] + p.fits["clearance"]
+
+
+def clearance_table(bolt: Bolt) -> dict | None:
+    """`bolt`'s clearance holes per fit (before the printing allowance):
+    its own `clearances`, the catalog's for its name, or the catalog's for
+    a bolt of the same `d`; None when there are none."""
+    if bolt.clearances is not None:
+        return bolt.clearances
+    if bolt.name in CLEARANCE:
+        return CLEARANCE[bolt.name]
+    same = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.name in CLEARANCE), None)
+    return CLEARANCE[same.name] if same is not None else None
 
 
 def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity, Quantity]:
@@ -187,14 +227,15 @@ def lookup(query: str) -> list[object]:
     words = q.split()
     results = []
     for item in ITEMS:
-        haystack = " ".join((item.kind, item.name, *item.aliases)).lower()
+        # `M2_5` is also found as "m2.5"
+        haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), *item.aliases)).lower()
         if q in haystack or (words and all(w in haystack for w in words)):
             results.append(item)
     return results
 
 
 __all__ = [
-    "BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "USB_C",
+    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "USB_C",
     "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
-    "clearance", "fit", "insert_hole", "lookup",
+    "clearance", "clearance_table", "fit", "insert_hole", "lookup",
 ]

@@ -1,0 +1,86 @@
+---
+name: making-joints
+description: Use when two wooden boards meet, in a box, a drawer, a carcass, a bookcase or a cabinet, in solid wood, plywood or MDF: which joint goes where, and how to cut it with the wood kit (wood.finger_joint, rebate, dado, groove, mitre, butt).
+---
+
+# Making joints
+
+Where two boards meet, a woodworker cuts a named joint: end grain does not
+glue, so every corner convention exists to put long grain against long grain
+or to lock the boards together. A model whose boards only touch is a
+beginner's model, however well it builds.
+
+## Check
+
+- [ ] corner-joint: Every corner of a box or carcass is a named kit joint other than a plain butt (finger_joint, rebate, mitre, or one written out); a wood.butt carries a reason.
+- [ ] plywood-corner: In plywood, each corner is a rebate (or a lock mitre) unless the kit call's reason says why not.
+- [ ] bottom-groove: A box's or drawer's bottom sits in a groove in all four walls (wood.groove on each), and is not glued.
+- [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support.
+- [ ] back-rebated: A carcass back sits in rebates (wood.rebate) or a groove in the sides.
+- [ ] depth-limit: No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error.
+- [ ] sliding-lid: A sliding lid runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove (a check()).
+
+## Decide first
+
+| where boards meet | joint | kit call |
+|---|---|---|
+| a box corner, hand tools or a beginner | rebate (glued and pinned) | `wood.rebate(side, end)` |
+| a box corner, table saw and a jig | finger (box) joint: the strongest easy corner | `wood.finger_joint(a, b)` |
+| a box corner where end grain must not show | mitre, with splines or keys | `wood.mitre(a, b)` |
+| a corner in plywood | rebate (a finger jig tears the veneer) | `wood.rebate(...)` |
+| a box or drawer bottom | groove in all four walls, unglued | `wood.groove(wall, bottom)` per wall |
+| a fixed shelf in a side | dado (housing) | `wood.dado(side, shelf)` |
+| a carcass back | rebate on the sides' back edges | `wood.rebate(side, back)` |
+| a carcass top flush with the sides | rebate across each side's top end | `wood.rebate(side, top)` |
+| a sliding lid | groove in three walls, the front lowered | `wood.groove(wall, lid, clearance=...)` |
+| boards that must only touch (a hidden, unloaded joint) | butt, with a reason | `wood.butt(a, b, reason=...)` |
+
+Never a plain glued butt for a box corner or a loaded shelf. More rules in
+`resources/decisions.md`; the numbers in `resources/numbers.md`.
+
+## Steps
+
+1. **One `Part` per board**, in an `Assembly`, each with its material
+   (`plywood`, `pine`; a wood not built in goes in `project.toml` as
+   `[materials.birch] density = "0.67g/cm3"`, typical). Furniture is
+   `process = "none"`; a router job is `"cnc"`.
+2. **Size the boards to overlap by the joint's depth.** Cuts cannot add
+   material: the kit cuts where boards overlap. A box's walls each run the
+   full outside length, so they overlap a wall's thickness at every corner;
+   a shelf is longer than the span by two dado depths; a bottom is the
+   inside size plus two groove depths. The typical depths:
+   `wood.dado_depth(t)` (t/3), `wood.groove_depth(t)` (t/3),
+   `wood.rebate_depth(t)` (t/2), `t` the board being cut.
+3. **Name each joint** in the assembly's `build()`, assigned to `self`:
+   `self.fl = wood.finger_joint(self.front, self.left, reason="...")`. In a
+   loop, `setattr(self, f"dado_{i}", wood.dado(self.left, shelf))`. A
+   pattern's instances are `self.shelves.instances` or `self.shelves[i]`.
+4. **Read the refusal.** A joint a woodworker would not cut is `bad-joinery`,
+   with the fix (`lengthen front by 12mm`, `use wood.rebate`).
+5. **Check.** `no_interference` between every pair of boards; a `check()`
+   for each rule aicad does not measure (a sliding lid's tongue). Render a
+   section through a joint to see it: `aicad render FILE --section xz:0`.
+
+## Sounds like
+
+| the user says | they mean |
+|---|---|
+| "corners keep coming apart", "strong corner" | a named corner joint, not a butt |
+| "box with a lid that slides out" | grooves in three walls, the front lowered |
+| "my bookcase wobbles side to side" | a back in rebates, shelves in dados |
+
+More in `resources/sounds-like.md`.
+
+## What aicad does not check
+
+Grain direction, glue and wood movement are not modelled: say them in the
+docstring (the bottom is unglued; a solid panel floats). The kit checks only
+each joint's geometry. The carcass's layout (spans, a toe kick, anchoring a
+tall case) is in a later skill; the rules are in `resources/numbers.md`.
+
+## Resources
+
+- `resources/decisions.md`: which joint where, by tools and material.
+- `resources/numbers.md`: depths, clearances and spans, with sources.
+- `resources/sounds-like.md`: a user's words, and the joint they mean.
+- `example/`: a 12mm plywood drawer, finger-jointed, its bottom in a groove.

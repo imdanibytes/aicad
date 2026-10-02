@@ -1,0 +1,41 @@
+# Numbers
+
+Every value is a rule of thumb (typical) from common workshop practice, not
+a standard: check it against your timber, loads and tools. "Research §N" is
+docs/superpowers/research/2026-10-01-construction-conventions.md; its
+sources are listed at the end. The guide is the M2c woodwork-casework guide.
+
+| rule | value | source |
+|---|---|---|
+| dado depth | a third of the side's thickness (6mm in 18mm), never more than half, typical | research §2 (Sawmill Creek, Woodworking Talk); `wood.dado_depth` |
+| groove depth | at most half the wall's thickness; a third is typical | research §1; `wood.groove_depth` |
+| rebate depth across the board | a half to two thirds of its thickness, typical | research §1; `wood.rebate_depth` (a half) |
+| a carcass back's rebate | 6mm in from the back edge for a 6mm back, half the side deep (9mm in 18mm), typical | research §2 (1/4 x 3/8 in rabbet); the guide |
+| a back's plywood | 6mm braces a bookcase; 12mm for a hung or heavily loaded cabinet, typical | research §2; the guide |
+| a box bottom | 6mm plywood suits most boxes, typical | research §1 (Woodworking Talk) |
+| a bottom's groove | its lower edge 4mm or more above the walls' bottom edge; about 6mm is usual, typical | research §1 checklist |
+| a bottom's size | the inside size plus two groove depths, less about 1mm each side for solid wood, typical | research §1 checklist |
+| a solid-wood bottom wider than 300mm | floats in its groove with room to expand, typical | research §1 (FineWoodworking forum) |
+| sliding-lid groove | about 3mm by 3mm (1/8 in), cut slightly deeper than the tongue, typical | research §1 (single source: Woodsmith) |
+| sliding-lid tongue | 0.2 to 0.5mm thinner than its groove, typical | research §1 checklist |
+| a bevelled sliding lid | 10 to 15deg, typical | research §1 |
+| fingers of a finger joint | about as wide as the board is thick, an odd count, at least 3, typical | `wood.finger_joint` (research §1) |
+| shelf span for books, 18mm pine | up to about 750mm, typical | the guide |
+| shelf span for books, 18mm plywood | up to about 800mm, typical | research §2 (WoodWeb, Sagulator) |
+| shelf span for books, 18mm MDF | up to about 600mm (MDF creeps), typical | the guide; research §2 |
+| acceptable sag | under about 1.7mm per metre of span (0.02 in per ft), typical | research §2 (Sagulator) |
+| book depth | 250 to 300mm, typical | research §2 |
+| wood movement | flatsawn about 2% of its width (1/4 in per 12 in), quartersawn about half, typical | research cross-cutting 2, §4 |
+| a tall case is anchored to the wall | taller than about 700mm, or twice its depth, typical | research §2 (ASTM F2057 practice) |
+
+Sources (research §1 to §3):
+- https://www.finepowertools.com/woodworking/wood-joint-types/
+- https://en.wikipedia.org/wiki/Box_joint
+- https://www.woodworkingtalk.com/threads/box-bottom-groove-plywood-thickness.149530/
+- https://www.finewoodworking.com/forum/is-it-safe-to-use-solid-wood-as-a-box-bottom
+- https://media.woodsmithshop.com/media/pdf/305/slidinglidboxes.pdf
+- https://sawmillcreek.org/threads/miter-jointing-plywood-can-i-do-this.197075/
+- https://woodweb.com/knowledge_base/Span_Limits_for_Plywood_Shelving.html
+- https://www.woodworkingtalk.com/threads/newbie-dado-depth.33038/
+- https://sawmillcreek.org/threads/bookcase-dado-depth-in-plywood.309861/
+- https://www.ul.com/news/cpsc-adopts-astm-f2057-23-prevent-furniture-tip-overs

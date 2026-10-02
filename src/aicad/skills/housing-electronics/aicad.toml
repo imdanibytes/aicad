@@ -1,0 +1,4 @@
+[match]
+materials = ["fr4"]
+hardware = ["connector"]
+lints = ["opening-too-small"]

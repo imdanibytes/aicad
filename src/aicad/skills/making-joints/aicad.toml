@@ -1,0 +1,4 @@
+[match]
+processes = ["none", "cnc"]
+materials = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
+kits = ["wood"]

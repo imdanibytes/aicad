@@ -1,0 +1,4 @@
+[match]
+hardware = ["bolt", "insert", "bearing", "connector"]
+tools = true
+lints = ["opening-too-small"]

@@ -101,8 +101,10 @@ def test_the_wall_bracket_builds_clean(tmp_path):
     reply = json.loads(out)
     assert code == 0, out
     _clean(reply, "wall_bracket.py")
-    assert [c["name"] for c in reply["checks"]] == [
-        "min_wall", "insert holes stay blind over a wall-thick floor", "gusset clears the screws"]
+    assert [c["name"] for c in reply["checks"]] == [  # M2d Task 5 (sanctioned edit 8): the bracket on its side
+        "min_wall", "the arm is 2/3 to 3/4 of the shelf's depth (typical)",
+        "the brace meets the arm at half its length or more from the wall (typical)",
+        "the top wall screw is within 15mm of the arm's top (typical)", "the screw heads clear the gusset web"]
 
 
 def _build_blocks(markdown: str, where: str, tmp: Path) -> list[dict]:
@@ -174,7 +176,7 @@ def test_the_wall_bracket_text_points_to_the_fdm_guide(tmp_path):
     assert code == 0, out
     lines = out.splitlines()
     block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])  # M2d: the guides line
-    assert lines[-1 - len(block):] == ["ok — 3 checks passed", *block]
+    assert lines[-1 - len(block):] == ["ok — 5 checks passed", *block]  # M2d Task 5 (sanctioned edit 8)
 
 
 def _vector(out: dict) -> list[float]:
@@ -182,22 +184,24 @@ def _vector(out: dict) -> list[float]:
     return out["value"]
 
 
-def test_the_gusset_is_drawn_square_to_x(bracket):
-    assert _vector(measure(bracket, "wall_bracket.gusset.end.normal")) == pytest.approx([1, 0, 0], abs=1e-9)
-    assert _vector(measure(bracket, "wall_bracket.gusset.start.normal")) == pytest.approx([-1, 0, 0], abs=1e-9)
+# M2d Task 5 (sanctioned edit 8): the bracket is modelled as it prints, lying on its side: its L in x-y (+y up
+# in use), its width along z, the gusset a web on the bed face below the arm.
+def test_the_gusset_is_drawn_on_the_bed_plane(bracket):
+    assert _vector(measure(bracket, "wall_bracket.gusset.end.normal")) == pytest.approx([0, 0, 1], abs=1e-9)
+    assert _vector(measure(bracket, "wall_bracket.gusset.start.normal")) == pytest.approx([0, 0, -1], abs=1e-9)
 
 
-def test_the_gusset_is_centred_and_two_thirds_of_each_leg(bracket):
+def test_the_gusset_is_below_the_arm_on_the_bed_face(bracket):
     v = _vector(measure(bracket, "bbox(wall_bracket.gusset)"))
     lo, hi = [q["value"] for q in v["min"]], [q["value"] for q in v["max"]]
-    width, depth, height, wall, floor, rib = 40, 30, 50, 4, 11, 4
-    corner = depth / 2 - wall
-    assert lo == pytest.approx([-rib / 2, corner - (depth - wall) * 2 / 3, floor], abs=1e-6)
-    assert hi == pytest.approx([rib / 2, corner, floor + height * 2 / 3], abs=1e-6)
-    assert width / 4 - 7 / 2 > rib / 2  # the screws (M4 heads 7mm across) sit either side of it
+    width, height, leg, thick, rib, run, rise = 30, 70, 5, 6, 6, 60, 50
+    under = height - thick  # the arm's underside
+    assert lo == pytest.approx([leg, under - rise, 0], abs=1e-6)
+    assert hi == pytest.approx([leg + run, under, rib], abs=1e-6)
+    assert (rib + width) / 2 - 7 / 2 > rib  # the screws (M4 heads 7mm across) sit beside it
 
 
-SHELF = '''"""An 18mm plank screwed to the wall bracket's shelf port."""
+SHELF = '''"""A 120mm-deep plank screwed down to the wall bracket's shelf port."""
 from aicad import Assembly, Extrude, Part, Sketch, joint, mm, no_interference
 from wall_bracket import WallBracket
 
@@ -207,7 +211,7 @@ class Plank(Part):
     material = "pine"
 
     def build(self):
-        self.body = Extrude(Sketch.rect(200 * mm, 150 * mm), 18 * mm)
+        self.body = Extrude(Sketch.rect(120 * mm, 200 * mm), 18 * mm)
         self.port("underside", self.body.start)
 
 
@@ -215,8 +219,8 @@ class Shelf(Assembly):
     def build(self):
         self.bracket = WallBracket()
         self.plank = Plank()
-        # slid 60mm along the base's v (+y toward the wall): the plank's back edge is flush with the wall face
-        joint(self.bracket.shelf, self.plank.underside, offset=(0 * mm, -60 * mm, 0 * mm))
+        # slid 15mm along the arm's u (-x, toward the wall): the plank's back edge is flush with the wall face
+        joint(self.bracket.shelf, self.plank.underside, offset=(-15 * mm, 0 * mm, 0 * mm))
 
     def checks(self):
         yield no_interference(self.plank, self.bracket)
@@ -227,8 +231,9 @@ __main_part__ = Shelf
 
 
 def test_a_shelf_on_the_bracket_clears_its_gusset(tmp_path):
-    """The shelf port is the base's outer face, the gusset under it once
-    mounted: a plank jointed there does not run into the gusset."""
+    """The shelf port is the arm's top face, the gusset below the arm: a
+    plank jointed there does not run into the gusset (M2d Task 5, sanctioned
+    edit 8: the bracket lies on its side, +y up in use)."""
     _bracket(tmp_path)
     (tmp_path / "shelf.py").write_text(SHELF)
     result = build_file("shelf.py", root=tmp_path)
@@ -238,8 +243,8 @@ def test_a_shelf_on_the_bracket_clears_its_gusset(tmp_path):
     [check] = [c for c in reply["checks"] if c["name"] == "no_interference(plank, bracket)"]
     assert check["status"] == "pass", check
     lo, hi = _box(result, "bbox(shelf.plank)")
-    assert hi[2] == pytest.approx(0, abs=1e-6) and lo[2] == pytest.approx(-18, abs=1e-6)  # under the bed face
-    assert hi[1] == pytest.approx(15, abs=1e-6)  # the plank's back edge is flush with the wall face
+    assert lo[1] == pytest.approx(70, abs=1e-6) and hi[1] == pytest.approx(88, abs=1e-6)  # on the arm's top
+    assert lo[0] == pytest.approx(0, abs=1e-6)  # the plank's back edge is flush with the wall face
 
 
 def test_the_wall_bracket_runs_as_a_script(tmp_path):
@@ -248,8 +253,8 @@ def test_the_wall_bracket_runs_as_a_script(tmp_path):
                          timeout=300)
     assert run.returncode == 0, run.stderr
     *notes, last = run.stdout.strip().splitlines()
-    assert last == "ok — 3 checks passed"
-    assert all("[allowed: each insert hole's roof prints as a short bridge]" in n for n in notes), notes
+    assert last == "ok — 5 checks passed"  # M2d Task 5 (sanctioned edit 8)
+    assert notes == []  # nothing allowed: on its side, every hole is a small round one in an upright wall
 
 
 def test_the_wall_bracket_is_deterministic(tmp_path):

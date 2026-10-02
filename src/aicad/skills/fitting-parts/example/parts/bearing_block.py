@@ -1,0 +1,94 @@
+"""A printed flange block that holds a 608 bearing (8mm bore, 22mm outside,
+7mm wide) on a panel, its shaft square to the panel.
+
+Every hole is sized from the part that goes in it:
+- the seat is `fit(BEARING_608, "press")`: the 608's 22mm, plus the
+  project's press allowance (-0.1mm), so 21.9mm, as deep as the bearing is wide;
+- behind the seat a 16mm shoulder: smaller than the outer ring (it stops the
+  bearing) and larger than the inner ring (about 12mm across), so the
+  turning inner ring clears it and a drift can push the bearing out;
+- the seat's inside corner is left sharp: a round there larger than the
+  bearing's 0.3mm edge chamfer would hold it off the shoulder;
+- the two M4 holes are `clearance(M4)`.
+
+aicad has no press-fit check yet, so the interference is stated in a
+`check()`. The block prints seat up, so the seat and the shoulder are
+round holes standing on the bed, with no overhang."""
+from aicad import (BEARING_608, M4, Assembly, Bearing, Bolt, Cylinder, Datum, Extrude, Holes, Length, Part, Revolve,
+                   Sketch, check, clearance, fit, joint, min_wall, mm)
+
+
+class Block(Part):
+    plate: Length = 56 * mm  # the flange, along x
+    plate_w: Length = 30 * mm
+    plate_t: Length = 4 * mm
+    boss_d: Length = 32 * mm
+    boss_h: Length = 12 * mm  # the seat (7mm) over a 5mm floor: the shoulder
+    shoulder_d: Length = 16 * mm
+    bolts: Length = 44 * mm  # hole centre to hole centre
+    seat_round: Length = 0 * mm  # the seat's inside corner: left sharp
+    bearing: Bearing = BEARING_608
+    bolt: Bolt = M4
+
+    def build(self):
+        self.flange = Extrude(Sketch.rect(self.plate, self.plate_w), self.plate_t)
+        # the boss, the seat and the shoulder in one turned half-section (u: the radius, v: up), so the seat's
+        # floor is a face of the boss itself: `aicad help features`, Revolve
+        self.axis = Datum.axial("+z")
+        seat, floor = fit(self.bearing, "press") / 2, self.boss_h - self.bearing.width
+        self.boss = Revolve(
+            Sketch.path(start=(self.shoulder_d / 2, 0 * mm))
+            .line_to((self.boss_d / 2, 0 * mm), key="foot")
+            .line_to((self.boss_d / 2, self.boss_h), key="outside")
+            .line_to((seat, self.boss_h), key="top")
+            .line_to((seat, floor), key="seat_wall")
+            .line_to((self.shoulder_d / 2, floor), key="seat_floor")
+            .close(key="shoulder")
+            .on(self.axis), axis="v")
+        # the shoulder's bore on through the flange: a cut exactly the flange's thickness, so it stops at the boss's
+        # own bore (a Holes would run on, and its tool would stand over the seat's floor for the port-obstructed lint)
+        self.bore = Extrude(Sketch.circle(self.shoulder_d / 2).on(self.flange.start), self.plate_t, cut=True)
+        self.mounting = Holes(clearance(self.bolt), at=[(-self.bolts / 2, 0 * mm), (self.bolts / 2, 0 * mm)]).through(
+            self.flange.start)  # drilled from the underside, the face that sits on the panel
+        # the bearing sits on the shoulder; the shaft's weight and the push of fitting it press down on it
+        self.port("seat", self.boss.side["seat_floor"], hardware=self.bearing, load="down")
+        self.port("mount", self.mounting, hardware=self.bolt)
+
+    def checks(self):
+        yield min_wall()
+        press = self.bearing.od - fit(self.bearing, "press")
+        yield check("press fit: the seat is 0.05 to 0.15mm under the bearing's OD (typical for PETG; "
+                    "aicad has no press-fit check)", 0.05 * mm <= press <= 0.15 * mm)
+        yield check("the shoulder stops the outer ring and clears the inner ring (608: about 12.1mm)",
+                    12.1 * mm < self.shoulder_d < self.bearing.od - 2 * mm)
+        yield check("the seat's corner round is under the 608's 0.3mm chamfer (typical: see its datasheet)",
+                    self.seat_round < 0.3 * mm)
+        yield check("a floor of 3mm or more under the seat holds the shoulder",
+                    self.boss_h - self.bearing.width >= 3 * mm)
+        yield check("the boss wall round the seat is at least 2mm", (self.boss_d - self.bearing.od) / 2 >= 2 * mm)
+
+
+class Bearing608(Part):
+    """The bearing, bought in: a ring as wide as it is, for its place and mass."""
+
+    process = "none"
+    material = "steel"
+    bearing: Bearing = BEARING_608
+
+    def build(self):
+        self.ring = Cylinder(self.bearing.od / 2, self.bearing.width)
+        self.bore = Holes(self.bearing.bore).through(self.ring.top)
+        self.port("face", self.ring.bottom)
+
+
+class Mounted(Assembly):
+    """The block with its bearing pressed in. The bearing overlaps the seat by
+    the press fit's 0.05mm a side, on purpose: so no no_interference here."""
+
+    def build(self):
+        self.block = Block()
+        self.bearing = Bearing608()
+        joint(self.block.seat, self.bearing.face)
+
+
+__main_part__ = Mounted

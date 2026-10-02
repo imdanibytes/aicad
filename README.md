@@ -123,14 +123,14 @@ The `toml project.toml` block is the project the file lives in (below). The join
 
 ## The examples
 
-Each is built clean in CI (`tests/test_m2c_examples.py`), and each follows a design guide.
+Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_examples.py`), and each follows the skills its build lists. The renders marked M2c show them before M2d brought them to the skills.
 
-- [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket. An L of two `Extrude`s braced by a gusset drawn on a `Datum.frame` square to x, catalog screws either side of it into the wall, heat-set inserts for the shelf in the base's outer face. Printed base down, mounted the other way up, so the gusset is under the shelf. Follows `fdm-enclosures`. [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
-- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, and the bought-in PCB jointed onto the standoffs by its hole pattern; checks with `fits` and `no_interference`. PETG, the board FR4 (`process = "none"`). Follows `fdm-enclosures`. [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
-- [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall. Four pine posts, one part pattern, tapered at the foot with `Split` and `Draft`; five shelves on `Datum.offsets` levels; a plywood back jointed to a datum. `process = "none"`, so no printing lint runs. Follows `woodwork-casework`. [iso](docs/images/m2c/bookshelf-iso.png)
+- [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket for a 120mm shelf. One `Sketch.path` profile (a wall leg and an arm, each edge keyed) and a gusset web below the arm, modelled lying on its side as it prints, so the arm's bending runs along the layers. The shelf port is the arm's flat top, `load="-y"` (down in use); catalog screws into the wall, the top one just under the arm, and up through the arm into the shelf. Follows `mounting-and-bracing`. [profile](docs/images/m2d/examples/wall-bracket-bottom.png), [iso](docs/images/m2d/examples/wall-bracket-iso.png); M2c: [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
+- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`). Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
+- [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`. Follows `fdm-enclosures`. [iso](docs/images/m2c/knob-iso.png)
 
-The guides themselves build fuller pieces: a housed bookcase and a mitred frame (`woodwork-casework`), a vented board enclosure and a desk holder (`fdm-enclosures`).
+Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a plywood drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`) and a sensor box with a USB-C socket (`housing-electronics`). [renders](docs/images/m2d/skills/)
 
 ## A project
 
@@ -204,7 +204,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build, and `making-joints` because the veneer is oak with no process:
 
 ```
 $ aicad build parts/kit.py
@@ -214,6 +214,24 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
+skills: designing-an-object, making-joints (aicad skill NAME, aicad://skills/NAME)
+check designing-an-object (every build):
+  [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
+  [ ] options: The docstring lists at least two options considered, the one chosen, and why.
+  [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
+  [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
+  [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence: a measure, a render, a check() or the line of code.
+  [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
+  [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
+  [ ] explained: The answer says where the design departs from a skill's convention, and why.
+check making-joints (process none; material oak):
+  [ ] corner-joint: Every corner of a box or carcass is a named kit joint other than a plain butt (finger_joint, rebate, mitre, or one written out); a wood.butt carries a reason.
+  [ ] plywood-corner: In plywood, each corner is a rebate (or a lock mitre) unless the kit call's reason says why not.
+  [ ] bottom-groove: A box's or drawer's bottom sits in a groove in all four walls (wood.groove on each), and is not glued.
+  [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support.
+  [ ] back-rebated: A carcass back sits in rebates (wood.rebate) or a groove in the sides.
+  [ ] depth-limit: No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error.
+  [ ] sliding-lid: A sliding lid runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove (a check()).
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly
@@ -246,6 +264,8 @@ A shape is a **sketch** placed on a face or a datum, then an operation on it:
 - **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance.
 - **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
 - **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance.
+- **Joints between parts**: in an `Assembly`, `Cut(target, by=tool)` cuts one child by another (or by a `Tool`, a body that only cuts), and `meeting(a, b)` is where two children overlap. The wood kit names the joints a woodworker cuts, made of exactly these: `self.fl = wood.finger_joint(self.front, self.left, reason="...")`, `wood.rebate`, `wood.dado`, `wood.groove`, `wood.mitre`, `wood.butt` (`from aicad.kits import wood`). Size the boards to overlap by the joint's depth (`wood.dado_depth(18*mm)` is 6mm) and the kit cuts it; a joint a woodworker would not cut is `bad-joinery`, with the fix (the `making-joints` skill).
+- **Loads and plugs**: `self.port("shelf", self.arm.top, load="down")` says which way the mating part pushes, in the part's own axes. The load lints read it: `port-obstructed` (material stands on the port's face), `load-on-brace` (the load bears on a slope, or pulls the part off the face: a bracket upside down) and `load-across-layers` (a printed part loaded across its layers; `[fdm] print_direction` says how it prints). A `Plug(connector=USB_C)` (`aicad.kits.electronics`) jointed to a board's socket port and cut from the case makes the opening the plug needs; `opening-too-small` warns if the plug cannot reach its seat. `aicad help lints` lists every lint (the `mounting-and-bracing` and `fitting-parts` skills).
 - **Measuring**: `aicad measure` takes paths and functions: `knob.bore.side[arc].diameter` (a flat face whose outline is one circle has a `diameter` too), `distance(a, b)`, `mass(x)`, and `bbox(x)` of a part, or of a feature, an instance or a pattern for what it contributes (`bbox(knob.ribs[0])`).
 
 A countersink is a chamfer on a hole's rim: `Chamfer(1 * mm, edges_between=(self.plate.top, self.holes.wall))`. `holes.wall` is the wall of every hole in that `Holes` feature, so this countersinks them all: use one `Holes` per group of holes to treat alike. A query's `tag=` glob matches paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, so give features meaningful names. The table below is `aicad help features`.
@@ -420,16 +440,18 @@ uv run aicad help frames                               # how u, v and n are chos
 A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after its status line and in its JSON `"skills"`:
 
 ```
-skills: designing-an-object, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
+skills: designing-an-object, fitting-parts, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
-  [ ] intake: The part file's docstring records ...
-check mounting-and-bracing (load on shelf_bracket.seat; lint port-obstructed):
-  [ ] arm-under-shelf: The shelf rests on ...
+  [ ] intake: The part file's docstring records the purpose, ...
+check fitting-parts (hardware bolt on wall_bracket.fixings):
+  [ ] from-mating-part: Every hole and opening is sized from its mating part: ...
+check mounting-and-bracing (load on wall_bracket.shelf; load on wall_bracket.wall):
+  [ ] arm-under-shelf: The carried thing rests on the arm's flat top face, ...
 ```
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 
-The M2c design guides still work, unchanged, but are deprecated: their content moves into the skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
+The five skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs) and `housing-electronics` (a board in a printed case). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
 
 ## The CLI
 
@@ -486,7 +508,8 @@ src/aicad/
   core/          Part, Assembly, params and units, sketches, features, datums, patterns (pure Python)
   refs/          face tags and face sets (pure Python)
   kernel/        the only code that imports OpenCascade: evaluation, lints, checks, measure, query, render, export
-  catalog/       bolts, heat-set inserts, bearings; clearance(), insert_hole(), fit()
+  catalog/       bolts, heat-set inserts, bearings, connectors; clearance(), insert_hole(), fit()
+  kits/          the wood kit and Plug: joints and openings recorded as cuts (pure Python)
   skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader (pure Python)
   guides/        the M2c design guides, deprecated (pure Python)
   _build.py      aicad.build(): record, evaluate, lint, check

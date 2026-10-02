@@ -1,0 +1,88 @@
+---
+name: mounting-and-bracing
+description: Use when an object carries a load or hangs on a wall, such as a shelf bracket, a hook, a hanger, a wall-hung cabinet or rack, or any printed part under load: which way up it goes, where the brace and the fixings go, and how to state the load so aicad's lints can check it.
+---
+
+# Mounting and bracing
+
+The load decides the design. A shelf bracket is a right-angled triangle
+**below** the shelf: a leg screwed flat to the wall, a flat arm the shelf
+rests on, and a brace in the space under the arm. The shelf never rests on
+the brace, and the triangle is never above the shelf. State the load on the
+port it acts on, and the lints check the rest.
+
+## Check
+
+- [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes ("down" when modelled as mounted).
+- [ ] arm-under-shelf: The carried thing rests on the arm's flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
+- [ ] brace-below: The brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
+- [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
+- [ ] wall-fixing: Two fixings or more in the wall leg, the top one within 15mm of the arm's top (typical); into studs, or the anchors named for plasterboard.
+- [ ] shelf-fixing: The shelf is fixed to the arm (screw holes up through the arm, or a named clip).
+- [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back.
+- [ ] print-orientation: A printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning.
+
+## Decide first
+
+| the object | the convention |
+|---|---|
+| a shelf bracket | leg on the wall, arm under the shelf, brace below the arm at about 45deg |
+| a shelf deeper than about 150mm, or loaded beyond light decor | a brace or gusset; a bare L is not enough |
+| a printed bracket | a solid gusset web, not a slim strut; printed on its side; PETG or better, not PLA |
+| a metal L, narrow shelf, heavy load | the long leg along the shelf |
+| a hook or hanger | a wall plate, an arm with a flat seat, a lip at its tip; printed on its side |
+| a cabinet, rack or shelf unit on a wall | a French cleat (two 45deg strips: the wall strip's bevel up and toward the wall) or a hanging rail, into studs |
+| fixings | into studs; two or more screws per bracket, the top one as high as possible; plasterboard anchors named and rated |
+
+More in `resources/decisions.md`; numbers in `resources/numbers.md`.
+
+## Steps
+
+1. **Say where the load goes**: from the carried thing into the arm's top
+   face, through the arm and brace, into the wall leg; the top screw is
+   pulled out of the wall, the leg's foot presses against it.
+2. **Model it**, in one of two ways:
+   - as mounted (z up), with the project's `[fdm] print_direction` set to
+     the way it prints (`[0, 1, 0]`: lying on its side); then the load is
+     `"down"` (the example);
+   - as it prints (lying on its side, its L in x-y), with the load in the
+     part's own axes (`"-y"` if +y is up in use: `examples/wall_bracket.py`).
+3. **One profile for the L** (`Sketch.path` with `key=` on each edge), so the
+   arm's top is its own face: `self.profile.side["top"]`. The brace is a
+   second `Extrude` of a triangle in the corner below the arm.
+4. **Ports with loads**:
+   `self.port("shelf", self.profile.side["top"], load="down")` and the wall
+   face `load="up"` (the wall holds it up). The lints then check:
+   `port-obstructed` (something stands on the face), `load-on-brace` (the
+   load bears on a slope, or pulls the part off the face: upside down),
+   `load-across-layers` (a printed part loaded across its layers).
+5. **Holes** from `clearance(M4)` through the leg, one near the arm's top,
+   one low; the shelf's screws up through the arm. A `check()` for each
+   rule aicad does not measure (the arm's length, where the brace meets it,
+   the top screw's height).
+6. **Render** it as mounted (or the view that shows the profile) and ask:
+   is the triangle under the shelf?
+
+## Sounds like
+
+| the user says | they mean |
+|---|---|
+| "which way do shelf brackets go", "L bracket right way up" | arm under the shelf, brace below |
+| "my print snapped along the lines" | print it on its side, load along the layers |
+| "the shelf is sagging at the front" | a longer arm (2/3 to 3/4 of the depth) or a brace |
+
+More in `resources/sounds-like.md`.
+
+## What aicad does not check
+
+Stud positions, the screws' and anchors' ratings, bracket spacing along a
+shelf and creep are not modelled: state them in the docstring and a
+`check()`. The lints read the loads you state; a port without `load=` is not
+checked.
+
+## Resources
+
+- `resources/decisions.md`: the structure, the brace, fixings, cleats, printing.
+- `resources/numbers.md`: arm length, brace, spacing, fixings, with sources.
+- `resources/sounds-like.md`: a user's words, and the convention they mean.
+- `example/`: a printed headphone hanger, modelled as mounted, printed on its side.

@@ -1,0 +1,14 @@
+# Sounds like
+
+What a user says about parts that go together, and the fit it points to
+(research, appendix rows for §6, plus the fit rules of §7 and §10).
+
+| the user says | the convention to apply |
+|---|---|
+| "cable won't plug in all the way", "port hole too small" | socket flush with the outside, the opening sized to the plug's overmold |
+| "the screw hole is too tight", "the screw won't go through" | a clearance hole from clearance(), calibrated |
+| "the screw strips the plastic" | a heat-set insert in a boss, or a self-tap hole in a thicker boss |
+| "the bearing falls out" | a press seat from fit(bearing, "press"), [fits] press calibrated |
+| "the bearing won't go all the way in" | the seat's corner smaller than its chamfer; the shoulder's size |
+| "the lid is too tight", "the board won't drop in" | clearance: 0.2 to 0.3mm round a lip, 0.5mm round a board |
+| "the clip snapped" | a snap beam along the layers, tapered, with a root fillet |

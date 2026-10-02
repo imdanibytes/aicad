@@ -13,6 +13,7 @@ from aicad.cli import main
 from aicad.client import failure_diagnostic, synthetic_reply
 from aicad.guides import matching
 from aicad.replies import guides_line, skills_lines
+from tests.skill_blocks import EVERY_BUILD, ends
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "guides").resolve()
 PRACTICE = Path(__file__).parent / "fixtures" / "projects" / "m2b_practice"
@@ -127,15 +128,18 @@ def _ends(lines: list[str], block: list[str]) -> list[str]:
     return lines[:len(lines) - len(block)]
 
 
-def _block(capsys, file: str) -> list[str]:
-    """The skills block of the CLI build of `file` (M2d)."""
-    return skills_lines(json.loads(_run(capsys, "build", file, "--json")[1])["skills"])
+# The skills each practice file's build lists, and why (M2d Task 5: written out, from Task 4's note).
+SKILLS = {
+    "parts/picture_frame.py": [*EVERY_BUILD, ("making-joints", "process none; material oak")],
+    "parts/board.py": [*EVERY_BUILD, ("housing-electronics", "material fr4")],
+    "parts/fails.py": [*EVERY_BUILD, ("making-joints", "process none; material oak")],
+}
 
 
 def test_a_cli_build_ends_with_the_skills_block_and_no_guides_line(practice, capsys):
     code, out = _run(capsys, "build", "parts/picture_frame.py")
     assert code == 0
-    lines = _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/picture_frame.py"))
+    lines = ends(out.rstrip("\n").split("\n"), SKILLS["parts/picture_frame.py"])
     assert lines[-1].startswith("ok — ")
     assert sum(line.startswith("guides:") for line in lines) == 0
 
@@ -149,7 +153,7 @@ def test_a_cli_build_json_has_the_guides(practice, capsys):
 def test_a_build_matching_no_guide_prints_no_line(practice, capsys):
     code, out = _run(capsys, "build", "parts/board.py")
     assert code == 0 and "guides:" not in out
-    assert _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/board.py"))[-1].startswith("ok — ")
+    assert ends(out.rstrip("\n").split("\n"), SKILLS["parts/board.py"])[-1].startswith("ok — ")
     code, out = _run(capsys, "build", "parts/board.py", "--json")
     assert json.loads(out)["guides"] == []
 
@@ -157,7 +161,7 @@ def test_a_build_matching_no_guide_prints_no_line(practice, capsys):
 def test_a_failed_build_lists_the_guides_of_its_partial_tree(practice, capsys):
     code, out = _run(capsys, "build", "parts/fails.py")
     assert code == 1
-    assert _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/fails.py"))[-1].startswith("FAILED — ")
+    assert ends(out.rstrip("\n").split("\n"), SKILLS["parts/fails.py"])[-1].startswith("FAILED — ")
     code, out = _run(capsys, "build", "parts/fails.py", "--json")
     reply = json.loads(out)
     assert reply["ok"] is False and reply["guides"] == ["aicad://guides/beta"]

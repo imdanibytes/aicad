@@ -50,7 +50,8 @@ def gridfinity(practice):
 @pytest.fixture(scope="module")
 def bookshelf(tmp_path_factory):
     root = tmp_path_factory.mktemp("bookshelf") / "bookshelf"
-    shutil.copytree(EXAMPLES / "bookshelf", root, ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__"))
+    shutil.copytree(PROJECTS / "examples_m2c" / "bookshelf", root,  # M2d Task 5: the M2c bookshelf, frozen
+                    ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__"))
     return _result(root, "parts/bookshelf.py:Bookshelf")
 
 

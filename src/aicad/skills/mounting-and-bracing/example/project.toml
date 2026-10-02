@@ -1,0 +1,13 @@
+# A printed headphone hanger, modelled as it hangs on the wall (z up) and
+# printed lying on its side: [fdm] print_direction says the layers stack
+# along +y, across the hanger, so its bending load runs along them.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+print_direction = [0, 1, 0]
+
+[fits]
+clearance = "0.3mm"

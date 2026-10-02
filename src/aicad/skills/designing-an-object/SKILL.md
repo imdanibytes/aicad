@@ -1,0 +1,87 @@
+---
+name: designing-an-object
+description: Use when designing any object with aicad, from a request in a user's own words to a finished, checked model: the workflow (intake, options, pieces, model, check, explain) that every other skill plugs into.
+---
+
+# Designing an object
+
+The workflow for every design. Other skills say how one kind of thing is
+conventionally made; this one says how to get from a request to a model a
+maker would recognise, and how to show it holds. Read it first, then the
+skills your build lists.
+
+## Check
+
+- [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
+- [ ] options: The docstring lists at least two options considered, the one chosen, and why.
+- [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
+- [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
+- [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence: a measure, a render, a check() or the line of code.
+- [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
+- [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
+- [ ] explained: The answer says where the design departs from a skill's convention, and why.
+
+## Decide first
+
+- **Who decides what.** The user decides purpose, sizes and look; you decide
+  structure, joints and fixings, from the skills. If the user gave no answer
+  you need, assume the conventional one and mark it assumed.
+- **The load decides the shape.** Before drawing, say where each force comes
+  from and goes to. A shelf bracket, a hook, a printed part's orientation and
+  a joint all follow from it (`mounting-and-bracing`).
+- **Conventional first.** Model the object the way it is usually made
+  (`resources/decisions.md`). A shortcut that builds is not the design: a
+  plain butt corner, a hole sized to the socket, a bracket upside down.
+- **Cheap evidence first.** A `check()` or `aicad measure` settles a size; a
+  render settles orientation. Do not argue from the code alone.
+
+## Steps
+
+1. **Intake.** Write the docstring's intake (the Check's `intake`): purpose,
+   what it holds or carries, plain or fancy, constraints. Mark each line
+   `given` or `assumed`. `resources/intake.md` has the questions.
+2. **Options.** Name two or more ways to make it (a different structure, joint
+   or process), pick one, say why in the docstring.
+3. **Pieces.** One `Part` per physical piece, as a maker's cutting or parts
+   list would have it; bought-in parts (a board, a bearing) too, with
+   `process = "none"` and their material. An `Assembly` places them with
+   `.at()`, `.on()` or `joint()`; it never has a body of its own.
+4. **Model.** For each piece, follow the skills that cover it: joints from the
+   wood kit (`making-joints`), holes from `clearance()`, `fit()`,
+   `insert_hole()` or a `Plug` (`fitting-parts`), boards in cases
+   (`housing-electronics`), brackets and hooks (`mounting-and-bracing`).
+   Declare a port wherever the object carries or is carried, with its load:
+   `self.port("seat", self.body.side["seat"], load="down")`.
+5. **Check.** Build after every edit. Add a `check()` for each rule aicad does
+   not measure, with the rule in its name (`"arm 2/3 to 3/4 of the shelf's
+   depth (typical)"`). The build's reply ends with the skills that apply and
+   their Check items: answer every one, with evidence.
+6. **Explain.** In your answer: what you built, the evidence for each Check
+   item, and where you departed from a convention, and why.
+
+## Sounds like
+
+| the user says | they mean |
+|---|---|
+| "make it strong", "it keeps breaking" | name the load and the joint or orientation that carries it |
+| "simple", "nothing fancy" | the plainest conventional design, not a shortcut |
+| "it must fit X" | a size given: measure it on the model |
+
+More in `resources/sounds-like.md`.
+
+## In aicad
+
+- `aicad skill NAME` reads a skill; `aicad skill NAME --example` its example.
+- `aicad inspect FILE` lists parts, processes, materials, ports and loads.
+- `aicad measure FILE "distance(a, b)"`, `"bbox(part)"`, `"mass(part)"`.
+- `aicad render FILE --views iso,front` and `--section xz:0`.
+- `self.allow("code", reason="...", on=self.port_name)` covers one port only;
+  a genuine misfire only, never a fix.
+
+## Resources
+
+- `resources/intake.md`: the intake questions, and what to assume.
+- `resources/decisions.md`: the workflow's decision rules.
+- `resources/numbers.md`: the few numbers this skill uses, with sources.
+- `resources/sounds-like.md`: a user's words, and the convention they mean.
+- `example/`: a printed wall hook with intake, options and loads.

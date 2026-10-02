@@ -1,0 +1,4 @@
+# Furniture, not a print: no process lints. Every board is plywood.
+[project]
+process = "none"
+material = "plywood"

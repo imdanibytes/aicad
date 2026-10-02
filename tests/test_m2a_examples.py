@@ -25,7 +25,7 @@ from aicad.project import load_part_class
 from aicad.tree import part_state
 
 PROJECTS = Path(__file__).parent / "fixtures" / "projects"
-EXAMPLES = Path(__file__).parent.parent / "examples"
+EXAMPLES = Path(__file__).parent / "fixtures" / "projects" / "examples_m2c"  # M2d Task 5: the M2a-M2c examples, frozen
 ENCLOSURE = EXAMPLES / "enclosure"
 BOOKSHELF = EXAMPLES / "bookshelf"
 TOL = 1e-6

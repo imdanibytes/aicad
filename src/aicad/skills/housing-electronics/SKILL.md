@@ -1,0 +1,90 @@
+---
+name: housing-electronics
+description: Use when a printed case, box or enclosure holds a circuit board, such as a sensor box, a controller case or a project box with a USB socket: the board on standoffs, its connectors reaching the outside, vents, and a lid that locates and screws down.
+---
+
+# Housing electronics
+
+A board enclosure is a case (a tub printed open side up), a lid, and the
+board, a bought-in part on standoffs rising from the case's floor. Each
+connector at the board's edge reaches the outside through an opening sized
+to the plug, the case has vents, and the lid locates on a lip and is held by
+screws into inserts, or snaps. Everything is sized from the board.
+
+## Check
+
+- [ ] board-part: The board is its own Part, process "none", material "fr4", jointed to the case by its hole pattern (joint(case.board, pcb.mount, turn=...)).
+- [ ] standoffs: Standoffs stand on the board's hole pattern, 3 to 5mm tall or more where parts hang underneath, with heat-set inserts or self-tap holes, blind.
+- [ ] connectors-declared: Each edge connector is a port on the board with its Connector as hardware (a Datum.frame at the socket's mouth), with a Plug jointed on it.
+- [ ] connector-flush: Each socket's mouth is within about 1mm of the outer face, or the wall is thinned there; the build has no opening-too-small warning.
+- [ ] board-clearance: The board keeps 0.5mm or more from the inner walls (a check() or gap()), and no_interference(board, case) passes.
+- [ ] lid: The lid has a locating lip and is held by screws into inserts in 8 to 9mm bosses, or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them.
+- [ ] vents: The case has vents: pointed slots or a grid, about 2mm slots on 2mm webs (typical), clear of the board.
+- [ ] walls: Walls are 2mm or more and uniform: min_wall() passes, and no thin-wall warning.
+
+## Decide first
+
+| choice | rule |
+|---|---|
+| board mounting | heat-set inserts when the board or lid comes off often; self-tap holes for a few times; clips or rails for tool-free |
+| lid retention | screws into inserts in corner bosses for a durable box; snaps (PETG or nylon, along the layers) for occasional opening; a lip alone holds by friction only |
+| where the board goes | placed by its connector side, 0.5mm from that inner wall; the other sides take the room bosses need |
+| a socket that cannot reach within about 1mm | thin the wall from inside round the socket, or counterbore the outside |
+| vents | slots or a hex grid on the side walls or lid, pointed tops, above the board |
+| print orientation | case open side up; lid outside face down; snaps flex along the layers |
+
+Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
+
+## Steps
+
+1. **The board** as its own `Part` (`process = "none"`, `material = "fr4"`,
+   defined in `project.toml`): its outline, its own holes (their real size,
+   no printing allowance), the sockets and a components envelope as boxes.
+   Ports: `self.port("mount", self.holes, face=self.board.bottom,
+   hardware=M3)`; each socket's mouth as `Datum.frame(at=..., normal=...)`,
+   n out of the socket, `self.port("usb", self.mouth, hardware=USB_C)`.
+2. **The case**: a `Box`, `Shell(self.body.top, wall)`, then standoffs as one
+   `Cylinder(...).on(floor).at_each(...)` on the board's pattern, inserts
+   with `insert_hole()` 1mm deeper, corner bosses up to the rim for the lid.
+   Shell first, then every other cut.
+3. **Place the board by its connector**: the case's size from the board, its
+   socket side 0.5mm from the wall; joint it by its hole pattern with a
+   `turn` (a rectangle fits two ways: say which).
+4. **The opening**: `self.plug = Plug(connector=USB_C, point=...)`,
+   `joint(self.pcb.usb, self.plug.tip)`, `self.usb = Cut(self.case,
+   by=self.plug)`. Thin the wall from inside round the socket (an `Extrude`
+   cut on the shell's inner face, pointed) so its mouth is within about
+   1mm of the outside.
+5. **Vents** as one pointed `Sketch.path` cut at `grid(...)` from the outside,
+   overshooting into the cavity by 1mm.
+6. **The lid**: a plate, a lip ring 0.2 to 0.3mm inside the wall, notched
+   round the bosses, clearance holes over the bosses' inserts; seat it on a
+   `Datum.offset` (the notches split its face); `joint(self.case.rim,
+   self.lid.seat)`.
+7. **Check**: `min_wall()`, `no_interference` between board, case and lid, a
+   `check()` for the board's clearance and the inserts' blind floor. Render a
+   section through the socket: `aicad render FILE --section yz:0`.
+
+## Sounds like
+
+| the user says | they mean |
+|---|---|
+| "the cable won't plug in all the way" | the socket flush with the outside, the opening sized to the plug |
+| "the board rattles", "the board won't drop in" | standoffs on its pattern, 0.5mm round it |
+| "it gets warm" | vents |
+
+More in `resources/sounds-like.md`.
+
+## What aicad does not check
+
+Heat, buttons and LEDs reached through the case, cable strain relief and
+snap-fit strain are not modelled: state them in the docstring or a
+`check()`. The `Plug`'s numbers are typical; a datasheet's go in a
+`Connector(...)`.
+
+## Resources
+
+- `resources/decisions.md`: mounting, lids, connectors, vents, printing.
+- `resources/numbers.md`: walls, standoffs, bosses, clearances, vents, with sources.
+- `resources/sounds-like.md`: a user's words, and the convention they mean.
+- `example/`: a sensor box for a 50 x 25mm board, a USB-C socket on a long side.

@@ -1,0 +1,155 @@
+"""The five first skills (M2d Task 5): exactly these five in the package,
+their Check ids (binding: the proof loop's scorer uses them), what each
+matches, their resources (every number cited or labelled typical; a
+two-column "sounds like" table), and their examples (each passes `aicad
+test` clean and lists its own skill). Each example is copied to `tmp_path`
+first, so no build cache lands in the package."""
+import contextlib
+import io
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+from aicad import skills
+from aicad.cli import main
+
+ROOT = Path(__file__).parents[1]
+NAMES = ["designing-an-object", "fitting-parts", "housing-electronics", "making-joints", "mounting-and-bracing"]
+WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
+
+CHECK_IDS = {
+    "designing-an-object": ["intake", "options", "pieces", "loads", "skills-answered", "checks-pass", "measured",
+                            "explained"],
+    "making-joints": ["corner-joint", "plywood-corner", "bottom-groove", "shelf-housed", "back-rebated",
+                      "depth-limit", "sliding-lid"],
+    "mounting-and-bracing": ["load-stated", "arm-under-shelf", "brace-below", "arm-length", "wall-fixing",
+                             "shelf-fixing", "hanging", "print-orientation"],
+    "fitting-parts": ["from-mating-part", "plug-envelope", "reach", "bearing-seat", "insert-boss", "press-stated",
+                      "sliding-fit"],
+    "housing-electronics": ["board-part", "standoffs", "connectors-declared", "connector-flush", "board-clearance",
+                            "lid", "vents", "walls"],
+}
+
+MATCHES = {
+    "designing-an-object": skills.Match(always=True),
+    "making-joints": skills.Match(processes=("none", "cnc"), materials=tuple(WOODS), kits=("wood",)),
+    "mounting-and-bracing": skills.Match(loads=True,
+                                         lints=("port-obstructed", "load-on-brace", "load-across-layers")),
+    "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector"), tools=True,
+                                  lints=("opening-too-small",)),
+    "housing-electronics": skills.Match(materials=("fr4",), hardware=("connector",), lints=("opening-too-small",)),
+}
+
+# a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in
+UNIT = re.compile(r"\d(?:\.\d+)?\s*(?:mm²|mm³|mm|cm|m|in|deg|°|%|kg|g|µm|N)(?![a-zA-Z])")
+CITED = re.compile(r"typical|§\d|https?://")
+
+
+@pytest.fixture(autouse=True)
+def package_skills(monkeypatch):
+    """The package's own skills only, whatever the environment adds (the
+    environment reaches the build worker too)."""
+    monkeypatch.setattr(skills, "SKILL_DIRS", [skills.PACKAGE_DIR])
+    monkeypatch.setattr(skills, "REGISTERED", [])
+    monkeypatch.setenv(skills.ENV, str(skills.PACKAGE_DIR))
+    monkeypatch.setenv(skills.ENV_ONLY, "1")
+
+
+def test_the_package_holds_exactly_the_five():
+    assert sorted(skills.check_skills()) == NAMES
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_has_its_binding_check_ids(name):
+    found = skills.check_skills()[name]
+    assert 1 <= len(found.checks) <= 12
+    assert [c.id for c in found.checks] == CHECK_IDS[name]
+    assert all(c.text for c in found.checks)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_matches_what_the_plan_says(name):
+    assert skills.check_skills()[name].match == MATCHES[name]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_skill_md_is_short_and_has_resources_and_an_example(name):
+    found = skills.check_skills()[name]
+    text = (found.path / "SKILL.md").read_text(encoding="utf-8")
+    assert len(text.splitlines()) <= 130, len(text.splitlines())
+    assert {"decisions.md", "numbers.md", "sounds-like.md"} <= set(found.resources)
+    assert (found.path / "example" / "project.toml").is_file()
+    assert list((found.path / "example" / "parts").glob("*.py"))
+    # the Check list comes before the steps: the rules are up front
+    assert text.index("## Check") < text.index("## Steps")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_every_number_in_numbers_md_is_cited_or_typical(name):
+    text = skills.resource_text(name, "numbers.md")
+    bare = [line for line in text.splitlines() if UNIT.search(line) and not CITED.search(line)]
+    assert bare == []
+    assert sum(1 for line in text.splitlines() if UNIT.search(line)) >= 3
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_sounds_like_is_a_two_column_table(name):
+    rows = [line for line in skills.resource_text(name, "sounds-like.md").splitlines() if line.startswith("|")]
+    assert len(rows) >= 4  # a header, its rule, and at least two rows
+    for row in rows:
+        assert row.endswith("|"), row
+        cells = row.strip("|").split("|")
+        assert len(cells) == 2 and all(c.strip() for c in cells), row
+    assert set(rows[1].replace("|", "").strip()) <= {"-", " "}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """Each skill's example, copied and run through `aicad test --json`, and
+    its main part built (`--json`): {name: (test reply, build reply)}."""
+    out = {}
+    mp = pytest.MonkeyPatch()
+    mp.setattr(skills, "SKILL_DIRS", [skills.PACKAGE_DIR])
+    mp.setenv(skills.ENV, str(skills.PACKAGE_DIR))
+    mp.setenv(skills.ENV_ONLY, "1")
+    try:
+        for name in NAMES:
+            root = Path(shutil.copytree(skills.PACKAGE_DIR / name / "example",
+                                        tmp_path_factory.mktemp(name) / "example"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(["test", str(root), "--json"])
+            test_reply = (code, json.loads(buf.getvalue()))
+            [part] = sorted((root / "parts").glob("*.py"))
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(["build", f"parts/{part.name}", "--root", str(root), "--json"])
+            out[name] = (test_reply, (code, json.loads(buf.getvalue())))
+    finally:
+        mp.undo()
+    return out
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_example_passes_aicad_test_clean(built, name):
+    (code, reply), _ = built[name]
+    assert code == 0 and reply["ok"] is True, reply
+    assert reply["parts"]
+    for part in reply["parts"]:
+        result = part["result"]
+        assert result["ok"] is True, part
+        rows = [(d["level"], d["code"]) for d in result["diagnostics"]]
+        assert not [r for r in rows if r[0] in ("error", "warning")], rows
+        assert not [r for r in rows if r[1] == "deprecated"], rows
+        assert result["checks"] and all(c["status"] == "pass" for c in result["checks"]), result["checks"]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_each_examples_build_lists_its_own_skill(built, name):
+    _, (code, reply) = built[name]
+    assert code == 0
+    listed = [s["name"] for s in reply["skills"]]
+    assert name in listed and "designing-an-object" in listed

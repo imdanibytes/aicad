@@ -1,0 +1,57 @@
+# Fitting parts: decision rules
+
+From the construction-conventions research (cross-cutting finding 4, §6
+enclosures, §7 printed parts, §10 bearing housings) and the M2c
+fdm-enclosures guide's fasteners and inserts, which these rules replace.
+
+## Screws and bolts
+
+- **Through a part**: a clearance hole, `clearance(M3)`: ISO 273's normal
+  series plus the project's `[fits] clearance` allowance, because printed
+  holes come out undersize (a 3mm hole prints about 2.8mm).
+- **Into plastic, few times**: a self-tapping hole about 0.25mm under the
+  screw, in a boss whose wall is at least the hole's diameter.
+- **Into plastic, many times** (a lid, a board that is serviced): a heat-set
+  brass insert in a boss. `insert_hole(M3_HEATSET)` gives the melt-in hole
+  and the insert's length; drill 1mm deeper for the displaced plastic, and
+  leave at least a wall's thickness of floor under it.
+- **Countersunk heads**: `Chamfer(d, edges_between=(face, holes.wall))`.
+- **Into wood**: a pilot hole or the screw's own; through the part, an M4
+  clearance hole takes a 4mm wood screw.
+
+## Bearings
+
+- The seat is `fit(bearing, "press")`, as deep as the bearing is wide. A
+  printed seat is about 0.1mm under the outer ring (calibrate `[fits]
+  press`); a machined one is H7.
+- A **shoulder** on one side stops the outer ring: its diameter is smaller
+  than the outer ring's outside and larger than the inner ring's outside,
+  so the turning inner ring clears it and a drift can push the bearing out.
+- The seat's **inside corner** is smaller than the bearing's edge chamfer
+  (a 608's is about 0.3mm): a bigger round holds the bearing off the
+  shoulder. Leave it sharp, or cut a small relief.
+- Of two bearings on one shaft, one is located both ways and the other
+  floats (thermal growth).
+- A pillow block's bolt holes are slots, square to the shaft, for alignment.
+
+## Plugs and connectors
+
+- The opening is sized from the **plug's overmold**, not the socket: USB-C
+  overmolds are about 11 to 13 x 6 to 8mm.
+- The socket's face sits flush with, or just short of (about 1mm), the
+  outside: otherwise the overmold stops on the wall and the plug cannot
+  seat. If it cannot come that close, thin the wall locally or counterbore
+  the outside.
+- In aicad a `Plug` is that envelope: jointed to the socket's port and cut
+  from the case, it makes the opening, and `opening-too-small` warns when
+  it cannot come out.
+
+## Sliding, dropping in, snapping
+
+- A lid's lip: 0.2 to 0.3mm clear of the wall each side.
+- A board in its case: 0.5mm round it.
+- A sliding lid in wood: 0.1 to 0.25mm a face (`making-joints`).
+- A snap beam lies in the bed's plane, flexes along the layers, tapers from
+  root to tip, has a root fillet; PETG or nylon, not PLA.
+- State each clearance as a param and check it (`gap`, `no_interference`,
+  or a `check()`).

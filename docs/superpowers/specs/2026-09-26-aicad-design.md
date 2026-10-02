@@ -597,6 +597,8 @@ load file → create the root `Part` or `Assembly` with params and overrides →
 
 ### 5.2 Stable references
 
+*Catalog of OpenCascade behaviours that crash, mislead or produce wrong geometry, and how each is handled: `docs/superpowers/occt-issues.md` (a living document; new findings get an entry in the same commit as their guard).*
+
 **This is the core technical risk of the project.** It is built and tested first (§10, milestone 0).
 
 - Each primitive and feature tags the faces and edges it produces with a role. For example, `Box` produces `top/bottom/front/back/left/right`, `Holes` produces `wall` (every hole wall) and, for blind holes, `bottom`, and an `Extrude` produces `start`, `end` and `side[key]` (§3.4).

@@ -2,7 +2,7 @@
 
 AI-native parametric CAD in Python, on OpenCascade. Each part says how it is made (3D printed, sintered, CNC machined, or nothing in particular) and what of, so one assembly can mix printed, milled and wooden parts.
 
-A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. An assembly is a class too: its `build()` assigns child parts and places them. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for each part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON, and it points to the design guides for the processes and materials it uses. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export, the hardware catalog and the guides.
+A part is a Python class, much like a PyTorch `nn.Module`: typed, unit-aware params, and a `build()` that records features by assigning them to `self.<name>`. An assembly is a class too: its `build()` assigns child parts and places them. Every feature, face and port gets a stable dotted path (`bracket.base.top`), so an AI can name what it means without inventing IDs. A build never raises for a modelling mistake. It returns diagnostics (errors, and lints for each part's manufacturing process) and the results of the part's own `checks()`, as text and as JSON, and it ends with the skills that apply to the design, each with the Check items to answer. The CLI and an MCP server give an AI agent the same tools: build, inspect, measure, query, render, export, the hardware catalog and the skills.
 
 The design is in [docs/superpowers/specs/2026-09-26-aicad-design.md](docs/superpowers/specs/2026-09-26-aicad-design.md).
 
@@ -54,7 +54,7 @@ bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+
 FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
 
-`aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the guide for the part's process: `guides: aicad://guides/fdm-enclosures`.
+`aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the skills that apply and their Check items (see [Skills](#skills)).
 
 ## An assembly
 
@@ -204,7 +204,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build points to the guide for each process and material it uses:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses:
 
 ```
 $ aicad build parts/kit.py
@@ -214,7 +214,6 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
-guides: aicad://guides/fdm-enclosures, aicad://guides/woodwork-casework
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly
@@ -406,28 +405,36 @@ Default-pose frames (on the part's origin, no `.on()`):
 | `Loft(rect, rect above)` | `end` | `+z` | `+x` | `+y` |
 <!-- features:end -->
 
-## Design guides
+## Skills
 
-A design guide says how a kind of object is conventionally made (its structure, its joints and fasteners, the rules of thumb, typical values labelled as such) and how to model it the same way in aicad, with code that builds. Read the guide before modelling: the model should look like the thing a maker would build.
+A skill says how a kind of object is conventionally made and how to model it that way in aicad: when to use it, its steps, and a short **Check** list to answer before calling the design done. Its resources hold the detail (decision tables, numbers with their sources or labelled typical, and what a request sounds like in a non-expert's words), and its example is an aicad project that CI builds. Skills use the Agent Skills format and live in the package, `src/aicad/skills/<name>/`.
 
 ```sh
-uv run aicad guide                      # the index: each guide's processes, materials and summary
-uv run aicad guide woodwork-casework    # one guide, as Markdown
-uv run aicad help frames                # how u, v and n are chosen, for placing anything
+uv run aicad skill                                     # the index: each skill, what it matches, when to use it
+uv run aicad skill designing-an-object                 # one skill's SKILL.md
+uv run aicad skill designing-an-object resources/FILE  # one of its resources
+uv run aicad skill designing-an-object --example       # its example project
+uv run aicad help frames                               # how u, v and n are chosen, for placing anything
 ```
 
-The shipped guides are `fdm-enclosures` (printed parts and enclosures) and `woodwork-casework` (casework, furniture, frames and boxes). A build points to the guides that match its parts' processes and materials, in its last text line and in its JSON `"guides"`:
+A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after its status line and in its JSON `"skills"`:
 
 ```
-guides: aicad://guides/woodwork-casework
+skills: designing-an-object, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
+check designing-an-object (every build):
+  [ ] intake: The part file's docstring records ...
+check mounting-and-bracing (load on shelf_bracket.seat; lint port-obstructed):
+  [ ] arm-under-shelf: The shelf rests on ...
 ```
 
-Over MCP the guides are resources: `aicad://guides` (the index) and `aicad://guides/<name>` (one guide), beside `aicad://reference/features` and `aicad://reference/frames`. Two prompts start the work: `design` (an object, and optionally its process and material: choose them, read the guide, decide the pieces, model, check, iterate) and `review-structure` (a part file: compare its structure with the matching guides and report, without editing). A package can ship more guides through an `aicad.guides` entry point, and `AICAD_GUIDE_DIRS` adds directories.
+Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
+
+The M2c design guides still work, unchanged, but are deprecated: their content moves into the skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
 
 ## The CLI
 
 ```sh
-uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks, guides
+uv run aicad build   parts/enclosure.py                 # part tree, diagnostics, checks, skills
 uv run aicad inspect parts/enclosure.py enclosure.lid   # params, ports, features with source lines
 uv run aicad measure parts/enclosure.py "distance(enclosure.pcb.board.bottom, enclosure.case.standoffs[0].top)"
 uv run aicad query   parts/enclosure.py "faces(enclosure.lid, normal=-z)" --render
@@ -437,12 +444,21 @@ uv run aicad catalog nut                                # hardware dimensions an
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
-uv run aicad guide   fdm-enclosures                     # a design guide
+uv run aicad skill   designing-an-object                # a skill
 ```
 
 The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 120s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit) is stopped with a `kernel-timeout` error, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`.
 
 ## Use with Claude Code
+
+The repository is a Claude Code plugin and its own marketplace: installing it gives Claude the skills and the MCP server together.
+
+```sh
+claude plugin marketplace add /path/to/aicad     # or owner/repo on GitHub
+claude plugin install aicad@aicad
+```
+
+The plugin runs the server with `uv run --project <the plugin's directory> --extra mcp aicad mcp serve --stdio`, from the directory Claude Code starts it in, your CAD project. The skills exist once, in the package (`.claude-plugin/plugin.json` points at `src/aicad/skills/`). To add only the server instead:
 
 ```sh
 claude mcp add aicad -- uv run --project /path/to/aicad --extra mcp aicad mcp serve --stdio
@@ -461,7 +477,7 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images. Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://guides` (`aicad guide`) and `aicad://guides/<name>` (`aicad guide NAME`); its prompts are `design` and `review-structure`.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images. Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
 
 ## This repository
 
@@ -471,7 +487,8 @@ src/aicad/
   refs/          face tags and face sets (pure Python)
   kernel/        the only code that imports OpenCascade: evaluation, lints, checks, measure, query, render, export
   catalog/       bolts, heat-set inserts, bearings; clearance(), insert_hole(), fit()
-  guides/        the design guides (Markdown with TOML front matter) and their loader (pure Python)
+  skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader (pure Python)
+  guides/        the M2c design guides, deprecated (pure Python)
   _build.py      aicad.build(): record, evaluate, lint, check
   project.py     loading part files, overrides
   profile.py     project.toml; process.py: the processes, their lints, the materials
@@ -481,6 +498,7 @@ src/aicad/
   reference.py   aicad help features and aicad help frames
   cli.py         the aicad command
   mcp_server.py  aicad mcp serve --stdio; prompts.py: its prompts (pure Python)
+.claude-plugin/  the Claude Code plugin and marketplace
 examples/        a wall bracket, an enclosure, a bookshelf, a knob
 tests/           uv run pytest -q
 docs/            the design spec, the milestone plans, the renders

@@ -533,7 +533,8 @@ def synthetic_reply(diagnostic: Diagnostic, root, target: str | None = None) -> 
     return {
         "schema": SCHEMA,
         "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
-                   "cache": None, "tree": None, "profile": None, "guides": []},
+                   "cache": None, "tree": None, "profile": None, "guides": [],
+                   "skills": []},
         "text": format_result(_Result(diagnostic), root=project_root(root, target)),
         "cache": None,
     }

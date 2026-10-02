@@ -49,14 +49,15 @@ use it; no reply does.
   a guide or the README, which the tests build.
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
-import importlib.metadata
-import importlib.util
+import importlib.metadata  # noqa: F401  (the tests patch `aicad.guides.importlib`)
+import importlib.util  # noqa: F401
 import os
 import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from aicad import _dirs
 from aicad.errors import AicadError
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -73,7 +74,6 @@ URI = "aicad://guides"
 KEYS = ("name", "title", "summary", "processes", "materials")
 FENCE = "+++"
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
-_DOTTED = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)*")
 
 
 class GuideError(AicadError):
@@ -111,67 +111,30 @@ def register_dir(path: str | os.PathLike) -> None:
     the entry points' (once: registering it again does nothing). It must
     exist. A build runs in the worker, so an add-on whose guides builds must
     point to is found by its `aicad.guides` entry point instead."""
-    directory = Path(path).resolve()
-    if not directory.is_dir():
-        raise GuideError("not a directory of guides", path=str(directory))
-    if directory not in GUIDE_DIRS and directory not in REGISTERED:
-        REGISTERED.append(directory)
+    _dirs.register(path, GUIDE_DIRS, REGISTERED, GuideError, "guides")
 
 
 def _package_dir(value: str) -> Path | str:
     """The directory of the package `value` (dotted), found without
-    importing it: the top-level package's search locations, then the
-    subdirectories. The fault, as a string, when there is none."""
-    if not _DOTTED.fullmatch(value):
-        return f"names {value!r}, not a package (a dotted name, no ':')"
-    top, *rest = value.split(".")
-    try:
-        spec = importlib.util.find_spec(top)  # a top-level name: the finders only, nothing is imported
-    except Exception as err:  # a finder of any kind may fail in any way
-        return f"names {value!r}, which cannot be found: {err}"
-    if spec is None or not spec.submodule_search_locations:
-        return f"names {value!r}, but {top!r} is not an installed package"
-    for location in spec.submodule_search_locations:
-        directory = Path(location, *rest)
-        if directory.is_dir():
-            return directory.resolve()
-    return f"names {value!r}, which is not a directory in the installed package"
+    importing it, or the fault as a string (`aicad._dirs.package_dir`)."""
+    return _dirs.package_dir(value)
 
 
 def _entry_point_dirs(problems: list | None) -> list[Path]:
     """The directories the `aicad.guides` entry points name, sorted by
     entry-point name. A fault raises a `GuideError`, or with `problems` is
     appended to it and skipped."""
-    out = []
-    try:
-        eps = sorted(importlib.metadata.entry_points(group=GROUP), key=lambda ep: (ep.name, ep.value))
-    except Exception as err:  # a malformed dist-info of any installed distribution
-        fault = GuideError(f"the installed distributions' entry points cannot be read: {err}")
-        if problems is None:
-            raise fault from None
-        problems.append(fault)
-        return out
-    for ep in eps:
-        found = _package_dir(ep.value)
-        if isinstance(found, Path):
-            out.append(found)
-            continue
-        fault = GuideError(f"the {GROUP} entry point {found}", path=f"entry point {ep.name}")
-        if problems is None:
-            raise fault
-        problems.append(fault)
-    return out
+    return _dirs.entry_point_dirs(GROUP, problems, GuideError)
 
 
 def _env_entries() -> list[str]:
-    return [entry for entry in os.environ.get(ENV, "").split(os.pathsep) if entry.strip()]
+    return _dirs.env_entries(ENV)
 
 
 def env_notes() -> list[str]:
     """A note for each `AICAD_GUIDE_DIRS` entry that is not a directory
     (it is skipped): `aicad guide` prints them to stderr."""
-    return [f"{entry}: AICAD_GUIDE_DIRS names it, but it is not a directory (skipped)"
-            for entry in _env_entries() if not Path(entry).is_dir()]
+    return _dirs.env_notes(ENV)
 
 
 def guide_dirs(problems: list | None = None) -> list[Path]:
@@ -182,21 +145,9 @@ def guide_dirs(problems: list | None = None) -> list[Path]:
     that is not a directory. With `problems` (the matching path), that entry
     and an entry point that cannot be resolved are appended to it as
     `GuideError`s; without, the entry point raises and the entry is skipped
-    silently (`env_notes()` names it)."""
-    only = os.environ.get(ENV_ONLY, "") == "1"
-    out: list[Path] = []
-    candidates = [] if only else [*GUIDE_DIRS, *_entry_point_dirs(problems), *REGISTERED]
-    for entry in _env_entries():
-        directory = Path(entry).resolve()
-        if directory.is_dir():
-            candidates.append(directory)
-        elif problems is not None:
-            problems.append(GuideError("AICAD_GUIDE_DIRS names it, but it is not a directory (skipped)",
-                                       path=entry))
-    for directory in candidates:
-        if directory not in out:
-            out.append(directory)
-    return out
+    silently (`env_notes()` names it). The directory code is `aicad._dirs`,
+    shared with the skills."""
+    return _dirs.dirs(GUIDE_DIRS, GROUP, REGISTERED, ENV, ENV_ONLY, problems, GuideError)
 
 
 # --- parsing ----------------------------------------------------------------------------------------

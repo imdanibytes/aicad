@@ -21,6 +21,7 @@ from aicad.cli import main
 from aicad.determinism import check_determinism
 from aicad.guides import code_blocks, project_blocks
 from aicad.kernel.measure_expr import measure
+from aicad.replies import skills_lines
 
 REPO = Path(__file__).parent.parent
 EXAMPLES = REPO / "examples"
@@ -172,7 +173,8 @@ def test_the_wall_bracket_text_points_to_the_fdm_guide(tmp_path):
     code, out = _cli("build", _bracket(tmp_path))
     assert code == 0, out
     lines = out.splitlines()
-    assert lines[-2:] == ["ok — 3 checks passed", "guides: aicad://guides/fdm-enclosures"]
+    block = skills_lines(json.loads(_cli("build", _bracket(tmp_path), "--json")[1])["skills"])  # M2d: the guides line
+    assert lines[-1 - len(block):] == ["ok — 3 checks passed", *block]
 
 
 def _vector(out: dict) -> list[float]:
@@ -343,9 +345,11 @@ def test_each_project_points_to_its_guide(tmp_path, name, uri):
     root = _copy(name, tmp_path)
     code, out = _cli("build", f"parts/{name}.py", "--root", root)
     assert code == 0, out
-    assert out.splitlines()[-1] == f"guides: {uri}"
+    lines = out.splitlines()
     code, out = _cli("build", f"parts/{name}.py", "--root", root, "--json")
     assert json.loads(out)["guides"] == [uri]
+    block = skills_lines(json.loads(out)["skills"])  # M2d: the skills block replaces the guides line
+    assert lines[len(lines) - len(block):] == block and lines[-1 - len(block)].startswith("ok — ")
 
 
 def test_the_projects_docstrings_point_to_their_guides():

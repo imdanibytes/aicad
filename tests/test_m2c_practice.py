@@ -17,7 +17,7 @@ import pytest
 
 from aicad import guides
 from aicad.cli import main
-from aicad.prompts import design_prompt
+from aicad.prompts import DESIGN_M2C, _process_line
 
 REPO = Path(__file__).parent.parent
 PRACTICE = REPO / "docs" / "superpowers" / "practice" / "m2"
@@ -72,7 +72,8 @@ def _main(replies: dict, slug: str) -> dict:
 
 def test_the_brief_quotes_the_design_prompt_exactly():
     brief = (PRACTICE / "BRIEF.md").read_text(encoding="utf-8")
-    quoted = "\n".join(("> " + line).rstrip() for line in design_prompt(OBJECT).splitlines())
+    m2c = DESIGN_M2C.format(object=OBJECT, process_line=_process_line(None, None))  # the frozen M2c prompt (M2d)
+    quoted = "\n".join(("> " + line).rstrip() for line in m2c.splitlines())
     assert quoted in brief
 
 

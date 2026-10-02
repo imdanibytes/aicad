@@ -124,20 +124,19 @@ def prompt_text(server, name: str, arguments: dict) -> str:
 def test_the_design_prompt_with_process_and_material(server):
     text = prompt_text(server, "design", {"object": "a bookshelf", "process": "none", "material": "pine"})
     assert text == design_prompt("a bookshelf", "none", "pine")
-    assert text.startswith("Design a bookshelf with aicad.\n\n1. Process and material. "
-                           "Use process none and material pine. The process decides the structure")
+    assert text.startswith("Design a bookshelf with aicad.\n\nUse process none and material pine.\n\n"
+                           "Read the designing-an-object skill")  # M2d
     assert "Use process none and material pine." in text
 
 
-def test_the_design_prompt_text_exactly():
+def test_the_design_prompt_text_exactly():  # M2d: the designing-an-object skill
     assert design_prompt("a hook") == """Design a hook with aicad.
 
-1. Process and material. Choose the process and the material that suit it, and say why. The process decides the structure: a printed part, a CNC part and a piece of furniture of the same size are built differently.
-2. Read the guide. Read aicad://guides and the guide for that process and material, then aicad://reference/features and aicad://reference/frames. Follow the guide's structure, joinery and rules of thumb.
-3. Decide the pieces before modelling. One Part per physical piece (a board, a leg, a lid), each with its own process and material; an Assembly places them (.at, .on, joint) and holds the checks between them. Write the piece list with each piece's material and how it joins its neighbours.
-4. Model. A param for every size someone would change; datums for shared levels; patterns for repeats; sketches and operations for shapes. Build after every edit and read the diagnostics.
-5. Check. Add checks(): min_wall for printed parts; fits, no_interference and gap between parts; check() for the design's own rules. Measure the dimensions that matter and render iso and a section.
-6. Iterate until the build is ok and every check passes. Then say where the design departs from the guide's conventions, and why."""  # noqa: E501
+Choose the process and the material that suit it, and say why.
+
+Read the designing-an-object skill (aicad://skills/designing-an-object, or aicad skill designing-an-object) and follow it for a hook, step by step: intake, options, pieces, model, check, explain. Its resources and its example show how; aicad://reference/features and aicad://reference/frames give the language.
+
+Build after every edit. The build's reply ends with the skills that apply and their Check items: read each skill it lists and answer every item with evidence (a measure, a render, a check). Iterate until the build is ok, every check passes and every item holds. Then say where the design departs from a skill's convention, and why."""  # noqa: E501
 
 
 def test_the_design_prompt_without_process_or_material(server):
@@ -158,21 +157,21 @@ def test_the_design_prompt_with_only_one(server):
 def test_the_review_structure_prompt(server):
     text = prompt_text(server, "review-structure", {"file": "parts/bookshelf.py"})
     assert text == review_structure_prompt("parts/bookshelf.py")
-    assert text == """Review the structure of parts/bookshelf.py against aicad's design guides.
+    assert text == """Review parts/bookshelf.py against the Check items of the skills its build lists.
 
-1. Call build on parts/bookshelf.py. Its reply ends with the guides that match its processes and materials (guides: ...). Read each one.
-2. Call inspect on parts/bookshelf.py for the part tree: the parts, each one's process and material, how each is placed, and its features.
-3. Compare the model with the guide. Is each physical piece its own Part, in an Assembly? Does the structure follow the conventional design (continuous posts rather than stacked segments; a pocket over a solid base rather than a shell of everything)? Are the joints, fasteners and rules of thumb respected?
-4. List each departure from convention: what the model does, what the guide expects, and the edit that would fix it. Say which departures are deliberate and sound.
+1. Call build on parts/bookshelf.py. Its reply ends with the skills that apply (skills: ...) and each one's Check items. Read each skill (aicad://skills/NAME).
+2. Call inspect on parts/bookshelf.py for the part tree: the parts, each one's process and material, how each is placed, its ports and their loads, and its features.
+3. For each Check item, say whether the design holds it, with the evidence: a measure, a render, a check, or the line of code.
+4. List each item that does not hold: what the model does, what the skill expects, and the edit that would fix it. Say which departures are deliberate and sound.
 
-Do not edit the file: report only."""  # noqa: E501
+Do not edit the file: report only."""  # noqa: E501  (M2d)
 
 
 def test_instructions_point_to_the_guides():
     assert " ".join(INSTRUCTIONS.split()).endswith(  # the text wraps at 120 columns
-        "Before modelling, read aicad://guides and the guide for the part's process and material (a build's reply "
-        "lists the matching ones), and aicad://reference/frames for how u, v and n are chosen; the design prompt "
-        "walks through the workflow.")
+        "Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the "
+        "skills that apply and their Check items: answer each. aicad://reference/frames explains u, v and n; "
+        "aicad://reference/lints the lints.")  # M2d
 
 
 def test_no_old_spellings():

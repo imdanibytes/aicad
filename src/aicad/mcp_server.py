@@ -12,9 +12,9 @@ Every reply is a `CallToolResult`:
 - **text**: the CLI's text form (`aicad.replies`), which is compact, with
   sources relative to the project root. When the build is not ok it starts
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
-  ends with the build's text form. The `build` tool's text ends with
-  `guides: aicad://guides/<name>, ...` when the tree matches design guides
-  (M2c); no other tool's does.
+  ends with the build's text form. The `build` tool's text ends with the
+  skills block (`replies.skills_lines`: the skills the build points to and
+  their Check items, M2d), as `aicad build`'s does; no other tool's does.
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
@@ -48,12 +48,22 @@ stdout carries only the protocol.
 The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
-help lints` (`aicad.lints`, M2d); all are `text/plain`. `aicad://guides` is the
-guide index (`aicad guide`, `text/plain`) and the template
-`aicad://guides/{name}` one guide (`aicad guide NAME`, `text/markdown`), from
-`aicad.guides` (pure): an unknown name is a resource error whose message
-lists the guides. The prompts `design` (`object`, and optionally `process`
-and `material`) and `review-structure` (`file`) are `aicad.prompts` (M2c).
+help lints` (`aicad.lints`, M2d); all are `text/plain`. The skills (M2d,
+`aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
+`text/plain`), and the templates `aicad://skills/{name}` a skill's
+`SKILL.md` (`aicad skill NAME`, `text/markdown`),
+`aicad://skills/{name}/resources/{file}` one of its resources (`aicad skill
+NAME FILE`, `text/markdown`) and `aicad://skills/{name}/example` its example
+project (`aicad skill NAME --example`, `text/plain`), each byte-equal to the
+CLI's output. A skill, resource or example that does not exist is a
+not-found resource error whose message lists what there is; a skill that
+does not load is a resource error naming its folder. Deprecated (spec §3.7,
+removed in M3): `aicad://guides`, the guide index (`aicad guide`,
+`text/plain`), and the template `aicad://guides/{name}` one guide (`aicad
+guide NAME`, `text/markdown`), from `aicad.guides`. The prompts `design`
+(`object`, and optionally `process` and `material`: read and follow the
+`designing-an-object` skill) and `review-structure` (`file`: review it
+against the Check items of the skills its build lists) are `aicad.prompts`.
 
 With `AICAD_MCP_DEBUG=1` in the environment the server also has an
 `aicad_debug` tool that reports its pid, its worker's pid, and whether OCP
@@ -77,12 +87,14 @@ from pydantic import Field
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
+from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
+from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
-from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, guides_line,
-                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text, section_error,
-                           short_tree, test_dir, test_text, write_png)
+from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, inspect_text,
+                           legend_text, measure_text, parse_section, part_path, query_text, section_error, short_tree,
+                           skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -103,9 +115,9 @@ part tree, `measure` and `query` for geometry, `render` to look at it, `export` 
 tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
 for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
-Before modelling, read aicad://guides and the guide for the part's process and material (a build's reply lists the
-matching ones), and aicad://reference/frames for how u, v and n are chosen; the design prompt walks through the
-workflow."""
+Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
+apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
+lints."""
 
 # --- parameter types (their descriptions reach the AI through the tool schema) --------------------------
 
@@ -290,10 +302,12 @@ class AicadTools:
 
         Returns the short part tree (a line per part: path, params with values, port count), then one row per
         error, failed check, warning and info (`source  path  level  code  message`), then the status line
-        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last, when the parts' processes and materials
-        match design guides, `guides: aicad://guides/<name>, ...` (read them). Structured: `BuildResult.to_dict()`
+        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last the skills that apply to the design
+        (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
+        Check items (`[ ] intake: ...`): read each skill and answer each item. Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
-        `material`, and `guides`: the matching guides' URIs) plus the `build` counts. No images: use `render`."""
+        `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, and `guides`, deprecated)
+        plus the `build` counts. No images: use `render`."""
         params = self._params(file, overrides, root, debug)
         try:
             _validate("build", params)
@@ -305,9 +319,7 @@ class AicadTools:
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
-        guides = guides_line(result.get("guides", []))
-        if guides is not None:
-            lines.append(guides)
+        lines += skills_lines(result.get("skills", []))
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
 
@@ -507,8 +519,12 @@ TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "ca
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
-GUIDES_URI = "aicad://guides"  # `aicad guide`: the index
-GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME`
+GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
+GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
+SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
+SKILL_TEMPLATE = "aicad://skills/{name}"  # `aicad skill NAME`
+SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad skill NAME FILE`
+SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
 WRITING_TOOLS = frozenset({"render", "export"})
 
 
@@ -530,6 +546,34 @@ def _guide_resource(name: str) -> str:
         raise cls(err.message, path=err.path, code=err.code) from err
 
 
+class SkillResourceError(SkillError, ResourceError):
+    """A skill that cannot be served, as the SDK's anticipated resource error."""
+
+
+class UnknownSkillResourceError(SkillResourceError, UnknownSkillError, ResourceNotFoundError):
+    """A skill, resource or example that does not exist; its message lists what there is."""
+
+
+def _skill_resource(read, *args) -> str:
+    try:
+        return read(*args)
+    except SkillError as err:
+        cls = UnknownSkillResourceError if isinstance(err, UnknownSkillError) else SkillResourceError
+        raise cls(err.message, path=err.path, code=err.code) from err
+
+
+def _skill(name: str) -> str:
+    return _skill_resource(skill_text, name)
+
+
+def _skill_file(name: str, file: str) -> str:
+    return _skill_resource(resource_text, name, file)
+
+
+def _skill_example(name: str) -> str:
+    return _skill_resource(example_text, name)
+
+
 def create_server(tools: AicadTools | None = None) -> MCPServer:
     """An `MCPServer` serving `tools` (default: a new `AicadTools`)."""
     tools = tools if tools is not None else AicadTools()
@@ -549,16 +593,29 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(LINTS_URI, name="lints", mime_type="text/plain",
                     description="every lint: its level, the processes it runs for, what it measures and its fix "
                                 "(the text of aicad help lints)")(lints_text)
+    server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
+                    description="the skills: each one's name, what it matches and when to use it (the text of "
+                                "aicad skill)")(skills_index_text)
+    server.resource(SKILL_TEMPLATE, name="skill", mime_type="text/markdown",
+                    description="one skill's SKILL.md: when to use it, its steps, its Check items and its "
+                                "resources (aicad skill NAME)")(_skill)
+    server.resource(SKILL_RESOURCE_TEMPLATE, name="skill-resource", mime_type="text/markdown",
+                    description="one of a skill's resources: decision tables, numbers with sources, what a "
+                                "request sounds like (aicad skill NAME FILE)")(_skill_file)
+    server.resource(SKILL_EXAMPLE_TEMPLATE, name="skill-example", mime_type="text/plain",
+                    description="a skill's example aicad project, each file under a '# file: <path>' line (aicad "
+                                "skill NAME --example)")(_skill_example)
     server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
                     description="the design guides: name, title, processes, materials and summary of each (the "
-                                "text of aicad guide)")(index_text)
+                                "text of aicad guide). Deprecated: use aicad://skills")(index_text)
     server.resource(GUIDE_TEMPLATE, name="guide", mime_type="text/markdown",
                     description="one design guide: structure, joinery and fasteners, rules of thumb, and the aicad "
-                                "idiom as code that builds (aicad guide NAME)")(_guide_resource)
-    server.prompt(name="design", description="design an object with aicad: choose the process and material, read "
-                                             "the guide, decide the pieces, model, check and iterate")(design_prompt)
-    server.prompt(name="review-structure", description="review a part file's structure against the design guides "
-                                                       "that match it; report only")(review_structure_prompt)
+                                "idiom as code that builds (aicad guide NAME). Deprecated: use "
+                                "aicad://skills/{name}")(_guide_resource)
+    server.prompt(name="design", description="design an object with aicad: read and follow the designing-an-object "
+                                             "skill for it")(design_prompt)
+    server.prompt(name="review-structure", description="review a part file against the Check items of the skills "
+                                                       "its build lists; report only")(review_structure_prompt)
     server.aicad_tools = tools
     return server
 

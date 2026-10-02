@@ -39,6 +39,7 @@ from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
+from aicad import skills as _skills
 from aicad.guides import matching, pointers
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
@@ -68,7 +69,11 @@ class BuildResult:
     `guides` is the URIs of the design guides the tree points to, which
     `build()` sets (with a `bad-guide` warning for each guide that does not
     load, `_with_guides`); None for a result made by hand, whose `to_dict()`
-    matches its tree then."""
+    matches its tree then. `skills` (M2d) is the skills the build points
+    to, as `"skills"` entries (`aicad.skills.SkillMatch.to_dict`), set the
+    same way with a `bad-skill` warning for each skill that does not load;
+    None for a result made by hand, whose `to_dict()` matches its tree and
+    diagnostic codes then."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -78,6 +83,7 @@ class BuildResult:
     tree: dict | None = field(default=None, repr=False)
     profile: Profile | None = field(default=None, repr=False)
     guides: list[str] | None = field(default=None, repr=False)
+    skills: list[dict] | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -87,13 +93,16 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree", "profile", "guides"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree", "profile", "guides", "skills"}`. Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), `cache` the hits and misses, or None for a build without
         a cache, and `profile` the project defaults a part falls back to,
         `{"process", "material"}` (None for a result made by hand), and
         `guides` the URIs of the design guides the tree points to
-        (`aicad.guides.matching`, M2c)."""
+        (`aicad.guides.matching`, M2c; deprecated, kept until the next
+        schema), and `skills` the skills the build points to, sorted by
+        name: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`
+        (`aicad.skills.matching`, M2d)."""
         return {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -105,6 +114,8 @@ class BuildResult:
             "profile": ({"process": self.profile.process, "material": self.profile.material}
                         if self.profile is not None else None),
             "guides": list(self.guides) if self.guides is not None else matching(self.tree),
+            "skills": (list(self.skills) if self.skills is not None else
+                       [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics])]),
         }
 
     def __str__(self) -> str:
@@ -245,9 +256,16 @@ def _with_guides(result: BuildResult) -> BuildResult:
     """Set `result.guides` from its tree (`aicad.guides.pointers`, which
     never raises) and add a `bad-guide` warning for each guide file or
     directory that could not be read: its path, and the fault. A broken
-    guide never breaks a build reply."""
+    guide never breaks a build reply. Likewise `result.skills`, from the
+    tree and the build's diagnostic codes (`aicad.skills.pointers`), with a
+    `bad-skill` warning for each skill that does not load (M2d)."""
+    codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
+    found, skill_problems = _skills.pointers(result.tree, codes)
+    result.skills = [m.to_dict() for m in found]
     result.diagnostics += [Diagnostic(WARNING, "bad-guide", err.path or "guides", err.message) for err in problems]
+    result.diagnostics += [Diagnostic(WARNING, "bad-skill", err.path or "skills", err.message)
+                           for err in skill_problems]
     return result
 
 

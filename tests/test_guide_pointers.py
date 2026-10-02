@@ -12,7 +12,7 @@ from aicad import guides
 from aicad.cli import main
 from aicad.client import failure_diagnostic, synthetic_reply
 from aicad.guides import matching
-from aicad.replies import guides_line
+from aicad.replies import guides_line, skills_lines
 
 FIXTURE = (Path(__file__).parent / "fixtures" / "guides").resolve()
 PRACTICE = Path(__file__).parent / "fixtures" / "projects" / "m2b_practice"
@@ -120,13 +120,24 @@ def _run(capsys, *argv) -> tuple[int, str]:
     return code, capsys.readouterr().out
 
 
+def _ends(lines: list[str], block: list[str]) -> list[str]:
+    """M2d: the skills block replaced the guides line; `lines` end with
+    `block`, and the lines before it are returned."""
+    assert lines[len(lines) - len(block):] == block
+    return lines[:len(lines) - len(block)]
+
+
+def _block(capsys, file: str) -> list[str]:
+    """The skills block of the CLI build of `file` (M2d)."""
+    return skills_lines(json.loads(_run(capsys, "build", file, "--json")[1])["skills"])
+
+
 def test_a_cli_build_ends_with_the_guides_line(practice, capsys):
     code, out = _run(capsys, "build", "parts/picture_frame.py")
     assert code == 0
-    lines = out.rstrip("\n").split("\n")
-    assert lines[-1] == "guides: aicad://guides/beta"
-    assert lines[-2].startswith("ok — ")
-    assert sum(line.startswith("guides:") for line in lines) == 1
+    lines = _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/picture_frame.py"))
+    assert lines[-1].startswith("ok — ")
+    assert sum(line.startswith("guides:") for line in lines) == 0
 
 
 def test_a_cli_build_json_has_the_guides(practice, capsys):
@@ -138,7 +149,7 @@ def test_a_cli_build_json_has_the_guides(practice, capsys):
 def test_a_build_matching_no_guide_prints_no_line(practice, capsys):
     code, out = _run(capsys, "build", "parts/board.py")
     assert code == 0 and "guides:" not in out
-    assert out.rstrip("\n").split("\n")[-1].startswith("ok — ")
+    assert _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/board.py"))[-1].startswith("ok — ")
     code, out = _run(capsys, "build", "parts/board.py", "--json")
     assert json.loads(out)["guides"] == []
 
@@ -146,7 +157,7 @@ def test_a_build_matching_no_guide_prints_no_line(practice, capsys):
 def test_a_failed_build_lists_the_guides_of_its_partial_tree(practice, capsys):
     code, out = _run(capsys, "build", "parts/fails.py")
     assert code == 1
-    assert out.rstrip("\n").split("\n")[-1] == "guides: aicad://guides/beta"
+    assert _ends(out.rstrip("\n").split("\n"), _block(capsys, "parts/fails.py"))[-1].startswith("FAILED — ")
     code, out = _run(capsys, "build", "parts/fails.py", "--json")
     reply = json.loads(out)
     assert reply["ok"] is False and reply["guides"] == ["aicad://guides/beta"]
@@ -178,7 +189,8 @@ def test_the_mcp_build_ends_with_the_guides_line(practice, capsys):
         tools = AicadTools(client)
         result = anyio.run(lambda: tools.build(file="parts/picture_frame.py"))
         text = result.content[0].text
-        assert text.split("\n")[-1] == "guides: aicad://guides/beta"
+        _ends(text.split("\n"), skills_lines(result.structured_content["skills"]))
+        assert "guides:" not in text
         assert result.structured_content["guides"] == ["aicad://guides/beta"]
         _, cli_text = _run(capsys, "build", "parts/picture_frame.py")
         assert text == cli_text.rstrip("\n")
@@ -187,7 +199,8 @@ def test_the_mcp_build_ends_with_the_guides_line(practice, capsys):
         assert "guides:" not in result.content[0].text and result.structured_content["guides"] == []
 
         result = anyio.run(lambda: tools.build(file="parts/fails.py"))
-        assert result.content[0].text.split("\n")[-1] == "guides: aicad://guides/beta"
+        _ends(result.content[0].text.split("\n"), skills_lines(result.structured_content["skills"]))
+        assert "guides:" not in result.content[0].text
     finally:
         client.close()
 
@@ -241,9 +254,9 @@ def test_a_cli_build_succeeds_with_a_warning_per_bad_guide(practice, broken, cap
     assert reply["guides"] == ["aicad://guides/beta", "aicad://guides/good"]
 
     code, out = _run(capsys, "build", "parts/picture_frame.py")
-    lines = out.rstrip("\n").split("\n")
-    assert code == 0 and lines[-1] == "guides: aicad://guides/beta, aicad://guides/good"
-    assert lines[-2].startswith("ok — ") and "3 warnings" in lines[-2]
+    lines = _ends(out.rstrip("\n").split("\n"), skills_lines(reply["skills"]))
+    assert code == 0 and "guides:" not in out
+    assert lines[-1].startswith("ok — ") and "3 warnings" in lines[-1]
     assert sum("bad-guide" in line for line in lines) == 3
     assert any(f"{broken / 'README.md'}  warning  bad-guide" in line for line in lines)
 
@@ -270,7 +283,8 @@ def test_the_worker_replies_with_bad_guides(practice, broken):
         result = anyio.run(lambda: tools.build(file="parts/picture_frame.py"))
         assert not result.is_error and result.structured_content["ok"] is True
         assert sorted(_bad_guides(result.structured_content["diagnostics"])) == sorted(BAD)
-        assert result.content[0].text.split("\n")[-1] == "guides: aicad://guides/beta, aicad://guides/good"
+        _ends(result.content[0].text.split("\n"), skills_lines(result.structured_content["skills"]))
+        assert "guides:" not in result.content[0].text
         for call in (lambda: tools.inspect(file="parts/picture_frame.py"),
                      lambda: tools.measure(file="parts/picture_frame.py", expr="volume(picture_frame)"),
                      lambda: tools.export(file="parts/picture_frame.py", format="step")):

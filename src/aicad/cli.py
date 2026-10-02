@@ -12,7 +12,10 @@
     aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, or every lint (what it measures,
                                               its fix)
-    aicad guide   [NAME]                      the design guides' index, or the guide NAME
+    aicad skill   [NAME [FILE] | NAME --example]
+                                              the skills' index, a skill's SKILL.md, one of its
+                                              resources (resources/decisions.md) or its example
+    aicad guide   [NAME]                      deprecated (removed in M3): the design guides
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 The commands that build take `--override k=v` (repeatable), `--root DIR`
@@ -31,8 +34,13 @@ a command that builds adds the `build` block next to its output (`{"ok",
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
-`aicad build`'s text ends with `guides: <uri>, ...` when the tree points
-to design guides (`"guides"` in the JSON); no other command prints it.
+`aicad build`'s text ends, after the status line, with the skills block
+(`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
+aicad://skills/NAME)`, then each matched skill's Check items under a line
+saying why it applies (`"skills"` in the JSON). No other command prints
+it; `aicad test --json` carries `"skills"` in each part's reply. The M2c
+`guides:` line is no longer printed (`"guides"` stays in the JSON,
+deprecated), and `aicad guide` notes its deprecation on stderr.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
@@ -44,10 +52,11 @@ unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unli
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`), or the build hit its time limit, or `aicad guide` meets a
-guide file that does not load; 2 for a usage error (argparse's own, a bad
-`--timeout` or `AICAD_TIMEOUT`, a missing `mcp` extra, or `aicad guide` of
-a name no guide has). A build that crashes natively (a signal) prints a
+<message>`), or the build hit its time limit, or `aicad guide` or `aicad
+skill` meets a guide or skill that does not load; 2 for a usage error
+(argparse's own, a bad `--timeout` or `AICAD_TIMEOUT`, a missing `mcp`
+extra, `aicad guide` of a name no guide has, or `aicad skill` of a skill,
+resource or example that does not exist). A build that crashes natively (a signal) prints a
 `kernel-crash` error, as the MCP server reports its worker's crash, and
 exits with the crash's own status: 128 + the signal's number, or on macOS
 (where the crash is made quiet) the signal's number itself, 11 for SIGSEGV.
@@ -63,8 +72,8 @@ from pathlib import Path
 
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.replies import (build_summary, catalog_text, error_text, export_text, guides_line, inspect_text,
-                           legend_text, measure_text, part_path, query_text, short_tree, test_dir, test_text,
+from aicad.replies import (build_summary, catalog_text, error_text, export_text, inspect_text, legend_text,
+                           measure_text, part_path, query_text, short_tree, skills_lines, test_dir, test_text,
                            write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
@@ -186,9 +195,7 @@ def cmd_build(args) -> int:
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root))
-        line = guides_line(result.guides or [])
-        if line is not None:
-            print(line)
+        _print(skills_lines(result.to_dict()["skills"]))
     return 0 if result.ok else 1
 
 
@@ -297,13 +304,19 @@ def cmd_help(args) -> int:
     return 0
 
 
+GUIDE_DEPRECATED = "aicad guide is deprecated: use aicad skill (guides are removed in M3)"
+
+
 def cmd_guide(args) -> int:
     """Reads the guides as a build's pointers do (a broken guide elsewhere is
     skipped; the index lists it as `skipped:`). An unknown name is bad usage
     (2); a named guide that does not load is 1. An `AICAD_GUIDE_DIRS` entry
-    that is not a directory is a note on stderr."""
+    that is not a directory is a note on stderr. Deprecated (M2d, spec
+    §3.7): it says so on stderr only, so its output still equals the
+    `aicad://guides*` resources."""
     from aicad.guides import GuideError, UnknownGuideError, env_notes, guide_text, index_text
 
+    print(GUIDE_DEPRECATED, file=sys.stderr)
     for note in env_notes():
         print(f"aicad guide: note: {note}", file=sys.stderr)
     try:
@@ -313,6 +326,43 @@ def cmd_guide(args) -> int:
         return 2
     except GuideError as err:
         print(f"aicad guide: {err}", file=sys.stderr)
+        return 1
+    print(text)
+    return 0
+
+
+def cmd_skill(args) -> int:
+    """The skills (M2d): the index; a skill's `SKILL.md`; one of its
+    resources (`aicad skill NAME resources/decisions.md`, or just the file
+    name); its example project (`--example`). Reads them as a build's
+    pointers do. A skill, resource or example that does not exist is bad
+    usage (2); a skill that does not load is 1. An `AICAD_SKILL_DIRS` entry
+    that is not a directory is a note on stderr."""
+    from aicad.skills import SkillError, UnknownSkillError, env_notes, example_text, index_text, resource_text, \
+        skill_text
+
+    for note in env_notes():
+        print(f"aicad skill: note: {note}", file=sys.stderr)
+    if not args.name and (args.file or args.example):
+        print("aicad skill: name a skill (aicad skill lists them)", file=sys.stderr)
+        return 2
+    if args.file and args.example:
+        print("aicad skill: give a resource FILE or --example, not both", file=sys.stderr)
+        return 2
+    try:
+        if not args.name:
+            text = index_text()
+        elif args.example:
+            text = example_text(args.name)
+        elif args.file:
+            text = resource_text(args.name, args.file)
+        else:
+            text = skill_text(args.name)
+    except UnknownSkillError as err:
+        print(f"aicad skill: {err}", file=sys.stderr)
+        return 2
+    except SkillError as err:
+        print(f"aicad skill: {err}", file=sys.stderr)
         return 1
     print(text)
     return 0
@@ -410,7 +460,14 @@ def parser() -> argparse.ArgumentParser:
               "lint, what it measures and its fix", [])
     cmd.add_argument("topic", choices=("features", "frames", "lints"))
 
-    cmd = add("guide", cmd_guide, "the design guides: their index, or the guide NAME", [])
+    cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
+              "example project", [])
+    cmd.add_argument("name", nargs="?", help="a skill's name (aicad skill lists them)")
+    cmd.add_argument("file", nargs="?", help="one of its resources, e.g. resources/decisions.md")
+    cmd.add_argument("--example", action="store_true", help="print its example project, a file at a time")
+
+    cmd = add("guide", cmd_guide, "deprecated (removed in M3; use aicad skill): the design guides' index, or the "
+              "guide NAME", [])
     cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")

@@ -8,8 +8,10 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 - `build_summary`, the `build` block every building action's structured
   reply carries next to its output (`{"ok", "errors", "warnings",
   "failed_checks"}`), and `build_status`, the one-line status the MCP text
-  starts with when the build is not ok, and `guides_line`, the line it
-  ends with when the build points to design guides (M2c);
+  starts with when the build is not ok; `skills_lines`, the block the
+  build's text ends with: the skills it points to and their Check items
+  (M2d); `guides_line`, the line it ended with when it pointed to design
+  guides (M2c, deprecated: no longer printed);
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
   `PLANE[:OFFSET]`.
@@ -508,9 +510,30 @@ def build_status(build_text: str) -> str:
 
 
 def guides_line(guides: list[str]) -> str | None:
-    """`guides: aicad://guides/a, aicad://guides/b`: the last line of
-    `build`'s text (the CLI's and MCP's), or None when no guide matches."""
+    """`guides: aicad://guides/a, aicad://guides/b`, or None when no guide
+    matches: the last line of `build`'s text in M2c. Deprecated (M2d): the
+    skills block (`skills_lines`) replaced it, and nothing prints it."""
     return "guides: " + ", ".join(guides) if guides else None
+
+
+def skills_lines(skills: list[dict]) -> list[str]:
+    """The block that ends `build`'s text (the CLI's and MCP's), after the
+    status line, from a build reply's `"skills"`: a line naming the skills
+    and how to read one, then each skill's Check items under a line saying
+    why it applies; `[]` when no skill matches.
+
+        skills: alpha, gamma (aicad skill NAME, aicad://skills/NAME)
+        check alpha (process fdm):
+          [ ] wall: Every printed wall is at least 1.2mm thick.
+        check gamma (load on rest.seat; lint port-obstructed):
+          [ ] load-path: Each load runs to a fixing."""
+    if not skills:
+        return []
+    lines = [f"skills: {', '.join(s['name'] for s in skills)} (aicad skill NAME, aicad://skills/NAME)"]
+    for s in skills:
+        lines.append(f"check {s['name']} ({'; '.join(s['why'])}):")
+        lines += [f"  [ ] {c['id']}: {c['text']}" for c in s["checks"]]
+    return lines
 
 
 # --- files --------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # M2d: the AI-facing surface — design
 
-Status: brainstormed with the user 2026-10-01. Sections 1–5 agreed; **section 6 (proof) is for the user's review**. No plan is written until the user approves this spec.
+Status: brainstormed with the user 2026-10-01; approved in full, section 6 included, 2026-10-02.
 
 ## Why
 
@@ -72,7 +72,7 @@ No change to the language. `aicad compare` builds two or more designs — separa
 
 Every open friction item from 22 to 43 is either fixed or explicitly deferred with a reason. Expected fixes include keyword arguments where order is not obvious (`Sketch.slot`), cut and face directions stated in `inspect` and in errors, an error that names its fix wherever one is missing, measuring one instance of a hole pattern, several expressions per `measure` call, and per-feature `allow`.
 
-## 6. Proof (for the user's review)
+## 6. Proof
 
 A loop, run within the milestone:
 

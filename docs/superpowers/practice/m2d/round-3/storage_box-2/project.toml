@@ -1,0 +1,4 @@
+# Furniture, not a print: no process lints. Every board is 12mm plywood; the hinges say they are steel.
+[project]
+process = "none"
+material = "plywood"

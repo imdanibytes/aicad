@@ -1,0 +1,8 @@
+# Furniture, not a print: no process lints. The boards are pine, the back is plywood,
+# the jars are bought-in (each part says so).
+[project]
+process = "none"
+material = "pine"
+
+[materials.full_jar]    # a glass spice jar with its spice: about 150g in a 45 x 90mm jar (assumed)
+density = "1.05g/cm3"

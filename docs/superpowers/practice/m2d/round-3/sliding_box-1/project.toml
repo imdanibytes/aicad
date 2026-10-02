@@ -1,0 +1,5 @@
+# A pencil box in plywood: furniture, not a print, so no process lints. Every part names
+# its material (the built-in plywood: the user's 9mm and 4mm birch ply).
+[project]
+process = "none"
+material = "plywood"

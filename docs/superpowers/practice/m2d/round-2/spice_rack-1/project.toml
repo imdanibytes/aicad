@@ -1,0 +1,7 @@
+# Furniture, not a print: no process lints. Each part names its own material.
+[project]
+process = "none"
+material = "pine"
+
+[materials.glass]       # the bought-in jars (only their size matters here)
+density = "2.5g/cm3"

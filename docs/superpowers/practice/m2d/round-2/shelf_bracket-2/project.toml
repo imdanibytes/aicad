@@ -1,0 +1,8 @@
+# A pine shelf on two nylon (PA12) SLS-printed brackets, screwed to studs.
+# Modelled as mounted: z up, x out of the wall, the wall at x = 0.
+[project]
+process = "sls"
+material = "nylon"
+
+[fits]
+clearance = "0.2mm"

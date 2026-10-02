@@ -1,0 +1,9 @@
+# A wooden spice rack for a kitchen wall: furniture, not a print, so no
+# process lints. Each part names its own material (pine, plywood, the jars).
+[project]
+process = "none"
+material = "pine"
+
+# A full jar: 45mm x 90mm is 143cm3, about 150g (given), so about 1.05g/cm3.
+[materials.spice_jar]
+density = "1.05g/cm3"

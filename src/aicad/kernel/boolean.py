@@ -1,6 +1,7 @@
 """Booleans between parts (spec M2d §1): `apply_cut` subtracts a `Cut`'s
-tools from its target, inside an assembly's evaluation, and `cut_body` is
-the tagged boolean underneath it.
+tools from its target, inside an assembly's evaluation, through
+`ops.cut_body`'s tagged boolean (`ops._cut`, which also returns the
+removed region).
 
 A cut runs in the target's own frame: each tool's body (after every cut
 applied to the tool) is moved there by its placement relative to the
@@ -15,89 +16,29 @@ tags (a face the cut splits keeps them on each piece), through
 `BRepAlgoAPI_Cut`'s `Modified` history read with `shapes_of`. Guards (spec
 §5.5's, on tool-sized shapes only, OCCT-029): each tool, in list order,
 must remove more than the noise floor (`no-effect`, naming it); the result
-must be one solid (`invalid-solid`, naming the pieces' volumes), lie within
-the target, and leave no material inside the tools."""
+must leave some of the target (`feature-failed`, `<tool> removes all of
+<target>`), be one solid (`invalid-solid`, naming the pieces' volumes), lie
+within the target, and leave no material inside the tools."""
 import math
 
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
 from OCP.gp import gp_Trsf
 from OCP.TopLoc import TopLoc_Location
 
 from aicad.core.boolean import Cut
 from aicad.core.graph import ModelError
-from aicad.kernel.faces import FaceKey, faces_of, is_valid, solids_of, volume, volume_props
-from aicad.kernel.history import propagate
-from aicad.kernel.ops import (
-    _box, _common_volume, _done, _fuse_tools, _guard_volume, _instance_effect, _kernel_errors, _noise,
-    _overlapping_groups, _require_within, _shape_or_raise, compound, moved,
-)
+from aicad.kernel.faces import volume_props
+from aicad.kernel.ops import _cut, moved
 from aicad.kernel.serialize import prune_frames
-from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox
-from aicad.refs.tags import Tag, TagTable
+from aicad.kernel.tagged import KernelOpError, LocalBody
+from aicad.refs.tags import Tag
 
-__all__ = ["apply_cut", "cut_body", "cut_key", "removed_region", "removed_volume"]
-
-
-def _tagged_tool(shape, tag: Tag) -> TaggedShape:
-    """`shape` with every face tagged `tag`: its images in the cut body are
-    the faces the tool made."""
-    return TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)}))
-
-
-def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape, ToolBox]:
-    """`(cut body, removed region)`: `body` cut by every shape in `shapes`
-    (tagged `tags`), and the region it lost (`body ∩ tools`) as a `ToolBox`
-    (its tight box, holding the region's solid)."""
-    feature = tags[0].feature
-    tools = [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
-    before = body.shape
-    with _kernel_errors(feature, "boolean cut failed"):
-        for n, tool in enumerate(tools):  # each tool removes something, as applied in list order
-            if _instance_effect(before, tools, n, feature, "cut") <= _noise(_guard_volume(tool.shape)):
-                err = KernelOpError(feature, "cut had no effect", code="no-effect")
-                err.tool_index = n
-                err.overlap = _common_volume(before, tool.shape, feature, "cut") > _noise(_guard_volume(tool.shape))
-                raise err
-        groups = [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]
-        tool = groups[0] if len(groups) == 1 else compound(groups)
-        op = BRepAlgoAPI_Cut(before, tool.shape)
-        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, check=False)
-        pieces = solids_of(shape)
-        if len(pieces) > 1:
-            err = KernelOpError(feature, f"the cut leaves {len(pieces)} pieces", code="invalid-solid")
-            err.pieces = [volume_props(p).Mass() for p in pieces]
-            raise err
-        if not is_valid(shape) or volume(shape) <= 0:
-            raise KernelOpError(feature, "boolean cut failed: result is not a valid solid")
-        _require_within(before, tool.shape, shape, feature, "cut")
-        removed = _done(BRepAlgoAPI_Common(before, tool.shape), feature, "cut")
-        material = _guard_volume(removed)
-        defect = _common_volume(shape, tool.shape, feature, "cut")
-        if defect > _noise(material):
-            raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tools "
-                                         f"({defect:.3g}mm3 of {material:.3g}mm3)")
-        table = propagate(body.table.union(tool.table), op, shape, feature)
-        region = ToolBox(_box(removed, optimal=True), removed)
-    return TaggedShape(shape, table, dict(body.frames)), region
-
-
-def cut_body(body: TaggedShape, tool, tag: "Tag | list[Tag]") -> TaggedShape:
-    """`body` cut by `tool` (a shape, or a list of shapes cut in one
-    boolean), every face the tool makes tagged `tag` (one per shape, for a
-    list). The body's own faces keep their tags, split ones on each piece.
-    `no-effect` when a tool removes nothing (in list order: what the tools
-    before it took does not count), `invalid-solid` when the body is left
-    in pieces (the error's `pieces` holds their volumes), `feature-failed`
-    when the result fails the boolean guards."""
-    shapes = tool if isinstance(tool, list) else [tool]
-    tags = tag if isinstance(tag, list) else [tag] * len(shapes)
-    shapes = [s.shape if isinstance(s, TaggedShape) else s for s in shapes]
-    return _cut(body, shapes, tags)[0]
+__all__ = ["apply_cut", "cut_key", "removed_region", "removed_volume", "removed_volumes"]
 
 
 def cut_key(target_key, tool_keys, relative, clearance, name: str = "") -> str | None:
-    """`aicad.cache.cut_key` (imported when called: the cache imports the
-    project loader, which imports the evaluator, which imports this module)."""
+    """`aicad.cache.cut_key`, imported when called: `aicad.cache` imports
+    `aicad.project`, which imports `aicad._build`, which imports this
+    module, so a module-level import would be a cycle."""
     from aicad.cache import cut_key as key
 
     return key(target_key, tool_keys, relative, clearance, name=name)
@@ -117,7 +58,7 @@ def _matrix(trsf: gp_Trsf) -> list[list[float]]:
 
 
 def _mm3(value: float) -> str:
-    return f"{round(value, 3) + 0.0:.12g}mm3"
+    return f"{round(value, 3) + 0.0:.12g}mm³"
 
 
 def _listed(names: list[str]) -> str:
@@ -132,6 +73,10 @@ def _reworded(err: KernelOpError, cut: Cut) -> KernelOpError:
         why = (f"{tool} does not overlap it" if not err.overlap
                else f"{tool} overlaps it only where the tools before it already removed material")
         err.message = f"{cut.path} removes nothing from {target}: {why}"
+    elif getattr(err, "swallowed", False):
+        tools = _listed([t.path for t in cut.tools])
+        err.message = (f"{cut.path}: {tools} {'removes' if len(cut.tools) == 1 else 'remove'} all of {target}; "
+                       f"a Cut must leave material: shrink or move the tool so part of {target} stays")
     elif err.code == "invalid-solid" and hasattr(err, "pieces"):
         volumes = _listed([_mm3(v) for v in err.pieces])
         err.message = (f"{cut.path} cuts {target} into {len(err.pieces)} pieces ({volumes}); a Cut must leave one "

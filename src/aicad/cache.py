@@ -514,7 +514,7 @@ def cut_paths(cut) -> tuple:
     path_of, node_of = graph_paths(cut.target)
     from aicad.core.boolean import Cut
 
-    cuts = {f"@{c.name}": c for c in cut._owner.__dict__.get("_features", ()) if isinstance(c, Cut)}
+    cuts = {f"@{c.name}": c for c in cut.owner.__dict__.get("_features", ()) if isinstance(c, Cut)}
     paths = {id(c): path for path, c in cuts.items()}
 
     def cut_path_of(node) -> str:

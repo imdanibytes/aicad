@@ -240,3 +240,56 @@ def test_help_features_lists_cut_and_tool(capsys):
     text = capsys.readouterr().out
     assert "  Cut(target, *, by, clearance=0*mm)" in text
     assert "  Tool" in text
+
+
+# --- fix round 1 ----------------------------------------------------------------------------------------
+
+
+class Pair(Assembly):
+    def build(self):
+        self.left = Board()
+
+
+def test_a_sub_assembly_target_or_tool_is_refused():
+    class AsTarget(Assembly):
+        def build(self):
+            self.sub = Pair()
+            self.block = Block()
+            self.c1 = Cut(self.sub, by=self.block)
+
+    class AsTool(Assembly):
+        def build(self):
+            self.side = Board()
+            self.sub = Pair()
+            self.c1 = Cut(self.side, by=self.sub)
+
+    err = _refused(AsTarget())
+    assert err.code == "bad-feature-args"
+    assert ("Cut target as_target.sub is an Assembly, which has no body to cut; cut one of its parts in sub's "
+            "build()") in err.message, err.message
+    err = _refused(AsTool())
+    assert err.code == "bad-feature-args"
+    assert ("Cut tool as_tool.sub is an Assembly, which has no body to cut with; cut with a part or a Tool that "
+            "is a direct child of as_tool") in err.message, err.message
+
+
+def test_cuts_is_a_reserved_name_on_an_assembly():
+    class Named(Assembly):
+        def build(self):
+            self.side = Board()
+            self.cuts = Block()
+
+    err = _refused(Named())
+    assert err.code == "reserved-name"
+    assert err.message.startswith("'cuts' is reserved by aicad (it lists an assembly's Cut nodes, as in box.cuts); "
+                                  "use a different attribute, e.g. 'my_cuts'"), err.message
+
+
+def test_a_part_may_still_name_a_feature_cuts():
+    class Slotted(Part):
+        def build(self):
+            self.cuts = Box(10 * mm, 10 * mm, 10 * mm)
+
+    part = Slotted()
+    part.record()
+    assert part.cuts.name == "cuts"

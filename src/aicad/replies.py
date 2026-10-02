@@ -180,15 +180,15 @@ def _made_line(node: dict) -> str | None:
 
 
 def cut_text(cut: dict) -> str:
-    """`c1  Cut(side, by=front)  removes 2000mm3` (M2d Task 1): a cut, its
+    """`c1  Cut(side, by=front)  removes 2000mm³` (M2d Task 1): a cut, its
     target and tools by their names in the assembly, and, once evaluated,
-    the volume it removed."""
+    the volume it removed (`fmt`: the tree's `mm3` reads `mm³`)."""
     by = cut["by"][0] if len(cut["by"]) == 1 else f"[{', '.join(cut['by'])}]"
     text = f"{cut['name']}  Cut({cut['target']}, by={by})"
     if cut.get("clearance", {}).get("value"):
         text = text[:-1] + f", clearance={fmt(cut['clearance'])})"
     if cut.get("removed") is not None:
-        text += f"  removes {_num(round(cut['removed']['value'], 3) + 0.0)}mm3"
+        text += f"  removes {fmt({'value': round(cut['removed']['value'], 3) + 0.0, 'unit': 'mm3'})}"
     return text
 
 

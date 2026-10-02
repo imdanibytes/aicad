@@ -137,12 +137,13 @@ def feature_args(feature: Feature) -> dict:
 
 def cut_record(cut: Cut, removed: dict | None = None) -> dict:
     """The §4.3 record of a cut (M2d Task 1): `{"name", "target", "by",
-    "clearance", "kit", "source"}`, the target and tools by their names in
-    the assembly, plus `"removed"` (the volume it removed, mm3) when the
-    build evaluated it (`removed`: `{cut path: mm3}`)."""
+    "clearance", "kit", "source", "path", "removed"}`, the target and tools
+    by their names in the assembly; `"removed"` is the volume it removed
+    (mm3) when the build evaluated it (`removed`: `{cut path: mm3}`), else
+    None."""
     out = {"name": cut.name, "path": cut.path, "target": cut.target.name, "by": list(cut.keys),
            "clearance": _q(cut.clearance), "kit": None if cut._kit is None else str(cut._kit),
-           "source": cut._source}
+           "source": cut._source, "removed": None}
     if removed is not None and cut.path in removed:
         out["removed"] = _q(removed[cut.path], "mm3")
     return out
@@ -176,9 +177,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     path it names, as `face` still does) and, for a hole pattern, `count`.
 
     M2d adds (Task 1): an assembly's `cuts` (`cut_record`, each with its
-    `removed` volume where `removed`, `{cut path: mm3}`, has it; its cuts
-    are not in `features`), every node's `cut_by` (the paths of the cuts
-    applied to it), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
+    `removed` volume where `removed`, `{cut path: mm3}`, has it, else None;
+    its cuts are not in `features`), a part node's `cut_by` (the paths of
+    the cuts applied to it; an assembly or a tool cannot be cut, so has none), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
     z]`, a unit vector in its own axes, or null) and no `process` or
     `material`."""
     profile = profile if profile is not None else Profile()
@@ -199,8 +200,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
         "children": [part_tree(c, profile, placements, removed) for c in children.values()],
         "kind": part.kind,
         "placement": placement,
-        "cut_by": [c.path for c in cuts_of(part)],
     }
+    if part.kind == "part":
+        out["cut_by"] = [c.path for c in cuts_of(part)]
     if tool:
         del out["process"], out["material"]  # a Tool carries no material (spec M2d §1)
         try:

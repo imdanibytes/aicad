@@ -130,3 +130,90 @@ def test_a_cut_whose_target_is_uncacheable_is_not_cached():
     assert _cut(first, "odd.c1") == "miss"
     second = build(Odd(), cache=cache)
     assert _cut(second, "odd.c1") == "miss"
+
+
+# --- fix round 1: the names in the key, and an old-format entry ----------------------------------------
+
+
+class RenamedTool(Assembly):
+    """`Corner` with the block named `cutter`: the faces' `cut_by` keys change."""
+
+    def build(self):
+        self.side = Board()
+        self.cutter = Block().at(55 * mm, 30 * mm, -5 * mm)
+        self.c1 = Cut(self.side, by=self.cutter)
+
+
+class RenamedCut(Assembly):
+    """`Corner` with the cut named `c9`: the entry's tags name it."""
+
+    def build(self):
+        self.side = Board()
+        self.block = Block().at(55 * mm, 30 * mm, -5 * mm)
+        self.c9 = Cut(self.side, by=self.block)
+
+
+class Twin(Assembly):
+    """`Corner` exactly, in another assembly class."""
+
+    def build(self):
+        self.side = Board()
+        self.block = Block().at(55 * mm, 30 * mm, -5 * mm)
+        self.c1 = Cut(self.side, by=self.block)
+
+
+def _cut_tags(result) -> set:
+    """The `cut_by` tags on the cut board's faces."""
+    table = result.built.children["side"].local_body.table
+    return {t for t in table.all_tags() if t.role == "cut_by"}
+
+
+def test_renaming_the_tool_misses():
+    cache = BuildCache(None)
+    assert _cut(build(Corner(), cache=cache)) == "miss"
+    again = build(RenamedTool(), cache=cache)
+    assert again.ok, str(again)
+    assert _cut(again, "renamed_tool.c1") == "miss"
+    assert {t.key for t in _cut_tags(again)} == {"cutter"}
+
+
+def test_renaming_the_cut_misses():
+    cache = BuildCache(None)
+    assert _cut(build(Corner(), cache=cache)) == "miss"
+    again = build(RenamedCut(), cache=cache)
+    assert again.ok, str(again)
+    assert _cut(again, "renamed_cut.c9") == "miss"
+    assert {t.feature for t in _cut_tags(again)} == {again.built.part.c9}
+
+
+def test_an_identical_cut_in_another_assembly_hits_with_its_own_tags():
+    cache = BuildCache(None)
+    first = build(Corner(), cache=cache)
+    assert _cut(first) == "miss"
+    again = build(Twin(), cache=cache)
+    assert again.ok, str(again)
+    assert _cut(again, "twin.c1") == "hit"
+    twin = again.built.part
+    tags = _cut_tags(again)
+    assert {t.feature for t in tags} == {twin.c1} and {t.key for t in tags} == {"block"}
+    assert len(again.built.faces(Ref(twin.c1, "cut_by", key="block"))) == 2
+    assert volume_props(again.built.children["side"].body.shape).Mass() == pytest.approx(100 * 50 * 20 - 2000,
+                                                                                        rel=1e-7)
+
+
+def test_an_old_format_cut_entry_is_a_miss():
+    cache = BuildCache(None)
+    assert _cut(build(Corner(), cache=cache)) == "miss"
+    cut_entries = []
+    for key, data in list(cache._memory.items()):
+        header, brep = serialize._unpack(data)
+        if any(t.get("r") == "cut_by" for _, tags in header["faces"] for t in tags):
+            cut_entries.append(key)
+            cache.put(key, serialize._pack({**header, "format": 7}, brep))
+    assert len(cut_entries) == 1
+    again = build(Corner(), cache=cache)
+    assert again.ok, str(again)
+    assert _cut(again) == "miss"
+    assert "corner.side" in again.cache["hits"]  # the target's own entry is untouched
+    assert volume_props(again.built.children["side"].body.shape).Mass() == pytest.approx(100 * 50 * 20 - 2000,
+                                                                                        rel=1e-7)

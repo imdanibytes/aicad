@@ -187,3 +187,9 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 **About the tasks** (not language friction):
 - "30mm from the back" in the bookshelf task is ambiguous (to the hole's edge or its centre, to the back face or the back panel's inside). The "four shelves" task did not say whether the top counts, and the controller overruled the miss. Say it in the task.
 - The knob task can be satisfied by copying `examples/knob`, and the enclosure task is now close to the guide's worked example. Both are weak evidence of independent design, so neither should count as a fresh sample.
+
+## 2026-10-02: M2d Task 1 review (booleans between parts)
+
+44. **A tool wholly inside its target leaves an internal void, silently.** `Cut(self.side, by=self.core)` with `core` inside `side` builds one solid with a closed cavity (spec §3.1: accepted as asked, tested in `tests/kernel/test_m2d_cut.py`). Nothing says the cavity cannot be made: no tool reaches it from outside, so no process can cut it, and an fdm print would need it sealed on purpose.
+    - **Fix:** a candidate lint (an assembly cut that leaves a void: the cut body has more than one shell), warning for every process except where a void is intended.
+    - **Status:** open; a candidate lint, not in M2d's lint set (Task 3).

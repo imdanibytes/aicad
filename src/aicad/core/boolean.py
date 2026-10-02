@@ -199,8 +199,8 @@ class Cut(Feature):
                                      path=assembly.path, code="bad-feature-args", source=source)
                 if _no_body(part):
                     raise ModelError(
-                        f"Cut tool {part.path} is an Assembly, which has no body to cut with; "
-                        "name one of its parts' ports' owner instead, or make it a Tool",
+                        f"Cut tool {part.path} is an Assembly, which has no body to cut with; cut with a part "
+                        f"or a Tool that is a direct child of {assembly.path}",
                         path=assembly.path, code="bad-feature-args", source=source,
                     )
                 if any(t is part for t in tools):

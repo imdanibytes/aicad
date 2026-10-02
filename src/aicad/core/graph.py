@@ -109,6 +109,9 @@ _WHY["at"] = ("it places a part: .at(x, y, z)", "at_pos")
 _WHY["on"] = ("it places a part: .on(ref)", "on_ref")
 _WHY["at_each"] = ("it places copies of a part: .at_each(poses)", "at_each_pose")
 _WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
+# `Assembly.cuts` (spec M2d §1) lists the assembly's `Cut`s; a `Part` may
+# still name a feature `cuts`.
+_WHY["cuts"] = ("it lists an assembly's Cut nodes, as in box.cuts", "my_cuts")
 
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:

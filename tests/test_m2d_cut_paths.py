@@ -63,11 +63,11 @@ def test_measure_the_cut_faces_the_removed_volume_and_the_box(scene, capsys):
 
 def test_inspect_shows_the_cuts_and_the_tool(scene, capsys):
     lines = run(capsys, "inspect", "parts/box.py:Box").splitlines()
-    assert "  c1  Cut(side, by=block)  removes 2000mm3" in lines, lines
-    assert "  c2  Cut(side, by=plug)  removes 2000mm3" in lines, lines
+    assert "  c1  Cut(side, by=block)  removes 2000mm³" in lines, lines
+    assert "  c2  Cut(side, by=plug)  removes 2000mm³" in lines, lines
     assert "    plug  tool  approach +x" in lines, lines
     one = run(capsys, "inspect", "parts/box.py:Box", "c1").splitlines()
-    assert one[0] == f"cut box.c1  Cut(side, by=block)  removes 2000mm3  parts/box.py:{line('self.c1 =')}", one
+    assert one[0] == f"cut box.c1  Cut(side, by=block)  removes 2000mm³  parts/box.py:{line('self.c1 =')}", one
 
 
 def test_the_tree_records_cuts_cut_by_and_tools(result):
@@ -114,3 +114,14 @@ def test_render_highlights_cut_faces(result):
 
     views = render(result, views=("iso",), size=(200, 150), highlight=["box.side.cut_by[block]", "box.c2.faces"])
     assert len(views) == 1 and views[0].png[:4] == b"\x89PNG"
+
+
+def test_cut_by_is_on_part_nodes_only_and_removed_is_always_present(result):
+    from aicad.tree import part_tree
+
+    tree = result.tree
+    assert "cut_by" not in tree  # an assembly cannot be cut
+    children = {c["path"]: c for c in tree["children"]}
+    assert "cut_by" not in children["box.plug"]  # nor can a tool
+    unevaluated = part_tree(result.built.part)
+    assert [c["removed"] for c in unevaluated["cuts"]] == [None, None]

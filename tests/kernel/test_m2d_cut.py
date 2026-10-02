@@ -343,7 +343,7 @@ def test_a_tool_that_slices_the_target_in_two_is_invalid_solid_naming_both_volum
     err = _cycle(Sliced())
     assert err.code == "invalid-solid"
     assert err.path == "sliced.c1"
-    assert "55000mm3" in err.message and "35000mm3" in err.message, err.message  # x -50..5 and x 15..50
+    assert "55000mm³" in err.message and "35000mm³" in err.message, err.message  # x -50..5 and x 15..50
 
 
 class Post(Part):
@@ -447,3 +447,145 @@ def test_on_feature_reports_the_cut_before_it_runs():
     finally:
         on_feature.reset(token)
     assert box.c1 in seen
+
+
+# --- fix round 1: paths probed by hand ------------------------------------------------------------------
+
+
+class Column(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 40 * mm)
+
+
+class Row(Assembly):
+    """Three columns (x -5..5, 15..25, 35..45; y -5..5; z 0..40) and a
+    block at x 5..35, y 0..30, z 0..30 that only touches the outer two:
+    `posts[1]` loses x 15..25, y 0..5, z 0..30."""
+
+    def build(self):
+        self.posts = Column().at_each([(x * mm, 0 * mm, 0 * mm) for x in (0, 20, 40)])
+        self.block = Block().at(20 * mm, 15 * mm, 0 * mm)
+        self.c1 = Cut(self.posts[1], by=self.block)
+
+
+def test_a_pattern_instance_as_target_leaves_its_siblings_unchanged():
+    result = build(Row())
+    assert result.ok, str(result)
+    children = result.built.children
+    assert vol(children["posts[1]"].body.shape) == pytest.approx(10 * 10 * 40 - 10 * 5 * 30, rel=REL)
+    for sibling in ("posts[0]", "posts[2]"):
+        assert vol(children[sibling].body.shape) == pytest.approx(10 * 10 * 40, rel=REL), sibling
+    nodes = {c["path"]: c for c in result.tree["children"]}
+    assert nodes["row.posts[1]"]["cut_by"] == ["row.c1"]
+    assert nodes["row.posts[0]"]["cut_by"] == [] and nodes["row.posts[2]"]["cut_by"] == []
+    assert measure(result, "row.c1.removed")["value"]["value"] == pytest.approx(1500, rel=REL)
+
+
+AT, TURN = (7.0, -3.0, 2.0), 20.0
+
+
+def _placed(offset):
+    """`.at()` arguments putting a child at `offset` in the turned board's frame."""
+    o = rot_z(offset, TURN)
+    return (AT[0] + o[0]) * mm, (AT[1] + o[1]) * mm, (AT[2] + o[2]) * mm
+
+
+class TurnedOrdered(Assembly):
+    """`Ordered` with every child turned 20deg about the board's origin, so
+    the board, the block and the slab keep their relative placements."""
+
+    def build(self):
+        self.a = A().at(*_placed((0.0, 0.0, 0.0)), turn=TURN * deg)
+        self.b = Block().at(*_placed((55.0, 30.0, -5.0)), turn=TURN * deg)
+        self.c = Box5x50().at(*_placed((0.0, 0.0, 0.0)), turn=TURN * deg)
+        self.c1 = Cut(self.a, by=self.b)
+        self.c2 = Cut(self.b, by=self.c)
+
+
+class TurnedWorld(Assembly):
+    def build(self):
+        self.box = TurnedOrdered().at(12 * mm, 5 * mm, 0 * mm, turn=37 * deg)
+
+
+def test_a_tool_that_is_itself_cut_under_turned_placements():
+    result = build(TurnedWorld())
+    assert result.ok, str(result)
+    box = result.built.children["box"]
+    assert vol(box.children["b"].body.shape) == pytest.approx(30 ** 3 - 5 * 30 * 30, rel=REL)
+    assert vol(box.children["a"].body.shape) == pytest.approx(BOARD - 5 * 10 * 20, rel=REL)
+    assert measure(result, "turned_world.box.c1.removed")["value"]["value"] == pytest.approx(1000, rel=REL)
+    assert measure(result, "turned_world.box.c2.removed")["value"]["value"] == pytest.approx(5 * 30 * 30, rel=REL)
+
+
+def test_bbox_of_a_cut_under_turns():
+    """The removed region is x 40..50, y 15..25, z 0..20 in the board's
+    frame; the board is turned 20deg at (7, -3, 2) inside `Turned`, which is
+    turned 37deg at (12, 5, 0) inside `World`. Its box is that of its eight
+    corners carried out by the two placements."""
+    result = build(World())
+    assert result.ok, str(result)
+    corners = []
+    for x in (40.0, 50.0):
+        for y in (15.0, 25.0):
+            for z in (0.0, 20.0):
+                p = rot_z((x, y, z), 20.0)
+                p = rot_z((p[0] + 7.0, p[1] - 3.0, p[2] + 2.0), 37.0)
+                corners.append((p[0] + 12.0, p[1] + 5.0, p[2]))
+    box = measure(result, "bbox(world.box.c1)")["value"]
+    assert [c["value"] for c in box["min"]] == pytest.approx([min(c[i] for c in corners) for i in range(3)], abs=1e-6)
+    assert [c["value"] for c in box["max"]] == pytest.approx([max(c[i] for c in corners) for i in range(3)], abs=1e-6)
+
+
+def test_a_tangent_tool_is_no_effect():
+    """The block (x 50..80, y 25..55, z 10..40) meets the board (x -50..50,
+    y -25..25, z 0..20) along one edge only: the line x = 50, y = 25."""
+
+    class Tangent(Assembly):
+        def build(self):
+            self.side = A()
+            self.front = Block().at(65 * mm, 40 * mm, 10 * mm)
+            self.c1 = Cut(self.side, by=self.front)
+
+    err = _cycle(Tangent())
+    assert err.code == "no-effect"
+    assert err.message == "tangent.c1 removes nothing from tangent.side: tangent.front does not overlap it", \
+        err.message
+
+
+class Huge(Part):
+    def build(self):
+        self.base = Box(200 * mm, 200 * mm, 200 * mm)
+
+
+def test_a_tool_that_swallows_the_target_is_feature_failed():
+    class Swallow(Assembly):
+        def build(self):
+            self.side = A()
+            self.front = Huge()
+            self.c1 = Cut(self.side, by=self.front)
+
+    err = _cycle(Swallow())
+    assert err.code == "feature-failed"
+    assert err.path == "swallow.c1"
+    assert err.message.startswith("swallow.c1: swallow.front removes all of swallow.side; a Cut must leave material"), \
+        err.message
+
+
+def test_a_tool_wholly_inside_its_target_leaves_a_void():
+    """Accepted as asked (spec §3.1): a 10mm cube inside the board, x -5..5,
+    y -5..5, z 5..15, leaves one solid with a closed cavity."""
+
+    class Cube(Part):
+        def build(self):
+            self.base = Box(10 * mm, 10 * mm, 10 * mm)
+
+    class Hollowed(Assembly):
+        def build(self):
+            self.side = A()
+            self.core = Cube().at(0 * mm, 0 * mm, 5 * mm)
+            self.c1 = Cut(self.side, by=self.core)
+
+    built = evaluate(Hollowed())
+    side = built.children["side"].body.shape
+    assert len(solids_of(side)) == 1
+    assert vol(side) == pytest.approx(BOARD - 10 ** 3, rel=REL)

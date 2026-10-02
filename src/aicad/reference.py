@@ -68,8 +68,9 @@ TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; exp
 
 PLUG_HEAD = "Plug(connector=USB_C, clearance=0.3mm, point=0mm)  (aicad.kits.electronics; a Tool)"
 PLUG_NOTE = ("a plug's clearance envelope: the tip (grown by clearance per side) from the tip face at its origin back "
-             "along -z, the overmold behind it; point gives each box's top a 45deg roof; port tip (n +z, into the "
-             "socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the opening-too-small lint sweeps along")
+             "along -z, the overmold behind it (grown by clearance too); point gives each box's top a 45deg roof; "
+             "port tip (n +z, into the socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the "
+             "opening-too-small lint sweeps along")
 
 
 MEETING_NOTE = ("where two direct children meet, from their own placed bodies: their overlap, or the faces they "

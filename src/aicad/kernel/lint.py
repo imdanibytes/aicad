@@ -1175,8 +1175,23 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
             if port.load is not None and (port.via is None or port.load != port.via.load):
                 face_node = _face_node(built, port)
                 if face_node is not None and face_node.local_body is not None and face_node.part.kind != "tool":
-                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, profile)]
+                    load = _load_in(node, face_node, port.load)
+                    given = None if face_node is node else (node.part, _unit(port.load))
+                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, load, profile, given)]
     return diags
+
+
+def _load_in(node: Built, face_node: Built, load: Vec) -> Vec:
+    """A load given in `node`'s own axes (a forwarding port's, in its
+    assembly's), in `face_node`'s (the child whose face it is on), through
+    both placements."""
+    if face_node is node:
+        return _unit(load)
+    world = _world_vec(node, _unit(load))
+    if face_node.placement is None:
+        return _unit(world)
+    w = gp_Vec(*world).Transformed(face_node.placement.Inverted())
+    return _unit((w.X(), w.Y(), w.Z()))
 
 
 def _forwards(end: object, port: Port) -> bool:
@@ -1249,51 +1264,207 @@ def _inside_box(p: Vec, box, eps: float = _EPS) -> bool:
     return all(box[i] - eps <= p[i] <= box[i + 3] + eps for i in range(3))
 
 
-def _rect(faces, boxes, n: Vec, w0: float):
-    """The port face's original outline as a rectangle in the frame (u, v)
-    = `_basis(n)`: the faces it has now, with each tool box of its feature
-    that has a face on its plane (along the part's axes: a box's side)."""
+def _outlines(faces, boxes, n: Vec, w0: float):
+    """The port face's original outline as rectangles in the frame (u, v)
+    = `_basis(n)`, one per instance or connected piece: each tool box of
+    its feature that has a face on its plane (along the part's axes: a
+    box's side), and each face it has now; rectangles that overlap are
+    merged (a face inside its instance's box side is that instance's).
+    Several instances (a pattern's dado floors) are gridded each on its
+    own outline, never on one rectangle round them all."""
     u, v = _basis(n)
     loc = _to_local(n, u)
-    lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
-    for face in faces:
-        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
-        lo, hi = [min(lo[0], x0), min(lo[1], y0)], [max(hi[0], x1), max(hi[1], y1)]
+    rects = []
     if max(abs(c) for c in n) > 1 - 1e-9:  # a box's face lies on the plane only along an axis
         for box in boxes:
             corners = [(box[0 + 3 * a], box[1 + 3 * b], box[2 + 3 * c]) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
             ws = [_dot(p, n) for p in corners]
             if min(abs(min(ws) - w0), abs(max(ws) - w0)) > 1e-6:
                 continue
-            for p in corners:
-                x, y = _dot(p, u), _dot(p, v)
-                lo, hi = [min(lo[0], x), min(lo[1], y)], [max(hi[0], x), max(hi[1], y)]
-    if not (hi[0] - lo[0] > _EPS and hi[1] - lo[1] > _EPS):
-        return None
-    return u, v, lo, hi
+            xs, ys = [_dot(p, u) for p in corners], [_dot(p, v) for p in corners]
+            rects.append([min(xs), min(ys), max(xs), max(ys)])
+    for face in faces:
+        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+        rects.append([x0, y0, x1, y1])
+    merged = True
+    while merged:  # merge rectangles that overlap with some area, until none do
+        merged = False
+        for i in range(len(rects)):
+            for j in range(i + 1, len(rects)):
+                a, b = rects[i], rects[j]
+                if min(a[2], b[2]) - max(a[0], b[0]) > _EPS and min(a[3], b[3]) - max(a[1], b[1]) > _EPS:
+                    rects[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del rects[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return u, v, [((r[0], r[1]), (r[2], r[3])) for r in rects if r[2] - r[0] > _EPS and r[3] - r[1] > _EPS]
+
+
+class _Region:
+    """One outline rectangle of a port face, gridded K x K by cell centres:
+    the grid's points on the plane, each cell's area, and which cells are
+    covered (material both sides of the face) and by which features."""
+
+    def __init__(self, lo, hi, u: Vec, v: Vec, n: Vec, w0: float):
+        self.lo, self.hi, self.u, self.v, self.n, self.w0 = lo, hi, u, v, n, w0
+        k = _OBSTRUCT_GRID
+        self.du, self.dv = (hi[0] - lo[0]) / k, (hi[1] - lo[1]) / k
+        self.cell = self.du * self.dv
+        self.covered: dict[tuple[int, int], list] = {}  # cell -> the feature keys whose tool boxes hold it
+
+    def point(self, i: int, j: int) -> Vec:
+        a, b = self.lo[0] + (i + 0.5) * self.du, self.lo[1] + (j + 0.5) * self.dv
+        return tuple(a * x + b * y + self.w0 * z for x, y, z in zip(self.u, self.v, self.n))
+
+    def side(self, p: Vec, s: float) -> Vec:
+        return tuple(c + s * _SIDE * e for c, e in zip(p, self.n))
+
+
+def _islands(region: _Region, cells: set, classifier) -> set:
+    """The cells of `cells` in islands (4-connected) entirely surrounded by
+    bare face: none on the grid's edge, and every cell beside them has
+    material just under the face and none just over it (a lip or boss
+    inside the outline, not what touches the face's edge or splits it)."""
+    k = _OBSTRUCT_GRID
+    out, seen = set(), set()
+    for start in cells:
+        if start in seen:
+            continue
+        island, todo = {start}, [start]
+        while todo:
+            i, j = todo.pop()
+            for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+                if c in cells and c not in island:
+                    island.add(c)
+                    todo.append(c)
+        seen |= island
+        if any(i in (0, k - 1) or j in (0, k - 1) for i, j in island):
+            continue
+        rim = {c for i, j in island for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1))} - island
+        bare = True
+        for c in rim:
+            p = region.point(*c)
+            if classifier.inside(region.side(p, 1)) or not classifier.inside(region.side(p, -1)):
+                bare = False
+                break
+        if bare:
+            out |= island
+    return out
+
+
+def _filled(hit: set) -> set:
+    """The K x K grid cells `hit`, with every hole in them filled: the cells
+    not hit and not reached from the grid's edge through cells not hit (a
+    mate's footprint with a locating hole in it covers the hole)."""
+    k = _OBSTRUCT_GRID
+    outside = {(i, j) for i in range(k) for j in range(k) if (i in (0, k - 1) or j in (0, k - 1)) and (i, j) not in hit}
+    todo = list(outside)
+    while todo:
+        i, j = todo.pop()
+        for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if 0 <= c[0] < k and 0 <= c[1] < k and c not in hit and c not in outside:
+                outside.add(c)
+                todo.append(c)
+    return {(i, j) for i in range(k) for j in range(k)} - outside
+
+
+def _first_hit(intersector, start: Vec, d: Vec) -> float:
+    """The parameter of the first crossing of a shape's faces along the ray
+    from `start` along `d` (inf: none)."""
+    intersector.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*d)), 0.0, 1e7)
+    return min((intersector.WParameter(k) for k in range(1, intersector.NbPnt() + 1)), default=math.inf)
+
+
+def _world_vec(node: Built, d: Vec) -> Vec:
+    if node.placement is None:
+        return d
+    w = gp_Vec(*d).Transformed(node.placement)
+    return (w.X(), w.Y(), w.Z())
+
+
+def _leaves(mate: Built) -> list[Built]:
+    """The bodies a joined part brings: itself, or every part (not a tool)
+    inside a joined assembly."""
+    return [m for m in _walk(mate) if m.part.kind == "part" and m.body is not None]
+
+
+def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -> tuple[set, dict]:
+    """Which covered `cells` the joined parts' footprints sit over and
+    clear, and which they cut through (cell -> the mate). A mate's
+    footprint is its leaf bodies seen along the face's normal, holes
+    filled; over a covered cell it clears when, along +n from the face,
+    none of its material comes before the standing material ends."""
+    if not cells:
+        return set(), {}
+    n_world = _unit(_world_vec(node, region.n))
+    own = IntCurvesFace_ShapeIntersector()
+    own.Load(node.local_body.shape, _EPS)
+    heights = {c: _first_hit(own, region.side(region.point(*c), 1), region.n) for c in cells}
+    covers: dict[tuple, list] = {c: [] for c in cells}  # cell -> [(mate, clears)]
+    k = _OBSTRUCT_GRID
+    for mate in mates:
+        for leaf in _leaves(mate):
+            ray = IntCurvesFace_ShapeIntersector()
+            ray.Load(leaf.body.shape, _EPS)
+            starts = {(i, j): node.to_world(region.side(region.point(i, j), 1)) for i in range(k) for j in range(k)}
+            first = {c: _first_hit(ray, s, n_world) for c, s in starts.items()}
+            footprint = _filled({c for c, t in first.items() if t < math.inf})
+            inside = _Classifier(leaf.body.shape)
+            for c in cells:
+                if c in footprint:
+                    clears = not inside.inside(starts[c]) and first[c] >= heights[c] - 1e-6
+                    covers[c].append((mate, clears))
+    exempt = {c for c, found in covers.items() if found and all(clears for _, clears in found)}
+    cut = {c: next(m for m, clears in found if not clears) for c, found in covers.items()
+           if found and not all(clears for _, clears in found)}
+    return exempt, cut
+
+
+def _edge_band(cells: set) -> set:
+    """One band of `cells` peeled from one edge of the grid: the lines
+    (rows or columns) covered end to end, consecutive from that edge, at
+    most a third of the grid deep; of the four edges, the one whose band
+    is deepest. A wall standing along the face's edge (with its foot's
+    fillet): a mating part butts against it. A second band, or more than a
+    third of the face, still obstructs."""
+    k = _OBSTRUCT_GRID
+    best: set = set()
+    for lines in ([[(i, j) for i in range(k)] for j in range(k)],  # rows, from v's low edge up
+                  [[(i, j) for i in range(k)] for j in reversed(range(k))],
+                  [[(i, j) for j in range(k)] for i in range(k)],  # columns, from u's low edge
+                  [[(i, j) for j in range(k)] for i in reversed(range(k))]):
+        band: set = set()
+        for line in lines[:k // 3]:
+            if not all(c in cells for c in line):
+                break
+            band.update(line)
+        if len(band) > len(best):
+            best = band
+    return best
 
 
 def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]:
     """`port-obstructed`: material of the port's own part standing on its
-    face. A 25 x 25 grid of cell centres over the face's original outline
-    (its feature's tool box face on the face's plane, with the faces it has
-    now); each point offset 1e-3mm along +n and -n is classified against
-    the body: material on both sides is covered. Only points inside another
-    feature's tool box can be covered (that box is what stands there), so
-    only those are classified. The outline's area is the face's area now
-    plus the covered area. Fires when the covered area is at least
-    max(1mm², 1% of the outline), naming the features whose tool boxes hold
-    the covered points. Covered cells in full rows or columns along the
-    grid's edges (`_edge_bands`: an upright standing along the face's
-    edge, its foot's fillet) do not count toward that: a mating part butts
-    against them; what stands inside the rest of the face (a gusset along
-    its middle) obstructs it.
+    face. Each piece of the face's original outline (`_outlines`: each
+    instance's tool box side on the face's plane, with the faces it has
+    now) is gridded 25 x 25 by cell centres; each point offset 1e-3mm
+    along +n and -n is classified against the body: material on both sides
+    is covered. Only points inside another feature's tool box can be
+    covered (that box is what stands there), so only those are classified.
+    The outline's area is the face's area now plus the covered area.
 
-    When parts are joined to the port (`mates`), what stands there is an
-    obstruction only if one of them, placed, overlaps the part's placed
-    body: a lid's lip inside the case's rim, or a locating boss through the
-    mating part's hole, is meant to stand there. Unjoined, the face alone
-    decides: a part joined there later would cut through what stands on it.
+    Of the covered cells, these do not count: when parts are joined to the
+    port, those their footprints sit over and clear (`_under_mates`: a
+    lid's lip inside the case's rim, a boss through the mate's locating
+    hole); when nothing is joined, islands surrounded by bare face
+    (`_islands`: a lip or boss inside the outline); and then one band
+    along one edge of each piece, at most a third deep (`_edge_band`: an
+    upright along the face's edge). It fires when the cells that count
+    cover at least max(1mm², 1% of the outline); that area is `measured`.
+    It names the features whose tool boxes hold the covered points and
+    the share of the outline they stand on, measured exactly.
 
     Limits: a face along none of the part's axes takes its outline from
     the faces it has now (an edge strip covered whole can go unseen); a
@@ -1316,65 +1487,69 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
         if not ends:
             return []
         w0 = max(ends)
-    rect = _rect(faces, boxes, n, w0)
-    if rect is None:
+    u, v, rects = _outlines(faces, boxes, n, w0)
+    if not rects:
         return []
-    u, v, lo, hi = rect
     others = [(key, box) for key, bs in node.tools.items() if key[0] is not tag.feature for box in bs]
-    du, dv = (hi[0] - lo[0]) / _OBSTRUCT_GRID, (hi[1] - lo[1]) / _OBSTRUCT_GRID
     shape = node.local_body.shape
     classifier = None
-    covered: list[Vec] = []
-    cells: set[tuple[int, int]] = set()
-    standing: set = set()
-    for i in range(_OBSTRUCT_GRID):
-        for j in range(_OBSTRUCT_GRID):
-            a, b = lo[0] + (i + 0.5) * du, lo[1] + (j + 0.5) * dv
-            p = tuple(a * x + b * y + w0 * z for x, y, z in zip(u, v, n))
-            above = tuple(c + _SIDE * e for c, e in zip(p, n))
-            holders = [key for key, box in others if _inside_box(above, box)]
-            if not holders:
-                continue
-            classifier = classifier or _Classifier(shape)
-            below = tuple(c - _SIDE * e for c, e in zip(p, n))
-            if classifier.inside(above) and classifier.inside(below):
-                covered.append(p)
-                cells.add((i, j))
-                standing.update(holders)
-    cell = du * dv
-    covered_area = len(covered) * cell
-    outline = sum(area(f) for f in faces) + covered_area
-    inner = len(cells - _edge_bands(cells)) * cell
-    if not covered or inner < max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline) - _EPS:
+    regions = []
+    for lo, hi in rects:
+        region = _Region(lo, hi, u, v, n, w0)
+        for i in range(_OBSTRUCT_GRID):
+            for j in range(_OBSTRUCT_GRID):
+                p = region.point(i, j)
+                above = region.side(p, 1)
+                holders = [key for key, box in others if _inside_box(above, box)]
+                if not holders:
+                    continue
+                classifier = classifier or _Classifier(shape)
+                if classifier.inside(above) and classifier.inside(region.side(p, -1)):
+                    region.covered[(i, j)] = holders
+        regions.append(region)
+    covered_area = sum(len(r.covered) * r.cell for r in regions)
+    if covered_area == 0:
         return []
-    joined = "a part joined here would cut"
-    if mates:
-        hit = [mate for mate in mates if mate.body is not None and node.body is not None
-               and _overlap(mate.body.shape, node.body.shape, port) > max(_OPENING_MIN, _noise(cell))]
-        if not hit:
-            return []
-        joined = f"{hit[0].part.path}, joined here, cuts"
+    outline = sum(area(f) for f in faces) + covered_area
+    threshold = max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline)
+    counted_area, counted, standing, cutters = 0.0, [], set(), []
+    for region in regions:
+        cells = set(region.covered)
+        if mates:
+            exempt, cut = _under_mates(node, region, mates, cells)
+            cutters += [cut[c] for c in sorted(cut)]
+        else:
+            exempt = _islands(region, cells, classifier)
+        cells -= exempt
+        for c in cells:
+            standing.update(region.covered[c])
+        cells -= _edge_band(cells)
+        counted_area += len(cells) * region.cell
+        counted += [region.point(*c) for c in sorted(cells)]
+    if counted_area < threshold - _EPS:
+        return []
+    joined = f"{cutters[0].part.path}, joined here, cuts" if cutters else "a part joined here would cut"
     # The grid decides; the share the message gives is measured exactly: the material in a thin slab
-    # just over the outline, as an area.
-    exact = _standing_area(shape, u, v, n, lo, hi, w0, port)
-    if exact is not None:
-        covered_area, outline = exact, sum(area(f) for f in faces) + exact
+    # just over each piece of the outline, as an area.
+    exact = [_standing_area(shape, u, v, n, r.lo, r.hi, w0, port) for r in regions]
+    share = covered_area
+    if all(x is not None for x in exact):
+        share = sum(exact)
+    pct = 100 * share / (sum(area(f) for f in faces) + share)
     order = {id(f): k for k, f in enumerate(node.part.features)}
     keys = sorted(standing, key=lambda key: (order.get(id(key[0]), -1), -1 if key[1] is None else key[1]))
     names = list(dict.fromkeys(_name_of(key) for key in keys))
     flags = {port} | {key[0] if key[1] is None else FeatureInstance(key[0], key[1]) for key in keys}
-    pct = 100 * covered_area / outline
     face = relative_name(node.part, port.ref)
     opposite = _opposite_role(node, tag, n)
     where = f" ({opposite})" if opposite else ""
-    verb = "stands" if len(names) == 1 else "stand"
-    message = (f"{port} is on {face}, but {_listed(names)} {verb} on {pct:.1f}% of it: {joined} "
-               f"through {'it' if len(names) == 1 else 'them'}; put the port on the face nothing stands on{where}, "
-               f"and what stands there on the other side")
-    location = tuple(sum(c) / len(covered) for c in zip(*covered))
+    one = len(names) == 1
+    message = (f"{port} is on {face}, but {_listed(names)} {'stands' if one else 'stand'} on {pct:.1f}% of it: "
+               f"{joined} through {'it' if one else 'them'}; put the port on the face nothing stands on{where}, or "
+               f"move what stands there to the other side")
+    location = tuple(sum(c) / len(counted) for c in zip(*counted))
     return [Diagnostic(WARNING, "port-obstructed", str(port), message, source=port._source,
-                       measured=Quantity(covered_area, "area"),
-                       expected=Bound("<", Quantity(max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline), "area")),
+                       measured=Quantity(counted_area, "area"), expected=Bound("<", Quantity(threshold, "area")),
                        location=location, flags=frozenset(flags))]
 
 
@@ -1403,25 +1578,6 @@ def _overlap(a, b, feature) -> float:
         return volume_props(common).Mass() if faces_of(common) else 0.0
 
 
-def _edge_bands(cells: set) -> set:
-    """The grid cells of `cells` in full rows or columns peeled from the
-    grid's edges inward (each line covered end to end, from an edge): a
-    wall standing along the face's edge, with its foot's fillet. A mating
-    part butts against such a band; only what stands inside the rest of
-    the face obstructs it."""
-    k = _OBSTRUCT_GRID
-    band: set = set()
-    for lines in ([[(i, j) for i in range(k)] for j in range(k)],  # rows, from v's low edge up
-                  [[(i, j) for i in range(k)] for j in reversed(range(k))],
-                  [[(i, j) for j in range(k)] for i in range(k)],  # columns, from u's low edge
-                  [[(i, j) for j in range(k)] for i in reversed(range(k))]):
-        for line in lines:
-            if not all(c in cells for c in line):
-                break
-            band.update(line)
-    return band
-
-
 def _opposite_role(node: Built, tag: Tag, n: Vec) -> str | None:
     """The role of the port's feature facing the other way (`shelf.start`
     for `shelf.end`), by the normals it recorded, or None."""
@@ -1438,36 +1594,66 @@ def _angle_deg(a: Vec, b: Vec) -> float:
     return math.degrees(math.acos(max(-1.0, min(1.0, _dot(a, b)))))
 
 
-def _loaded(node: Built, port: Port, profile: Profile) -> list[Diagnostic]:
+def _shown(v: Vec) -> str:
+    """A direction in a message, in brackets: `(-z)` for an axis, else its
+    components to two decimals: `(0, 0.19, -0.98)`."""
+    name = direction_name(v)
+    if not name.startswith("("):
+        return f"({name})"
+    return "(" + ", ".join(f"{round(c, 2) + 0.0:g}" for c in v) + ")"
+
+
+def _as_load(v: Vec) -> str:
+    """How a message spells `load=` for a direction: `"+z"` or a tuple."""
+    name = direction_name(v)
+    return f'"{name}"' if not name.startswith("(") else _shown(v)
+
+
+def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None) -> list[Diagnostic]:
     """`load-on-brace` and `load-across-layers` on a loaded port whose face
-    or frame is on `node`'s body (its local axes)."""
-    load = _unit(port.load)
-    faces, n = [], None
+    or frame is on `node`'s body, `load` in that body's axes. Every face of
+    the port is read: faces facing different ways are a `load-on-brace` of
+    their own (the load cannot press square into them all). `given` is
+    (the part, the load in its axes) when a forwarding port gave the load
+    in its assembly's axes: messages name both, and the fix's `load=` is
+    in the assembly's axes."""
+    faces, normals = [], []
     if port.kind == "face":
         _tag, faces = _port_faces(node, port.ref)
         faces = [f for f in faces if is_planar(f)]
-        if faces:
-            n = _unit(plane_normal(faces[0]))
+        for face in faces:
+            m = _unit(plane_normal(face))
+            if not any(_dot(m, k) > 1 - 1e-9 for k in normals):
+                normals.append(m)
     diags = []
-    shown = direction_name(load)
-    if n is not None:
+    shown = _shown(load)
+    back, axes = tuple(-c + 0.0 for c in load), ""
+    if given is not None and any(abs(a - b) > 1e-9 for a, b in zip(given[1], load)):
+        axes = f" in {node.part.path}'s axes"
+        shown = f"({_shown(given[1])[1:-1]} in {given[0].path}'s axes, {shown[1:-1]} in {node.part.path}'s)"
+        back = tuple(-c + 0.0 for c in given[1])
+    n = normals[0] if len(normals) == 1 else None
+    message = None
+    if len(normals) > 1:
+        theta = max(_angle_deg(load, tuple(-c for c in m)) for m in normals)
+        listed = _listed([direction_name(m) if not direction_name(m).startswith("(") else _shown(m) for m in normals])
+        message = (f"{port}'s faces face different ways (normals {listed}): its load {shown} cannot press square "
+                   f"into them all; put a loaded port on one flat face, square to its load")
+    elif n is not None:
         theta = _angle_deg(load, tuple(-c for c in n))
         if theta > _PULLS_OFF:
-            back = direction_name(tuple(-c + 0.0 for c in load))
-            message = (f"{port}'s load ({shown}) pulls the mating part off its face (normal {direction_name(n)}): it "
+            message = (f"{port}'s load {shown} pulls the mating part off its face (normal {_shown(n)[1:-1]}{axes}): it "
                        f"would hang from the fixings, with the brace above it; a bracket carries its load on a face "
                        f"the load presses into, with the brace below; if the part is modelled upside down, give "
-                       f"the load in its own axes (load=\"{back}\")")
+                       f"the load in its own axes (load={_as_load(back)})")
         elif _SLOPE[0] < theta < _SLOPE[1]:
-            message = (f"{port}'s load ({shown}) bears on a face sloped {theta:.0f}deg to it (normal "
-                       f"{direction_name(n)}): the mating part would slide down it, as on a brace's diagonal; "
+            message = (f"{port}'s load {shown} bears on a face sloped {theta:.0f}deg to it (normal "
+                       f"{_shown(n)[1:-1]}{axes}): the mating part would slide down it, as on a brace's diagonal; "
                        f"carry it on a face square to the load (within {_SLOPE[0]:.0f}deg), with the brace below")
-        else:
-            message = None
-        if message is not None:
-            diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
-                                    measured=Quantity(theta, "angle"), location=centroid(faces[0]),
-                                    flags=frozenset({port})))
+    if message is not None:
+        diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
+                                measured=Quantity(theta, "angle"), location=centroid(faces[0]),
+                                flags=frozenset({port})))
     if process_of(node.part, profile).value in IMPLEMENTED["load-across-layers"]:
         diags += _across_layers(node, port, load, faces, n, profile)
     return diags
@@ -1488,7 +1674,7 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
         share = _column_share(node.local_body.shape, faces, n, d)
         if share is not None and share >= _COLUMN_SHARE:
             return []
-    message = (f"{port}'s load ({direction_name(load)}) runs within {_ACROSS:.0f}deg of the print direction "
+    message = (f"{port}'s load {_shown(load)} runs within {_ACROSS:.0f}deg of the print direction "
                f"({direction_name(d)}): it pulls the layers apart; print the part on its side, or give [fdm] "
                f"print_direction")
     if share is not None:
@@ -1598,7 +1784,7 @@ def _opening(asm: Built, tool: Built) -> list[Diagnostic]:
     floor = max(_OPENING_MIN, _noise(volume_props(shape).Mass()))
     loc = _to_local(a, _basis(a)[0])
     seat_w = _dot(seat, a)
-    diags = []
+    diags, hit = [], set()
     with _kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
         swept = _swept(shape, tuple(c * reach for c in a), part)
         for node in others:
@@ -1607,7 +1793,65 @@ def _opening(asm: Built, tool: Built) -> list[Diagnostic]:
                 continue
             b = _tight_bounds(common, loc)
             diags.append(_opening_diag(asm.part, part, node.part, a, b[2] - seat_w, b[5] - seat_w))
+            hit.add(id(node))
+        diags += _overmold_inside(asm, tool, loc, seat_w, hit)
     return diags
+
+
+def _overmold_inside(asm: Built, tool: Built, loc, seat_w: float, hit: set) -> list[Diagnostic]:
+    """For a connector's plug that cuts a part (`Cut(..., by=plug)`) and
+    clears it: the part's outer face, along the approach from the seat, is
+    where the plug's body leaves the part's material as modelled (before
+    the cut). Deeper than the tip's insertion length, the overmold must
+    enter the wall; the opening fits this plug's overmold, but cables'
+    overmolds vary, so it warns, naming the size cut and the typical
+    range."""
+    connector = tool.part.params().get("connector")
+    if connector is None:
+        return []
+    tip = connector.tip_length.value
+    diags = []
+    for cut in asm.part.cuts:
+        if not any(t is tool.part for t in cut.tools):
+            continue
+        target = asm.children.get(cut.target.name)
+        if target is None or target.own is None or any(id(n) in hit for n in _walk(target)):
+            continue
+        shape = target.own.shape
+        if target.placement is not None:
+            shape = shape.Moved(TopLoc_Location(target.placement))
+        common = _done(BRepAlgoAPI_Common(tool.body.shape, shape), tool.part, "opening")
+        if not faces_of(common) or volume_props(common).Mass() <= _OPENING_MIN:
+            continue
+        outer = _tight_bounds(common, loc)[5] - seat_w
+        if outer <= tip + 1e-6:
+            continue
+        diags.append(_overmold_diag(tool.part, target.part, connector, outer))
+    return diags
+
+
+def _overmold_diag(tool: Part, target: Part, connector, outer: float) -> Diagnostic:
+    from aicad.catalog import OVERMOLD_RANGES
+
+    tip = connector.tip_length.value
+    c = tool.params().get("clearance")
+    c = 0.0 if c is None else c.value
+    w, h = connector.overmold_w.value + 2 * c, connector.overmold_h.value + 2 * c
+    typical = ", typical" if getattr(connector, "typical", False) else ""
+    ranges = OVERMOLD_RANGES.get(connector.name)
+    if ranges is not None:
+        (w0, w1), (h0, h1) = ranges
+        vary = (f"overmolds run about {w0.value:g} to {w1.value:g} x {h0.value:g} to {h1.value:g}mm (typical), so a "
+                f"cable's may not pass")
+    else:
+        vary = "another cable's overmold may not pass"
+    message = (f"{tool.path} ({connector} plug) seats {outer:.2f}mm inside {target.path}'s outer face, deeper than "
+               f"its {tip:.2f}mm tip ({connector}'s insertion length{typical}): the overmold must enter the wall "
+               f"{outer - tip:.2f}mm, through an opening cut for a {w:.2f} x {h:.2f}mm overmold (with {c:g}mm "
+               f"clearance), and {vary}; bring the socket within {tip:.2f}mm of the outer face")
+    return Diagnostic(WARNING, "opening-too-small", tool.path, message, source=_made_at(tool),
+                      measured=Quantity(outer - tip, "length"),
+                      expected=Bound("<=", Quantity(0.0, "length")), flags=frozenset({tool}))
 
 
 def _swept(shape, vec: Vec, feature):
@@ -1696,7 +1940,7 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
             # Points at the port itself: its path and its `self.port(...)` line.
             diags.append(Diagnostic(
                 INFO, "unused-port", str(port), f"port '{name}' is not used by any joint",
-                source=port._source, location=_port_location(built, port),
+                source=port._source, location=_port_location(built, port), flags=frozenset({port}),
             ))
     return diags
 

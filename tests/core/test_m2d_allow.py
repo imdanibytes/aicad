@@ -189,3 +189,88 @@ def test_a_scoped_and_an_unscoped_allow_of_one_code_coexist():
     # the scoped allow names fin_a's wall; the whole-part allow takes the rest
     assert _walls(result) == {"fin_a": "a vent louvre", "fin_b": "all vents"}
     assert of(result.diagnostics, "unused-allow") == []
+
+
+# --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------
+
+
+class SparePlate(Part):
+    """A plate with a spare port, allowed on that port."""
+
+    def build(self):
+        self.base = Box(20 * mm, 20 * mm, 5 * mm)
+        self.spare = self.port("spare", self.base.top)
+        self.allow("unused-port", reason="for a later accessory", on=self.spare)
+
+
+def test_unused_port_flags_its_port_so_an_allow_on_it_covers_it():
+    class Rack(Assembly):
+        def build(self):
+            self.plate = SparePlate()
+
+    result = build(Rack())
+    [d] = of(result.diagnostics, "unused-port")
+    assert d.path == "rack.plate.spare"
+    assert d.flags == frozenset({result.built.part.plate.ports["spare"]})
+    assert d.suppressed_reason == "for a later accessory"
+    assert of(result.diagnostics, "unused-allow") == []
+
+
+@pytest.mark.parametrize("code", ["exceeds-build-volume", "fragile-reference", "uncacheable-part", "draft-reduces"])
+def test_on_is_refused_for_a_code_that_flags_nothing(code):
+    from aicad.diagnostics import SCOPABLE
+
+    assert code not in SCOPABLE
+
+    class Lone(Part):
+        def build(self):
+            self.base = Box(20 * mm, 20 * mm, 5 * mm)
+            self.allow(code, reason="why not", on=self.base)
+
+    err = _error(Lone())
+    assert err.code == "bad-allow"
+    assert f"allow('{code}', on=...)" in err.message
+    assert "whole part" in err.message
+    assert "thin-wall" in err.message  # the codes that take on=
+
+
+def test_the_scopable_codes_are_the_lints_that_flag():
+    from aicad.diagnostics import ALLOWABLE, SCOPABLE
+
+    assert set(SCOPABLE) <= set(ALLOWABLE)
+    assert set(SCOPABLE) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
+                             "load-across-layers", "opening-too-small"}
+
+
+def test_an_allow_on_a_ports_own_face_covers_port_obstructed():
+    class Hanger(Part):
+        process = "sls"
+
+        def build(self):
+            self.shelf = Box(40 * mm, 100 * mm, 5 * mm)
+            self.knob = Box(12 * mm, 12 * mm, 5 * mm).on(self.shelf.top, offset=(0 * mm, 44 * mm))
+            self.port("seat", self.shelf.top)
+            self.allow("port-obstructed", reason="a hook rail, not a shelf", on=self.shelf.top)
+
+    result = build(Hanger())
+    [d] = of(result.diagnostics, "port-obstructed")
+    assert d.suppressed_reason == "a hook rail, not a shelf"
+    assert of(result.diagnostics, "unused-allow") == []
+
+
+def test_identical_scoped_allows_are_one():
+    class Twice(Fins):
+        def build(self):
+            super().build()
+            self.allow("thin-wall", reason="a vent louvre", on=self.fin_a.side)
+            self.allow("thin-wall", reason="a vent louvre", on=self.fin_a.side)
+            self.allow("thin-wall", reason="the base", on=self.base.top)
+            self.allow("thin-wall", reason="the base", on=self.base.top)
+
+    part = fins("none", Twice)
+    part.record()
+    assert len(part.scoped_allows) == 2
+    result = build(part)
+    assert _walls(result) == {"fin_a": "a vent louvre", "fin_b": None}
+    [d] = of(result.diagnostics, "unused-allow")  # the base's, once
+    assert "on=fins.base.top" in d.message

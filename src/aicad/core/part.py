@@ -16,7 +16,7 @@ from aicad.core.graph import (
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
-from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING, Diagnostic
+from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile, recording_reads
 
@@ -1120,8 +1120,16 @@ class Part(Node):
                 path=self.path, code="allow-needs-reason", source=source,
             )
         if on is not None:
+            if code not in SCOPABLE:
+                raise ModelError(
+                    f"allow('{code}', on=...): a {code} diagnostic flags nothing narrower than its part, so it is "
+                    f"allowed on the whole part: self.allow('{code}', reason=...) without on= (on= takes "
+                    f"{', '.join(SCOPABLE)})",
+                    path=self.path, code="bad-allow", source=source,
+                )
             self._check_allow_target(code, on, source)
-            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and a.on is on)]
+            # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
+            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and same_target(a.on, on))]
             self._scoped_allows.append(ScopedAllow(code, reason.strip(), on, source))
             return
         self._allows[code] = reason.strip()
@@ -1323,6 +1331,14 @@ def _allow_owner(on: object) -> "Part | None":
     if isinstance(on, Feature):
         return on.owner
     return None
+
+
+def same_target(a: object, b: object) -> bool:
+    """Whether two `allow(on=)` targets name the same thing: the same
+    object, equal instances, or face refs with equal tags."""
+    if a is b or (isinstance(a, FeatureInstance) and a == b):
+        return True
+    return isinstance(a, Ref) and isinstance(b, Ref) and a.tag == b.tag
 
 
 def allow_covers(on: object, flag: object) -> bool:

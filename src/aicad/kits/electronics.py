@@ -9,8 +9,8 @@ A `Plug` is an ordinary `Tool` built from core features, so it is cached,
 placed and inspected as any part: the tip box (the connector's tip, grown
 by `clearance` on each side) from the tip face at its origin back along
 its own -z for the tip's insertion length, then the overmold box behind it
-(the connector's overmold, as given: it is the part that must clear the
-wall's outside). With `point > 0`, each box's top (+y) gains a 45deg roof
+(the connector's overmold, grown by `clearance` on each side too: it is
+the part that must clear the wall's outside). With `point > 0`, each box's top (+y) gains a 45deg roof
 of that height, so the opening it cuts prints without support. Port `tip`
 is the tip face (n +z, into the socket), carrying the connector as its
 hardware; `approach` is `"-z"`: the plug leaves its seat backwards, which
@@ -32,7 +32,7 @@ class Plug(Tool):
     """A plug's clearance envelope (see the module docstring)."""
 
     connector: Connector = USB_C
-    clearance: Length = 0.3 * mm  # per side, on the tip
+    clearance: Length = 0.3 * mm  # per side, on the tip and the overmold
     point: Length = 0 * mm  # the height of a 45deg roof on each box's top; 0: none
     approach = "-z"
 
@@ -43,7 +43,8 @@ class Plug(Tool):
             raise ModelError(f"clearance must not be negative, got {self.clearance}", path=self.path,
                              code="bad-feature-args", source=source)
         tip_w, tip_h = c.tip_w + 2 * self.clearance, c.tip_h + 2 * self.clearance
-        half = min(tip_w, c.overmold_w) / 2
+        over_w, over_h = c.overmold_w + 2 * self.clearance, c.overmold_h + 2 * self.clearance
+        half = min(tip_w, over_w) / 2
         if self.point < 0 * mm or self.point > half:
             raise ModelError(
                 f"point must be from 0mm to half the narrower box's width ({half}: a 45deg roof closes there), "
@@ -52,7 +53,7 @@ class Plug(Tool):
         self.tip_base = Datum.frame(at=(0 * mm, 0 * mm, -c.tip_length))
         self.tip_box = Extrude(self._section(tip_w, tip_h).on(self.tip_base), c.tip_length)
         self.overmold_base = Datum.frame(at=(0 * mm, 0 * mm, -(c.tip_length + c.overmold_length)))
-        self.overmold = Extrude(self._section(c.overmold_w, c.overmold_h).on(self.overmold_base),
+        self.overmold = Extrude(self._section(over_w, over_h).on(self.overmold_base),
                                 c.overmold_length)
         self.port("tip", self.tip_box.end, hardware=c)
 

@@ -43,3 +43,13 @@ def test_the_mcp_resource_is_byte_equal():
     assert content.content == lints_text()
     resources = {str(r.uri): r for r in anyio.run(server.list_resources)}
     assert resources[LINTS_URI].mime_type == "text/plain"
+
+
+def test_port_obstructed_states_its_exemptions_and_what_measured_is():
+    from aicad.lints import LINTS
+
+    info = LINTS["port-obstructed"]
+    text = info.measures + " " + info.fix
+    for words in ("each instance", "one band", "a third", "joined", "footprint", "island", "measured"):
+        assert words in text, words
+    assert "measured" in lints_text()

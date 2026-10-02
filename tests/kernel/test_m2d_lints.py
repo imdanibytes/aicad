@@ -13,6 +13,7 @@ written in this file, never the lint's own helpers.
   overlaps a part other than its host."""
 import math
 import re
+from pathlib import Path
 
 import pytest
 
@@ -71,7 +72,8 @@ def test_port_obstructed_fires_on_the_face_the_upright_and_gusset_stand_on():
     assert d.message.startswith("bracket.seat is on shelf.end, but upright and gusset stand on ")
     pct = float(re.search(r"stand on (\d+(?:\.\d+)?)% of it", d.message).group(1))
     assert pct == pytest.approx(COVERED, abs=0.05), (pct, COVERED)
-    assert "put the port on the face nothing stands on (shelf.start)" in d.message
+    assert "put the port on the face nothing stands on (shelf.start), or move what stands there to the other " \
+           "side" in d.message
     part = result.built.part
     assert d.flags == frozenset({part.ports["seat"], part.upright, part.gusset})
     assert d.source == part.ports["seat"]._source
@@ -89,12 +91,13 @@ def test_an_upright_along_the_faces_edge_alone_does_not_fire():
 
 
 class Plate(Part):
-    """A 100 x 100mm plate with a boss on its top: 0.5% (5 x 10mm) is under the 1% threshold (100mm²),
+    """A 100 x 100mm plate with a boss on its top against its +y edge (a boss inside the outline is an
+    interior island, exempt when nothing is joined): 0.45% (5 x 9mm) is under the 1% threshold (100mm²),
     1.44% (12 x 12mm) over it. The grid's cells are 4 x 4mm, centred on multiples of 4mm: the small boss
-    (x -2.5..2.5, y -1..9) holds 1 x 3 cell centres (48mm², 0.48%), the large one (x, y -6..6) 3 x 3
+    (x -2.5..2.5, y 41..50) holds 1 x 2 cell centres (32mm²), the large one (x -6..6, y 38..50) 3 x 3
     (144mm², 1.44%)."""
 
-    boss = (5, 10, 4)  # (dx, dy, v offset) in mm
+    boss = (5, 9, 45.5)  # (dx, dy, v offset) in mm
 
     def build(self):
         self.base = Box(100 * mm, 100 * mm, 5 * mm)
@@ -104,10 +107,10 @@ class Plate(Part):
 
 
 def test_port_obstructed_respects_its_threshold():
-    small = type("Plate", (Plate,), {"boss": (5, 10, 4)})()
-    assert 5 * 10 / (100 * 100) < 0.01  # 0.5%: under the threshold
+    small = type("Plate", (Plate,), {"boss": (5, 9, 45.5)})()
+    assert 5 * 9 / (100 * 100) < 0.01  # 0.45%: under the threshold
     assert of(build(small), "port-obstructed") == []
-    large = type("Plate", (Plate,), {"boss": (12, 12, 0)})()
+    large = type("Plate", (Plate,), {"boss": (12, 12, 44)})()
     assert 12 * 12 / (100 * 100) > 0.01
     [d] = of(build(large), "port-obstructed")
     assert d.message.startswith("plate.top is on base.top, but knob stands on 1.4% of it")
@@ -432,3 +435,215 @@ def test_each_registered_lint_matches_its_implementation():
     # every lint can be allowed; the other allowable codes are not lints
     assert set(LINTS) <= set(ALLOWABLE)
     assert set(ALLOWABLE) - set(LINTS) == {"fragile-reference", "uncacheable-part", "draft-reduces"}
+
+
+# --- fix round 1 (M2d Task 3 review) ---------------------------------------------------------------
+
+
+class Housed(Part):
+    """An 18 x 200 x 400mm side (x -9..9) with `count` dados 6mm into its inner face (+x), each 18mm wide and
+    overshooting the side's front and back by 2mm; the port is on the dado floors. Each floor is a whole
+    face with nothing standing on it, so nothing is covered whatever the floors' spread."""
+
+    count = 1
+
+    def build(self):
+        self.panel = Extrude(Sketch.rect(18 * mm, 200 * mm), 400 * mm)
+        inner = self.panel.side["+u"]  # n +x, u +y, v +z
+        at = [(0 * mm, (i - (self.count - 1) / 2) * 120 * mm) for i in range(self.count)]
+        self.dados = Extrude(Sketch.rect(204 * mm, 18 * mm).on(inner).at_each(at), 6 * mm, cut=True)
+        self.port("housings", self.dados.end)
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+def test_a_port_on_several_dado_floors_does_not_fire(count):
+    # each dado floor is gridded on its own outline: the panel between two floors is not standing on either
+    assert of(build(type("Housed", (Housed,), {"count": count})()), "port-obstructed") == []
+
+
+def test_the_woodwork_guides_bookcase_does_not_fire(tmp_path):
+    from aicad import build_file, guides
+    from aicad.guides import project_blocks
+
+    path = guides.PACKAGE_DIR / "woodwork-casework.md"
+    [(block, project)] = [(b, p) for b, p in project_blocks(path.read_text(), path=path) if "class Bookcase" in b.code]
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "project.toml").write_text(project)
+    (tmp_path / "parts" / "bookcase.py").write_text(block.code)
+    result = build_file("parts/bookcase.py", root=tmp_path)
+    assert result.built is not None
+    assert of(result, "port-obstructed") == []
+
+
+class Seat(Part):
+    """The 40 x 100 x 5mm arm (x -20..20, y -50..50, z 0..5) of the bracket, port on its top, with what
+    `stands` lists on it: an upright along the back edge (y 45..50), an edge gusset whose foot runs the
+    arm's full length (x 15..20), one on the other edge (x -20..-15), a block over the whole top, or a block
+    over a little over half of it (y -2..50). The grid's cells are 1.6 x 4mm."""
+
+    process = "sls"
+    stands: tuple = ()
+
+    def build(self):
+        self.shelf = Extrude(Sketch.rect(40 * mm, 100 * mm), 5 * mm)
+        if "upright" in self.stands:
+            self.upright = Extrude(Sketch.rect(40 * mm, 5 * mm).on(self.shelf.end, offset=(0 * mm, 47.5 * mm)),
+                                   75 * mm)
+        if "edge" in self.stands:
+            self.right_plane = Datum.frame(at=(15 * mm, 0 * mm, 0 * mm), normal="+x")
+            self.right_rib = Extrude(Sketch.polygon(points=[
+                (45 * mm, 5 * mm), (45 * mm, 65 * mm), (-50 * mm, 5 * mm)]).on(self.right_plane), 5 * mm)
+        if "channel" in self.stands:
+            for name, x in (("left", -20), ("right", 15)):
+                setattr(self, f"{name}_wall", Extrude(Sketch.rect(5 * mm, 100 * mm).on(
+                    self.shelf.end, offset=((x + 2.5) * mm, 0 * mm)), 20 * mm))
+        if "block" in self.stands:
+            self.block = Extrude(Sketch.rect(40 * mm, 100 * mm).on(self.shelf.end), 10 * mm)
+        if "half" in self.stands:
+            self.block = Extrude(Sketch.rect(40 * mm, 52 * mm).on(self.shelf.end, offset=(0 * mm, 24 * mm)), 10 * mm)
+        self._seat = self.port("seat", self.shelf.end)
+
+
+def seat(*stands) -> Part:
+    return type("Seat", (Seat,), {"stands": stands})()
+
+
+@pytest.mark.parametrize("stands", [("upright", "edge"), ("channel",), ("block",), ("half",)])
+def test_one_edge_band_at_most_a_third_deep_is_exempt(stands):
+    # at most one band, from one edge, at most 25 // 3 = 8 grid lines deep, is peeled: a second edge wall, or
+    # what covers more than a third of the face, still obstructs it
+    [d] = of(build(seat(*stands)), "port-obstructed")
+    assert d.path == "seat.seat"
+
+
+def test_an_upright_alone_along_the_edge_is_the_band():
+    assert of(build(seat("upright")), "port-obstructed") == []
+
+
+class ShelfBoard(Part):
+    process = "sls"
+
+    def build(self):
+        self.board = Box(40 * mm, 100 * mm, 18 * mm)
+        self.port("under", self.board.bottom)
+
+
+class ShelfUnit(Assembly):
+    """A shelf assembly: its board's underside forwarded as its own port."""
+
+    def build(self):
+        self.board = ShelfBoard()
+        self.port("under", self.board.under)
+
+
+class Washer(Part):
+    process = "sls"
+
+    def build(self):
+        self.disc = Box(6 * mm, 6 * mm, 2 * mm)
+        self.port("bottom", self.disc.bottom)
+
+
+def mounted(what: str) -> Part:
+    class Mounted(Assembly):
+        def build(self):
+            self.bracket = bracket()
+            if what == "shelf":
+                self.shelf = ShelfUnit()
+                joint(self.bracket.seat, self.shelf.under)
+            else:  # a washer off-centre, clear of the upright and the gusset (x 9..15, y -33..-27)
+                self.washer = Washer()
+                joint(self.bracket.seat, self.washer.bottom, offset=(12 * mm, -30 * mm, 0 * mm))
+
+    return Mounted()
+
+
+def test_a_shelf_assembly_jointed_on_the_seat_still_fires():
+    [d] = of(build(mounted("shelf")), "port-obstructed")
+    assert d.path == "mounted.bracket.seat"
+    assert "mounted.shelf, joined here, cuts through them" in d.message
+
+
+def test_a_small_washer_jointed_off_centre_does_not_silence_the_gusset():
+    [d] = of(build(mounted("washer")), "port-obstructed")
+    assert d.path == "mounted.bracket.seat"
+
+
+def test_the_examples_lid_standalone_does_not_fire():
+    # its lip stands inside the plate's outline, surrounded by bare face: an interior island
+    from aicad import build_file
+
+    root = Path(__file__).resolve().parents[2] / "examples" / "enclosure"
+    result = build_file("parts/enclosure.py:Lid", root=root)
+    assert result.built is not None
+    assert of(result, "port-obstructed") == []
+
+
+def test_the_bracket_standalone_still_fires_with_its_gusset_inside():
+    # the gusset runs from the upright, so what stands there touches the face's edge: not an island
+    assert len(of(build(bracket()), "port-obstructed")) == 1
+
+
+def test_measured_is_the_area_the_decision_counted():
+    # the large boss of the plate: 3 x 3 cells of 4 x 4mm, none exempt
+    [d] = of(build(type("Plate", (Plate,), {"boss": (12, 12, 44)})()), "port-obstructed")
+    assert d.measured.value == pytest.approx(9 * 16)
+    assert d.expected.value.value == pytest.approx(0.01 * 100 * 100)
+
+
+class Flipped(Assembly):
+    """The arm placed upside down (its +z along the world's -z): its top's port forwarded with a load
+    "down" given in the assembly's axes, which pulls the shelf off the arm's top."""
+
+    def build(self):
+        self.under = Datum.frame(normal="-z")
+        self.arm = arm(load=None).on(self.under)
+        self.port("shelf", self.arm.shelf, load="down")
+
+
+def test_a_forwarded_ports_load_is_turned_into_the_childs_axes():
+    # world -z is the child's +z: theta from its top's inward normal (-z in its axes) is 180deg
+    assert _theta((0, 0, 1), (0, 0, 1)) == 180.0
+    [d] = of(build(Flipped()), "load-on-brace")
+    assert d.path == "flipped.shelf"
+    assert "pulls the mating part off its face" in d.message
+
+
+def test_a_tuple_load_reads_as_rounded_components():
+    [d] = of(build(arm(face="bottom", load=(0, 0.2, -1))), "load-on-brace")
+    assert d.message.startswith("arm.shelf's load (0, 0.2, -0.98) pulls")
+
+
+class Stepped(Part):
+    """A port on four faces facing four ways: an extrusion's sides."""
+
+    process = "sls"
+
+    def build(self):
+        self.base = Extrude(Sketch.rect(40 * mm, 40 * mm), 5 * mm)
+        self.port("rest", self.base.side, load="down")
+
+
+def test_a_loaded_port_whose_faces_disagree_warns():
+    [d] = of(build(Stepped()), "load-on-brace")
+    assert "faces face different ways" in d.message
+
+
+def test_a_socket_too_deep_in_a_wall_cut_by_the_plug_warns():
+    # the reviewer's case: the socket 9.5mm inside the outer face of a 2mm wall cut by the plug; the tip is
+    # 6.65mm long, so 2.85mm of the overmold must enter the wall, whose opening is cut for this plug's
+    # overmold (12.4 x 6.5mm plus 0.3mm each side) while overmolds run about 11 to 13 x 6 to 8mm (typical)
+    assert 9.5 - 6.65 == pytest.approx(2.85)
+    [d] = of(build(box(gap=7.5, opening=False, cut=True)), "opening-too-small")
+    assert d.path == "box.plug"
+    assert "9.50mm inside box.wall's outer face" in d.message
+    assert "the overmold must enter the wall 2.85mm" in d.message
+    assert "13.00 x 7.10mm" in d.message
+    assert "11 to 13 x 6 to 8mm" in d.message
+    assert d.measured.value == pytest.approx(2.85)
+
+
+def test_the_plugs_overmold_grows_by_its_clearance():
+    # cut by the plug, the opening clears the overmold by the clearance too: nothing hits when the socket is
+    # within the tip's length of the outer face (1mm inside)
+    assert of(build(box(gap=-1.0, opening=False, cut=True)), "opening-too-small") == []

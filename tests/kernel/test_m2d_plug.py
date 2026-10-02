@@ -1,7 +1,7 @@
 """M2d Task 3: `USB_C` and `Plug` (spec M2d §1, §2). A `Plug` is an
 ordinary `Tool` built from core features: the tip box, grown by
 `clearance` on each side, from the tip face at its origin back along its
-own -z, and the overmold box behind it; `point > 0` gives each box's top
+own -z, and the overmold box behind it, grown by `clearance` too; `point > 0` gives each box's top
 (+y) a 45deg roof `point` high. Volumes from closed forms written here."""
 import json
 
@@ -24,7 +24,7 @@ def vol(shape) -> float:
 def boxes(clearance: float) -> float:
     w, h, length = TIP
     ow, oh, olength = OVERMOLD
-    return (w + 2 * clearance) * (h + 2 * clearance) * length + ow * oh * olength
+    return (w + 2 * clearance) * (h + 2 * clearance) * length + (ow + 2 * clearance) * (oh + 2 * clearance) * olength
 
 
 def roof(w: float, p: float, length: float) -> float:
@@ -57,7 +57,7 @@ def test_the_plugs_volume_is_its_two_boxes(clearance):
 def test_point_adds_the_roofs():
     p = 1.0
     built = evaluate(Plug(point=p * mm))
-    expected = boxes(0.3) + roof(TIP[0] + 0.6, p, TIP[2]) + roof(OVERMOLD[0], p, OVERMOLD[2])
+    expected = boxes(0.3) + roof(TIP[0] + 0.6, p, TIP[2]) + roof(OVERMOLD[0] + 0.6, p, OVERMOLD[2])
     assert vol(built.body.shape) == pytest.approx(expected, rel=1e-9)
 
 

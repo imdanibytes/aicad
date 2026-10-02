@@ -72,9 +72,17 @@ for _info in (
     LintInfo(
         "port-obstructed", "warning", None,
         "a face port whose face has material of its own part standing on it: a 25 x 25 grid over the face's "
-        "original outline, each point tested 1e-3mm either side of the face; fires at max(1mm², 1% of the "
-        "outline) covered, naming the features that stand there",
-        "put the port on the face nothing stands on (often the opposite face), or move what stands there",
+        "original outline (each instance or connected piece of the face on its own outline: a pattern's dado "
+        "floors one by one), each point tested 1e-3mm either side of the face; covered cells that do not count: "
+        "one band along one edge of each piece, at most a third of it deep (an upright along the face's edge, "
+        "which a mating part butts against); when parts are joined to the port, those their footprint (their "
+        "bodies seen along the face's normal, holes filled) sits over and clears (a lid's lip inside the case, "
+        "a boss in the mate's locating hole); when nothing is joined, each island of covered cells surrounded by "
+        "bare face (a lip or boss inside the outline); fires when what counts covers at least max(1mm², 1% of "
+        "the outline), naming the features that stand there and the share of the face they stand on; measured "
+        "is the area that counted, against that threshold",
+        "put the port on the face nothing stands on (often the opposite face), or move what stands there to "
+        "the other side; a joined part that cuts through it is named",
     ),
     LintInfo(
         "load-on-brace", "warning", None,
@@ -95,7 +103,9 @@ for _info in (
         "opening-too-small", "warning", None,
         "each Tool with an approach in an assembly, swept out along it by the assembly's diagonal, against "
         "every other part but its host (after cuts): an overlap over max(1e-3mm³, the boolean noise floor), "
-        "and where along the approach it starts and ends",
+        "and where along the approach it starts and ends (measured: its length); and a connector's plug that "
+        "cuts its opening but seats deeper than its tip's insertion length from the part's outer face, so the "
+        "overmold must enter the wall (measured: how far), naming the overmold size cut and the typical range",
         "cut the opening with the tool (Cut(self.case, by=self.plug)), through the whole wall, and bring the "
         "seat within the plug's insertion length of the outer face",
     ),
@@ -108,7 +118,8 @@ def lints_text() -> str:
     per lint `code  level  processes`, then `measures: ...` and `fix:
     ...`, indented; no trailing newline."""
     lines = ["aicad lints: each warns (info for unused-port) and never blocks; accept one with "
-             "self.allow(code, reason=..., on=feature, instance, face or port)", ""]
+             "self.allow(code, reason=..., on=feature, instance, face or port); a diagnostic's measured is the "
+             "figure its decision used, and expected the limit it was held to", ""]
     for info in LINTS.values():
         processes = ", ".join(info.processes) if info.processes else "every process"
         origin = "" if info.origin == "core" else f"  ({info.origin})"

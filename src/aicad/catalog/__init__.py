@@ -126,6 +126,7 @@ from aicad.catalog.data import (  # noqa: E402
     M4,
     M4_HEATSET,
     M5,
+    OVERMOLD_RANGES,
     USB_C,
 )
 

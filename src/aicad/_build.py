@@ -35,8 +35,8 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from aicad.checks import CheckResult
-from aicad.core.graph import ModelError
-from aicad.core.part import Part, Port, _overrides, _stage, allow_covers
+from aicad.core.graph import ModelError, Ref
+from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.guides import matching, pointers
@@ -312,14 +312,20 @@ def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
     return out
 
 
-def _covered(on: object, flags: frozenset) -> bool:
-    """Whether a scoped allow `on` covers a diagnostic flagging `flags`:
-    every flag is `on` or inside it; or `on` is the port a port lint is
-    about (its other flags, the features covering the port, are what it
-    measured, not what it is about)."""
+def _covered(on: object, flags: frozenset, code: str) -> bool:
+    """Whether a scoped allow `on` covers a diagnostic of `code` flagging
+    `flags`: every flag is `on` or inside it; or `on` is the port a port
+    lint is about (its other flags, the features covering the port, are
+    what it measured, not what it is about); or, for `port-obstructed`,
+    `on` is the face ref the port is declared on (the port's own face)."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
-    return isinstance(on, Port) and any(isinstance(f, Port) and allow_covers(on, f) for f in flags)
+    ports = [f for f in flags if isinstance(f, Port)]
+    if isinstance(on, Port):
+        return any(allow_covers(on, f) for f in ports)
+    if code == "port-obstructed" and isinstance(on, Ref):
+        return any(isinstance(f.ref, Ref) and (same_target(on, f.ref) or on.tag.matches(f.ref.tag)) for f in ports)
+    return False
 
 
 def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True) -> list[Diagnostic]:
@@ -346,7 +352,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
             return None
         if d.flags:
             for _, a in scoped:
-                if a.code == d.code and _covered(a.on, d.flags):
+                if a.code == d.code and _covered(a.on, d.flags, d.code):
                     used_scoped.add(id(a))
                     return a.reason
         path = d.path

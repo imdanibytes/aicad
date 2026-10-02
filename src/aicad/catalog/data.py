@@ -38,4 +38,8 @@ USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.
                   tip_length=6.65 * mm, overmold_w=12.4 * mm, overmold_h=6.5 * mm, overmold_length=20 * mm,
                   typical=True)
 
+# The overmolds a connector's cables have, as ranges (width, then height, each (least, most)): typical, from the
+# same research. The `opening-too-small` lint names the range when an overmold must enter a wall.
+OVERMOLD_RANGES = {"USB_C": ((11 * mm, 13 * mm), (6 * mm, 8 * mm))}
+
 ITEMS = [M3, M4, M5, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]

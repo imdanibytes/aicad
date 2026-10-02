@@ -80,7 +80,7 @@ tall case) is in a later skill; the rules are in `resources/numbers.md`.
 
 ## Resources
 
-- `resources/decisions.md`: which joint where, by tools and material.
+- `resources/decisions.md`: which joint where, by tools and material; lids, notches, hinges and stays.
 - `resources/numbers.md`: depths, clearances and spans, with sources.
 - `resources/sounds-like.md`: a user's words, and the joint they mean.
-- `example/`: a 12mm plywood drawer, finger-jointed, its bottom in a groove.
+- `example/`: a pine drawer, finger-jointed, its 6mm plywood bottom in a groove.

@@ -14,13 +14,13 @@ port it acts on, and the lints check the rest.
 ## Check
 
 - [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes ("down" when modelled as mounted).
-- [ ] arm-under-shelf: The carried thing rests on the arm's flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
-- [ ] brace-below: The brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
+- [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
+- [ ] brace-below: A braced bracket's brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
 - [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
-- [ ] wall-fixing: Two fixings or more in the wall leg, the top one within 15mm of the arm's top (typical); into studs, or the anchors named for plasterboard.
-- [ ] shelf-fixing: The shelf is fixed to the arm (screw holes up through the arm, or a named clip).
+- [ ] wall-fixing: A wall-mounted object's fixings: two or more in its wall leg or plate, the top one within 15mm of the arm's top (typical); into studs, or the anchors named for plasterboard.
+- [ ] shelf-fixing: A shelf bracket's shelf is fixed to its arm (screw holes up through the arm, or a named clip).
 - [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back.
-- [ ] print-orientation: A printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning.
+- [ ] print-orientation: An FDM-printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning. An SLS or MJF part is near-isotropic: the service decides its orientation (say so).
 
 ## Decide first
 

@@ -32,9 +32,21 @@ the plug could not seat.
   take the room the bosses need.
 - The opening is sized to the **plug's overmold** where it must enter the
   wall, not to the socket: a `Plug` on the socket's port is that envelope.
-- If the socket cannot come that close (a thick wall, a board edge set
-  back), thin the wall from inside round the socket, or counterbore the
-  outside, so the plug seats.
+- If the socket cannot come that close, the plug's overmold stops on the
+  wall and its tip falls short. The rule aicad keeps (`opening-too-small`):
+  the mouth no deeper than the connector's `max_recess` (USB_C: 1mm,
+  typical), or than `min_wall` where the wall is thinned to a web in front
+  of it (a printed web is no thinner: 1.2mm at three 0.4mm perimeters).
+  - A socket standing out past the board's edge: thin the wall from inside
+    round it, to a `min_wall` web, the mouth against the web.
+  - A socket flush with the board's edge (the board 0.5mm from the wall, so
+    the mouth is 2.5mm in): counterbore the outside with the overmold's
+    outline down to the mouth, `Plug(connector=USB_C,
+    counterbore=USB_C.tip_length)`. The overmold then seats on the socket;
+    no web is left to be thin. The counterbore is this plug's overmold plus
+    its clearance (13 x 7.1mm for USB_C): a bigger cable's may not fit.
+  - Measure the mouth: `distance(pcb.usb, case.body.<outer face>)`, and
+    state it in a `check()`.
 - Give the opening a 45deg roof (`Plug(point=...)`): a flat roof is a bridge.
 - Buttons and LEDs need a way through (a hole, a light pipe, a flexure).
 

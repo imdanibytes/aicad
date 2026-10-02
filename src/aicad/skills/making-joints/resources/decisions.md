@@ -12,7 +12,9 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 - A show piece where end grain should be hidden: **mitre** with splines or
   keys. A plain glued mitre is weak (end grain to end grain).
 - A skilled maker, an heirloom: **dovetail** (not in the kit yet: write it
-  out with `meeting()` and `Cut`, or say so). Tails on the front and back.
+  out with `meeting()` and `Cut`, or say so). On a drawer the tails are on
+  the sides and the pins on the front (and back): pulling the drawer by its
+  front then cannot draw the joint apart.
 - **Never** a plain glued butt for a box corner.
 
 ## By material
@@ -55,6 +57,31 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   slides. Give it clearance: a lid that fits exactly jams in humid weather.
 - In the kit: `wood.groove(wall, lid, clearance=0.15*mm)` for each of the
   three walls, and a `check()` for the tongue's thickness against the groove.
+- **A finger notch** to slide it by: a shallow scoop or slot near the lid's
+  front edge, across the grain, no deeper than about half the lid's
+  thickness, typical (a through slot weakens a thin lid). Or a small knob,
+  or the lid left proud of the front wall. Cut it in the lid (an `Extrude`
+  cut on its top face) and state its depth in a `check()`.
+
+## Hinged lids and doors
+
+aicad has no hinge or stay parts yet: model the lid and the box, leave the
+hinge's room, and name the hardware in the docstring and a `check()`.
+
+- **Butt hinges** (a pair, or three on a tall door): the usual for a box lid
+  or a cabinet door. Each leaf sits in a mortise as deep as the leaf is
+  thick, so the lid closes flush; the knuckle's centre on the joint line.
+  Set them in from each end by about the hinge's own length, typical.
+- **A piano (continuous) hinge**: a long lid that must not twist or sag (a
+  chest, a toy box, a lid wider than about 600mm, typical), or thin stock a
+  butt hinge's screws would split. Surface-mounted, no mortise.
+- **A lid stay** (a support) on any lid that opens upward and stays open,
+  so it cannot slam or fall back: a friction or soft-close stay on a toy
+  box or a chest, where it matters for fingers. Mount it so it does not
+  foul the box's contents; its rating matches the lid's weight.
+- **Check**: the lid's width leaves room for the knuckle (a gap or a
+  rebate along the back), the lid clears the back wall as it turns (a
+  `check()` on the knuckle's offset), and the stay is named.
 
 ## Writing a joint out
 

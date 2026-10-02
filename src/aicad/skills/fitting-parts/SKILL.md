@@ -48,7 +48,8 @@ calibrate them with a test coupon on your printer. Numbers in
    socket too (`hardware=BEARING_608`, `hardware=USB_C`).
 3. **Bosses and shoulders.** A boss round an insert keeps about 2mm of wall;
    its hole stays blind over a wall-thick floor. A bearing seat's shoulder
-   is between the inner ring's outside and the outer ring's outside.
+   is between the inner ring's outside and the outer ring's outside, with
+   two removal notches through it so a drift can push the outer ring.
 4. **Openings for plugs.** The board declares the socket's mouth as a port
    (`Datum.frame` at its middle, n out of it, `hardware=USB_C`); the
    assembly places `self.plug = Plug(connector=USB_C)`, joints it
@@ -74,9 +75,6 @@ More in `resources/sounds-like.md`.
 
 ## Known limits
 
-- A round pocket's floor as a port can draw a `port-obstructed` misfire:
-  the lint judges a pocket by its square tool box. Draw the seat as part of a
-  `Revolve` (the example), or `allow("port-obstructed", on=port, reason=...)`.
 - No press-fit, thread or tolerance check yet: state them.
 
 ## Resources

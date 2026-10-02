@@ -2,8 +2,12 @@
 on four standoffs, fastened with M3 screws into heat-set inserts; a lid with
 a locating lip closes the top. The board's USB-C socket is at its left end:
 the board is placed by that end, 0.5mm from the inner wall, and the wall is
-thinned to 1.2mm in front of the socket, so the socket's mouth is 1.2mm
-from the outside and a plug seats.
+thinned from inside to a 1.2mm web in front of the socket, so the socket's
+mouth is 1.2mm from the outside and a plug seats: within about 1mm (USB_C's
+`max_recess`), at the thinnest wall the printer makes (`min_wall`). A
+`gap()` between the socket's mouth and the case's outer face checks it, and
+`aicad measure parts/enclosure.py "distance(enclosure.pcb.usb,
+enclosure.case.body.left)"` measures it.
 
 The opening is cut by the plug: a `Plug` (a `Tool`, the clearance envelope
 of a USB-C plug) is jointed to the board's `usb` port and cut from the case
@@ -21,7 +25,7 @@ into inserts in corner bosses, as the skill's example does.
     uv run aicad build parts/enclosure.py --root examples/enclosure"""
 from aicad import (
     M3_HEATSET, USB_C, Assembly, Box, Cut, Cylinder, Extrude, Holes, Insert, Length, Part, Shell, Sketch, check, deg,
-    insert_hole, joint, min_wall, mm, no_interference,
+    gap, insert_hole, joint, min_wall, mm, no_interference,
 )
 from aicad.kits.electronics import Plug
 from parts.pcb import Pcb, corners
@@ -65,6 +69,7 @@ class Case(Part):
                               self.wall - self.web, cut=True)
         self.port("board", self.inserts, hardware=self.insert)  # frame at the pattern centre, n +z
         self.port("rim", self.cavity.rim)
+        self.port("outside", self.body.left)  # the outer face the socket's mouth is measured to
 
     def checks(self):
         yield min_wall()
@@ -91,18 +96,20 @@ class Enclosure(Assembly):
     """Everything is sized from the board: change Pcb and the case follows."""
 
     wall: Length = 2 * mm
+    web: Length = 1.2 * mm  # the wall left in front of the socket: three perimeters, the project's min_wall
     usb_gap: Length = 0.5 * mm  # the board's socket end to the inner wall
     gap: Length = 3 * mm  # every other board edge to the inner wall
     standoff: Length = 6 * mm
     headroom: Length = 15 * mm  # above the board, for its components
 
     def build(self):
-        self.pcb = Pcb(overhang=self.usb_gap + 0.8 * mm)  # the socket reaches the thinned wall (2mm - 1.2mm)
+        self.pcb = Pcb(overhang=self.usb_gap + self.wall - self.web)  # the socket reaches the web
         width = self.pcb.width + self.usb_gap + self.gap + 2 * self.wall
         depth = self.pcb.depth + 2 * (self.gap + self.wall)
         board_top = self.wall + self.standoff + self.pcb.thickness
         self.case = Case(
-            width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, standoff=self.standoff,
+            width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, web=self.web,
+            standoff=self.standoff,
             hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
             board_x=self.wall + self.usb_gap + self.pcb.width / 2 - width / 2,  # placed by its socket end
             socket_at=board_top + self.pcb.socket_h / 2,
@@ -122,8 +129,9 @@ class Enclosure(Assembly):
         yield no_interference(self.lid, self.pcb)
         yield check("the board is 0.5mm or more from every inner wall (typical)",
                     self.usb_gap >= 0.5 * mm and self.gap >= 0.5 * mm)
-        yield check("the socket's mouth is within about 1mm of the outside: the wall thinned to 1.2mm there",
-                    self.case.web <= 1.2 * mm)
+        yield gap(self.pcb.socket_face, self.case.outside, at_most=max(USB_C.max_recess, self.web),
+                  name="the socket's mouth within about 1mm of the outside (USB_C.max_recess, typical) or at a "
+                       "min_wall web")
 
 
 __main_part__ = Enclosure

@@ -9,7 +9,10 @@ up the wall (+y is up) and the arm sticks out along +x under the shelf.
 Lying on its side, the bending load on the arm runs along the layers; stood
 upright, the inside corner would be loaded across the layer lines and snap
 there (the research's printed-bracket convention). The gusset web is on the
-bed face, so it prints without support, and the screws sit beside it.
+bed face, off the bracket's centre, on purpose: lying on its side, a web
+centred across the width would begin in mid-air at its lower face, a
+bridge between leg and arm that needs support; on the bed it prints from
+the first layer. The screws sit beside it, in the rest of the width.
 
 The shelf port is the arm's flat top face, and its load says the shelf
 presses down on it: in the bracket's own axes, down in use is -y. The

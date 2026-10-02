@@ -25,7 +25,7 @@ guide" is the M2c fdm-enclosures guide.
 | USB-C plug tip | about 8.25 x 2.40mm, inserted about 6.65mm, typical | the catalog's USB_C |
 | USB-C overmold | about 11 to 13 x 6 to 8mm, typical | research §6 (gsconn) |
 | connector cutout for FDM | the body plus 0.3 to 0.5mm a side (Hubs says 1mm), typical | research §6 |
-| socket face to the outside | within about 1mm, typical | research §6; the guide |
+| socket face to the outside | within about 1mm (`USB_C.max_recess`), or a `min_wall` web (1.2mm) where the wall is thinned, typical | research §6 ("flush with, or just short of"); the guide |
 | lid lip to wall | 0.2 to 0.3mm each side, typical | the guide |
 | board to inner wall | 0.5mm, typical | research §6 |
 | snap beam | length 5 times its root thickness or more; root fillet half its thickness or more, typical | research §7 (single source) |

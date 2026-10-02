@@ -130,7 +130,7 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`. Follows `fdm-enclosures`. [iso](docs/images/m2c/knob-iso.png)
 
-Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a plywood drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`) and a sensor box with a USB-C socket (`housing-electronics`). [renders](docs/images/m2d/skills/)
+Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`) and a sensor box with a USB-C socket (`housing-electronics`). [renders](docs/images/m2d/skills/)
 
 ## A project
 
@@ -220,7 +220,7 @@ check designing-an-object (every build):
   [ ] options: The docstring lists at least two options considered, the one chosen, and why.
   [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
   [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
-  [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence: a measure, a render, a check() or the line of code.
+  [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
   [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
@@ -444,9 +444,9 @@ skills: designing-an-object, fitting-parts, mounting-and-bracing (aicad skill NA
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, ...
 check fitting-parts (hardware bolt on wall_bracket.fixings):
-  [ ] from-mating-part: Every hole and opening is sized from its mating part: ...
+  [ ] from-mating-part: Every hole and opening is sized from its mating part: clearance(), fit(), insert_hole() or a Plug, never a bare round number.
 check mounting-and-bracing (load on wall_bracket.shelf; load on wall_bracket.wall):
-  [ ] arm-under-shelf: The carried thing rests on the arm's flat top face, ...
+  [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, ...
 ```
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.

@@ -6,9 +6,13 @@ Every hole is sized from the part that goes in it:
   project's press allowance (-0.1mm), so 21.9mm, as deep as the bearing is wide;
 - behind the seat a 16mm shoulder: smaller than the outer ring (it stops the
   bearing) and larger than the inner ring (about 12mm across), so the
-  turning inner ring clears it and a drift can push the bearing out;
-- the seat's inside corner is left sharp: a round there larger than the
-  bearing's 0.3mm edge chamfer would hold it off the shoulder;
+  turning inner ring clears it;
+- two removal notches through the shoulder, where it covers the outer ring:
+  a drift through them pushes the bearing out by its outer ring (pushed by
+  the inner ring, its balls would take the force);
+- the seat's inside corner is left sharp (`seat_round` 0mm): a round there
+  larger than the bearing's 0.3mm edge chamfer would hold it off the
+  shoulder;
 - the two M4 holes are `clearance(M4)`.
 
 aicad has no press-fit check yet, so the interference is stated in a
@@ -26,7 +30,8 @@ class Block(Part):
     boss_h: Length = 12 * mm  # the seat (7mm) over a 5mm floor: the shoulder
     shoulder_d: Length = 16 * mm
     bolts: Length = 44 * mm  # hole centre to hole centre
-    seat_round: Length = 0 * mm  # the seat's inside corner: left sharp
+    seat_round: Length = 0 * mm  # the seat's inside corner round: 0mm leaves it sharp
+    notch: Length = 2.5 * mm  # each removal notch's width
     bearing: Bearing = BEARING_608
     bolt: Bolt = M4
 
@@ -36,18 +41,23 @@ class Block(Part):
         # floor is a face of the boss itself: `aicad help features`, Revolve
         self.axis = Datum.axial("+z")
         seat, floor = fit(self.bearing, "press") / 2, self.boss_h - self.bearing.width
-        self.boss = Revolve(
-            Sketch.path(start=(self.shoulder_d / 2, 0 * mm))
-            .line_to((self.boss_d / 2, 0 * mm), key="foot")
-            .line_to((self.boss_d / 2, self.boss_h), key="outside")
-            .line_to((seat, self.boss_h), key="top")
-            .line_to((seat, floor), key="seat_wall")
-            .line_to((self.shoulder_d / 2, floor), key="seat_floor")
-            .close(key="shoulder")
-            .on(self.axis), axis="v")
-        # the shoulder's bore on through the flange: a cut exactly the flange's thickness, so it stops at the boss's
-        # own bore (a Holes would run on, and its tool would stand over the seat's floor for the port-obstructed lint)
+        section = (Sketch.path(start=(self.shoulder_d / 2, 0 * mm))
+                   .line_to((self.boss_d / 2, 0 * mm), key="foot")
+                   .line_to((self.boss_d / 2, self.boss_h), key="outside")
+                   .line_to((seat, self.boss_h), key="top")
+                   .line_to((seat, floor), key="seat_wall"))
+        if self.seat_round > 0 * mm:
+            section = section.fillet(self.seat_round)  # the seat's inside corner
+        section = section.line_to((self.shoulder_d / 2, floor), key="seat_floor").close(key="shoulder")
+        self.boss = Revolve(section.on(self.axis), axis="v")
+        # the shoulder's bore on through the flange: a cut exactly the flange's thickness, meeting the boss's own bore
         self.bore = Extrude(Sketch.circle(self.shoulder_d / 2).on(self.flange.start), self.plate_t, cut=True)
+        # two removal notches through the shoulder, from the shoulder's bore out to 0.5mm inside the seat's wall
+        # (and its round), so a drift reaches the outer ring and the seat's floor stays one ring
+        out = seat - self.seat_round - 0.5 * mm
+        self.notches = Extrude(Sketch.rect(out - self.shoulder_d / 2 + 1 * mm, self.notch).on(self.flange.start)
+                               .at_each([(-(out + self.shoulder_d / 2 - 1 * mm) / 2, 0 * mm),
+                                         ((out + self.shoulder_d / 2 - 1 * mm) / 2, 0 * mm)]), None, cut=True)
         self.mounting = Holes(clearance(self.bolt), at=[(-self.bolts / 2, 0 * mm), (self.bolts / 2, 0 * mm)]).through(
             self.flange.start)  # drilled from the underside, the face that sits on the panel
         # the bearing sits on the shoulder; the shaft's weight and the push of fitting it press down on it
@@ -63,6 +73,9 @@ class Block(Part):
                     12.1 * mm < self.shoulder_d < self.bearing.od - 2 * mm)
         yield check("the seat's corner round is under the 608's 0.3mm chamfer (typical: see its datasheet)",
                     self.seat_round < 0.3 * mm)
+        notch_out = fit(self.bearing, "press") / 2 - self.seat_round - 0.5 * mm
+        yield check("the removal notches reach past the shoulder onto the outer ring (608: from about 9.5mm out), "
+                    "inside the seat", self.shoulder_d / 2 < 9.5 * mm < notch_out)
         yield check("a floor of 3mm or more under the seat holds the shoulder",
                     self.boss_h - self.bearing.width >= 3 * mm)
         yield check("the boss wall round the seat is at least 2mm", (self.boss_d - self.bearing.od) / 2 >= 2 * mm)

@@ -12,9 +12,14 @@ Intake:
 The housing convention, each part sized from the board:
 - the board is its own part in fr4, on four standoffs on its hole pattern,
   with heat-set inserts, jointed by the pattern;
-- it is placed by its socket side, 0.5mm from that inner wall; the wall is
-  thinned to 1.2mm in front of the socket, so the socket's mouth is 1.2mm
-  from the outside and a plug seats;
+- it is placed by its socket side, 0.5mm from that inner wall; its socket
+  stands out past the board's edge, and the wall is thinned from inside to
+  a 1.2mm web in front of it (`min_wall`, three perimeters), so the mouth is
+  1.2mm from the outside and a plug seats: a `gap()` checks it, and
+  `aicad measure parts/sensor_box.py "distance(sensor_box.pcb.usb,
+  sensor_box.case.body.back)"` measures it. (A socket flush with the
+  board's edge would sit 2.5mm in: that takes
+  `Plug(..., counterbore=USB_C.tip_length)` instead);
 - a `Plug` on the board's `usb` port cuts the opening: the plug's tip and
   clearance, with a 45deg roof that prints without support;
 - pointed vent slots, 2mm wide on 2mm webs, in the other long wall;
@@ -22,7 +27,8 @@ The housing convention, each part sized from the board:
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-                   Part, Shell, Sketch, check, clearance, deg, grid, insert_hole, joint, min_wall, mm, no_interference)
+                   Part, Shell, Sketch, check, clearance, deg, gap, grid, insert_hole, joint, min_wall, mm,
+                   no_interference)
 from aicad.kits.electronics import Plug
 
 
@@ -59,6 +65,7 @@ class SensorBoard(Part):
         self.port("mount", self.holes, face=self.board.bottom, hardware=M3)
         self.mouth = Datum.frame(at=(0 * mm, self.depth / 2 + self.overhang, self.thickness + 1.63 * mm), normal="+y")
         self.port("usb", self.mouth, hardware=USB_C)  # the socket's mouth, n out of it
+        self.port("socket_face", self.socket.back)  # the mouth's face, for gap() to the case's outside
 
 
 class Case(Part):
@@ -100,6 +107,7 @@ class Case(Part):
                              .at_each(grid(9, 1, 4 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
         self.port("board", self.board_inserts, hardware=self.insert)
         self.port("rim", self.cavity.rim)
+        self.port("outside", self.body.back)  # the outer face the socket's mouth is measured to
 
     def checks(self):
         yield min_wall()
@@ -137,6 +145,7 @@ class Lid(Part):
 
 class SensorBox(Assembly):
     wall: Length = 2 * mm
+    web: Length = 1.2 * mm  # the wall left in front of the socket: the project's min_wall
     usb_gap: Length = 0.5 * mm  # the board's socket side to the inner wall
     back_gap: Length = 2 * mm  # its other long side to the inner wall
     end_gap: Length = 8 * mm  # its short ends to the inner walls: room for the corner bosses
@@ -144,12 +153,11 @@ class SensorBox(Assembly):
     headroom: Length = 12.4 * mm  # above the board: the components, and the lid's lip over them
 
     def build(self):
-        web = 1.2 * mm
-        self.pcb = SensorBoard(overhang=self.usb_gap + self.wall - web)  # the socket reaches the thinned wall
+        self.pcb = SensorBoard(overhang=self.usb_gap + self.wall - self.web)  # the socket reaches the web
         width = self.pcb.width + 2 * (self.end_gap + self.wall)
         depth = self.pcb.depth + self.usb_gap + self.back_gap + 2 * self.wall
         board_top = self.wall + self.standoff + self.pcb.thickness
-        self.case = Case(width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, web=web,
+        self.case = Case(width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, web=self.web,
                          standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
                          board_y=depth / 2 - self.wall - self.usb_gap - self.pcb.depth / 2,  # by its socket side
                          socket_at=board_top + 1.63 * mm)
@@ -168,6 +176,9 @@ class SensorBox(Assembly):
         yield check("the board is 0.5mm or more from every inner wall (typical)",
                     min(self.usb_gap, self.back_gap, self.end_gap) >= 0.5 * mm)
         yield check("the corner bosses clear the board's ends", self.end_gap >= self.case.boss_d / 2 + 1 * mm)
+        yield gap(self.pcb.socket_face, self.case.outside, at_most=max(USB_C.max_recess, self.web),
+                  name="the socket's mouth within about 1mm of the outside (USB_C.max_recess, typical) or at a "
+                       "min_wall web")
 
 
 __main_part__ = SensorBox

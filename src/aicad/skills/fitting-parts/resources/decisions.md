@@ -26,7 +26,10 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   press`); a machined one is H7.
 - A **shoulder** on one side stops the outer ring: its diameter is smaller
   than the outer ring's outside and larger than the inner ring's outside,
-  so the turning inner ring clears it and a drift can push the bearing out.
+  so the turning inner ring clears it. To get the bearing out again, cut
+  two removal notches through the shoulder, opposite each other, where it
+  covers the outer ring: a drift through them pushes the outer ring
+  (pushing the inner ring loads the balls and ruins the bearing).
 - The seat's **inside corner** is smaller than the bearing's edge chamfer
   (a 608's is about 0.3mm): a bigger round holds the bearing off the
   shoulder. Leave it sharp, or cut a small relief.
@@ -40,8 +43,10 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   overmolds are about 11 to 13 x 6 to 8mm.
 - The socket's face sits flush with, or just short of (about 1mm), the
   outside: otherwise the overmold stops on the wall and the plug cannot
-  seat. If it cannot come that close, thin the wall locally or counterbore
-  the outside.
+  seat. If it cannot come that close, thin the wall locally to a `min_wall`
+  web, or counterbore the outside down to the mouth with the plug,
+  `Plug(connector=USB_C, counterbore=USB_C.tip_length)`
+  (`housing-electronics`).
 - In aicad a `Plug` is that envelope: jointed to the socket's port and cut
   from the case, it makes the opening, and `opening-too-small` warns when
   it cannot come out.

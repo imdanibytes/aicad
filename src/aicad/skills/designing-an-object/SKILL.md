@@ -16,7 +16,7 @@ skills your build lists.
 - [ ] options: The docstring lists at least two options considered, the one chosen, and why.
 - [ ] pieces: One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part).
 - [ ] loads: Every port where the object carries something or is carried states load= (inspect shows each port's load).
-- [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence: a measure, a render, a check() or the line of code.
+- [ ] skills-answered: Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix).
 - [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
 - [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
 - [ ] explained: The answer says where the design departs from a skill's convention, and why.
@@ -55,7 +55,8 @@ skills your build lists.
 5. **Check.** Build after every edit. Add a `check()` for each rule aicad does
    not measure, with the rule in its name (`"arm 2/3 to 3/4 of the shelf's
    depth (typical)"`). The build's reply ends with the skills that apply and
-   their Check items: answer every one, with evidence.
+   their Check items: answer every one, with evidence, or mark it not
+   applicable and say why (a skill listed for a bolt has a bearing item).
 6. **Explain.** In your answer: what you built, the evidence for each Check
    item, and where you departed from a convention, and why.
 

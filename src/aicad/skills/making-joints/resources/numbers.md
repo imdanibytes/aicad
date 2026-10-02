@@ -14,7 +14,11 @@ sources are listed at the end. The guide is the M2c woodwork-casework guide.
 | a back's plywood | 6mm braces a bookcase; 12mm for a hung or heavily loaded cabinet, typical | research §2; the guide |
 | a box bottom | 6mm plywood suits most boxes, typical | research §1 (Woodworking Talk) |
 | a bottom's groove | its lower edge 4mm or more above the walls' bottom edge; about 6mm is usual, typical | research §1 checklist |
-| a bottom's size | the inside size plus two groove depths, less about 1mm each side for solid wood, typical | research §1 checklist |
+| a bottom's size, plywood | the inside size plus two groove depths, less the groove's clearance (about 0.2mm a side): plywood does not move, typical | `wood.groove`'s clearance; research §1's checklist gives about 1mm short a side for any panel, which this relaxes for plywood |
+| a bottom's size, solid wood | the inside size plus two groove depths, less about 1mm each side, more across a wide panel, typical | research §1 checklist |
+| a sliding lid's finger notch | no deeper than about half the lid's thickness, typical | woodworking practice (no research source; check your lid) |
+| butt hinges | set in from each end by about the hinge's length; the leaf's mortise as deep as the leaf is thick, typical | woodworking practice (no research source) |
+| a piano hinge | for a lid wider than about 600mm, or one that must not twist, typical | woodworking practice (no research source) |
 | a solid-wood bottom wider than 300mm | floats in its groove with room to expand, typical | research §1 (FineWoodworking forum) |
 | sliding-lid groove | about 3mm by 3mm (1/8 in), cut slightly deeper than the tongue, typical | research §1 (single source: Woodsmith) |
 | sliding-lid tongue | 0.2 to 0.5mm thinner than its groove, typical | research §1 checklist |

@@ -188,3 +188,119 @@ def test_the_back_sits_in_a_rebate_half_the_side_deep(bookshelf, cut):
     assert hi[0] - lo[0] == pytest.approx(9, abs=1e-6)  # rebate_depth(18mm)
     assert hi[1] - lo[1] == pytest.approx(6, abs=1e-6)  # the back's thickness, in from the back edge
     assert hi[1] == pytest.approx(150, abs=1e-6)
+
+
+# --- fix round 1 (M2d Task 5): each example's convention, measured ------------------------------------------------
+# The mouth within about 1mm of the outside (a min_wall web at most: 1.2mm in these projects), checked by a gap()
+# and measured from the board's usb port; the brace below the arm; the bottom's groove in all four walls.
+
+MOUTH_CHECK = "the socket's mouth within about 1mm of the outside"
+
+
+def _skill_example(tmp_path_factory, name: str, part: str, overrides=None):
+    from aicad import skills as skills_mod
+
+    root = Path(shutil.copytree(skills_mod.PACKAGE_DIR / name / "example", tmp_path_factory.mktemp(name) / "example",
+                                ignore=IGNORE))
+    return build_file(f"parts/{part}", root=root, overrides=overrides)
+
+
+@pytest.fixture(scope="module")
+def sensor_box(tmp_path_factory):
+    result = _skill_example(tmp_path_factory, "housing-electronics", "sensor_box.py")
+    assert result.ok, str(result)
+    return result
+
+
+@pytest.fixture(scope="module")
+def hanger(tmp_path_factory):
+    result = _skill_example(tmp_path_factory, "mounting-and-bracing", "hanger.py")
+    assert result.ok, str(result)
+    return result
+
+
+@pytest.fixture(scope="module")
+def drawer(tmp_path_factory):
+    result = _skill_example(tmp_path_factory, "making-joints", "drawer.py")
+    assert result.ok, str(result)
+    return result
+
+
+def _mouth_check(result) -> dict:
+    [found] = [c for c in result.to_dict()["checks"] if c["name"].startswith(MOUTH_CHECK)]
+    return found
+
+
+@pytest.mark.parametrize(("name", "expr"), [
+    ("enclosure", "distance(enclosure.pcb.usb, enclosure.case.body.left)"),
+    ("sensor_box", "distance(sensor_box.pcb.usb, sensor_box.case.body.back)"),
+])
+def test_the_mouth_is_a_min_wall_web_from_the_outside_and_a_gap_checks_it(request, name, expr):
+    result = request.getfixturevalue(name)
+    assert _value(result, expr)["value"] == pytest.approx(1.2, abs=1e-6)  # the 1.2mm web: the project's min_wall
+    found = _mouth_check(result)
+    assert found["status"] == "pass", found
+    assert found["measured"]["value"] == pytest.approx(1.2, abs=1e-6)
+
+
+def test_the_sensor_box_with_its_mouth_4mm_in_fails_the_gap_and_warns(tmp_path_factory):
+    # the reviewer's probe: the socket 1.5mm behind the board's edge, which is 0.5mm from a 2mm wall: the mouth
+    # 4mm inside the outer face, past USB_C's 1mm and the 1.2mm web
+    result = _skill_example(tmp_path_factory, "housing-electronics", "sensor_box.py",
+                            overrides={"sensor_box.pcb.overhang": "-1.5mm"})
+    assert _mouth_check(result)["status"] == "fail"
+    [d] = [d for d in result.diagnostics if d.code == "opening-too-small"]
+    assert d.message.startswith("sensor_box.plug (USB_C plug) seats 4.00mm inside sensor_box.case's outer face")
+    assert "within about 1.20mm of the outside" in d.message
+
+
+def test_the_hangers_brace_is_below_the_arm_and_meets_it_past_half_way(hanger):
+    lo, hi = _box(hanger, "bbox(mounted.hanger.brace)")
+    under, plate, reach = 50, 5, 55  # the arm's underside above the plate's foot; the plate; the wall to the lip
+    assert hi[2] == pytest.approx(under, abs=1e-6)  # it ends at the arm's underside: below the arm
+    assert lo[2] < under
+    assert hi[0] - 0 >= reach / 2 and lo[0] == pytest.approx(plate, abs=1e-6)  # from the plate, past half the arm
+    rest = _value(hanger, "mounted.hanger.rest.normal")
+    assert rest == pytest.approx([0, 0, 1], abs=1e-9)  # the arm's top carries the band, facing up
+
+
+def test_the_drawer_is_pine_finger_jointed_with_a_plywood_bottom(drawer):
+    # solid wood takes finger joints without a reason; plywood would want a rebate (making-joints)
+    for wall in ("front", "back", "left", "right"):
+        assert _value(drawer, f"drawer.{wall}")["material"] == "pine"
+    assert _value(drawer, "drawer.bottom")["material"] == "plywood"
+    fingers = [c for c in drawer.tree["kit_calls"] if c["call"] == "wood.finger_joint"]
+    assert len(fingers) == 4 and all(c["reason"] is None for c in fingers)
+
+
+def test_the_drawers_bottom_sits_in_a_groove_in_all_four_walls(drawer):
+    grooves = [c for c in drawer.tree["kit_calls"] if c["call"] == "wood.groove"]
+    assert sorted(c["args"]["a"] for c in grooves) == ["back", "front", "left", "right"]
+    assert all(c["args"]["b"] == "bottom" for c in grooves)
+    for cut in ("gf_front", "gb_back", "gl_left", "gr_right"):
+        lo, hi = _box(drawer, f"bbox(drawer.{cut})")
+        size = sorted(h - l for l, h in zip(lo, hi))
+        # 4mm into the 12mm wall (groove_depth) plus 0.2mm clearance at the floor; 6mm bottom plus 0.2mm a face
+        assert size[0] == pytest.approx(12 / 3 + 0.2, abs=1e-6)
+        assert size[1] == pytest.approx(6 + 0.4, abs=1e-6)
+        assert lo[2] == pytest.approx(10 - 0.2, abs=1e-6)  # 10mm up, less the clearance
+
+
+@pytest.mark.parametrize(("round_mm", "chamfer_check"), [(0.0, "pass"), (0.2, "pass"), (0.4, "fail")])
+def test_the_bearing_seats_corner_round_is_drawn_and_checked(tmp_path_factory, round_mm, chamfer_check):
+    # seat_round shapes the seat's inside corner: the floor ends that far inside the 21.9mm seat
+    result = _skill_example(tmp_path_factory, "fitting-parts", "bearing_block.py",
+                            overrides={"mounted.block.seat_round": f"{round_mm}mm"})
+    lo, hi = _box(result, "bbox(mounted.block.boss.side[seat_floor])")
+    assert hi[0] == pytest.approx(21.9 / 2 - round_mm, abs=1e-6)
+    [found] = [c for c in result.to_dict()["checks"] if c["name"].startswith("the seat's corner round")]
+    assert found["status"] == chamfer_check
+
+
+def test_the_bearing_blocks_removal_notches_reach_the_outer_ring(tmp_path_factory):
+    result = _skill_example(tmp_path_factory, "fitting-parts", "bearing_block.py")
+    lo, hi = _box(result, "bbox(mounted.block.notches)")
+    # two notches through the shoulder, from inside its 16mm bore out past 9.5mm (the 608's outer ring), short of
+    # the 21.9mm seat's wall by 0.5mm
+    assert hi[0] == pytest.approx(21.9 / 2 - 0.5, abs=1e-6) and lo[0] == pytest.approx(-(21.9 / 2 - 0.5), abs=1e-6)
+    assert hi[0] > 9.5

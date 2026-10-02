@@ -34,6 +34,10 @@ attempt at a printed shelf bracket modelled it upside down.
 - A hook prints on its side too, its curve in the bed's plane.
 - PETG or better for a lasting load: PLA creeps and softens.
 - Walls before infill: more perimeters (4 to 6) before more infill.
+- All of this is FDM's (fused layers are weak across them). An SLS or MJF
+  part (`process = "sls"`) is near-isotropic, typical: the service decides
+  its orientation, so say so instead of choosing one; `load-across-layers`
+  runs only on fdm parts.
 - In aicad, either model it as mounted with `[fdm] print_direction` set to
   the way it prints, or model it as it prints and give the load in its own
   axes. `load-across-layers` warns when a loaded port's load runs within

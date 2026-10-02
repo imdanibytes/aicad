@@ -43,3 +43,4 @@ class Pcb(Part):
         self.mouth = Datum.frame(at=(-self.width / 2 - self.overhang, 0 * mm, self.thickness + self.socket_h / 2),
                                  normal="-x")
         self.port("usb", self.mouth, hardware=USB_C)
+        self.port("socket_face", self.socket.left)  # the mouth's face, for gap() to the case's outside

@@ -200,9 +200,11 @@ def _unit(v) -> np.ndarray:
 
 def _bodies(built: Built) -> list[tuple[Built, object]]:
     """`(node, TaggedShape)` for every body in the subtree, own body first,
-    then each child's, in tree order (as `Built.solids()`)."""
+    then each child's, in tree order (as `Built.solids()`), a `Tool` child
+    left out."""
     own = [(built, built.body)] if built.body is not None else []
-    return own + [pair for child in built.children.values() for pair in _bodies(child)]
+    # a Tool only cuts: render and export leave it out (spec M2d §1)
+    return own + [pair for child in built.children.values() if child.part.kind != "tool" for pair in _bodies(child)]
 
 
 def _find(built: Built, part) -> Built | None:

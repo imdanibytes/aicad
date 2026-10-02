@@ -8,7 +8,7 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 7,
+    {"format": 8,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -56,6 +56,12 @@ The header is
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
+A cut result (format 8, M2d Task 1) is an ordinary entry under the cut's
+key (`aicad.cache.cut_key`): the target's cut body in its own frame, its
+`cut_by` tags naming each cut of the assembly as `@<name>`
+(`aicad.cache.cut_paths`), and one `tools` row, `@<name>` with index null,
+whose solid is the region the cut removed.
+
 Feature paths come from `path_of(node)` and go back through `node_of(path)`,
 which resolves them in the freshly recorded feature graph. `graph_paths(part)`
 makes the pair for one part, with paths relative to that part, so the same
@@ -86,9 +92,10 @@ from aicad.kernel.tagged import LocalBody, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 7  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
+FORMAT = 8  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
 # 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2);
-# 7: adds "tool_breps", the solids of tools that are not their own box (harden 3)
+# 7: adds "tool_breps", the solids of tools that are not their own box (harden 3);
+# 8: an entry may be a cut result (M2d Task 1): a target's cut body, keyed by `aicad.cache.cut_key`
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 

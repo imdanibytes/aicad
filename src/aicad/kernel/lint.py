@@ -71,7 +71,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     unknown process raises `unknown-process`."""
     diags: list[Diagnostic] = []
     for node in _walk(built):
-        if node.local_body is None:
+        if node.local_body is None or node.part.kind == "tool":  # a Tool only cuts: no lints (M2d Task 1)
             continue
         codes = PROCESSES[process_of(node.part, profile).value].lints
         if not codes:

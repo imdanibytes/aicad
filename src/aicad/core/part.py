@@ -825,6 +825,17 @@ class Part(Node):
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
                 )
+            if not isinstance(self, Assembly) and _is_tool(value):
+                raise ModelError(
+                    f"{self.path} is a Part: a Tool only cuts, so it belongs in an Assembly's build() beside the part "
+                    f"it cuts (Cut(target, by=self.{name}))",
+                    path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
+                )
+            if _is_tool(value):
+                from aicad.core.boolean import _check_tool_class  # boolean imports this module
+
+                tool = value.prototype if isinstance(value, PartPattern) else value
+                _check_tool_class(type(tool), f"{self.path}.{name}")
             if isinstance(self, Assembly) and isinstance(value, _body_features()):
                 raise ModelError(
                     f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
@@ -1427,13 +1438,29 @@ class Assembly(Part):
     """A node with no body of its own (spec §3.1): its `build()` records
     child parts and sub-assemblies, places them (`.at()`, `.on()`, `mate()`
     until `joint()`), and may declare params, datums (from its own origin,
-    its own datums or a child's port), ports, checks and allows. Recording
-    a body feature (`BODY_FEATURES`) is `assembly-feature`. A subclass of
-    `Part`, so everything that takes a part takes an assembly."""
+    its own datums or a child's port), ports, checks and allows. From M2d
+    it may also record cuts between its direct children (`Cut`, recorded
+    in its graph, never in the target's own) and hold `Tool` children.
+    Recording a body feature (`BODY_FEATURES`) is `assembly-feature`. A
+    subclass of `Part`, so everything that takes a part takes an assembly."""
 
     @property
     def kind(self) -> str:
         return "assembly"
+
+    @property
+    def cuts(self) -> list:
+        """The cuts this assembly's `build()` recorded, in recording order
+        (spec M2d §1)."""
+        from aicad.core.boolean import Cut  # boolean imports this module
+
+        return [f for f in self.record()._features if isinstance(f, Cut)]
+
+
+def _is_tool(value: object) -> bool:
+    """A `Tool` part, or a pattern of one."""
+    part = value.prototype if isinstance(value, PartPattern) else value
+    return isinstance(part, Part) and part.kind == "tool"
 
 
 def _body_features() -> tuple[type, ...]:

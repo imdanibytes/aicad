@@ -214,7 +214,7 @@ TREE_1D = json.loads("""
  "type": "Fillet", "source": "<HERE>:35", "roles": ["faces"]}], "children": []}]}
 """.replace("<HERE>", HERE.replace("\\", "\\\\")))
 
-M2A_NODE_KEYS = {"kind", "placement", "pattern", "index"}
+M2A_NODE_KEYS = {"kind", "placement", "pattern", "index", "cut_by", "cuts", "approach"}
 M2A_FEATURE_KEYS = {"aliases", "count"}
 M2A_PORT_KEYS = {"kind", "ref", "count"}
 

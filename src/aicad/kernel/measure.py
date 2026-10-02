@@ -214,19 +214,23 @@ def _result(node: Built, decl: Declaration, status: str, message: str, measured=
 
 
 def _placed_bodies(node: Built):
-    """`(built, body)` for every body in `node`'s subtree, as placed."""
+    """`(built, body)` for every body in `node`'s subtree, as placed (a
+    `Tool` child left out: it only cuts)."""
     if node.body is not None:
         yield node, node.body
     for child in node.children.values():
-        yield from _placed_bodies(child)
+        if child.part.kind != "tool":
+            yield from _placed_bodies(child)
 
 
 def _local_bodies(node: Built):
-    """`(built, shape)` for every body in `node`'s subtree, as modelled."""
+    """`(built, shape)` for every body in `node`'s subtree, as modelled (a
+    `Tool` child left out: it only cuts)."""
     if node.local_body is not None:
         yield node, node.local_body.shape
     for child in node.children.values():
-        yield from _local_bodies(child)
+        if child.part.kind != "tool":
+            yield from _local_bodies(child)
 
 
 def _shape(built: Built):

@@ -159,7 +159,7 @@ def _inspect(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
     a part, part pattern, feature, feature-pattern instance, datum, port or
     face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
-    `"datum"`, `"port"`, `"ref"`). It reads the recorded tree, so it works on a failed build too;
+    `"datum"`, `"port"`, `"ref"`; from M2d an assembly's cut, `"cut"`). It reads the recorded tree, so it works on a failed build too;
     the evaluated build adds geometry (faces and their normals, frames, a
     pattern port's hole centres, what a selector resolves to), and a
     derived ref or a selector needs it."""
@@ -176,7 +176,7 @@ def _inspect(result, params) -> dict:
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
-            if result.built is not None:
+            if result.built is not None and kind != "cut":  # a cut's record already holds what it removed
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
             return {"path": candidate, "kind": kind, "node": node}
     if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
@@ -261,6 +261,8 @@ def _tree_index(tree: dict) -> dict:
                 refs(instance, names)
         for port in node["ports"]:
             out.setdefault(port["path"], ("port", port))
+        for cut in node.get("cuts", ()):  # an assembly's cuts (M2d Task 1)
+            out[cut["path"]] = ("cut", cut)
         for child in node["children"]:
             if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
                 kind, pattern = out.setdefault(child["pattern"], ("pattern", {

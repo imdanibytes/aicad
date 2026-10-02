@@ -9,11 +9,12 @@ failed and each ancestor whose own `build()` was interrupted by it. A child
 registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.boolean import Cut, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
 from aicad.core.part import Joint, Part, Port, moved_child
 from aicad.core.placement import Placement
-from aicad.errors import _plain
+from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
 
@@ -134,7 +135,21 @@ def feature_args(feature: Feature) -> dict:
     return {}
 
 
-def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None) -> dict:
+def cut_record(cut: Cut, removed: dict | None = None) -> dict:
+    """The §4.3 record of a cut (M2d Task 1): `{"name", "target", "by",
+    "clearance", "kit", "source"}`, the target and tools by their names in
+    the assembly, plus `"removed"` (the volume it removed, mm3) when the
+    build evaluated it (`removed`: `{cut path: mm3}`)."""
+    out = {"name": cut.name, "path": cut.path, "target": cut.target.name, "by": list(cut.keys),
+           "clearance": _q(cut.clearance), "kit": None if cut._kit is None else str(cut._kit),
+           "source": cut._source}
+    if removed is not None and cut.path in removed:
+        out["removed"] = _q(removed[cut.path], "mm3")
+    return out
+
+
+def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
+              removed: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
     children}` for `part` and its descendants, in registration order, plus
     `"incomplete": true` on a part whose `build()` raised. `process` and
@@ -158,25 +173,43 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     datum reads `"type": "Datum"`; an M2b feature has the arguments that
     shape it (`feature_args`: `taper`, `axis`, `offset`, `angle`,
     `sections`, `ruled`, `at`, `neutral`); a port has its `kind`, its `ref` (the
-    path it names, as `face` still does) and, for a hole pattern, `count`."""
+    path it names, as `face` still does) and, for a hole pattern, `count`.
+
+    M2d adds (Task 1): an assembly's `cuts` (`cut_record`, each with its
+    `removed` volume where `removed`, `{cut path: mm3}`, has it; its cuts
+    are not in `features`), every node's `cut_by` (the paths of the cuts
+    applied to it), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
+    z]`, a unit vector in its own axes, or null) and no `process` or
+    `material`."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)
     if placements is not None and part.path in placements:
         placement = placements[part.path]
+    tool = part.kind == "tool"
     out = {
         "path": part.path,
         "class": type(part).__name__,
         "source": part._source,
         "params": {name: _plain(value) for name, value in part.params().items()},
-        "process": process_of(part, profile, strict=False).to_dict(),
-        "material": material_of(part, profile, strict=False).to_dict(),
+        "process": None if tool else process_of(part, profile, strict=False).to_dict(),
+        "material": None if tool else material_of(part, profile, strict=False).to_dict(),
         "ports": [_port(p) for p in ports.values()],
-        "features": [_feature(f) for f in features],
-        "children": [part_tree(c, profile, placements) for c in children.values()],
+        "features": [_feature(f) for f in features if not isinstance(f, Cut)],
+        "children": [part_tree(c, profile, placements, removed) for c in children.values()],
         "kind": part.kind,
         "placement": placement,
+        "cut_by": [c.path for c in cuts_of(part)],
     }
+    if tool:
+        del out["process"], out["material"]  # a Tool carries no material (spec M2d §1)
+        try:
+            approach = approach_of(part)
+        except AicadError:
+            approach = None  # a bad approach is refused when the tool records; the partial tree still reads
+        out["approach"] = None if approach is None else [float(c) + 0.0 for c in approach]
+    if part.kind == "assembly":
+        out["cuts"] = [cut_record(f, removed) for f in features if isinstance(f, Cut)]
     instance = part.__dict__.get("_pattern")
     if instance is not None:
         out["pattern"], out["index"] = instance[0].path, instance[1]

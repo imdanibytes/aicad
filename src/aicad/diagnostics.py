@@ -68,6 +68,8 @@ STOPPING = frozenset({
     # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
     # port() of something that is not a frame (§3.2); a pattern joint that fits at several turns, given no turn=
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
+    # cuts between an assembly's parts that cut each other in a loop (M2d Task 1)
+    "cut-cycle",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

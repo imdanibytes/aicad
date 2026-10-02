@@ -18,6 +18,7 @@ frame conventions (`aicad help frames`, M2c), whose rows come from
 Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
+from aicad.core.boolean import Cut
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
@@ -52,6 +53,23 @@ METHODS = {
             "the neutral plane, set to angle from its normal (the pull direction); a positive angle narrows the part "
             "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
 }
+
+# Booleans between parts (spec M2d §1): recorded in an Assembly, between its direct children.
+BOOLEANS_HEAD = ("Booleans between parts (in an Assembly's build(), between its direct children; the target's own "
+                 "build() and cache entry never see the cut)")
+CUT_ROLES = "faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2])"
+CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance) or a list of them, applied in order; "
+            "the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; "
+            "also a path on the target: box.side.cut_by[front]; .removed is the volume it removed")
+TOOL_HEAD = 'Tool  (a part kind: class Plug(Tool), approach = "+x")'
+TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits, "
+             "no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat")
+
+
+def _boolean_lines() -> list[str]:
+    return [BOOLEANS_HEAD, f"  {_signature(Cut.__init__, 'Cut')}", f"    roles  {CUT_ROLES}", f"    {CUT_NOTE}",
+            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}"]
+
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
 _SAMPLES = {
@@ -228,6 +246,8 @@ def features_text() -> str:
         "  every feature: .face(direction) is its one role facing +x ... -z or (x, y, z) in the part's axes "
         "(within 45deg); a pattern's [i] is one instance, .role every instance's",
         "",
+        *_boolean_lines(),
+        "",
         "Datums (a frame, no faces; paths: part.levels[i], part.origin)",
         *(f"  {d}" for d in _datums()),
         "",
@@ -322,6 +342,10 @@ def features_markdown() -> str:
         "", "Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the "
         "part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every "
         "instance's.", "",
+        f"{BOOLEANS_HEAD}:", "",
+        "| boolean | roles | notes |", "|---|---|---|",
+        f"| `{_signature(Cut.__init__, 'Cut')}` | {CUT_ROLES} | {CUT_NOTE} |",
+        f"| `{TOOL_HEAD.split('  ')[0]}` (a part kind) | | {TOOL_NOTE} |", "",
         "| datum (a frame, no faces) |", "|---|", *(f"| `{d}` |" for d in _datums()), "",
         "| sketch | keys (`side[key]`) |", "|---|---|", *(f"| `{sig}` | {keys} |" for _, sig, keys in _sketches()),
         "", "Placement of a sketch, a `Box` or `Cylinder`, or a child part: "

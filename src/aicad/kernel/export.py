@@ -136,6 +136,9 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if result.built is None:
         raise AicadError("nothing to export: the build made no geometry", code="needs-body")
     node = result.built if part is None else part_node(result.built, part)
+    if node.part.kind == "tool":
+        raise AicadError(f"{node.part.path}: nothing to export: it is a Tool, which only cuts and carries no "
+                         "material; export the part it cuts", code="needs-body")
     bodies = _bodies(node)
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")

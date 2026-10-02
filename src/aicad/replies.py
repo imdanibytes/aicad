@@ -179,6 +179,19 @@ def _made_line(node: dict) -> str | None:
     return f"process {process['value']} {_origin(process)}  material {name}{density} {_origin(material)}"
 
 
+def cut_text(cut: dict) -> str:
+    """`c1  Cut(side, by=front)  removes 2000mm3` (M2d Task 1): a cut, its
+    target and tools by their names in the assembly, and, once evaluated,
+    the volume it removed."""
+    by = cut["by"][0] if len(cut["by"]) == 1 else f"[{', '.join(cut['by'])}]"
+    text = f"{cut['name']}  Cut({cut['target']}, by={by})"
+    if cut.get("clearance", {}).get("value"):
+        text = text[:-1] + f", clearance={fmt(cut['clearance'])})"
+    if cut.get("removed") is not None:
+        text += f"  removes {_num(round(cut['removed']['value'], 3) + 0.0)}mm3"
+    return text
+
+
 def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     pad = "  " * depth
     head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
@@ -191,8 +204,12 @@ def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
         lines.append(f"{pad}  {made}")
     if node["params"]:
         lines.append(f"{pad}  params  {_params(node['params'])}")
+    if node.get("kind") == "tool":
+        lines.append(f"{pad}  {node['path'].rpartition('.')[2]}  tool  approach "
+                     f"{direction_text(node['approach']) if node.get('approach') else 'none'}")
     lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
     lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
+    lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ())]
     for child in node["children"]:
         lines += _part_lines(child, root, depth + 1)
     return lines
@@ -270,6 +287,9 @@ def inspect_text(out: dict, root) -> list[str]:
         first, last = node["instances"][0], node["instances"][-1]
         return [f"pattern {node['path']} ({node['class']} x{node['count']})  {_display_source(node['source'], root)}",
                 f"  part pattern of {_count(node['count'], 'instance')}, {first}…[{last.rpartition('[')[2]}"]
+    if kind == "cut":
+        text = cut_text(node).split("  ", 1)[1]
+        return [f"cut {node['path']}  {text}  {_display_source(node['source'], root)}"]
     if kind == "feature" and node["type"] == "Datum":
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]

@@ -59,6 +59,10 @@ What each name measures (all in world coordinates, as placed):
   before the draft no longer says whose part of it is whose). And a whole
   part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
+- from M2d (Task 1): a cut's faces (`box.c1.faces`, `box.c1.cut_by[front]`,
+  `box.side.cut_by[front]`) as any face set; `box.c1.removed`, the volume
+  the cut removed (mm3); `bbox(box.c1)`, the box of the removed region. A
+  `Tool` carries no material: `mass()` and a part's volume leave it out.
 
 A path is a full path from the root (`rig.post.rod.side`) or, when that
 names nothing, one relative to the root (`post.rod.side`). A trailing name
@@ -87,6 +91,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt
 
+from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumPattern, DatumRef
 from aicad.core.features import Draft
 from aicad.core.graph import Feature, FeatureInstance, Ref
@@ -94,6 +99,7 @@ from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
+from aicad.kernel.boolean import removed_region, removed_volume
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
 from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
@@ -219,9 +225,12 @@ def _find(node: Built, part: Part) -> Built | None:
 
 
 def _nodes(node: Built):
+    """`node` and its descendants; a `Tool` child is left out (it carries no
+    material), so `mass()` of an assembly skips it."""
     yield node
     for child in node.children.values():
-        yield from _nodes(child)
+        if child.part.kind != "tool":
+            yield from _nodes(child)
 
 
 class _Evaluator:
@@ -285,6 +294,12 @@ class _Evaluator:
                                 column=path.column)
         if isinstance(found, (Datum, DatumRef)):
             return _Target(name, None, [], None, self.built.frame_of(found))
+        if isinstance(found, Cut):
+            region = removed_region(self.built, found) if whole else None
+            if region is None:
+                raise NotMeasurable(f"{name} is a cut; measure its faces ({name}.faces), the volume it removed "
+                                    f"({name}.removed) or the box of that region (bbox({name}))", column=path.column)
+            return _Target(name, None, [], region)
         if whole and isinstance(found, (Feature, FeatureInstance)):
             return self._feature_target(name, found, path.column)
         if isinstance(found, FeatureInstance):
@@ -449,6 +464,9 @@ class _Evaluator:
         """`(value, location)` of an expression node."""
         try:
             if isinstance(node, PathExpr):
+                removed = self._removed(node)
+                if removed is not None:
+                    return removed
                 return self.bare(self.target(node))
             if isinstance(node, Prop):
                 return self.prop(self.target(node.path), node.name, node.column)
@@ -457,6 +475,24 @@ class _Evaluator:
         except (_KernelFailure, Standard_Failure) as err:
             raise NotMeasurable(f"the kernel failed to measure this ({err})", column=node.column) from None
         raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
+
+    def _removed(self, path: PathExpr) -> tuple[object, object] | None:
+        """`box.c1.removed`: the volume a cut removed (M2d Task 1), with the
+        removed region's centre; None when `path` is not one."""
+        head, _, last = path.text.rpartition(".")
+        if last != "removed" or not head:
+            return None
+        try:
+            _, found = self.resolve(PathExpr(head, path.column))
+        except AicadError:
+            return None
+        if not isinstance(found, Cut):
+            return None
+        region = removed_region(self.built, found)
+        if region is None:
+            raise NotMeasurable(f"{head} was not applied", column=path.column)
+        volume, center = _volume(region)
+        return _q(removed_volume(self.built, found), "volume"), center
 
     def bare(self, target: _Target) -> tuple[dict, object]:
         if target.frame is not None:
@@ -507,7 +543,7 @@ class _Evaluator:
         """Each body's volume times its own part's material density, summed;
         the location is the centre of mass."""
         bodies = [(n.body.shape, material_of(n.part, self.profile).density.value)
-                  for n in _nodes(subtree) if n.body is not None]
+                  for n in _nodes(subtree) if n.body is not None and n.part.kind != "tool"]  # a Tool has no mass
         if len({density for _, density in bodies}) == 1:  # one material: the compound's centroid
             volume, center = _volume(_compound(shape for shape, _ in bodies))
             return _q(volume / 1000 * bodies[0][1], "mass"), center  # mm³ -> cm³, times g/cm³

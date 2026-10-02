@@ -321,6 +321,13 @@ For a bin of several cells, build the body that joins the feet first (a loft tha
 
 Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every instance's.
 
+Booleans between parts (in an Assembly's build(), between its direct children; the target's own build() and cache entry never see the cut):
+
+| boolean | roles | notes |
+|---|---|---|
+| `Cut(target, *, by, clearance=0*mm)` | faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2]) | by: a direct child part, a Tool, a part pattern (each instance) or a list of them, applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; also a path on the target: box.side.cut_by[front]; .removed is the volume it removed |
+| `Tool` (a part kind) | | a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits, no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat |
+
 | datum (a frame, no faces) |
 |---|
 | `Datum.offset(plane, h)` |

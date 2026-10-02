@@ -162,13 +162,22 @@ class Check(Declaration):
 
 def _part(value: object, what: str, source: str | None) -> "Part | PartPattern":
     """A part (an `Assembly` too: all its bodies) or a part pattern (every
-    instance); anything else is `not-a-child`."""
+    instance); anything else is `not-a-child`, and a `Tool` (or a pattern
+    of one) is `bad-check-args` (spec M2d §1)."""
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
             code="not-a-child", source=source,
         )
+    _not_a_tool(value.prototype if isinstance(value, PartPattern) else value, value, source)
     return value
+
+
+def _not_a_tool(part: Part, named: object, source: str | None) -> None:
+    from aicad.core.boolean import TOOL_CHECK  # boolean imports part, which imports nothing of this module
+
+    if part.kind == "tool":
+        raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
 
 
 def min_wall(t: Quantity | None = None, *, name: str | None = None) -> MinWall:
@@ -224,7 +233,10 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
 def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
     """A face port (a direct child's, or the part's own) or a face ref of the
     part's own; anything else is `bad-check-args`."""
-    if isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face"):
+    if isinstance(value, Port) and value.kind == "face":
+        _not_a_tool(value.owner, value.owner, source)
+        return value
+    if isinstance(value, Ref):
         return value
     shown = f"port {value} (a {value.kind} port)" if isinstance(value, Port) else value_text(value)
     raise ModelError(

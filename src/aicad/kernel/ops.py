@@ -70,6 +70,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "loft_cut": frozenset({"side", "start", "end"}),
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
+    "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
 }
 
 
@@ -1488,3 +1489,13 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
     faces = {FaceKey(TopoDS.Face(k.face.Moved(loc))): tags for k, tags in part.table.faces.items()}
     frames = {tag: frame.transformed(trsf) for tag, frame in part.frames.items()}
     return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change, part.table.history), frames)
+
+
+def __getattr__(name: str):
+    # `cut_body` (spec M2d §1), the tagged cut of a body by other parts' shapes, lives in
+    # `aicad.kernel.boolean` beside `apply_cut`, which imports this module.
+    if name == "cut_body":
+        from aicad.kernel.boolean import cut_body
+
+        return cut_body
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")  # builtin-ok: module __getattr__

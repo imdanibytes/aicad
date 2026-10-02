@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
+from aicad.core.boolean import Cut
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
@@ -37,6 +38,7 @@ from aicad.kernel.ops import (
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, sweeps
+from aicad.kernel.boolean import apply_cut
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
@@ -90,6 +92,8 @@ class Built:
     placed_by: dict[str, dict] = field(default_factory=dict)
     notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
     tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
+    # the part's effective cache key: its own part key, or the key of the last cut applied to it (M2d Task 1)
+    key: str | None = None
 
     def __post_init__(self):
         if self.local_body is None:
@@ -111,6 +115,12 @@ class Built:
         return built
 
     def _find_owner(self, ref: "Ref | DatumRef") -> "Built | None":
+        if isinstance(ref.node, Cut):
+            # a cut's faces (`box.c1.faces`) are on its target's body (spec M2d §1)
+            if ref.node.target is self.part:
+                return self
+            if ref.node.owner is self.part:
+                return self.children.get(ref.node.target.name)
         if ref.node.owner is self.part:
             return self
         for child in self.children.values():
@@ -185,8 +195,11 @@ class Built:
         return f"{name or ref} has no face in the result: {self.why_no_face(ref)}"
 
     def solids(self) -> list[TaggedShape]:
+        """This part's body and every descendant's, as placed. A `Tool`
+        below this part is left out: it only cuts, and carries no material
+        (spec M2d §1); a tool's own node keeps its own body."""
         own = [self.body] if self.body is not None else []
-        return own + [s for child in self.children.values() for s in child.solids()]
+        return own + [s for child in self.children.values() if child.part.kind != "tool" for s in child.solids()]
 
     @property
     def shape(self):
@@ -205,6 +218,7 @@ class Built:
             self.placed_by,
             self.notes,
             self.tools,
+            self.key,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -512,7 +526,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft"}
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body"}
 
 
 def _derived_op(feature) -> str | None:
@@ -950,26 +964,38 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
 
 # One step of placing a part's children (`_placement_order`): `("place",
 # child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
-# assembly's datum, `("joint", joint)` for a joint (or a deprecated mate).
+# assembly's datum, `("joint", joint)` for a joint (or a deprecated mate),
+# `("cut", cut)` for an assembly's cut (M2d Task 1).
 Step = tuple[str, object]
 
 
 def _placement_order(part: Part) -> list[Step]:
-    """`part`'s placements, assembly datums and joints in dependency order:
-    each step runs after the step that places the child whose port it uses
-    (a child's placement or joint) and after the assembly datum it is built
-    on, so a chain lands where its anchor ends up regardless of declaration
-    order. The owner's origin, its own faces and ports, and a deprecated
-    `Part`'s datums (evaluated with its body) need nothing first. A cycle
-    is `joint-cycle`: `joint cycle: a -> b -> a` when every step is a
-    joint, else `placement cycle: ...`."""
+    """`part`'s placements, assembly datums, joints and cuts in dependency
+    order: each step runs after the step that places the child whose port
+    it uses (a child's placement or joint) and after the assembly datum it
+    is built on, so a chain lands where its anchor ends up regardless of
+    declaration order. A cut (M2d Task 1) runs after the placements of its
+    target and its tools and after every cut applied to its tools; a
+    placement, joint or datum that uses a cut's faces runs after that cut.
+    The owner's origin, its own faces and ports, and a deprecated `Part`'s
+    datums (evaluated with its body) need nothing first. A cycle among cuts
+    alone is `cut-cycle` (`cut cycle: box.a cut by box.b -> box.b cut by
+    box.a`); any other is `joint-cycle`: `joint cycle: a -> b -> a` when
+    every step is a joint, else `placement cycle: ...`."""
     children = part.children
     steps: list[Step] = [("place", c) for c in children.values() if c._placement is not None]
     if isinstance(part, Assembly):
         steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
     steps += [("joint", j) for j in part.joints]
+    if isinstance(part, Assembly):
+        steps += [("cut", c) for c in part.cuts]
     placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
+    cut_step = {id(step[1]): step for step in steps if step[0] == "cut"}
+    cuts_of: dict[int, list[Step]] = {}
+    for step in steps:
+        if step[0] == "cut":
+            cuts_of.setdefault(id(step[1].target), []).append(step)
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
@@ -983,6 +1009,8 @@ def _placement_order(part: Part) -> list[Step]:
         if isinstance(ref, (Datum, DatumRef)):
             datum = ref.datum if isinstance(ref, DatumRef) else ref
             return [datum_step[id(datum)]] if id(datum) in datum_step else []
+        if isinstance(ref, Ref) and isinstance(ref.node, Cut):
+            return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
         return []
 
     def before(step: Step) -> list[Step]:
@@ -991,6 +1019,10 @@ def _placement_order(part: Part) -> list[Step]:
             return after_frame(what._placement.ref)
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
+        if kind == "cut":
+            parts = [what.target, *what.tools]
+            return ([placing[id(p)] for p in parts if id(p) in placing]
+                    + [s for tool in what.tools for s in cuts_of.get(id(tool), [])])
         return after_frame(what.anchor)
 
     order: list[Step] = []
@@ -1000,7 +1032,11 @@ def _placement_order(part: Part) -> list[Step]:
         if id(step) in done:
             return
         if any(s is step for s in chain):
-            loop = chain[next(i for i, s in enumerate(chain) if s is step):] + [step]
+            loop = chain[next(i for i, s in enumerate(chain) if s is step):]
+            if all(s[0] == "cut" for s in loop):
+                text = " -> ".join(_step_name(part, s) for s in loop)
+                raise ModelError(f"cut cycle: {text}", path=part.path, code="cut-cycle", source=_step_source(step))
+            loop = loop + [step]
             what = "joint" if all(s[0] == "joint" for s in loop) else "placement"
             text = " -> ".join(_step_name(part, s) for s in loop)
             raise ModelError(f"{what} cycle: {text}", path=part.path, code="joint-cycle", source=_step_source(step))
@@ -1015,7 +1051,7 @@ def _placement_order(part: Part) -> list[Step]:
 
 
 def _placed_child(part: Part, step: Step) -> Part | None:
-    """The child `step` moves, or None (an assembly datum)."""
+    """The child `step` moves, or None (an assembly datum or a cut)."""
     kind, what = step
     if kind == "place":
         return what
@@ -1025,6 +1061,11 @@ def _placed_child(part: Part, step: Step) -> Part | None:
 
 
 def _step_name(part: Part, step: Step) -> str:
+    """How a cycle message names `step`: the child it places, a datum's
+    path, or a cut as `box.side cut by box.front`."""
+    if step[0] == "cut":
+        cut = step[1]
+        return f"{cut.target.path} cut by {', '.join(t.path for t in cut.tools)}"
     child = _placed_child(part, step)
     return child.path if child is not None else step[1].path
 
@@ -1364,7 +1405,7 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict) -> dict:
     return {key: boxes if key in shared else tuple(ToolBox(box) for box in boxes) for key, boxes in tools.items()}
 
 
-def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
+def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[LocalBody, str | None]:
     """`part`'s local body and datum frames from `cache` if its key hits,
     else evaluated and stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
     (a miss before its body is evaluated, so a failing part is listed).
@@ -1375,7 +1416,9 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     A part whose inputs changed in place after it was recorded, or whose
     external state or class data is not plain data (`cache.unkeyable`), is
     not cached either; it is listed in `stats["uncacheable"]` as `(part,
-    reason)`, the reason None for an in-place change."""
+    reason)`, the reason None for an in-place change. Returns the local
+    body and the key it was looked up under (None: not cached), which a cut
+    of the part extends (`kernel.boolean.apply_cut`)."""
     recorded = part.__dict__.get("_profile")
     key = None
     if part.inputs_changed():
@@ -1399,7 +1442,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools)
         if key is not None:
             cache.store(part, key, local)
-    return local
+    return local, key
 
 
 def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
@@ -1420,17 +1463,20 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     hook = on_part.get()
     if hook is not None:
         hook(part)
+    key = None
     if cache is None:
         local = _own_body(part)
     else:
         _memo = {} if _memo is None else _memo
-        local = _cached_body(part, cache, stats, _memo)
+        local, key = _cached_body(part, cache, stats, _memo)
     built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes),
-                  tools=dict(local.tools))
+                  tools=dict(local.tools), key=key)
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):
-        if kind == "place":
+        if kind == "cut":
+            _cut_step(built, what, cache, stats)
+        elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
             target = target.placed(placement.offset, placement.lift, placement.turn)
@@ -1457,3 +1503,12 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
     return built
+
+
+def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:
+    """Apply `cut` (`kernel.boolean.apply_cut`), reported to `on_feature`
+    first, so a crash inside OpenCascade names it."""
+    hook = on_feature.get()
+    if hook is not None:
+        hook(cut)
+    apply_cut(built, cut, cache, stats)

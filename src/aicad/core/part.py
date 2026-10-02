@@ -10,8 +10,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made,
-    note_made, reserved_name_error,
+    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance, ModelError, Node,
+    Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
@@ -64,7 +64,9 @@ class Port:
     port under a new name; `ref`, `kind` and `face` are copied from that
     child port, so resolution never has to know forwarding happened.
     `hardware` optionally names a catalog item (e.g. a `Bolt`) this port
-    joins with."""
+    joins with. `load` (M2d) is the direction of the force the mating part
+    puts on this part, a unit vector in the axes of the part whose face or
+    frame the port is on (for a forwarded port, the child's), or None."""
 
     owner: "Part"
     name: str
@@ -73,6 +75,7 @@ class Port:
     hardware: object | None = None
     kind: str = "face"
     face: Ref | None = None
+    load: tuple[float, float, float] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -338,6 +341,7 @@ class Part(Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
+        object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
         # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
@@ -761,6 +765,7 @@ class Part(Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
+        object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
@@ -980,7 +985,8 @@ class Part(Node):
                 source=source,
             )
 
-    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None) -> Port:
+    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
+             load: object = None) -> Port:
         """Declare port `name` (spec §3.2): a frame the parent may use. `ref`
         is a face ref (a role or a scoped selector: kind `"face"`), a datum,
         a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
@@ -989,7 +995,15 @@ class Part(Node):
         its frame at the centroid of the hole centres on the drilled plane,
         or, with `face=`, on that parallel face the holes pass through (a
         through hole's far side: `face=self.board.bottom`). Anything else is
-        `bad-port`, as is `face=` on anything but a hole pattern."""
+        `bad-port`, as is `face=` on anything but a hole pattern.
+
+        `load` (M2d) is the direction of the force the mating part puts on
+        this part, in this part's own axes: `"+x"` ... `"-z"`, `"down"`
+        (`"-z"`), `"up"` (`"+z"`) or a non-zero `(x, y, z)` (normalised).
+        The load lints read it (`load-on-brace`, `load-across-layers`). Only
+        a face, datum or frame port takes one; a forwarded port keeps its
+        child's load unless given (in the child's axes, where its face is).
+        Anything else is `bad-port`."""
         source = caller_source()
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
@@ -1016,9 +1030,12 @@ class Part(Node):
             # A forwarded port carries the hardware of the port it forwards,
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face)
+            loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
+                                     load=loaded)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
+        loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)
         if face is not None and kind != "pattern":
             raise ModelError(f"face= is for a hole-pattern port (a Holes feature), got {_what(ref)}",
                              path=f"{self.path}.{name}", code="bad-port", source=source)
@@ -1031,7 +1048,7 @@ class Part(Node):
                     path=f"{self.path}.{name}", code="bad-port", source=source,
                 )
             self._check_local(face, f"port {self.path}.{name} face= uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded)
         return self._ports[name]
 
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
@@ -1058,14 +1075,25 @@ class Part(Node):
         raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
                          code="bad-port", source=source)
 
-    def allow(self, code: str, reason: str | None = None) -> None:
+    def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
         lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot.
         An allow that suppresses nothing in a build is reported there as an
-        info `unused-allow` at this line."""
+        info `unused-allow` at this line.
+
+        `on` (M2d) narrows it to one thing of this part: a feature, a
+        feature-pattern instance (`self.fins[1]`), a face ref
+        (`self.lip.side`), a port (what `self.port(...)` returned) or a
+        direct child part (a `Tool`, for `opening-too-small`). It then
+        suppresses a `code` diagnostic only when everything the diagnostic
+        flagged (`Diagnostic.flags`: the features behind a body lint's
+        faces, a port lint's port) is `on` or inside it (a pattern's
+        instances, a face ref's faces, a port's forwarders). Several scoped
+        allows of one code coexist, each reported on its own when unused.
+        Anything not of this part is `bad-allow`."""
         source = caller_source()
         if _recording.get() is not self:
             raise ModelError(
@@ -1091,8 +1119,36 @@ class Part(Node):
                 f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
                 path=self.path, code="allow-needs-reason", source=source,
             )
+        if on is not None:
+            self._check_allow_target(code, on, source)
+            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and a.on is on)]
+            self._scoped_allows.append(ScopedAllow(code, reason.strip(), on, source))
+            return
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
+
+    def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
+        """`allow(on=on)` names a feature, an instance, a face ref, a port or
+        a direct child of this part: `bad-allow` otherwise."""
+        owner = _allow_owner(on)
+        if owner is self or (isinstance(on, Part) and on._owner is self):
+            return
+        if owner is None and not isinstance(on, Part):
+            raise ModelError(
+                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a direct child "
+                f"of {self.path}, got {_what(on)}",
+                path=self.path, code="bad-allow", source=source,
+            )
+        raise ModelError(
+            f"allow('{code}', on={_allow_text(on)}): {_allow_text(on)} is not of {self.path}; an allow on= narrows "
+            f"to this part's own features, faces and ports: put it in the build() of the part that owns it",
+            path=self.path, code="bad-allow", source=source,
+        )
+
+    @property
+    def scoped_allows(self) -> list["ScopedAllow"]:
+        """Every `allow(..., on=...)` made in this part's `build()`, in order."""
+        return list(self.record()._scoped_allows)
 
     @property
     def allows(self) -> dict[str, str]:
@@ -1239,6 +1295,90 @@ def moved_child(part: "Part", port: Port) -> "Part | None":
             return None
         port = port.via
     return port.owner
+
+
+@dataclass(frozen=True, eq=False)
+class ScopedAllow:
+    """One `allow(code, reason, on=on)` (M2d Task 3) and its line."""
+
+    code: str
+    reason: str
+    on: object
+    source: str | None = None
+
+    @property
+    def text(self) -> str:
+        return _allow_text(self.on)
+
+
+def _allow_owner(on: object) -> "Part | None":
+    """The part `on` (an `allow(on=)` target) belongs to, or None when it
+    is not a feature, instance, face ref or port."""
+    if isinstance(on, Port):
+        return on.owner
+    if isinstance(on, FeatureInstance):
+        return on.feature.owner
+    if isinstance(on, Ref):
+        return on.node.owner
+    if isinstance(on, Feature):
+        return on.owner
+    return None
+
+
+def allow_covers(on: object, flag: object) -> bool:
+    """Whether `flag` (one of a diagnostic's `flags`) is `on` (an
+    `allow(on=)` target) or inside it: an instance or a face tag of the
+    feature `on`, a face tag of the instance `on`, a face tag the face ref
+    `on` names, or the port a forwarding port `on` re-exposes."""
+    if flag is on or (isinstance(flag, FeatureInstance) and flag == on):
+        return True
+    if isinstance(on, Port):
+        via = on.via
+        while via is not None:
+            if via is flag:
+                return True
+            via = via.via
+        return False
+    from aicad.refs.tags import Tag  # refs is pure
+
+    if isinstance(on, FeatureInstance):
+        return isinstance(flag, Tag) and flag.feature is on.feature and flag.index == on.index
+    if isinstance(on, Ref):
+        return isinstance(flag, Tag) and on.tag.matches(flag)
+    if isinstance(on, Feature):
+        return (isinstance(flag, FeatureInstance) and flag.feature is on) or (
+            isinstance(flag, Tag) and flag.feature is on)
+    return False
+
+
+def _allow_text(on: object) -> str:
+    """How a message names an `allow(on=)` target: its path."""
+    return str(on)
+
+
+# `port(load=)`'s spellings beyond the six axis directions (M2d Task 3).
+LOAD_WORDS = {"down": "-z", "up": "+z"}
+
+
+def _load(value: object, kind: str, path: str, source: str | None) -> tuple[float, float, float]:
+    """`port(load=value)` as a unit vector: an axis direction, `"down"`
+    (`"-z"`), `"up"` (`"+z"`) or a non-zero `(x, y, z)`, normalised; a
+    hole-pattern port takes none. `bad-port` otherwise."""
+    from aicad.core.directions import DIRECTIONS, direction  # directions imports graph, as this module does
+
+    if kind == "pattern":
+        raise ModelError(
+            "load= is for a face, datum or frame port; a hole-pattern port carries no load (put the load on the "
+            "face the mating part bears on)", path=path, code="bad-port", source=source,
+        )
+    if isinstance(value, str) and value in LOAD_WORDS:
+        value = LOAD_WORDS[value]
+    try:
+        return direction(value, "load", source)
+    except ModelError:
+        names = ", ".join(f'"{n}"' for n in (*DIRECTIONS, *LOAD_WORDS))
+        raise ModelError(f"load must be one of {names} or a non-zero (x, y, z), got {value_text(value)}",
+                         path=path, code="bad-port", source=source) from None
 
 
 def _bolt(hardware: object) -> object:

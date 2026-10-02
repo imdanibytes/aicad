@@ -78,6 +78,43 @@ class Bearing:
         return f"Bearing({self.name})"
 
 
+@dataclass(frozen=True)
+class Connector:
+    """A cable connector (M2d): the socket's opening (`socket_w` x
+    `socket_h`), the plug's tip that enters it (`tip_w` x `tip_h`, inserted
+    `tip_length`) and the overmold behind the tip (`overmold_w` x
+    `overmold_h`, `overmold_length` long). The catalog's values are typical
+    (`typical`); `Connector(...)` takes a datasheet's numbers. A `Plug`
+    (`aicad.kits.electronics`) is the clearance envelope it cuts."""
+
+    name: str
+    socket_w: Quantity
+    socket_h: Quantity
+    tip_w: Quantity
+    tip_h: Quantity
+    tip_length: Quantity
+    overmold_w: Quantity
+    overmold_h: Quantity
+    overmold_length: Quantity
+    typical: bool = False  # the values are typical ones, not one maker's datasheet
+    kind: str = field(default="connector", init=False, repr=False)
+    # Words `lookup()` also matches.
+    aliases: ClassVar[tuple[str, ...]] = ("connector", "plug", "socket", "receptacle", "usb-c", "type-c")
+
+    def __post_init__(self):
+        for name in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length", "overmold_w", "overmold_h",
+                     "overmold_length"):
+            value = require(getattr(self, name), "length", f"Connector {name}")
+            if value.value <= 0:
+                raise CatalogError(f"Connector {name} must be positive, got {value}", code="bad-feature-args")
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"Connector({self.name})"
+
+
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.
 from aicad.catalog.data import (  # noqa: E402
@@ -89,6 +126,7 @@ from aicad.catalog.data import (  # noqa: E402
     M4,
     M4_HEATSET,
     M5,
+    USB_C,
 )
 
 
@@ -150,7 +188,7 @@ def lookup(query: str) -> list[object]:
 
 
 __all__ = [
-    "BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5",
-    "Bearing", "Bolt", "CatalogError", "Insert",
+    "BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "USB_C",
+    "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
     "clearance", "fit", "insert_hole", "lookup",
 ]

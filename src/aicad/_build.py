@@ -36,7 +36,7 @@ from functools import lru_cache
 
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError
-from aicad.core.part import Part, _overrides, _stage
+from aicad.core.part import Part, Port, _overrides, _stage, allow_covers
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.guides import matching, pointers
@@ -305,30 +305,50 @@ def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Dia
 
 def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
     """`part path -> part` for every part in the tree that made an `allow()`, in tree order."""
-    if part.allows:
+    if part.allows or part.scoped_allows:
         out[part.path] = part
     for child in part.children.values():
         _allowing(child, out)
     return out
 
 
+def _covered(on: object, flags: frozenset) -> bool:
+    """Whether a scoped allow `on` covers a diagnostic flagging `flags`:
+    every flag is `on` or inside it; or `on` is the port a port lint is
+    about (its other flags, the features covering the port, are what it
+    measured, not what it is about)."""
+    if all(allow_covers(on, flag) for flag in flags):
+        return True
+    return isinstance(on, Port) and any(isinstance(f, Port) and allow_covers(on, f) for f in flags)
+
+
 def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True) -> list[Diagnostic]:
     """Suppress each diagnostic allowed by its own part or an ancestor, by
     path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
-    the innermost allow wins.
+    the innermost allow wins. A scoped allow (`allow(code, on=x)`, M2d)
+    comes first: it suppresses a diagnostic of its code whose every flag
+    (`Diagnostic.flags`) is `x` or inside it (`allow_covers`).
 
     With `report_unused` (the lints ran), each allow that suppressed nothing,
     including one shadowed by an inner allow of the same code, adds an info
-    `unused-allow` at its part and its `allow()` line."""
+    `unused-allow` at its part and its `allow()` line; each scoped allow on
+    its own."""
     parts = _allowing(root, {})
     if not parts:
         return diagnostics
     allowances = {path: part.allows for path, part in parts.items()}
+    scoped = [(path, a) for path, part in parts.items() for a in part.scoped_allows]
     used: set[tuple[str, str]] = set()
+    used_scoped: set[int] = set()
 
     def reason_for(d: Diagnostic) -> str | None:
         if d.level == ERROR or d.code not in ALLOWABLE:
             return None
+        if d.flags:
+            for _, a in scoped:
+                if a.code == d.code and _covered(a.on, d.flags):
+                    used_scoped.add(id(a))
+                    return a.reason
         path = d.path
         while True:
             reason = allowances.get(path, {}).get(d.code)
@@ -352,6 +372,15 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 source=part.__dict__.get("_allow_sources", {}).get(code),
             )
             for path, part in parts.items() for code in allowances[path] if (path, code) not in used
+        ]
+        out += [
+            Diagnostic(
+                INFO, "unused-allow", path,
+                f"{path}: allow('{a.code}', on={a.text}) suppressed nothing: no {a.code} diagnostic flagged only "
+                f"{a.text}; remove it",
+                source=a.source,
+            )
+            for path, a in scoped if id(a) not in used_scoped
         ]
     return out
 

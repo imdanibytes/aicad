@@ -66,6 +66,12 @@ TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; exp
              "no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat")
 
 
+PLUG_HEAD = "Plug(connector=USB_C, clearance=0.3mm, point=0mm)  (aicad.kits.electronics; a Tool)"
+PLUG_NOTE = ("a plug's clearance envelope: the tip (grown by clearance per side) from the tip face at its origin back "
+             "along -z, the overmold behind it; point gives each box's top a 45deg roof; port tip (n +z, into the "
+             "socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the opening-too-small lint sweeps along")
+
+
 MEETING_NOTE = ("where two direct children meet, from their own placed bodies: their overlap, or the faces they "
                 "share (a contact); no geometry of its own; measure .volume, .area, .center, bbox(); rule(info) "
                 "returning a string is bad-joinery")
@@ -98,7 +104,7 @@ KIT_FUNCTIONS = (
 
 def _boolean_lines() -> list[str]:
     return [BOOLEANS_HEAD, f"  {_signature(Cut.__init__, 'Cut')}", f"    roles  {CUT_ROLES}", f"    {CUT_NOTE}",
-            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}",
+            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}", f"  {PLUG_HEAD}", f"    {PLUG_NOTE}",
             f"  {_signature(meeting, 'meeting')}", f"    {MEETING_NOTE}",
             *(f"    {name}  {note}" for name, note in REGIONS), f"    {REGION_NOTE}",
             KIT_HEAD, *(f"  {name}  {note}" for name, note in KIT_FUNCTIONS)]

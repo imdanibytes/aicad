@@ -2,7 +2,12 @@
 every body in an evaluated part tree, returned as `Diagnostic`s.
 
 v1 lints: `thin-wall`, `potential-overhang`, `exceeds-build-volume` (all
-warnings, FDM only) and `unused-port` (info, every process). Each part's
+warnings, FDM only) and `unused-port` (info, every process). M2d adds the
+port and assembly lints (`port-obstructed`, `load-on-brace`,
+`load-across-layers`, `opening-too-small`); `aicad.lints.LINTS` lists them
+all with what each measures and its fix, and `IMPLEMENTED` here is held
+equal to it. Each diagnostic carries `flags` (what it flagged, for
+`allow(..., on=)`): a body lint's face tags, a port lint's port. Each part's
 body gets the body lints of its own effective process
 (`aicad.process.process_of`): `PROCESSES[kind].lints` names them and
 `BODY_LINTS` runs them, so a part whose process is `"none"`, `"sls"` or
@@ -34,28 +39,36 @@ from typing import NamedTuple
 
 from OCP.Bnd import Bnd_Box
 from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Fuse
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.ElSLib import ElSLib
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
-from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
+from OCP.collections import List_TopoDS_Shape
 from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
+from aicad.core.boolean import approach_of
 from aicad.core.datums import Datum
-from aicad.core.graph import Ref
-from aicad.core.part import Part, Port
+from aicad.core.directions import direction_name
+from aicad.core.graph import FeatureInstance, Ref
+from aicad.core.part import Part, Port, _made_at, relative_name
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal
+from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, volume_props
+from aicad.kernel.ops import _done, _kernel_errors, _noise
 from aicad.process import PROCESSES, process_of
 from aicad.profile import Profile
-from aicad.refs.tags import face_label
+from aicad.refs.faceset import resolve
+from aicad.refs.tags import Tag, face_label
 
 Vec = tuple[float, float, float]
 
@@ -80,6 +93,8 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         names, sources = _face_names(node), _face_sources(node)
         found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
         diags += [_placed(d, node) for d in found]
+    diags += _port_lints(built, profile)
+    diags += _openings(built)
     diags += _unused_ports(built)
     diags += _evaluation_notes(built)
     return diags
@@ -129,7 +144,30 @@ def _face_sources(built: Built):
                     best = (i, src)
         return best[1] if best is not None else built.part._source
 
+    def flags(*faces) -> frozenset:
+        """What `allow(..., on=)` matches a body lint by: for each face, the
+        tag of the feature latest in the timeline among its tags (the one
+        `source` reads)."""
+        out = set()
+        for face in faces:
+            best: tuple[int, Tag] | None = None
+            for tag in table.get(FaceKey(face), ()):
+                i = order.get(id(tag.feature))
+                if i is not None and (best is None or i > best[0]):
+                    best = (i, tag)
+            if best is not None:
+                out.add(best[1])
+        return frozenset(out)
+
+    source.flags = flags
     return source
+
+
+def _flags_of(source, *faces) -> frozenset:
+    """A body lint's `flags` for `faces` (`_face_sources`' `flags`), or
+    none when `source` is not one of its closures."""
+    flags = getattr(source, "flags", None)
+    return flags(*faces) if flags is not None else frozenset()
 
 
 def _diag(level: str, code: str, part: Part, message: str, source: str | None = None, **kw) -> Diagnostic:
@@ -248,6 +286,7 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
             f"wall between {name(face_a)} and {name(face_b)} is {sep} thick "
             f"(min {profile.min_wall}; heuristic: opposite flat faces)",
             source(face_a, face_b), measured=sep, expected=Bound(">=", profile.min_wall), location=mid,
+            flags=_flags_of(source, face_a, face_b),
         ))
     return diags
 
@@ -1052,6 +1091,7 @@ def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnos
         diags.append(_diag(
             WARNING, "potential-overhang", part, f"{name(found.face)} overhangs {measured} from vertical {what}",
             source(found.face), measured=measured, expected=Bound("<=", limit), location=found.location,
+            flags=_flags_of(source, found.face),
         ))
     return diags
 
@@ -1085,6 +1125,532 @@ BODY_LINTS = {
     "potential-overhang": _overhang,
     "exceeds-build-volume": lambda shape, part, _names, _sources, profile: _build_volume(shape, part, profile),
 }
+
+
+# --- port lints (M2d Task 3) ------------------------------------------------------------------------
+
+_OBSTRUCT_GRID = 25  # samples along each side of a port face's outline (`port-obstructed`)
+_COLUMN_GRID = 9  # samples along each side of a loaded port's face (`load-across-layers`)
+_SIDE = 1e-3  # mm: how far either side of a face a sample is classified
+_OBSTRUCT_MIN_AREA = 1.0  # mm²: `port-obstructed` fires at max(this, _OBSTRUCT_MIN_SHARE of the outline)
+_OBSTRUCT_MIN_SHARE = 0.01
+_SLOPE = (10.0, 80.0)  # deg: `load-on-brace` fires between these (the mating part bears on a slope)
+_PULLS_OFF = 100.0  # deg: and above this (the load pulls the mating part off the face)
+_ACROSS = 45.0  # deg: `load-across-layers` fires for a load within this of the print direction
+_COLUMN_SHARE = 0.9  # unless it presses toward the bed over a column under this share of the face
+_OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boolean noise floor)
+
+# Each lint's processes (None: every process), held equal to `aicad.lints.LINTS` by a meta-test: the body
+# lints as `aicad.process.PROCESSES` gives them, the rest as each implementation below runs them.
+IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
+    **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
+    "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
+    "opening-too-small": None,
+}
+
+
+class _Classifier:
+    """Points against one solid, with a reused classifier: IN or not."""
+
+    def __init__(self, shape):
+        self.shape = shape
+        self.c = BRepClass3d_SolidClassifier(shape)
+
+    def inside(self, p: Vec) -> bool:
+        self.c.Perform(gp_Pnt(*p), _EPS)
+        return self.c.State() == TopAbs_IN
+
+
+def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
+    """`port-obstructed` on every face port declared on a part's own face,
+    and the load lints on every loaded port (a forwarded one only when it
+    gives a load of its own), in tree order. Locations are world points."""
+    diags = []
+    for node in _walk(built):
+        if node.part.kind == "tool":
+            continue
+        for port in node.part.ports.values():
+            if port.via is None and port.kind == "face" and node.local_body is not None:
+                diags += [_placed(d, node) for d in _obstructed(node, port, _mates(built, port))]
+            if port.load is not None and (port.via is None or port.load != port.via.load):
+                face_node = _face_node(built, port)
+                if face_node is not None and face_node.local_body is not None and face_node.part.kind != "tool":
+                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, profile)]
+    return diags
+
+
+def _forwards(end: object, port: Port) -> bool:
+    """Whether joint end `end` is `port` or a port forwarding it."""
+    while isinstance(end, Port):
+        if end is port:
+            return True
+        end = end.via
+    return False
+
+
+def _mates(built: Built, port: Port) -> list[Built]:
+    """The placed parts joined to `port` (a joint's other end, through any
+    forwarding port) or placed on it (`.on(port)`), as nodes of `built`."""
+    by_part = {id(node.part): node for node in _walk(built)}
+    found = []
+    for node in _walk(built):
+        for j in node.part.joints:
+            for mine, other in ((j.anchor, j.moving), (j.moving, j.anchor)):
+                if _forwards(mine, port) and isinstance(other, Port) and id(other.owner) in by_part:
+                    found.append(by_part[id(other.owner)])
+        for child in node.part.children.values():
+            placement = child.__dict__.get("_placement")
+            if placement is not None and _forwards(placement.ref, port) and id(child) in by_part:
+                found.append(by_part[id(child)])
+    return list({id(n): n for n in found}.values())
+
+
+def _face_node(built: Built, port: Port) -> Built | None:
+    """The node whose body the port's face or frame is on: its own part's,
+    or for a forwarded port the child whose port it re-exposes."""
+    origin = port
+    while origin.via is not None:
+        origin = origin.via
+    for node in _walk(built):
+        if node.part is origin.owner:
+            return node
+    return None
+
+
+def _port_faces(node: Built, ref) -> tuple[Tag | None, list]:
+    """The concrete tag of face ref `ref` on `node`'s body as modelled, and
+    its faces there (none when a later feature consumed them all)."""
+    try:
+        tag = node.selected(ref).tag
+        keys = list(resolve(node.local_body.table, tag))
+    except AicadError:
+        return None, []
+    return tag, [key.face for key in keys]
+
+
+def _recorded_normal(node: Built, tag: Tag) -> Vec | None:
+    """The face role's normal as its feature recorded it when applied
+    (`record_roles`), in the part's own axes, if it is one flat normal."""
+    roles = node.roles.get((tag.feature, tag.index), {})
+    n = roles.get((tag.role, tag.key))
+    return tuple(float(c) for c in n) if isinstance(n, tuple) and len(n) == 3 else None
+
+
+def _name_of(key) -> str:
+    feature, index = key
+    return feature.name if index is None else f"{feature.name}[{index}]"
+
+
+def _listed(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+
+
+def _inside_box(p: Vec, box, eps: float = _EPS) -> bool:
+    return all(box[i] - eps <= p[i] <= box[i + 3] + eps for i in range(3))
+
+
+def _rect(faces, boxes, n: Vec, w0: float):
+    """The port face's original outline as a rectangle in the frame (u, v)
+    = `_basis(n)`: the faces it has now, with each tool box of its feature
+    that has a face on its plane (along the part's axes: a box's side)."""
+    u, v = _basis(n)
+    loc = _to_local(n, u)
+    lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
+    for face in faces:
+        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+        lo, hi = [min(lo[0], x0), min(lo[1], y0)], [max(hi[0], x1), max(hi[1], y1)]
+    if max(abs(c) for c in n) > 1 - 1e-9:  # a box's face lies on the plane only along an axis
+        for box in boxes:
+            corners = [(box[0 + 3 * a], box[1 + 3 * b], box[2 + 3 * c]) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
+            ws = [_dot(p, n) for p in corners]
+            if min(abs(min(ws) - w0), abs(max(ws) - w0)) > 1e-6:
+                continue
+            for p in corners:
+                x, y = _dot(p, u), _dot(p, v)
+                lo, hi = [min(lo[0], x), min(lo[1], y)], [max(hi[0], x), max(hi[1], y)]
+    if not (hi[0] - lo[0] > _EPS and hi[1] - lo[1] > _EPS):
+        return None
+    return u, v, lo, hi
+
+
+def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]:
+    """`port-obstructed`: material of the port's own part standing on its
+    face. A 25 x 25 grid of cell centres over the face's original outline
+    (its feature's tool box face on the face's plane, with the faces it has
+    now); each point offset 1e-3mm along +n and -n is classified against
+    the body: material on both sides is covered. Only points inside another
+    feature's tool box can be covered (that box is what stands there), so
+    only those are classified. The outline's area is the face's area now
+    plus the covered area. Fires when the covered area is at least
+    max(1mm², 1% of the outline), naming the features whose tool boxes hold
+    the covered points. Covered cells in full rows or columns along the
+    grid's edges (`_edge_bands`: an upright standing along the face's
+    edge, its foot's fillet) do not count toward that: a mating part butts
+    against them; what stands inside the rest of the face (a gusset along
+    its middle) obstructs it.
+
+    When parts are joined to the port (`mates`), what stands there is an
+    obstruction only if one of them, placed, overlaps the part's placed
+    body: a lid's lip inside the case's rim, or a locating boss through the
+    mating part's hole, is meant to stand there. Unjoined, the face alone
+    decides: a part joined there later would cut through what stands on it.
+
+    Limits: a face along none of the part's axes takes its outline from
+    the faces it has now (an edge strip covered whole can go unseen); a
+    face no tool box of its feature lies on (a fillet's, a shell's) too."""
+    tag, faces = _port_faces(node, port.ref)
+    if tag is None:
+        return []
+    faces = [f for f in faces if is_planar(f)]
+    n = plane_normal(faces[0]) if faces else _recorded_normal(node, tag)
+    if n is None:
+        return []
+    n = _unit(n)
+    own = [key for key in node.tools if key[0] is tag.feature and (tag.index is None or key[1] == tag.index)]
+    boxes = [box for key in own for box in node.tools[key]]
+    if faces:
+        w0 = _dot(centroid(faces[0]), n)
+    else:  # consumed whole: the feature's box side along n
+        ends = [max(_dot((box[0 + 3 * a], box[1 + 3 * b], box[2 + 3 * c]), n)
+                    for a in (0, 1) for b in (0, 1) for c in (0, 1)) for box in boxes]
+        if not ends:
+            return []
+        w0 = max(ends)
+    rect = _rect(faces, boxes, n, w0)
+    if rect is None:
+        return []
+    u, v, lo, hi = rect
+    others = [(key, box) for key, bs in node.tools.items() if key[0] is not tag.feature for box in bs]
+    du, dv = (hi[0] - lo[0]) / _OBSTRUCT_GRID, (hi[1] - lo[1]) / _OBSTRUCT_GRID
+    shape = node.local_body.shape
+    classifier = None
+    covered: list[Vec] = []
+    cells: set[tuple[int, int]] = set()
+    standing: set = set()
+    for i in range(_OBSTRUCT_GRID):
+        for j in range(_OBSTRUCT_GRID):
+            a, b = lo[0] + (i + 0.5) * du, lo[1] + (j + 0.5) * dv
+            p = tuple(a * x + b * y + w0 * z for x, y, z in zip(u, v, n))
+            above = tuple(c + _SIDE * e for c, e in zip(p, n))
+            holders = [key for key, box in others if _inside_box(above, box)]
+            if not holders:
+                continue
+            classifier = classifier or _Classifier(shape)
+            below = tuple(c - _SIDE * e for c, e in zip(p, n))
+            if classifier.inside(above) and classifier.inside(below):
+                covered.append(p)
+                cells.add((i, j))
+                standing.update(holders)
+    cell = du * dv
+    covered_area = len(covered) * cell
+    outline = sum(area(f) for f in faces) + covered_area
+    inner = len(cells - _edge_bands(cells)) * cell
+    if not covered or inner < max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline) - _EPS:
+        return []
+    joined = "a part joined here would cut"
+    if mates:
+        hit = [mate for mate in mates if mate.body is not None and node.body is not None
+               and _overlap(mate.body.shape, node.body.shape, port) > max(_OPENING_MIN, _noise(cell))]
+        if not hit:
+            return []
+        joined = f"{hit[0].part.path}, joined here, cuts"
+    # The grid decides; the share the message gives is measured exactly: the material in a thin slab
+    # just over the outline, as an area.
+    exact = _standing_area(shape, u, v, n, lo, hi, w0, port)
+    if exact is not None:
+        covered_area, outline = exact, sum(area(f) for f in faces) + exact
+    order = {id(f): k for k, f in enumerate(node.part.features)}
+    keys = sorted(standing, key=lambda key: (order.get(id(key[0]), -1), -1 if key[1] is None else key[1]))
+    names = list(dict.fromkeys(_name_of(key) for key in keys))
+    flags = {port} | {key[0] if key[1] is None else FeatureInstance(key[0], key[1]) for key in keys}
+    pct = 100 * covered_area / outline
+    face = relative_name(node.part, port.ref)
+    opposite = _opposite_role(node, tag, n)
+    where = f" ({opposite})" if opposite else ""
+    verb = "stands" if len(names) == 1 else "stand"
+    message = (f"{port} is on {face}, but {_listed(names)} {verb} on {pct:.1f}% of it: {joined} "
+               f"through {'it' if len(names) == 1 else 'them'}; put the port on the face nothing stands on{where}, "
+               f"and what stands there on the other side")
+    location = tuple(sum(c) / len(covered) for c in zip(*covered))
+    return [Diagnostic(WARNING, "port-obstructed", str(port), message, source=port._source,
+                       measured=Quantity(covered_area, "area"),
+                       expected=Bound("<", Quantity(max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline), "area")),
+                       location=location, flags=frozenset(flags))]
+
+
+_SLAB = 1e-2  # mm: the slab over a port face whose material, divided by this, is the area standing on it
+
+
+def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature) -> float | None:
+    """The area of `shape`'s material standing on the rectangle `lo`..`hi`
+    (in (u, v)) of the plane n.p = w0: its volume within a `_SLAB`-thick
+    slab just over the plane, over the slab's thickness (exact for walls
+    square to the plane). None if the boolean fails (the grid's figure
+    stands)."""
+    origin = tuple(lo[0] * a + lo[1] * b + w0 * c for a, b, c in zip(u, v, n))
+    try:
+        slab = BRepPrimAPI_MakeBox(gp_Ax2(gp_Pnt(*origin), gp_Dir(*n), gp_Dir(*u)), hi[0] - lo[0], hi[1] - lo[1],
+                                   _SLAB).Shape()
+        return _overlap(shape, slab, feature) / _SLAB
+    except Exception:  # measuring only: the grid's figure stands
+        return None
+
+
+def _overlap(a, b, feature) -> float:
+    """vol(a ∩ b) of two placed bodies."""
+    with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+        common = _done(BRepAlgoAPI_Common(a, b), feature, "overlap")
+        return volume_props(common).Mass() if faces_of(common) else 0.0
+
+
+def _edge_bands(cells: set) -> set:
+    """The grid cells of `cells` in full rows or columns peeled from the
+    grid's edges inward (each line covered end to end, from an edge): a
+    wall standing along the face's edge, with its foot's fillet. A mating
+    part butts against such a band; only what stands inside the rest of
+    the face obstructs it."""
+    k = _OBSTRUCT_GRID
+    band: set = set()
+    for lines in ([[(i, j) for i in range(k)] for j in range(k)],  # rows, from v's low edge up
+                  [[(i, j) for i in range(k)] for j in reversed(range(k))],
+                  [[(i, j) for j in range(k)] for i in range(k)],  # columns, from u's low edge
+                  [[(i, j) for j in range(k)] for i in reversed(range(k))]):
+        for line in lines:
+            if not all(c in cells for c in line):
+                break
+            band.update(line)
+    return band
+
+
+def _opposite_role(node: Built, tag: Tag, n: Vec) -> str | None:
+    """The role of the port's feature facing the other way (`shelf.start`
+    for `shelf.end`), by the normals it recorded, or None."""
+    roles = node.roles.get((tag.feature, tag.index), {})
+    for (role, key), normal in roles.items():
+        if isinstance(normal, tuple) and len(normal) == 3 and _dot(_unit(normal), n) < -1 + 1e-9:
+            name = role if key is None else f"{role}[{key}]"
+            prefix = tag.feature.name if tag.index is None else f"{tag.feature.name}[{tag.index}]"
+            return f"{prefix}.{name}"
+    return None
+
+
+def _angle_deg(a: Vec, b: Vec) -> float:
+    return math.degrees(math.acos(max(-1.0, min(1.0, _dot(a, b)))))
+
+
+def _loaded(node: Built, port: Port, profile: Profile) -> list[Diagnostic]:
+    """`load-on-brace` and `load-across-layers` on a loaded port whose face
+    or frame is on `node`'s body (its local axes)."""
+    load = _unit(port.load)
+    faces, n = [], None
+    if port.kind == "face":
+        _tag, faces = _port_faces(node, port.ref)
+        faces = [f for f in faces if is_planar(f)]
+        if faces:
+            n = _unit(plane_normal(faces[0]))
+    diags = []
+    shown = direction_name(load)
+    if n is not None:
+        theta = _angle_deg(load, tuple(-c for c in n))
+        if theta > _PULLS_OFF:
+            back = direction_name(tuple(-c + 0.0 for c in load))
+            message = (f"{port}'s load ({shown}) pulls the mating part off its face (normal {direction_name(n)}): it "
+                       f"would hang from the fixings, with the brace above it; a bracket carries its load on a face "
+                       f"the load presses into, with the brace below; if the part is modelled upside down, give "
+                       f"the load in its own axes (load=\"{back}\")")
+        elif _SLOPE[0] < theta < _SLOPE[1]:
+            message = (f"{port}'s load ({shown}) bears on a face sloped {theta:.0f}deg to it (normal "
+                       f"{direction_name(n)}): the mating part would slide down it, as on a brace's diagonal; "
+                       f"carry it on a face square to the load (within {_SLOPE[0]:.0f}deg), with the brace below")
+        else:
+            message = None
+        if message is not None:
+            diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
+                                    measured=Quantity(theta, "angle"), location=centroid(faces[0]),
+                                    flags=frozenset({port})))
+    if process_of(node.part, profile).value in IMPLEMENTED["load-across-layers"]:
+        diags += _across_layers(node, port, load, faces, n, profile)
+    return diags
+
+
+def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | None, profile: Profile):
+    """`load-across-layers`: the load within 45deg of the print direction,
+    unless it presses toward the bed and, under at least 90% of a 9 x 9
+    grid of the port face's points, material runs unbroken from the face
+    to the part's lowest level along the print direction. A datum or frame
+    port (no face) has no column to show."""
+    d = _unit(profile.print_direction)
+    along = _dot(load, d)
+    if abs(along) < math.cos(math.radians(_ACROSS)) - 1e-12:
+        return []
+    share = None
+    if along < 0 and n is not None:
+        share = _column_share(node.local_body.shape, faces, n, d)
+        if share is not None and share >= _COLUMN_SHARE:
+            return []
+    message = (f"{port}'s load ({direction_name(load)}) runs within {_ACROSS:.0f}deg of the print direction "
+               f"({direction_name(d)}): it pulls the layers apart; print the part on its side, or give [fdm] "
+               f"print_direction")
+    if share is not None:
+        message += (f"; {share * 100:.0f}% of its face has material under it down to the bed ("
+                    f"{_COLUMN_SHARE * 100:.0f}% would be a column in compression)")
+    location = centroid(faces[0]) if faces else None
+    return [Diagnostic(WARNING, "load-across-layers", str(port), message, source=port._source,
+                       measured=Quantity(_angle_deg(tuple(-c for c in load) if along < 0 else load, d), "angle"),
+                       expected=Bound(">", Quantity(_ACROSS, "angle")), location=location, flags=frozenset({port}))]
+
+
+def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
+    """The share of a 9 x 9 grid of points on `faces` (cell centres over
+    their rectangle, those on a face: material just under it, none just
+    over it) under which material runs unbroken, along -`d`, down to the
+    body's lowest level along `d`. None: no grid point is on the face."""
+    u, v = _basis(n)
+    loc = _to_local(n, u)
+    lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
+    for face in faces:
+        x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
+        lo, hi = [min(lo[0], x0), min(lo[1], y0)], [max(hi[0], x1), max(hi[1], y1)]
+    w0 = _dot(centroid(faces[0]), n)
+    floor = _tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
+    classifier = _Classifier(shape)
+    hits = IntCurvesFace_ShapeIntersector()
+    hits.Load(shape, _EPS)
+    on, columns = 0, 0
+    for i in range(_COLUMN_GRID):
+        for j in range(_COLUMN_GRID):
+            a = lo[0] + (i + 0.5) * (hi[0] - lo[0]) / _COLUMN_GRID
+            b = lo[1] + (j + 0.5) * (hi[1] - lo[1]) / _COLUMN_GRID
+            p = tuple(a * x + b * y + w0 * z for x, y, z in zip(u, v, n))
+            start = tuple(c - _SIDE * e for c, e in zip(p, n))
+            if not classifier.inside(start) or classifier.inside(tuple(c + _SIDE * e for c, e in zip(p, n))):
+                continue
+            on += 1
+            need = _dot(start, d) - floor
+            hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*(-c for c in d))), 0.0, need + 1.0)
+            first = min((hits.WParameter(k) for k in range(1, hits.NbPnt() + 1)), default=math.inf)
+            if first >= need - 1e-6:
+                columns += 1
+    return None if on == 0 else columns / on
+
+
+# --- opening-too-small (M2d Task 3) -------------------------------------------------------------------
+
+
+def _openings(built: Built) -> list[Diagnostic]:
+    """`opening-too-small` for every placed `Tool` with an `approach`, in
+    each assembly of the tree, in tree order."""
+    diags = []
+    for node in _walk(built):
+        for child in node.children.values():
+            if child.part.kind == "tool" and child.body is not None and approach_of(child.part) is not None:
+                diags += _opening(node, child)
+    return diags
+
+
+def _hosts(assembly: Part, tool: Part) -> set[int]:
+    """The parts (by id) the tool is seated on: the owners of the ports it
+    is jointed to or placed on, and of the ports those forward."""
+    ports = []
+    for j in assembly.joints:
+        ends = (j.anchor, j.moving)
+        for mine, other in (ends, ends[::-1]):
+            if isinstance(mine, Port) and mine.owner is tool and isinstance(other, Port):
+                ports.append(other)
+    placement = tool.__dict__.get("_placement")
+    if placement is not None and isinstance(placement.ref, Port):
+        ports.append(placement.ref)
+    out = set()
+    for port in ports:
+        while port is not None:
+            owner = port.owner
+            while owner is not None and owner is not assembly:  # its part and each part holding it
+                out.add(id(owner))
+                owner = owner.owner
+            port = port.via
+    return out
+
+
+def _opening(asm: Built, tool: Built) -> list[Diagnostic]:
+    """The tool's placed body swept out along its approach (in the world)
+    by the assembly's diagonal, against every other part's placed body
+    (after cuts) but its host's: each overlap over max(1e-3mm³, the boolean
+    noise floor) names the part hit and where along the approach, from the
+    tool's seat (its origin), the overlap starts and ends."""
+    part = tool.part
+    a = approach_of(part)
+    if tool.placement is not None:
+        vec = gp_Vec(*a).Transformed(tool.placement)
+        a = (vec.X(), vec.Y(), vec.Z())
+    a = _unit(a)
+    seat = tool.to_world((0.0, 0.0, 0.0))
+    hosts = _hosts(asm.part, part)
+    bodies = [node for node in _walk(asm) if node is not asm and node.body is not None]
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    for node in bodies:
+        b = _tight_bounds(node.body.shape)
+        lo, hi = [min(x, y) for x, y in zip(lo, b[:3])], [max(x, y) for x, y in zip(hi, b[3:])]
+    reach = math.dist(lo, hi)
+    others = [node for node in bodies if node.part.kind != "tool" and id(node.part) not in hosts]
+    if not others or reach <= 0:
+        return []
+    shape = tool.body.shape
+    floor = max(_OPENING_MIN, _noise(volume_props(shape).Mass()))
+    loc = _to_local(a, _basis(a)[0])
+    seat_w = _dot(seat, a)
+    diags = []
+    with _kernel_errors(part, f"{part.path}: sweeping the tool along its approach failed"):
+        swept = _swept(shape, tuple(c * reach for c in a), part)
+        for node in others:
+            common = _done(BRepAlgoAPI_Common(swept, node.body.shape), part, "opening")
+            if not faces_of(common) or volume_props(common).Mass() <= floor:
+                continue
+            b = _tight_bounds(common, loc)
+            diags.append(_opening_diag(asm.part, part, node.part, a, b[2] - seat_w, b[5] - seat_w))
+    return diags
+
+
+def _swept(shape, vec: Vec, feature):
+    """`shape` swept along `vec`: the shape with the prism of each face
+    that faces along `vec` (where the shape leaves a point it sweeps over,
+    it crosses such a face), fused."""
+    prisms = []
+    for face in faces_of(shape):
+        if is_planar(face) and _dot(plane_normal(face), vec) <= _EPS:
+            continue
+        prism = BRepPrimAPI_MakePrism(face, gp_Vec(*vec))
+        prism.Build()
+        if prism.IsDone() and volume_props(prism.Shape()).Mass() > _EPS:  # a face along vec sweeps no volume
+            prisms.append(prism.Shape())
+    if not prisms:
+        return shape
+    args, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
+    args.Append(shape)
+    for prism in prisms:
+        tools.Append(prism)
+    fuse = BRepAlgoAPI_Fuse()
+    fuse.SetArguments(args)
+    fuse.SetTools(tools)
+    fuse.Build()
+    return _done(fuse, feature, "sweep")
+
+
+def _opening_diag(assembly: Part, tool: Part, hit: Part, a: Vec, start: float, end: float) -> Diagnostic:
+    target = hit
+    while target.owner is not None and target.owner is not assembly:
+        target = target.owner
+    connector = tool.params().get("connector")
+    what = f"{connector} plug" if connector is not None else type(tool).__name__
+    noun = "plug" if connector is not None else "tool"
+    message = (f"{tool.path} ({what}) cannot reach its seat: moving out along {direction_name(a)} it hits {hit.path} "
+               f"from {start:.2f}mm to {end:.2f}mm out; cut the opening with the {noun} "
+               f"(Cut(self.{target.name}, by=self.{tool.name}))")
+    if connector is not None:
+        typical = ", typical" if getattr(connector, "typical", False) else ""
+        message += (f" and bring the socket within {connector.tip_length} of the outer face ({connector}'s insertion "
+                    f"length{typical})")
+    return Diagnostic(WARNING, "opening-too-small", tool.path, message, source=_made_at(tool),
+                      measured=Quantity(end - start, "length"), flags=frozenset({tool}))
 
 
 # --- unused-port -------------------------------------------------------------------------

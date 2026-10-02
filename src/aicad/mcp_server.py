@@ -46,8 +46,9 @@ thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
 The resource `aicad://reference/features` is the text of `aicad help
-features`, and `aicad://reference/frames` that of `aicad help frames`
-(`aicad.reference`, pure); both are `text/plain`. `aicad://guides` is the
+features`, `aicad://reference/frames` that of `aicad help frames`
+(`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
+help lints` (`aicad.lints`, M2d); all are `text/plain`. `aicad://guides` is the
 guide index (`aicad guide`, `text/plain`) and the template
 `aicad://guides/{name}` one guide (`aicad guide NAME`, `text/markdown`), from
 `aicad.guides` (pure): an unknown name is a resource error whose message
@@ -77,6 +78,7 @@ from aicad.client import WorkerClient, WorkerError, project_root, synthetic_repl
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.prompts import design_prompt, review_structure_prompt
+from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, guides_line,
                            inspect_text, legend_text, measure_text, parse_section, part_path, query_text, section_error,
@@ -504,6 +506,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
 TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
+LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME`
 WRITING_TOOLS = frozenset({"render", "export"})
@@ -543,6 +546,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="the frame conventions: directions, face frames (u, v, n), placement, datums "
                                 "including Datum.axial, and the default-pose frames (the text of aicad help "
                                 "frames)")(frames_text)
+    server.resource(LINTS_URI, name="lints", mime_type="text/plain",
+                    description="every lint: its level, the processes it runs for, what it measures and its fix "
+                                "(the text of aicad help lints)")(lints_text)
     server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
                     description="the design guides: name, title, processes, materials and summary of each (the "
                                 "text of aicad guide)")(index_text)

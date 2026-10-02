@@ -333,8 +333,9 @@ def _export(result, params) -> dict:
 def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
-    insert's hole, a bearing's housing bore per fit (`fit()`)."""
-    from aicad.catalog import Bearing, Bolt, Insert, clearance, fit
+    insert's hole, a bearing's housing bore per fit (`fit()`); a
+    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d)."""
+    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, fit
     from aicad.catalog.data import CLEARANCE
 
     out = {"kind": item.kind, "name": item.name}
@@ -346,6 +347,10 @@ def catalog_item(item, profile) -> dict:
     elif isinstance(item, Bearing):
         out.update({k: _plain(getattr(item, k)) for k in ("bore", "od", "width")})
         out["fit"] = {mode: _plain(fit(item, mode, profile)) for mode in profile.fits}
+    elif isinstance(item, Connector):
+        out.update({k: _plain(getattr(item, k)) for k in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length",
+                                                          "overmold_w", "overmold_h", "overmold_length")})
+        out["values"] = "typical" if item.typical else "datasheet"
     return out
 
 

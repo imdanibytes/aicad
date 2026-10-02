@@ -1,0 +1,117 @@
+"""The lint registry (spec §4.2, M2d §2): every lint aicad runs, with what
+it measures and how to fix what it finds. `aicad help lints` prints
+`lints_text()`, and the MCP server serves the same text as
+`aicad://reference/lints`.
+
+A lint is a small named check that warns (or informs) and never blocks;
+`allow(code, reason, on=...)` accepts one. `aicad.kernel.lint` holds the
+implementations; a meta-test holds this registry equal to them and to the
+lint codes in `aicad.diagnostics.ALLOWABLE`. `origin` is `"core"` or the
+kit that contributed the lint (`"kits.wood"`): a kit adds a lint by
+registering its `LintInfo` here (`register`) and its implementation in the
+kernel. M2d's first set comes from the core.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.errors import AicadError
+
+__all__ = ["LINTS", "LintInfo", "lints_text", "register"]
+
+
+@dataclass(frozen=True)
+class LintInfo:
+    """One lint: its `code`, its `level` (`"warning"` or `"info"`), the
+    processes whose parts get it (None: every process), what it
+    `measures`, the `fix` its message suggests, and its `origin`."""
+
+    code: str
+    level: str
+    processes: tuple[str, ...] | None
+    measures: str
+    fix: str
+    origin: str = "core"
+
+
+_FDM = ("fdm",)
+
+LINTS: dict[str, LintInfo] = {}
+
+
+def register(info: LintInfo) -> LintInfo:
+    """Add `info` to `LINTS`; a code already registered is refused."""
+    if info.code in LINTS:
+        raise AicadError(f"lint {info.code!r} is already registered (by {LINTS[info.code].origin})",
+                         code="bad-diagnostic")
+    LINTS[info.code] = info
+    return info
+
+
+for _info in (
+    LintInfo(
+        "thin-wall", "warning", _FDM,
+        "two flat faces with opposite normals, material between them, closer than [fdm] min_wall",
+        "thicken the wall to at least min_wall, or allow it on the feature that makes it",
+    ),
+    LintInfo(
+        "potential-overhang", "warning", _FDM,
+        "faces that face down more than [fdm] max_overhang from vertical along the print direction (a round "
+        "top or a round underside on the plate up to max_round_top across is exempt)",
+        "chamfer or cone the underside, use a teardrop or pointed top, or print the part another way up",
+    ),
+    LintInfo(
+        "exceeds-build-volume", "warning", _FDM,
+        "the body's box, as modelled, against [fdm] build_volume, axis by axis",
+        "split the part, or model it in the orientation it is printed in",
+    ),
+    LintInfo(
+        "unused-port", "info", None,
+        "a port of a non-root part that no joint, placement, datum or gap check uses",
+        "joint something to it, or remove it",
+    ),
+    LintInfo(
+        "port-obstructed", "warning", None,
+        "a face port whose face has material of its own part standing on it: a 25 x 25 grid over the face's "
+        "original outline, each point tested 1e-3mm either side of the face; fires at max(1mm², 1% of the "
+        "outline) covered, naming the features that stand there",
+        "put the port on the face nothing stands on (often the opposite face), or move what stands there",
+    ),
+    LintInfo(
+        "load-on-brace", "warning", None,
+        "a loaded face port: the angle θ between its load and the face's inward normal; fires at 10deg < θ "
+        "< 80deg (the mating part bears on a slope, a brace's diagonal) or θ > 100deg (the load pulls the "
+        "mating part off the face: it hangs from the fixings, the brace above it)",
+        "carry the load on a face it presses square into, with the brace below; a part modelled upside down "
+        "gives its load in its own axes",
+    ),
+    LintInfo(
+        "load-across-layers", "warning", _FDM,
+        "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
+        "toward the bed and, under 90% of a 9 x 9 grid on the port's face, material runs unbroken to the "
+        "part's lowest level (a column in compression)",
+        "print the part on its side, or give [fdm] print_direction",
+    ),
+    LintInfo(
+        "opening-too-small", "warning", None,
+        "each Tool with an approach in an assembly, swept out along it by the assembly's diagonal, against "
+        "every other part but its host (after cuts): an overlap over max(1e-3mm³, the boolean noise floor), "
+        "and where along the approach it starts and ends",
+        "cut the opening with the tool (Cut(self.case, by=self.plug)), through the whole wall, and bring the "
+        "seat within the plug's insertion length of the outer face",
+    ),
+):
+    register(_info)
+
+
+def lints_text() -> str:
+    """The registry as text (`aicad help lints`, `aicad://reference/lints`):
+    per lint `code  level  processes`, then `measures: ...` and `fix:
+    ...`, indented; no trailing newline."""
+    lines = ["aicad lints: each warns (info for unused-port) and never blocks; accept one with "
+             "self.allow(code, reason=..., on=feature, instance, face or port)", ""]
+    for info in LINTS.values():
+        processes = ", ".join(info.processes) if info.processes else "every process"
+        origin = "" if info.origin == "core" else f"  ({info.origin})"
+        lines += [f"{info.code}  {info.level}  {processes}{origin}", f"  measures: {info.measures}",
+                  f"  fix: {info.fix}"]
+    return "\n".join(lines)

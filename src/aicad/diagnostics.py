@@ -5,7 +5,7 @@ A `Diagnostic` is data, not an exception: lints return lists of them, and
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, _plain
 
@@ -24,7 +24,9 @@ LEVELS = (ERROR, WARNING, INFO)
 ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
-             "draft-reduces")
+             "draft-reduces",
+             # the port and assembly lints (M2d Task 3, `aicad.lints`)
+             "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({
@@ -108,7 +110,13 @@ class Diagnostic:
     Two optional fields appear in `to_dict()` only when set: `cause`, the
     plain-language reason a kernel op failed (spec §5.5; the message already
     ends with it), and `detail`, the formatted exception chain behind an
-    error, which only a `debug=True` build records."""
+    error, which only a `debug=True` build records.
+
+    `flags` (M2d, internal: never serialized, never compared) holds what a
+    lint flagged, for `allow(..., on=)`: a port lint's port (and the
+    features covering it), a tool, or a body lint's face tags (the tag of
+    the feature behind each flagged face, latest in the part's timeline,
+    as `source` reads)."""
 
     level: str
     code: str
@@ -121,6 +129,7 @@ class Diagnostic:
     suppressed_reason: str | None = None
     cause: str | None = None
     detail: str | None = None
+    flags: frozenset = field(default=frozenset(), compare=False, repr=False)
 
     def __post_init__(self):
         if self.level not in LEVELS:

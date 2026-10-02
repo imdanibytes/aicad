@@ -8,7 +8,7 @@ Inserts: typical ruthex-style heat-set inserts, values as given by the brief.
 Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size."""
 from aicad.core.units import mm
 
-from aicad.catalog import Bearing, Bolt, Insert
+from aicad.catalog import Bearing, Bolt, Connector, Insert
 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
 M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
@@ -30,4 +30,12 @@ M4_HEATSET = Insert(name="M4_HEATSET", bolt=M4, hole_d=5.6 * mm, depth=8.1 * mm)
 # Standard 608 bearing: 8mm bore, 22mm OD, 7mm width.
 BEARING_608 = Bearing(name="BEARING_608", bore=8 * mm, od=22 * mm, width=7 * mm)
 
-ITEMS = [M3, M4, M5, M3_HEATSET, M4_HEATSET, BEARING_608]
+# USB Type-C (M2d Task 3), typical values: the receptacle's opening is 8.94 x 3.26mm (the USB Type-C
+# specification's receptacle); a plug's tip about 8.25 x 2.40mm, inserted about 6.65mm; its overmold about 11 to
+# 13 x 6 to 8mm (the M2d research, docs/superpowers/research/2026-10-01-construction-conventions.md §6), taken
+# here as 12.4 x 6.5mm and 20mm long. A datasheet's numbers go in a `Connector(...)` of their own.
+USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.25 * mm, tip_h=2.40 * mm,
+                  tip_length=6.65 * mm, overmold_w=12.4 * mm, overmold_h=6.5 * mm, overmold_length=20 * mm,
+                  typical=True)
+
+ITEMS = [M3, M4, M5, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]

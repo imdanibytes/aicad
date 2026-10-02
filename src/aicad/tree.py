@@ -85,6 +85,7 @@ def _port(port: Port) -> dict:
     out["source"] = port.__dict__.get("_source")
     out["kind"] = port.kind
     out["ref"] = str(port.ref)
+    out["load"] = None if port.load is None else [c + 0.0 for c in port.load]  # M2d: [x, y, z] or null
     if port.kind == "pattern":
         holes = port.ref
         out["count"] = len(holes.at) * max(len(holes.faces), 1)

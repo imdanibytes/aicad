@@ -1,0 +1,45 @@
+"""M2d Task 3: `aicad help lints` prints the lint registry
+(`aicad.lints.lints_text()`), and `aicad://reference/lints` serves the
+same text byte for byte."""
+import pytest
+
+from aicad.cli import main
+from aicad.lints import LINTS, lints_text
+
+EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port", "port-obstructed",
+         "load-on-brace", "load-across-layers", "opening-too-small")
+
+
+def test_aicad_help_lints_prints_the_registry(capsys):
+    assert main(["help", "lints"], supervise=False) == 0
+    out = capsys.readouterr().out
+    assert out.rstrip("\n") == lints_text()
+    assert set(LINTS) == set(EIGHT)
+    for code in EIGHT:
+        info = LINTS[code]
+        processes = ", ".join(info.processes) if info.processes else "every process"
+        assert f"{code}  {info.level}  {processes}" in out
+        assert f"measures: {info.measures}" in out and f"fix: {info.fix}" in out
+
+
+def test_the_registry_text_lists_each_lint_in_three_lines():
+    lines = lints_text().splitlines()
+    heads = [i for i, line in enumerate(lines) if line.split("  ")[0] in LINTS]
+    assert len(heads) == len(LINTS)
+    for i in heads:
+        assert lines[i + 1].startswith("  measures: ") and lines[i + 2].startswith("  fix: ")
+
+
+def test_the_mcp_resource_is_byte_equal():
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.mcp_server import LINTS_URI, create_server
+
+    assert LINTS_URI == "aicad://reference/lints"
+    server = create_server()
+    contents = anyio.run(server.read_resource, LINTS_URI)
+    [content] = list(contents)
+    assert content.content == lints_text()
+    resources = {str(r.uri): r for r in anyio.run(server.list_resources)}
+    assert resources[LINTS_URI].mime_type == "text/plain"

@@ -80,6 +80,9 @@ def _port_line(port: dict, root) -> str:
         line += f" via {port['via']}"
     if port.get("hardware"):
         line += f" hardware {port['hardware']}"
+    if port.get("load"):
+        word = {"-z": " (down)", "+z": " (up)"}.get(direction_text(port["load"]), "")
+        line += f"  load {direction_text(port['load'])}{word}"
     kind = port.get("kind", "face")
     if kind == "pattern":
         line += f"  pattern, {port.get('spacing') or _count(port.get('count', 0), 'hole')}"

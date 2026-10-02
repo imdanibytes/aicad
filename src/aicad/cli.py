@@ -9,8 +9,9 @@
     aicad export  TARGET --format stl|3mf|step
     aicad catalog QUERY                       hardware dimensions and hole sizes
     aicad test    [DIR]                       every parts/*.py main part, a line each
-    aicad help    features|frames             every feature and sketch (arguments, roles, aliases, frames),
-                                              or how u, v and n are chosen
+    aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
+                                              how u, v and n are chosen, or every lint (what it measures,
+                                              its fix)
     aicad guide   [NAME]                      the design guides' index, or the guide NAME
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
@@ -288,9 +289,11 @@ def cmd_test(args) -> int:
 
 
 def cmd_help(args) -> int:
+    from aicad.lints import lints_text
     from aicad.reference import features_text, frames_text
 
-    print(frames_text() if args.topic == "frames" else features_text())
+    texts = {"features": features_text, "frames": frames_text, "lints": lints_text}
+    print(texts[args.topic]())
     return 0
 
 
@@ -403,8 +406,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
-              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen", [])
-    cmd.add_argument("topic", choices=("features", "frames"))
+              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
+              "lint, what it measures and its fix", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints"))
 
     cmd = add("guide", cmd_guide, "the design guides: their index, or the guide NAME", [])
     cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")

@@ -56,8 +56,8 @@ For each entry: **process / material** — the conventional design — **what it
    - Tests: compound angles, placing features along an axis. This is the hard one.
 
 15. **Slat bed frame with turned posts** (woodwork, oak or beech; a larger test article, added 2026-10-02)
-   - Conventional design: four turned posts (a lathe profile: beads, coves and a tapered foot, with square sections left where the rails join), a headboard and a footboard between the posts, two side rails joined to the posts with bed bolts or knock-down rail brackets so the bed comes apart, ledger strips on the rails' inner faces, and a run of slats across them (about 70–100mm wide with 50–70mm gaps for a sprung-slat or foam mattress), plus a centre rail with a leg for a double.
-   - Tests: revolved profiles with flats left square for joinery, a large part pattern (the slats), knock-down joinery and hardware, spans and sag (the slats and the centre rail), mattress fit (the inside size against a standard mattress), and an assembly of 20+ parts.
+   - Conventional design: four turned posts (a lathe profile: beads, coves and a tapered foot, with square sections left where the rails join), a headboard and a footboard between the posts, two side rails joined to the posts with bed bolts or knock-down rail brackets so the bed comes apart, ledger strips on the rails' inner faces, and a run of sprung slats across them: laminated beech, about 50–70mm wide, bowed upward by a slight camber (about 10–20mm rise over a 1400mm slat, typical) so they flex under load, each end seated in a rubber or plastic slat holder on the ledger, with gaps no wider than the slat for a foam mattress, plus a centre rail with a leg for a double.
+   - Tests: revolved profiles with flats left square for joinery, a large part pattern of curved parts (cambered slats: a profile swept or extruded along an arc), slat holders as bought-in hardware, knock-down joinery and hardware, spans and sag (the slats and the centre rail), mattress fit (the inside size against a standard mattress), and an assembly of 20+ parts.
 
 ## Scoring notes
 

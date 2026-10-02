@@ -1,0 +1,7 @@
+# Furniture, not a print: no process lints. Birch plywood is not built in, so it is declared here (typical density).
+[project]
+process = "none"
+material = "birch_plywood"
+
+[materials.birch_plywood]
+density = "0.68g/cm3"

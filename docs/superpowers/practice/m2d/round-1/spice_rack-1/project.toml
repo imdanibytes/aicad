@@ -1,0 +1,8 @@
+# Furniture, not a print: no process lints. Pine throughout; the back is
+# plywood and the jars glass (each part says so).
+[project]
+process = "none"
+material = "pine"
+
+[materials.glass]
+density = "2.5g/cm3"

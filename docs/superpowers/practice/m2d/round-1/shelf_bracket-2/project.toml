@@ -1,0 +1,5 @@
+# A pine shelf on two nylon brackets from an SLS service. The brackets name
+# their own process and material; the shelf board is bought in (none, pine).
+[project]
+process = "sls"
+material = "pa12"

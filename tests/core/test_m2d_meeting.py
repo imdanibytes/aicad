@@ -85,7 +85,7 @@ def test_a_bad_rule_is_refused():
     (lambda m: m.slabs(2.5), "slabs(count=2.5): count must be a whole number of at least 1"),
     (lambda m: m.slabs(pitch=-1 * mm), "slabs(pitch=-1mm): pitch must be more than 0mm"),
     (lambda m: m.slabs(along="w"), 'slabs(along=\'w\'): along is one of "+x", "-x", "+y", "-y", "+z", "-z" '
-                                   "(in front's axes)"),
+                                   "(in front's axes), or \"edge\" (a corner's edge)"),
     (lambda m: m.slabs(4, odd=True), "slabs(4, odd=True): 4 is even; give an odd count, or leave count out for "
                                      "the nearest odd one"),
     (lambda m: m.slabs(3, pitch=9 * mm), "slabs(3, pitch=9mm): give a count or a pitch, not both"),

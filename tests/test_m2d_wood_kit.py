@@ -132,7 +132,8 @@ def test_the_kits_calls_written_out_build_the_same_and_inspect_prints_them(boxes
     tree = json.loads(capsys.readouterr().out)["node"]
     calls = {c["name"]: c for c in tree["kit_calls"]}
     assert list(calls) == ["fl", "fr", "bl", "br", "gf", "gb", "gl", "gr"]
-    assert calls["fl"]["code"][1] == "self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(7)[1::2])"
+    assert calls["fl"]["code"][1] == ("self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(7, "
+                                      "along=\"edge\")[1::2])")
     assert {c["name"]: c["kit"] for c in tree["cuts"]}["gl_left"] == "gl"
 
 
@@ -216,7 +217,8 @@ def _tee(make, name="shelf"):
 
 def test_a_finger_joint_in_a_tee():
     _check(_tee(lambda a, b: wood.finger_joint(a, b)),  # finger tee
-           "# finger tee", "meeting(front, shelf) is not a corner: front and shelf meet in a tee")
+           "# finger tee", "meeting(front, shelf) is not a corner: front and shelf meet in a tee; a finger joint joins "
+                           "two boards at a corner: move shelf to front's end, or use wood.dado")
 
 
 def test_a_finger_joint_with_fewer_than_three_fingers():
@@ -288,9 +290,11 @@ def test_mitre_refusals():
            "# mitre touch", "front and left only touch: a mitre needs the boards to overlap at the corner by each "
                             "other's thickness; lengthen front by 9mm")
     _check(_tee(lambda a, b: wood.mitre(a, b)),  # mitre tee
-           "# mitre tee", "meeting(front, shelf) is not a corner: front and shelf meet in a tee")
+           "# mitre tee", "meeting(front, shelf) is not a corner: front and shelf meet in a tee; a mitre joins two "
+                          "boards at a corner: move shelf to front's end, or use wood.dado")
     _check(_corner(lambda a, b: wood.mitre(a, b), t_b=12.0),  # mitre unequal
-           "# mitre unequal", "a mitre of 9mm and 12mm boards is not at 45deg: use wood.rebate")
+           "# mitre unequal", "a mitre of front 9mm and left 12mm across the corner is not at 45deg: make both members "
+                              "the same thickness, or use a different joint (wood.rebate)")
 
 
 def test_a_butt_of_boards_that_overlap():
@@ -372,3 +376,273 @@ def test_a_groove_with_clearance_is_wider_and_deeper_than_the_tongue():
     assert size(groove, 2) - size(tongue, 2) == pytest.approx(0.3, abs=1e-6)  # wider: 0.15mm each side
     assert size(groove, 1) - size(tongue, 1) == pytest.approx(0.15, abs=1e-6)  # deeper: 0.15mm past the tongue
     assert all(c.status == "pass" for c in result.checks)
+
+
+# --- fix round 1: the right board, the right amount, the right axis --------------------------------------
+
+
+def _end_on_face(make, *, t_a: float, t_b: float):
+    """`left`'s end on `front`'s inner face (y = t_a/2), flush with front's
+    -x end: left (t_b thick along x) runs from y = t_a/2 to t_a/2 + 50."""
+
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank(thickness=t_a * mm)
+            self.left = Plank(length=50 * mm, thickness=t_b * mm).at(
+                (-50 + t_b / 2) * mm, (t_a / 2 + 25) * mm, 0 * mm, turn=90 * deg)
+            self.j = make(self.front, self.left)
+
+    return Joined()
+
+
+def test_a_contact_fix_lengthens_the_board_whose_end_is_at_the_corner():
+    # front's end on left's face (front 12mm, left 9mm): lengthen front by left's 9mm
+    _check(_corner(lambda a, b: wood.finger_joint(a, b), t_a=12.0, shift=-9.0),  # finger front end
+           "# finger front end", "front and left only touch: a finger joint needs the boards to overlap at the corner "
+                                 "by each other's thickness; lengthen front by 9mm")
+    # left's end on front's face: lengthen left by front's 12mm
+    _check(_end_on_face(lambda a, b: wood.finger_joint(a, b), t_a=12.0, t_b=9.0),  # finger left end
+           "# finger left end", "front and left only touch: a finger joint needs the boards to overlap at the corner "
+                                "by each other's thickness; lengthen left by 12mm")
+    _check(_end_on_face(lambda a, b: wood.mitre(a, b), t_a=9.0, t_b=12.0),  # mitre left end
+           "# mitre left end", "front and left only touch: a mitre needs the boards to overlap at the corner by each "
+                               "other's thickness; lengthen left by 9mm")
+
+
+def test_a_contact_fix_lengthened_as_told_builds():
+    """Following the fix (left's end lengthened by front's 12mm into the
+    corner) gives a finger joint that builds."""
+
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank(thickness=12 * mm)
+            self.left = Plank(length=62 * mm, thickness=9 * mm).at(-45.5 * mm, 25 * mm, 0 * mm, turn=90 * deg)
+            self.j = wood.finger_joint(self.front, self.left)
+
+    result = build(Joined())
+    assert result.ok, str(result)
+
+
+def test_a_butt_overlapping_off_centre_shortens_the_board_whose_end_is_in_it():
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            # left's end reaches 5mm into the middle of front's face: y from -0.5 to 49.5
+            self.left = Plank(length=50 * mm).at(0 * mm, 24.5 * mm, 0 * mm, turn=90 * deg)
+            self.j = wood.butt(self.front, self.left)  # butt off centre
+
+    _check(Joined(), "# butt off centre", "front and left overlap: a butt joint has them touch; shorten left by 5mm, "
+                                          "or use rebate or finger_joint")
+
+
+def _part_butt():
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            # left at x -59..-50 (on front's -x end), y 1.5..51.5: it covers y 1.5..4.5 of front's end
+            self.left = Plank(length=50 * mm).at(-54.5 * mm, 26.5 * mm, 0 * mm, turn=90 * deg)
+            self.j = wood.butt(self.front, self.left)  # butt share
+
+    return Joined()
+
+
+def test_a_butt_needs_the_end_to_bear_over_half_its_area():
+    # left's face covers only 3mm of front's 9mm end: 300 of 900mm2
+    _check(_part_butt(),
+           "# butt share", "front and left touch over 300mm², 33% of front's end (900mm²): a butt joint needs the "
+                           "end to bear on the other board over at least half its area (typical); move front so its "
+                           "end sits on left")
+
+
+class Member(Part):
+    """A picture-frame member lying flat: `length` along x, `width` along y,
+    `thickness` along z."""
+
+    length: Length = 100 * mm
+    width: Length = 40 * mm
+    thickness: Length = 20 * mm
+
+    def build(self):
+        self.board = Box(self.length, self.width, self.thickness)
+
+
+def _frame(make, *, rail_w: float, stile_w: float):
+    """A flat frame corner: `rail` (x -50..50, y ±rail_w/2) and `stile`
+    turned 90deg, stile_w wide along x from rail's -x end, running +y from
+    rail's outer edge: they overlap in stile_w x rail_w x 20mm."""
+
+    class Joined(Assembly):
+        def build(self):
+            self.rail = Member(width=rail_w * mm)
+            self.stile = Member(width=stile_w * mm).at((-50 + stile_w / 2) * mm, (-rail_w / 2 + 50) * mm, 0 * mm,
+                                                       turn=90 * deg)
+            self.j = make(self.rail, self.stile)
+
+    return Joined()
+
+
+def test_a_flat_frame_mitre_of_equal_widths_is_at_45deg():
+    result = build(_frame(lambda a, b: wood.mitre(a, b), rail_w=40.0, stile_w=40.0))
+    assert result.ok, str(result)
+    # The 40 x 40 x 20mm block: x -50..-10, y -20..20; the diagonal runs through the inner corner edge (-10, 20)
+    # and the outer one (-50, -20), across the members' widths, along their 20mm thickness (z).
+    inner, outer = (-10.0, 20.0), (-50.0, -20.0)
+    d = (inner[0] - outer[0], inner[1] - outer[1])
+    across = (-d[1] / math.hypot(*d), d[0] / math.hypot(*d), 0.0)
+    assert _normal(result, "joined.rail.cut_by[j_meeting.half]") == pytest.approx(list(across), abs=1e-9)
+    assert _normal(result, "joined.stile.cut_by[j_meeting.half]") == pytest.approx([-c + 0.0 for c in across],
+                                                                                    abs=1e-9)
+    block = 40 * 40 * 20
+    for board in ("rail", "stile"):
+        assert measure(result, f"joined.{board}.volume")["value"]["value"] == pytest.approx(
+            100 * 40 * 20 - block / 2, rel=1e-9)
+
+
+def test_a_flat_frame_mitre_of_unequal_widths_is_refused():
+    _check(_frame(lambda a, b: wood.mitre(a, b), rail_w=40.0, stile_w=30.0),  # frame unequal
+           "# frame unequal", "a mitre of rail 40mm and stile 30mm across the corner is not at 45deg: make both "
+                              "members the same width, or use a different joint (wood.rebate)")
+
+
+def test_a_flat_frame_butt_shortens_by_the_other_members_width():
+    _check(_frame(lambda a, b: wood.butt(a, b), rail_w=30.0, stile_w=40.0),  # frame butt
+           "# frame butt", "rail and stile overlap: a butt joint has them touch; shorten rail by 40mm, or use rebate "
+                           "or finger_joint")
+
+
+def test_fingers_run_along_the_corner_edge_9_and_40mm_boards():
+    """9 and 40mm boards 30mm tall: the overlap is 40 x 9 x 30mm, longest
+    across the corner; the fingers stack up the 30mm corner edge, 3 of them
+    (30 / 9 = 3.3), 10mm each: front loses the middle one, left the two at
+    the ends."""
+    result = build(_corner(lambda a, b: wood.finger_joint(a, b), t_a=9.0, t_b=40.0, height=30.0))
+    assert result.ok, str(result)
+    assert measure(result, "joined.front.volume")["value"]["value"] == pytest.approx(
+        100 * 9 * 30 - 40 * 9 * 10, rel=1e-9)
+    assert measure(result, "joined.left.volume")["value"]["value"] == pytest.approx(
+        50 * 40 * 30 - 2 * 40 * 9 * 10, rel=1e-9)
+    box = measure(result, "bbox(joined.j_front)")["value"]
+    assert [box["min"][2]["value"], box["max"][2]["value"]] == pytest.approx([10, 20], abs=1e-6)
+
+
+def test_fingers_run_along_the_corner_edge_12_and_25mm_boards():
+    """12 and 25mm boards 20mm tall: 20 / 12 is 1.7, the nearest odd count
+    1, refused; fingers=3 gives three 6.67mm fingers up the 20mm edge."""
+    _check(_corner(lambda a, b: wood.finger_joint(a, b), t_a=12.0, t_b=25.0, height=20.0),  # finger 12/25
+           "# finger 12/25", "a 20mm-wide joint at 12mm fingers gives 1: use wood.rebate")
+    result = build(_corner(lambda a, b: wood.finger_joint(a, b, fingers=3), t_a=12.0, t_b=25.0, height=20.0))
+    assert result.ok, str(result)
+    slab = 20 / 3
+    assert measure(result, "joined.front.volume")["value"]["value"] == pytest.approx(
+        100 * 12 * 20 - 25 * 12 * slab, rel=1e-9)
+    assert measure(result, "joined.left.volume")["value"]["value"] == pytest.approx(
+        50 * 25 * 20 - 2 * 25 * 12 * slab, rel=1e-9)
+
+
+def _intervals(solid, x: float, y: float, top: float) -> list[tuple[float, float]]:
+    """The z intervals of `solid` on the vertical line at (x, y): its common
+    with a 0.02mm square probe, piece by piece."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+
+    probe = BRepPrimAPI_MakeBox(gp_Pnt(x - 0.01, y - 0.01, -1.0), gp_Pnt(x + 0.01, y + 0.01, top + 1.0)).Shape()
+    common = BRepAlgoAPI_Common(solid, probe).Shape()
+    explorer, out = TopExp_Explorer(common, TopAbs_SOLID), []
+    while explorer.More():
+        b = _bounds(explorer.Current())
+        out.append((b[2], b[5]))
+        explorer.Next()
+    return sorted(out)
+
+
+def test_finger_clearance_is_the_gap_on_each_flank(tmp_path):
+    """clearance=0.2mm on 5 fingers of 20mm: measured up the middle of the
+    corner block (x -45.5, y 0), each finger of front and the next of left
+    are 0.2mm apart."""
+    result = build(_corner(lambda a, b: wood.finger_joint(a, b, fingers=5, clearance=0.2 * mm)))
+    assert result.ok, str(result)
+    front = _intervals(_solid(result, "joined.front", tmp_path / "f"), -45.5, 0.0, 100.0)
+    left = _intervals(_solid(result, "joined.left", tmp_path / "l"), -45.5, 0.0, 100.0)
+    assert front == pytest.approx([(0, 19.9), (40.1, 59.9), (80.1, 100)], abs=1e-6)
+    assert left == pytest.approx([(20.1, 39.9), (60.1, 79.9)], abs=1e-6)
+    flanks = sorted(front + left)
+    gaps = [b[0] - a[1] for a, b in zip(flanks, flanks[1:])]
+    assert gaps == pytest.approx([0.2] * 4, abs=1e-6)
+
+
+def test_finger_joint_corner_refusals_carry_a_fix():
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            self.left = Plank(length=50 * mm, height=80 * mm).at(-45.5 * mm, 20.5 * mm, 0 * mm, turn=90 * deg)
+            self.j = wood.finger_joint(self.front, self.left)  # finger heights
+
+    _check(Joined(), "# finger heights", "meeting(front, left) is not a corner: front runs past the overlap at +x, +z "
+                                         "and left at +y (in front's axes), so their heights or ends differ; a finger "
+                                         "joint needs both boards to end level along the corner: make them the same "
+                                         "height and line up their ends")
+
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            # left reaches y -0.5..49.5: it covers only 5mm of front's 9mm
+            self.left = Plank(length=50 * mm).at(-45.5 * mm, 24.5 * mm, 0 * mm, turn=90 * deg)
+            self.j = wood.finger_joint(self.front, self.left)  # finger partial
+
+    _check(Joined(), "# finger partial", "meeting(front, left) is not a corner: left overlaps only 5mm of front's "
+                                          "9mm across the corner (a partial overlap); a finger joint needs the boards "
+                                          "to overlap by each other's full thickness: move left so it covers all 9mm "
+                                          "of front")
+
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            self.left = Plank(length=50 * mm).at(-65 * mm, 0 * mm, 0 * mm)  # x -90..-40: in line, 10mm overlap
+            self.j = wood.finger_joint(self.front, self.left)  # finger splice
+
+    _check(Joined(), "# finger splice", "meeting(front, left) is not a corner: front and left lie in line (a splice); "
+                                        "a finger joint joins two boards at a corner: turn left 90deg to front")
+
+
+def test_boards_not_square_are_refused():
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank()
+            self.left = Plank(length=50 * mm).at(-40 * mm, 20 * mm, 0 * mm, turn=60 * deg)
+            self.j = wood.finger_joint(self.front, self.left)  # finger 60deg
+
+    _check(Joined(), "# finger 60deg", "front and left meet at 60deg; the wood kit's joints need a square corner: "
+                                       "turn left to a multiple of 90deg to front, or write the joint out with "
+                                       "meeting() and Cut")
+
+
+def test_rebate_boundaries_and_one_edge():
+    _check(_rebated(lambda a, b: wood.rebate(a, b), depth=12.1),  # rebate just over
+           "# rebate just over", "a rebate deeper than 2/3 of front's thickness weakens it (12.1mm in 18mm); typical "
+                                 "is half, 9mm (wood.rebate_depth)")
+    result = build(_rebated(lambda a, b: wood.rebate(a, b), depth=12.0))  # exactly 2/3: allowed
+    assert result.ok, str(result)
+
+    class Joined(Assembly):
+        def build(self):
+            self.front = Plank(length=50 * mm, thickness=18 * mm)
+            # left lies on front's whole inner face, 9mm into it: y 0..18
+            self.left = Plank(length=50 * mm, thickness=18 * mm).at(0 * mm, 9 * mm, 0 * mm)
+            self.j = wood.rebate(self.front, self.left)  # rebate faced
+
+    _check(Joined(), "# rebate faced", "the overlap is not along one edge of front (it lies on its faces +x, -x, +y, "
+                                      "+z, -z): a rebate is a step on one edge; move left so it overlaps one edge of "
+                                      "front only")
+
+
+def test_a_dado_at_the_end_of_the_side_is_a_rebate():
+    class Joined(Assembly):
+        def build(self):
+            self.side = Plank(thickness=18 * mm, height=200 * mm)
+            self.shelf = Panel().at(0 * mm, (9 - 6 + 40) * mm, 182 * mm)  # at the top: z 182..200, 6mm in
+            self.j = wood.dado(self.side, self.shelf)  # dado at end
+
+    _check(Joined(), "# dado at end", "shelf sits at the end of side (the overlap lies on its faces +y, +z), not in "
+                                      "its face: a housing at the end is a rebate; use wood.rebate, or move shelf in "
+                                      "from side's end")

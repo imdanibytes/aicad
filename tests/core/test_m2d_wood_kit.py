@@ -42,19 +42,22 @@ def test_finger_joint_records_a_meeting_and_two_slab_cuts():
     target, tool = _cut_parts(asm.j_front)
     assert target == "front" and isinstance(tool, RegionRef) and tool.meeting is asm.j_meeting
     assert tool.kind == "slabs" and tool.select == slice(1, None, 2)
-    assert tool.pattern.count is None and tool.pattern.odd is True
+    assert tool.pattern.count is None and tool.pattern.odd is True and tool.pattern.along == "edge"
     target, tool = _cut_parts(asm.j_left)
     assert target == "left" and tool.select == slice(0, None, 2)
     assert asm.j_front.clearance == 0 and asm.j_left.clearance == 0
-    assert asm.j_front.code() == "self.j_front = Cut(self.front, by=self.j_meeting.slabs(odd=True)[1::2])"
+    assert asm.j_front.code() == ("self.j_front = Cut(self.front, by=self.j_meeting.slabs(along=\"edge\", "
+                                  "odd=True)[1::2])")
 
 
 def test_fingers_and_clearance_pass_through():
     asm = _joined(lambda a, b: wood.finger_joint(a, b, fingers=5, clearance=0.1 * mm))
     _, tool = _cut_parts(asm.j_front)
     assert tool.pattern.count == 5 and tool.pattern.odd is False
-    assert asm.j_front.clearance == pytest.approx(0.1) and asm.j_left.clearance == pytest.approx(0.1)
-    assert asm.j_left.code() == "self.j_left = Cut(self.left, by=self.j_meeting.slabs(5)[0::2], clearance=0.1 * mm)"
+    # clearance is the gap per flank: each board's cut grows its slabs by half of it
+    assert asm.j_front.clearance == pytest.approx(0.05) and asm.j_left.clearance == pytest.approx(0.05)
+    assert asm.j_left.code() == ("self.j_left = Cut(self.left, by=self.j_meeting.slabs(5, along=\"edge\")[0::2], "
+                                 "clearance=0.05 * mm)")
 
 
 @pytest.mark.parametrize("kind", ["rebate", "dado"])

@@ -322,6 +322,12 @@ class RegionInfo:
     volume: float
     area: float
     meet: str = "other"
+    a_rest: tuple[str, ...] = ()
+    b_rest: tuple[str, ...] = ()
+    a_extents: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    b_extents: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    square: bool = True
+    angle: float = 0.0
 
 
 @dataclass(eq=False)
@@ -420,7 +426,9 @@ class Meeting(Feature):
         """The region cut into `count` equal slabs along `along` (spec M2d
         §2): `along` defaults to the axis of the region's longest extent
         (`"+x"` ... `"-z"`, in `a`'s axes; a minus starts slab 0 at the far
-        end); `pitch` to its smallest extent; `count` to `max(1,
+        end); `"edge"` is the axis of a corner's edge, the one along which
+        both parts' rests run (a finger joint's fingers stack along it; only
+        a corner has one); `pitch` to its smallest extent; `count` to `max(1,
         round(L / pitch))`, and with `odd=True` an even count becomes the
         nearer odd number to `L / pitch` (a tie goes up), at least 3. Slab
         `i` lies between `i·L/n` and `(i+1)·L/n`. Index it: `[1::2]`."""
@@ -436,10 +444,11 @@ class Meeting(Feature):
             gap = to_mm(pitch, "slabs pitch", source)
             if not gap > 0:
                 raise _refuse(self, f"slabs(pitch={value_text(pitch)}): pitch must be more than 0mm", source)
-        if along is not None and along not in DIRECTIONS:
+        if along is not None and along not in DIRECTIONS and along != "edge":
             names = ", ".join(f'"{d}"' for d in DIRECTIONS)
             raise _refuse(self, f"slabs(along={value_text(along)}): along is one of {names} (in "
-                                f"{self.a.name if self.a is not None else 'a'}'s axes)", source)
+                                f"{self.a.name if self.a is not None else 'a'}'s axes), or \"edge\" (a corner's "
+                                f"edge)", source)
         if not isinstance(odd, bool):
             raise _refuse(self, f"slabs(odd={value_text(odd)}): odd is True or False", source)
         if odd and count is not None and count % 2 == 0:
@@ -472,20 +481,26 @@ def _round_half_up(x: float) -> int:
     return int(math.floor(x + 0.5))
 
 
+def odd_count(length: float, pitch: float) -> int:
+    """The odd number nearest `length / pitch` (a tie going up), at least 1,
+    before `slab_count`'s floor of 3: a finger joint's gate reads it."""
+    x = length / pitch
+    n = max(1, _round_half_up(x))
+    if n % 2 == 0:
+        lo, hi = n - 1, n + 1
+        n = lo if x - lo < hi - x - 1e-12 else hi
+    return n
+
+
 def slab_count(length: float, pitch: float, count: int | None, odd: bool) -> int:
     """The number of slabs (spec M2d §2): `count`, else `max(1, round(length
     / pitch))`, made odd with `odd` (the nearer odd number, a tie going up,
     at least 3)."""
     if count is not None:
         return count
-    x = length / pitch
-    n = max(1, _round_half_up(x))
     if odd:
-        if n % 2 == 0:
-            lo, hi = n - 1, n + 1
-            n = lo if x - lo < hi - x - 1e-12 else hi
-        n = max(n, 3)
-    return n
+        return max(odd_count(length, pitch), 3)
+    return max(1, _round_half_up(length / pitch))
 
 
 class RegionPattern:

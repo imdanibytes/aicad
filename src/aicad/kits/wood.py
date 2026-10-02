@@ -29,7 +29,9 @@ aicad checks only the geometry each rule names; glue, grain direction and
 fixings are not checked.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.core.boolean import Cut, Meeting, RegionInfo, slab_count
+import math
+
+from aicad.core.boolean import Cut, Meeting, RegionInfo, odd_count
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
 from aicad.core.units import Quantity, mm, require, to_mm, value_text
@@ -76,28 +78,110 @@ def groove_depth(t: Quantity) -> Quantity:
 
 # --- the rules (each returns the refusal, or None) ----------------------------------------------------
 
+_AXES = "xyz"
 
-def _not_a_corner(a: str, b: str, info: RegionInfo) -> str | None:
+
+def _axis(face: str) -> int:
+    return _AXES.index(face[1])
+
+
+def _opposite(faces) -> bool:
+    return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
+
+
+def _deg(value: float) -> str:
+    return f"{round(float(value), 6) + 0.0:g}deg"
+
+
+def _area(value: float) -> str:
+    return f"{round(float(value), 6) + 0.0:g}mm²"
+
+
+def _square(a: str, b: str, info: RegionInfo) -> str | None:
+    """Every joint of the kit is between boards square to each other."""
+    if info.square:
+        return None
+    return (f"{a} and {b} meet at {_deg(info.angle)}; the wood kit's joints need a square corner: turn {b} to a "
+            f"multiple of 90deg to {a}, or write the joint out with meeting() and Cut")
+
+
+def _normal_axis(info: RegionInfo) -> int:
+    """A contact's plane lies across this axis (its region's thinnest)."""
+    return min(range(3), key=lambda i: info.extents[i])
+
+
+def _corner_contact(joint: str, a: str, b: str, info: RegionInfo) -> str:
+    """The refusal of a corner joint (finger joint, mitre) between boards
+    that only touch: which board's end sits on the other's face, and how
+    far to lengthen it (the other board's extent across the contact)."""
+    lead = f"{a} and {b} only touch: a {joint} needs the boards to overlap at the corner by each other's thickness"
+    a_end, b_end = not info.a_rest, not info.b_rest
+    if a_end and b_end:
+        return (f"{a} and {b} only touch, end to end: a {joint} joins two boards at a corner; turn {b} 90deg to "
+                f"{a}, so one board's end overlaps the other by its thickness")
+    if not a_end and not b_end:
+        return f"{lead}; move them so one board's end overlaps the other by its thickness"
+    end, face, face_rest = (a, b, info.b_rest) if a_end else (b, a, info.a_rest)
+    if _opposite(face_rest):
+        return (f"{end}'s end sits in the middle of {face}'s face (a tee): a {joint} joins two boards at a corner; "
+                f"move {end} to {face}'s end, or use wood.dado")
+    amount = (info.b_extents if a_end else info.a_extents)[_normal_axis(info)]
+    return f"{lead}; lengthen {end} by {_q(amount)}"
+
+
+def _not_a_corner(joint: str, a: str, b: str, info: RegionInfo) -> str | None:
+    """None for an overlap at a corner (each board's rest beyond one face of
+    the overlap, the two faces adjacent); else what is wrong, and the fix."""
     if info.corner:
         return None
-    how = "meet in a tee" if info.meet == "tee" else "do not meet at a corner (each board's rest on one side of " \
-                                                       "the overlap, the two sides adjacent)"
-    return f"meeting({a}, {b}) is not a corner: {a} and {b} {how}"
+    head = f"meeting({a}, {b}) is not a corner"
+    ra, rb = info.a_rest, info.b_rest
+    if _opposite(ra) or _opposite(rb):
+        inside, through = (b, a) if _opposite(ra) else (a, b)
+        return (f"{head}: {a} and {b} meet in a tee; a {joint} joins two boards at a corner: move {inside} to "
+                f"{through}'s end, or use wood.dado")
+    if not ra or not rb:
+        inside, other = (a, b) if not ra else (b, a)
+        return (f"{head}: {inside} does not run past the overlap (it lies within {other}); move {inside} so its "
+                f"end overlaps {other}'s end by {other}'s thickness")
+    if len(ra) == 1 and len(rb) == 1 and ra[0][1] == rb[0][1]:
+        how = "lie in line (a splice)" if ra[0] != rb[0] else "lie side by side"
+        return f"{head}: {a} and {b} {how}; a {joint} joins two boards at a corner: turn {b} 90deg to {a}"
+    for fa in ra:
+        for fb in rb:
+            if fa[1] == fb[1] and fa[0] != fb[0]:
+                i = _axis(fa)
+                short, over, full = (a, b, info.a_extents[i]) if len(ra) > 1 else (b, a, info.b_extents[i])
+                return (f"{head}: {over} overlaps only {_q(info.extents[i])} of {short}'s {_q(full)} across the "
+                        f"corner (a partial overlap); a {joint} needs the boards to overlap by each other's full "
+                        f"thickness: move {over} so it covers all {_q(full)} of {short}")
+    return (f"{head}: {a} runs past the overlap at {', '.join(ra)} and {b} at {', '.join(rb)} (in {a}'s axes), so "
+            f"their heights or ends differ; a {joint} needs both boards to end level along the corner: make them the "
+            f"same height and line up their ends")
+
+
+def _edge_axis(info: RegionInfo) -> int:
+    """A corner's edge: the axis neither rest's face lies across."""
+    return 3 - _axis(info.a_rest[0]) - _axis(info.b_rest[0])
 
 
 def _finger_rule(a: str, b: str, fingers: int | None):
     def rule(info: RegionInfo) -> str | None:
-        if info.kind == "contact":
-            return (f"{a} and {b} only touch: a finger joint needs the boards to overlap at the corner by each "
-                    f"other's thickness; lengthen {a} by {_q(info.b_thickness)}")
-        refused = _not_a_corner(a, b, info)
+        refused = _square(a, b, info)
         if refused:
             return refused
-        width, pitch = max(info.extents), min(info.extents)
-        n = fingers if fingers is not None else slab_count(width, pitch, None, False)
-        if n < 3:
-            if fingers is not None:
+        if info.kind == "contact":
+            return _corner_contact("finger joint", a, b, info)
+        refused = _not_a_corner("finger joint", a, b, info)
+        if refused:
+            return refused
+        if fingers is not None:
+            if fingers < 3:
                 return f"fingers={fingers} is fewer than 3: a finger joint needs at least 3; use wood.rebate"
+            return None
+        width, pitch = info.extents[_edge_axis(info)], min(info.extents)
+        n = odd_count(width, pitch)  # the cut's count, before its floor of 3
+        if n < 3:
             return f"a {_q(width)}-wide joint at {_q(pitch)} fingers gives {n}: use wood.rebate"
         return None
     return rule
@@ -112,6 +196,9 @@ def _side_faces(info: RegionInfo) -> list[str]:
 
 def _rebate_rule(a: str, b: str):
     def rule(info: RegionInfo) -> str | None:
+        refused = _square(a, b, info)
+        if refused:
+            return refused
         if info.kind == "contact":
             return (f"{a} and {b} only touch: a rebate needs {b} to overlap {a} by the rebate's depth; overlap them "
                     f"by wood.rebate_depth({_q(info.a_thickness)}) = {_q(info.a_thickness / 2)}")
@@ -127,13 +214,16 @@ def _rebate_rule(a: str, b: str):
             return f"this is a housing in the face of {a}: use wood.dado"
         if len(sides) != 2 or sides[0][1] == sides[1][1]:
             return (f"the overlap is not along one edge of {a} (it lies on its faces {', '.join(info.a_faces)}): "
-                    f"a rebate is a step on one edge")
+                    f"a rebate is a step on one edge; move {b} so it overlaps one edge of {a} only")
         return None
     return rule
 
 
 def _housing_rule(kind: str, a: str, b: str):
     def rule(info: RegionInfo) -> str | None:
+        refused = _square(a, b, info)
+        if refused:
+            return refused
         t, d = info.a_thickness, info.depth
         if info.kind == "contact":
             return (f"{a} and {b} only touch: a {kind} needs {b} to sit in {a} by the {kind}'s depth; overlap them "
@@ -141,45 +231,69 @@ def _housing_rule(kind: str, a: str, b: str):
         if d > t / 2 + _EPS:
             return (f"a {kind} deeper than half the {a} weakens it ({_q(d)} in {_q(t)}); typical is a third, "
                     f"{_q(t / 3)} in {_q(t)}")
+        sides = _side_faces(info)
+        if kind == "dado" and len(sides) == 2 and sides[0][1] != sides[1][1]:
+            return (f"{b} sits at the end of {a} (the overlap lies on its faces {', '.join(sides)}), not in its "
+                    f"face: a housing at the end is a rebate; use wood.rebate, or move {b} in from {a}'s end")
         return None
     return rule
 
 
 def _mitre_rule(a: str, b: str):
     def rule(info: RegionInfo) -> str | None:
-        if info.kind == "contact":
-            return (f"{a} and {b} only touch: a mitre needs the boards to overlap at the corner by each other's "
-                    f"thickness; lengthen {a} by {_q(info.b_thickness)}")
-        refused = _not_a_corner(a, b, info)
+        refused = _square(a, b, info)
         if refused:
             return refused
-        if abs(info.a_thickness - info.b_thickness) > _EPS:
-            return (f"a mitre of {_q(info.a_thickness)} and {_q(info.b_thickness)} boards is not at 45deg: "
-                    f"use wood.rebate")
+        if info.kind == "contact":
+            return _corner_contact("mitre", a, b, info)
+        refused = _not_a_corner("mitre", a, b, info)
+        if refused:
+            return refused
+        # The cross-section across the corner edge: along b's rest it spans a's width, along a's rest b's.
+        wa, wb = info.extents[_axis(info.b_rest[0])], info.extents[_axis(info.a_rest[0])]
+        if abs(wa - wb) > _EPS:
+            word = "thickness" if (abs(wa - info.a_thickness) <= _EPS and abs(wb - info.b_thickness) <= _EPS) \
+                else "width"
+            return (f"a mitre of {a} {_q(wa)} and {b} {_q(wb)} across the corner is not at 45deg: make both "
+                    f"members the same {word}, or use a different joint (wood.rebate)")
         return None
     return rule
 
 
+_BUTT_SHARE = 0.5  # typical: an end bears on the other board over at least half its area
+
+
 def _butt_rule(a: str, b: str):
     def rule(info: RegionInfo) -> str | None:
-        if info.kind != "overlap":
-            return None
-        return (f"{a} and {b} overlap: a butt joint has them touch; shorten {a} by {_q(_shortening(info))}, or use "
-                f"rebate or finger_joint")
+        refused = _square(a, b, info)
+        if refused:
+            return refused
+        if info.kind == "overlap":
+            shorter = _shortening(info, a, b)
+            fix = (f"shorten {shorter[0]} by {_q(shorter[1])}" if shorter is not None
+                   else "move them apart until they only touch")
+            return f"{a} and {b} overlap: a butt joint has them touch; {fix}, or use rebate or finger_joint"
+        n = _normal_axis(info)
+        a_face = math.prod(e for i, e in enumerate(info.a_extents) if i != n)
+        b_face = math.prod(e for i, e in enumerate(info.b_extents) if i != n)
+        end, other, face = (a, b, a_face) if a_face <= b_face else (b, a, b_face)
+        if info.area < _BUTT_SHARE * face - _EPS:
+            return (f"{a} and {b} touch over {_area(info.area)}, {round(100 * info.area / face):g}% of {end}'s end "
+                    f"({_area(face)}): a butt joint needs the end to bear on the other board over at least half its "
+                    f"area (typical); move {end} so its end sits on {other}")
+        return None
     return rule
 
 
-def _shortening(info: RegionInfo) -> float:
-    """How far `a` reaches into `b`: the region's extent along an axis of
-    `a` on which it lies at one end only (not across `along`, preferring
-    one that is not `a`'s thickness); else its depth."""
-    axes = "xyz"
-    ends = [ax for ax in axes if ax != info.along[1]
-            and (f"+{ax}" in info.a_faces) != (f"-{ax}" in info.a_faces)]
-    if not ends:
-        return info.depth
-    best = [ax for ax in ends if abs(info.extents[axes.index(ax)] - info.depth) > _EPS] or ends
-    return info.extents[axes.index(best[0])]
+def _shortening(info: RegionInfo, a: str, b: str) -> tuple[str, float] | None:
+    """`(board, by)`: shortening which board by how much makes the two only
+    touch. A board whose rest runs past the overlap on one side only has its
+    end in it: shorten it by the overlap's extent along that side's axis
+    (`a` first). None when neither does."""
+    for name, rest in ((a, info.a_rest), (b, info.b_rest)):
+        if len(rest) == 1:
+            return name, info.extents[_axis(rest[0])]
+    return None
 
 
 # --- the joints ------------------------------------------------------------------------------------------
@@ -196,18 +310,28 @@ def _clearance(clearance: Quantity, call: str, source: str | None) -> float:
 def finger_joint(a: Part, b: Part, *, fingers: int | None = None, clearance: Quantity = 0 * mm,
                  reason: str | None = None) -> KitJoint:
     """A finger (box) joint at the corner where `a` and `b` overlap: the
-    overlap cut into an odd number of slabs along its length, about as wide
-    as the thinner board is thick (`fingers=` overrides the count); `a`
-    keeps the even slabs (both ends), `b` the odd ones. `clearance` grows
-    every slab by that much on each face.
+    overlap cut into an odd number of slabs along the corner's edge
+    (`slabs(along="edge")`), about as wide as the thinner board is thick
+    (`fingers=` overrides the count); `a` keeps the even slabs (both ends),
+    `b` the odd ones.
+
+    `clearance` is the gap on each flank, between a finger and the side of
+    its socket: each board's cut grows its slabs by half of it on every
+    face, so the two halves add up to `clearance` per flank (and leave
+    half of it at the bottom of each socket). A positive clearance only
+    (cuts cannot add material).
 
     When: a box corner cut on a table saw with a jig, the strongest easy
     corner (a large long-grain glue area); typical in solid wood and
     plywood. Size the boards so they overlap at the corner by each other's
     thickness.
 
-    Refused (`bad-joinery`): boards that only touch; an overlap that is not
-    a corner (a tee); fewer than 3 fingers (use `rebate`)."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    only touch (lengthen the board whose end is at the corner by the
+    other's thickness); an overlap that is not a corner (a tee, a splice,
+    a partial overlap, heights that differ); fewer than 3 fingers along
+    the corner's edge (the nearest odd count, as the cut counts them; use
+    `rebate`)."""
     source = caller_source()
     check_call("wood.finger_joint", a, b, reason, source)
     if fingers is not None and (isinstance(fingers, bool) or not isinstance(fingers, int) or fingers < 1):
@@ -215,9 +339,9 @@ def finger_joint(a: Part, b: Part, *, fingers: int | None = None, clearance: Qua
                          code="bad-feature-args", source=source)
     gap = _clearance(clearance, "wood.finger_joint", source)
     m = Meeting(a, b, rule=_finger_rule(a.name, b.name, fingers))
-    slabs = m.slabs(fingers, odd=fingers is None)
-    cut_a = Cut(a, by=slabs[1::2], clearance=gap * mm)
-    cut_b = Cut(b, by=slabs[0::2], clearance=gap * mm)
+    slabs = m.slabs(fingers, along="edge", odd=fingers is None)
+    cut_a = Cut(a, by=slabs[1::2], clearance=gap / 2 * mm)  # each flank of a finger and its socket: gap/2 + gap/2
+    cut_b = Cut(b, by=slabs[0::2], clearance=gap / 2 * mm)
     return KitJoint("wood.finger_joint", reason, {"meeting": m, role_of(a): cut_a, role_of(b): cut_b}, source,
                     {"a": a.name, "b": b.name, "fingers": fingers, "clearance": gap * mm})
 
@@ -231,9 +355,10 @@ def rebate(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     When: a box corner made with hand tools or in plywood (glued, plus pins);
     the back panel of a carcass, in a rebate on the sides' back edges.
 
-    Refused (`bad-joinery`): boards that only touch; a rebate deeper than
-    2/3 of `a`'s thickness, or through it; an overlap that is not on two
-    adjacent faces of `a` (a housing in its face is `wood.dado`)."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    only touch; a rebate deeper than 2/3 of `a`'s thickness, or through
+    it; an overlap that is not on two adjacent faces of `a` (a housing in
+    its face is `wood.dado`)."""
     source = caller_source()
     check_call("wood.rebate", a, b, reason, source)
     m = Meeting(a, b, rule=_rebate_rule(a.name, b.name))
@@ -250,8 +375,9 @@ def dado(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     When: a fixed shelf in a bookcase or cabinet side, the default; a
     plain butt with nails is not enough for a loaded shelf.
 
-    Refused (`bad-joinery`): boards that only touch; a dado deeper than half
-    of `a`'s thickness."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    only touch; a dado deeper than half of `a`'s thickness; a housing at
+    `a`'s end (the overlap on two adjacent faces of `a`: a rebate)."""
     source = caller_source()
     check_call("wood.dado", a, b, reason, source)
     m = Meeting(a, b, rule=_housing_rule("dado", a.name, b.name))
@@ -262,14 +388,15 @@ def dado(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
 def groove(a: Part, b: Part, *, clearance: Quantity = 0 * mm, reason: str | None = None) -> KitJoint:
     """A groove in `a` (a wall) that `b` (a bottom, a panel, a sliding
     lid's tongue) sits in, cut where they overlap, grown by `clearance` on
-    every face (a sliding lid: 0.1 to 0.25mm, so it does not jam). Size `b`
+    every face: `clearance` is the gap on each face of the tongue, since
+    only `a` is cut (a sliding lid: 0.1 to 0.25mm, so it does not jam). Size `b`
     to reach `wood.groove_depth(t)` into the wall (a third of it).
 
     When: a box bottom (6mm plywood, about 6mm up from the bottom edge, in
     all four walls, unglued); a sliding lid; a panel in a frame.
 
-    Refused (`bad-joinery`): boards that only touch; a groove deeper than
-    half of `a`'s thickness."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    only touch; a groove deeper than half of `a`'s thickness."""
     source = caller_source()
     check_call("wood.groove", a, b, reason, source)
     gap = _clearance(clearance, "wood.groove", source)
@@ -287,8 +414,11 @@ def mitre(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     plain, it is weak (end grain to end grain): add splines or keys. In
     veneered plywood a slightly-off mitre shows the core.
 
-    Refused (`bad-joinery`): boards that only touch; an overlap that is not
-    a corner; boards of unequal thickness (not 45deg: use `rebate`)."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    only touch; an overlap that is not a corner; members unequal across
+    the corner, measured on the cross-section square to the corner's edge
+    (the boards' thicknesses in a box corner, the members' widths in a
+    flat picture frame): not 45deg, use `rebate` or make them equal."""
     source = caller_source()
     check_call("wood.mitre", a, b, reason, source)
     m = Meeting(a, b, rule=_mitre_rule(a.name, b.name))
@@ -305,7 +435,11 @@ def butt(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     unloaded; never a plain glued butt for a box corner (end grain does not
     glue) or a loaded shelf.
 
-    Refused (`bad-joinery`): boards that overlap."""
+    Refused (`bad-joinery`): boards not square to each other; boards that
+    overlap (shorten the board whose end is in the overlap); a contact
+    over less than half of the smaller face on the contact plane (the
+    end's; typical: an end bears on the other board over at least half
+    its area)."""
     source = caller_source()
     check_call("wood.butt", a, b, reason, source)
     m = Meeting(a, b, rule=_butt_rule(a.name, b.name))

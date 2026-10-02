@@ -72,8 +72,8 @@ MEETING_NOTE = ("where two direct children meet, from their own placed bodies: t
 REGIONS = (
     ("m (the meeting)", "the whole overlap: Cut(a, by=self.m); faces cut_by[m]"),
     ("m.slabs(count=None, *, pitch=None, along=None, odd=False)[i | a:b:c]",
-     "slabs along the longest axis (or along), pitch the smallest extent, count round(L/pitch) (odd: the nearer odd "
-     "count, at least 3); faces cut_by[m.slabs]"),
+     "slabs along the longest axis (or along; along=\"edge\" is a corner's edge), pitch the smallest extent, count "
+     "round(L/pitch) (odd: the nearer odd count, at least 3); faces cut_by[m.slabs]"),
     ("m.half(toward=part)", "the half of a corner's overlap next to toward's rest, split on the diagonal (a mitre); "
      "faces cut_by[m.half]"),
 )
@@ -82,13 +82,16 @@ KIT_HEAD = ("Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger
             "reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix)")
 KIT_FUNCTIONS = (
     ("wood.finger_joint(a, b, *, fingers=None, clearance=0mm, reason=None)",
-     "a box corner: odd slabs about a board thick; needs a corner overlap and at least 3 fingers"),
+     "a box corner: odd slabs about a board thick, up the corner's edge; needs a square corner overlap and at least "
+     "3 fingers; clearance is the gap per flank"),
     ("wood.rebate(a, b, *, reason=None)", "a step on one edge of a, as deep as b overlaps it (typical t/2, at most "
      "2/3 of a's thickness)"),
-    ("wood.dado(a, b, *, reason=None)", "a shelf housed across a side (typical t/3, at most t/2)"),
-    ("wood.groove(a, b, *, clearance=0mm, reason=None)", "a bottom or panel in a wall (typical t/3, at most t/2)"),
-    ("wood.mitre(a, b, *, reason=None)", "a corner split on its diagonal; equal thicknesses"),
-    ("wood.butt(a, b, *, reason=None)", "boards that touch; nothing is cut (the choice, named)"),
+    ("wood.dado(a, b, *, reason=None)", "a shelf housed across a side, not at its end (typical t/3, at most t/2)"),
+    ("wood.groove(a, b, *, clearance=0mm, reason=None)", "a bottom or panel in a wall (typical t/3, at most t/2); "
+     "clearance is the gap per face"),
+    ("wood.mitre(a, b, *, reason=None)", "a corner split on its diagonal; members equal across the corner"),
+    ("wood.butt(a, b, *, reason=None)", "boards that touch, the end over at least half its area; nothing is cut (the "
+     "choice, named)"),
     ("wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)", "the typical depths: t/2, t/3, t/3"),
 )
 

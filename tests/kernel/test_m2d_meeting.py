@@ -281,3 +281,115 @@ def test_a_region_cut_is_cached_and_its_inputs_miss():
     front = moved.built.children["front"]
     assert vol(front.body.shape) == pytest.approx(100 * 9 * 100 - 2 * 9 * 9 * 20, rel=REL)
     assert measure(moved, "bbox(fingered.c_front)")["value"]["min"][0]["value"] == pytest.approx(-49, abs=1e-6)
+
+
+# --- fix round 1 -----------------------------------------------------------------------------------------
+
+
+class NubbedSide(Part):
+    """`Side` with a nub `nub` x `nub` x 1mm on its top, over the corner block
+    (side's local y -25..-16 is the block's -4.5..4.5)."""
+
+    nub: Length = 0.5 * mm
+
+    def build(self):
+        self.base = Box(9 * mm, 50 * mm, 100 * mm)
+        self.cap = Box(self.nub, self.nub, 1 * mm).at(0 * mm, -20.5 * mm, 100 * mm)
+
+
+@pytest.mark.parametrize("nub, rest", [(0.5, ("+y",)), (3.0, ("+y", "+z"))])
+def test_a_rest_touches_a_face_over_more_than_one_percent(nub, rest):
+    """The block's top face is 81mm²: a 0.5mm nub over it is 0.3% (not a
+    rest), a 3mm nub 11% (a rest: side runs past the top)."""
+
+    class Nubbed(Assembly):
+        def build(self):
+            self.front = Board()
+            self.side = NubbedSide(nub=nub * mm).at(-45.5 * mm, 20.5 * mm, 0 * mm)
+            self.m = meeting(self.front, self.side)
+
+    asm = Nubbed()
+    info = meeting_result(evaluate(asm), asm.m).info
+    assert info.b_rest == rest and info.a_rest == ("+x",)
+    assert info.corner is (len(rest) == 1)
+
+
+def test_rests_extents_and_squareness():
+    asm = Corner()
+    info = meeting_result(evaluate(asm), asm.m).info
+    assert info.a_rest == ("+x",) and info.b_rest == ("+y",)
+    assert info.a_extents == pytest.approx((100, 9, 100)) and info.b_extents == pytest.approx((9, 50, 100))
+    assert info.square is True and info.angle == 0
+    butted = Butted()
+    info = meeting_result(evaluate(butted), butted.m).info
+    # front's end sits on side's face: front runs past the contact nowhere across its edges, side at +y
+    assert info.kind == "contact" and info.a_rest == () and info.b_rest == ("+y",)
+
+
+def test_a_turned_part_is_not_square_and_has_its_angle():
+    class Turned60(Assembly):
+        def build(self):
+            self.front = Board()
+            self.side = Side().at(-40 * mm, 20 * mm, 0 * mm, turn=30 * deg)
+            self.m = meeting(self.front, self.side)
+
+    asm = Turned60()
+    info = meeting_result(evaluate(asm), asm.m).info
+    assert info.square is False and info.angle == pytest.approx(30)
+
+
+def test_parts_touching_only_along_an_edge():
+    class Edged(Assembly):
+        def build(self):
+            self.front = Board()
+            self.side = Side().at(54.5 * mm, 29.5 * mm, 0 * mm)  # x 50..59, y 4.5..54.5: front's +x, +y edge
+            self.m = meeting(self.front, self.side)
+
+    with pytest.raises(AicadError) as info:
+        evaluate(Edged())
+    err = info.value
+    assert err.code == "reference-cardinality"
+    assert err.message == ("meeting(front, side): front and side touch only along an edge or a curve (no shared "
+                           "face, no overlap): a meeting needs them to overlap or share a face; move one so they share "
+                           "a face or overlap"), err.message
+
+
+def test_slabs_along_the_edge():
+    """A corner 40mm across (side 40mm thick), 30mm tall: the longest extent
+    is across the corner (x), the edge runs along z."""
+
+    class Thick(Assembly):
+        def build(self):
+            self.front = Board(height=30 * mm)
+            self.side = Box40(height=30 * mm).at(-30 * mm, 20.5 * mm, 0 * mm)
+            self.m = meeting(self.front, self.side)
+
+    asm = Thick()
+    asm.record()
+    built = evaluate(asm)
+    assert meeting_result(built, asm.m).info.along == "+x"
+    for i in range(3):
+        slab = meeting_region(built, asm.m.slabs(3, along="edge")[i])[0]
+        assert vol(slab) == pytest.approx(40 * 9 * 10, rel=REL)
+        zs = [surface_props(f).CentreOfMass().Z() for f in faces_of(slab)]
+        assert min(zs) == pytest.approx(10 * i) and max(zs) == pytest.approx(10 * (i + 1))
+
+    class TeeSlabs(Assembly):
+        def build(self):
+            self.front = Board()
+            self.side = Side().at(0 * mm, 20.5 * mm, 0 * mm)
+            self.m = meeting(self.front, self.side)
+            self.c = Cut(self.front, by=self.m.slabs(3, along="edge")[1])
+
+    with pytest.raises(AicadError) as info:
+        evaluate(TeeSlabs())
+    assert info.value.code == "bad-feature-args"
+    assert info.value.message == ('meeting(front, side) is not a corner: front and side meet in a tee, so it has no '
+                                  'corner edge for slabs(along="edge"): give an axis, along="+z"')
+
+
+class Box40(Part):
+    height: Length = 100 * mm
+
+    def build(self):
+        self.base = Box(40 * mm, 50 * mm, self.height)

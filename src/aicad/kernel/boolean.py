@@ -318,6 +318,31 @@ def _touched(shape, lo, hi, feature) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _lateral(shape, lo, hi, feature) -> tuple[str, ...]:
+    """For a contact (a flat region, its plane across one axis): the faces
+    of the region's box, across the plane's edges, beyond which `shape`
+    continues; the box is thickened across the plane so its side slabs
+    straddle it. A board whose end sits on the other's face has none."""
+    extents = [h - l for l, h in zip(lo, hi)]
+    n = min(range(3), key=lambda i: extents[i])
+    if extents[n] > _ON or sorted(extents)[1] <= _ON:  # not a flat region across an axis
+        return ()
+    thin = min(0.01, 0.1 * min(e for e in extents if e > _ON))
+    a, b = list(lo), list(hi)
+    a[n], b[n] = lo[n] - thin, hi[n] + thin
+    return tuple(f for f in _touched(shape, a, b, feature) if f[1] != _AXES[n])
+
+
+def _squareness(rel: gp_Trsf) -> tuple[bool, float]:
+    """`(square, angle)`: whether `rel`'s rotation takes each axis to one
+    of the axes (a multiple of 90deg about each), and its angle (deg)."""
+    rows = [[rel.Value(i, j) for j in (1, 2, 3)] for i in (1, 2, 3)]
+    square = all(min(abs(v), abs(abs(v) - 1)) <= 1e-9 for row in rows for v in row)
+    trace = rows[0][0] + rows[1][1] + rows[2][2]
+    angle = math.degrees(math.acos(max(-1.0, min(1.0, (trace - 1) / 2))))
+    return square, round(angle, 6) + 0.0
+
+
 def _opposite(faces) -> bool:
     return any(f"+{ax}" in faces and f"-{ax}" in faces for ax in _AXES)
 
@@ -362,6 +387,13 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
             else:
                 kind, region, volume = "contact", _compound(shared), 0.0
     if kind is None:
+        if apart <= _ON:
+            raise ModelError(
+                f"{meeting.call_text()}: {names[0]} and {names[1]} touch only along an edge or a curve (no shared "
+                f"face, no overlap): a meeting needs them to overlap or share a face; move one so they share a "
+                f"face or overlap",
+                path=meeting.path, code="reference-cardinality", source=meeting._source,
+            )
         raise ModelError(
             f"{meeting.call_text()}: {names[0]} and {names[1]} do not meet; they are {_mm(apart)} apart at the "
             f"closest: a meeting needs them to overlap or touch",
@@ -374,6 +406,8 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
         b_lo, b_hi = _bounds(b_node.own.shape)
         a_ext = [h - l for l, h in zip(a_lo, a_hi)]
         b_ext = [h - l for l, h in zip(b_lo, b_hi)]
+        b_in_lo, b_in_hi = _bounds(b_shape)
+        b_in_a = tuple(h - l + 0.0 for l, h in zip(b_in_lo, b_in_hi))
         along = max(range(3), key=lambda i: (extents[i], -i))
         thin = min(range(3), key=lambda i: (a_ext[i], i))
         a_faces = []
@@ -390,9 +424,14 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
             touched_b = _touched(b_shape, lo, hi, meeting)
             corner = len(touched_a) == 1 and len(touched_b) == 1 and touched_a[0][1] != touched_b[0][1]
             meet = "corner" if corner else "tee" if _opposite(touched_a) or _opposite(touched_b) else "other"
+            a_rest, b_rest = touched_a, touched_b
+        else:
+            a_rest, b_rest = _lateral(a_shape, lo, hi, meeting), _lateral(b_shape, lo, hi, meeting)
+    square, angle = _squareness(rel)
     info = RegionInfo(kind=kind, extents=extents, along=f"+{_AXES[along]}", depth=extents[thin],
                       a_thickness=min(a_ext), b_thickness=min(b_ext), a_faces=tuple(a_faces), corner=corner,
-                      volume=volume, area=area, meet=meet)
+                      volume=volume, area=area, meet=meet, a_rest=a_rest, b_rest=b_rest,
+                      a_extents=tuple(e + 0.0 for e in a_ext), b_extents=b_in_a, square=square, angle=angle)
     result = MeetingResult(meeting, info, region, (lo, hi), boxed, touched_a, touched_b, rel)
     built.meetings[meeting] = result
     if meeting.rule is not None:
@@ -439,6 +478,12 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
         return [_half(result, ref, cut)]
     pattern = ref.pattern
     name = pattern.along or info.along
+    if name == "edge":
+        if not info.corner:
+            how = "meet in a tee" if info.meet == "tee" else "do not meet at a corner"
+            raise _cannot_cut(cut, ref, f"{m.call_text()} is not a corner: {m.a.name} and {m.b.name} {how}, so it "
+                                        f"has no corner edge for slabs(along=\"edge\"): give an axis, along=\"+z\"")
+        name = f"+{_AXES[_edge_axis(result)]}"
     axis, sign = _AXES.index(name[1]), 1 if name[0] == "+" else -1
     length = hi[axis] - lo[axis]
     pitch = pattern.pitch if pattern.pitch is not None else min(info.extents)
@@ -467,6 +512,11 @@ def meeting_region(built, ref: RegionRef, clearance: float = 0.0, cut: Cut | Non
     return out
 
 
+def _edge_axis(result: MeetingResult) -> int:
+    """A corner's edge: the axis neither rest's face lies across."""
+    return 3 - _AXES.index(result.touched_a[0][1]) - _AXES.index(result.touched_b[0][1])
+
+
 def _half(result: MeetingResult, ref: RegionRef, cut: Cut | None):
     """The half of the overlap box next to `ref.toward`'s rest (a mitre):
     a prism on the triangle of the box's cross-section between the corner
@@ -481,7 +531,7 @@ def _half(result: MeetingResult, ref: RegionRef, cut: Cut | None):
     lo, hi = result.box
     fa, fb = result.touched_a[0], result.touched_b[0]
     ia, ib = _AXES.index(fa[1]), _AXES.index(fb[1])
-    k = 3 - ia - ib
+    k = _edge_axis(result)
     ca, oa = (hi[ia], lo[ia]) if fa[0] == "+" else (lo[ia], hi[ia])
     cb, ob = (hi[ib], lo[ib]) if fb[0] == "+" else (lo[ib], hi[ib])
     third = (oa, cb) if ref.toward is m.b else (ca, ob)

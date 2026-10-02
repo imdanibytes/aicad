@@ -189,15 +189,28 @@ class Interfering(WithTool):
         yield no_interference(self.side, self.plug)
 
 
-def test_a_tool_has_no_mass_and_checks_refuse_it():
+class Uncut(Interfering):
+    def build(self):
+        self.side = Board()
+        self.plug = Plug().at(55 * mm, 30 * mm, -5 * mm)
+
+
+def test_a_tool_has_no_mass_and_fits_refuses_it():
     result = build(WithTool())
     assert measure(result, "mass(with_tool)")["value"]["value"] == pytest.approx((BOARD - 2000) / 1000 * 1.24,
                                                                                  rel=1e-6)
-    other = build(Interfering())
-    for checks, root in ((result.checks, "with_tool"), (other.checks, "interfering")):
-        assert [c.code for c in checks] == ["bad-check-args"], checks
-        assert (f"{root}.plug is a Tool: it carries no material; whether it reaches its seat is the "
-                "opening-too-small lint") in checks[0].message, checks
+    assert [c.code for c in result.checks] == ["bad-check-args"], result.checks
+    assert ("with_tool.plug is a Tool: it carries no material; whether it reaches its seat is the "
+            "opening-too-small lint") in result.checks[0].message, result.checks
+
+
+def test_no_interference_checks_a_tools_envelope():
+    # round 2 revisions: a lid clear of a plug's envelope is no_interference(lid, plug). The plug overlaps the
+    # board by 2000mm3 (as the cut removes it): before the cut it fails by that much, after it passes.
+    [cut] = build(Interfering()).checks
+    assert cut.status == "pass", cut
+    [uncut] = build(Uncut()).checks
+    assert uncut.status == "fail" and uncut.measured.value == pytest.approx(2000, rel=1e-6), uncut
 
 
 def test_export_holds_the_cut_body_and_no_tool(tmp_path):

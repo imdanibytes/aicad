@@ -23,7 +23,9 @@ The housing convention, each part sized from the board:
 - a `Plug` on the board's `usb` port cuts the opening: the plug's tip and
   clearance, with a 45deg roof that prints without support;
 - pointed vent slots, 2mm wide on 2mm webs, in the other long wall;
-- a lid with a locating lip, screwed down into inserts in 8mm corner bosses;
+- a lid with a locating lip 0.3mm clear of the walls (a `gap()` measures it),
+  screwed down into inserts in 8mm corner bosses; its seat is a closure and
+  needs no `load=`;
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
@@ -108,6 +110,7 @@ class Case(Part):
         self.port("board", self.board_inserts, hardware=self.insert)
         self.port("rim", self.cavity.rim)
         self.port("outside", self.body.back)  # the outer face the socket's mouth is measured to
+        self.port("inside_front", self.cavity.inner(self.body.front))  # the inner wall the lid's lip clears
 
     def checks(self):
         yield min_wall()
@@ -140,7 +143,10 @@ class Lid(Part):
                                self.lip_depth, cut=True)  # the lip clears the bosses
         self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)
         self.top_plane = Datum.offset(self.origin, self.thickness)  # the notches split plate.top: seat on a datum
-        self.port("seat", self.top_plane)
+        self.port("seat", self.top_plane)  # a closure: it needs no load=
+        # the lip's outer face that lands against the case's front wall: the joint turns the lid over about y,
+        # so its y faces keep their sides (its x faces swap)
+        self.port("lip_front", self.lip.front)
 
 
 class SensorBox(Assembly):
@@ -173,6 +179,9 @@ class SensorBox(Assembly):
         yield no_interference(self.pcb, self.case)
         yield no_interference(self.lid, self.case)
         yield no_interference(self.lid, self.pcb)  # the lid and its lip clear the components' envelope
+        yield no_interference(self.lid, self.plug)  # and the plug's envelope, its pointed roof included
+        yield gap(self.lid.lip_front, self.case.inside_front, at_least=0.2 * mm, at_most=0.3 * mm,
+                  name="the lid's lip 0.2 to 0.3mm clear of the case wall (typical): the lid drops in")
         yield check("the board is 0.5mm or more from every inner wall (typical)",
                     min(self.usb_gap, self.back_gap, self.end_gap) >= 0.5 * mm)
         yield check("the corner bosses clear the board's ends", self.end_gap >= self.case.boss_d / 2 + 1 * mm)

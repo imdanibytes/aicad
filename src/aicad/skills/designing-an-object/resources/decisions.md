@@ -55,14 +55,48 @@ and reads as evidence it is not. A `check()` computes its result from the
 model's numbers (a hinge's distance from the end, a mortise's depth
 against the leaf's thickness).
 
+## Which way a load points
+
+`load=` points **into the face**: it is the force the mating part puts on
+that face, in the part's own axes.
+
+- `"down"` on a face something rests on: a shelf's top, a box's floor, the
+  standoff tops a board sits on, a bracket's arm.
+- `"up"` on the underside of a part that rests on something: a board's
+  underside on its standoffs, a box's walls' bottom edges on the floor.
+- `"up"` on a face held against a wall: the wall holds the part up through
+  its screws, along the face (a bracket's back, a cleat's wall strip).
+- A board on standoffs: its underside `"up"`, or the case's standoff tops
+  `"down"`: the same interface from either side. State it on one of them.
+
+The face must really bear there: another part touches it, or it is where
+the floor or wall is (the assembly's outside). A load on a face that bears
+on nothing (a bottom panel raised between the walls, loaded "up" as if it
+stood on the floor) is the lint `load-unsupported`: state it where the
+parts touch.
+
+## Loads on closures and free-standing objects
+
+- **A lid or cover resting on its box** needs no `load=`: its seat is a
+  closure, not a payload or a support. If you state one, point it into
+  each face: the box's rim `"down"` (the lid rests on it); the lid's seat
+  as modelled (a lid modelled plate down, its seat on the plate's top, and
+  turned over onto the case by its joint) `"down"` in its own axes.
+- **A free-standing object** (a box on the floor, a rack on a shelf) may
+  state where it rests, `"up"`, on the faces that actually touch the
+  floor: the walls' bottom edges of a box whose bottom sits in grooves, the
+  feet or plinth of a cabinet; never a bottom panel raised above the
+  floor, which nothing outside reaches.
+
 ## Loads on a hole pattern
 
 A hole-pattern port (`self.port("fixings", self.screws, hardware=M4)`) is
 where the screws go; it takes no `load=` (`bad-port`). The load at that
 interface goes on a face port beside it, the face the holes pass through
 and that bears on the mating part: a wall plate's back, `load="up"`; a
-board's underside on its standoffs, `load="down"`. Joint by the pattern;
-let the lints read the face.
+board's underside on its standoffs, `load="up"` (the standoffs hold it up;
+or the case's standoff tops, `load="down"`). Joint by the pattern; let the
+lints read the face.
 
 ## Departures
 

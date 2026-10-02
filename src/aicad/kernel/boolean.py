@@ -33,16 +33,17 @@ from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 
-from aicad.core.boolean import Cut, Meeting, RegionInfo, RegionRef, slab_count
+from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionInfo, RegionRef, slab_count
 from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
+from aicad.kernel.frames import Frame
 from aicad.kernel.ops import _cut, _done, _kernel_errors, moved
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
 
-__all__ = ["MeetingResult", "apply_cut", "cut_key", "evaluate_meeting", "meeting_records", "meeting_region",
+__all__ = ["MeetingResult", "apply_cut", "cut_key", "edge_frame", "evaluate_meeting", "meeting_records", "meeting_region",
            "removed_region", "removed_volume", "removed_volumes"]
 
 
@@ -431,7 +432,8 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
     info = RegionInfo(kind=kind, extents=extents, along=f"+{_AXES[along]}", depth=extents[thin],
                       a_thickness=min(a_ext), b_thickness=min(b_ext), a_faces=tuple(a_faces), corner=corner,
                       volume=volume, area=area, meet=meet, a_rest=a_rest, b_rest=b_rest,
-                      a_extents=tuple(e + 0.0 for e in a_ext), b_extents=b_in_a, square=square, angle=angle)
+                      a_extents=tuple(e + 0.0 for e in a_ext), b_extents=b_in_a, square=square, angle=angle,
+                      up=_up_in(a_node.placement))
     result = MeetingResult(meeting, info, region, (lo, hi), boxed, touched_a, touched_b, rel)
     built.meetings[meeting] = result
     if meeting.rule is not None:
@@ -443,6 +445,72 @@ def evaluate_meeting(built, meeting: Meeting) -> MeetingResult:
                                  source=meeting._source)
             raise ModelError(refusal, path=meeting.rule_path(), code="bad-joinery", source=meeting._source)
     return result
+
+
+def _up_in(placement: gp_Trsf | None) -> str:
+    """The assembly's +z in the axes of a part placed by `placement`, as a
+    direction name (`"+z"`), or "" when it is along none of them."""
+    up = gp_Vec(0, 0, 1)
+    if placement is not None:
+        up = up.Transformed(_inverse(placement))
+    for i, c in enumerate((up.X(), up.Y(), up.Z())):
+        if abs(abs(c) - 1) <= 1e-9:
+            return ("+" if c > 0 else "-") + _AXES[i]
+    return ""
+
+
+def edge_frame(built, ref: MeetingFrame) -> Frame:
+    """The frame of `meeting.edge_frame(end, inset)` in `built` (the `Built`
+    of the meeting's assembly, the meeting evaluated), in the assembly's
+    coordinates: on the contact's plane at the face of `a` that `b` is flush
+    with, along the edge at its middle or `inset` in from an end; `n` out of
+    that face, `v` from `a` toward `b`, `u = v x n`. A meeting that is not a
+    contact on an edge of `a`, `b` flush with one of `a`'s faces across it,
+    is `bad-joinery` at the line that placed on it."""
+    m = ref.meeting
+    result = _result_of(built, m)
+    info, (lo, hi) = result.info, result.box
+
+    def refuse(why: str) -> ModelError:
+        return ModelError(f"{m.path}.edge_frame(): {why}", path=m.rule_path(), code="bad-joinery",
+                          source=ref.source or m._source)
+
+    if info.kind != "contact":
+        raise refuse(f"{m.b.name} overlaps {m.a.name}: an edge frame is where {m.b.name} rests on an edge of "
+                     f"{m.a.name}; move {m.b.name} so they only touch")
+    n_ax = min(range(3), key=lambda i: info.extents[i])
+    t_ax = min(range(3), key=lambda i: (info.a_extents[i], i))
+    if n_ax == t_ax:
+        raise refuse(f"{m.b.name} rests on {m.a.name}'s face, not on its edge")
+    e_ax = 3 - n_ax - t_ax
+    sides = [s for s in "+-" if f"{s}{_AXES[n_ax]}" in info.a_faces]
+    if len(sides) != 1:
+        raise refuse(f"{m.b.name} does not rest on an edge of {m.a.name}'s own box")
+    side = sides[0]
+    out = [s for s in "+-" if f"{s}{_AXES[t_ax]}" not in info.b_rest]
+    if len(out) != 1 or abs(info.extents[t_ax] - info.a_extents[t_ax]) > 1e-6:
+        raise refuse(f"{m.b.name} is not flush with one face of {m.a.name} across its "
+                     f"{_mm(info.a_extents[t_ax])} edge")
+    o = list((l + h) / 2 for l, h in zip(lo, hi))
+    o[n_ax] = hi[n_ax] if side == "+" else lo[n_ax]
+    o[t_ax] = hi[t_ax] if out[0] == "+" else lo[t_ax]
+    if ref.end:
+        o[e_ax] = hi[e_ax] - ref.inset if ref.end > 0 else lo[e_ax] + ref.inset
+    n = [0.0, 0.0, 0.0]
+    n[t_ax] = 1.0 if out[0] == "+" else -1.0
+    v = [0.0, 0.0, 0.0]
+    v[n_ax] = 1.0 if side == "+" else -1.0
+    u = [v[1] * n[2] - v[2] * n[1], v[2] * n[0] - v[0] * n[2], v[0] * n[1] - v[1] * n[0]]
+    placement = built.children[m.a.name].placement
+    if placement is None:
+        return Frame(tuple(o), tuple(u), tuple(v), tuple(n))
+    p = gp_Pnt(*o).Transformed(placement)
+
+    def turned(d):
+        w = gp_Vec(*d).Transformed(placement)
+        return (w.X(), w.Y(), w.Z())
+
+    return Frame((p.X(), p.Y(), p.Z()), turned(u), turned(v), turned(n))
 
 
 def _cannot_cut(cut: Cut, ref: RegionRef, why: str) -> ModelError:

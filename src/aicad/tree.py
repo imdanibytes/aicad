@@ -12,7 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
-from aicad.core.part import Joint, Part, Port, moved_child
+from aicad.core.part import Joint, Part, Port, _example, moved_child
 from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
@@ -82,6 +82,9 @@ def _port(port: Port) -> dict:
         out["via"] = str(port.via)
     if port.hardware is not None:
         out["hardware"] = str(port.hardware)
+        kind = getattr(port.hardware, "kind", None)
+        if isinstance(kind, str):  # a custom Bolt(...) is a bolt too (round 2 revisions)
+            out["hardware_kind"] = kind
     out["source"] = port.__dict__.get("_source")
     out["kind"] = port.kind
     out["ref"] = str(port.ref)
@@ -178,8 +181,20 @@ def kit_call_record(call, nodes: dict, evaluated: dict | None = None) -> dict:
     counts = {path: done.get("counts", {}) for path, done in (evaluated or {}).items()}
     made = [nodes[name] for name in call.made if name in nodes]
     return {"name": call.name, "call": call.call, "args": _plain(call.args), "reason": call.reason,
-            "made": list(call.made), "source": call.source,
-            "code": [n.code() if isinstance(n, Meeting) else n.code(counts) for n in made]}
+            "made": list(call.made), "source": call.source, "code": [_node_code(n, counts) for n in made]}
+
+
+def _node_code(node, counts: dict) -> str:
+    """A kit's node in core spelling: a meeting's or a cut's own `code()`;
+    a part it placed (`wood.butt_hinge`'s hinges, round 2 revisions) as
+    `self.h_hinge_0 = ButtHinge(length=50*mm, ...).on(self.h_meeting.edge_frame(end=-1, inset=75 * mm))`."""
+    if isinstance(node, Meeting):
+        return node.code()
+    if isinstance(node, Part):
+        params = ", ".join(f"{k}={_example(v)}" for k, v in node.params().items())
+        ref = node.__dict__["_placement"].ref
+        return f"self.{node.name} = {type(node).__name__}({params}).on({ref.code() if hasattr(ref, 'code') else ref})"
+    return node.code(counts)
 
 
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
@@ -192,8 +207,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     the ancestor's path or `"project"`, and a material's also has its
     `density` (None when the name is unknown). `params` maps each name to its structured
     value (`{"value": 2.0, "unit": "mm"}`, or a catalog item's name); a port
-    is `{name, path, face, via?, hardware?, source}` (`via`: the child port
-    a forwarded port re-exposes); a feature `{name, path, type, source,
+    is `{name, path, face, via?, hardware?, hardware_kind?, source}` (`via`:
+    the child port a forwarded port re-exposes; `hardware_kind` the
+    hardware's catalog kind, `"bolt"`, a custom `Bolt(...)`'s too); a feature `{name, path, type, source,
     roles}`. Sources are absolute `file.py:LINE`: the class statement for a
     part, the creating line for a feature or port.
 
@@ -250,7 +266,7 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     if part.kind == "assembly":
         out["cuts"] = [cut_record(f, removed) for f in features if isinstance(f, Cut)]
         out["meetings"] = [meeting_record(f, meetings) for f in features if isinstance(f, Meeting)]
-        nodes = {f.name: f for f in features}
+        nodes = {**{f.name: f for f in features}, **children}  # a kit may place parts too (wood.butt_hinge)
         out["kit_calls"] = [kit_call_record(c, nodes, meetings) for c in part.__dict__.get("_kit_calls", ())]
     instance = part.__dict__.get("_pattern")
     if instance is not None:

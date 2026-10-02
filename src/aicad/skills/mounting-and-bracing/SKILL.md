@@ -13,7 +13,7 @@ port it acts on, and the lints check the rest.
 
 ## Check
 
-- [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes ("down" when modelled as mounted).
+- [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes, pointing into the face (the force the mating part puts on it): "down" on a face something rests on (an arm's top), "up" on a face held against a wall or the underside of a part that rests on something; each on a face that really bears there (no load-unsupported warning).
 - [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
 - [ ] brace-below: A braced bracket's brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
 - [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
@@ -51,7 +51,8 @@ More in `resources/decisions.md`; numbers in `resources/numbers.md`.
 3. **One profile for the L** (`Sketch.path` with `key=` on each edge), so the
    arm's top is its own face: `self.profile.side["top"]`. The brace is a
    second `Extrude` of a triangle in the corner below the arm.
-4. **Ports with loads**:
+4. **Ports with loads**, each pointing into its face (the force the
+   mating part puts on it):
    `self.port("shelf", self.profile.side["top"], load="down")` and the wall
    face `load="up"` (the wall holds it up). A French cleat: the wall strip's
    wall face `load="up"`, the cabinet strip's face on the cabinet
@@ -81,7 +82,8 @@ More in `resources/sounds-like.md`.
 Stud positions, the screws' and anchors' ratings, bracket spacing along a
 shelf and creep are not modelled: state them in the docstring and a
 `check()`. The lints read the loads you state; a port without `load=` is not
-checked.
+checked, and a load on a face nothing bears on (a cleat's wall-side face
+loaded "down") is `load-unsupported`.
 
 ## Resources
 

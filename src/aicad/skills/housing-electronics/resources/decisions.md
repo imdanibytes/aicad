@@ -62,6 +62,12 @@ the plug could not seat.
 - Snaps for occasional opening: PETG or nylon (PLA snaps are brittle), the
   beam along the layers.
 - A lip alone holds by friction only.
+- The lip's clearance (0.2 to 0.3mm a side) is a param and measured: a
+  `gap()` from the lip's outer face to the case's inner wall (a `Shell`'s
+  inner face, ported: `self.cavity.inner(self.body.front)`), as for any
+  part that drops in (`fitting-parts`).
+- The lid resting on the rim is a closure: its seat needs no `load=`. If
+  you state one, the case's rim is `"down"` (the lid rests on it).
 - Check the lid clears the components: a components envelope on the board,
   and `no_interference(lid, board)`.
 

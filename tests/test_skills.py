@@ -24,7 +24,7 @@ CHECK_IDS = {
     "designing-an-object": ["intake", "options", "pieces", "loads", "skills-answered", "checks-pass", "measured",
                             "explained"],
     "making-joints": ["corner-joint", "plywood-corner", "bottom-groove", "shelf-housed", "back-rebated",
-                      "depth-limit", "sliding-lid", "hinged-lid"],
+                      "depth-limit", "sliding-lid", "hinged-lid", "front-rail"],
     "mounting-and-bracing": ["load-stated", "arm-under-shelf", "brace-below", "arm-length", "wall-fixing",
                              "shelf-fixing", "hanging", "print-orientation"],
     "fitting-parts": ["from-mating-part", "plug-envelope", "reach", "bearing-seat", "insert-boss", "press-stated",
@@ -179,3 +179,24 @@ def test_the_readmes_check_lines_quote_the_skills_as_they_are():
             assert texts[item.group(1)] == text, (skill, line)
         seen += 1
     assert seen >= 10
+
+
+def test_a_custom_bolt_lists_fitting_parts_as_a_catalog_bolt_does():
+    # round 2 revisions (shelf_bracket-1's WOOD5 screw listed no fitting-parts)
+    from aicad import Bolt, Box, Holes, Part, mm
+    from aicad.tree import part_tree
+
+    wood5 = Bolt(name="WOOD5", d=5 * mm, head_d=9 * mm, head_h=3 * mm, nut_af=8 * mm, nut_h=4 * mm)
+
+    class Plate(Part):
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 5 * mm)
+            self.screws = Holes(5.5 * mm, at=[(0 * mm, 0 * mm)]).through(self.body.top)
+            self.port("fixings", self.screws, hardware=wood5)
+
+    plate = Plate()
+    plate.record()
+    tree = part_tree(plate)
+    assert tree["ports"][0]["hardware_kind"] == "bolt"
+    why = {m.skill.name: m.why for m in skills.matching(tree, [])}
+    assert why["fitting-parts"] == ("hardware bolt on plate.fixings",)

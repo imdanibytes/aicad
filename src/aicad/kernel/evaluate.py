@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.core.boolean import Cut, Meeting, RegionRef
+from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
@@ -38,7 +38,7 @@ from aicad.kernel.ops import (
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, sweeps
-from aicad.kernel.boolean import apply_cut, evaluate_meeting
+from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
@@ -1030,6 +1030,8 @@ def _placement_order(part: Part) -> list[Step]:
             return [datum_step[id(datum)]] if id(datum) in datum_step else []
         if isinstance(ref, Ref) and isinstance(ref.node, Cut):
             return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
+        if isinstance(ref, MeetingFrame):  # a meeting's edge frame: after the meeting
+            return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
         return []
 
     def before(step: Step) -> list[Step]:
@@ -1114,6 +1116,8 @@ def _frame_in(built: Built, ref, owner) -> Frame:
         return _port_frame(built, ref).frame
     if isinstance(ref, Ref):
         return built.frame_of(ref)
+    if isinstance(ref, MeetingFrame):
+        return edge_frame(built, ref)
     (dref,) = frame_refs(ref, "on", None)
     if isinstance(dref.datum, Origin):
         return WORLD

@@ -32,7 +32,8 @@ from aicad.core.part import Assembly, Part, PartPattern, _class_source, _recordi
 from aicad.core.units import Quantity, mm, to_mm, value_text
 from aicad.errors import caller_source
 
-# The `Tool` refusal of `fits`, `no_interference` and `gap` (spec M2d §1), after the tool's path.
+# The `Tool` refusal of `fits` and `gap` (spec M2d §1), after the tool's path; `no_interference` checks a tool's
+# envelope (round 2 revisions).
 TOOL_CHECK = "is a Tool: it carries no material; whether it reaches its seat is the opening-too-small lint"
 
 
@@ -42,8 +43,8 @@ class Tool(Part):
     `Assembly` holds it as a child, places it (`.at()`, `.on()`,
     `joint()`) and cuts with it (`Cut(target, by=self.plug)`). It has no
     process or material (setting either is `bad-feature-args`), no mass,
-    no lints and no BOM line; `fits`, `no_interference` and `gap` refuse
-    it; export and render leave it out. `approach`: the direction, in its
+    no lints and no BOM line; `fits` and `gap` refuse it, and
+    `no_interference` checks its envelope; export and render leave it out. `approach`: the direction, in its
     own axes, along which it leaves its seat (`"+x"` ... `"-z"` or a
     non-zero `(x, y, z)`), or None."""
 
@@ -309,7 +310,9 @@ class RegionInfo:
     touches and the one `b`'s rest touches are one each and adjacent: an
     L), `meet` (`"corner"`, `"tee"` when either rest touches two opposite
     faces, `"other"`, or `"contact"`), `volume` (mm3; 0 for a contact)
-    and `area` (a contact's shared area, else the region's surface; mm2)."""
+    and `area` (a contact's shared area, else the region's surface; mm2);
+    `up`, the assembly's +z in `a`'s axes (`"+z"`), or "" when it is along
+    none of them (round 2 revisions: a hinged lid's rule reads it)."""
 
     kind: str
     extents: tuple[float, float, float]
@@ -328,6 +331,8 @@ class RegionInfo:
     b_extents: tuple[float, float, float] = (0.0, 0.0, 0.0)
     square: bool = True
     angle: float = 0.0
+    # the assembly's +z (up) in `a`'s own axes, as a direction name (`"+z"`), or "" when it is along none of them
+    up: str = ""
 
 
 @dataclass(eq=False)
@@ -469,6 +474,40 @@ class Meeting(Feature):
             raise _refuse(self, f"half(toward={name}): toward is one of the meeting's parts, "
                                 f"{self.a.name} or {self.b.name}", source)
         return RegionRef(self, "half", toward=toward, source=source)
+
+    def edge_frame(self, end: int = 0, inset: Quantity = 0 * mm) -> "MeetingFrame":
+        """A frame on the outer edge of a contact where `b` rests on an edge
+        of `a` (a lid on a back's top edge), for `.on()` (round 2 revisions:
+        `wood.butt_hinge` places its hinges on it). Its origin lies on the
+        contact's plane at the face of `a` that `b` is flush with (the joint
+        line's outer edge), along that edge at its middle (`end=0`) or
+        `inset` in from its `-` (`end=-1`) or `+` (`end=1`) end, in `a`'s
+        axes; `n` points out of that face, `v` from `a` toward `b`, and `u =
+        v x n` along the edge. Evaluated with the meeting: a meeting that is
+        not such a contact is `bad-joinery` at the line that placed on it."""
+        source = caller_source()
+        if end not in (-1, 0, 1) or isinstance(end, bool):
+            raise _refuse(self, f"edge_frame(end={value_text(end)}): end is -1, 0 (the middle) or 1", source)
+        return MeetingFrame(self, end, to_mm(inset, "edge_frame inset", source), source)
+
+
+@dataclass(frozen=True, eq=False)
+class MeetingFrame:
+    """`meeting.edge_frame(end, inset)`: a frame a child is placed `.on()`,
+    resolved once the meeting is evaluated (`kernel.boolean.edge_frame`).
+    `inset` in mm."""
+
+    meeting: Meeting
+    end: int
+    inset: float
+    source: str | None = None
+
+    def code(self) -> str:
+        """`self.h_meeting.edge_frame(end=-1, inset=75 * mm)`."""
+        return f"self.{self.meeting.name}.edge_frame(end={self.end}, inset={_number(self.inset)} * mm)"
+
+    def __str__(self) -> str:
+        return f"{self.meeting.path}.edge_frame(end={self.end}, inset={_number(self.inset)}mm)"
 
 
 def meeting(a: Part, b: Part, *, rule: Callable | None = None) -> Meeting:

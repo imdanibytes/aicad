@@ -45,8 +45,18 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   support, with its reason). A plain butt with nails is not acceptable for
   a loaded shelf.
 - Have at least one fixed shelf in a tall unit (it braces the case).
+- **A carcass bottom that carries the load is a fixed shelf** (a spice
+  rack's or a bookcase's lowest shelf): it sits in a **dado** across each
+  side, the sides running 10 to 20mm past it below (a skirt, or a plinth
+  that lifts it off the wall or the floor), typical. Never in a rebate at
+  the sides' ends: a load on a board in an end rebate pulls it out of the
+  joint (the rebate's open side faces the load, so only the glue and the
+  pins hold it), while in a dado the side's material under the housing
+  carries it.
 - A top flush with the sides' top sits in a **rebate** across each side's end
-  (a dado at a board's end is a rebate: the kit says so).
+  (a dado at a board's end is a rebate: the kit says so); so may a bottom
+  that carries nothing (a closed box's bottom over a plinth that is the
+  real floor).
 
 ## Which board is cut
 
@@ -66,10 +76,20 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   edge: `wood.rebate(side, rail)`. Set back from the edge, it sits in a
   **dado** across the side's face: `wood.dado(side, rail)`. The kit says
   which when it refuses the other.
+- **Its height**: about a quarter to a third of the item's height above
+  the shelf (a 100mm jar: a 25 to 33mm rail), typical: lower and a jar
+  tips over it, higher and the jar must be lifted far to clear it.
 - **Jar lift**: the headroom above a jar (the shelf to the next shelf's or
   the top's underside, less the jar's height) is at least the rail's height
   above the shelf, so a jar lifts straight over the rail; with less, say
-  that a jar is tilted out over it (a `check()` either way).
+  that a jar is tilted out over it.
+- Together: headroom >= rail >= item height / 4. State both as `check()`s
+  computed from the model's numbers:
+
+      yield check("the rail is a quarter to a third of the jar's height (typical)",
+                  JAR_H / 4 <= self.rail_h <= JAR_H / 3)
+      yield check("jar lift: the headroom over a jar is at least the rail's height",
+                  self.clear_h - JAR_H >= self.rail_h)
 
 ## Sliding lids
 
@@ -97,24 +117,46 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 
 ## Hinged lids and doors
 
-aicad has no hinge or stay parts yet: model the lid and the box and the
-hinges' mortises, and name the hardware (hinges, stay) in the docstring and
-the bill of materials.
+`wood.butt_hinge(back, lid)` places the hinges and cuts their mortises; a
+lid stay is still named only (docstring and bill of materials).
+
+    self.hinges = wood.butt_hinge(self.back, self.lid, reason="the lid lifts on two butt hinges")
+
+It needs the lid resting on the back's top edge, its back edge flush with
+the back's outside face. It registers `hinges_meeting`, the hinges
+`hinges_hinge_0` and `hinges_hinge_1` (`wood.ButtHinge` parts, steel,
+`process = "none"`) and the cuts `hinges_back` and `hinges_lid`. Defaults
+(a narrow 50mm butt hinge, typical): `length=50*mm`, `leaf=12*mm` (each
+leaf's width from the knuckle's centre), `thickness=1.5*mm`, `knuckle=4*mm`
+(its diameter), `count=2` (3 on a tall door), each set in one hinge length
+from its end (`inset=`). It refuses a leaf wider than the back's edge and
+a lid not on the back's top edge, with the fix.
 
 - **Butt hinges** (a pair, or three on a tall door): the usual for a box lid
   or a cabinet door. Which faces the leaves lie on:
   - one leaf in a mortise in the **back wall's top edge**, the other in a
     mortise in the **lid's underside**, along its back edge; each mortise
     as deep as the leaf is thick, so the lid closes flush;
-  - the **knuckle** just behind the back wall's outside face, its centre on
-    the joint line between the back's top and the lid's underside, so the
-    lid turns clear of the back;
+  - each mortise **runs out through the back's outside face** (open on the
+    knuckle's side): the leaf's width is measured in from that face, never
+    a pocket centred in the edge or closed short of the face, where the
+    knuckle could not sit behind it;
+  - a leaf **no wider than the edge** (measured from the knuckle's centre):
+    a 12mm edge takes a 12mm leaf, its mortise 10mm into the edge;
+  - the **knuckle** behind the back wall's outside face by its radius, its
+    centre on the joint line between the back's top and the lid's
+    underside, so the lid turns clear of the back;
   - never a leaf screwed into the **lid's edge**: a plywood edge is end-on
     plies, and its screws split them (as do screws in any thin edge); never
     both leaves flat on the outside of the back;
   - set in from each end by about the hinge's own length, typical.
-  Cut the mortises as `Extrude(..., cut=True)` on the back's top face and
-  the lid's bottom face, and measure where they are.
+  Written out instead of the kit: the mortises as `Extrude(..., cut=True)`
+  on the back's top face and the lid's bottom face, each sketch reaching
+  past the back's outside face, and measure where they are.
+- **Measure** a mortise: `aicad measure FILE "bbox(box.hinges_back.cut_by[hinges_hinge_0])"`:
+  its box reaches the back's outside face (the back's y there), is the
+  leaf's thickness deep and `leaf - knuckle/2` into the edge. `bbox` of a
+  hinge part shows the knuckle its radius behind the face.
 - **A piano (continuous) hinge**: a long lid that must not twist or sag (a
   chest, a toy box, a lid wider than about 600mm, typical), or thin stock a
   butt hinge's screws would split. Surface-mounted, no mortise.
@@ -123,10 +165,15 @@ the bill of materials.
   box or a chest, where it matters for fingers. Mount it so it does not
   foul the box's contents; its rating matches the lid's weight.
 - **Check**: the leaves' mortises are on the back's top edge and the lid's
-  underside (measured), the lid clears the back wall as it turns (the
-  knuckle's centre on the joint line, at or just behind the back face), and
-  the hinges and the stay are named in the docstring and the bill of
-  materials (a `check("...", True)` proves nothing: see designing-an-object).
+  underside, open through the back's outside face (measured), the lid
+  clears the back wall as it turns (the knuckle's centre on the joint line,
+  its radius behind the back face), and the hinges, their screws and the
+  stay are named in the docstring and the bill of materials (a
+  `check("...", True)` proves nothing: see designing-an-object).
+- **Loads**: the lid resting on the walls needs no `load=` (a closure); a
+  child sitting on it is `"down"` on its top. A free-standing box rests on
+  its walls' bottom edges (`"up"` there), not on a bottom raised in its
+  grooves.
 
 ## Writing a joint out
 

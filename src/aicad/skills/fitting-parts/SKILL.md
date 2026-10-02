@@ -19,7 +19,7 @@ never "does a hole exist".
 - [ ] bearing-seat: A bearing seat is fit(bearing, "press"), as deep as the bearing is wide, with a shoulder that stops the outer ring and clears the inner ring, and an inside corner no rounder than the bearing's edge chamfer (a check()).
 - [ ] insert-boss: A boss round a heat-set insert keeps about 2mm of wall outside it (an M3 insert: an 8 to 9mm boss), and its hole stays blind; a self-tapping boss's wall is at least the hole's diameter.
 - [ ] press-stated: Each press fit's interference is stated in a check() (aicad has no press-fit check yet).
-- [ ] sliding-fit: Each part that slides or drops in has its clearance stated, as a param and a check() or a gap().
+- [ ] sliding-fit: Each part that slides or drops in (a sliding lid, a lid's lip, a board in a case) has its clearance as a param and measured: a gap() from its lip or edge to the wall it clears (a face port on each), and no_interference between the two parts.
 
 ## Decide first
 
@@ -32,7 +32,7 @@ never "does a hole exist".
 | a shaft or pin pressed in | a press bore | `fit(8*mm, "press")` |
 | a shaft that turns, a pin that slides | a clearance bore | `fit(8*mm, "clearance")` |
 | a cable plug | the plug's envelope, cut by a `Plug` on the socket's port | `Plug(connector=USB_C)`, `Cut(case, by=plug)` |
-| a lid or a board that drops in | 0.2 to 0.5mm a side | a `gap` param, `no_interference` |
+| a lid or a board that drops in | 0.2 to 0.5mm a side | a gap param, a `gap()` from the lip or edge to the wall (a face port on each), and `no_interference` |
 
 The project's `[fits]` sets the allowances (`clearance`, `press`, `close`):
 calibrate them with a test coupon on your printer. Numbers in
@@ -59,10 +59,15 @@ calibrate them with a test coupon on your printer. Numbers in
    (`self.usb = Cut(self.case, by=self.plug)`). `point=` gives the opening a
    45deg roof for printing. `opening-too-small` warns if the plug cannot
    reach its seat.
-5. **State what aicad cannot check**: a press fit's interference, a bearing's
+5. **Parts that drop in or slide**: the clearance is a param, and a
+   `gap()` measures it between a face port on the lip or edge and one on
+   the wall (a `Shell`'s inner face, `self.cavity.inner(self.body.back)`,
+   ported), with `no_interference` between the parts
+   (`resources/decisions.md`).
+6. **State what aicad cannot check**: a press fit's interference, a bearing's
    chamfer, a self-tap hole's size, each as a `check()` with the rule in its
    name.
-6. **Measure**: `aicad measure FILE "case.pocket.side.diameter"` (a bore),
+7. **Measure**: `aicad measure FILE "case.pocket.side.diameter"` (a bore),
    `"bbox(enclosure.case.cut_by[plug])"` (an opening).
 
 ## Sounds like

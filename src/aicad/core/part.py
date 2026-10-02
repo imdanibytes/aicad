@@ -581,6 +581,13 @@ class Part(Node):
                 raise EncapsulationError(f"{what}, which is internal to {owner.path}; {why}", path=child.path,
                                          source=source)
             return
+        from aicad.core.boolean import MeetingFrame  # boolean imports this module
+
+        if isinstance(ref, MeetingFrame):  # a meeting's edge frame (round 2 revisions: wood.butt_hinge)
+            if ref.meeting._assembly is not self:
+                raise EncapsulationError(f"{what}, a meeting of {ref.meeting._assembly.path}; only a meeting of "
+                                         f"{self.path} can place its child", path=child.path, source=source)
+            return
         if isinstance(ref, Ref):
             owner = ref.node._owner
             if owner is self:
@@ -912,6 +919,8 @@ class Part(Node):
         call = KitCall(joint.call, joint.reason, joint.source, dict(joint.args), name=name,
                        path=f"{self.path}.{name}")
         for role, node in joint.nodes.items():
+            if not isinstance(node, Node) and callable(node):  # deferred: made now, after the nodes before it
+                node = node()
             object.__setattr__(node, "_kit", call)
             setattr(self, f"{name}_{role}", node)
             call.made.append(f"{name}_{role}")
@@ -1001,7 +1010,9 @@ class Part(Node):
         `load` (M2d) is the direction of the force the mating part puts on
         this part, in this part's own axes: `"+x"` ... `"-z"`, `"down"`
         (`"-z"`), `"up"` (`"+z"`) or a non-zero `(x, y, z)` (normalised).
-        The load lints read it (`load-on-brace`, `load-across-layers`). Only
+        It points into the face: the force the mating part puts on it. The
+        load lints read it (`load-on-brace`, `load-across-layers`,
+        `load-unsupported`). Only
         a face, datum or frame port takes one; a forwarded port keeps its
         child's load unless given (in the child's axes, where its face is).
         Anything else is `bad-port`."""

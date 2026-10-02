@@ -18,7 +18,7 @@ screws into inserts, or snaps. Everything is sized from the board.
 - [ ] connectors-declared: Each edge connector is a port on the board with its Connector as hardware (a Datum.frame at the socket's mouth), with a Plug jointed on it.
 - [ ] connector-flush: Each socket's mouth is within about 1mm of the outer face (a web thinned to min_wall counts), measured with aicad measure FILE "distance(pcb.usb, case.body.<face>)" and checked by a gap() between the socket's face and the case's outer face; or the Plug counterbores the outside down to the mouth (counterbore=USB_C.tip_length). No opening-too-small warning.
 - [ ] board-clearance: The board keeps 0.5mm or more from the inner walls (a check() or gap()), and no_interference(board, case) passes.
-- [ ] lid: The lid has a locating lip and is held by screws into inserts in bosses with about 2mm of wall round the insert (8 to 9mm for M3; about 7 to 7.5mm for M2.5), or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them.
+- [ ] lid: The lid has a locating lip, its clearance a param (0.2 to 0.3mm a side) measured by a gap() from the lip's outer face to the case's inner wall (a face port on each), and is held by screws into inserts in bosses with about 2mm of wall round the insert (8 to 9mm for M3; about 7 to 7.5mm for M2.5), or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them, and no_interference(lid, plug) that it clears the plug's envelope.
 - [ ] vents: The case has vents: pointed slots or a grid, about 2mm slots on 2mm webs (typical), clear of the board.
 - [ ] walls: Walls are 2mm or more and uniform: min_wall() passes, and no thin-wall warning.
 
@@ -73,11 +73,20 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
      plug too.
 5. **Vents** as one pointed `Sketch.path` cut at `grid(...)` from the outside,
    overshooting into the cavity by 1mm.
-6. **The lid**: a plate, a lip ring 0.2 to 0.3mm inside the wall, notched
-   round the bosses, clearance holes over the bosses' inserts; seat it on a
-   `Datum.offset` (the notches split its face); `joint(self.case.rim,
-   self.lid.seat)`.
-7. **Check**: `min_wall()`, `no_interference` between board, case and lid, a
+6. **The lid**: a plate, a lip ring 0.2 to 0.3mm inside the wall (a `gap`
+   param), notched round the bosses, clearance holes over the bosses'
+   inserts; seat it on a `Datum.offset` (the notches split its face);
+   `joint(self.case.rim, self.lid.seat)`. The seat is a closure: it needs no
+   `load=`. Port the lip's outer face and the wall it clears, and measure
+   the clearance:
+   `self.port("inside_front", self.cavity.inner(self.body.front))` in the
+   case, `self.port("lip_front", self.lip.front)` in the lid, and
+   `gap(self.lid.lip_front, self.case.inside_front, at_least=0.2*mm,
+   at_most=0.3*mm)`. The joint turns the lid over (about y here: its y
+   faces keep their sides, its x faces swap), so read the measured value:
+   0.3mm, not the case's width.
+7. **Check**: `min_wall()`, `no_interference` between board, case and lid
+   and between the lid and the plug (its envelope), the lip's `gap()`, a
    `check()` for the board's clearance and the inserts' blind floor. Render a
    section through the socket: `aicad render FILE --section yz:0`.
 

@@ -6,8 +6,15 @@ A kit call returns a `KitJoint`. Assigned in an `Assembly`'s `build()`
 node it made as `self.<name>_<role>` (`fl_meeting`, `fl_front`,
 `fl_left`), exactly as if they had been written out with `meeting` and
 `Cut`, and records the call once in the assembly's tree (`"kit_calls"`),
-with its reason. So a kit adds no geometry of its own: the per-part cache,
-encapsulation and every check see only meetings and cuts.
+with its reason. So a kit adds no node kind of its own: the per-part cache,
+encapsulation and every check see only meetings, cuts and placed parts
+(`wood.butt_hinge` places its hinges, ordinary `Part`s, on a meeting's
+`edge_frame` and cuts their mortises with them).
+
+A node may be given as a function of no arguments that makes it (a `Cut`
+by parts the same call made): it is called when the call is assigned,
+after the nodes before it are registered, so the parts it cuts with are
+the assembly's children by then.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -23,7 +30,8 @@ __all__ = ["KitJoint"]
 class KitJoint:
     """What a kit call returns: `call` (`"wood.finger_joint"`), `reason`
     (why this joint, or None), `nodes` (role -> the node it made, in
-    order: `{"meeting": ..., "front": ..., "left": ...}`), `source` (the
+    order: `{"meeting": ..., "front": ..., "left": ...}`, or a function
+    that makes it on assignment), `source` (the
     call's line) and `args` (the call's arguments, plain values). Assign it
     to `self.<name>` in an Assembly; `kit` is then its `KitCall`."""
 
@@ -31,14 +39,15 @@ class KitJoint:
 
     call: str
     reason: str | None
-    nodes: dict[str, Node]
+    nodes: dict[str, object]
     source: str | None
     args: dict = field(default_factory=dict)
     kit: object = None
 
     def __post_init__(self):
         for node in self.nodes.values():
-            object.__setattr__(node, "_kit_pending", self.call)
+            if isinstance(node, Node):  # a deferred node (a function) is made on assignment
+                object.__setattr__(node, "_kit_pending", self.call)
 
 
 def check_call(call: str, a: object, b: object, reason: object, source: str | None) -> Assembly:

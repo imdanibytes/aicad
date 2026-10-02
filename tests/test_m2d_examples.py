@@ -16,7 +16,7 @@ from aicad.kernel.measure_expr import measure
 REPO = Path(__file__).parent.parent
 EXAMPLES = REPO / "examples"
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
-LINT_CODES = {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small"}
+LINT_CODES = {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "load-unsupported"}
 
 
 @pytest.fixture(scope="module", autouse=True)

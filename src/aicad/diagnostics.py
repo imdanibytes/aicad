@@ -26,12 +26,14 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
              "draft-reduces",
              # the port and assembly lints (M2d Task 3, `aicad.lints`)
-             "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small")
+             "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small",
+             # a stated load on a face that bears on nothing (M2d Task 6, round 2 revisions)
+             "load-unsupported")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
-            "load-across-layers", "opening-too-small")
+            "load-across-layers", "opening-too-small", "load-unsupported")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

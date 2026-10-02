@@ -199,6 +199,7 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"), in its order. Those fixed by the round 1 revisions say so; the rest go to Task 8, the friction sweep.
 
 45. **`render --section` overwrites the plain view** (M2 item 1, recurring).
+    - Round 2: again in eight of the ten reports, with which view shows the cut face and what `--flip` does.
     - **Status:** open → Task 8.
 46. **Assembly sections show the uncut side without `--flip`; a plane that misses returns an empty image silently.**
     - **Status:** open → Task 8.
@@ -206,7 +207,9 @@ The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"
     - **Fix:** `M2_5` and `M2_5_HEATSET` in the catalog (ISO 4762, ISO 4032, ISO 273; the insert typical); `aicad catalog` shows the `Bolt(...)` and `Insert(...)` constructors under any bolt or insert and under no match; `clearance()` takes a custom bolt's `clearances=`, or the catalog bolt's of the same `d`.
     - **Status:** fixed in M2d (round 1 revisions).
 48. **No woodwork hardware** (screws, anchors, hinges, stays).
-    - **Status:** open → Task 8 (the skills now say to name them in the docstring's bill of materials).
+    - Round 2 (merged: hinge sizing for a 12mm edge; a hinge part or kit call wanted by both toy boxes; wood screws not in the catalog, shelf_bracket-1).
+    - **Fix (hinges):** `wood.butt_hinge(back, lid)` places `ButtHinge` parts and cuts their mortises, open through the back's outside face; its defaults are a narrow 50mm hinge (12mm leaves, 1.5mm thick, a 4mm knuckle) and it refuses a leaf wider than the edge; `making-joints` gives the sizing.
+    - **Status:** hinges fixed in M2d (round 2 revisions); screws, anchors and stays open → Task 8.
 49. **`abs()` on a Quantity raises TypeError** (three reports, in a `check()`).
     - **Fix:** `Quantity.__abs__`.
     - **Status:** fixed in M2d (round 1 revisions).
@@ -223,8 +226,10 @@ The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"
     - **Fix:** a port that states `load=` is an interface to the world by intent and is never reported.
     - **Status:** fixed in M2d (round 1 revisions).
 54. **No French cleat in the kit or examples.**
+    - Round 2 (merged): the cabinet strip's turned-over profile, its screws and where the wall strip's holes go are not given (spice_rack-1, -2).
     - **Status:** open → Task 8 (`mounting-and-bracing` now gives the cleat's profile and its ports; no kit part or example yet).
 55. **`bool`/`tuple` params are refused with no list of the allowed types.**
+    - Round 2: again (sliding_box-1, storage_box-1: a subclass instead of a `bool` param).
     - **Status:** open → Task 8.
 56. **`fitting-parts` is listed for a non-Plug `Tool`.**
     - **Status:** open → Task 8.
@@ -239,4 +244,62 @@ The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"
 60. **No worked joint-offset sign in `help frames`.**
     - **Status:** open → Task 8.
 61. **The default views hide brackets under a shelf** (no view from below).
+    - **Status:** open → Task 8.
+
+## 2026-10-02: M2d proof loop, round 2 (docs/superpowers/practice/m2d/round-2)
+
+The 26 friction items of `round-2/SCORES.md` ("New friction"), in its order. Two are merged into round-1 entries (hinge sizing for a 12mm edge into 48; the cleat's cabinet strip and screws into 54), so 24 are numbered here. Those fixed by the round 2 revisions say so; the rest go to Task 8, the friction sweep.
+
+62. **`no_interference` refuses a `Tool`**, though `housing-electronics` prescribes `no_interference(lid, plug)` (both enclosures).
+    - **Fix:** `no_interference` accepts a `Tool` and checks its envelope; `fits` and `gap` still refuse one.
+    - **Status:** fixed in M2d (round 2 revisions).
+63. **The `load=` direction for a board on standoffs**: the skill said "down" on the board's underside, which fires `load-on-brace` (enclosure-2).
+    - **Fix:** `designing-an-object` and `mounting-and-bracing` say `load=` points into the face, the force the mating part puts on it: the board's underside "up", or the case's standoff tops "down".
+    - **Status:** fixed in M2d (round 2 revisions).
+64. **`load-across-layers` misfires on a ring rim or a datum seat pressed toward the bed** (two allows in enclosure-2).
+    - **Fix:** the column grid is confined to the face itself (refined until 81 points lie on it), a slot or opening bridged on the way down counts, and a datum port is read by the faces lying in its plane.
+    - **Status:** fixed in M2d (round 2 revisions).
+65. **A custom `Bolt` as port hardware does not list `fitting-parts`**; a catalog bolt does (shelf_bracket-1).
+    - **Fix:** the tree records each port's `hardware_kind`, and skill matching reads it.
+    - **Status:** fixed in M2d (round 2 revisions).
+66. **`unused-port` on a hole-pattern port whose screws are bought in** (shelf_bracket-1, -2; spice_rack-2): the skills say to give the port its hardware, then the info fires on exactly that port.
+    - **Status:** open → Task 8.
+67. **`Shell` inner faces are not measurable paths** (`case.cavity.inner(x)` is `bad-expression` in `aicad measure`); a port is needed (enclosure-1).
+    - **Status:** open → Task 8 (the skills now show porting `self.cavity.inner(...)`).
+68. **`joint()` turns the moving part over, undocumented**: a lid's `+x` face lands at `-x` (enclosure-1; see 60).
+    - **Status:** open → Task 8 (`housing-electronics` and `fitting-parts` now say so for a lid, and to read the gap's measured value).
+69. **`Plug(point=)` is capped at half the tip's width**, and the counterbore text gives no accepted `Plug(...)` line (enclosure-1).
+    - **Status:** open → Task 8.
+70. **No guidance for corner bosses when the socket is on a short edge** (enclosure-1).
+    - **Status:** open → Task 8.
+71. **Nothing ties the lid's screw pattern to the bosses' inserts** but shared arithmetic (enclosure-2).
+    - **Status:** open → Task 8.
+72. **One part on two supports**: two brackets under one shelf took an anchor swap and offsets found by measuring (shelf_bracket-1).
+    - **Status:** open → Task 8.
+73. **The user's layout against a rule of thumb**: the skills do not say which wins (an end overhang of half the span; shelf_bracket-2).
+    - **Status:** open → Task 8.
+74. **`clearance()` under `[fits]` is not shown**: `aicad catalog M5` gives the catalog's hole, not the project's (shelf_bracket-2).
+    - **Status:** open → Task 8.
+75. **Birch plywood naming**: whether to use the built-in `plywood` or define `birch`, and whether `birch_plywood` matches `making-joints` (sliding_box-1, -2).
+    - **Status:** open → Task 8.
+76. **`gap()` to a grooved wall's inside face measures to the groove's edge**, unstated (sliding_box-1, -2).
+    - **Status:** open → Task 8.
+77. **`mounting-and-bracing` is listed for any `load=`**: a floor-standing box answers eight not-applicable items (sliding_box-2, storage_box-1, -2, enclosure-1).
+    - **Status:** open → Task 8.
+78. **The lid items are listed regardless of the lid's kind** (storage_box-2: the sliding-lid item for a hinged lid).
+    - **Fix:** `making-joints`' `sliding-lid` and `hinged-lid` items open "For a sliding lid:" / "For a hinged lid:" and each says it does not apply to the other kind (the matcher cannot tell a sliding lid's groove from a bottom's).
+    - **Status:** fixed in M2d (round 2 revisions).
+79. **`allow()` must be in the owning part**, found only from the error (spice_rack-1).
+    - **Status:** open → Task 8.
+80. **`.on()` leaves a child's port unused**: 21 `unused-port` infos until the jars were jointed instead (spice_rack-2).
+    - **Status:** open → Task 8.
+81. **No stopped dado** in the kit (spice_rack-2).
+    - **Status:** open → Task 8.
+82. **No `angle()` measure, and `meeting()` is unknown to `aicad measure`** (spice_rack-2: a 45deg bevel checked by its area).
+    - **Status:** open → Task 8.
+83. **No joint between a hole pattern and a board's edge**: the cabinet strip's screws were placed by arithmetic (spice_rack-2).
+    - **Status:** open → Task 8.
+84. **Whether a rail on a loaded shelf should fire `port-obstructed`** is unstated (spice_rack-1).
+    - **Status:** open → Task 8.
+85. **Pattern instance order on a turned board, and `gap()` between faces facing away**, undocumented (storage_box-2).
     - **Status:** open → Task 8.

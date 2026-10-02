@@ -62,8 +62,9 @@ CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance), a 
             "applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; "
             "also a path on the target: box.side.cut_by[front]; .removed is the volume it removed")
 TOOL_HEAD = 'Tool  (a part kind: class Plug(Tool), approach = "+x")'
-TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits, "
-             "no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat")
+TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits "
+             "and gap refuse it, no_interference checks its envelope; approach: the direction, in its own axes, it "
+             "leaves its seat")
 
 
 PLUG_HEAD = ("Plug(connector=USB_C, clearance=0.3mm, point=0mm, counterbore=0mm)  (aicad.kits.electronics; "
@@ -86,6 +87,9 @@ REGIONS = (
      "round(L/pitch) (odd: the nearer odd count, at least 3); faces cut_by[m.slabs]"),
     ("m.half(toward=part)", "the half of a corner's overlap next to toward's rest, split on the diagonal (a mitre); "
      "faces cut_by[m.half]"),
+    ("m.edge_frame(end=0, inset=0mm)", "a frame to place a child .on(): where b rests on an edge of a, flush with "
+     "one of a's faces: on the joint line at that face, at the edge's middle or inset from its -1 or 1 end; n out "
+     "of the face, v toward b (wood.butt_hinge's hinges)"),
 )
 REGION_NOTE = ("Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut")
 KIT_HEAD = ("Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, "
@@ -102,6 +106,11 @@ KIT_FUNCTIONS = (
     ("wood.mitre(a, b, *, reason=None)", "a corner split on its diagonal; members equal across the corner"),
     ("wood.butt(a, b, *, reason=None)", "boards that touch, the end over at least half its area; nothing is cut (the "
      "choice, named)"),
+    ("wood.butt_hinge(back, lid, *, length=50mm, leaf=12mm, thickness=1.5mm, knuckle=4mm, count=2, inset=None, "
+     "reason=None)", "butt hinges for a lid on the back's top edge, flush with its outside face: places count "
+     "ButtHinge parts (h_hinge_0, ...) set in one length from each end, and cuts their mortises in the back's edge "
+     "and the lid's underside (h_back, h_lid), open through the back's outside face; the knuckle its radius behind "
+     "it; a leaf wider than the edge is refused"),
     ("wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)", "the typical depths: t/2, t/3, t/3"),
 )
 

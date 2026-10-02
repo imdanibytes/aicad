@@ -122,6 +122,15 @@ def test_hardware_by_its_catalog_kind(more):
     assert "delta" not in found(part("pcb", "none", "fr4", ports=[port("pcb.hole", hardware="M3")]))
 
 
+def test_hardware_by_its_recorded_kind(more):
+    # round 2 revisions: a custom Bolt(...) or Connector(...) is not in the catalog by name; the tree records its
+    # kind (`hardware_kind`), so it matches as a catalog item of that kind does
+    custom = port("pcb.jack", hardware="MY_JACK")
+    assert "delta" not in found(part("pcb", "none", "fr4", ports=[custom]))
+    custom["hardware_kind"] = "connector"
+    assert found(part("pcb", "none", "fr4", ports=[custom]))["delta"] == ("hardware connector on pcb.jack",)
+
+
 def test_a_tool(more):
     tool = {"path": "enclosure.plug", "kind": "tool", "ports": [], "children": [], "approach": [0, -1, 0]}
     tree = part("enclosure", None, None, part("enclosure.case", "fdm", "petg"), tool, kind="assembly")

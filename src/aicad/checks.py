@@ -160,16 +160,18 @@ class Check(Declaration):
         return "check"
 
 
-def _part(value: object, what: str, source: str | None) -> "Part | PartPattern":
+def _part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
     """A part (an `Assembly` too: all its bodies) or a part pattern (every
     instance); anything else is `not-a-child`, and a `Tool` (or a pattern
-    of one) is `bad-check-args` (spec M2d §1)."""
+    of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
+    checks a tool's envelope)."""
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
             code="not-a-child", source=source,
         )
-    _not_a_tool(value.prototype if isinstance(value, PartPattern) else value, value, source)
+    if not tool:
+        _not_a_tool(value.prototype if isinstance(value, PartPattern) else value, value, source)
     return value
 
 
@@ -202,12 +204,15 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
 
 def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterference:
     """Direct children `a` and `b`, as placed, share no volume (touching is
-    fine). Either may be an `Assembly` (all its bodies) or a part pattern
+    fine). Either may be an `Assembly` (all its bodies), a part pattern
     (`self.posts`: every instance against the other side; a pattern against
-    itself checks each pair of its instances)."""
+    itself checks each pair of its instances) or a `Tool`, whose envelope is
+    checked (a lid clear of a plug's: `no_interference(self.lid,
+    self.plug)`; round 2 revisions)."""
     source = caller_source()
     return NoInterference(
-        _part(a, "no_interference a", source), _part(b, "no_interference b", source), name=name, source=source
+        _part(a, "no_interference a", source, tool=True), _part(b, "no_interference b", source, tool=True),
+        name=name, source=source
     )
 
 

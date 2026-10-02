@@ -96,9 +96,21 @@ for _info in (
     LintInfo(
         "load-across-layers", "warning", _FDM,
         "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
-        "toward the bed and, under 90% of a 9 x 9 grid on the port's face, material runs unbroken to the "
-        "part's lowest level (a column in compression)",
+        "toward the bed and, under 90% of a grid of points on the port's face (a 9 x 9 grid over its outline, "
+        "refined until at least 81 points lie on the face itself: a ring rim's too), the part's material straight "
+        "down ends at its lowest level (a column in compression; a slot or opening bridged on the way counts, a "
+        "cantilever over air does not); a datum port is read by the part's faces lying in its plane",
         "print the part on its side, or give [fdm] print_direction",
+    ),
+    LintInfo(
+        "load-unsupported", "warning", None,
+        "a loaded face port of a part in an assembly that no other part bears on (their material in a 0.01mm "
+        "slab over its faces, under 1mm²) and that is not a payload (a load pressing down into a face that faces "
+        "up: jars, toys, a lid sat on): it warns when the face lies inside the assembly's outer extent along "
+        "its normal (measured: how far), where no floor or wall reaches it, or when it lies at the outside but "
+        "its load points down on a face that does not face up (a floor or wall holds a part up, never down)",
+        "state the load where the parts touch (a box stands on its walls' bottom edges, a cabinet hangs on its "
+        "cleat's bevel), or move the port to the face that bears",
     ),
     LintInfo(
         "opening-too-small", "warning", None,

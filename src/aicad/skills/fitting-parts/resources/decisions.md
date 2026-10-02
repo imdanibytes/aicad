@@ -58,5 +58,19 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
 - A sliding lid in wood: 0.1 to 0.25mm a face (`making-joints`).
 - A snap beam lies in the bed's plane, flexes along the layers, tapers from
   root to tip, has a root fillet; PETG or nylon, not PLA.
-- State each clearance as a param and check it (`gap`, `no_interference`,
-  or a `check()`).
+- State each clearance as a param **and measure it**: a face port on the
+  part's lip or edge and one on the wall it clears, a `gap()` between them
+  with the range, and `no_interference` between the two parts. A lid's lip
+  in a printed case:
+
+      # in the case: the inner wall the lip clears (a Shell's inner face, ported)
+      self.port("inner_back", self.cavity.inner(self.body.back))
+      # in the lid: the lip's outer face that lands against that wall
+      self.port("lip_back", self.lip.back)
+      # in the assembly's checks()
+      yield gap(self.lid.lip_back, self.case.inner_back, at_least=0.2 * mm, at_most=0.3 * mm)
+      yield no_interference(self.lid, self.case)
+
+  A joint that seats a lid turns it over: port the lip face that lands
+  against the wall, and read the gap's measured value (0.3mm, not the
+  case's width) to be sure. A `check()` only for what aicad cannot measure.

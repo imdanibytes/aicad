@@ -94,6 +94,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
         diags += [_placed(d, node) for d in found]
     diags += _port_lints(built, profile)
+    diags += _unsupported_loads(built)
     diags += _openings(built, profile)
     diags += _unused_ports(built)
     diags += _evaluation_notes(built)
@@ -1130,7 +1131,8 @@ BODY_LINTS = {
 # --- port lints (M2d Task 3) ------------------------------------------------------------------------
 
 _OBSTRUCT_GRID = 25  # samples along each side of a port face's outline (`port-obstructed`)
-_COLUMN_GRID = 9  # samples along each side of a loaded port's face (`load-across-layers`)
+_COLUMN_GRID = 9  # samples along each side of a loaded port's face (`load-across-layers`): at least 81 on it
+_COLUMN_GRID_MAX = 144  # the finest grid a side, refined from 9 until 81 points lie on the face
 _SIDE = 1e-3  # mm: how far either side of a face a sample is classified
 _OBSTRUCT_MIN_AREA = 1.0  # mm²: `port-obstructed` fires at max(this, _OBSTRUCT_MIN_SHARE of the outline)
 _OBSTRUCT_MIN_SHARE = 0.01
@@ -1145,7 +1147,7 @@ _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boole
 IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
-    "opening-too-small": None,
+    "opening-too-small": None, "load-unsupported": None,
 }
 
 
@@ -1178,7 +1180,8 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
                 if face_node is not None and face_node.local_body is not None and face_node.part.kind != "tool":
                     load = _load_in(node, face_node, port.load)
                     given = None if face_node is node else (node.part, _unit(port.load), port.via and port.via.load)
-                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, load, profile, given)]
+                    lies_on = _datum_faces(built, face_node, port) if port.kind in ("datum", "frame") else None
+                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, load, profile, given, lies_on)]
     return diags
 
 
@@ -1665,14 +1668,48 @@ def _as_load(v: Vec) -> str:
     return f'"{name}"' if not name.startswith("(") else _shown(v)
 
 
-def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None) -> list[Diagnostic]:
+def _datum_faces(built: Built, node: Built, port: Port) -> tuple[list, Vec | None] | None:
+    """The planar faces of `node`'s body as modelled that lie in the plane
+    of datum or frame port `port` (round 2 revisions: a lid's seat on a
+    datum is read by the plate's top round its lip), and their common
+    outward normal (None when they face both ways); None when none lies
+    there or the frame cannot be found."""
+    origin = port
+    while origin.via is not None:
+        origin = origin.via
+    try:
+        frame = port_frame(built, origin).frame
+    except AicadError:
+        return None
+    o, n = frame.origin, _unit(frame.n)
+    if node.placement is not None:
+        back = node.placement.Inverted()
+        p = gp_Pnt(*o).Transformed(back)
+        w = gp_Vec(*n).Transformed(back)
+        o, n = (p.X(), p.Y(), p.Z()), _unit((w.X(), w.Y(), w.Z()))
+    faces, normals = [], set()
+    for face in faces_of(node.local_body.shape):
+        if not is_planar(face):
+            continue
+        m = _unit(plane_normal(face))
+        if abs(_dot(m, n)) < 1 - 1e-9 or abs(_dot(tuple(c - q for c, q in zip(centroid(face), o)), n)) > 1e-6:
+            continue
+        faces.append(face)
+        normals.add(1 if _dot(m, n) > 0 else -1)
+    if not faces:
+        return None
+    return faces, (tuple(c * next(iter(normals)) for c in n) if len(normals) == 1 else None)
+
+
+def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, lies_on=None) -> list[Diagnostic]:
     """`load-on-brace` and `load-across-layers` on a loaded port whose face
     or frame is on `node`'s body, `load` in that body's axes. Every face of
     the port is read: faces facing different ways are a `load-on-brace` of
     their own (the load cannot press square into them all). `given` is
     (the part, the load in its axes) when a forwarding port gave the load
     in its assembly's axes: messages name both, and the fix's `load=` is
-    in the assembly's axes."""
+    in the assembly's axes. `lies_on` is a datum port's `(faces, normal)`
+    (`_datum_faces`), read by `load-across-layers` only."""
     faces, normals = [], []
     if port.kind == "face":
         _tag, faces = _port_faces(node, port.ref)
@@ -1717,16 +1754,20 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None) ->
                                 measured=Quantity(theta, "angle"), location=centroid(faces[0]),
                                 flags=frozenset({port})))
     if process_of(node.part, profile).value in IMPLEMENTED["load-across-layers"]:
-        diags += _across_layers(node, port, load, faces, n, profile)
+        if port.kind != "face" and lies_on is not None:
+            diags += _across_layers(node, port, load, *lies_on, profile)
+        else:
+            diags += _across_layers(node, port, load, faces, n, profile)
     return diags
 
 
 def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | None, profile: Profile):
     """`load-across-layers`: the load within 45deg of the print direction,
-    unless it presses toward the bed and, under at least 90% of a 9 x 9
-    grid of the port face's points, material runs unbroken from the face
-    to the part's lowest level along the print direction. A datum or frame
-    port (no face) has no column to show."""
+    unless it presses toward the bed and, under at least 90% of a grid of
+    points on the port's faces (`_column_share`), the part's material
+    reaches down to its lowest level along the print direction. A
+    datum or frame port is read by the faces lying in its plane
+    (`_datum_faces`); with none, it has no column to show."""
     d = _unit(profile.print_direction)
     along = _dot(load, d)
     if abs(along) < math.cos(math.radians(_ACROSS)) - 1e-12:
@@ -1748,11 +1789,13 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
                        expected=Bound(">", Quantity(_ACROSS, "angle")), location=location, flags=frozenset({port}))]
 
 
-def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
-    """The share of a 9 x 9 grid of points on `faces` (cell centres over
-    their rectangle, those on a face: material just under it, none just
-    over it) under which material runs unbroken, along -`d`, down to the
-    body's lowest level along `d`. None: no grid point is on the face."""
+def _on_faces(faces: list, n: Vec) -> list:
+    """Points on `faces` (planar, in one plane square to `n`): cell centres
+    of a 9 x 9 grid over their rectangle in `_basis(n)`, those inside a face
+    (each face's own outline, holes left out), the grid refined (18, 36, ...
+    up to 144 a side) until at least 81 lie on the faces, so a ring rim or a
+    thin annulus is sampled on itself, not over its hole (round 2
+    revisions)."""
     u, v = _basis(n)
     loc = _to_local(n, u)
     lo, hi = [math.inf, math.inf], [-math.inf, -math.inf]
@@ -1760,26 +1803,160 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
         x0, y0, _z0, x1, y1, _z1 = _tight_bounds(face, loc)
         lo, hi = [min(lo[0], x0), min(lo[1], y0)], [max(hi[0], x1), max(hi[1], y1)]
     w0 = _dot(centroid(faces[0]), n)
+    planes = [(BRepAdaptor_Surface(face).Plane(), IntTools_FClass2d(face, _EPS)) for face in faces]
+    points: list = []
+    grid = _COLUMN_GRID
+    while True:
+        points = []
+        for i in range(grid):
+            for j in range(grid):
+                a = lo[0] + (i + 0.5) * (hi[0] - lo[0]) / grid
+                b = lo[1] + (j + 0.5) * (hi[1] - lo[1]) / grid
+                p = tuple(a * x + b * y + w0 * z for x, y, z in zip(u, v, n))
+                for plane, inside in planes:
+                    pu, pv = ElSLib.Parameters_s(plane, gp_Pnt(*p))
+                    if inside.Perform(gp_Pnt2d(pu, pv)) == TopAbs_IN:
+                        points.append(p)
+                        break
+        if len(points) >= _COLUMN_GRID ** 2 or grid >= _COLUMN_GRID_MAX:
+            return points
+        grid *= 2
+
+
+def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
+    """The share of the points on `faces` (`_on_faces`; those with material
+    just under the face and none just over it) under which the body's
+    material, along -`d`, ends at its lowest level along `d` (the bed): the
+    last crossing straight down is there, so a slot or opening bridged on the
+    way counts (a rim over a case's vents, round 2 revisions) and a
+    cantilever over air does not. None: no point is on the face."""
     floor = _tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
     classifier = _Classifier(shape)
     hits = IntCurvesFace_ShapeIntersector()
     hits.Load(shape, _EPS)
     on, columns = 0, 0
-    for i in range(_COLUMN_GRID):
-        for j in range(_COLUMN_GRID):
-            a = lo[0] + (i + 0.5) * (hi[0] - lo[0]) / _COLUMN_GRID
-            b = lo[1] + (j + 0.5) * (hi[1] - lo[1]) / _COLUMN_GRID
-            p = tuple(a * x + b * y + w0 * z for x, y, z in zip(u, v, n))
-            start = tuple(c - _SIDE * e for c, e in zip(p, n))
-            if not classifier.inside(start) or classifier.inside(tuple(c + _SIDE * e for c, e in zip(p, n))):
-                continue
-            on += 1
-            need = _dot(start, d) - floor
-            hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*(-c for c in d))), 0.0, need + 1.0)
-            first = min((hits.WParameter(k) for k in range(1, hits.NbPnt() + 1)), default=math.inf)
-            if first >= need - 1e-6:
-                columns += 1
+    for p in _on_faces(faces, n):
+        start = tuple(c - _SIDE * e for c, e in zip(p, n))
+        if not classifier.inside(start) or classifier.inside(tuple(c + _SIDE * e for c, e in zip(p, n))):
+            continue
+        on += 1
+        need = _dot(start, d) - floor
+        hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*(-c for c in d))), 0.0, need + 1.0)
+        # the last crossing straight down is where the material under the point ends: at the lowest level, it
+        # stands on the bed (a vent slot or an opening it bridges on the way is fine; a cantilever over air is not)
+        last = max((hits.WParameter(k) for k in range(1, hits.NbPnt() + 1)), default=math.inf)
+        if last >= need - 1e-6:
+            columns += 1
     return None if on == 0 else columns / on
+
+
+# --- load-unsupported (M2d Task 6, round 2 revisions) ------------------------------------------------------
+
+_BEARS_MIN = 1.0  # mm²: another part's material over less of a loaded face than this does not bear on it
+_OUTSIDE = 1e-3  # mm: a face this close to the assembly's outer extent along its normal is at the outside
+_PAYLOAD = math.cos(math.radians(45.0))  # a load pressing down within 45deg into a face up within 45deg
+
+
+def _unsupported_loads(built: Built) -> list[Diagnostic]:
+    """`load-unsupported` on each loaded face port of a part inside an
+    assembly (the root is an assembly; a single part's loads are all the
+    world's): it warns when no other part bears on the port's faces (their
+    material in a `_SLAB` slab over them under `_BEARS_MIN`), the load is no
+    payload (pressing down into a face that faces up: jars, toys, a lid sat
+    on, which the model does not hold), and either the face lies inside the
+    assembly's outer extent along its normal, where no floor or wall reaches
+    it (storage_box-1's raised bottom loaded "up"), or it lies at the
+    outside but its load points down on a face that does not face up (round
+    1's cleat face loaded "down" against the wall: a floor or wall holds a
+    part up, never down). The assembly's +z is up. Path and source are the
+    port's; its flags the port; `measured` how far inside the face lies."""
+    if built.part.kind != "assembly":
+        return []
+    leaves = [n for n in _walk(built) if n.part.kind == "part" and n.body is not None]
+    if not leaves:
+        return []
+    diags = []
+    for node in _walk(built):
+        if node.part.kind == "tool":
+            continue
+        for port in node.part.ports.values():
+            if port.load is None or port.kind != "face" or not (port.via is None or port.own_load):
+                continue
+            face_node = _face_node(built, port)
+            if face_node is None or face_node.body is None or face_node.part.kind == "tool":
+                continue
+            found = _unsupported(built, node, face_node, port, leaves)
+            if found is not None:
+                diags.append(found)
+    return diags
+
+
+def _unsupported(built: Built, node: Built, face_node: Built, port: Port, leaves: list[Built]) -> Diagnostic | None:
+    origin = port
+    while origin.via is not None:
+        origin = origin.via
+    try:
+        faces = [key.face for key in built.faces(origin.ref)]
+    except AicadError:
+        return None
+    faces = [f for f in faces if is_planar(f)]
+    if not faces:
+        return None
+    n = _unit(plane_normal(faces[0]))
+    if any(_dot(_unit(plane_normal(f)), n) < 1 - 1e-9 for f in faces[1:]):
+        return None  # faces facing different ways: load-on-brace's
+    load = _unit(_world_vec(node, _unit(port.load)))
+    if load[2] <= -_PAYLOAD and n[2] >= _PAYLOAD:
+        return None  # a payload rests on it: the model need not hold it
+    others = [leaf for leaf in leaves if leaf is not face_node]
+    if _bearing_area(faces, n, others, port) >= _BEARS_MIN:
+        return None
+    w = _dot(centroid(faces[0]), n)
+    local = _to_local(n, _basis(n)[0])
+    extent = max(_tight_bounds(leaf.body.shape, local)[5] for leaf in leaves)
+    inside = extent - w
+    root = built.part.path
+    direction = direction_name(n) if not direction_name(n).startswith("(") else _shown(n)[1:-1]
+    head = f"nothing bears on {port}: no part of {root} touches its face, and "
+    tail = ("state the load where the parts touch (a box stands on its walls' bottom edges, a cabinet hangs on its "
+            "cleat's bevel), or move the port to the face that bears")
+    if inside > _OUTSIDE:
+        message = (f"{head}it lies {_mm_text(inside)} inside {root}'s outer face along {direction} (where a floor or "
+                   f"wall would be), so nothing outside reaches it either; {tail}")
+        measured = Quantity(inside, "length")
+    elif load[2] < -1e-9:
+        message = (f"{head}its load {_shown(load)} points down on a face at {root}'s outside (normal {direction}): "
+                   f"a floor or wall holds a part up, it does not press it down; {tail}")
+        measured = None
+    else:
+        return None
+    return Diagnostic(WARNING, "load-unsupported", str(port), message, source=port._source, measured=measured,
+                      location=centroid(faces[0]), flags=frozenset({port}))
+
+
+def _mm_text(value: float) -> str:
+    return f"{round(value, 2) + 0.0:g}mm"
+
+
+def _bearing_area(faces: list, n: Vec, others: list[Built], feature) -> float:
+    """The area of the other parts' material standing in a `_SLAB` slab over
+    `faces` (placed), along `n`: what bears on them."""
+    total = 0.0
+    shift = gp_Vec(*(_SLAB * c for c in n))
+    for face in faces:
+        slab = BRepPrimAPI_MakePrism(face, shift).Shape()
+        box = Bnd_Box()
+        BRepBndLib.Add_s(slab, box)
+        for leaf in others:
+            near = Bnd_Box()
+            BRepBndLib.Add_s(leaf.body.shape, near)
+            if box.IsOut(near):
+                continue
+            try:
+                total += _overlap(leaf.body.shape, slab, feature) / _SLAB
+            except AicadError:
+                continue
+    return total
 
 
 # --- opening-too-small (M2d Task 3) -------------------------------------------------------------------

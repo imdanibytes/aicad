@@ -8,7 +8,7 @@ IDS = {
     "designing-an-object": ["intake", "options", "pieces", "loads", "skills-answered", "checks-pass", "measured",
                             "explained"],
     "making-joints": ["corner-joint", "plywood-corner", "bottom-groove", "shelf-housed", "back-rebated",
-                      "depth-limit", "sliding-lid", "hinged-lid"],
+                      "depth-limit", "sliding-lid", "hinged-lid", "front-rail"],
     "mounting-and-bracing": ["load-stated", "arm-under-shelf", "brace-below", "arm-length", "wall-fixing",
                              "shelf-fixing", "hanging", "print-orientation"],
     "fitting-parts": ["from-mating-part", "plug-envelope", "reach", "bearing-seat", "insert-boss", "press-stated",

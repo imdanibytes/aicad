@@ -69,7 +69,7 @@ def test_the_tree_of_a_nested_assembly():
                    "source": src("marker: enclosure top"), "kind": "face", "ref": "enclosure.shell.rim", "load": None}
     # a forwarded port names the port it forwards, and carries its hardware
     assert hinge == {"name": "hinge", "path": "enclosure.hinge", "face": "enclosure.lid.plate.bottom",
-                     "via": "enclosure.lid.hinge", "hardware": str(M3_HEATSET),
+                     "via": "enclosure.lid.hinge", "hardware": str(M3_HEATSET), "hardware_kind": "insert",
                      "source": src("marker: enclosure hinge"), "kind": "face", "ref": "enclosure.lid.plate.bottom",
                      "load": None}
 
@@ -78,7 +78,8 @@ def test_the_tree_of_a_nested_assembly():
     assert lid["params"] == {"thickness": {"value": 2.0, "unit": "mm"}}
     assert [f["path"] for f in lid["features"]] == ["enclosure.lid.plate", "enclosure.lid.round"]
     assert lid["ports"] == [{"name": "hinge", "path": "enclosure.lid.hinge", "face": "enclosure.lid.plate.bottom",
-                             "hardware": str(M3_HEATSET), "source": src("marker: lid hinge"), "kind": "face",
+                             "hardware": str(M3_HEATSET), "hardware_kind": "insert", "source": src("marker: lid hinge"),
+                             "kind": "face",
                              "ref": "enclosure.lid.plate.bottom", "load": None}]
     assert lid["children"] == []
     json.dumps(tree, allow_nan=False)
@@ -217,7 +218,7 @@ TREE_1D = json.loads("""
 
 M2A_NODE_KEYS = {"kind", "placement", "pattern", "index", "cut_by", "cuts", "approach"}
 M2A_FEATURE_KEYS = {"aliases", "count"}
-M2A_PORT_KEYS = {"kind", "ref", "count", "load"}
+M2A_PORT_KEYS = {"kind", "ref", "count", "load", "hardware_kind"}  # hardware_kind: M2d round 2 revisions
 
 
 def _as_1d(node: dict) -> dict:

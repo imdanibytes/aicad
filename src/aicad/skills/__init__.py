@@ -54,7 +54,8 @@ build's diagnostic codes): a skill matches when `always`; or a node of kind
 effective material in `materials` (when not empty), at least one of the
 two given (an assembly's own never matches); or an assembly's `kit_calls`
 names a kit in `kits` (`wood` of `wood.finger_joint`); or a port's
-hardware, by its catalog kind (`connector` for `USB_C`) or its name, is in
+hardware, by its kind (the tree's `hardware_kind`, so a custom `Bolt(...)`
+is a `bolt`; else the catalog's, `connector` for `USB_C`) or its name, is in
 `hardware`; or `tools` and the tree has a tool; or `loads` and a port has a
 load; or a code is in `lints`. Each match says why.
 
@@ -652,7 +653,8 @@ def _facts(tree, codes) -> _Facts:
             path = str(port.get("path"))
             item = port.get("hardware")
             if isinstance(item, str):
-                hardware.append((_hardware_kind(item), item, path))
+                kind = port.get("hardware_kind")  # recorded: a custom Bolt(...) is a bolt (round 2 revisions)
+                hardware.append((kind if isinstance(kind, str) else _hardware_kind(item), item, path))
             if port.get("load") is not None:
                 loads.append(path)
     return _Facts(tuple(kinds), tuple(kits), tuple(hardware), tuple(tools), tuple(loads),

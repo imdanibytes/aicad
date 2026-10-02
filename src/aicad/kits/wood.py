@@ -1,7 +1,8 @@
 """The wood kit (spec §6, M2d Task 2): box and carcass joints between
 boards, each recorded as core nodes only, a `meeting` and the `Cut`s it
-makes, plus a rule that refuses a joint a woodworker would not cut
-(`bad-joinery`, with the fix).
+makes (and, for `butt_hinge`, the `ButtHinge` parts it places on the
+meeting's `edge_frame` and cuts with), plus a rule that refuses a joint a
+woodworker would not cut (`bad-joinery`, with the fix).
 
 Assign a call in an Assembly's `build()`:
 
@@ -23,7 +24,10 @@ Choosing a joint (rules of thumb, from docs/superpowers/research/
   never more than half);
 - a bottom or panel captured in its frame: `groove` (at most half the
   wall's thickness; a solid-wood panel floats in it);
-- a back panel: `rebate` on the back edge of the sides.
+- a back panel: `rebate` on the back edge of the sides;
+- a hinged lid: `butt_hinge(back, lid)`: two butt hinges, each leaf in a
+  mortise open through the back's outside face, set in one hinge length
+  from each end, the knuckle behind the face on the joint line.
 
 aicad checks only the geometry each rule names; glue, grain direction and
 fixings are not checked.
@@ -32,14 +36,16 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 
 from aicad.core.boolean import Cut, Meeting, RegionInfo, odd_count
+from aicad.core.datums import Datum
+from aicad.core.features import Box, Cylinder
 from aicad.core.graph import ModelError
 from aicad.core.part import Part
-from aicad.core.units import Quantity, mm, require, to_mm, value_text
+from aicad.core.units import Length, Quantity, mm, require, to_mm, value_text
 from aicad.errors import caller_source
 from aicad.kits import KitJoint, check_call, role_of
 
-__all__ = ["butt", "dado", "dado_depth", "finger_joint", "groove", "groove_depth", "mitre", "rebate",
-           "rebate_depth"]
+__all__ = ["ButtHinge", "butt", "butt_hinge", "dado", "dado_depth", "finger_joint", "groove", "groove_depth", "mitre",
+           "rebate", "rebate_depth"]
 
 _EPS = 1e-6  # mm: thicknesses and depths closer than this agree
 
@@ -451,3 +457,126 @@ def butt(a: Part, b: Part, *, reason: str | None = None) -> KitJoint:
     check_call("wood.butt", a, b, reason, source)
     m = Meeting(a, b, rule=_butt_rule(a.name, b.name))
     return KitJoint("wood.butt", reason, {"meeting": m}, source, {"a": a.name, "b": b.name})
+
+
+# --- hinges (round 2 revisions) ---------------------------------------------------------------------------
+
+
+class ButtHinge(Part):
+    """A butt hinge, closed, as a simple envelope: its two leaves (one box,
+    `thickness` each side of the joint line) and its knuckle (a cylinder of
+    diameter `knuckle`, the pin inside it). Bought in: `process = "none"`,
+    steel. In its own axes: +x along the knuckle, +y from the back's leaf
+    toward the lid's, +z out of the back's outside face; the origin on the
+    joint line, at that face. Each leaf runs from the knuckle's centre (z =
+    r) in to z = r - `leaf`, so `leaf` is its width from the knuckle's
+    centre and its mortise runs `leaf - r` into the edge; the knuckle's axis
+    lies r behind the face (y 0, z r), so the knuckle touches the face and
+    the lid turns clear of the back. `wood.butt_hinge` places it."""
+
+    process = "none"
+    material = "steel"
+    length: Length = 50 * mm
+    leaf: Length = 12 * mm  # each leaf's width, from the knuckle's centre
+    thickness: Length = 1.5 * mm  # each leaf's thickness: its mortise's depth
+    knuckle: Length = 4 * mm  # the knuckle's diameter
+
+    def build(self):
+        r = self.knuckle / 2
+        self.leaves = Box(self.length, 2 * self.thickness, self.leaf).on(self.origin, lift=r - self.leaf)
+        self.axis = Datum.frame(at=(-self.length / 2, 0 * mm, r), normal="+x")
+        self.barrel = Cylinder(r, self.length).on(self.axis)
+
+
+def _hinge_rule(back: str, lid: str, leaf: float):
+    def rule(info: RegionInfo) -> str | None:
+        refused = _square(back, lid, info)
+        if refused:
+            return refused
+        if info.kind == "overlap":
+            n = _normal_axis(info)
+            return (f"{lid} overlaps {back} by {_q(info.extents[n])}: a hinged lid rests on the back's top edge; "
+                    f"move {lid} so its underside sits on {back}'s top edge")
+        n = _normal_axis(info)
+        t = min(range(3), key=lambda i: (info.a_extents[i], i))
+        faces = [f for f in info.a_faces if f[1] == _AXES[n]]
+        if n == t or len(faces) != 1:
+            return (f"{lid} rests on {back}'s face, not its top edge: a butt hinge's leaves go in the back's top "
+                    f"edge and the lid's underside; stand {back} up and rest {lid} on its top edge")
+        if faces[0] != info.up:
+            where = f"its {faces[0]} edge" if not info.up else f"its {faces[0]} edge, not its top ({info.up})"
+            return (f"{lid} is not on {back}'s top edge ({lid} meets {where}): a hinged lid rests on the back's "
+                    f"top edge; put {lid} on top of {back}")
+        width = info.a_extents[t]
+        if leaf > width + _EPS:
+            return (f"a {_q(leaf)} leaf is wider than {back}'s {_q(width)} edge: its mortise would run through "
+                    f"the edge; use a narrower hinge (leaf={_q(width)} or less), or a thicker back")
+        out = [s for s in "+-" if f"{s}{_AXES[t]}" not in info.b_rest]
+        if len(out) != 1 or abs(info.extents[t] - width) > _EPS:
+            return (f"{lid} is not flush with {back}'s outside face: a butt hinge's knuckle sits just behind "
+                    f"that face on the joint line, and {lid}'s back edge must end there; move {lid} so its back "
+                    f"edge is flush with {back}'s outside face and it covers the whole {_q(width)} edge")
+        return None
+    return rule
+
+
+def butt_hinge(back: Part, lid: Part, *, length: Quantity = 50 * mm, leaf: Quantity = 12 * mm,
+               thickness: Quantity = 1.5 * mm, knuckle: Quantity = 4 * mm, count: int = 2,
+               inset: Quantity | None = None, reason: str | None = None) -> KitJoint:
+    """Butt hinges between `back` (a box's back wall) and `lid` (resting on
+    the back's top edge, its back edge flush with the back's outside face):
+    `count` (2, or 3 with one in the middle) `ButtHinge`s placed on the
+    meeting's edge frames (`meeting.edge_frame`), each set in `inset`
+    (default: one hinge `length`) from its end of the edge, and both boards
+    cut by them: each leaf in a mortise as deep as the leaf is `thickness`,
+    in the back's top edge and the lid's underside, open through the back's
+    outside face (on the knuckle's side), `leaf - knuckle / 2` deep into the
+    edge; the knuckle's axis lies its radius behind the back's outside face
+    on the joint line, so the lid turns clear of the back. Typical: a 50mm
+    hinge with 12mm leaves (from the knuckle's centre), 1.5mm thick, a 4mm
+    knuckle (a narrow butt hinge for a 12mm edge or more).
+
+    Assigned (`self.h = wood.butt_hinge(self.back, self.lid)`), it registers
+    `h_meeting`, `h_hinge_0` and `h_hinge_1` (the hinges, ordinary parts:
+    `no_interference` and `aicad measure` see them), `h_back` and `h_lid`
+    (the cuts, `Cut(self.back, by=[self.h_hinge_0, self.h_hinge_1])`).
+    Measure a mortise: `aicad measure FILE "bbox(box.h_back.cut_by[h_hinge_0])"`
+    reaches the back's outside face. Name the hinges, their screws and a
+    lid stay in the bill of materials.
+
+    Refused (`bad-joinery`): boards not square to each other; a lid that
+    overlaps the back; a lid not on the back's top edge (on its face, or on
+    another edge); a leaf wider than the back's edge; a lid not flush with
+    the back's outside face (overhanging it, or short of it). Refused
+    (`bad-feature-args`): a size that is not more than 0, a leaf no wider
+    than the knuckle's radius, a count other than 2 or 3, a negative inset."""
+    source = caller_source()
+    check_call("wood.butt_hinge", back, lid, reason, source)
+    sizes = {}
+    for name, value in (("length", length), ("leaf", leaf), ("thickness", thickness), ("knuckle", knuckle)):
+        sizes[name] = to_mm(value, f"wood.butt_hinge {name}", source)
+        if not sizes[name] > 0:
+            raise ModelError(f"wood.butt_hinge() {name}={value_text(value)}: a hinge's {name} is more than 0mm",
+                             code="bad-feature-args", source=source)
+    if sizes["leaf"] <= sizes["knuckle"] / 2:
+        raise ModelError(f"wood.butt_hinge() leaf={value_text(leaf)} is no wider than the knuckle's radius "
+                         f"({_q(sizes['knuckle'] / 2)}): a leaf runs from the knuckle's centre into its mortise; "
+                         f"give a wider leaf", code="bad-feature-args", source=source)
+    if isinstance(count, bool) or count not in (2, 3):
+        raise ModelError(f"wood.butt_hinge() count={value_text(count)}: 2 hinges, or 3 (a tall door: one in the "
+                         f"middle)", code="bad-feature-args", source=source)
+    set_in = sizes["length"] if inset is None else to_mm(inset, "wood.butt_hinge inset", source)
+    if set_in < 0:
+        raise ModelError(f"wood.butt_hinge() inset={value_text(inset)} is negative: how far each hinge is set in "
+                         f"from its end, 0mm or more", code="bad-feature-args", source=source)
+    m = Meeting(back, lid, rule=_hinge_rule(back.name, lid.name, sizes["leaf"]))
+    centre = (set_in + sizes["length"] / 2) * mm
+    ends = (-1, 1) if count == 2 else (-1, 0, 1)
+    hinges = [ButtHinge(**{k: v * mm for k, v in sizes.items()}).on(m.edge_frame(end, centre)) for end in ends]
+    for hinge in hinges:  # recorded here, so its features point at this call's line
+        hinge.record()
+    nodes = {"meeting": m, **{f"hinge_{i}": h for i, h in enumerate(hinges)},
+             role_of(back): lambda: Cut(back, by=hinges), role_of(lid): lambda: Cut(lid, by=hinges)}
+    return KitJoint("wood.butt_hinge", reason, nodes, source,
+                    {"a": back.name, "b": lid.name, **{k: v * mm for k, v in sizes.items()}, "count": count,
+                     "inset": set_in * mm})

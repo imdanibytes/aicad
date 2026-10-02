@@ -192,6 +192,37 @@ def cut_text(cut: dict) -> str:
     return text
 
 
+def meeting_text(meeting: dict) -> str:
+    """`m  meeting(front, left)  overlap 8100mm³` (M2d Task 2): a meeting,
+    its parts by their names in the assembly, and, once evaluated, its kind
+    and size (an overlap's volume, a contact's shared area)."""
+    text = f"{meeting['name']}  meeting({meeting['a']}, {meeting['b']})"
+    if meeting.get("kind") == "overlap":
+        text += f"  overlap {fmt({'value': round(meeting['volume']['value'], 3) + 0.0, 'unit': 'mm3'})}"
+    elif meeting.get("kind") == "contact":
+        text += f"  contact {fmt({'value': round(meeting['area']['value'], 3) + 0.0, 'unit': 'mm2'})}"
+    return text
+
+
+def kit_call_text(call: dict) -> str:
+    """`fl  wood.finger_joint(front, left)  reason: strong corner` (M2d
+    Task 2): a kit call with its parts and any argument it was given."""
+    args = dict(call["args"])
+    shown = [args.pop("a", "?"), args.pop("b", "?")]
+    for name, value in args.items():
+        if value is None or (isinstance(value, dict) and not value.get("value")):
+            continue
+        shown.append(f"{name}={fmt(value) if isinstance(value, dict) else value}")
+    text = f"{call['name']}  {call['call']}({', '.join(shown)})"
+    return text + (f"  reason: {call['reason']}" if call.get("reason") else "")
+
+
+def _kit_lines(call: dict, root, pad: str) -> list[str]:
+    """A kit call, then each node it made in core spelling, valid as code."""
+    head = f"{pad}  {kit_call_text(call)}  {_display_source(call['source'], root)}"
+    return [head, *(f"{pad}    {line}" for line in call.get("code", ()))]
+
+
 def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     pad = "  " * depth
     head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
@@ -209,7 +240,10 @@ def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
                      f"{direction_text(node['approach']) if node.get('approach') else 'none'}")
     lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
     lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
-    lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ())]
+    lines += [f"{pad}  {meeting_text(m)}" for m in node.get("meetings", ()) if m.get("kit") is None]
+    lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ()) if c.get("kit") is None]
+    for call in node.get("kit_calls", ()):
+        lines += _kit_lines(call, root, pad)
     for child in node["children"]:
         lines += _part_lines(child, root, depth + 1)
     return lines
@@ -290,6 +324,12 @@ def inspect_text(out: dict, root) -> list[str]:
     if kind == "cut":
         text = cut_text(node).split("  ", 1)[1]
         return [f"cut {node['path']}  {text}  {_display_source(node['source'], root)}"]
+    if kind == "meeting":
+        text = meeting_text(node).split("  ", 1)[1]
+        kit = f"  (made by {node['kit']})" if node.get("kit") else ""
+        return [f"meeting {node['path']}  {text}{kit}  {_display_source(node['source'], root)}"]
+    if kind == "kit":
+        return [line.strip() if i == 0 else line[2:] for i, line in enumerate(_kit_lines(node, root, ""))]
     if kind == "feature" and node["type"] == "Datum":
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]

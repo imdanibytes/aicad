@@ -70,6 +70,8 @@ STOPPING = frozenset({
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
     # cuts between an assembly's parts that cut each other in a loop (M2d Task 1)
     "cut-cycle",
+    # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
+    "bad-joinery",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

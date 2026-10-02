@@ -112,6 +112,8 @@ _WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
 # `Assembly.cuts` (spec M2d §1) lists the assembly's `Cut`s; a `Part` may
 # still name a feature `cuts`.
 _WHY["cuts"] = ("it lists an assembly's Cut nodes, as in box.cuts", "my_cuts")
+# `Assembly.meetings` (spec M2d §2) lists the assembly's meetings.
+_WHY["meetings"] = ("it lists an assembly's meetings, as in box.meetings", "my_meetings")
 
 
 def reserved_name_error(path: str, name: str, source: str | None) -> ReservedNameError:

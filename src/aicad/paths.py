@@ -20,6 +20,8 @@ feature, face, port or frame.
   selector; a general direction reads `face((0, 0.6, 0.8))`),
   `bracket.origin` (an origin) and `bookshelf.posts` (a whole part
   pattern, a `PartPattern`).
+- from M2d (Task 2): `box.fl_meeting` (a meeting: no faces, measurable),
+  and a region's faces on a target, `box.front.cut_by[fl_meeting.slabs]`.
 - from M2d (Task 1): `box.c1` (a `Cut`), its faces `box.c1.faces` and one
   tool's `box.c1.cut_by[front]`, and the same faces from the target's side,
   `box.side.cut_by[front]` (the cut of `side`'s assembly whose tool is
@@ -41,7 +43,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 import re
 
-from aicad.core.boolean import Cut
+from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
 from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
@@ -233,6 +235,9 @@ def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> 
     instance): a role, a keyed side, a derived ref or a selector."""
     if isinstance(feature, Cut):
         return _cut_role(feature, segment)
+    if isinstance(feature, Meeting):
+        raise _NotThere(f"{feature.path} is a meeting: it has no faces; measure it ({feature.path}.volume, .area, "
+                        f".center, bbox({feature.path})), or the faces a cut by it made ({feature.a.path}.cut_by[...])")
     name, bracket, call = segment
     owner = feature.path if index is None else f"{feature.path}[{index}]"
     if call is not None:
@@ -374,6 +379,9 @@ def valid_paths(root: Part) -> list[str]:
     def walk(part: Part) -> None:
         features, children, ports, _ = part_state(part)
         for feature in features:
+            if isinstance(feature, Meeting):
+                out.append(feature.path)
+                continue
             if isinstance(feature, Cut):
                 out.append(feature.path)
                 out.append(str(feature.faces))

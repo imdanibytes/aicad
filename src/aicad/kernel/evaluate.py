@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
-from aicad.core.boolean import Cut
+from aicad.core.boolean import Cut, Meeting, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
@@ -38,7 +38,7 @@ from aicad.kernel.ops import (
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, sweeps
-from aicad.kernel.boolean import apply_cut
+from aicad.kernel.boolean import apply_cut, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
@@ -94,10 +94,20 @@ class Built:
     tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
     # the part's effective cache key: its own part key, or the key of the last cut applied to it (M2d Task 1)
     key: str | None = None
+    # the part's own body and key, as its build() made them, before any cut of its assembly: what a
+    # meeting reads (M2d Task 2)
+    own: TaggedShape | None = None
+    own_key: str | None = None
+    # an assembly's evaluated meetings, by `Meeting`, each in its `a`'s own frame (`kernel.boolean.MeetingResult`)
+    meetings: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
             self.local_body = self.body
+        if self.own is None:
+            self.own = self.local_body
+        if self.own_key is None:
+            self.own_key = self.key
 
     def to_world(self, point) -> tuple[float, float, float]:
         """A point on `local_body` in world coordinates."""
@@ -219,6 +229,9 @@ class Built:
             self.notes,
             self.tools,
             self.key,
+            self.own,
+            self.own_key,
+            self.meetings,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -965,7 +978,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
 # One step of placing a part's children (`_placement_order`): `("place",
 # child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
 # assembly's datum, `("joint", joint)` for a joint (or a deprecated mate),
-# `("cut", cut)` for an assembly's cut (M2d Task 1).
+# `("cut", cut)` for an assembly's cut (M2d Task 1), `("meeting", meeting)`
+# for an assembly's meeting (M2d Task 2).
 Step = tuple[str, object]
 
 
@@ -977,6 +991,9 @@ def _placement_order(part: Part) -> list[Step]:
     declaration order. A cut (M2d Task 1) runs after the placements of its
     target and its tools and after every cut applied to its tools; a
     placement, joint or datum that uses a cut's faces runs after that cut.
+    A meeting (M2d Task 2) runs after the placements of its two parts and
+    reads their own bodies, so it never waits for a cut; a cut by one of its
+    regions runs after it.
     The owner's origin, its own faces and ports, and a deprecated `Part`'s
     datums (evaluated with its body) need nothing first. A cycle among cuts
     alone is `cut-cycle` (`cut cycle: box.a cut by box.b -> box.b cut by
@@ -988,10 +1005,12 @@ def _placement_order(part: Part) -> list[Step]:
         steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
     steps += [("joint", j) for j in part.joints]
     if isinstance(part, Assembly):
+        steps += [("meeting", m) for m in part.meetings]
         steps += [("cut", c) for c in part.cuts]
     placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
     cut_step = {id(step[1]): step for step in steps if step[0] == "cut"}
+    meeting_step = {id(step[1]): step for step in steps if step[0] == "meeting"}
     cuts_of: dict[int, list[Step]] = {}
     for step in steps:
         if step[0] == "cut":
@@ -1019,10 +1038,13 @@ def _placement_order(part: Part) -> list[Step]:
             return after_frame(what._placement.ref)
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
+        if kind == "meeting":  # after both parts are placed; it reads their own bodies, never a cut's
+            return [placing[id(p)] for p in (what.a, what.b) if id(p) in placing]
         if kind == "cut":
-            parts = [what.target, *what.tools]
+            parts = [what.target, *what.parts]
             return ([placing[id(p)] for p in parts if id(p) in placing]
-                    + [s for tool in what.tools for s in cuts_of.get(id(tool), [])])
+                    + [meeting_step[id(r.meeting)] for r in what.regions if id(r.meeting) in meeting_step]
+                    + [s for tool in what.parts for s in cuts_of.get(id(tool), [])])
         return after_frame(what.anchor)
 
     order: list[Step] = []
@@ -1066,6 +1088,8 @@ def _step_name(part: Part, step: Step) -> str:
     if step[0] == "cut":
         cut = step[1]
         return f"{cut.target.path} cut by {', '.join(t.path for t in cut.tools)}"
+    if step[0] == "meeting":
+        return step[1].path
     child = _placed_child(part, step)
     return child.path if child is not None else step[1].path
 
@@ -1474,7 +1498,9 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):
-        if kind == "cut":
+        if kind == "meeting":
+            _meeting_step(built, what)
+        elif kind == "cut":
             _cut_step(built, what, cache, stats)
         elif kind == "place":
             placement = what._placement
@@ -1512,3 +1538,12 @@ def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:
     if hook is not None:
         hook(cut)
     apply_cut(built, cut, cache, stats)
+
+
+def _meeting_step(built: Built, meeting: Meeting) -> None:
+    """Evaluate `meeting` and run its rule (`kernel.boolean.evaluate_meeting`),
+    reported to `on_feature` first."""
+    hook = on_feature.get()
+    if hook is not None:
+        hook(meeting)
+    evaluate_meeting(built, meeting)

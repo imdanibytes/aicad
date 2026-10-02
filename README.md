@@ -325,8 +325,26 @@ Booleans between parts (in an Assembly's build(), between its direct children; t
 
 | boolean | roles | notes |
 |---|---|---|
-| `Cut(target, *, by, clearance=0*mm)` | faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2]) | by: a direct child part, a Tool, a part pattern (each instance) or a list of them, applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; also a path on the target: box.side.cut_by[front]; .removed is the volume it removed |
+| `Cut(target, *, by, clearance=0*mm)` | faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2]) | by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; also a path on the target: box.side.cut_by[front]; .removed is the volume it removed |
 | `Tool` (a part kind) | | a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits, no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat |
+| `meeting(a, b, *, rule=None)` | | where two direct children meet, from their own placed bodies: their overlap, or the faces they share (a contact); no geometry of its own; measure .volume, .area, .center, bbox(); rule(info) returning a string is bad-joinery |
+| `m (the meeting)` (a region) | | the whole overlap: Cut(a, by=self.m); faces cut_by[m] |
+| `m.slabs(count=None, *, pitch=None, along=None, odd=False)[i | a:b:c]` (a region) | | slabs along the longest axis (or along), pitch the smallest extent, count round(L/pitch) (odd: the nearer odd count, at least 3); faces cut_by[m.slabs] |
+| `m.half(toward=part)` (a region) | | the half of a corner's overlap next to toward's rest, split on the diagonal (a mitre); faces cut_by[m.half] |
+
+Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut.
+
+Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix):
+
+| kit call | notes |
+|---|---|
+| `wood.finger_joint(a, b, *, fingers=None, clearance=0mm, reason=None)` | a box corner: odd slabs about a board thick; needs a corner overlap and at least 3 fingers |
+| `wood.rebate(a, b, *, reason=None)` | a step on one edge of a, as deep as b overlaps it (typical t/2, at most 2/3 of a's thickness) |
+| `wood.dado(a, b, *, reason=None)` | a shelf housed across a side (typical t/3, at most t/2) |
+| `wood.groove(a, b, *, clearance=0mm, reason=None)` | a bottom or panel in a wall (typical t/3, at most t/2) |
+| `wood.mitre(a, b, *, reason=None)` | a corner split on its diagonal; equal thicknesses |
+| `wood.butt(a, b, *, reason=None)` | boards that touch; nothing is cut (the choice, named) |
+| `wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)` | the typical depths: t/2, t/3, t/3 |
 
 | datum (a frame, no faces) |
 |---|

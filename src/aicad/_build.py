@@ -40,7 +40,7 @@ from aicad.core.part import Part, _overrides, _stage
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
 from aicad.guides import matching, pointers
-from aicad.kernel.boolean import removed_volumes
+from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
@@ -237,7 +237,8 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
                                     tree=part_tree(part, profile, evaluated_placements(built),
-                                                   removed_volumes(built)), profile=profile))
+                                                   removed_volumes(built), meeting_records(built)),
+                                    profile=profile))
 
 
 def _with_guides(result: BuildResult) -> BuildResult:

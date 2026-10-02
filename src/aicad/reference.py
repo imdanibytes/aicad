@@ -18,7 +18,7 @@ frame conventions (`aicad help frames`, M2c), whose rows come from
 Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
-from aicad.core.boolean import Cut
+from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
@@ -58,17 +58,47 @@ METHODS = {
 BOOLEANS_HEAD = ("Booleans between parts (in an Assembly's build(), between its direct children; the target's own "
                  "build() and cache entry never see the cut)")
 CUT_ROLES = "faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2])"
-CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance) or a list of them, applied in order; "
-            "the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; "
+CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, "
+            "applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; "
             "also a path on the target: box.side.cut_by[front]; .removed is the volume it removed")
 TOOL_HEAD = 'Tool  (a part kind: class Plug(Tool), approach = "+x")'
 TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits, "
              "no_interference and gap refuse it; approach: the direction, in its own axes, it leaves its seat")
 
 
+MEETING_NOTE = ("where two direct children meet, from their own placed bodies: their overlap, or the faces they "
+                "share (a contact); no geometry of its own; measure .volume, .area, .center, bbox(); rule(info) "
+                "returning a string is bad-joinery")
+REGIONS = (
+    ("m (the meeting)", "the whole overlap: Cut(a, by=self.m); faces cut_by[m]"),
+    ("m.slabs(count=None, *, pitch=None, along=None, odd=False)[i | a:b:c]",
+     "slabs along the longest axis (or along), pitch the smallest extent, count round(L/pitch) (odd: the nearer odd "
+     "count, at least 3); faces cut_by[m.slabs]"),
+    ("m.half(toward=part)", "the half of a corner's overlap next to toward's rest, split on the diagonal (a mitre); "
+     "faces cut_by[m.half]"),
+)
+REGION_NOTE = ("Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut")
+KIT_HEAD = ("Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, "
+            "reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix)")
+KIT_FUNCTIONS = (
+    ("wood.finger_joint(a, b, *, fingers=None, clearance=0mm, reason=None)",
+     "a box corner: odd slabs about a board thick; needs a corner overlap and at least 3 fingers"),
+    ("wood.rebate(a, b, *, reason=None)", "a step on one edge of a, as deep as b overlaps it (typical t/2, at most "
+     "2/3 of a's thickness)"),
+    ("wood.dado(a, b, *, reason=None)", "a shelf housed across a side (typical t/3, at most t/2)"),
+    ("wood.groove(a, b, *, clearance=0mm, reason=None)", "a bottom or panel in a wall (typical t/3, at most t/2)"),
+    ("wood.mitre(a, b, *, reason=None)", "a corner split on its diagonal; equal thicknesses"),
+    ("wood.butt(a, b, *, reason=None)", "boards that touch; nothing is cut (the choice, named)"),
+    ("wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)", "the typical depths: t/2, t/3, t/3"),
+)
+
+
 def _boolean_lines() -> list[str]:
     return [BOOLEANS_HEAD, f"  {_signature(Cut.__init__, 'Cut')}", f"    roles  {CUT_ROLES}", f"    {CUT_NOTE}",
-            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}"]
+            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}",
+            f"  {_signature(meeting, 'meeting')}", f"    {MEETING_NOTE}",
+            *(f"    {name}  {note}" for name, note in REGIONS), f"    {REGION_NOTE}",
+            KIT_HEAD, *(f"  {name}  {note}" for name, note in KIT_FUNCTIONS)]
 
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
@@ -345,7 +375,11 @@ def features_markdown() -> str:
         f"{BOOLEANS_HEAD}:", "",
         "| boolean | roles | notes |", "|---|---|---|",
         f"| `{_signature(Cut.__init__, 'Cut')}` | {CUT_ROLES} | {CUT_NOTE} |",
-        f"| `{TOOL_HEAD.split('  ')[0]}` (a part kind) | | {TOOL_NOTE} |", "",
+        f"| `{TOOL_HEAD.split('  ')[0]}` (a part kind) | | {TOOL_NOTE} |",
+        f"| `{_signature(meeting, 'meeting')}` | | {MEETING_NOTE} |",
+        *(f"| `{name}` (a region) | | {note} |" for name, note in REGIONS), "", f"{REGION_NOTE}.", "",
+        f"{KIT_HEAD}:", "", "| kit call | notes |", "|---|---|",
+        *(f"| `{name}` | {note} |" for name, note in KIT_FUNCTIONS), "",
         "| datum (a frame, no faces) |", "|---|", *(f"| `{d}` |" for d in _datums()), "",
         "| sketch | keys (`side[key]`) |", "|---|---|", *(f"| `{sig}` | {keys} |" for _, sig, keys in _sketches()),
         "", "Placement of a sketch, a `Box` or `Cylinder`, or a child part: "

@@ -9,7 +9,7 @@ failed and each ancestor whose own `build()` was interrupted by it. A child
 registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.core.boolean import Cut, approach_of, cuts_of
+from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
 from aicad.core.part import Joint, Part, Port, moved_child
@@ -149,8 +149,40 @@ def cut_record(cut: Cut, removed: dict | None = None) -> dict:
     return out
 
 
+def meeting_record(meeting: Meeting, evaluated: dict | None = None) -> dict:
+    """The §4.3 record of a meeting (M2d Task 2): `{"name", "path", "a",
+    "b", "rule", "kit", "source", "kind", "volume", "area"}`, its parts by
+    their names in the assembly, `rule` whether it has one, `kit` the kit
+    call that made it (its name) or None; `kind` (`"overlap"` or
+    `"contact"`), `volume` (mm3) and `area` (mm2) once the build evaluated
+    it (`evaluated`: `{meeting path: {"kind", "volume", "area", ...}}`),
+    else None."""
+    out = {"name": meeting.name, "path": meeting.path, "a": meeting.a.name, "b": meeting.b.name,
+           "rule": meeting.rule is not None, "kit": None if meeting._kit is None else str(meeting._kit),
+           "source": meeting._source, "kind": None, "volume": None, "area": None}
+    done = (evaluated or {}).get(meeting.path)
+    if done is not None:
+        out["kind"] = done["kind"]
+        out["volume"] = _q(done["volume"], "mm3")
+        out["area"] = _q(done["area"], "mm2")
+    return out
+
+
+def kit_call_record(call, nodes: dict, evaluated: dict | None = None) -> dict:
+    """The §4.3 record of a kit call (M2d Task 2): `{"name", "call",
+    "args", "reason", "made", "source", "code"}`; `code` is each node it
+    made in core spelling, valid in the assembly's `build()`
+    (`self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(5)[1::2])`),
+    a default slab count as evaluated when the build evaluated it."""
+    counts = {path: done.get("counts", {}) for path, done in (evaluated or {}).items()}
+    made = [nodes[name] for name in call.made if name in nodes]
+    return {"name": call.name, "call": call.call, "args": _plain(call.args), "reason": call.reason,
+            "made": list(call.made), "source": call.source,
+            "code": [n.code() if isinstance(n, Meeting) else n.code(counts) for n in made]}
+
+
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
-              removed: dict | None = None) -> dict:
+              removed: dict | None = None, meetings: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
     children}` for `part` and its descendants, in registration order, plus
     `"incomplete": true` on a part whose `build()` raised. `process` and
@@ -181,7 +213,11 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     its cuts are not in `features`), a part node's `cut_by` (the paths of
     the cuts applied to it; an assembly or a tool cannot be cut, so has none), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
     z]`, a unit vector in its own axes, or null) and no `process` or
-    `material`."""
+    `material`. Task 2 adds an assembly's `meetings` (`meeting_record`,
+    with its `kind`, `volume` and `area` where `meetings`, `{meeting path:
+    {...}}`, has them) and `kit_calls` (`kit_call_record`); its meetings
+    are not in `features` either, and a cut's `kit` names the kit call that
+    made it."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)
@@ -196,8 +232,8 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
         "process": None if tool else process_of(part, profile, strict=False).to_dict(),
         "material": None if tool else material_of(part, profile, strict=False).to_dict(),
         "ports": [_port(p) for p in ports.values()],
-        "features": [_feature(f) for f in features if not isinstance(f, Cut)],
-        "children": [part_tree(c, profile, placements, removed) for c in children.values()],
+        "features": [_feature(f) for f in features if not isinstance(f, (Cut, Meeting))],
+        "children": [part_tree(c, profile, placements, removed, meetings) for c in children.values()],
         "kind": part.kind,
         "placement": placement,
     }
@@ -212,6 +248,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
         out["approach"] = None if approach is None else [float(c) + 0.0 for c in approach]
     if part.kind == "assembly":
         out["cuts"] = [cut_record(f, removed) for f in features if isinstance(f, Cut)]
+        out["meetings"] = [meeting_record(f, meetings) for f in features if isinstance(f, Meeting)]
+        nodes = {f.name: f for f in features}
+        out["kit_calls"] = [kit_call_record(c, nodes, meetings) for c in part.__dict__.get("_kit_calls", ())]
     instance = part.__dict__.get("_pattern")
     if instance is not None:
         out["pattern"], out["index"] = instance[0].path, instance[1]

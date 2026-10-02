@@ -159,7 +159,7 @@ def _inspect(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
     a part, part pattern, feature, feature-pattern instance, datum, port or
     face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
-    `"datum"`, `"port"`, `"ref"`; from M2d an assembly's cut, `"cut"`). It reads the recorded tree, so it works on a failed build too;
+    `"datum"`, `"port"`, `"ref"`; from M2d an assembly's cut, `"cut"`, meeting, `"meeting"`, and kit call, `"kit"`). It reads the recorded tree, so it works on a failed build too;
     the evaluated build adds geometry (faces and their normals, frames, a
     pattern port's hole centres, what a selector resolves to), and a
     derived ref or a selector needs it."""
@@ -176,7 +176,7 @@ def _inspect(result, params) -> dict:
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
-            if result.built is not None and kind != "cut":  # a cut's record already holds what it removed
+            if result.built is not None and kind not in ("cut", "meeting", "kit"):  # their records hold it all
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
             return {"path": candidate, "kind": kind, "node": node}
     if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
@@ -263,6 +263,10 @@ def _tree_index(tree: dict) -> dict:
             out.setdefault(port["path"], ("port", port))
         for cut in node.get("cuts", ()):  # an assembly's cuts (M2d Task 1)
             out[cut["path"]] = ("cut", cut)
+        for meeting in node.get("meetings", ()):  # its meetings and kit calls (M2d Task 2)
+            out[meeting["path"]] = ("meeting", meeting)
+        for call in node.get("kit_calls", ()):
+            out[f"{node['path']}.{call['name']}"] = ("kit", call)
         for child in node["children"]:
             if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
                 kind, pattern = out.setdefault(child["pattern"], ("pattern", {

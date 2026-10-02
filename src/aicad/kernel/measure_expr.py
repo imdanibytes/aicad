@@ -59,6 +59,10 @@ What each name measures (all in world coordinates, as placed):
   before the draft no longer says whose part of it is whose). And a whole
   part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
+- from M2d (Task 2): a meeting (`box.fl_meeting`): `.volume` (its overlap,
+  0 for a contact), `.area` (a contact's shared area, else the overlap's
+  surface), `.center` (the centre of its box in its `a`'s axes),
+  `bbox(box.fl_meeting)`; a bare meeting path gives all four.
 - from M2d (Task 1): a cut's faces (`box.c1.faces`, `box.c1.cut_by[front]`,
   `box.side.cut_by[front]`) as any face set; `box.c1.removed`, the volume
   the cut removed (mm3); `bbox(box.c1)`, the box of the removed region. A
@@ -91,7 +95,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt
 
-from aicad.core.boolean import Cut
+from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern, DatumRef
 from aicad.core.features import Draft
 from aicad.core.graph import Feature, FeatureInstance, Ref
@@ -99,7 +103,7 @@ from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
-from aicad.kernel.boolean import removed_region, removed_volume
+from aicad.kernel.boolean import meeting_result, meeting_shape, removed_region, removed_volume
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
 from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
@@ -185,6 +189,7 @@ class _Target:
     shape: object  # the solids' or faces' compound (None for a frame)
     frame: Frame | None = None  # a datum's or frame port's placed frame
     frame_kind: str = "a datum"
+    meeting: object = None  # a meeting's `(result, placed centre)` (M2d Task 2)
 
     @property
     def what(self) -> str:
@@ -294,6 +299,11 @@ class _Evaluator:
                                 column=path.column)
         if isinstance(found, (Datum, DatumRef)):
             return _Target(name, None, [], None, self.built.frame_of(found))
+        if isinstance(found, Meeting):
+            placed = meeting_shape(self.built, found)
+            if placed is None:
+                raise NotMeasurable(f"{name} was not evaluated", column=path.column)
+            return _Target(name, None, [], placed[0], meeting=(meeting_result(self.built, found), placed[1]))
         if isinstance(found, Cut):
             region = removed_region(self.built, found) if whole else None
             if region is None:
@@ -495,6 +505,8 @@ class _Evaluator:
         return _q(removed_volume(self.built, found), "volume"), center
 
     def bare(self, target: _Target) -> tuple[dict, object]:
+        if target.meeting is not None:
+            return {name: self.meeting_prop(target, name)[0] for name in MEETING_PROPERTIES}, None
         if target.frame is not None:
             return {name: self.frame_prop(target, name)[0] for name in FRAME_PROPERTIES}, _round(target.frame.origin)
         names = PART_PROPERTIES if target.part is not None else REF_PROPERTIES
@@ -513,6 +525,8 @@ class _Evaluator:
 
     def prop(self, target: _Target, name: str, column: int | None) -> tuple[object, object]:
         try:
+            if target.meeting is not None:
+                return self.meeting_prop(target, name)
             if target.frame is not None:
                 return self.frame_prop(target, name)
             if target.part is not None:
@@ -530,6 +544,24 @@ class _Evaluator:
             return self.face_prop(target, name)
         except (NotMeasurable, AmbiguousMeasure) as err:
             raise _at(err, column) if column is not None else err
+
+    @staticmethod
+    def meeting_prop(target: _Target, name: str) -> tuple[object, object]:
+        """A meeting's `volume` (0 for a contact), `area` (a contact's shared
+        area, else the overlap's surface), `center` (the centre of its box in
+        its `a`'s axes, placed) or `bbox` (M2d Task 2)."""
+        result, centre = target.meeting
+        location = _round(list(centre))
+        if name == "volume":
+            return _q(result.info.volume, "volume"), location
+        if name == "area":
+            return _q(result.info.area, "area"), location
+        if name == "center":
+            return [_q(c, "length") for c in centre], location
+        if name == "bbox":
+            return _bbox(target.shape)
+        raise NotMeasurable(f"{target.name} is a meeting ({result.info.kind}): measure its "
+                            f"{', '.join(MEETING_PROPERTIES)}, as in {target.name}.volume")
 
     def part_prop(self, target: _Target, name: str) -> tuple[object, object]:
         if name == "bbox":
@@ -630,6 +662,8 @@ class _Evaluator:
         return _bbox(x.shape)
 
     def fn_volume(self, x: _Target):
+        if x.meeting is not None:
+            return self.meeting_prop(x, "volume")
         self._part_only("volume", x)
         return self.part_prop(x, "volume")
 
@@ -638,6 +672,8 @@ class _Evaluator:
         return self.part_prop(x, "mass")
 
     def fn_area(self, x: _Target):
+        if x.meeting is not None:
+            return self.meeting_prop(x, "area")
         self._not_a_frame("area", x)
         area, center = _surface(x.shape)
         return _q(area, "area"), center
@@ -656,6 +692,7 @@ class _Evaluator:
 # --- geometry -----------------------------------------------------------------------------------------------
 
 FRAME_PROPERTIES = ("center", "normal")
+MEETING_PROPERTIES = ("volume", "area", "center", "bbox")
 
 
 def _dot(a, b) -> float:

@@ -1067,11 +1067,10 @@ Pulled forward from the old M6, because flat parts need only 2D output, not the 
 
 **M4b: Laser joinery and nesting (M).**
 - **Tasks:**
-  1. **Finger and tab/slot joints between flat parts, without breaking encapsulation.**
-     - A `FingerJoint(...)` value (length, finger count, thickness, fit) is passed as a param to both parts.
-     - Each part cuts its own fingers from it, and the assembly joints the two edges.
-     - A mismatch of the two values is `port-mismatch`.
-     - No cross-part feature: §3.1 forbids it, and this keeps it so.
+  1. **Finger and tab/slot joints between flat parts, without breaking encapsulation** *(rewritten 2026-10-02, M2d Task 2)*.
+     - Laser finger and tab joints between flat parts are `aicad.kits.wood.finger_joint` (or a laser kit's variant) on sheet parts: the assembly places the two sheets so their edges overlap, and the kit records a meeting and the cuts it makes, in the assembly's graph, as M2d's cuts are. Encapsulation and the per-part cache still hold: neither sheet's own `build()` or cache entry sees the joint.
+     - The `FingerJoint` value passed to both parts, and its `port-mismatch` check, are dropped: one cut makes both sides, so they cannot disagree.
+     - M4b adds kerf compensation (the cut's `clearance=` from `[laser] kerf`) and DXF export of the cut bodies.
   2. **Living hinges:** a helper for a kerf-pattern feature on a flat part, with minimum bend radius and ligament width from the material.
   3. **Nesting.** `aicad nest TARGET --sheet 600x400` packs the flat parts' outlines, deterministic bottom-left, with spacing. It writes one DXF per sheet and gives `does-not-fit-sheet` naming the part.
   4. **A `laser-boxes` guide** and the plywood-box showcase: a finger-jointed box with a living-hinge lid.
@@ -1356,7 +1355,7 @@ This is the old M10.
 - **The reality loop comes first (M3).** The maintainer's resin printer can check fits today. A misfit found on a coupon costs an hour; one found on a machine costs a rebuild. It also puts `sla` into the process list early, which the addendum asked for.
 - **Laser and sheet metal come forward (M4, M5).** They need 2D output and fits, not force or stress. They give physical results early, and the plotter's base can be either one.
 - **Per-process fits (M3a)** are new. They are the smallest change that lets resin, FDM and laser each carry their own calibration.
-- **Joinery between flat parts (M4b)** keeps §3.1's no-cross-part-feature rule. Both parts read the same `FingerJoint` value through their params and cut their own fingers, the same way two parts share a hole spacing today.
+- **Joinery between flat parts (M4b)** *(rewritten 2026-10-02, M2d Task 2)* uses M2d's booleans between parts: `aicad.kits.wood.finger_joint` (or a laser kit's variant) on sheet parts records a meeting and its cuts in the assembly's graph, so encapsulation and the per-part cache still hold. The `FingerJoint` value passed to both parts and its `port-mismatch` check are dropped, since one cut makes both sides; M4b adds kerf compensation (`clearance=` from `[laser] kerf`) and DXF export of cut bodies.
 - **Units and materials (M8a) can start straight after 1e.** They are a wide, risky refactor of `Quantity`, and doing it early is cheaper.
 - **The plotter (M12b) no longer waits for FEA or G-code.** Only the router does.
 

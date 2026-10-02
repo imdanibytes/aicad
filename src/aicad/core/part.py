@@ -339,6 +339,9 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_recorded", False)
+        # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
+        # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
+        object.__setattr__(self, "_kit_calls", [])
         # How the parent places this part (`.at()` / `.on()`, spec §3.3): a
         # `Placement`, or None (it sits on its owner's origin, or a mate
         # moves it). `_placed_by` is `(".at()" | ".on()", source)` once set.
@@ -657,6 +660,13 @@ class Part(Node):
         if not lost:
             return
         first = lost[0]
+        kit = getattr(first, "_kit_pending", None)
+        if kit is not None:  # a kit call's nodes (M2d Task 2): the call was never assigned
+            raise ModelError(
+                f"{kit}(...) made here is never assigned to self.<name>, so the assembly does not record its "
+                f"joint: assign it, as in self.fl = {kit}(...)",
+                path=self.path, code="bad-feature-args", source=_made_at(first),
+            )
         what = _unassigned_what(first)
         private = _held_privately(self, first, before)
         others = ""
@@ -741,8 +751,10 @@ class Part(Node):
     def _reset(self) -> None:
         for feature in self._features:
             object.__setattr__(feature, "_frozen", False)
-        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children]:
+        kits = [call.name for call in self.__dict__.get("_kit_calls", ())]
+        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children] + kits:
             self.__dict__.pop(name, None)
+        object.__setattr__(self, "_kit_calls", [])
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
@@ -802,6 +814,9 @@ class Part(Node):
                     f"them; {CONTAINER_HINT}",
                     path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
                 )
+        if not name.startswith("_") and _is_kit_joint(value):
+            self._assign_kit(name, value)
+            return
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
@@ -866,6 +881,37 @@ class Part(Node):
               and _recording.get() is not self):
             self._external[name] = value
         object.__setattr__(self, name, value)
+
+    def _assign_kit(self, name: str, joint) -> None:
+        """`self.fl = wood.finger_joint(...)` (spec M2d §2): register each
+        node the kit call made as `self.<name>_<role>` (`fl_meeting`,
+        `fl_front`, `fl_left`), as if written out, mark each with the call,
+        and record the call once (`_kit_calls`). Only an Assembly joins
+        parts."""
+        source = caller_source()
+        if not isinstance(self, Assembly):
+            raise ModelError(
+                f"{joint.call} joins parts, so it belongs in an Assembly's build(); {self.path} is a Part",
+                path=f"{self.path}.{name}", code="bad-feature-args", source=source,
+            )
+        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
+            raise reserved_name_error(self.path, name, source)
+        if name in self.__dict__ or name in self._param_specs or name in self._ports:
+            raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
+        if joint.kit is not None:
+            raise DuplicateNameError(f"already assigned as '{joint.kit.path}'", path=f"{self.path}.{name}",
+                                     source=source)
+        from aicad.core.boolean import KitCall  # boolean imports this module
+
+        call = KitCall(joint.call, joint.reason, joint.source, dict(joint.args), name=name,
+                       path=f"{self.path}.{name}")
+        for role, node in joint.nodes.items():
+            object.__setattr__(node, "_kit", call)
+            setattr(self, f"{name}_{role}", node)
+            call.made.append(f"{name}_{role}")
+        object.__setattr__(joint, "kit", call)
+        self._kit_calls.append(call)
+        object.__setattr__(self, name, joint)
 
     def _add_instances(self, pattern: "PartPattern") -> None:
         """Register one child per instance of `pattern` (just assigned):
@@ -1455,6 +1501,20 @@ class Assembly(Part):
         from aicad.core.boolean import Cut  # boolean imports this module
 
         return [f for f in self.record()._features if isinstance(f, Cut)]
+
+    @property
+    def meetings(self) -> list:
+        """The meetings this assembly's `build()` recorded, in recording
+        order (spec M2d §2)."""
+        from aicad.core.boolean import Meeting  # boolean imports this module
+
+        return [f for f in self.record()._features if isinstance(f, Meeting)]
+
+
+def _is_kit_joint(value: object) -> bool:
+    """A kit call's result (`aicad.kits.KitJoint`, which sets the marker:
+    `aicad.kits` imports this module)."""
+    return getattr(type(value), "_aicad_kit_joint", False) is True
 
 
 def _is_tool(value: object) -> bool:

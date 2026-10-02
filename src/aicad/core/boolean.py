@@ -14,8 +14,19 @@ Pure Python: this records intent; `aicad.kernel.boolean` cuts.
 - `Tool`: a part kind (`"tool"`) whose body only cuts: no process, no
   material, no mass, no lints, left out of export and render. `approach`
   (a class attribute) is the direction, in its own axes, along which it
-  leaves its seat (a plug pulled out), or None."""
-from aicad.core.directions import direction
+  leaves its seat (a plug pulled out), or None.
+- `meeting(a, b)` (M2d Task 2): where two direct children meet, the
+  overlap of their own placed bodies (or, if they only touch, the faces
+  they share), recorded in the assembly and evaluated after both are
+  placed. It changes no geometry. Its regions (`m`, `m.slabs(n)[1::2]`,
+  `m.half(toward=b)`) are lazy selections a `Cut` takes as `by=`; a `rule`
+  run on its `RegionInfo` may refuse it (`bad-joinery`). `aicad.kits.wood`
+  records its joints as meetings and cuts, nothing else (`KitCall`)."""
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from aicad.core.directions import DIRECTIONS, direction
 from aicad.core.graph import EncapsulationError, Feature, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, _class_source, _recording
 from aicad.core.units import Quantity, mm, to_mm, value_text
@@ -89,8 +100,9 @@ def _is_inside(part: Part, ancestor: Part) -> Part | None:
     return None
 
 
-def _direct(assembly: Part, part: Part, what: str, source: str | None) -> Part:
-    """`part`, refused unless it is a direct child of `assembly`."""
+def _direct(assembly: Part, part: Part, what: str, source: str | None, *, node: str = "Cut") -> Part:
+    """`part`, refused unless it is a direct child of `assembly` (`node`:
+    how the message names the caller, `Cut` or `meeting`)."""
     if part._owner is assembly:
         return part
     if part._owner is None:
@@ -99,10 +111,10 @@ def _direct(assembly: Part, part: Part, what: str, source: str | None) -> Part:
     holder = _is_inside(part, assembly)
     if holder is not None:
         raise EncapsulationError(
-            f"Cut takes direct children of {assembly.path}; {_relative(assembly, part)} is inside {holder.name}: "
-            f"put the Cut in {holder.name}'s build()", path=assembly.path, source=source,
+            f"{node} takes direct children of {assembly.path}; {_relative(assembly, part)} is inside "
+            f"{holder.name}: put the {node} in {holder.name}'s build()", path=assembly.path, source=source,
         )
-    raise EncapsulationError(f"Cut takes direct children of {assembly.path}; {part.path} is not one",
+    raise EncapsulationError(f"{node} takes direct children of {assembly.path}; {part.path} is not one",
                              path=assembly.path, source=source)
 
 
@@ -136,7 +148,12 @@ class Cut(Feature):
         target = self._target(assembly, target, source)
         tools = self._tools(assembly, target, by, source)
         gap = to_mm(clearance, "Cut clearance", source)
-        if gap != 0:
+        if gap < 0:
+            raise ModelError(
+                f"Cut clearance={value_text(clearance)} is negative; a clearance grows a region by that much on "
+                f"every face: give 0mm or more", path=assembly.path, code="bad-feature-args", source=source,
+            )
+        if gap != 0 and not all(isinstance(t, RegionRef) for t in tools):
             raise ModelError(
                 f"Cut clearance={value_text(clearance)} grows a region (a meeting or its slabs); "
                 f"a part or Tool cuts with its own shape: model the clearance in the tool, or leave clearance out",
@@ -173,13 +190,25 @@ class Cut(Feature):
         return target
 
     @staticmethod
-    def _tools(assembly: Part, target: Part, by: object, source: str | None) -> list[Part]:
+    def _tools(assembly: Part, target: Part, by: object, source: str | None) -> list:
         items = list(by) if isinstance(by, (list, tuple)) else [by]
         if not items:
             raise ModelError(f"Cut by= is empty; give a part, a Tool or a part pattern",
                              path=assembly.path, code="bad-feature-args", source=source)
-        tools: list[Part] = []
+        tools: list = []
         for item in items:
+            if isinstance(item, (Meeting, RegionPattern, RegionRef)):
+                region = _region_of(item)
+                if region.meeting._assembly is not assembly:
+                    raise EncapsulationError(
+                        f"Cut takes regions of {assembly.path}'s own meetings; {region.code()} is a meeting of "
+                        f"{region.meeting._assembly.path}", path=assembly.path, source=source,
+                    )
+                if any(isinstance(t, RegionRef) and t.code() == region.code() for t in tools):
+                    raise ModelError(f"Cut by= names {region.code()} twice",
+                                     path=assembly.path, code="bad-feature-args", source=source)
+                tools.append(region)
+                continue
             if isinstance(item, PartPattern):
                 if item._owner is None:
                     raise ModelError(f"Cut by {item.path}: assign the pattern to self.<name> first",
@@ -189,8 +218,8 @@ class Cut(Feature):
                 parts = [item]
             else:
                 raise ModelError(
-                    f"Cut by= takes a direct child part, a Tool, a part pattern or a list of them, "
-                    f"got {value_text(item)}", path=assembly.path, code="bad-feature-args", source=source,
+                    f"Cut by= takes a direct child part, a Tool, a part pattern, a meeting's region or a list of "
+                    f"them, got {value_text(item)}", path=assembly.path, code="bad-feature-args", source=source,
                 )
             for part in parts:
                 _direct(assembly, part, "Cut tool", source)
@@ -211,8 +240,29 @@ class Cut(Feature):
 
     @property
     def keys(self) -> list[str]:
-        """Each tool's key: its name in the assembly (`front`, `posts[2]`)."""
+        """Each tool's key: its name in the assembly (`front`, `posts[2]`),
+        or a region's (`fl_meeting`, `fl_meeting.slabs`, `m.half`)."""
         return [t.name for t in self.tools]
+
+    @property
+    def parts(self) -> list[Part]:
+        """The tools that are parts (not a meeting's regions)."""
+        return [t for t in self.tools if isinstance(t, Part)]
+
+    @property
+    def regions(self) -> list["RegionRef"]:
+        """The tools that are a meeting's regions."""
+        return [t for t in self.tools if isinstance(t, RegionRef)]
+
+    def code(self, counts: dict | None = None) -> str:
+        """The cut in core spelling, valid as code in its assembly's
+        `build()`: `self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(5)[1::2])`.
+        `counts` (`{meeting path: {pattern key: n}}`, from an evaluated
+        build) writes a default slab count as evaluated."""
+        tools = [t.code(counts) if isinstance(t, RegionRef) else f"self.{t.name}" for t in self.tools]
+        by = tools[0] if len(tools) == 1 else f"[{', '.join(tools)}]"
+        clearance = f", clearance={_number(self.clearance)} * mm" if self.clearance else ""
+        return f"self.{self.name} = Cut(self.{self.target.name}, by={by}{clearance})"
 
     def by_text(self) -> str:
         """How `by` reads: `front`, or `[front, back]`."""
@@ -237,3 +287,305 @@ def cuts_of(part: Part) -> list[Cut]:
         return []
     features = owner.__dict__.get("_features", ())
     return [f for f in features if isinstance(f, Cut) and f.target is part]
+
+
+# --- meetings and their regions (M2d Task 2) -----------------------------------------------------------
+
+
+def _number(value: float) -> str:
+    """`value` as code: `9`, `4.5`, `0.15`."""
+    return f"{round(float(value), 9) + 0.0:g}"
+
+
+@dataclass(frozen=True)
+class RegionInfo:
+    """What a meeting's rule sees (spec M2d §2), in `a`'s own axes, mm:
+    `kind` (`"overlap"` or `"contact"`), the region's `extents` along x, y
+    and z, `along` (the axis of its longest extent, a direction name such
+    as `"+z"`), `depth` (its extent along `a`'s thinnest own-box axis),
+    `a_thickness` and `b_thickness` (each part's thinnest own-box extent,
+    in its own axes), `a_faces` (the faces of `a`'s own box the region
+    lies on, `"+x"` ... `"-z"`), `corner` (the region's face `a`'s rest
+    touches and the one `b`'s rest touches are one each and adjacent: an
+    L), `meet` (`"corner"`, `"tee"` when either rest touches two opposite
+    faces, `"other"`, or `"contact"`), `volume` (mm3; 0 for a contact)
+    and `area` (a contact's shared area, else the region's surface; mm2)."""
+
+    kind: str
+    extents: tuple[float, float, float]
+    along: str
+    depth: float
+    a_thickness: float
+    b_thickness: float
+    a_faces: tuple[str, ...]
+    corner: bool
+    volume: float
+    area: float
+    meet: str = "other"
+
+
+@dataclass(eq=False)
+class KitCall:
+    """One kit call (spec M2d §2), recorded once in the assembly that
+    assigned it: `call` (`"wood.finger_joint"`), `reason`, `source` (the
+    call's line), `args` (`{"a": "front", "b": "left", ...}`, plain
+    values), and, once assigned, `name` (`fl`), `path` (`box.fl`) and
+    `made` (the names of the nodes it registered, in order)."""
+
+    call: str
+    reason: str | None
+    source: str | None
+    args: dict
+    name: str | None = None
+    path: str | None = None
+    made: list = field(default_factory=list)
+
+    def __str__(self) -> str:
+        return self.name or self.call
+
+
+_AXES = ("x", "y", "z")
+
+
+def _refuse(meeting: "Meeting", message: str, source: str | None) -> ModelError:
+    """`bad-feature-args` for a meeting's region arguments, at `source`."""
+    path = meeting.path if meeting._owner is not None else (
+        meeting._assembly.path if meeting._assembly is not None else None)
+    return ModelError(message, path=path, code="bad-feature-args", source=source)
+
+
+class Meeting(Feature):
+    """`meeting(a, b, rule=None)` (spec M2d §2): where two direct children
+    of an `Assembly` meet. Evaluated after both are placed, from their own
+    placed bodies (before any cut of the assembly): their overlap when its
+    volume exceeds 1e-6mm3 (`"overlap"`), else the faces they share when
+    that area exceeds 1e-6mm2 (`"contact"`), else `reference-cardinality`
+    naming how far apart they are. Its axes are `a`'s placed axes. It
+    changes no geometry; measure it as `box.m.volume`, `.area`, `.center`,
+    `bbox(box.m)`. `rule(info)` (a `RegionInfo`) returning a string
+    refuses it: `bad-joinery`, at the rule owner's line.
+
+    Regions, lazy, for `Cut(..., by=)`: the meeting itself (the whole
+    overlap), `slabs(...)[i]` or `[a:b:c]`, and `half(toward=part)`. A
+    contact cannot be cut by or sliced."""
+
+    ROLES = ()
+
+    def __init__(self, a: Part, b: Part, *, rule: Callable | None = None):
+        super().__init__()
+        source = self._source
+        assembly = _recording.get()
+        if not isinstance(assembly, Assembly):
+            raise ModelError(
+                "meeting() is where two parts of an Assembly meet, so it belongs in an Assembly's build()",
+                path=assembly.path if assembly is not None else None, code="bad-feature-args", source=source,
+            )
+        for which, part in (("a", a), ("b", b)):
+            if not isinstance(part, Part) or isinstance(part, PartPattern):
+                raise ModelError(f"meeting() {which} must be a direct child part like self.front, got "
+                                 f"{value_text(part) if not isinstance(part, PartPattern) else part.path}",
+                                 path=assembly.path, code="bad-feature-args", source=source)
+            _direct(assembly, part, "meeting part", source, node="meeting")
+            if isinstance(part, Tool) or isinstance(part, Assembly):
+                kind = "a Tool, which only cuts" if isinstance(part, Tool) else "an Assembly, which has no body"
+                raise ModelError(f"meeting() {which}={part.name} is {kind}; a meeting is between two parts",
+                                 path=assembly.path, code="bad-feature-args", source=source)
+        if a is b:
+            raise ModelError(f"meeting({a.name}, {b.name}): a part cannot meet itself; name two different parts",
+                             path=assembly.path, code="bad-feature-args", source=source)
+        if rule is not None and not callable(rule):
+            raise ModelError(f"meeting() rule= takes a function of a RegionInfo returning a string or None, got "
+                             f"{value_text(rule)}", path=assembly.path, code="bad-feature-args", source=source)
+        self.a, self.b, self.rule = a, b, rule
+        self._assembly = assembly
+        self._kit = None  # the kit call that made it, else None
+
+    def __str__(self) -> str:
+        return self.path
+
+    def call_text(self) -> str:
+        """`meeting(front, left)`."""
+        return f"meeting({self.a.name}, {self.b.name})"
+
+    def code(self) -> str:
+        """`self.fl_meeting = meeting(self.front, self.left)`."""
+        return f"self.{self.name} = meeting(self.{self.a.name}, self.{self.b.name})"
+
+    def rule_path(self) -> str:
+        """Where a rule's refusal points: the kit call (`box.fl`), else the meeting."""
+        return self._kit.path if self._kit is not None and self._kit.path else self.path
+
+    def slabs(self, count: int | None = None, *, pitch: Quantity | None = None, along: str | None = None,
+              odd: bool = False) -> "RegionPattern":
+        """The region cut into `count` equal slabs along `along` (spec M2d
+        §2): `along` defaults to the axis of the region's longest extent
+        (`"+x"` ... `"-z"`, in `a`'s axes; a minus starts slab 0 at the far
+        end); `pitch` to its smallest extent; `count` to `max(1,
+        round(L / pitch))`, and with `odd=True` an even count becomes the
+        nearer odd number to `L / pitch` (a tie goes up), at least 3. Slab
+        `i` lies between `i·L/n` and `(i+1)·L/n`. Index it: `[1::2]`."""
+        source = caller_source()
+        if count is not None and (isinstance(count, bool) or not isinstance(count, int) or count < 1):
+            raise _refuse(self, f"slabs(count={value_text(count)}): count must be a whole number of at least 1",
+                          source)
+        if count is not None and pitch is not None:
+            raise _refuse(self, f"slabs({count}, pitch={value_text(pitch)}): give a count or a pitch, not both",
+                          source)
+        gap = None
+        if pitch is not None:
+            gap = to_mm(pitch, "slabs pitch", source)
+            if not gap > 0:
+                raise _refuse(self, f"slabs(pitch={value_text(pitch)}): pitch must be more than 0mm", source)
+        if along is not None and along not in DIRECTIONS:
+            names = ", ".join(f'"{d}"' for d in DIRECTIONS)
+            raise _refuse(self, f"slabs(along={value_text(along)}): along is one of {names} (in "
+                                f"{self.a.name if self.a is not None else 'a'}'s axes)", source)
+        if not isinstance(odd, bool):
+            raise _refuse(self, f"slabs(odd={value_text(odd)}): odd is True or False", source)
+        if odd and count is not None and count % 2 == 0:
+            raise _refuse(self, f"slabs({count}, odd=True): {count} is even; give an odd count, or leave count "
+                                f"out for the nearest odd one", source)
+        return RegionPattern(self, count, gap, along, odd, source)
+
+    def half(self, toward: Part) -> "RegionRef":
+        """Half of the overlap box, split by the diagonal plane through the
+        edge where the box's face touched by `a`'s rest meets the face
+        touched by `b`'s rest (and along that edge): the half next to
+        `toward`'s rest (`toward` is `a` or `b`). A mitre: `Cut(a,
+        by=m.half(toward=b))`, `Cut(b, by=m.half(toward=a))`. Only a corner
+        (an L) has one; a tee is `bad-feature-args`."""
+        source = caller_source()
+        if toward is not self.a and toward is not self.b:
+            name = toward.name if isinstance(toward, Part) else value_text(toward)
+            raise _refuse(self, f"half(toward={name}): toward is one of the meeting's parts, "
+                                f"{self.a.name} or {self.b.name}", source)
+        return RegionRef(self, "half", toward=toward, source=source)
+
+
+def meeting(a: Part, b: Part, *, rule: Callable | None = None) -> Meeting:
+    """Where `a` and `b`, direct children of the `Assembly` being built,
+    meet (spec M2d §2): a `Meeting`, assigned to `self.<name>`."""
+    return Meeting(a, b, rule=rule)
+
+
+def _round_half_up(x: float) -> int:
+    return int(math.floor(x + 0.5))
+
+
+def slab_count(length: float, pitch: float, count: int | None, odd: bool) -> int:
+    """The number of slabs (spec M2d §2): `count`, else `max(1, round(length
+    / pitch))`, made odd with `odd` (the nearer odd number, a tie going up,
+    at least 3)."""
+    if count is not None:
+        return count
+    x = length / pitch
+    n = max(1, _round_half_up(x))
+    if odd:
+        if n % 2 == 0:
+            lo, hi = n - 1, n + 1
+            n = lo if x - lo < hi - x - 1e-12 else hi
+        n = max(n, 3)
+    return n
+
+
+class RegionPattern:
+    """`meeting.slabs(...)`: the slabs, lazy until the meeting is
+    evaluated. `[i]` is one slab, `[a:b:c]` a selection; either is a
+    `RegionRef`. As `by=` itself it is every slab."""
+
+    def __init__(self, meeting: Meeting, count: int | None, pitch: float | None, along: str | None, odd: bool,
+                 source: str | None):
+        self.meeting, self.count, self.pitch, self.along, self.odd = meeting, count, pitch, along, odd
+        self.source = source
+
+    @property
+    def key(self) -> str:
+        """What tells two slab patterns apart: `slabs(None,None,None,True)`."""
+        return f"slabs({self.count},{self.pitch},{self.along},{self.odd})"
+
+    def __getitem__(self, index) -> "RegionRef":
+        source = caller_source()
+        if isinstance(index, slice):
+            for part in (index.start, index.stop, index.step):
+                if part is not None and (isinstance(part, bool) or not isinstance(part, int)):
+                    raise _refuse(self.meeting, f"slabs[{_slice_text(index)}]: a slice of slabs takes whole numbers",
+                                  source)
+            if index.step == 0:
+                raise _refuse(self.meeting, "slabs[::0]: a step of 0 selects nothing", source)
+        elif isinstance(index, bool) or not isinstance(index, int):
+            raise _refuse(self.meeting, f"slabs[{value_text(index)}]: index the slabs by a whole number ([1]) "
+                                        f"or a slice ([1::2])", source)
+        return RegionRef(self.meeting, "slabs", pattern=self, select=index, source=source)
+
+    def code(self, counts: dict | None = None) -> str:
+        """`slabs(5)`: the count as evaluated when `counts` has it, else as given."""
+        n = self.count
+        if n is None and counts is not None:
+            n = counts.get(self.meeting.path, {}).get(self.key)
+        args = [] if n is None else [str(n)]
+        if self.pitch is not None and n is None:
+            args.append(f"pitch={_number(self.pitch)} * mm")
+        if self.along is not None:
+            args.append(f'along="{self.along}"')
+        if self.odd and n is None:
+            args.append("odd=True")
+        return f"slabs({', '.join(args)})"
+
+
+def _slice_text(s: slice) -> str:
+    parts = ["" if v is None else str(v) for v in (s.start, s.stop)]
+    text = ":".join(parts)
+    return text if s.step is None else f"{text}:{s.step}"
+
+
+class RegionRef:
+    """A region of a meeting, as a `Cut` tool (spec M2d §2): the whole
+    overlap (`kind` `"whole"`), a selection of slabs (`"slabs"`, `pattern`
+    and `select`, an index or a slice), or a half (`"half"`, `toward`).
+    Evaluated with the meeting. Its key in `cut_by[...]` is the meeting's
+    name, plus `.slabs` or `.half`."""
+
+    def __init__(self, meeting: Meeting, kind: str, *, pattern: RegionPattern | None = None, select=None,
+                 toward: Part | None = None, source: str | None = None):
+        self.meeting, self.kind, self.pattern, self.select, self.toward = meeting, kind, pattern, select, toward
+        self.source = source
+
+    @property
+    def name(self) -> str:
+        """The key of the faces it cuts: `fl_meeting`, `fl_meeting.slabs`, `m.half`."""
+        base = self.meeting.name or "<unassigned meeting>"
+        return base if self.kind == "whole" else f"{base}.{self.kind}"
+
+    @property
+    def path(self) -> str:
+        return self.meeting.path if self.kind == "whole" else f"{self.meeting.path}.{self.kind}"
+
+    def selection_text(self) -> str:
+        if isinstance(self.select, slice):
+            return f"[{_slice_text(self.select)}]"
+        return "" if self.select is None else f"[{self.select}]"
+
+    def code(self, counts: dict | None = None) -> str:
+        """In core spelling: `self.fl_meeting.slabs(5)[1::2]`, `self.m.half(toward=self.left)`."""
+        base = f"self.{self.meeting.name}"
+        if self.kind == "whole":
+            return base
+        if self.kind == "half":
+            return f"{base}.half(toward=self.{self.toward.name})"
+        return f"{base}.{self.pattern.code(counts)}{self.selection_text()}"
+
+    def __str__(self) -> str:
+        return self.code()
+
+
+def _region_of(item) -> RegionRef:
+    if isinstance(item, Meeting):
+        return RegionRef(item, "whole", source=item._source)
+    if isinstance(item, RegionPattern):
+        return RegionRef(item.meeting, "slabs", pattern=item, select=slice(None), source=item.source)
+    return item
+
+
+def meetings_of(part: Part) -> list[Meeting]:
+    """The meetings an assembly's `build()` recorded, in recording order."""
+    return [f for f in part.__dict__.get("_features", ()) if isinstance(f, Meeting)]

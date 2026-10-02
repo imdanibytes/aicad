@@ -55,6 +55,10 @@ For each entry: **process / material** — the conventional design — **what it
    - Conventional design: a round seat and three splayed, raked legs in angled holes, joined by stretchers.
    - Tests: compound angles, placing features along an axis. This is the hard one.
 
+15. **Slat bed frame with turned posts** (woodwork, oak or beech; a larger test article, added 2026-10-02)
+   - Conventional design: four turned posts (a lathe profile: beads, coves and a tapered foot, with square sections left where the rails join), a headboard and a footboard between the posts, two side rails joined to the posts with bed bolts or knock-down rail brackets so the bed comes apart, ledger strips on the rails' inner faces, and a run of slats across them (about 70–100mm wide with 50–70mm gaps for a sprung-slat or foam mattress), plus a centre rail with a leg for a double.
+   - Tests: revolved profiles with flats left square for joinery, a large part pattern (the slats), knock-down joinery and hardware, spans and sag (the slats and the centre rail), mattress fit (the inside size against a standard mattress), and an assembly of 20+ parts.
+
 ## Scoring notes
 
 For each part, record:

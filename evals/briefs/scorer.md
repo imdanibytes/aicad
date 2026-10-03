@@ -71,7 +71,9 @@ Every yes and every no carries at least one piece of evidence. An n/a carries no
    {"args": ["test"], "saw": "1 part passed"}
    ```
 
-   Evidence is about the project as it stands, so these are refused: an override (`-o`, `--override`), an absolute path, and any `..`. A `measure`, `inspect` or `query` that fails (a non-zero exit) shows nothing, so it is not evidence. A `build` or a `test` that fails may be: it shows a no. And a `saw` that is only your own arguments echoed back (an error message quoting your expression) counts for nothing.
+   Evidence is about the project as it stands, so only these flags are allowed, spelt in full: `--debug` and `--timeout SECONDS` (and `--determinism` for `test`). Every other flag is refused, including any abbreviation (`--overr`, `--js`, `--roo`), and so are an override (`-o`, `--override`), an absolute path, a symlink that leaves the project, and any `..`. A `measure`, `inspect` or `query` that fails (a non-zero exit) shows nothing, so it is not evidence. A `build` or a `test` that fails may be evidence of a **no**, never of a yes. A `measure`'s `saw` must hold at least one number. And a `saw` that is only your own arguments echoed back (an error message quoting your expression) counts for nothing.
+
+   **Reproduction proves that the text was printed, not that it is relevant.** Quote the line that answers the item (the size, the position, the count it asks about), never a heading or a line that would be printed whatever the answer (`1 check passed`, `size` on its own).
 
 2. A quote from a project file, for what no command shows (a docstring's intake, a line of code):
 

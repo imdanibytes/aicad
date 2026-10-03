@@ -8,7 +8,7 @@ import pytest
 
 from evals import tasks
 from evals.aicad import Aicad
-from evals.verdicts import (CLASSES, COMMANDS, VERDICT_FORMAT, VERDICTS, VerdictError, expected_items, reproduces,
+from evals.verdicts import (ALLOWED_FLAGS, CLASSES, COMMANDS, VERDICT_FORMAT, VERDICTS, VerdictError, expected_items, reproduces,
                             rerun, validate)
 
 from .conftest import AICAD_COMMAND, TASK_ROOT, copy_project
@@ -142,8 +142,49 @@ def one_args(args, saw="size (60mm"):
 @pytest.mark.parametrize("flag", ["-o", "--override", "--override=width=120mm", "-owidth=120mm", "-o=width=120mm"])
 def test_an_override_is_refused_since_it_measures_a_variant_not_the_project(flag, expected):
     args = ["measure", "parts/plate.py", "bbox(plate)", flag] + (["width=120mm"] if flag in ("-o", "--override") else [])
-    with pytest.raises(VerdictError, match="must/size: .*override"):
+    with pytest.raises(VerdictError, match="must/size: .*(override|not a flag evidence may use)"):
         validate(one_args(args), expected, scorer="primary")
+
+
+@pytest.mark.parametrize("flags", [
+    ["--overr", "width=120mm"], ["--ov=width=120mm"], ["--o", "width=120mm"], ["--over", "width=120mm"],
+    ["--js"], ["--jso"], ["--roo", "parts"], ["--ro=/tmp"], ["--ou", "x"], ["--debu"], ["--time", "60"], ["-d"],
+    ["--render"], ["--size", "10x10"], ["--determinism"], ["--debug=1"], ["--Debug"],
+])
+def test_an_abbreviated_or_unlisted_flag_is_refused_because_argparse_would_accept_the_abbreviation(flags, expected):
+    """`--overr width=120mm` runs as `--override` and measures a 120mm variant; only exact, listed flags pass."""
+    with pytest.raises(VerdictError, match=r"must/size: .*(not a flag evidence may use|must not hold|takes no value)"):
+        validate(one_args(["measure", "parts/plate.py", "bbox(plate)", *flags]), expected, scorer="primary")
+
+
+def test_the_flags_on_the_list_pass_spelt_in_full(expected):
+    for args in (["measure", "parts/plate.py", "bbox(plate)", "--timeout", "60"],
+                 ["measure", "parts/plate.py", "bbox(plate)", "--timeout=60"],
+                 ["build", "parts/plate.py", "--debug", "--timeout", "0.5"],
+                 ["inspect", "parts/plate.py", "--debug"],
+                 ["query", "parts/plate.py", "plate.holes", "--timeout", "120", "--debug"],
+                 ["test", "--determinism", "--timeout", "60"], ["test", "--debug"]):
+        validate(one_args(args), expected, scorer="primary")
+    assert set(ALLOWED_FLAGS) == set(COMMANDS) and ALLOWED_FLAGS["test"]["--determinism"] is False
+
+
+@pytest.mark.parametrize("tail", [["--timeout"], ["--timeout", "-5"], ["--timeout", "soon"], ["--timeout", "nan"],
+                                  ["--timeout=", "x"], ["--timeout", "-o"]])
+def test_a_timeout_takes_a_number_of_seconds_and_cannot_carry_a_flag(tail, expected):
+    with pytest.raises(VerdictError, match="must/size: .*(--timeout takes a number|not a flag evidence)"):
+        validate(one_args(["measure", "parts/plate.py", "bbox(plate)", *tail]), expected, scorer="primary")
+
+
+def test_a_measures_saw_must_hold_a_number(expected):
+    validate(one_args(["measure", "parts/plate.py", "bbox(plate)"], saw="size (60mm, 40mm, 4mm)"), expected,
+             scorer="primary")
+    for saw in ("bbox(plate) = min", "size", "at ( , , )"):
+        with pytest.raises(VerdictError, match="must/size: a measure's 'saw' must hold at least one number"):
+            validate(one_args(["measure", "parts/plate.py", "bbox(plate)"], saw=saw), expected, scorer="primary")
+    # the rule is about measure: another command's fixed text, or a file quote, needs no number
+    validate(one_args(["inspect", "parts/plate.py"], saw="plate  width="), expected, scorer="primary")
+    validate(edit(lambda d: item_of(d, "must/size").update(evidence=[{"file": "parts/plate.py", "saw": "class Plate"}])),
+             expected, scorer="primary")
 
 
 @pytest.mark.parametrize("path", ["/other/parts/plate.py", "../other/parts/plate.py", "parts/../../x.py", "~/x.py",
@@ -395,6 +436,51 @@ def test_a_measure_inspect_or_query_must_exit_zero_but_a_build_or_test_may_fail(
     item = rerun(one([{"args": ["build", "parts/plate.py"], "saw": "RuntimeError: boom"}], verdict="no"),
                  aicad, broken)["items"][0]
     assert item["evidence"][0]["reran"]["exit"] != 0 and item["reproduced"] is True
+
+
+def test_a_yes_cannot_rest_on_a_command_that_failed(aicad, project, tmp_path):
+    broken = copy_project(tmp_path / "broken")
+    path = broken / "parts" / "plate.py"
+    path.write_text(path.read_text().replace("self.body = Box", 'raise RuntimeError("boom"); self.body = Box'))
+    for args in (["build", "parts/plate.py"], ["test"]):
+        entry = {"args": args, "saw": "RuntimeError: boom"}
+        yes = rerun(one([entry], verdict="yes"), aicad, broken)["items"][0]
+        no = rerun(one([entry], verdict="no"), aicad, broken)["items"][0]
+        assert yes["evidence"][0]["reran"]["exit"] != 0 and yes["reproduced"] is False, args
+        assert no["reproduced"] is True, args  # the same failing command still shows a no
+    # a yes whose command succeeded is untouched
+    ok = {"args": ["build", "parts/plate.py"], "saw": "plate width=60mm"}
+    assert rerun(one([ok], verdict="yes"), aicad, project)["items"][0]["reproduced"] is True
+
+
+def test_a_symlink_that_leaves_the_project_is_never_followed(aicad, project, tmp_path):
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "plate.py").write_text((project / "parts" / "plate.py").read_text().replace("60 * mm", "120 * mm"))
+    (outside / "project.toml").write_text((project / "project.toml").read_text())
+    (outside / "parts").mkdir()
+    (outside / "parts" / "plate.py").write_text((outside / "plate.py").read_text())
+    link = project / "parts" / "link.py"
+    link.symlink_to(outside / "plate.py")
+    dirlink = project / "elsewhere"
+    dirlink.symlink_to(outside, target_is_directory=True)
+    inside = project / "parts" / "inside.py"
+    inside.symlink_to(project / "parts" / "plate.py")  # a symlink within the project is fine
+    try:
+        for target in ("parts/link.py", "elsewhere/parts/plate.py"):
+            entry = {"args": ["measure", target, "bbox(plate)"], "saw": "size (120mm, 40mm, 4mm)"}
+            item = rerun(one([entry]), aicad, project)["items"][0]
+            assert item["reproduced"] is False, target
+            assert item["evidence"][0]["reran"] == {"exit": None, "matched": False,
+                                                    "note": f"{target!r} leaves the project"}
+        # without the guard the variant would have "reproduced": the outside file does say 120mm
+        done = aicad.run(["measure", "parts/link.py", "bbox(plate)", "--root", str(project)])
+        assert "120mm" in done.stdout
+        entry = {"args": ["measure", "parts/inside.py", "bbox(plate)"], "saw": "size (60mm, 40mm, 4mm)"}
+        assert rerun(one([entry]), aicad, project)["items"][0]["reproduced"] is True
+    finally:
+        for name in (link, dirlink, inside):
+            name.unlink()
 
 
 def test_a_test_runs_with_the_project_last(aicad, project):

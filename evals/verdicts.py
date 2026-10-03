@@ -10,6 +10,7 @@ saves. Every yes or no carries evidence, and the harness re-runs all of it:
 `validate` checks the form; `rerun` runs each piece of evidence on the session's own project and records whether
 what the scorer saw reproduced (`reproduces`)."""
 import copy
+import os
 import re
 from pathlib import Path
 
@@ -20,8 +21,18 @@ VERDICT_FORMAT = 1
 VERDICTS = ("yes", "no", "n/a")
 CLASSES = ("language", "guidance", "author")
 COMMANDS = ("build", "measure", "inspect", "query", "test")
-_FORBIDDEN_FLAGS = ("--root", "--json", "--out")  # the harness supplies the root and reads the text form
-_OVERRIDES = ("-o", "--override")  # an override changes the design: evidence is about the project as it is
+# The flags evidence may carry, exactly spelt (`True`: the flag takes a value, `--timeout 60` or `--timeout=60`).
+# Anything else starting with `-` is refused, abbreviations included: argparse accepts `--overr` for `--override`,
+# and an override changes the design, so evidence would be about a variant and not the project. Only the harmless
+# flags of aicad's CLI (src/aicad/cli.py) are here: `--debug` (shows the exception chain), `--timeout`, and for
+# `test` `--determinism`. Left out, and why: `--root`, `--json`, `--out` (the harness supplies the root and reads
+# the text form; `--out` writes), `-o`/`--override` (a variant), `--render`, `--view`, `--size` (write images
+# into the project), and the rest are for commands that are not evidence.
+_COMMON_FLAGS = {"--debug": False, "--timeout": True}
+ALLOWED_FLAGS = {"build": _COMMON_FLAGS, "measure": _COMMON_FLAGS, "inspect": _COMMON_FLAGS,
+                 "query": _COMMON_FLAGS, "test": {**_COMMON_FLAGS, "--determinism": False}}
+_REFUSED_BY_NAME = {"--root": "the harness supplies the project root", "--json": "the harness reads the text form",
+                    "--out": "the harness decides where files go"}
 _MUST_SUCCEED = ("measure", "inspect", "query")  # these print a value or nothing; a failing one shows nothing
 _RERUN_TIMEOUT = 900  # a backstop; the building commands carry no limit of their own here
 _ITEM_KEYS = {"id", "verdict", "class", "reason", "gap", "evidence"}
@@ -52,6 +63,47 @@ def _fail(where: str, message: str):
     raise VerdictError(f"{where}: {message}")
 
 
+def _check_args(where: str, args: list[str]) -> None:
+    """The arguments of a command piece of evidence: only the flags of `ALLOWED_FLAGS[args[0]]`, spelt in full;
+    no path outside the project; a test names no directory (the harness adds it)."""
+    allowed = ALLOWED_FLAGS[args[0]]
+    positionals = []
+    rest = iter(args[1:])
+    for arg in rest:
+        if not arg.startswith("-"):
+            positionals.append(arg)
+            _check_path(where, arg)
+            continue
+        flag, joined, value = arg.partition("=")
+        if flag in ("-o", "--override"):
+            _fail(where, f"'args' must not hold an override ({flag}): evidence is about the project as it "
+                         f"stands, not a variant of it")
+        if flag in _REFUSED_BY_NAME:
+            _fail(where, f"'args' must not hold {flag} ({_REFUSED_BY_NAME[flag]})")
+        if flag not in allowed:
+            _fail(where, f"{arg!r} is not a flag evidence may use with {args[0]} (allowed, spelt in full: "
+                         f"{', '.join(allowed)}); abbreviations are refused")
+        if allowed[flag]:
+            value = value if joined else next(rest, "")
+            try:
+                if float(value) < 0 or value.lower() in ("nan", "inf", "infinity"):
+                    raise ValueError
+            except ValueError:
+                _fail(where, f"{flag} takes a number of seconds, not {value!r}")
+        elif joined:
+            _fail(where, f"{flag} takes no value")
+    if args[0] == "test" and positionals:
+        _fail(where, "a test's 'args' is just [\"test\"] (the harness adds the project directory); "
+                     f"got {args}")
+
+
+def _check_path(where: str, arg: str) -> None:
+    path = Path(arg)
+    if path.is_absolute() or ".." in path.parts or arg.startswith("~"):
+        _fail(where, f"'args' must not name a path outside the project ({arg!r}): files are relative to "
+                     f"the project, with no '..'")
+
+
 def _evidence(where: str, entry) -> None:
     if not isinstance(entry, dict):
         _fail(where, f"an evidence entry must be an object, got {type(entry).__name__}")
@@ -65,21 +117,10 @@ def _evidence(where: str, entry) -> None:
             _fail(where, "'args' must be a non-empty list of strings")
         if args[0] not in COMMANDS:
             _fail(where, f"evidence runs one of {', '.join(COMMANDS)}, not {args[0]!r}")
-        for arg in args:
-            flag = arg.split("=", 1)[0]
-            if flag in _FORBIDDEN_FLAGS:
-                _fail(where, f"'args' must not hold {flag} (the harness supplies the project root "
-                             f"and reads the text form)")
-            if flag in _OVERRIDES or (arg.startswith("-o") and not arg.startswith("--")):
-                _fail(where, f"'args' must not hold an override ({arg.split('=', 1)[0]}): evidence is about the "
-                             f"project as it stands, not a variant of it")
-            path = Path(arg)
-            if path.is_absolute() or ".." in path.parts or arg.startswith("~"):
-                _fail(where, f"'args' must not name a path outside the project ({arg!r}): files are relative to "
-                             f"the project, with no '..'")
-        if args[0] == "test" and any(not a.startswith("-") for a in args[1:]):
-            _fail(where, "a test's 'args' is just [\"test\"] (the harness adds the project directory); "
-                         f"got {args}")
+        if args[0] == "measure" and not re.search(r"\d", saw):
+            _fail(where, "a measure's 'saw' must hold at least one number: the line that answers the item, "
+                         "not aicad's fixed text")
+        _check_args(where, args)
     elif keys == {"file"}:
         file = entry["file"]
         if not isinstance(file, str) or not file.strip():
@@ -180,19 +221,40 @@ def reproduces(saw: str, output: str) -> bool:
                for i in range(len(have) - len(want) + 1))
 
 
-def _run_entry(entry: dict, aicad: Aicad, project: Path) -> dict:
+def _escapes(project: Path, args: list[str]) -> str | None:
+    """The first argument that names something that exists under the project but resolves outside it (a
+    symlink), else None."""
+    root = Path(project).resolve()
+    for arg in args[1:]:
+        if arg.startswith("-"):
+            continue
+        path = Path(project) / arg
+        try:
+            if os.path.lexists(path) and not path.resolve().is_relative_to(root):
+                return arg
+        except (OSError, RuntimeError, ValueError):
+            return arg
+    return None
+
+
+def _run_entry(entry: dict, aicad: Aicad, project: Path, verdict: str) -> dict:
     """One piece of evidence, re-run: `[*args, P]` for `test`, `[*args, "--root", P]` otherwise; a `file` entry
-    reads `P/<file>`. The entry gains `reran: {"exit", "matched"}`."""
+    reads `P/<file>`. The entry gains `reran: {"exit", "matched"}`. Evidence for a yes must exit 0: a failing
+    build or test can only show a no."""
     entry = dict(entry)
     if "args" in entry:
         args = entry["args"]
+        outside = _escapes(project, args)
+        if outside is not None:  # a symlink out of the project: nothing is run
+            entry["reran"] = {"exit": None, "matched": False, "note": f"{outside!r} leaves the project"}
+            return entry
         argv = [*args, str(project)] if args[0] == "test" else [*args, "--root", str(project)]
         done = aicad.run(argv, timeout=_RERUN_TIMEOUT)
         output = done.stdout + "\n" + done.stderr
         # A match counts only if it measures the project: not when the command failed where it must succeed (an
         # error message echoes the arguments), and not when the scorer's own arguments alone explain it.
         matched = (reproduces(entry["saw"], output) and not reproduces(entry["saw"], " ".join(args))
-                   and (done.code == 0 or args[0] not in _MUST_SUCCEED))
+                   and (done.code == 0 or (args[0] not in _MUST_SUCCEED and verdict != "yes")))
         entry["reran"] = {"exit": done.code, "matched": matched}
         return entry
     path = Path(project) / entry["file"]
@@ -211,6 +273,6 @@ def rerun(verdict: dict, aicad: Aicad, project: Path) -> dict:
     matched (an item with no evidence, an n/a, is reproduced). The input is not changed."""
     out = copy.deepcopy(verdict)
     for item in out["items"]:
-        item["evidence"] = [_run_entry(entry, aicad, Path(project)) for entry in item["evidence"]]
+        item["evidence"] = [_run_entry(entry, aicad, Path(project), item["verdict"]) for entry in item["evidence"]]
         item["reproduced"] = all(entry["reran"]["matched"] for entry in item["evidence"])
     return out

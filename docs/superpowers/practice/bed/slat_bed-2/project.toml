@@ -1,0 +1,9 @@
+# A queen slat bed in solid oak: furniture, not a print, so no printing lints.
+# Every wooden part is oak (the project default); the mattress is a bought-in
+# foam block (its own material, below) and the hardware is steel.
+[project]
+process = "none"
+material = "oak"
+
+[materials.foam]
+density = "0.05g/cm3"

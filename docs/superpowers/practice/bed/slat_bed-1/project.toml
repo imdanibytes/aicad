@@ -1,0 +1,14 @@
+# A slat bed in solid oak: furniture, not a print, so no process lints.
+# Every part is oak and says so; the mattress is a context part (a foam
+# block, not made), its material defined here.
+[project]
+process = "none"
+material = "oak"
+
+[materials.foam]
+density = "0.05g/cm3"
+
+# Holes in wood are drilled, not printed: clearance() is ISO 273's normal
+# series with no printer allowance.
+[fits]
+clearance = "0mm"

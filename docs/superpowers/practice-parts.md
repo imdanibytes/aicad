@@ -60,6 +60,7 @@ For each entry: **process / material** — the conventional design — **what it
    - **Tier A (now):** flat slats, about 70–100mm wide with gaps no wider than a slat for a foam mattress, screwed or dropped onto the ledgers.
    - **Tier B (once curved sweeps exist, after G2):** sprung slats of laminated beech, about 50–70mm wide, bowed upward by a slight camber (about 10–20mm rise over a 1400mm slat, typical) so they flex under load, each end seated in a rubber or plastic slat holder on the ledger.
    - Tests: revolved profiles with flats left square for joinery, a large part pattern (flat slats; tier B: curved parts swept along an arc, slat holders as bought-in hardware), knock-down joinery and hardware, spans and sag (the slats and the centre rail), mattress fit (the inside size against a standard mattress), and an assembly of 20+ parts.
+   - **Tier A result (2026-10-03, `practice/bed/REPORT.md`):** 0 of 2 conventional. Both attempts built clean (53 and 64 parts, every check passing) and are recognisable beds; the misses are bed and knock-down guidance (stub tenon, mattress clearance, slat fixing, nut pocket side) and one author slip, none language.
 
 ## Scoring notes
 

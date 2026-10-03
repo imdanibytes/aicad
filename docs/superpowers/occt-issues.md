@@ -524,6 +524,28 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** M1d Task 5 (`m1d-task-5-report.md`; the restoration was a review minor).
 - **Upstream:** no.
 
+### OCCT-038: a cut whose tool has a face coincident with the target's leaves slivers
+
+- **Operation / API:** `BRepAlgoAPI_Cut`, through `Cut(target, by=tool)`.
+- **Class:** misleading error (detected as `invalid-solid`).
+- **Symptom:** a turned spindle cut from a rail, where the spindle's tenon shoulder lies exactly on the rail's face, leaves slivers of 0.5–2mm³. The result is several solids, and aicad reports "cuts head_low into 13 pieces ... make the tool stop short of the far side". That message points at the far side, not at the coincident face that caused it. Moving the spindle by 0.01mm did not help.
+- **Trigger:** the slat bed practice attempt 2 (`docs/superpowers/practice/bed/REPORT-slat_bed-2.md`, cycles 3 and 4): `Cut(rail, by=spindle)`, with the shoulder plane equal to the rail's top face.
+- **aicad's handling:** none specific. The split is detected, but the message names the wrong cause. The agent worked around it with a drilled `Tool` (cylinders only, no shoulder).
+- **Status:** open. Candidates: name coincident faces in the `invalid-solid` message, or drop slivers under a volume tolerance.
+- **Found:** slat bed practice article, 2026-10-03.
+- **Upstream:** no.
+
+### OCCT-039: `BRepAlgoAPI_Common` does not finish on coincident faces
+
+- **Operation / API:** `BRepAlgoAPI_Common`, through `no_interference(a, b)`.
+- **Class:** misleading error ("boolean common did not finish").
+- **Symptom:** `no_interference(spindle, rail)` fails to finish when the spindle's round tenon ends exactly at the bottom of its hole, so two faces coincide. The same geometry on the top rails passed.
+- **Trigger:** the slat bed practice attempt 2 (`REPORT-slat_bed-2.md`, cycle 7). Drilling the hole 1.5mm deeper than the tenon made it finish.
+- **aicad's handling:** none specific. The check fails with the kernel's message, which does not name the coincident faces.
+- **Status:** open. Candidates: retry with a fuzzy value, or say in the message that coincident faces are the likely cause.
+- **Found:** slat bed practice article, 2026-10-03.
+- **Upstream:** no.
+
 ---
 
 ## Quirks that are handled and not defects
@@ -573,3 +595,5 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-035 | `DistShapeShape` reports origin for on-edge solutions | wrong geometry (silent) | partially handled |
 | OCCT-036 | `MakeOffset` cannot mitre some outlines | misleading error | partially handled |
 | OCCT-037 | STEP writer process-wide state and counters | nondeterminism | handled |
+| OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open |
+| OCCT-039 | `Common` does not finish on coincident faces | misleading error | open |

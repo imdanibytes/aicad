@@ -45,7 +45,7 @@ Hardware the catalog lacks (bed bolts, barrel nuts, hook plates) may be modelled
    - Source: R checklist 8, mattress table (queen 60 × 80in); U.
 5. **Ledgers.**
    - A ledger (or a rebate, or angle iron) runs the full length of each side rail's inside face. It is glued and screwed: the kit, or holes plus a stated fixing.
-   - The ledger's top is below the rail's top by the slat's thickness plus 0–50mm.
+   - ~~The ledger's top is below the rail's top by the slat's thickness plus 0–50mm.~~ *Struck by the controller after scoring (2026-10-03): the research contradicts itself here ("near its bottom edge" against this range); see its reconciliation. The ledger's height is recorded, not scored.*
    - Source: R checklist 9, 10.
 6. **Slats.**
    - Each slat is at least 75mm wide and 19mm thick.

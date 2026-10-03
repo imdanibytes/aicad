@@ -107,6 +107,7 @@ Writing the guides' bookcase and board enclosure (M2c Task 5 and its fix round).
 19. **No mirror placement.** A bookcase's right side is the left side's mirror image: its back rebate must stay at the back once it faces inward, and a turn about z moves it to the front. The guide spells the pair as `RightSide(Side)` with a class constant `HAND = -1` that flips the rebate's offset. It works, but the text part tree shows `left` and `right` with the same parameters, so nothing says one is the other's mirror.
     - **Fix:** a mirror placement (`Side().at(x, 0*mm, mirror="x")`, or `.mirrored("yz")`), shown as such in the tree.
    - **Status:** **Deferred** to Later (Candidate C layouts, spec §10): a mirror placement is a new placement kind shown in the tree, and the `HAND = -1` subclass idiom builds the pair today (the `woodwork-casework` guide's bookcase); no practice part needed more than the idiom (M2d Task 8).
+    - Slat bed (merged, 2026-10-03): left and right bed-bolt tools and off-centre post holes (both attempts).
 20. **`feature-failed: shell thickness=2mm failed` gives no cause.** A row of six 3mm-wide vents on a 6mm pitch, cut 3mm into a solid box before a 2mm `Shell`, fails with only that line. Cut 1.5mm deep (less than the wall), or one vent alone, it builds. The Shell offsets each pocket's faces too, and the offsets of neighbouring pockets collide; the message says none of that, so the fix (Shell first, then the cuts) came from trial and error.
     - **Fix:** name the faces whose offsets failed, and hint "a feature cut before the Shell runs deeper than the wall: cut it after the Shell".
    - **Status:** **Fixed** (harden-m2, 2026-10-01). The refusal now names both walls, where they collide, how thick the material between them is, and the fix: `shell thickness=2mm failed: the walls offset from vented.vents[0].side[+u] and vented.vents[1].side[-u] collide near (-11.5, -22.4, 11.2): the material between them is only 3mm thick, no thicker than two walls (4mm): if a feature cut before the Shell made them, deeper than the wall, cut it after the Shell; or use thickness < 1.5mm`. Two more causes came out of the same sample: an opening too narrow for its walls and an opening with a corner of four faces (`docs/superpowers/research/2026-10-01-shell-investigation.md`).
@@ -176,6 +177,7 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 39. **No stability or measured-value check in `check()`.** The bookshelf's "must not wobble" is prose plus a manual `measure`; nothing checks flat feet or a centre of mass over the support.
     - **Fix:** checks that take a measured value (`check(measure(...) < x)`), and a stability check with the support polygon.
     - **Status:** **Deferred** to M8a and M8b (centre of mass, then load cases and checks; M8 in the analysis's numbering): a stability check needs the support polygon and the mass properties; `measure` and a `check()` state it meanwhile.
+    - Slat bed (merged, 2026-10-03): slat, rail and beam sag written as `5wL^4/384EI` by hand (both attempts).
 40. **A loft built before the body it joins is refused, so build order matters.** The Gridfinity bin failed until the feet came after the body.
     - **Fix:** say it in the `Loft` help, or order the joins by dependency.
     - **Status:** **Fixed** in M2d Task 8 (commit 9e5e1cf): the `Loft` help says features join in the order `build()` assigns them, and a fuse that touches nothing yet says to assign the connecting feature first.
@@ -236,6 +238,7 @@ The friction the ten round-1 reports name (`round-1/SCORES.md`, "Friction named"
 55. **`bool`/`tuple` params are refused with no list of the allowed types.**
     - Round 2: again (sliding_box-1, storage_box-1: a subclass instead of a `bool` param).
     - **Status:** **Fixed** in M2d Task 8 (commit 9e5e1cf): the refusal says a parameter is annotated `Length`, `Angle` or a catalog type and that `grooved: bool` is a plain class attribute, with the subclass to vary it; `bool` and `int` params themselves are deferred to Later (a param type reaches overrides, the tree and `compare`).
+    - Slat bed (merged, 2026-10-03): a `bolted: bool` and a `centre_beam` flag (both attempts).
 56. **`fitting-parts` is listed for a non-Plug `Tool`.**
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `fitting-parts` matches `approach_tools` (a tool with an `approach`: a plug), not any `Tool`.
 57. **`designing-an-object/loads` is unclear for hole-pattern ports** (which refuse `load=`).
@@ -315,6 +318,7 @@ The 29 friction items of `round-3/SCORES.md` ("New friction"), in its order. Twe
 
 86. **`making-joints` is listed for any pine part**, even a bought-in shelf board, and `mounting-and-bracing` for any `load=` (see 77) (shelf_bracket-2, enclosure-1).
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `making-joints` needs two matching parts (`min_parts = 2`, or every part when there are fewer), and `mounting-and-bracing` a load across its face (77). Partly: a bought-in or context part (a pine shelf board on printed brackets, a wall stud) still counts toward `min_parts`, since nothing in a part marks it as not made (its process `none` is also a hand-made board's); two bought-in pine parts still list `making-joints`. A marker for parts that are not made is deferred to M7a (its `Hardware` node kind, which a bought-in part can become; a context part needs the same mark).
+    - Slat bed (merged, 2026-10-03): the mattress, a context part, counts in mass and the part list (the scorer).
 87. **`sls` has no lints or `min_wall()` default**, undocumented (shelf_bracket-1, -2).
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `aicad help lints` says which processes get which lints (sls has none yet) and that `min_wall()` with no argument reads `[fdm]`, so an sls part gives the service's wall: `min_wall(t)`; sls lints themselves are M3a's (process profiles).
 88. **A `no-effect` error for an unplaced sketch names only bounds**: a profile missing its `.on(plane)` (shelf_bracket-1).
@@ -391,17 +395,70 @@ The scorer's de-duplicated friction (`rerun/SCORES.md`), with the three practice
     - **Status:** **Fixed** in M2d Task 9 (the re-run's report commit): the param's comment says it is the barrel's, the ribs standing 1mm proud.
 120. **No weld-prep bevel feature, and no M12 in the catalog** (pipe_flange: a 37.5deg bevel drawn into the half-section; a custom `Bolt` for the 14mm hole).
     - **Status:** **Deferred** to M7a (fastener families: M6 to M16 bolts with their clearances); the bevel to Later (an edge chamfer at a stated angle and root face); drawing it into the half-section serves meanwhile.
+    - Slat bed (merged, 2026-10-03): bed bolts, barrel nuts, wood screws and hook plates (both attempts).
 121. **No `gap()` to the wall of a cut made in an assembly**: its faces include the floor (picture_frame).
     - **Status:** **Deferred** to Later: a cut's faces by direction (`cut_by[opening].face("-y")`) is a new reference kind, which needs §8.8's tests and fuzzing; `bbox` and `no_interference` state it meanwhile.
 122. **`load-unsupported` misfires on a line contact** (a keyhole's round shank on a flat end), **and an assembly cannot `allow` on a child's port** (picture_frame).
     - **Status:** **Deferred** to M8b (load cases: contact found by distance, not area); a child's port in `allow(on=)` to Later (the allow scope rule); the child's own `allow(on=)`, with its reason, serves meanwhile.
+    - Slat bed (merged, 2026-10-03): `allow` on one slat's port, and a check naming `slats[7].board.bottom` (both attempts).
 123. **`wood.finger_joint` refuses boards of different heights**, so a finger-jointed sliding box cannot be written (sliding_box; see 91).
     - **Status:** **Deferred** to Later (the next wood-kit pass, with dovetails and `wood.sliding_lid`): fingers on a lowered front need a stopped joint; a rebate is plywood's convention anyway.
 124. **`measure` refuses `.center` and `.diameter` on a feature and a part-pattern instance, and `.count` on a feature pattern** (bookshelf, enclosure, knob; the scorer).
     - **Status:** **Deferred** to Later: a feature's or instance's centre is a new reference kind (§8.8's tests); a face's `.center` and `bbox()` of the feature serve meanwhile.
+    - Slat bed (merged, 2026-10-03): `.count` of a slat pattern, `.diameter` of a `Holes` feature (the scorer).
 125. **A lid's screw positions need two lists and a turned flag**: u runs opposite ways on the plate and the lip (enclosure).
     - **Status:** **Deferred** to M7a (`fasten()`: screws placed from the hole pattern they fasten, on both parts at once).
 126. **No in-plane distance** (a boss to a board's edge) (enclosure).
     - **Status:** **Deferred** to Later: a distance projected onto a plane is a new measure; two `bbox` readings serve meanwhile.
 127. **No flush-socket example in `housing-electronics`** (enclosure: the socket flush with the board's edge, reached by a counterbore).
     - **Status:** **Deferred** to M3 (the guides' removal, when the skills' examples are reworked); the skill's steps give the counterbore and `Plug(counterbore=)` meanwhile.
+
+## 2026-10-03: slat bed practice article (docs/superpowers/practice/bed)
+
+The friction of the two attempts and the scorer (`bed/SCORES.md`, `REPORT-slat_bed-1.md`, `-2.md`), de-duplicated. Seven are merged into earlier entries:
+- `bool`/`int`/`float` params (55);
+- mirrored placement (19);
+- an assembly's `allow` on a child's port, and `checks()` on a grandchild's face (122);
+- `measure` on a part pattern's `.count` and a `Holes` feature's `.diameter` (124);
+- a marker for a context part such as the mattress (86);
+- bed bolts, barrel nuts, wood screws and hook plates in the catalog (120);
+- a sag or span check (39).
+
+18 are numbered here. The two coincident-face boolean failures are also catalogued as OCCT-038 and OCCT-039 (`occt-issues.md`).
+
+128. **No bed or knock-down guidance**: no skill gives a mattress clearance, a stub tenon on a bolted rail, the nut pocket's side, slat fixing, or how deep the mattress sits (both attempts; the run's misses).
+    - **Status:** **Deferred** to Later (the next wood-kit pass, with `wood.bed_bolt` and the mortise and tenon, 130): the knowledge should land with the kit calls that enforce it. The research is reconciled first: its ledger rule contradicted itself, and the stub tenon rests on few sources.
+129. **`making-joints`' tenon numbers are for glued aprons** ("5 times its thickness or more"), and mislead for a locating tenon on a 3in post (both attempts).
+    - **Status:** **Deferred** to Later (the next wood-kit pass, with 128): the tenon rows split into glued and knock-down when `wood.mortise_tenon` arrives.
+130. **No mortise and tenon, round tenon or knock-down joint in the wood kit**, and no written-out example in a skill: both agents wrote twelve joints by hand with `meeting` and `Cut`, and each convention was theirs to get right.
+    - **Status:** **Deferred** to Later (the next wood-kit pass, already in spec §10's M2d carry-overs: dovetails and mortise-and-tenon); `wood.bed_bolt` and `wood.hook_plate` join it.
+131. **No fastening on a joint** (glued, screwed or bolted), so nothing lists what comes apart. Attempt 1's docstring said both "every tenon is glued" and "the bed bolts come apart".
+    - **Status:** **Deferred** to M7a (`fasten()` and the `Hardware` node kind, where a joint's fastener is recorded and the loose pieces can be listed).
+132. **`designing-an-object` read as leave to skip a fastener's holes** ("named in the bill of materials"): attempt 2 modelled no screw holes, so no slat was fixed (the run's miss).
+    - **Status:** **Fixed** in commit a11998a: `designing-an-object`'s step 5 and decisions say a fastener the catalog lacks is still modelled as its holes, sized from a custom `Bolt` or `fit(d, "clearance")`, as well as named in the bill of materials.
+133. **`fitting-parts` is listed only from `hardware=` ports**: attempt 2's `clearance()` inside a `Tool` never brought in its items, including `sliding-fit` for the mattress.
+    - **Status:** **Deferred** to Later (a skill-matching pass that reads the fit helpers used, `clearance()`, `fit()` and `insert_hole()`, as matching evidence); a candidate inner-loop signal for 1e to measure.
+134. **No lint for a joint cut through a turned section, or flush with a block's end** (attempt 2's foot posts: no square above the top rail).
+    - **Status:** **Deferred** to Later: "a cut lies within a `Box` feature with a margin" is measurable but needs a rule for which features count as blocks; a candidate for 1e's study of the inner loop.
+135. **No lint for a "screwed" joint with no hole** at that interface (attempt 2's slats).
+    - **Status:** **Deferred** to M7a (`fasten()`: a joint's fastener with its holes, so a missing hole is a missing fastener).
+136. **No automatic interference check against a context part** (attempt 1 checked the mattress's sides with `gap()` but not its ends).
+    - **Status:** **Deferred** to M7a (a marker for a part that is not made, 86, which can also bring the check).
+137. **`mounting-and-bracing` is listed for a free-standing bed**, from a load on a ledger's vertical face and hole-pattern ports: seven of eight items noise, and the list changed between a failed and a passing build.
+    - **Status:** **Deferred** to Later (the skill-matching pass, 133): a load across a vertical face that rests on a part (a ledger glued to a rail) is not a wall mount; 77's fix covers square loads only.
+138. **`inch` was importable but undocumented**, and which units `-o` takes was unstated (attempt 1 found it with `dir(aicad)`; attempt 2 defined its own).
+    - **Status:** **Fixed** in commit a11998a: the README and `-o`'s help name `mm`, `cm` and `inch` (`in` in strings, `-o slat_t=1.5in`).
+139. **`at_each` with 3-tuples on parts was undocumented**.
+    - **Status:** **Fixed** in commit a11998a: the README's patterns bullet shows `at_each([(u, v, n), ...])` on a part.
+140. **A full 360deg `Revolve` has no `start` role**: its faces are `side[0..n]`, found from the error (attempt 1).
+    - **Status:** **Fixed** in commit a11998a: `aicad help features` and an idiom row say so, with a bun foot's bottom as `side[0]`.
+141. **`clearance()` adds the printer's `[fits]` allowance to a drilled wood hole** unless the project sets `[fits] clearance = "0mm"`.
+    - **Status:** **Fixed** in commit a11998a: `fitting-parts`' step 2 and decisions say a woodwork or machined project sets its own allowance.
+142. **No `--hide PART` on `aicad render`**: a mattress hides the slats; attempt 1 rendered with `-o mattress_t=1mm`, and attempt 2 needed sections.
+    - **Status:** **Deferred** to Later (render options): a context or chosen part left out of a view is a render flag; a thin override or a section serves meanwhile.
+143. **A port on one instance of a pattern puts it on every instance**, so a gauge port gives eleven `unused-port` infos (attempt 2).
+    - **Status:** **Deferred** to Later: a per-instance port is a new reference kind (§8.8's tests); a subclass for the one instance serves meanwhile.
+144. **A `Tool` of separate solids is refused** ("does not touch the body"): a row of twelve holes needed a bar in the air to join them (attempt 2). The coincident-face boolean failures that drove it are OCCT-038 and OCCT-039.
+    - **Status:** **Deferred** to Later: a `Tool` that is a compound of solids, or a pattern in `Cut(by=)`; one `Cut` per hole, or a joining bar, serves meanwhile.
+145. **`arc_to(point, center=)` fails for a point not exactly on the circle** (a ball finial on a neck), and there is no turning profile helper (beads, coves, balls) (attempt 2).
+    - **Status:** **Deferred** to Later (with G1's smooth curves in `Sketch.path`): a radius tolerance or a turning helper; computing the meeting point serves meanwhile.

@@ -87,6 +87,7 @@ Method: web search and page reads of woodworking magazine articles and plans (Fi
   - Flush platform: the slat tops are level with the rail top (ledger 3/4 in, 19 mm, down, the 2030 mm plan).
   - Recessed: the mattress or box spring sits up to about 2 in down inside the rails. One WoodWeb maker sets box springs 1 in below the rail top, so that "linens are not a problem". Jamie Buxton (FineWoodworking forum) keeps the rail only "a couple inches" above the mattress bottom, because a taller rail is a hard edge when you sit on the side.
   - The recess locates the mattress so it cannot slide. Keeping it shallow keeps the edge soft and the sheets easy to tuck.
+  - **Reconciliation (added 2026-10-03, after the practice scoring).** This rule and the structure's "near its bottom edge" disagree for a 5–8 in rail: a 1-1/2 in ledger at the bottom of a 6 in rail leaves the slats about 3-3/4 in below the rail top. The sources above give the shallow drop (0–2 in below the slats) for a mattress meant to sit near the rail top; "near its bottom edge" comes from the structure summaries, with no number. Read as: the ledger's height sets how deep the mattress sits; 0–2 in is the sourced range for a shallow recess; a deeper recess (ledger at the rail's bottom) is common in plans but unsourced here as a rule, and its cost is the hard edge and harder sheet tucking named above. A scorer should not fail a deep ledger on this rule alone.
 - **Slats.**
   - Thickness: 3/4 in is the norm (1x lumber; 19 mm). Beautyrest asks for 1 × 4 in; one maker uses 1 × 4 in poplar; 5/4 hardwood is suggested for wide spans.
   - Width: 3–4 in typical, 1x4 = 3-1/2 in. The warranties set minimums: Tempur-Pedic 3 in, Nectar UK 5 cm, Casper 2-1/2 in (Casper from a search-result summary only).
@@ -160,7 +161,7 @@ Method: web search and page reads of woodworking magazine articles and plans (Fi
 - [ ] Side rail height 125–200 mm (5–8 in) and thickness 22–45 mm (7/8–1-3/4 in). Pencil-post style: a thick, narrow rail of about 57 × 90 mm.
 - [ ] Inside length and width = mattress size + 25–90 mm in total (1–3.5 in), measured between the rails and between the end boards or posts.
 - [ ] A ledger (or rabbet, or angle iron) runs the full length of each side rail's inside face and is glued and screwed (or screwed and bolted).
-- [ ] Ledger top is below the rail top by slat thickness + 0–50 mm (0–2 in).
+- [ ] Ledger top is below the rail top by slat thickness + 0–50 mm (0–2 in) for a shallow recess; a ledger at the rail's bottom edge (a deeper recess) is also seen (see the reconciliation under Rules of thumb) and is not a fault on its own.
 - [ ] Slats are ≥ 3 in (75 mm) wide and ≥ 3/4 in (19 mm) thick.
 - [ ] Slat gap ≤ 75 mm (3 in) for foam or latex mattresses with no box spring; ≤ 100 mm (4 in) for any slatted base.
 - [ ] Slats are fixed to the ledger (screw, dowel, notch or spacer strip), at least at the centre slat.

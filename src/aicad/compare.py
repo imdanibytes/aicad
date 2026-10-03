@@ -295,24 +295,29 @@ def _kit_label(key: tuple, names: list[str]) -> str:
 _IGNORED_ARGS = ("a", "b", "reason")
 
 
-def _kit_values(made: dict[str, dict], names) -> dict[str, str]:
-    """Each option's text for one matched kit call: its call, and when the
-    calls are the same kind, the arguments that differ (`fingers=5`)."""
-    calls = {name: made[name]["call"] for name in names if name in made}
+def _kit_values(made: dict[str, list[dict]], names) -> dict[str, str]:
+    """Each option's text for one matched pair: its calls joined by ", "
+    (several calls on one pair in one option are all kept, fix round 1),
+    and when every option made one call of the same kind, the arguments
+    that differ (`fingers=5`)."""
+    calls = {name: made[name][0]["call"] for name in names if name in made and len(made[name]) == 1}
     differing: list[str] = []
     if len(set(calls.values())) == 1 and len(calls) == len(list(names)):
         keys: list[str] = []
-        for call in made.values():
+        for (call,) in made.values():
             keys += [k for k in (call.get("args") or {}) if k not in keys and k not in _IGNORED_ARGS]
-        differing = [k for k in keys if len({fmt((made[n].get("args") or {}).get(k)) for n in calls}) > 1]
+        differing = [k for k in keys if len({fmt((made[n][0].get("args") or {}).get(k)) for n in calls}) > 1]
     out = {}
     for name in names:
         if name not in made:
             out[name] = "none"
             continue
-        args = made[name].get("args") or {}
-        extra = " ".join(f"{k}={fmt(args.get(k))}" for k in differing)
-        out[name] = f"{made[name]['call']} {extra}".strip()
+        texts = []
+        for call in made[name]:
+            args = call.get("args") or {}
+            extra = " ".join(f"{k}={fmt(args.get(k))}" for k in differing)
+            texts.append(f"{call['call']} {extra}".strip())
+        out[name] = ", ".join(texts)
     return out
 
 
@@ -355,13 +360,13 @@ def difference_groups(trees: dict[str, dict | None], numbers: dict[str, dict] | 
             text = _grouped({k: (n.get(key) or {}).get("value") or "-" for k, n in nodes.items()})
             if len(nodes) > 1 and text:
                 lines.append(("process", f"{_shown(rel)}: {key} {text}"))
-    calls: dict[tuple, dict[str, dict]] = {}  # kit calls, matched by the parts they join
+    calls: dict[tuple, dict[str, list[dict]]] = {}  # kit calls, matched by the parts they join; all of them
     names: dict[tuple, list[str]] = {}
     for name, index in indexes.items():
         for rel, n in index.items():
             for call in n.get("kit_calls") or ():
                 key = _kit_key(rel, call)
-                calls.setdefault(key, {})[name] = call
+                calls.setdefault(key, {}).setdefault(name, []).append(call)
                 names.setdefault(key, []).append(call.get("name"))
     for key, made in calls.items():
         text = _grouped(_kit_values(made, list(indexes)))

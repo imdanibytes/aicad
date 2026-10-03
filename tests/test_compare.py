@@ -349,6 +349,18 @@ def test_the_same_kit_call_with_different_arguments_shows_them():
     assert differences(same) == []
 
 
+def test_several_kit_calls_on_one_pair_are_all_kept():
+    """Two calls joining the same pair in one option (a rebate and a groove
+    at one corner) are both shown, in recording order, joined by ", "."""
+    a = _with_call("corner", "wood.rebate")
+    a["kit_calls"].append({**a["kit_calls"][0], "name": "slot", "call": "wood.groove"})
+    trees = {"A": a, "B": _with_call("fl", "wood.finger_joint")}
+    assert differences(trees) == ["front+left: wood.rebate, wood.groove (A) vs wood.finger_joint (B)"]
+    same = {"A": a, "B": _with_call("corner", "wood.rebate")}
+    same["B"]["kit_calls"].append({**same["B"]["kit_calls"][0], "name": "slot", "call": "wood.groove"})
+    assert differences(same) == []
+
+
 def test_an_option_that_did_not_build_shows_dashes_and_no_differences():
     rows = [{**ROWS[0]}, {**ROWS[1], "status": "FAILED", "allowed": 2,
                           "errors": [{"code": "bad-joinery", "path": "box.fl", "message": "too few fingers"}]}]

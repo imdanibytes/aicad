@@ -5,8 +5,8 @@ trees and replies here are written by hand; `tests/test_m2d_compare_cli.py`
 builds real ones."""
 import pytest
 
-from aicad.compare import (Option, OptionError, differences, named, numbers, options_from, overrides_of,
-                           parse_option, sheet_markdown, sheet_text)
+from aicad.compare import (MAX_PER_KIND, Option, OptionError, difference_groups, differences, named, numbers,
+                           options_from, overrides_of, parse_option, sheet_markdown, sheet_text, shown_differences)
 from aicad.errors import AicadError
 
 
@@ -162,6 +162,7 @@ def test_numbers_of_a_reply():
         "parts": 4,  # front, left, case.wall, case.floor: no assemblies, no tool
         "checks": {"passed": 2, "total": 3, "failed": ["fits(lid, inside=box)"]},
         "lints": {"thin-wall": 2, "unused-port": 1},  # unsuppressed lints only; `deprecated` is no lint
+        "allowed": 1,  # the suppressed thin-wall (M2d Task 8)
     }
 
 
@@ -169,7 +170,7 @@ def test_numbers_of_a_file_that_did_not_load():
     reply = {"result": {"schema": 1, "ok": False, "diagnostics": [diag("bad-target", "error", path="x.py")],
                         "checks": [], "tree": None}, "size": None, "mass": None}
     assert numbers(reply) == {"size": None, "mass": None, "parts": None,
-                              "checks": {"passed": 0, "total": 0, "failed": []}, "lints": {}}
+                              "checks": {"passed": 0, "total": 0, "failed": []}, "lints": {}, "allowed": 0}
 
 
 def test_a_single_part_counts_one():
@@ -249,24 +250,30 @@ def test_the_kinds_come_in_order():
     a, b = box(lid=True, calls={"fl": "wood.finger_joint"}), box(length=99.0, material="oak", calls={},
                                                                   front_features=("Box", "Chamfer"))
     figures = {"a": {"size": None, "mass": q(100.0, "g")}, "b": {"size": None, "mass": q(90.0, "g")}}
-    assert differences({"a": a, "b": b}, figures) == [
+    assert differences({"a": a, "b": b}, figures) == [  # M2d Task 8: the numbers first, kit calls before params
+        "mass: 100g (a) vs 90g (b)",
         "part lid: only in a",
         "front: material plywood (a) vs oak (b)",
-        "front.length: 120mm (a) vs 99mm (b)",
-        "front features: Chamfer 0 (a) vs 1 (b)",
         "fl: wood.finger_joint (a) vs none (b)",
-        "mass: 100g (a) vs 90g (b)"]
+        "front.length: 120mm (a) vs 99mm (b)",
+        "front features: Chamfer 0 (a) vs 1 (b)"]
 
 
-def test_at_most_twenty_lines():
-    a, b = box(), box()
+def test_every_line_is_returned_and_the_text_caps_each_kind():
+    """M2d Task 8: the JSON keeps every difference; the text shows at most
+    `MAX_PER_KIND` of each kind, so params cannot push the kit calls out."""
+    a, b = box(calls={"fl": "wood.finger_joint"}), box(calls={"fl": "wood.rebate"})
     for i in range(25):
         a["params"][f"p{i:02d}"] = q(1.0)
         b["params"][f"p{i:02d}"] = q(2.0)
-    lines = differences({"a": a, "b": b})
-    assert len(lines) == 21
-    assert lines[0] == "p00: 1mm (a) vs 2mm (b)" and lines[19] == "p19: 1mm (a) vs 2mm (b)"
-    assert lines[20] == "… 5 more"
+    groups = difference_groups({"a": a, "b": b})
+    lines, kinds = [line for _, line in groups], [kind for kind, _ in groups]
+    assert lines == differences({"a": a, "b": b}) and len(lines) == 26
+    assert lines[0] == "fl: wood.finger_joint (a) vs wood.rebate (b)" and kinds[0] == "kits"
+    shown = shown_differences(lines, kinds)
+    assert shown[0] == "fl: wood.finger_joint (a) vs wood.rebate (b)"
+    assert shown[1:] == [f"p{i:02d}: 1mm (a) vs 2mm (b)" for i in range(MAX_PER_KIND)] + [
+        f"… {25 - MAX_PER_KIND} more param differences"]
 
 
 # --- the sheet ------------------------------------------------------------------------------------------
@@ -313,3 +320,53 @@ def test_sheet_markdown():
     assert "- broken: `bad-target` parts/missing.py: no such file" in text
     assert "- rebated: no_interference(front, left)" in text
     assert text.endswith("## Differences\n\n- fl: wood.finger_joint (kit_box) vs wood.rebate (rebated)\n")
+
+
+# --- M2d Task 8: the review's follow-ups ---------------------------------------------------------------
+
+
+def _with_call(name, call, a="front", b="left", owner=None, **args):
+    tree = box(calls={})
+    target = tree if owner is None else next(c for c in tree["children"] if c["path"].endswith(owner))
+    target.setdefault("kit_calls", []).append(
+        {"name": name, "call": call, "args": {"a": a, "b": b, **args}, "reason": None, "made": [], "source": None,
+         "code": []})
+    return tree
+
+
+def test_kit_calls_are_matched_by_the_parts_they_join():
+    trees = {"A": _with_call("fl", "wood.finger_joint"), "B": _with_call("corner", "wood.rebate", a="left",
+                                                                         b="front")}
+    assert differences(trees) == ["front+left: wood.finger_joint (A) vs wood.rebate (B)"]
+
+
+def test_the_same_kit_call_with_different_arguments_shows_them():
+    trees = {"A": _with_call("fl", "wood.finger_joint", fingers=5), "B": _with_call("fl", "wood.finger_joint",
+                                                                                  fingers=7)}
+    assert differences(trees) == ["front+left: wood.finger_joint fingers=5 (A) vs wood.finger_joint fingers=7 (B)"]
+    same = {"A": _with_call("fl", "wood.finger_joint", fingers=5), "B": _with_call("x", "wood.finger_joint",
+                                                                                 fingers=5)}
+    assert differences(same) == []
+
+
+def test_a_failed_option_shows_dashes_and_no_differences():
+    rows = [{**ROWS[0]}, {**ROWS[1], "status": "FAILED", "allowed": 2}]
+    text = sheet_text(rows, [])
+    failed_line = text.splitlines()[2]
+    assert failed_line.split()[:2] == ["rebated", "FAILED"] and failed_line.split()[-2:] == ["9/10", "-"]
+    assert text.splitlines()[-1] == "differences: none (1 option did not build)"
+    assert "None (1 option did not build)." in sheet_markdown(rows, [], "compare.png")
+    assert differences({"a": box(), "b": None}, {"a": {"mass": q(1.0, "g")}, "b": {"mass": q(2.0, "g")}}) == []
+
+
+def test_allowed_lints_have_their_own_count():
+    rows = [{**ROWS[1], "allowed": 3}]
+    assert sheet_text(rows, []).splitlines()[1].endswith("thin-wall ×2, unused-port ×1, allowed ×3")
+    assert sheet_text([{**ROWS[0], "allowed": 1}], []).splitlines()[1].endswith("10/10   allowed ×1")
+
+
+def test_option_file_names_clash_without_case():
+    from aicad.actions import _file_name
+
+    taken: set = set()
+    assert [_file_name(n, taken) for n in ("Thick", "thick", "THICK")] == ["Thick", "thick-2", "THICK-3"]

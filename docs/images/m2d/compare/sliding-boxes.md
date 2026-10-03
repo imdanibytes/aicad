@@ -14,6 +14,7 @@
 
 ## Differences
 
+- mass: 223.661g (sliding_box-1) vs 253.416g (sliding_box-2)
 - part side_a: only in sliding_box-1
 - part side_b: only in sliding_box-1
 - part left: only in sliding_box-2
@@ -22,6 +23,15 @@
 - front: material plywood (sliding_box-1) vs birch_plywood (sliding_box-2)
 - bottom: material plywood (sliding_box-1) vs birch_plywood (sliding_box-2)
 - lid: material plywood (sliding_box-1) vs birch_plywood (sliding_box-2)
+- back+side_a: wood.rebate (sliding_box-1) vs none (sliding_box-2)
+- front+side_a: wood.rebate (sliding_box-1) vs none (sliding_box-2)
+- back+side_b: wood.rebate (sliding_box-1) vs none (sliding_box-2)
+- front+side_b: wood.rebate (sliding_box-1) vs none (sliding_box-2)
+- bottom+side_a: wood.groove (sliding_box-1) vs none (sliding_box-2)
+- bottom+side_b: wood.groove (sliding_box-1) vs none (sliding_box-2)
+- back+bottom: wood.groove clearance=0.15mm (sliding_box-1) vs wood.groove clearance=0.2mm (sliding_box-2)
+- bottom+front: wood.groove clearance=0.15mm (sliding_box-1) vs wood.groove clearance=0.2mm (sliding_box-2)
+- … 10 more kit call differences
 - length: 150mm (sliding_box-1) vs - (sliding_box-2)
 - width: 100mm (sliding_box-1) vs - (sliding_box-2)
 - height: 70mm (sliding_box-1) vs - (sliding_box-2)
@@ -30,8 +40,3 @@
 - front.length: 91mm (sliding_box-1) vs 150mm (sliding_box-2)
 - front.height: 60mm (sliding_box-1) vs 70mm (sliding_box-2)
 - lid.length: 144mm (sliding_box-1) vs 143mm (sliding_box-2)
-- rebate_ab: wood.rebate (sliding_box-1) vs none (sliding_box-2)
-- rebate_af: wood.rebate (sliding_box-1) vs none (sliding_box-2)
-- rebate_bb: wood.rebate (sliding_box-1) vs none (sliding_box-2)
-- rebate_bf: wood.rebate (sliding_box-1) vs none (sliding_box-2)
-- … 19 more

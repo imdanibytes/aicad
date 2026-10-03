@@ -188,14 +188,14 @@ class AicadTools:
 
     # --- calling the worker, cancellably -----------------------------------------------------------------
 
-    async def _call(self, action: str, params: dict) -> dict | None:
+    async def _call(self, action: str, params: dict, timeout_scale: float = 1.0) -> dict | None:
         """`client.call(action, **params)` on a thread. If the MCP request is
         cancelled while it runs, the worker call is cancelled too
         (`WorkerClient.cancel()`) and the cancellation propagates; the
         abandoned call then returns `cancelled` to nobody."""
         request = _Request()
         try:
-            return await anyio.to_thread.run_sync(partial(self._run, request, action, params),
+            return await anyio.to_thread.run_sync(partial(self._run, request, action, params, timeout_scale),
                                                   abandon_on_cancel=True)
         except anyio.get_cancelled_exc_class():
             if not self._cancel_now(request):
@@ -203,7 +203,7 @@ class AicadTools:
                                  daemon=True).start()
             raise
 
-    def _run(self, request: _Request, action: str, params: dict) -> dict | None:
+    def _run(self, request: _Request, action: str, params: dict, timeout_scale: float = 1.0) -> dict | None:
         with self._state:
             request.started = True
         try:
@@ -213,6 +213,8 @@ class AicadTools:
                         return None  # cancelled while it waited its turn
                     self._current = request
                 try:
+                    if timeout_scale != 1.0:
+                        return self.client.call(action, timeout_scale=timeout_scale, **params)
                     return self.client.call(action, **params)
                 finally:
                     with self._state:
@@ -255,12 +257,13 @@ class AicadTools:
         error = {"code": BAD_REQUEST_CODE, "message": message}
         return cls._result(error_text(error), {"schema": SCHEMA, "error": error}, error=True)
 
-    async def _reply(self, action: str, params: dict, file: str | None, root: str | None) -> tuple[dict, bool]:
+    async def _reply(self, action: str, params: dict, file: str | None, root: str | None,
+                     timeout_scale: float = 1.0) -> tuple[dict, bool]:
         """`(worker reply, internal)`: when the worker cannot serve the
         request (it would not start, or an aicad bug), a reply shaped like a
         crash's whose one error is `worker-error`, and `internal` True."""
         try:
-            return await self._call(action, params), False
+            return await self._call(action, params, timeout_scale), False
         except WorkerError as err:
             log.warning("%s failed: %s", action, err)
             target = file or action
@@ -510,13 +513,16 @@ class AicadTools:
         overrides. Each option is built and its iso view rendered, all at one scale.
 
         Returns a table (`option  status  size  mass  parts  checks  lints`: size and mass of the root, the
-        part count without tools, checks passed of total, lint counts), each option's errors and failed checks,
-        then `differences:` (parts in only some options, process, material, params, feature counts, kit calls such
-        as `fl: wood.finger_joint (a) vs wood.rebate (b)`, size or mass beyond 1%), and the files written; plus
+        part count without tools, checks passed of total, lint counts and `allowed ×n`), each option's errors and
+        failed checks, then `differences:` (size or mass beyond 1%, parts in only some options, process, material,
+        kit calls matched by the parts they join such as `front+left: wood.finger_joint (a) vs wood.rebate (b)`,
+        params, feature counts), and the files written; plus
         the sheet as an image: the renders side by side, labelled. It writes <root>/out/compare/ (or under
-        `out`): compare.png, compare.md and each <name>-iso.png. A failed build is a row, not an error.
-        Structured: `{"options": [{"name", "file", "overrides", "target", "status", "size", "mass", "parts",
-        "checks", "lints", "errors", "render"}], "differences", "sheet"}`."""
+        `out`): compare.png, compare.md and each <name>-iso.png. A failed build is a row, not an error, and is
+        left out of the differences. The time limit is the server's per build, times two (a build and a render)
+        times the number of options. Structured: `{"options": [{"name", "file", "overrides", "target", "status",
+        "size", "mass", "parts", "checks", "lints", "allowed", "errors", "render"}], "differences" (every line),
+        "difference_kinds", "sheet"}`; the text shows at most 8 lines of each kind of difference."""
         from aicad.compare import OptionError, options_from
 
         items = [dict(o) for o in options]
@@ -528,7 +534,8 @@ class AicadTools:
             return self._refused(str(err))
         if out:
             params["out"] = str(self._out_dir(out, root, project_root(root, first)))
-        reply, internal = await self._reply("compare", params, None, root)
+        # one request builds and renders every option: its time limit is the server's per build and per render
+        reply, internal = await self._reply("compare", params, None, root, timeout_scale=2 * len(items))
         output = reply.get("action")
         if output is None:  # the worker never answered, or could not serve it
             first_error = next(d for d in reply["result"]["diagnostics"] if d["level"] == ERROR)
@@ -539,7 +546,8 @@ class AicadTools:
             flagged = code in REQUEST_ERRORS or (code == WRITE_FAILED and bool(out))
             return self._result(error_text(output["error"]), output, error=flagged)
         png = output.pop("png")
-        lines = [compare_sheet_text(output["options"], output["differences"]), *compare_files(output)]
+        lines = [compare_sheet_text(output["options"], output["differences"], output.get("difference_kinds")),
+                 *compare_files(output)]
         return self._result(lines, output, images=[png])
 
     async def _plain(self, action: str, params: dict, text) -> CallToolResult:

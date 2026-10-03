@@ -19,20 +19,30 @@ box and mass and renders it; then, here:
   (`{"passed", "total", "failed": [names]}`) and `lints` (code -> count of
   the unsuppressed diagnostics whose code is a lint, `aicad.lints.LINTS`).
 - `differences(trees, numbers=None)`: what differs between the options'
-  trees, one line each, in this order: parts present in only some options
-  (by path relative to the root, so two files with different root classes
-  still compare part by part); a part's process or material; params
-  (`front.length: 120mm (a, c) vs 111mm (b)`; the root's by name alone);
-  per part, the count of each feature type; kit calls (`fl:
-  wood.finger_joint (kit_box) vs wood.rebate (rebated)`, `none` where an
-  option has no such call); and, from `numbers`, the size or mass when
-  they differ by more than 1%. Values are grouped by option in the order
-  given. An option whose file did not load (no tree) is left out. At most
-  `MAX_DIFFERENCES` lines, then `… N more`.
-- `sheet_text(rows, differences)`: the table (option, status, size, mass,
-  parts, checks, lints), then the errors and failed checks of each option,
-  then the differences: the text reply of the CLI and the MCP tool.
-  `sheet_markdown` is the same as `compare.md`, under the picture.
+  trees, one line each, in this order (`KINDS`, M2d Task 8): from
+  `numbers`, the size or mass when they differ by more than 1%; parts
+  present in only some options (by path relative to the root, so two files
+  with different root classes still compare part by part); a part's
+  process or material; kit calls, matched by the two parts they join in
+  their assembly (`front+left: wood.finger_joint (kit_box) vs wood.rebate
+  (rebated)`; a call of the same kind with different arguments shows them,
+  `front+left: wood.finger_joint fingers=5 (a) vs fingers=7 (b)`; `none`
+  where an option has no such call; a call that joins no two parts is
+  matched by its name); params (`front.length: 120mm (a, c) vs 111mm (b)`;
+  the root's by name alone); per part, the count of each feature type.
+  Values are grouped by option in the order given. An option that did not
+  build is left out: the action passes None for its tree and numbers.
+  Every line is returned (the JSON carries them all);
+  `difference_groups` gives each its kind, and `shown_differences` caps
+  each kind at `MAX_PER_KIND` lines for the text and the sheet (`… N more
+  param differences`).
+- `sheet_text(rows, differences, kinds=None)`: the table (option, status,
+  size, mass, parts, checks, lints: each unsuppressed lint `code ×n`, then
+  `allowed ×n` for those an allow() accepted; a failed option shows `-` for
+  parts and lints), then the errors and failed checks of each option, then
+  the differences, each kind capped (`differences: none (2 options did not
+  build)` when fewer than two built): the text reply of the CLI and the MCP
+  tool. `sheet_markdown` is the same as `compare.md`, under the picture.
 
 A row is one option's entry in the reply: `name`, `file`, `overrides`,
 `target`, `status` (`"ok"` or `"FAILED"`), the `numbers`, `errors`
@@ -49,10 +59,9 @@ from aicad.errors import AicadError
 from aicad.lints import LINTS
 from aicad.replies import _num, fmt
 
-__all__ = ["MAX_DIFFERENCES", "Option", "OptionError", "differences", "named", "numbers", "options_from",
-           "overrides_of", "parse_option", "sheet_markdown", "sheet_text"]
+__all__ = ["KINDS", "MAX_PER_KIND", "Option", "OptionError", "difference_groups", "differences", "named", "numbers",
+           "options_from", "overrides_of", "parse_option", "sheet_markdown", "sheet_text", "shown_differences"]
 
-MAX_DIFFERENCES = 20
 TOLERANCE = 0.01  # size and mass differ when the largest is more than 1% above the smallest
 ROOT = "(root)"  # how a difference names the root part, whatever its class
 
@@ -209,6 +218,8 @@ def numbers(reply: dict) -> dict:
     checks = result.get("checks") or []
     lints = Counter(d["code"] for d in result.get("diagnostics") or ()
                     if d["code"] in LINTS and d.get("suppressed_reason") is None)
+    allowed = sum(1 for d in result.get("diagnostics") or ()
+                  if d["code"] in LINTS and d.get("suppressed_reason") is not None)
     return {
         "size": reply.get("size"),
         "mass": reply.get("mass"),
@@ -216,6 +227,7 @@ def numbers(reply: dict) -> dict:
         "checks": {"passed": sum(1 for c in checks if c["status"] == "pass"), "total": len(checks),
                    "failed": [c["name"] for c in checks if c["status"] != "pass"]},
         "lints": dict(sorted(lints.items())),
+        "allowed": allowed,  # lint diagnostics an allow() accepted (M2d Task 8)
     }
 
 
@@ -259,67 +271,150 @@ def _spread(values: list[float]) -> bool:
     return high > low * (1 + TOLERANCE) + 1e-12 if low >= 0 else high != low
 
 
-def differences(trees: dict[str, dict | None], numbers: dict[str, dict] | None = None) -> list[str]:
-    """What differs between the options (see the module docstring)."""
+def _kit_key(owner: str, call: dict) -> tuple:
+    """How a kit call is matched across options (M2d Task 8): by the parts
+    it joins (`args` `a` and `b`) in its assembly, so a finger joint in one
+    option and a rebate in another at the same corner meet; by its name when
+    it does not name two parts."""
+    args = call.get("args") or {}
+    a, b = args.get("a"), args.get("b")
+    if isinstance(a, str) and isinstance(b, str):
+        return owner, frozenset((a, b))
+    return owner, call.get("name")
+
+
+def _kit_label(key: tuple, names: list[str]) -> str:
+    owner, what = key
+    prefix = f"{owner}." if owner else ""
+    if isinstance(what, frozenset):
+        return prefix + "+".join(sorted(what))
+    return prefix + str(what if what is not None else names[0])
+
+
+_IGNORED_ARGS = ("a", "b", "reason")
+
+
+def _kit_values(made: dict[str, dict], names) -> dict[str, str]:
+    """Each option's text for one matched kit call: its call, and when the
+    calls are the same kind, the arguments that differ (`fingers=5`)."""
+    calls = {name: made[name]["call"] for name in names if name in made}
+    differing: list[str] = []
+    if len(set(calls.values())) == 1 and len(calls) == len(list(names)):
+        keys: list[str] = []
+        for call in made.values():
+            keys += [k for k in (call.get("args") or {}) if k not in keys and k not in _IGNORED_ARGS]
+        differing = [k for k in keys if len({fmt((made[n].get("args") or {}).get(k)) for n in calls}) > 1]
+    out = {}
+    for name in names:
+        if name not in made:
+            out[name] = "none"
+            continue
+        args = made[name].get("args") or {}
+        extra = " ".join(f"{k}={fmt(args.get(k))}" for k in differing)
+        out[name] = f"{made[name]['call']} {extra}".strip()
+    return out
+
+
+# The kinds of difference, in the order they are listed (M2d Task 8: the numbers first, kit calls before params).
+KINDS = ("size", "mass", "parts", "process", "kits", "params", "features")
+MAX_PER_KIND = 8  # lines of one kind the text and the sheet show; the JSON keeps them all
+
+
+def difference_groups(trees: dict[str, dict | None], numbers: dict[str, dict] | None = None) -> list[tuple[str, str]]:
+    """`(kind, line)` for each difference between the options, in `KINDS`
+    order (see the module docstring). Only the options that built count: a
+    tree or numbers given as None, or a row's `ok` False, is left out by
+    the caller passing None."""
     indexes = {name: _index(tree) for name, tree in trees.items() if tree is not None}
-    lines: list[str] = []
-    if len(indexes) >= 2:
-        paths: list[str] = []
-        for index in indexes.values():
-            paths += [p for p in index if p not in paths]
-
-        def present(rel):
-            return {name: index[rel] for name, index in indexes.items() if rel in index}
-
-        for rel in paths:  # parts present in only some options
-            nodes = present(rel)
-            if len(nodes) < len(indexes):
-                kind = next(iter(nodes.values())).get("kind") or "part"
-                lines.append(f"{kind} {rel}: only in {', '.join(nodes)}")
-        for rel in paths:  # a part's process or material
-            nodes = {k: n for k, n in present(rel).items() if n.get("kind") == "part"}
-            for key in ("process", "material"):
-                text = _grouped({k: (n.get(key) or {}).get("value") or "-" for k, n in nodes.items()})
-                if len(nodes) > 1 and text:
-                    lines.append(f"{_shown(rel)}: {key} {text}")
-        for rel in paths:  # params
-            nodes = present(rel)
-            names: list[str] = []
-            for n in nodes.values():
-                names += [p for p in n.get("params", {}) if p not in names]
-            for param in names:
-                text = _grouped({k: fmt(n.get("params", {}).get(param)) for k, n in nodes.items()})
-                if len(nodes) > 1 and text:
-                    lines.append(f"{rel + '.' if rel else ''}{param}: {text}")
-        for rel in paths:  # feature counts per type
-            nodes = present(rel)
-            counts = {k: Counter(f["type"] for f in n.get("features", ())) for k, n in nodes.items()}
-            types: list[str] = []
-            for c in counts.values():
-                types += [t for t in c if t not in types]
-            for kind in types:
-                text = _grouped({k: str(c[kind]) for k, c in counts.items()})
-                if len(nodes) > 1 and text:
-                    lines.append(f"{_shown(rel)} features: {kind} {text}")
-        calls: dict[str, dict[str, str]] = {}  # kit calls, keyed by path relative to the root
-        for name, index in indexes.items():
-            for rel, n in index.items():
-                for call in n.get("kit_calls") or ():
-                    calls.setdefault(f"{rel + '.' if rel else ''}{call['name']}", {})[name] = call["call"]
-        for key, made in calls.items():
-            text = _grouped({name: made.get(name, "none") for name in indexes})
-            if text:
-                lines.append(f"{key}: {text}")
-    figures = {k: v for k, v in (numbers or {}).items() if v}
+    lines: list[tuple[str, str]] = []
+    figures = {k: v for k, v in (numbers or {}).items() if v and k in indexes}
     sizes = {k: v["size"] for k, v in figures.items() if v.get("size")}
     if len(sizes) >= 2 and any(_spread([s[axis]["value"] for s in sizes.values()]) for axis in range(3)):
-        lines.append(f"size: {' vs '.join(f'{size_text(s)} ({k})' for k, s in sizes.items())}")
+        lines.append(("size", f"size: {' vs '.join(f'{size_text(s)} ({k})' for k, s in sizes.items())}"))
     masses = {k: v["mass"] for k, v in figures.items() if v.get("mass")}
     if len(masses) >= 2 and _spread([m["value"] for m in masses.values()]):
-        lines.append(f"mass: {' vs '.join(f'{fmt(m)} ({k})' for k, m in masses.items())}")
-    if len(lines) > MAX_DIFFERENCES:
-        lines = lines[:MAX_DIFFERENCES] + [f"… {len(lines) - MAX_DIFFERENCES} more"]
+        lines.append(("mass", f"mass: {' vs '.join(f'{fmt(m)} ({k})' for k, m in masses.items())}"))
+    if len(indexes) < 2:
+        return lines
+    paths: list[str] = []
+    for index in indexes.values():
+        paths += [p for p in index if p not in paths]
+
+    def present(rel):
+        return {name: index[rel] for name, index in indexes.items() if rel in index}
+
+    for rel in paths:  # parts present in only some options
+        nodes = present(rel)
+        if len(nodes) < len(indexes):
+            kind = next(iter(nodes.values())).get("kind") or "part"
+            lines.append(("parts", f"{kind} {rel}: only in {', '.join(nodes)}"))
+    for rel in paths:  # a part's process or material
+        nodes = {k: n for k, n in present(rel).items() if n.get("kind") == "part"}
+        for key in ("process", "material"):
+            text = _grouped({k: (n.get(key) or {}).get("value") or "-" for k, n in nodes.items()})
+            if len(nodes) > 1 and text:
+                lines.append(("process", f"{_shown(rel)}: {key} {text}"))
+    calls: dict[tuple, dict[str, dict]] = {}  # kit calls, matched by the parts they join
+    names: dict[tuple, list[str]] = {}
+    for name, index in indexes.items():
+        for rel, n in index.items():
+            for call in n.get("kit_calls") or ():
+                key = _kit_key(rel, call)
+                calls.setdefault(key, {})[name] = call
+                names.setdefault(key, []).append(call.get("name"))
+    for key, made in calls.items():
+        text = _grouped(_kit_values(made, list(indexes)))
+        if text:
+            lines.append(("kits", f"{_kit_label(key, names[key])}: {text}"))
+    for rel in paths:  # params
+        nodes = present(rel)
+        param_names: list[str] = []
+        for n in nodes.values():
+            param_names += [p for p in n.get("params", {}) if p not in param_names]
+        for param in param_names:
+            text = _grouped({k: fmt(n.get("params", {}).get(param)) for k, n in nodes.items()})
+            if len(nodes) > 1 and text:
+                lines.append(("params", f"{rel + '.' if rel else ''}{param}: {text}"))
+    for rel in paths:  # feature counts per type
+        nodes = present(rel)
+        counts = {k: Counter(f["type"] for f in n.get("features", ())) for k, n in nodes.items()}
+        types: list[str] = []
+        for c in counts.values():
+            types += [t for t in c if t not in types]
+        for kind in types:
+            text = _grouped({k: str(c[kind]) for k, c in counts.items()})
+            if len(nodes) > 1 and text:
+                lines.append(("features", f"{_shown(rel)} features: {kind} {text}"))
     return lines
+
+
+def differences(trees: dict[str, dict | None], numbers: dict[str, dict] | None = None) -> list[str]:
+    """What differs between the options, every line (`difference_groups`
+    without the kinds): what the JSON carries."""
+    return [line for _, line in difference_groups(trees, numbers)]
+
+
+_KIND_WORDS = {"size": "size", "mass": "mass", "parts": "part", "process": "process or material",
+               "kits": "kit call", "params": "param", "features": "feature count"}
+
+
+def shown_differences(lines: list[str], kinds: list[str] | None) -> list[str]:
+    """The lines the text and the sheet show: at most `MAX_PER_KIND` of each
+    kind, then `… N more <kind> differences` (JSON keeps every line)."""
+    if not kinds or len(kinds) != len(lines):
+        return list(lines)
+    out: list[str] = []
+    seen: Counter = Counter()
+    hidden: Counter = Counter()
+    for kind, line in zip(kinds, lines):
+        seen[kind] += 1
+        if seen[kind] <= MAX_PER_KIND:
+            out.append(line)
+        else:
+            hidden[kind] += 1
+            if seen[kind] == sum(1 for k in kinds if k == kind):
+                out.append(f"… {hidden[kind]} more {_KIND_WORDS.get(kind, kind)} differences")
+    return out
 
 
 # --- the sheet ---------------------------------------------------------------------------------------
@@ -329,25 +424,38 @@ HEADER = ("option", "status", "size", "mass", "parts", "checks", "lints")
 
 def _cells(row: dict) -> tuple[str, ...]:
     checks = row.get("checks") or {}
-    loaded = row.get("parts") is not None
-    lints = row.get("lints") or {}
+    built = row.get("parts") is not None and row.get("status") != "FAILED"  # a failed build's numbers mislead
+    lints = [f"{code} ×{n}" for code, n in (row.get("lints") or {}).items()]
+    if row.get("allowed"):
+        lints.append(f"allowed ×{row['allowed']}")
     return (
         row["name"],
         row["status"],
         size_text(row.get("size")),
         fmt(row.get("mass")),
-        str(row["parts"]) if loaded else "-",
+        str(row["parts"]) if built else "-",
         f"{checks['passed']}/{checks['total']}" if checks.get("total") else "-",
-        (", ".join(f"{code} ×{n}" for code, n in lints.items()) or "none") if loaded else "-",
+        (", ".join(lints) or "none") if built else "-",
     )
+
+
+def _none_text(rows: list[dict]) -> str:
+    """`none`, or why nothing was compared: `none (2 options did not build)`."""
+    failed = sum(1 for r in rows if r.get("status") == "FAILED")
+    built = len(rows) - failed
+    if failed and built < 2:
+        return f"none ({failed} option{'s' if failed != 1 else ''} did not build)"
+    return "none"
 
 
 def _first_line(text: str) -> str:
     return (text or "").splitlines()[0] if text else ""
 
 
-def sheet_text(rows: list[dict], differences: list[str]) -> str:
-    """The comparison as text (see the module docstring)."""
+def sheet_text(rows: list[dict], differences: list[str], kinds: list[str] | None = None) -> str:
+    """The comparison as text (see the module docstring); `kinds` (each
+    line's kind, the reply's `difference_kinds`) caps each kind's lines."""
+    differences = shown_differences(differences, kinds)
     table = [HEADER, *(_cells(r) for r in rows)]
     widths = [max(len(line[i]) for line in table) for i in range(len(HEADER))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(line, widths)).rstrip() for line in table]
@@ -358,7 +466,8 @@ def sheet_text(rows: list[dict], differences: list[str]) -> str:
     failed = [f"  {r['name']}  {name}" for r in rows for name in (r.get("checks") or {}).get("failed", ())]
     if failed:
         lines += ["failed checks:", *failed]
-    lines += ["differences:", *(f"  {d}" for d in differences)] if differences else ["differences: none"]
+    lines += ["differences:", *(f"  {d}" for d in differences)] if differences else [
+        f"differences: {_none_text(rows)}"]
     return "\n".join(lines)
 
 
@@ -366,10 +475,11 @@ def _command(row: dict) -> str:
     return " ".join([row.get("file") or "", *(f"-o {o}" for o in row.get("overrides") or ())]).strip()
 
 
-def sheet_markdown(rows: list[dict], differences: list[str], image: str) -> str:
+def sheet_markdown(rows: list[dict], differences: list[str], image: str, kinds: list[str] | None = None) -> str:
     """`compare.md`: the picture (`image`, relative to the file), the
     table, each option's file and overrides, errors, failed checks and the
-    differences."""
+    differences (each kind capped, as `sheet_text`)."""
+    differences = shown_differences(differences, kinds)
     out = ["# Comparison", "", f"![the options side by side]({image})", "",
            "| " + " | ".join(HEADER) + " |", "|" + "---|" * len(HEADER)]
     out += ["| " + " | ".join(c.replace("|", "\\|") for c in _cells(r)) + " |" for r in rows]
@@ -381,5 +491,6 @@ def sheet_markdown(rows: list[dict], differences: list[str], image: str) -> str:
     failed = [f"- {r['name']}: {name}" for r in rows for name in (r.get("checks") or {}).get("failed", ())]
     if failed:
         out += ["", "## Failed checks", "", *failed]
-    out += ["", "## Differences", ""] + ([f"- {d}" for d in differences] if differences else ["None."])
+    out += ["", "## Differences", ""] + ([f"- {d}" for d in differences] if differences else [
+        _none_text(rows).capitalize() + "."])
     return "\n".join(out) + "\n"

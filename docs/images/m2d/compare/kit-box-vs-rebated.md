@@ -14,9 +14,9 @@
 
 ## Differences
 
+- front+left: wood.finger_joint (kit_box) vs wood.rebate (rebated)
+- front+right: wood.finger_joint (kit_box) vs wood.rebate (rebated)
+- back+left: wood.finger_joint (kit_box) vs wood.rebate (rebated)
+- back+right: wood.finger_joint (kit_box) vs wood.rebate (rebated)
 - left.length: 80mm (kit_box) vs 71mm (rebated)
 - right.length: 80mm (kit_box) vs 71mm (rebated)
-- fl: wood.finger_joint (kit_box) vs wood.rebate (rebated)
-- fr: wood.finger_joint (kit_box) vs wood.rebate (rebated)
-- bl: wood.finger_joint (kit_box) vs wood.rebate (rebated)
-- br: wood.finger_joint (kit_box) vs wood.rebate (rebated)

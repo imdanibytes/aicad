@@ -353,7 +353,7 @@ def cmd_compare(args) -> int:
     if args.json:
         _print_json(out)
     else:
-        print(sheet_text(out["options"], out["differences"]))
+        print(sheet_text(out["options"], out["differences"], out.get("difference_kinds")))
         _print(compare_files(out))
     return 0
 

@@ -419,12 +419,14 @@ def _compare(params, cache) -> dict:
     render when it made no geometry), never the command's failure. Too few
     options, or a malformed one, is `bad-request` before anything builds; a
     file that cannot be written, `export-failed`. Output: `{"options":
-    [row], "differences": [line], "sheet": <path of compare.png>, "png":
-    <it, base64>}` (a row as `aicad.compare` describes it). `on_test_file`,
+    [row], "differences": [line], "difference_kinds": [kind], "sheet":
+    <path of compare.png>, "png": <it, base64>}` (a row as `aicad.compare`
+    describes it; every difference, each with its kind, which the text
+    caps per kind; a failed option is left out of the differences). `on_test_file`,
     when set, is called with the option's file as each option starts its
     build and its render, so the CLI's time limit bounds each one."""
     from aicad.cache import BuildCache
-    from aicad.compare import differences, numbers, options_from, overrides_of, sheet_markdown
+    from aicad.compare import difference_groups, numbers, options_from, overrides_of, sheet_markdown
     from aicad.kernel.compare_sheet import compose
     from aicad.project import build_file, resolve_target
 
@@ -451,36 +453,40 @@ def _compare(params, cache) -> dict:
         path = _compare_render(result, _file_name(option.name, files), out_dir, fit)
         data = result.to_dict()
         figures[option.name] = numbers({"result": data, "size": size, "mass": mass})
-        trees[option.name] = data["tree"]
+        # a failed build is a row, not a design to compare: its tree and numbers stay out of the differences
+        trees[option.name] = data["tree"] if result.ok else None
         errors = [{"code": d["code"], "path": d["path"], "message": d["message"]} for d in data["diagnostics"]
                   if d["level"] == ERROR and d["suppressed_reason"] is None]
         rows.append({"name": option.name, "file": option.file, "overrides": list(option.overrides),
                      "target": target, "status": "ok" if result.ok else "FAILED", **figures[option.name],
                      "errors": errors, "render": str(path) if path is not None else None})
         images.append((option.name, path))
-    lines = differences(trees, figures)
+    groups = difference_groups(trees, {k: v for k, v in figures.items() if trees.get(k) is not None})
+    lines, kinds = [line for _, line in groups], [kind for kind, _ in groups]
     sheet = out_dir / "compare.png"
     try:
         compose(images, sheet)
-        (out_dir / "compare.md").write_text(sheet_markdown(rows, lines, sheet.name), encoding="utf-8")
+        (out_dir / "compare.md").write_text(sheet_markdown(rows, lines, sheet.name, kinds), encoding="utf-8")
         png = sheet.read_bytes()
     except OSError as err:
         raise AicadError(f"{out_dir}: cannot write the comparison sheet ({err.strerror or err})",
                          code="export-failed") from None
-    return {"options": rows, "differences": lines, "sheet": str(sheet), "png": _b64(png)}
+    return {"options": rows, "differences": lines, "difference_kinds": kinds, "sheet": str(sheet),
+            "png": _b64(png)}
 
 
 def _file_name(name: str, taken: set) -> str:
     """An option's name as a file name: anything but letters, digits, `_`,
-    `.` and `-` becomes `_`; a clash gets `-2`, `-3`, ..."""
+    `.` and `-` becomes `_`; a clash gets `-2`, `-3`, ..., compared without
+    case (`Thick` and `thick` are one file on a case-insensitive disk)."""
     import re
 
     base = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip(".") or "option"
     out, n = base, 1
-    while out in taken:
+    while out.lower() in taken:
         n += 1
         out = f"{base}-{n}"
-    taken.add(out)
+    taken.add(out.lower())
     return out
 
 

@@ -125,7 +125,7 @@ def test_compare_exits_0_with_a_row_per_option(compared, wood):
     (code, out, err), (json_code, json_out, _) = compared
     assert (code, json_code) == (0, 0), out + err
     reply = json.loads(json_out)
-    assert set(reply) == {"schema", "options", "differences", "sheet"}
+    assert set(reply) == {"schema", "options", "differences", "difference_kinds", "sheet"}  # kinds: M2d Task 8
     assert reply["schema"] == 1
     assert [o["name"] for o in reply["options"]] == ["kit_box", "rebated"]
     assert [o["status"] for o in reply["options"]] == ["ok", "ok"], reply["options"]
@@ -175,10 +175,10 @@ def test_the_masses_are_aicad_measures(compared, wood):
 
 def test_the_differences_name_the_kit_call(compared):
     reply = json.loads(compared[1][1])
-    assert "fl: wood.finger_joint (kit_box) vs wood.rebate (rebated)" in reply["differences"]
+    assert "front+left: wood.finger_joint (kit_box) vs wood.rebate (rebated)" in reply["differences"]  # Task 8
     assert "left.length: 80mm (kit_box) vs 71mm (rebated)" in reply["differences"]
     text = compared[0][1]
-    assert "differences:\n  " in text and "  fl: wood.finger_joint (kit_box) vs wood.rebate (rebated)" in text
+    assert "differences:\n  " in text and "  front+left: wood.finger_joint (kit_box) vs wood.rebate (rebated)" in text
 
 
 def test_a_failed_option_is_a_row_with_its_error(tmp_path):
@@ -205,8 +205,8 @@ def test_one_file_under_different_overrides(tmp_path):
     assert code == 0, out + err
     reply = json.loads(out)
     assert [o["overrides"] for o in reply["options"]] == [["thickness=2mm"], ["thickness=4mm"]]
-    assert reply["differences"] == ["thickness: 2mm (thin) vs 4mm (thick)", "size: 40 x 30 x 2mm (thin) vs "
-                                    "40 x 30 x 4mm (thick)", "mass: 1.44g (thin) vs 2.88g (thick)"]
+    assert reply["differences"] == ["size: 40 x 30 x 2mm (thin) vs 40 x 30 x 4mm (thick)",  # Task 8: numbers first
+                                    "mass: 1.44g (thin) vs 2.88g (thick)", "thickness: 2mm (thin) vs 4mm (thick)"]
     assert Path(reply["sheet"]).parent == root / "out" / "compare"
 
 
@@ -293,3 +293,38 @@ def test_the_mcp_tool_refuses_one_option(tools, wood):
     assert result.is_error
     assert result.content[0].text.startswith("error: bad-request: options: compare needs two or more options")
     assert result.structured_content["error"]["code"] == "bad-request"
+
+
+def test_the_mcp_tool_scales_its_time_limit_by_the_option_count(tmp_path):
+    """M2d Task 8: one request builds and renders every option, so its time
+    limit is the server's per build, times two, times the options."""
+    pytest.importorskip("mcp")
+    from aicad.mcp_server import AicadTools
+
+    seen = []
+
+    class Client:
+        timeout = 120
+
+        def call(self, action, timeout_scale=1.0, **params):
+            seen.append((action, timeout_scale))
+            return {"schema": 1, "action": {"schema": 1, "error": {"code": "export-failed", "message": "x"}}}
+
+    root = project(tmp_path)
+    options = [{"name": f"o{i}", "file": "parts/plate.py", "overrides": []} for i in range(3)]
+    call(AicadTools(Client()).compare, options=options, root=str(root))
+    assert seen == [("compare", 6)]
+
+
+def test_a_worker_client_request_takes_a_scaled_timeout():
+    from aicad.client import WorkerClient
+
+    client = WorkerClient(timeout=10)
+    sent = {}
+    def request(message, timeout=None):
+        sent["timeout"] = timeout
+        return {"x": 1}, None
+
+    client._request = request
+    assert client.call("ping", timeout_scale=3) == {"x": 1}
+    assert sent["timeout"] == 30

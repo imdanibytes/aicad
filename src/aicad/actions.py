@@ -453,10 +453,11 @@ def _compare(params, cache) -> dict:
         path = _compare_render(result, _file_name(option.name, files), out_dir, fit)
         data = result.to_dict()
         figures[option.name] = numbers({"result": data, "size": size, "mass": mass})
-        # a failed build is a row, not a design to compare: its tree and numbers stay out of the differences
-        trees[option.name] = data["tree"] if result.ok else None
         errors = [{"code": d["code"], "path": d["path"], "message": d["message"]} for d in data["diagnostics"]
                   if d["level"] == ERROR and d["suppressed_reason"] is None]
+        # one that did not build (an error) is a row, not a design to compare: its tree and numbers stay out of
+        # the differences; one whose checks fail built, and compares
+        trees[option.name] = data["tree"] if not errors and result.built is not None else None
         rows.append({"name": option.name, "file": option.file, "overrides": list(option.overrides),
                      "target": target, "status": "ok" if result.ok else "FAILED", **figures[option.name],
                      "errors": errors, "render": str(path) if path is not None else None})

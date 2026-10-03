@@ -349,8 +349,9 @@ def test_the_same_kit_call_with_different_arguments_shows_them():
     assert differences(same) == []
 
 
-def test_a_failed_option_shows_dashes_and_no_differences():
-    rows = [{**ROWS[0]}, {**ROWS[1], "status": "FAILED", "allowed": 2}]
+def test_an_option_that_did_not_build_shows_dashes_and_no_differences():
+    rows = [{**ROWS[0]}, {**ROWS[1], "status": "FAILED", "allowed": 2,
+                          "errors": [{"code": "bad-joinery", "path": "box.fl", "message": "too few fingers"}]}]
     text = sheet_text(rows, [])
     failed_line = text.splitlines()[2]
     assert failed_line.split()[:2] == ["rebated", "FAILED"] and failed_line.split()[-2:] == ["9/10", "-"]
@@ -370,3 +371,9 @@ def test_option_file_names_clash_without_case():
 
     taken: set = set()
     assert [_file_name(n, taken) for n in ("Thick", "thick", "THICK")] == ["Thick", "thick-2", "THICK-3"]
+
+
+def test_an_option_whose_checks_fail_still_compares():
+    rows = [{**ROWS[0]}, {**ROWS[1], "status": "FAILED"}]  # failed checks, no errors: it built
+    assert sheet_text(rows, []).splitlines()[2].endswith("9/10    thin-wall ×2, unused-port ×1")
+    assert sheet_text(rows, []).splitlines()[-1] == "differences: none"

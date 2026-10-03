@@ -31,15 +31,16 @@ box and mass and renders it; then, here:
   matched by its name); params (`front.length: 120mm (a, c) vs 111mm (b)`;
   the root's by name alone); per part, the count of each feature type.
   Values are grouped by option in the order given. An option that did not
-  build is left out: the action passes None for its tree and numbers.
+  build (one with errors; failed checks still compare) is left out: the
+  action passes None for its tree.
   Every line is returned (the JSON carries them all);
   `difference_groups` gives each its kind, and `shown_differences` caps
   each kind at `MAX_PER_KIND` lines for the text and the sheet (`… N more
   param differences`).
 - `sheet_text(rows, differences, kinds=None)`: the table (option, status,
   size, mass, parts, checks, lints: each unsuppressed lint `code ×n`, then
-  `allowed ×n` for those an allow() accepted; a failed option shows `-` for
-  parts and lints), then the errors and failed checks of each option, then
+  `allowed ×n` for those an allow() accepted; an option that did not build,
+  one with errors, shows `-` for parts and lints), then the errors and failed checks of each option, then
   the differences, each kind capped (`differences: none (2 options did not
   build)` when fewer than two built): the text reply of the CLI and the MCP
   tool. `sheet_markdown` is the same as `compare.md`, under the picture.
@@ -424,7 +425,7 @@ HEADER = ("option", "status", "size", "mass", "parts", "checks", "lints")
 
 def _cells(row: dict) -> tuple[str, ...]:
     checks = row.get("checks") or {}
-    built = row.get("parts") is not None and row.get("status") != "FAILED"  # a failed build's numbers mislead
+    built = row.get("parts") is not None and not row.get("errors")  # a build that stopped: its numbers mislead
     lints = [f"{code} ×{n}" for code, n in (row.get("lints") or {}).items()]
     if row.get("allowed"):
         lints.append(f"allowed ×{row['allowed']}")
@@ -440,8 +441,9 @@ def _cells(row: dict) -> tuple[str, ...]:
 
 
 def _none_text(rows: list[dict]) -> str:
-    """`none`, or why nothing was compared: `none (2 options did not build)`."""
-    failed = sum(1 for r in rows if r.get("status") == "FAILED")
+    """`none`, or why nothing was compared: `none (2 options did not build)`
+    (an option with errors; one whose checks fail still built)."""
+    failed = sum(1 for r in rows if r.get("errors"))
     built = len(rows) - failed
     if failed and built < 2:
         return f"none ({failed} option{'s' if failed != 1 else ''} did not build)"

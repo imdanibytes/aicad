@@ -356,6 +356,26 @@ def test_35_part_add_refuses_a_bad_name(name):
     assert err.value.code == "bad-feature-args" and "public Python identifier" in str(err.value)
 
 
+@pytest.mark.parametrize("how", ["add", "assign"])
+@pytest.mark.parametrize("name", ["params", "port", "allow", "checks"])
+def test_35_a_part_method_name_is_reserved(name, how):
+    """`self.params = ...` (or `self.add("params", ...)`) shadowed the method
+    the build calls, and the build crashed with a bare TypeError."""
+    class Bad(Part):
+        def build(self):
+            self.body = Box(1 * mm, 1 * mm, 1 * mm)
+            if how == "add":
+                self.add(name, Box(1 * mm, 1 * mm, 1 * mm))
+            else:
+                setattr(self, name, 3)
+
+    result = build(Bad())
+    (error,) = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "reserved-name" and error.path == "bad"
+    assert error.message.startswith(f"'{name}' is reserved by aicad (it is a method of every part, {name}(), "), \
+        error.message
+
+
 def test_35_part_add_refuses_a_taken_name_and_a_non_node():
     from aicad.core.graph import ModelError
 

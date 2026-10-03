@@ -10,8 +10,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance, ModelError, Node,
-    Ref, _made, note_made, reserved_name_error,
+    MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
+    ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
@@ -304,7 +304,7 @@ class Part(Node):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        cls._reserved = cls._reserved | PLACEMENT_NAMES
+        cls._reserved = cls._reserved | PLACEMENT_NAMES | PART_METHODS
         cls._source = _class_source(cls)
         # The module object the class was defined in, while it runs: the
         # build cache keys on the bytes that module executed, and refuses a

@@ -385,6 +385,30 @@ def test_37_holes_at_polar_builds_the_bolt_circle():
     assert _size(result, "bbox(flange.bolts[0])") == [9.0, 9.0, 8.0]
 
 
+def test_37_a_hole_merged_with_its_neighbour_is_refused():
+    from aicad import Holes
+    from aicad.kernel.measure_expr import measure
+
+    class Slotted(Part):
+        def build(self):
+            self.plate = Box(60 * mm, 20 * mm, 5 * mm)
+            # 0 and 1 overlap (8mm apart, 9mm across); 2 and 3 stand alone
+            self.bolts = Holes(9 * mm, at=[(-20 * mm, 0 * mm), (-12 * mm, 0 * mm), (5 * mm, 0 * mm),
+                                           (20 * mm, 0 * mm)]).through(self.plate.top)
+
+    result = build(Slotted())
+    assert result.ok
+    for i in (0, 1):
+        out = measure(result, f"bbox(slotted.bolts[{i}])")
+        other = 1 - i
+        assert out["error"]["code"] == "not-measurable", out
+        assert out["error"]["message"].startswith(
+            f"slotted.bolts[{i}] merged with slotted.bolts[{other}] (the holes overlap): one hole of them cannot be "
+            "measured; measure slotted.bolts, or move them apart"), out["error"]["message"]
+    for i in (2, 3):
+        assert "error" not in measure(result, f"bbox(slotted.bolts[{i}])")
+
+
 def test_37_a_hole_index_past_the_count_is_unknown_path():
     from aicad.kernel.measure_expr import measure
 

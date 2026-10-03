@@ -178,6 +178,20 @@ def _at(err: AicadError, column: int) -> AicadError:
 # --- what a path names ------------------------------------------------------------------------------------
 
 
+def _tools_overlap(a, b) -> bool:
+    """Whether two tools (`ToolBox`es of one feature) share volume: their
+    boxes overlap and, when both keep their solid, so do the solids (two
+    round holes whose boxes meet only at the corners stay apart)."""
+    lo = [max(a[i], b[i]) for i in range(3)]
+    hi = [min(a[i + 3], b[i + 3]) for i in range(3)]
+    if any(h - l <= 1e-9 for l, h in zip(lo, hi)):
+        return False
+    if a.solid is None or b.solid is None:
+        return True
+    op = BRepAlgoAPI_Common(a.solid, b.solid)
+    return op.IsDone() and volume_props(op.Shape()).Mass() > 1e-9
+
+
 @dataclass
 class _Target:
     """A measurable thing: a part (its placed solids), a face set, or a
@@ -350,12 +364,20 @@ class _Evaluator:
         """One hole of a `Holes` drilled at several offsets on one face
         (M2d Task 8): its wall and floor faces, the ones of the feature's
         faces lying in the box of that hole's own tool (`Built.tools`, one
-        per hole in `at` order)."""
+        per hole in `at` order). A hole whose tool overlaps another's (the
+        two merged into one opening) is `not-measurable`, naming them
+        (fix round 1)."""
         feature = hole.feature
         owner = self.built.owner_of(Ref(feature, "wall"))
         boxes = owner.tools.get((feature, None)) or ()
         if hole.number >= len(boxes) or owner.body is None:
             raise NotMeasurable(f"{name} was not drilled", column=column)
+        merged = [f"{feature.path}[{j}]" for j, other in enumerate(boxes)
+                  if j != hole.number and _tools_overlap(boxes[hole.number], other)]
+        if merged:  # fix round 1: the two share their faces, so neither's alone can be told apart
+            raise NotMeasurable(
+                f"{name} merged with {', '.join(merged)} (the holes overlap): one hole of them cannot be measured; "
+                f"measure {feature.path}, or move them apart", column=column)
         box = tuple(boxes[hole.number][:6])
         if owner.placement is not None:  # the tool boxes are in the part's own frame, its body placed
             solid = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()

@@ -422,7 +422,8 @@ def test_each_registered_lint_matches_its_implementation():
 
     assert set(LINTS) == set(IMPLEMENTED)
     assert {"port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small", "thin-wall",
-            "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported"} == set(LINTS)
+            "potential-overhang", "exceeds-build-volume", "unused-port", "load-unsupported",
+            "load-unstated"} == set(LINTS)
     for code, info in LINTS.items():
         assert info.code == code
         body = tuple(kind for kind, process in PROCESSES.items() if code in process.lints)

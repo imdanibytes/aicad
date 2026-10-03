@@ -239,7 +239,8 @@ def test_the_scopable_codes_are_the_lints_that_flag():
 
     assert set(SCOPABLE) <= set(ALLOWABLE)
     assert set(SCOPABLE) == {"thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
-                             "load-across-layers", "opening-too-small", "load-unsupported"}
+                             "load-across-layers", "opening-too-small", "load-unsupported",
+                             "load-unstated"}
 
 
 def test_an_allow_on_a_ports_own_face_covers_port_obstructed():

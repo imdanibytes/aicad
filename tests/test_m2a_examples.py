@@ -87,7 +87,9 @@ def taller():
 def test_the_enclosure_builds_clean_through_the_cli(capsys, tmp_path):
     code, result = cli_build(capsys, _copy(ENCLOSURE, tmp_path), "parts/enclosure.py")
     assert code == 0, result
-    assert result["ok"] and result["diagnostics"] == []  # no error, no warning, no `deprecated`
+    # no error, no warning, no `deprecated`; but `load-unstated`: the frozen M2a-M2c enclosure predates loads
+    # (M2d), so its board states none where it sits on its standoffs
+    assert result["ok"] and [d["code"] for d in result["diagnostics"]] == ["load-unstated"]
     assert {c["name"]: c["status"] for c in result["checks"]} == {
         "fits(pcb, case)": "pass", "no_interference(lid, case)": "pass", "no_interference(lid, pcb)": "pass",
         "min_wall": "pass",

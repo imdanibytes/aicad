@@ -9,7 +9,7 @@ implementations; a meta-test holds this registry equal to them and to the
 lint codes in `aicad.diagnostics.ALLOWABLE`. `origin` is `"core"` or the
 kit that contributed the lint (`"kits.wood"`): a kit adds a lint by
 registering its `LintInfo` here (`register`) and its implementation in the
-kernel. M2d's first set comes from the core.
+kernel. M2d's set comes from the core.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
@@ -105,12 +105,25 @@ for _info in (
     LintInfo(
         "load-unsupported", "warning", None,
         "a loaded face port of a part in an assembly that no other part bears on (their material in a 0.01mm "
-        "slab over its faces, under 1mm²) and that is not a payload (a load pressing down into a face that faces "
-        "up: jars, toys, a lid sat on): it warns when the face lies inside the assembly's outer extent along "
+        "slab over its faces, under 1mm²): when it is not a payload (a load pressing down into a face that faces "
+        "up: jars, toys, a lid sat on), it warns when the face lies inside the assembly's outer extent along "
         "its normal (measured: how far), where no floor or wall reaches it, or when it lies at the outside but "
-        "its load points down on a face that does not face up (a floor or wall holds a part up, never down)",
+        "its load points down on a face that does not face up (a floor or wall holds a part up, never down); a "
+        "payload warns when a part meant to rest on it stands clear (measured: the gap): one jointed or placed "
+        "on the port, or another part's loaded face facing it, over it, the nearest material there, and closer "
+        "than the payload part's own extent along the normal (a bracket arm lowered under its shelf, not a "
+        "shelf a storey down)",
         "state the load where the parts touch (a box stands on its walls' bottom edges, a cabinet hangs on its "
         "cleat's bevel), or move the port to the face that bears",
+    ),
+    LintInfo(
+        "load-unstated", "warning", None,
+        "each joint of an assembly with a hardware hole-pattern port at an end (a board on its standoffs, a part "
+        "screwed on by its pattern): whether either part states a load (a loaded face port, or a datum port read "
+        "by the faces in its plane) on a face that touches the other (its material in a 0.01mm slab over the "
+        "face, 1mm² or more); fires when neither does: the carried part's weight goes unstated",
+        "state the load where they touch: the carried part's resting face loaded into it (a board's underside "
+        "load=\"up\"), or the carrier's face under it (standoff tops load=\"down\")",
     ),
     LintInfo(
         "opening-too-small", "warning", None,

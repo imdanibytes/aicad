@@ -53,6 +53,7 @@ from OCP.IntTools import IntTools_FClass2d
 from OCP.collections import List_TopoDS_Shape
 from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS
 
 from aicad.core.boolean import approach_of
 from aicad.core.datums import Datum
@@ -95,6 +96,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
         diags += [_placed(d, node) for d in found]
     diags += _port_lints(built, profile)
     diags += _unsupported_loads(built)
+    diags += _unstated_loads(built)
     diags += _openings(built, profile)
     diags += _unused_ports(built)
     diags += _evaluation_notes(built)
@@ -1147,7 +1149,7 @@ _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boole
 IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
-    "opening-too-small": None, "load-unsupported": None,
+    "opening-too-small": None, "load-unsupported": None, "load-unstated": None,
 }
 
 
@@ -1868,8 +1870,10 @@ def _unsupported_loads(built: Built) -> list[Diagnostic]:
     it (storage_box-1's raised bottom loaded "up"), or it lies at the
     outside but its load points down on a face that does not face up (round
     1's cleat face loaded "down" against the wall: a floor or wall holds a
-    part up, never down). The assembly's +z is up. Path and source are the
-    port's; its flags the port; `measured` how far inside the face lies."""
+    part up, never down). A payload nothing bears on warns when a part meant
+    to rest on it stands clear (`_clear_payload`). The assembly's +z is up.
+    Path and source are the port's; its flags the port; `measured` how far
+    inside the face lies, or the payload's gap."""
     if built.part.kind != "assembly":
         return []
     leaves = [n for n in _walk(built) if n.part.kind == "part" and n.body is not None]
@@ -1906,13 +1910,15 @@ def _unsupported(built: Built, node: Built, face_node: Built, port: Port, leaves
     if any(_dot(_unit(plane_normal(f)), n) < 1 - 1e-9 for f in faces[1:]):
         return None  # faces facing different ways: load-on-brace's
     load = _unit(_world_vec(node, _unit(port.load)))
-    if load[2] <= -_PAYLOAD and n[2] >= _PAYLOAD:
-        return None  # a payload rests on it: the model need not hold it
     others = [leaf for leaf in leaves if leaf is not face_node]
     if _bearing_area(faces, n, others, port) >= _BEARS_MIN:
         return None
     w = _dot(centroid(faces[0]), n)
     local = _to_local(n, _basis(n)[0])
+    if load[2] <= -_PAYLOAD and n[2] >= _PAYLOAD:
+        # a payload (jars, toys, a lid sat on) the model need not hold; unless a part meant to rest on it stands
+        # clear (round 3's scorer: a bracket arm lowered 10mm under its shelf)
+        return _clear_payload(built, port, face_node, faces, n, w, local, others)
     extent = max(_tight_bounds(leaf.body.shape, local)[5] for leaf in leaves)
     inside = extent - w
     root = built.part.path
@@ -1932,6 +1938,173 @@ def _unsupported(built: Built, node: Built, face_node: Built, port: Port, leaves
         return None
     return Diagnostic(WARNING, "load-unsupported", str(port), message, source=port._source, measured=measured,
                       location=centroid(faces[0]), flags=frozenset({port}))
+
+
+_PAYLOAD_TAIL = ("bring them into contact (check the heights they are placed at), or move the port to the face that "
+                 "bears")
+
+
+def _clear_payload(built: Built, port: Port, face_node: Built, faces: list, n: Vec, w: float, local,
+                   others: list[Built]) -> Diagnostic | None:
+    """`load-unsupported` on a payload face port nothing bears on, when a
+    part meant to rest on it stands clear of it: a part jointed or placed on
+    the port (measured: the gap to its lowest point along `n`), or else
+    another part's loaded face facing it (normals opposite), over its faces
+    by a gap under the payload part's own extent along `n` (a support
+    lowered by part of itself, not a shelf a storey down), overlapping them
+    by `_BEARS_MIN` or more seen along `n`, with no other part's material
+    in between: the nearest such face (measured: its gap)."""
+    found: tuple[float, str] | None = None
+    for mate in _mates(built, port):
+        for leaf in _leaves(mate):
+            if leaf is face_node:
+                continue
+            gap = _tight_bounds(leaf.body.shape, local)[2] - w
+            if gap > _OUTSIDE and (found is None or gap < found[0]):
+                found = (gap, f"{leaf.part.path} is jointed to it but stands {_mm_text(gap)} clear of its face")
+    if found is None:
+        found = _facing_load(built, port, face_node, faces, n, w, local, others)
+    if found is None:
+        return None
+    gap, why = found
+    message = f"nothing bears on {port}: {why}; {_PAYLOAD_TAIL}"
+    return Diagnostic(WARNING, "load-unsupported", str(port), message, source=port._source,
+                      measured=Quantity(gap, "length"), location=centroid(faces[0]), flags=frozenset({port}))
+
+
+def _facing_load(built: Built, port: Port, face_node: Built, faces: list, n: Vec, w: float, local,
+                 others: list[Built]) -> tuple[float, str] | None:
+    """The nearest other part's loaded face over the payload `faces` that
+    is meant to rest on them (`_clear_payload`), as (gap, why), or None."""
+    lo, hi = _tight_bounds(face_node.body.shape, local)[2::3]
+    reach = hi - lo
+    best: tuple[float, str] | None = None
+    for loaded, leaf, qfaces in _loaded_faces(built):
+        if leaf is face_node or not all(_dot(_unit(plane_normal(f)), n) < -1 + 1e-6 for f in qfaces):
+            continue
+        gap = min(_dot(centroid(f), n) for f in qfaces) - w
+        if not _OUTSIDE < gap < reach or (best is not None and gap >= best[0]):
+            continue
+        between = _between(faces, qfaces, n, gap, port)
+        if between is None or volume_props(between).Mass() < _BEARS_MIN * gap:
+            continue  # they do not overlap seen along n
+        if any(_overlap(o.body.shape, between, port) > _BEARS_MIN * _SLAB for o in others if o is not leaf):
+            continue  # something stands between them: it is not meant to rest here
+        best = (gap, f"{loaded}, loaded against it, is meant to rest on it but stands {_mm_text(gap)} clear of its "
+                     "face")
+    return best
+
+
+def _between(faces: list, qfaces: list, n: Vec, gap: float, feature):
+    """The solid between `faces` (facing `n`) and `qfaces` (facing them,
+    `gap` along `n`), where they overlap seen along `n`; None if empty."""
+    up, down = gp_Vec(*(gap * c for c in n)), gp_Vec(*(-gap * c for c in n))
+    out = None
+    for face in faces:
+        rise = BRepPrimAPI_MakePrism(face, up).Shape()
+        for qface in qfaces:
+            fall = BRepPrimAPI_MakePrism(qface, down).Shape()
+            with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+                common = _done(BRepAlgoAPI_Common(rise, fall), feature, "overlap")
+            if not faces_of(common):
+                continue
+            if out is None:
+                out = common
+            else:
+                with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
+                    out = _done(BRepAlgoAPI_Fuse(out, common), feature, "overlap")
+    return out
+
+
+def _loaded_faces(built: Built) -> list[tuple[Port, Built, list]]:
+    """Every loaded port in the tree whose faces can be found, once each
+    (a forwarded port by the port it re-exposes, unless it gives a load of
+    its own): (the port, the part whose body its faces are on, those faces
+    placed and planar). A face port gives its faces; a datum or frame port
+    the faces of its part lying in its plane (`_datum_faces`)."""
+    out, seen = [], set()
+    for node in _walk(built):
+        if node.part.kind == "tool":
+            continue
+        for port in node.part.ports.values():
+            if port.load is None or (port.via is not None and not port.own_load):
+                continue
+            origin = port
+            while origin.via is not None:
+                origin = origin.via
+            leaf = _face_node(built, port)
+            if leaf is None or leaf.body is None or leaf.part.kind == "tool" or (id(port), id(origin)) in seen:
+                continue
+            seen.add((id(port), id(origin)))
+            if port.kind == "face":
+                try:
+                    faces = [key.face for key in built.faces(origin.ref)]
+                except AicadError:
+                    continue
+            else:
+                lies = _datum_faces(built, leaf, port)
+                if lies is None:
+                    continue
+                where = None if leaf.placement is None else TopLoc_Location(leaf.placement)
+                faces = [f if where is None else TopoDS.Face(f.Moved(where)) for f in lies[0]]
+            faces = [f for f in faces if is_planar(f)]
+            if faces:
+                out.append((port, leaf, faces))
+    return out
+
+
+# --- load-unstated (M2d, after the proof loop) -------------------------------------------------------------
+
+
+def _unstated_loads(built: Built) -> list[Diagnostic]:
+    """`load-unstated` on each joint, anywhere in the tree, with a hardware
+    hole-pattern port at an end (round 3's enclosure-2: a board on its
+    standoffs), when neither part (the bodies the two ends' faces are on)
+    states a load on a face that touches the other: a loaded port
+    (`_loaded_faces`) with any of its faces borne on by the other part's
+    material, `_BEARS_MIN` or more in a `_SLAB` slab over it. Path the
+    anchor's port; source the joint's line; flags both ends, so an allow on
+    either covers it."""
+    diags, loaded = [], None
+    for node in _walk(built):
+        for j in node.part.joints:
+            ends = (j.anchor, j.moving)
+            if not all(isinstance(e, Port) for e in ends):
+                continue
+            if not any(e.kind == "pattern" and e.hardware is not None for e in ends):
+                continue
+            a, b = (_face_node(built, e) for e in ends)
+            if a is None or b is None or a is b:
+                continue
+            if any(x.body is None or x.part.kind == "tool" for x in (a, b)):
+                continue
+            if loaded is None:
+                loaded = _loaded_faces(built)
+            if any(_touches(faces, b if leaf is a else a, port)
+                   for port, leaf, faces in loaded if leaf is a or leaf is b):
+                continue
+            diags.append(_unstated(node, j, a, b))
+    return diags
+
+
+def _touches(faces: list, other: Built, feature) -> bool:
+    """Whether `other`'s material bears on any of `faces`, each read along
+    its own outward normal."""
+    return any(_bearing_area([f], _unit(plane_normal(f)), [other], feature) >= _BEARS_MIN for f in faces)
+
+
+def _unstated(node: Built, j, a: Built, b: Built) -> Diagnostic:
+    prefix = f"{node.part.path}."
+
+    def rel(text: str) -> str:
+        return text[len(prefix):] if text.startswith(prefix) else text
+
+    carrier, carried = rel(a.part.path), rel(b.part.path)
+    message = (f"{rel(str(j.anchor))} carries {carried} through a hole pattern, but no load is stated where they "
+               f"touch; give the face of {carried} that rests on {carrier} a load into it (a board's underside "
+               f"load=\"up\"), or the face of {carrier} it rests on (standoff tops load=\"down\")")
+    return Diagnostic(WARNING, "load-unstated", str(j.anchor), message, source=getattr(j, "_source", None),
+                      flags=frozenset({j.anchor, j.moving}))
 
 
 def _mm_text(value: float) -> str:

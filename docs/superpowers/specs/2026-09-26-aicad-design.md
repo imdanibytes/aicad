@@ -955,7 +955,7 @@ The commands that build also take `--override KEY=VALUE` (`-o`, repeatable), `--
 |---|---|---|
 | `build` | | read-only |
 | `inspect` | `path?` | read-only |
-| `measure` | `expr` | read-only |
+| `measure` | `expr` (a string, or a list: one build, a reply each, M2d Task 8) | read-only |
 | `query` | `selector`, `render?`, `view?` (`iso`), `size?` (`[w, h]`), `out?` | read-only (with `render`, it writes one idempotent preview PNG under `out/`) |
 | `render` | `views?` (`["iso", "front", "top"]`), `part?`, `size?`, `highlight?` (list), `labels?`, `section?` (`PLANE[:OFFSET]`), `flip?`, `out?` | writes files (not read-only, not destructive, idempotent) |
 | `export` | `format` (`stl`, `3mf`, `step`), `part?`, `out?` | writes files |

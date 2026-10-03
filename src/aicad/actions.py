@@ -23,7 +23,7 @@ flat)`:
 |---|---|---|
 | `build` | | none: the reply is the build |
 | `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
-| `measure` | `expr` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}` |
+| `measure` | `expr` (a string, or a list of them: M2d Task 8) | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
@@ -593,7 +593,7 @@ ACTIONS: dict[str, Action] = {
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
-        "must be a string or a non-empty list of strings", required=True)}, needs_build=True),
+        "string", required=True)}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
     "query": Action(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE,

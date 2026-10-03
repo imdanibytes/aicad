@@ -1,4 +1,4 @@
 [match]
 hardware = ["bolt", "insert", "bearing", "connector"]
-tools = true
+approach_tools = true
 lints = ["opening-too-small"]

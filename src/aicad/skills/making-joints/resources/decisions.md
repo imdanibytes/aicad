@@ -27,6 +27,10 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
   every side) so it moves evenly.
 - **MDF**: holds screws poorly in its edges; glued dados, confirmat screws
   or cam fittings.
+- **Birch plywood** (Baltic birch): use the built-in `plywood` (0.60g/cm³),
+  or define it in `project.toml`, `[materials.birch_plywood] density =
+  "0.7g/cm3"` (about 0.68 to 0.72g/cm³ is quoted, typical). Both names list
+  this skill; plywood's rules apply.
 
 ## Bottoms, backs and panels
 
@@ -108,7 +112,26 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 
   Each face clears the groove by the groove's clearance (0.15mm), so the
   tongue is 0.2 to 0.5mm thinner than its groove. `aicad measure FILE
-  "distance(box.lid.top, box.left.inside)"` shows the same number.
+  "distance(box.lid.top, box.left.inside)"` shows the same number. `gap()`
+  reads the nearest points of the two faces: across a groove that is a lip
+  of the groove (the groove's roof or floor edge), which is the clearance
+  you mean only when the lid's face is level with that lip; check where it
+  landed (`aicad measure` prints both points) and, to measure the groove's
+  floor or roof itself, port that face of the cut (`self.left.cut_by[...]`).
+- **Sizing the lid from its grooves** (`wood.groove` cuts the groove to
+  the lid, so the lid's size is yours to choose):
+  - its width (across the grooves): the inside width plus two groove depths,
+    less the clearance each side (0.15 to 0.25mm, typical);
+  - its length: from the front wall's outside face (or flush with it) back
+    to the back wall's groove, its depth less the clearance;
+  - its thickness: the groove's width less two clearances; the tongue of a
+    thicker, rebated lid likewise;
+  - its height: the grooves' lower edge at the walls' height less the lid's
+    thickness less the groove's top lip (3 to 4mm below the top edge,
+    typical), and the front wall lowered to that edge.
+  Compute each from the params in `build()`, and check one with `gap()`.
+  A `wood.sliding_lid` that sizes and grooves it in one call, and a
+  sliding-lid example, are a later kit pass.
 - **A finger notch** to slide it by: a shallow scoop or slot near the lid's
   front edge, across the grain, no deeper than about half the lid's
   thickness, typical (a through slot weakens a thin lid). Or a small knob,

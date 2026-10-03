@@ -439,6 +439,14 @@ def catalog_text(out: dict) -> list[str]:
             cells.append(_params(flat))
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
         lines.append("  ".join(cells))
+    fits = out.get("fits")
+    # said when it matters (M2d Task 8, friction 74): no project here, or a project whose [fits] are its own
+    if fits and any(item["kind"] in ("bolt", "bearing") for item in out["items"]) and (
+            fits["from"] == "defaults" or fits.get("custom")):
+        allowances = ", ".join(f"{k} {fmt(v)}" for k, v in fits.items() if k not in ("from", "custom"))
+        where = "aicad's defaults (no project.toml here)" if fits["from"] == "defaults" else fits["from"]
+        lines.append(f"hole sizes include the [fits] allowances of {where} ({allowances}); clearance() and fit() in "
+                     "a part read its own project's: run aicad catalog in that project, or give --root")
     if any(item["kind"] in ("bolt", "insert") for item in out["items"]):
         lines += CUSTOM_HARDWARE
     return lines

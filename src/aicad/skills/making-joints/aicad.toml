@@ -1,4 +1,5 @@
 [match]
 processes = ["none", "cnc"]
-materials = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
+materials = ["pine", "oak", "plywood", "birch_plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
 kits = ["wood"]
+min_parts = 2

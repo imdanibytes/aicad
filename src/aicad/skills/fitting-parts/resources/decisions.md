@@ -16,8 +16,23 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   and the insert's length; drill 1mm deeper for the displaced plastic, and
   leave at least a wall's thickness of floor under it.
 - **Countersunk heads**: `Chamfer(d, edges_between=(face, holes.wall))`.
+- **A recessed head** (a counterbore): two `Holes` on one face, the head's
+  first (`head_d` plus about 0.4mm, `head_h` plus about 0.2mm deep, typical)
+  then the clearance hole through, at the same `at=`. The plate must be at
+  least the head's height plus about 1mm there: a 2mm lid cannot recess a
+  2.5mm head, so leave it proud (and say so), use a low head, or thicken
+  the plate locally. `Holes(counterbore=...)` as one option comes with the
+  hole vocabulary (M6a).
 - **Into wood**: a pilot hole or the screw's own; through the part, an M4
-  clearance hole takes a 4mm wood screw.
+  clearance hole takes a 4mm wood screw. The catalog has no wood screws yet
+  (M7a): `Bolt(name="WOOD4", d=4*mm, head_d=8*mm, head_h=3*mm, ...)` with
+  the maker's numbers makes `clearance()` and the bill of materials honest
+  (`aicad catalog M4` prints the constructor).
+- **Under the project's `[fits]`**: `clearance()` adds the project's
+  allowance, so an sls project with `clearance = "0.2mm"` drills M5 at
+  5.7mm, not the 5.8mm of aicad's defaults; `aicad catalog M5` run in the
+  project (or with `--root`) prints the sizes it will use and says whose
+  `[fits]` they include.
 
 ## Bearings
 

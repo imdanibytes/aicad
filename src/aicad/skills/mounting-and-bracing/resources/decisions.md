@@ -46,7 +46,26 @@ attempt at a printed shelf bracket modelled it upside down.
 ## Fixings
 
 - Into studs; at least two screws per bracket, the top one as high as
-  possible, within about 15mm of the arm's top.
+  possible, within about 15mm of the arm's top (typical).
+- **When the 15mm rule meets the screw head**: the head must clear the arm
+  (its underside and any fillet in the corner), and the head clearance wins:
+  put the top screw as high as the head allows, say so in the docstring, and
+  check both numbers (`check()` of the screw's height above the arm's
+  underside against the head's radius plus the fillet). A thinner arm or a
+  smaller corner fillet brings it back within 15mm.
+- **The user's layout against a rule of thumb** (brackets 400mm apart under
+  an 800mm shelf, so the ends overhang half the span against the typical
+  quarter): the user's numbers win. Model what they asked for, keep the
+  rule as a `check()` only if they agree to change, and otherwise state the
+  departure and its consequence (the overhang sags or tips sooner) in the
+  docstring and the answer.
+- **One part on two supports** (a shelf on two brackets): a part is placed
+  once. Joint the shelf to one bracket's arm, place the second bracket on
+  the shelf (`joint(self.shelf.underside, self.bracket_b.arm,
+  offset=(...))`, or `.at()` from the first), and check the second contact
+  with `gap(self.shelf.underside_port, self.bracket_b.arm_port,
+  at_most=0.01*mm)`. Offsets are in the anchor port's frame, from its face's
+  centre: `aicad help frames` has a worked joint.
 - Screws in plasterboard alone do not hold a shelf: name rated anchors.
 - Brackets at stud centres; no more than about 800mm apart; the shelf's
   overhang past the end bracket no more than about a quarter of the span.
@@ -78,10 +97,18 @@ attempt at a printed shelf bracket modelled it upside down.
     load="up")`, the wall holding it up through its screws;
   - the cabinet strip's **flat face on the cabinet**: `load="down"`, the
     cabinet hanging from it;
-  - **no port on either 45deg bevel**: a load on a 45deg face is what
-    `load-on-brace` warns of. If you port one anyway, accept it narrowly:
+  - **no load on either 45deg bevel**: a load on a 45deg face is what
+    `load-on-brace` warns of. If you load one anyway, accept it narrowly:
     `self.allow("load-on-brace", on=bevel_port, reason="the cleat's bevel
-    bears by design")`.
+    bears by design")`. A port on a bevel with no `load=` is fine: `gap()`
+    measures between ports, so port each bevel to check that they meet
+    (`gap(self.wall_strip.bevel, self.cabinet_strip.bevel, at_most=...)`).
+  - **A context part** (a wall, a stud, a plasterboard sheet modelled to
+    show where the object goes) follows the same rule: its load is the force
+    the object puts on it. A bracket hangs on the wall, so the wall's front
+    face takes `load="down"` (in the wall's axes, if it is turned); or state
+    no load on a context part at all, since it is not made and carries no
+    lints worth reading. The object's own wall face keeps `load="up"`.
   A loaded port is an interface to the world, so it needs no joint (no
   `unused-port`).
 - Never screws through a thin back panel alone: the back pulls off its

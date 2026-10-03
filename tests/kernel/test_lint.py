@@ -517,7 +517,8 @@ def test_unused_port_counts_joints_on_and_assembly_datums():
     diags = of(lint(evaluate(Shelf()), fdm()), "unused-port")
     assert sorted(d.path for d in diags) == ["shelf.a.base", "shelf.b.base", "shelf.b.side", "shelf.c.side",
                                              "shelf.c.tip"]
-    assert all(d.message == f"port '{d.path.rsplit('.', 1)[1]}' is not used by any joint" for d in diags)
+    assert all(d.message.split(";")[0] == f"port '{d.path.rsplit('.', 1)[1]}' is not used by any joint"
+               for d in diags)
 
 
 class LoadedPeg(Part):

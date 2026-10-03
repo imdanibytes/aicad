@@ -24,6 +24,12 @@ the plug could not seat.
 - Clips or rails with pins for tool-free assembly.
 - Standoffs 3 to 5mm tall, more if the board has parts underneath; the
   standoffs' tops are the board's underside.
+- **The board's own mounting holes** are the board maker's: take their
+  diameter and positions from its drawing or datasheet (a Raspberry Pi's are
+  2.7mm on a 58 x 49mm rectangle, a typical M2.5 board), as a named
+  constant with its source in the docstring, not a guess. The case's holes
+  are sized from the screw that passes through them: `clearance(M2_5)`,
+  `insert_hole(M2_5_HEATSET)`.
 
 ## Connectors
 
@@ -46,8 +52,16 @@ the plug could not seat.
     no web is left to be thin. The counterbore is this plug's overmold plus
     its clearance (13 x 7.1mm for USB_C): a bigger cable's may not fit.
   - Measure the mouth: `distance(pcb.usb, case.body.<outer face>)`, and
-    state it in a `check()`.
+    state it in a `check()`. With a counterbore down to the mouth that
+    distance holds by construction: the reach itself is checked by the
+    `opening-too-small` lint (the plug swept out along its approach, and the
+    mouth against `max_recess`), so no warning is the evidence; a `check()`
+    then records the counterbore's depth against the tip's length.
 - Give the opening a 45deg roof (`Plug(point=...)`): a flat roof is a bridge.
+  `point` is capped at half the narrower box's width, the tip's plus its
+  clearance: `Plug(connector=USB_C, point=USB_C.tip_w/2 + 0.3*mm,
+  counterbore=USB_C.tip_length)` is the full point with a counterbore. Its
+  params read back in a `check()` (`self.plug.counterbore`).
   With a counterbore the roof is a full point, half the overmold's width
   high above the overmold's top (USB_C: 6.5mm, its apex about 10mm above
   the socket's centre): leave the lid that much room, or cut it with the plug.
@@ -59,6 +73,28 @@ the plug could not seat.
   inserts in bosses (about 2mm of wall round the insert: 8 to 9mm for M3,
   about 7 to 7.5mm for M2.5) in the corners, rising to
   the rim; the lid's lip notched round them.
+- **Bosses when a socket sits at a short edge** (the board 0.5mm from that
+  wall for its connector's reach): there is no room for corner bosses
+  beyond that end, so put the bosses beside the board's long edges (the
+  case wider by a boss's diameter less what it may overlap the board's
+  keep-out, plus a gap of about 0.5mm, typical), or screw through the board's
+  own holes into its standoffs and keep the corner bosses at the far end
+  only. Check the bosses clear the board: `no_interference(board, case)`.
+- **One list of screw positions** for the lid's holes and the bosses'
+  inserts: compute the points once (`self.SCREWS = [(x, y), ...]` from the
+  case's size and the boss's inset) and use it for both `Holes(at=...)`, so
+  they cannot drift apart; joint the lid by one pattern and check the other
+  lines up (`gap()` between a lid hole's wall and its boss's insert hole is
+  0 when they are coaxial: `distance(case.lid.screws[0].center,
+  case.body.inserts[0].center)` measures it). A joint between two hole
+  patterns that holds them coaxial comes with `fasten()` (M7a).
+- **Screw heads on a thin lid**: a 2mm lid cannot recess an M2.5 cap head
+  (about 4.5mm wide, 2.5mm tall): leave it proud (say so), use a low or
+  pan head, or thicken the lid locally to the head's height plus 1mm and
+  counterbore it: two `Holes`, the head's (`head_d` + 0.4mm, `head_h` +
+  0.2mm deep, typical) then the clearance hole through
+  (`fitting-parts`). Counterbored and countersunk holes as one `Holes`
+  option come with the hole vocabulary (M6a).
 - Snaps for occasional opening: PETG or nylon (PLA snaps are brittle), the
   beam along the layers.
 - A lip alone holds by friction only.

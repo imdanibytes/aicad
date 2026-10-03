@@ -67,7 +67,9 @@ class Plug(Tool):
         if self.point < 0 * mm or self.point > half:
             raise ModelError(
                 f"point must be from 0mm to half the narrower box's width ({half}: a 45deg roof closes there), "
-                f"got {self.point}", path=self.path, code="bad-feature-args", source=source,
+                f"got {self.point}; the roof of each box is pointed to the same height, so the narrower tip caps it: "
+                f"Plug(connector={c.name}, point={half.value:g}*mm) is the most it takes", path=self.path,
+                code="bad-feature-args", source=source,
             )
         self.tip_base = Datum.frame(at=(0 * mm, 0 * mm, -c.tip_length))
         self.tip_box = Extrude(self._section(tip_w, tip_h).on(self.tip_base), c.tip_length)

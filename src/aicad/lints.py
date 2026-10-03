@@ -66,9 +66,11 @@ for _info in (
     ),
     LintInfo(
         "unused-port", "info", None,
-        "a port of a non-root part that no joint, placement, datum or gap check uses and that states no load= "
-        "(a loaded port faces the world by intent: a wall face)",
-        "joint something to it, or remove it",
+        "a port of a non-root part that no joint, placement, datum or gap check uses, that states no load= "
+        "(a loaded port faces the world by intent: a wall face) and is not a hole pattern given hardware= (its "
+        "screws bought in, listed for the bill of materials)",
+        "joint something to it (a part placed with .on() uses no port of its own: joint() it by this port), or "
+        "remove it",
     ),
     LintInfo(
         "port-obstructed", "warning", None,
@@ -83,7 +85,9 @@ for _info in (
         "the outline), naming the features that stand there and the share of the face they stand on; measured "
         "is the area that counted, against that threshold",
         "put the port on the face nothing stands on (often the opposite face), or move what stands there to "
-        "the other side; a joined part that cuts through it is named",
+        "the other side; a joined part that cuts through it is named; another part standing on the face (a rail "
+        "at a loaded shelf's edge, the jars on it) is never an obstruction: it is the mating side, and "
+        "no_interference checks that the two do not overlap",
     ),
     LintInfo(
         "load-on-brace", "warning", None,
@@ -147,8 +151,13 @@ def lints_text() -> str:
     per lint `code  level  processes`, then `measures: ...` and `fix:
     ...`, indented; no trailing newline."""
     lines = ["aicad lints: each warns (info for unused-port) and never blocks; accept one with "
-             "self.allow(code, reason=..., on=feature, instance, face or port); a diagnostic's measured is the "
-             "figure its decision used, and expected the limit it was held to", ""]
+             "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
+             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
+             "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
+             "Processes: fdm parts get the printing lints; sls, cnc and none parts get only the lints for every "
+             "process (no sls or cnc lints yet: the CNC lints are M10a); min_wall() and max_overhang() with no "
+             "argument read [fdm] min_wall and max_overhang whatever the process, so for an sls part give the "
+             "service's minimum wall: min_wall(t) in checks()", ""]
     for info in LINTS.values():
         processes = ", ".join(info.processes) if info.processes else "every process"
         origin = "" if info.origin == "core" else f"  ({info.origin})"

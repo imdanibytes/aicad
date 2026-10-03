@@ -1141,7 +1141,8 @@ class Part(Node):
         `on` (M2d) narrows it to one thing of this part: a feature, a
         feature-pattern instance (`self.fins[1]`), a face ref
         (`self.lip.side`), a port (what `self.port(...)` returned) or a
-        direct child part (a `Tool`, for `opening-too-small`). It then
+        direct child part (a `Tool`, for `opening-too-small`; or any child,
+        for whatever its features and ports are flagged with). It then
         suppresses a `code` diagnostic only when everything the diagnostic
         flagged (`Diagnostic.flags`: the features behind a body lint's
         faces, a port lint's port) is `on` or inside it (a pattern's
@@ -1201,9 +1202,15 @@ class Part(Node):
                 f"of {self.path}, got {_what(on)}",
                 path=self.path, code="bad-allow", source=source,
             )
+        child = owner
+        while child is not None and child._owner is not self:
+            child = child._owner
+        whole = (f", or allow it on that whole child from here: self.allow('{code}', on=self.{child._name}, "
+                 "reason=...)") if child is not None and child._name else ""
         raise ModelError(
             f"allow('{code}', on={_allow_text(on)}): {_allow_text(on)} is not of {self.path}; an allow on= narrows "
-            f"to this part's own features, faces and ports: put it in the build() of the part that owns it",
+            f"to this part's own features, faces and ports: put it in the build() of the part that owns it "
+            f"({owner.path}){whole}",
             path=self.path, code="bad-allow", source=source,
         )
 
@@ -1399,9 +1406,18 @@ def allow_covers(on: object, flag: object) -> bool:
     """Whether `flag` (one of a diagnostic's `flags`) is `on` (an
     `allow(on=)` target) or inside it: an instance or a face tag of the
     feature `on`, a face tag of the instance `on`, a face tag the face ref
-    `on` names, or the port a forwarding port `on` re-exposes."""
+    `on` names, or the port a forwarding port `on` re-exposes; or, for a
+    child part `on`, anything of it or its descendants (M2d Task 8)."""
     if flag is on or (isinstance(flag, FeatureInstance) and flag == on):
         return True
+    if isinstance(on, Part):  # a direct child, from its assembly: everything of it and its descendants
+        from aicad.refs.tags import Tag
+
+        owner = (flag.owner if isinstance(flag, Port) else flag.feature.owner
+                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
+        while owner is not None and owner is not on:
+            owner = owner._owner
+        return owner is on
     if isinstance(on, Port):
         via = on.via
         while via is not None:
@@ -1611,7 +1627,9 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     if earlier is not None:
         raise ModelError(
             f"{moving_child.path} is already placed by another {earlier._how.removesuffix('()')} "
-            f"({earlier._how} at {earlier._source})",
+            f"({earlier._how} at {earlier._source}); a part is placed once: for one part on two supports (a "
+            f"shelf on two brackets) joint it to one, place the other support on it (joint(<the shelf's port>, "
+            f"<the second bracket's port>, offset=...)), and check the second contact with gap(..., at_most=...)",
             path=part.path, code="bad-joint", source=source,
         )
     anchor_hw = anchor.hardware if isinstance(anchor, Port) else None

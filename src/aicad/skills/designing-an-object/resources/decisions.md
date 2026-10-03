@@ -86,7 +86,19 @@ parts touch.
   state where it rests, `"up"`, on the faces that actually touch the
   floor: the walls' bottom edges of a box whose bottom sits in grooves, the
   feet or plinth of a cabinet; never a bottom panel raised above the
-  floor, which nothing outside reaches.
+  floor, which nothing outside reaches. It need not state any: with no
+  bracket, hook or cleat, nothing but its own weight bears, and the
+  `loads` item is answered "free-standing, none stated". A wall with no
+  face of its own on its bottom edge (a board whose bottom edge is a side
+  of one `Extrude`) is ported there by that side (`self.board.side["-v"]`)
+  or left unstated. Loads square into their faces (a box on the floor, a
+  board on its standoffs) do not list `mounting-and-bracing`; a load across
+  its face (a part hung on a wall) does.
+- **A context part** (a wall, a stud or a floor modelled only to show where
+  the object goes) follows the same rule: its load is the force the object
+  puts on it, so a wall a bracket hangs on takes `"down"` on its front face
+  (along the face, as the bracket's own back takes `"up"`). Or state none on
+  a context part: it is not made.
 
 ## Loads on a hole pattern
 
@@ -104,3 +116,10 @@ A departure from a skill's convention is allowed when the user asked for it
 or the object differs from the skill's (a hook is not a shelf bracket). Say
 which item, what the model does instead, and why, in the docstring and in
 the answer.
+
+**The user's numbers win over a rule of thumb.** When a size or layout the
+user gave breaks a skill's typical value (brackets 400mm apart under an
+800mm shelf, against an end overhang of a quarter of the span), model what
+they gave, do not write a `check()` that fails against their own numbers,
+and state the departure and what it risks in the docstring and the answer;
+offer the conventional value as an option (`aicad compare` of the two).

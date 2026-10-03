@@ -76,7 +76,7 @@ def recorded_placement(part: Part) -> dict | None:
     return {"by": "origin"} if placement is None else placement_record(placement)
 
 
-def _port(port: Port) -> dict:
+def _port(port: Port, load_angles: dict | None = None) -> dict:
     out = {"name": port.name, "path": str(port), "face": str(port.ref)}
     if port.via is not None:
         out["via"] = str(port.via)
@@ -89,6 +89,9 @@ def _port(port: Port) -> dict:
     out["kind"] = port.kind
     out["ref"] = str(port.ref)
     out["load"] = None if port.load is None else [c + 0.0 for c in port.load]  # M2d: [x, y, z] or null
+    if load_angles is not None and str(port) in load_angles:
+        # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall
+        out["load_across"] = 45.0 < load_angles[str(port)] < 135.0
     if port.kind == "pattern":
         holes = port.ref
         out["count"] = len(holes.at) * max(len(holes.faces), 1)
@@ -198,7 +201,7 @@ def _node_code(node, counts: dict) -> str:
 
 
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
-              removed: dict | None = None, meetings: dict | None = None) -> dict:
+              removed: dict | None = None, meetings: dict | None = None, load_angles: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
     children}` for `part` and its descendants, in registration order, plus
     `"incomplete": true` on a part whose `build()` raised. `process` and
@@ -234,7 +237,10 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     with its `kind`, `volume` and `area` where `meetings`, `{meeting path:
     {...}}`, has them) and `kit_calls` (`kit_call_record`); its meetings
     are not in `features` either, and a cut's `kit` names the kit call that
-    made it."""
+    made it. Task 8 adds, in an evaluated tree (`load_angles`, `{port path:
+    deg}`), a loaded face port's `load_across`: whether its load runs
+    across its face (between 45deg and 135deg from the inward normal: a
+    part hung on a wall), which skill matching reads."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)
@@ -248,9 +254,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
         "params": {name: _plain(value) for name, value in part.params().items()},
         "process": None if tool else process_of(part, profile, strict=False).to_dict(),
         "material": None if tool else material_of(part, profile, strict=False).to_dict(),
-        "ports": [_port(p) for p in ports.values()],
+        "ports": [_port(p, load_angles) for p in ports.values()],
         "features": [_feature(f) for f in features if not isinstance(f, (Cut, Meeting))],
-        "children": [part_tree(c, profile, placements, removed, meetings) for c in children.values()],
+        "children": [part_tree(c, profile, placements, removed, meetings, load_angles) for c in children.values()],
         "kind": part.kind,
         "placement": placement,
     }

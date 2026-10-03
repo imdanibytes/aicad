@@ -373,8 +373,19 @@ def _catalog(params, cache) -> dict:
     from aicad.catalog import lookup
     from aicad.profile import find_profile
 
-    profile = find_profile(Path(params["root"] or os.getcwd()))
-    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])]}
+    from aicad.profile import find_root
+
+    start = Path(params["root"] or os.getcwd())
+    profile = find_profile(start)
+    toml = find_root(start) / "project.toml"
+    # M2d Task 8 (friction 74): which [fits] allowances the hole sizes include, and from where
+    from aicad.profile import Profile
+
+    fits = {"from": str(toml) if toml.is_file() else "defaults",
+            **{mode: _plain(value) for mode, value in profile.fits.items()},
+            "custom": profile.fits != Profile().fits}
+    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])],
+            "fits": fits}
 
 
 def _test(params, cache) -> dict:

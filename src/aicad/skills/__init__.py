@@ -57,7 +57,15 @@ names a kit in `kits` (`wood` of `wood.finger_joint`); or a port's
 hardware, by its kind (the tree's `hardware_kind`, so a custom `Bolt(...)`
 is a `bolt`; else the catalog's, `connector` for `USB_C`) or its name, is in
 `hardware`; or `tools` and the tree has a tool; or `loads` and a port has a
-load; or a code is in `lints`. Each match says why.
+load; or a code is in `lints`. Each match says why. M2d Task 8 adds
+narrower keys: `approach_tools` (a tool with an `approach`: a plug, not a
+mortise cutter), `wall_loads` (a loaded face port whose load runs across
+its face, the tree's `load_across`: a part hung on a wall, not a box on
+the floor; a tree without `load_across`, recorded only, counts every load)
+and `min_parts` (the processes/materials rule needs that many matching
+part nodes, or every part node when the tree has fewer: 2 for something
+to join, so one bought-in pine board on metal brackets lists nothing,
+while a bookshelf modelled as one pine Part still does).
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
 import os
@@ -138,10 +146,15 @@ class Match:
     tools: bool = False
     loads: bool = False
     lints: tuple[str, ...] = ()
+    # M2d Task 8 (friction 56, 77, 86, 100): narrower forms of the rules above
+    approach_tools: bool = False  # a tool with an approach (a plug that leaves its seat), not any tool
+    wall_loads: bool = False  # a load across its face (a part hung on a wall), not any load
+    min_parts: int = 1  # the processes/materials rule needs this many matching parts (or all, when fewer)
 
 
 MATCH_KEYS = tuple(f.name for f in fields(Match))
-_BOOLS = ("always", "tools", "loads")
+_BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads")
+_INTS = ("min_parts",)
 
 
 @dataclass(frozen=True)
@@ -302,6 +315,10 @@ def _match(folder: Path, fault) -> tuple[Match, tuple[str, ...]]:
         if key in _BOOLS:
             if not isinstance(value, bool):
                 raise fault(f"{MATCH_FILE}: {key} must be true or false, got {value!r}")
+            values[key] = value
+        elif key in _INTS:
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise fault(f"{MATCH_FILE}: {key} must be a whole number from 1, got {value!r}")
             values[key] = value
         else:
             if not (isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)):
@@ -502,20 +519,25 @@ def matches_text(match: Match) -> str:
     parts = []
     if match.always:
         parts.append("every build")
+    several = f" ({match.min_parts} or more such parts, or every part)" if match.min_parts > 1 else ""
     if match.processes and match.materials:
-        parts.append(f"process {_list(match.processes)} with material {_list(match.materials)}")
+        parts.append(f"process {_list(match.processes)} with material {_list(match.materials)}{several}")
     elif match.processes:
-        parts.append(f"process {_list(match.processes)}")
+        parts.append(f"process {_list(match.processes)}{several}")
     elif match.materials:
-        parts.append(f"material {_list(match.materials)}")
+        parts.append(f"material {_list(match.materials)}{several}")
     if match.kits:
         parts.append(f"kit {_list(match.kits)}")
     if match.hardware:
         parts.append(f"hardware {_list(match.hardware)}")
     if match.tools:
         parts.append("a tool")
+    if match.approach_tools:
+        parts.append("a tool with an approach")
     if match.loads:
         parts.append("a port with a load")
+    if match.wall_loads:
+        parts.append("a load across its face (hung on a wall)")
     if match.lints:
         parts.append(f"lint {_list(match.lints)}")
     return "; ".join(parts) or "nothing: read it by name"
@@ -635,16 +657,20 @@ class _Facts:
     tools: tuple  # tool paths
     loads: tuple  # loaded port paths
     codes: tuple
+    approach_tools: tuple = ()  # paths of tools with an approach
+    wall_loads: tuple = ()  # loaded port paths whose load runs across the face (or unknown: a recorded tree)
 
 
 def _facts(tree, codes) -> _Facts:
-    kinds, kits, hardware, tools, loads = [], [], [], [], []
+    kinds, kits, hardware, tools, loads, approach_tools, wall_loads = [], [], [], [], [], [], []
     for node in _nodes(tree):
         kind = node.get("kind")
         if kind == "part":
             kinds.append((_value(node, "process"), _value(node, "material")))
         elif kind == "tool":
             tools.append(str(node.get("path")))
+            if node.get("approach") is not None:
+                approach_tools.append(str(node.get("path")))
         for call in _list_of_dicts(node.get("kit_calls")):
             name = call.get("call")
             if isinstance(name, str) and "." in name:
@@ -657,8 +683,10 @@ def _facts(tree, codes) -> _Facts:
                 hardware.append((kind if isinstance(kind, str) else _hardware_kind(item), item, path))
             if port.get("load") is not None:
                 loads.append(path)
+                if port.get("load_across", True) is not False:  # a recorded tree cannot tell: counted
+                    wall_loads.append(path)
     return _Facts(tuple(kinds), tuple(kits), tuple(hardware), tuple(tools), tuple(loads),
-                  tuple(c for c in codes or () if isinstance(c, str)))
+                  tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads))
 
 
 def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
@@ -671,10 +699,11 @@ def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
     if match.always:
         add("every build")
     if match.processes or match.materials:
-        for process, material in facts.kinds:
-            if (match.processes and process not in match.processes) or (
-                    match.materials and material not in match.materials):
-                continue
+        kinds = [(process, material) for process, material in facts.kinds
+                 if not (match.processes and process not in match.processes)
+                 and not (match.materials and material not in match.materials)]
+        # min_parts, or every part when there are fewer (a bookshelf modelled as one Part still has joints)
+        for process, material in kinds if len(kinds) >= min(match.min_parts, len(facts.kinds)) else ():
             if match.processes:
                 add(f"process {process}")
             if match.materials:
@@ -690,9 +719,15 @@ def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
     if match.tools:
         for path in facts.tools:
             add(f"tool {path}")
+    if match.approach_tools:
+        for path in facts.approach_tools:
+            add(f"tool {path}")
     if match.loads:
         for path in facts.loads:
             add(f"load on {path}")
+    if match.wall_loads:
+        for path in facts.wall_loads:
+            add(f"load across {path}")
     for code in facts.codes:
         if code in match.lints:
             add(f"lint {code}")

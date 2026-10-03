@@ -248,8 +248,20 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
                                     tree=part_tree(part, profile, evaluated_placements(built),
-                                                   removed_volumes(built), meeting_records(built)),
+                                                   removed_volumes(built), meeting_records(built),
+                                                   _load_angles(built)),
                                     profile=profile))
+
+
+def _load_angles(built) -> dict | None:
+    """`kernel.lint.load_angles` (the tree's `load_across`), or None when
+    it cannot be read: a fact for skill matching never breaks a build."""
+    from aicad.kernel.lint import load_angles
+
+    try:
+        return load_angles(built)
+    except Exception:  # builtin-ok: matching falls back to the recorded tree
+        return None
 
 
 def _with_guides(result: BuildResult) -> BuildResult:

@@ -213,7 +213,8 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     The last line is `ok — 2 checks passed, 3 warnings` or `FAILED — 1 error,
     1 failed check, 2 checks passed, 3 warnings`: zero counts are left out,
     except checks passed, which is always shown (`0 checks passed` means no
-    checks ran). Allowed diagnostics and info are listed but not counted.
+    checks ran); info rows are counted last (`2 info`, M2d Task 8). Allowed
+    diagnostics are listed but not counted.
 
     A diagnostic's `detail` (only a debug build records one) follows its
     row, each line indented by four spaces."""
@@ -254,10 +255,12 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     unsuppressed = [d for d in diags if d.suppressed_reason is None]
     errors = sum(d.level == ERROR for d in unsuppressed)
     warnings = sum(d.level == WARNING for d in unsuppressed)
+    infos = sum(d.level == INFO for d in unsuppressed)
     counts = [_count(errors, "error") if errors else None,
               _count(len(failed), "failed check") if failed else None,
               f"{passed} check passed" if passed == 1 else f"{passed} checks passed",
-              _count(warnings, "warning") if warnings else None]
+              _count(warnings, "warning") if warnings else None,
+              f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
     status = "ok" if result.ok else "FAILED"
     lines.append(f"{status} — " + ", ".join(c for c in counts if c))
     return "\n".join(lines)

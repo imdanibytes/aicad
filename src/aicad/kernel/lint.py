@@ -1187,6 +1187,36 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
     return diags
 
 
+def load_angles(built: Built) -> dict[str, float]:
+    """`{port path: θ}` for every loaded face port on one flat face (or
+    several facing one way): θ the angle (deg) between its load and the
+    face's inward normal, as `load-on-brace` reads it. Skill matching uses
+    it (M2d Task 8): a load across its face (45deg < θ < 135deg) is a part
+    hung on a wall or fixed to its side, which is what `mounting-and-bracing`
+    is about; a load square into a face (a box on the floor, a board on its
+    standoffs) is not."""
+    out: dict[str, float] = {}
+    for node in _walk(built):
+        if node.part.kind == "tool":
+            continue
+        for port in node.part.ports.values():
+            if port.load is None or port.kind != "face" or not (port.via is None or port.own_load):
+                continue
+            face_node = _face_node(built, port)
+            if face_node is None or face_node.local_body is None:
+                continue
+            try:
+                _tag, faces = _port_faces(face_node, port.ref)
+            except AicadError:
+                continue
+            normals = {tuple(round(c, 9) for c in _unit(plane_normal(f))) for f in faces if is_planar(f)}
+            if len(normals) != 1:
+                continue
+            n = next(iter(normals))
+            out[str(port)] = _angle_deg(_load_in(node, face_node, port.load), tuple(-c for c in n))
+    return out
+
+
 def _load_in(node: Built, face_node: Built, load: Vec) -> Vec:
     """A load given in `node`'s own axes (a forwarding port's, in its
     assembly's), in `face_node`'s (the child whose face it is on), through
@@ -2355,8 +2385,11 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     belongs to the root (the root's ports are the model's external
     interface). A port that states a load (`load=`) is an interface to the
     world by intent (a wall face the wall holds up), so it is not reported
-    (M2d Task 6). A port that is only forwarded is left to the forwarding
-    port's own report, so one unused chain yields one diagnostic."""
+    (M2d Task 6), and neither is a hole-pattern port given its `hardware=`
+    (its screws bought in, listed for the bill of materials; M2d Task 8).
+    A port that is only forwarded is left to the forwarding port's own
+    report, so one unused chain yields one diagnostic. A part placed with
+    `.on()` hears that `joint()` would place it by the port."""
     root = built.part
     parts = list(_parts(root))
     mated = {id(p) for part in parts for j in part.joints for p in (j.anchor, j.moving)}
@@ -2379,12 +2412,19 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     diags = []
     for part in parts[1:]:
         for name, port in part.ports.items():
-            # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat)
-            if used(port) or id(port) in forwarded_by or port.load is not None:
+            # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat); a
+            # hole pattern given its hardware is there for the bill of materials, its screws bought in (M2d Task 8)
+            if used(port) or id(port) in forwarded_by or port.load is not None or (
+                    port.kind == "pattern" and port.hardware is not None):
                 continue
+            message = f"port '{name}' is not used by any joint"
+            placement = part._placement
+            if placement is not None and placement.ref is not None:  # M2d Task 8 (friction 80)
+                message += (f"; {part.path} is placed with .on(), which uses no port of its own: "
+                            f"joint(<the port it sits on>, {port}, offset=...) places it by this port")
             # Points at the port itself: its path and its `self.port(...)` line.
             diags.append(Diagnostic(
-                INFO, "unused-port", str(port), f"port '{name}' is not used by any joint",
+                INFO, "unused-port", str(port), message,
                 source=port._source, location=_port_location(built, port), flags=frozenset({port}),
             ))
     return diags

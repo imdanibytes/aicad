@@ -81,7 +81,9 @@ PLUG_HEAD = ("Plug(connector=USB_C, clearance=0.3mm, point=0mm, counterbore=0mm)
 PLUG_NOTE = ("a plug's clearance envelope: the tip (grown by clearance per side) from the tip face at its origin back "
              "along -z, the overmold behind it (grown by clearance too); point gives each box's top a 45deg roof; "
              "counterbore runs the overmold that far over the tip (USB_C.tip_length: up to the socket's mouth, "
-             "a counterbore of the outside); "
+             "a counterbore of the outside; point is at most half the tip's width plus its clearance, e.g. "
+             "Plug(connector=USB_C, point=USB_C.tip_w/2 + 0.3*mm, counterbore=USB_C.tip_length)); its params "
+             "read back in a check() (self.plug.counterbore, self.plug.clearance); "
              "port tip (n +z, into the socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the "
              "opening-too-small lint sweeps along")
 
@@ -119,7 +121,9 @@ KIT_FUNCTIONS = (
      "reason=None)", "butt hinges for a lid on the back's top edge, flush with its outside face: places count "
      "ButtHinge parts (h_hinge_0, ...) set in one length from each end, and cuts their mortises in the back's edge "
      "and the lid's underside (h_back, h_lid), open through the back's outside face; the knuckle its radius behind "
-     "it; a leaf wider than the edge is refused"),
+     "it; a leaf wider than the edge is refused; the knuckles stand behind the back, so bbox() of the box counts "
+     "them (measure the boards for the box's own size); where a hinge sits: bbox(box.h_hinge_0), and inspect "
+     "box.h shows the inset it used"),
     ("wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)", "the typical depths: t/2, t/3, t/3"),
 )
 
@@ -349,6 +353,26 @@ def features_text() -> str:
     return "\n".join(lines)
 
 
+# A worked joint (M2d Task 8: friction 60, 68, 85, 90, 96), checked by tests/test_m2d_friction.py.
+JOINT_WORKED = (
+    "  worked: a base Box(100, 50, 10) with port top (its top: n +z, u +x, v +y, origin (0, 0, 10)) and a lid "
+    "Box(40, 20, 4) modelled lip-up, port seat on its top; joint(self.base.top, self.lid.seat, offset=(10*mm, "
+    "5*mm, 0*mm)):",
+    "    offset is (u, v, n) in a's frame, all three given: the seat's centre lands 10mm along the base top's u and "
+    "5mm along its v, at (10, 5, 10); the third value lifts it off the face along n",
+    "    b's frame is laid against a's: n opposed, v along v, u reversed, so b turns about the shared v: the lid "
+    "lands upside down, its top at z=10 facing -z and its right (+x) face at x=-10 facing -x; measure which face "
+    "is where (aicad measure lid.body.right.center) before naming one in a gap()",
+    "    a point on a face from its edge: a face's frame is at its centre, so a place e from the -u edge of a face "
+    "W wide is offset u = e - W/2 (a vent h above the floor on a wall H tall: v = h - H/2)",
+    "    a pattern's [i] counts in the part's own axes: turned or turned over, [0] may sit at the other end in the "
+    "world (aicad measure box.back.slots[0].center says where)",
+    "  gap(a, b) and distance(a, b) read the nearest distance between the two faces as placed, whichever way "
+    "they face (two outward faces of two walls give the distance between the walls); on a grooved or cut face "
+    "the nearest point may be a lip of the groove: port the face you mean (the groove's floor) and check that",
+)
+
+
 # --- the frames reference -----------------------------------------------------------------------------
 
 
@@ -386,6 +410,7 @@ def frames_text() -> str:
         "turn is right-handed about n (counterclockwise seen from the n side)",
         "  .at(x, y, z, turn) is .on(self.origin, offset=(x, y), lift=z, turn=turn)",
         "  joint(a, b): the two ports' frames face each other (n opposed), offset and turn in a's frame",
+        *JOINT_WORKED,
         "",
         "Datums",
         f"  {offset}: plane's frame moved h along its n; u and v as plane's",

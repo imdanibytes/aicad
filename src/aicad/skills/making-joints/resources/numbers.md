@@ -23,6 +23,8 @@ sources are listed at the end. The guide is the M2c woodwork-casework guide.
 | a piano hinge | for a lid wider than about 600mm, or one that must not twist, typical | woodworking practice (no research source) |
 | a solid-wood bottom wider than 300mm | floats in its groove with room to expand, typical | research §1 (FineWoodworking forum) |
 | sliding-lid groove | about 3mm by 3mm (1/8 in), cut slightly deeper than the tongue, typical | research §1 (single source: Woodsmith) |
+| sliding-lid groove's height | its top edge 3 to 4mm below the walls' top edge, so the lip above it does not break out, typical | woodworking practice (no research source; check your timber) |
+| a lid's lip (a lift-off lid) | 4 to 6mm deep into the box, its clearance 0.2 to 0.3mm a side, typical | woodworking practice (no research source) |
 | sliding-lid tongue | 0.2 to 0.5mm thinner than its groove (0.1 to 0.25mm a face, measured by `gap()`), typical | research §1 checklist |
 | a front rail's height against a jar | the headroom above the jar at least the rail's height, or the jar tilts out, typical | woodworking practice (no research source) |
 | a front rail's height | about a quarter to a third of the item's height (a 100mm jar: 25 to 33mm), typical | woodworking practice (no research source) |

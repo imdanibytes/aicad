@@ -524,3 +524,231 @@ def test_29_when_no_piece_holds_the_origin_the_error_names_the_pieces():
     (error,) = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "reference-cardinality"
     assert "the pieces' centres are (" in error.message and "anchor it on a datum instead" in error.message
+
+
+# --- 66, 79, 80: unused-port and where an allow goes -------------------------------------------------------------
+
+
+class Screwed(Part):
+    def build(self):
+        from aicad import M4, Holes
+
+        self.plate = Box(40 * mm, 10 * mm, 4 * mm)
+        self.holes = Holes(4.5 * mm, at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(self.plate.top)
+        self.port("fixings", self.holes, hardware=M4)
+        self.port("back", self.plate.bottom)
+
+
+def _rack(placed_on: bool):
+    from aicad import Assembly
+
+    class Rack(Assembly):
+        def build(self):
+            self.base = Screwed()
+            self.top = Screwed().on(self.base.back) if placed_on else Screwed().at(0 * mm, 0 * mm, 20 * mm)
+
+    return build(Rack())
+
+
+def test_66_a_hardware_hole_pattern_is_not_an_unused_port():
+    unused = [d.path for d in _rack(False).diagnostics if d.code == "unused-port"]
+    assert "rack.base.fixings" not in unused and "rack.top.fixings" not in unused
+    assert "rack.top.back" in unused
+
+
+def test_80_a_part_placed_with_on_hears_that_joint_uses_its_port():
+    (back,) = [d for d in _rack(True).diagnostics if d.code == "unused-port" and d.path == "rack.top.back"]
+    assert "placed with .on(), which uses no port of its own" in back.message and "joint(" in back.message
+
+
+def test_79_an_assembly_allows_a_childs_lint_by_naming_the_child():
+    from aicad import Assembly
+
+    class Rack(Assembly):
+        def build(self):
+            self.base = Screwed()
+            self.allow("unused-port", on=self.base, reason="its back is against the wall, not modelled")
+
+    result = build(Rack())
+    (back,) = [d for d in result.diagnostics if d.code == "unused-port"]
+    assert back.suppressed_reason and not [d for d in result.diagnostics if d.code == "unused-allow"]
+
+    class Wrong(Assembly):
+        def build(self):
+            self.base = Screwed()
+            self.allow("unused-port", on=self.base.back, reason="against the wall")
+
+    (error,) = [d for d in build(Wrong()).diagnostics if d.level == "error"]
+    assert error.code == "bad-allow"
+    assert "put it in the build() of the part that owns it (wrong.base)" in error.message
+    assert "on=self.base" in error.message
+
+
+# --- 56, 77, 86, 100: skills listed only where they apply ---------------------------------------------------------
+
+
+def _part_node(path, process="none", material="pine", **extra):
+    return {"kind": "part", "path": path, "process": {"value": process}, "material": {"value": material},
+            "ports": [], "children": [], **extra}
+
+
+def _listed(tree) -> set[str]:
+    from aicad import skills
+
+    return {m.skill.name for m in skills.matching(tree, [])}
+
+
+def test_56_fitting_parts_is_listed_for_a_plug_not_for_any_tool():
+    def tree(approach):
+        tool = {"kind": "tool", "path": "box.cutter", "approach": approach, "ports": [], "children": []}
+        return {**_part_node("box", "fdm", "pla"), "kind": "assembly", "children": [_part_node("box.a", "fdm", "pla"),
+                                                                                     tool]}
+
+    assert "fitting-parts" not in _listed(tree(None))
+    assert "fitting-parts" in _listed(tree([0.0, 0.0, -1.0]))
+
+
+def test_86_making_joints_needs_something_to_join():
+    def tree(*materials):
+        children = [_part_node(f"rack.p{i}", "none" if m == "pine" else "fdm", m) for i, m in enumerate(materials)]
+        return {"kind": "assembly", "path": "rack", "ports": [], "children": children}
+
+    assert "making-joints" not in _listed(tree("pine", "petg", "petg"))  # a bought-in board on printed brackets
+    assert "making-joints" in _listed(tree("pine", "pine", "petg"))
+    assert "making-joints" in _listed(_part_node("bookshelf"))  # one Part, all of it pine
+
+
+def test_77_100_mounting_and_bracing_is_listed_for_a_load_across_its_face_only():
+    from aicad import Assembly
+
+    class Crate(Part):
+        def build(self):
+            self.body = Box(40 * mm, 30 * mm, 20 * mm)
+            self.port("top", self.body.top, load="down")
+
+    class Plate(Part):
+        def build(self):
+            self.body = Box(40 * mm, 5 * mm, 60 * mm)
+            self.port("wall", self.body.back, load="up")
+
+    class Floor(Assembly):
+        def build(self):
+            self.crate = Crate()
+
+    class Wall(Assembly):
+        def build(self):
+            self.plate = Plate()
+
+    floor, wall = build(Floor()), build(Wall())
+    (top,) = floor.tree["children"][0]["ports"]
+    (back,) = wall.tree["children"][0]["ports"]
+    assert top["load_across"] is False and back["load_across"] is True
+    assert "mounting-and-bracing" not in {s["name"] for s in floor.to_dict()["skills"]}
+    assert "mounting-and-bracing" in {s["name"] for s in wall.to_dict()["skills"]}
+
+
+# --- info counted; the lints help (79, 84, 87) --------------------------------------------------------------------
+
+
+def test_the_status_line_counts_info():
+    from aicad.diagnostics import format_result
+
+    assert format_result(_rack(False)).splitlines()[-1].endswith(", 2 info")
+
+
+def test_79_84_87_the_lints_help_says_where_allow_goes_what_obstructs_and_which_processes():
+    from aicad.lints import lints_text
+
+    text = " ".join(lints_text().split())
+    assert "in the build() of the part that owns what it names" in text
+    assert "sls, cnc and none parts get only the lints for every process" in text
+    assert "min_wall(t) in checks()" in text
+    assert "another part standing on the face (a rail at a loaded shelf's edge, the jars on it) is never an " \
+           "obstruction" in text
+
+
+# --- 60, 68, 85, 90: the worked joint in help frames ----------------------------------------------------------------
+
+
+def test_60_68_the_worked_joint_in_help_frames_is_what_the_build_does():
+    from aicad import Assembly, joint
+    from aicad.kernel.measure_expr import measure
+    from aicad.reference import frames_text
+
+    class Base(Part):
+        def build(self):
+            self.body = Box(100 * mm, 50 * mm, 10 * mm)
+            self.port("top", self.body.top)
+
+    class Lid(Part):
+        def build(self):
+            self.body = Box(40 * mm, 20 * mm, 4 * mm)
+            self.port("seat", self.body.top)
+
+    class Asm(Assembly):
+        def build(self):
+            self.base = Base()
+            self.lid = Lid()
+            joint(self.base.top, self.lid.seat, offset=(10 * mm, 5 * mm, 0 * mm))
+
+    result = build(Asm())
+
+    def point(expr):
+        return [round(c["value"], 6) for c in measure(result, expr)["value"]]
+
+    assert point("asm.lid.body.top.center") == [10, 5, 10]
+    assert point("asm.lid.body.right.center") == [-10, 5, 12]
+    assert measure(result, "asm.lid.body.right.normal")["value"] == [-1.0, 0.0, 0.0]
+    text = frames_text()
+    assert "at (10, 5, 10)" in text and "its right (+x) face at x=-10 facing -x" in text
+    assert "u = e - W/2" in text and "whichever way they face" in text
+
+
+# --- 74: whose [fits] the catalog's hole sizes include -------------------------------------------------------------
+
+
+def test_74_the_catalog_says_whose_fits_its_holes_include(tmp_path, monkeypatch, capsys):
+    root = _project(tmp_path, monkeypatch, {})
+    (root / "project.toml").write_text('[project]\nprocess = "sls"\n[fits]\nclearance = "0.2mm"\n')
+    code, out = _run(capsys, "catalog", "M5")
+    assert code == 0 and "normal=5.7mm" in out
+    assert f"hole sizes include the [fits] allowances of {root / 'project.toml'} (clearance 0.2mm" in out
+    monkeypatch.chdir(tmp_path)
+    code, out = _run(capsys, "catalog", "M5")
+    assert "normal=5.8mm" in out and "aicad's defaults (no project.toml here)" in out
+
+
+# --- 67, 69, 72: messages that name the accepted spelling -----------------------------------------------------------
+
+
+def test_67_a_derived_face_called_in_measure_names_the_bracket_form():
+    from aicad.measure_parse import ParseError, parse
+
+    with pytest.raises(ParseError, match=r"case\.cavity\.inner\[<full path of the face>\]"):
+        parse("case.cavity.inner(case.body.front).area")
+
+
+def test_69_a_plug_point_past_its_cap_gives_an_accepted_line():
+    from aicad import Assembly
+    from aicad.catalog import USB_C
+    from aicad.kits.electronics import Plug
+
+    class Socketed(Assembly):
+        def build(self):
+            self.plug = Plug(connector=USB_C, point=6 * mm)
+
+    (error,) = [d for d in build(Socketed()).diagnostics if d.level == "error"]
+    assert "Plug(connector=USB_C, point=4.425*mm) is the most it takes" in error.message
+
+
+def test_72_a_second_joint_names_the_two_supports_idiom():
+    from aicad import Assembly, joint
+
+    class Shelf(Assembly):
+        def build(self):
+            self.a, self.b, self.board = Screwed(), Screwed(), Screwed()
+            joint(self.a.back, self.board.back)
+            joint(self.b.back, self.board.back)
+
+    (error,) = [d for d in build(Shelf()).diagnostics if d.level == "error"]
+    assert error.code == "bad-joint" and "one part on two supports" in error.message

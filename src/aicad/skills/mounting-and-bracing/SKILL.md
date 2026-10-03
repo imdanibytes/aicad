@@ -17,9 +17,9 @@ port it acts on, and the lints check the rest.
 - [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
 - [ ] brace-below: A braced bracket's brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
 - [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
-- [ ] wall-fixing: A wall-mounted object's fixings: two or more in its wall leg or plate, the top one within 15mm of the arm's top (typical); into studs, or the anchors named for plasterboard.
+- [ ] wall-fixing: A wall-mounted object's fixings: two or more in its wall leg or plate, the top one within 15mm of the arm's top (typical) or as high as its head's clearance allows (that wins); into studs, or the anchors named for plasterboard.
 - [ ] shelf-fixing: A shelf bracket's shelf is fixed to its arm (screw holes up through the arm, or a named clip).
-- [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back. A cleat's wall strip is low at the wall and high at the front, bevelled 45deg (its rise equal to its thickness); its wall face is the loaded port (load="up") and the cabinet strip's flat face on the cabinet is (load="down"); neither 45deg bevel is ported (if one is, allow("load-on-brace", on=port, reason=...)).
+- [ ] hanging: A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back. A cleat's wall strip is low at the wall and high at the front, bevelled 45deg (its rise equal to its thickness); its wall face is the loaded port (load="up") and the cabinet strip's flat face on the cabinet is (load="down"); neither 45deg bevel is loaded (a port there for a gap() is fine; a loaded one needs allow("load-on-brace", on=port, reason=...)).
 - [ ] print-orientation: An FDM-printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning. An SLS or MJF part is near-isotropic: the service decides its orientation (say so).
 
 ## Decide first
@@ -81,7 +81,10 @@ More in `resources/sounds-like.md`.
 
 Stud positions, the screws' and anchors' ratings, bracket spacing along a
 shelf and creep are not modelled: state them in the docstring and a
-`check()`. The lints read the loads you state; a port without `load=` is not
+`check()`. There is no wood screw, plasterboard anchor or lid stay in the
+catalog yet (M7a): name the one you mean in the docstring, and size its hole
+from a custom `Bolt(...)` with the maker's numbers (`aicad catalog M4`
+shows the constructor), never a bare number. The lints read the loads you state; a port without `load=` is not
 checked, and a load on a face nothing bears on (a cleat's wall-side face
 loaded "down") is `load-unsupported`.
 

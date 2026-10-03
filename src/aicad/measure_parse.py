@@ -304,5 +304,11 @@ def parse(text: str) -> Expr:
     expr = parser.expr()
     if parser.token.kind != "end":
         token = parser.token
-        raise ParseError(f"unexpected {_shown(token)} at column {token.column}", token.column)
+        hint = ""
+        derived = re.search(r"\.(inner|below|above|between)\s*$", text[:token.column - 1])
+        if token.kind == "(" and derived:  # M2d Task 8 (friction 67): a derived face, written as in build()
+            hint = (f"; a derived face is written with brackets and full paths in measure: "
+                    f"{text[:derived.start()]}.{derived.group(1)}[<full path of the face>], as in "
+                    "case.cavity.inner[case.body.front].area")
+        raise ParseError(f"unexpected {_shown(token)} at column {token.column}{hint}", token.column)
     return expr

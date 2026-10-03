@@ -366,7 +366,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `wood.groove(a, b, *, clearance=0mm, reason=None)` | a bottom or panel in a wall (typical t/3, at most t/2); clearance is the gap per face |
 | `wood.mitre(a, b, *, reason=None)` | a corner split on its diagonal; members equal across the corner |
 | `wood.butt(a, b, *, reason=None)` | boards that touch, the end over at least half its area; nothing is cut (the choice, named) |
-| `wood.butt_hinge(back, lid, *, length=50mm, leaf=12mm, thickness=1.5mm, knuckle=4mm, count=2, inset=None, reason=None)` | butt hinges for a lid on the back's top edge, flush with its outside face: places count ButtHinge parts (h_hinge_0, ...) set in one length from each end, and cuts their mortises in the back's edge and the lid's underside (h_back, h_lid), open through the back's outside face; the knuckle its radius behind it; a leaf wider than the edge is refused |
+| `wood.butt_hinge(back, lid, *, length=50mm, leaf=12mm, thickness=1.5mm, knuckle=4mm, count=2, inset=None, reason=None)` | butt hinges for a lid on the back's top edge, flush with its outside face: places count ButtHinge parts (h_hinge_0, ...) set in one length from each end, and cuts their mortises in the back's edge and the lid's underside (h_back, h_lid), open through the back's outside face; the knuckle its radius behind it; a leaf wider than the edge is refused; the knuckles stand behind the back, so bbox() of the box counts them (measure the boards for the box's own size); where a hinge sits: bbox(box.h_hinge_0), and inspect box.h shows the inset it used |
 | `wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)` | the typical depths: t/2, t/3, t/3 |
 
 | datum (a frame, no faces) |

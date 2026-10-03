@@ -35,10 +35,12 @@ CHECK_IDS = {
 
 MATCHES = {
     "designing-an-object": skills.Match(always=True),
-    "making-joints": skills.Match(processes=("none", "cnc"), materials=tuple(WOODS), kits=("wood",)),
-    "mounting-and-bracing": skills.Match(loads=True,
+    # M2d Task 8 (friction 56, 75, 77, 86): narrower rules
+    "making-joints": skills.Match(processes=("none", "cnc"), materials=tuple(WOODS[:3] + ["birch_plywood"] + WOODS[3:]),
+                                  kits=("wood",), min_parts=2),
+    "mounting-and-bracing": skills.Match(wall_loads=True,
                                          lints=("port-obstructed", "load-on-brace", "load-across-layers")),
-    "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector"), tools=True,
+    "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector"), approach_tools=True,
                                   lints=("opening-too-small",)),
     "housing-electronics": skills.Match(materials=("fr4",), hardware=("connector",), lints=("opening-too-small",)),
 }

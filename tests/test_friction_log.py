@@ -41,7 +41,7 @@ def _status(number: int) -> str:
 def test_the_items_from_22_on_are_numbered_without_gaps():
     numbers = sorted(n for n in ITEMS if n >= FIRST)
     assert numbers == list(range(FIRST, numbers[-1] + 1))
-    assert numbers[-1] >= 104
+    assert numbers[-1] >= 127
 
 
 @pytest.mark.parametrize("number", sorted(n for n in ITEMS if n >= FIRST))

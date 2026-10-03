@@ -109,7 +109,7 @@ Every loop metric (§5) is computed from the trace and the scorer's verdicts.
 
 Per session, from the trace, the verdicts and the usage:
 
-- **Success:** the gates pass and every must-have is met. Also reported: must-haves met (a fraction) and Check items held (a fraction).
+- **Success:** the gates pass, every must-have is met, and every applicable Check item of every listed skill holds, as every practice round's strict "yes" required. Also reported: must-haves met (a fraction) and Check items held (a fraction).
 - **Iterations:** edit→build cycles: the builds in the trace whose source hash differs from the previous call's.
 - **Regression rate (§8.5):** the share of edits after which a check or gate that passed before now fails, across the session.
 - **Cost:** tokens, tool uses and wall time.

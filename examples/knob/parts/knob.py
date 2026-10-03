@@ -20,7 +20,7 @@ from aicad import Chamfer, Datum, Extrude, Length, Part, Revolve, Sketch, check,
 
 
 class Knob(Part):
-    radius: Length = 15 * mm
+    radius: Length = 15 * mm  # the barrel's; the ribs stand 1mm proud, so the knob is 2 * radius + 2mm across
     height: Length = 16 * mm
     top_round: Length = 2 * mm  # the radius of the rounded top edge
     shaft: Length = 6 * mm  # the D-shaft's diameter

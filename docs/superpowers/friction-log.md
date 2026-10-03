@@ -67,6 +67,7 @@ The Gridfinity bin, control knob, pipe flange and picture frame (M2b Task 8), an
 11. **A length times a length is `unit-mismatch`.** The crown's sag `x²/2R` had to be written `x * (x / R) / 2`, and `sqrt` meant going through angles.
     - **Fix:** area quantities (mm²) in arithmetic, or at least a hint in the message ("divide one by the other first").
    - **Status:** Hint added in M2c Task 1; area quantities deferred to M8a (the `Quantity` refactor).
+   - Re-run (merged, 2026-10-03): strain, hypotenuse and taper checks dropped to plain numbers (cable_clip, pipe_flange, pillow_block).
 12. **`fit()` takes only a catalog `Bearing`.** A wheel pressed onto an axle seat is the same fit as a bearing in a housing, but `fit(24*mm, "press")` does not exist. So the wheelset carries its own `press` parameter, which duplicates the project's `[fits]` press allowance that the fit coupon calibrates.
     - **Fix:** `fit(diameter, mode)` for a plain shaft or bore, reading the project's `[fits]`.
     - **Fixed** in M2b Task 8 fix round 1: `fit(24*mm, "press")` is the seat plus `[fits] press`, keyed on `fits` like the bearing form. The wheel bores use it, and the project's `[fits] press` is a placeholder until the M3a coupon calibrates it.
@@ -152,9 +153,11 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
     - **Fix:** catalog tables of standard dimensions, queryable by name.
     - **Status:** **Deferred** to Later (spec §10): catalog tables of standard dimensions (D-shafts, flanges, Gridfinity) need sourced data per family; standard values are taken from their documents meanwhile and named in the docstring.
     - **M2d Task 9:** the `working-to-a-standard` skill says how: each standard value a named constant with its source, the type named and modelled, the allowance on the mating side; its numbers give the common Gridfinity, NEMA 17, DIN rail, pipe and thread values (typical until checked).
+    - Re-run (merged, 2026-10-03): whether a press allowance applies to a D's flat (knob; see 118).
 33. **No text or engraving.** The hex organizer's pockets could not be labelled with their key sizes, so a task that reads "labelled by depth" is only satisfied by the graded depth.
     - **Fix:** a text sketch element and an engraved or embossed feature.
     - **Status:** **Deferred** to Later (spec §10; M7 in the roadmap, optional): text and engraving need a font's outlines in the sketch layer; a graded depth or a docstring label serves meanwhile.
+    - Re-run (merged, 2026-10-03): the hex organizer again, the run's one miss outside scope.
 34. **`Sketch.rect` has no corner radius, and no example showed a rounded section or a stepped loft.** The Gridfinity bin's square corners made its 41.5mm foot overrun a baseplate pocket by about 0.9mm per axis. A rounded section was expressible (`Sketch.path(...).fillet`, a ruled `Loft` through datum levels, a `Fillet` on a box edge), but nothing said so.
     - **Fix:** a rounded-section idiom and a Gridfinity-style stepped loft in the README, and "take every dimension from a standard, corner radii included" in the fdm guide. A `Sketch.rect(radius=)` is still a convenience to consider.
     - **Status:** fixed in M2c (commit 0b41afa); the re-run scored yes.
@@ -322,6 +325,7 @@ The 29 friction items of `round-3/SCORES.md` ("New friction"), in its order. Twe
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `aicad help frames` gives a point from a face's edge (`u = e - W/2`) with the worked joint.
 91. **No sliding-lid example**: the lid sized from its groove by hand (sliding_box-2).
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776) for the sizing: `making-joints` sizes a sliding lid from its grooves (width, length, thickness, height); `wood.sliding_lid` and a sliding-lid example are deferred to Later (the next wood-kit pass).
+    - Re-run (merged, 2026-10-03): the lid sized by hand again (sliding_box).
 92. **No lid-lip or groove heights in `making-joints`' `numbers.md`** (sliding_box-2).
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `making-joints`' `numbers.md` gives a sliding lid's groove height and a lift-off lid's lip depth (typical).
 93. **Sizing a bought-in board's holes**: nothing says what its mounting holes are sized from (enclosure-1).
@@ -350,3 +354,54 @@ The 29 friction items of `round-3/SCORES.md` ("New friction"), in its order. Twe
     - **Status:** fixed in M2d (post-loop).
 104. **No rule for a context part's load sign** (a plasterboard wall's front face holding brackets up, shelf_bracket-1).
     - **Status:** **Fixed** in M2d Task 8 (commit 6b0f776): `designing-an-object` and `mounting-and-bracing` give a context part's load (the force the object puts on it: a wall a bracket hangs on, `"down"`), or none.
+
+## 2026-10-03: M2d twelve-part re-run (docs/superpowers/practice/m2d/rerun)
+
+The scorer's de-duplicated friction (`rerun/SCORES.md`), with the three practice reports'. Four are merged into earlier entries: no `sqrt`, `tan` or areas on lengths (11), no text for the hex organizer's labels (33), standard values from memory for a D's flat (32), no `wood.sliding_lid` (91). 23 are numbered here. The run's verdict stands as scored; fixes made after it say so.
+
+105. **`arc_to(center=)`'s default direction is undocumented**: an inside arc came out the long way until `ccw=False` (wall_hook).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66): the features reference, the README and `arc_to`'s docstring say `center=` sweeps counterclockwise by default, so a clockwise arc about its centre comes out the long way, with the example and `ccw=False`; `radius=` always takes the short arc.
+106. **A face's (u, v) starts at its centroid**, not the middle of its outline: a seat landed 15mm low on a filleted silhouette and a hole 13mm off on an arm (pillow_block, shelf_bracket; a rim port moved with the bosses, enclosure).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66): `aicad help frames` opens with where a face's (u, v) starts, an L-plate's centroid against its bounding box, and the remedies (measure `...center` first, or a `Datum.frame` at a known point).
+107. **A structural option cannot be made by `-o`**: only `Length`, `Angle` and catalog params are overridable (`-o corner=finger` is `unknown-param`), and a feature sized to nothing is `no-effect` (shelf_bracket, pillow_block, picture_frame, sliding_box; see 55).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66) for the docs: `aicad compare`'s help, the MCP tool and `designing-an-object` say what `-o` overrides and that a different structure is a subclass in a second file, kept out of `parts/` when it cannot build. Overriding a plain class attribute is deferred with `bool`/`int` params (55).
+108. **`making-joints` said to cut a frame's rebate in each rail, which `wood.mitre` then refuses** ("not a box ... it has no half") (picture_frame).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66): `making-joints`' decisions mitre the plain rails first, then cut the rebate in all four with one `Tool` (`Cut(rail, by=self.opening)`), so it runs continuous round the corners.
+109. **The base-shelf skirt rule read "10 to 20mm"**: a user's 100mm base height forces a 78mm skirt (bookshelf).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66): "at least 10mm (typical)" in `making-joints`' item, table, `numbers.md` and decisions, which say a taller skirt only adds material under the housing.
+110. **No worked setups paragraph in `machining-parts`**: one describes a clamping that blocks its own cuts (pillow_block, the scorer).
+    - **Status:** **Fixed** in M2d Task 9 (commit de1aa66): `machining-parts`' decisions work a pillow block's two setups (faces clamped, the datum, why no cut runs through a clamp), and step 1 points to it.
+111. **The Gridfinity stacking lip's steps were listed in reverse, and its place not given**: the lip's upright at the foot's inset, so stacked bins nest with no clearance (gridfinity_bin: the run's miss).
+    - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1): `working-to-a-standard`'s `numbers.md` and decisions give the lip from its sharp top edge on the wall's outside face, inward and down, 1.9mm at 45deg, 1.8mm upright, 0.7mm at 45deg, its upright 0.25mm outside the foot's, from gridfinity-rebuilt's `STACKING_LIP_LINE`. A two-foot example is deferred with the catalog tables (32).
+112. **No weld-neck hub sizes**: the skill's table said the hub was in `numbers.md`, which had none, so the hub came from memory, wrong (pipe_flange: the run's miss).
+    - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1): an EN 1092-1 type 11 PN16 hub table (N1, S, H2, H3, R for DN15 to DN50) with its sources; the skill's table says ASME's hub is not tabled.
+113. **Nothing measures an unbroken outside edge on a cnc part**, and `machining-parts/edges` did not name a turned part's raised face (pipe_flange: the run's miss).
+    - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1) for the item: `edges` names a turned part's rim, raised face and bore mouths. A cnc lint for sharp outside edges is deferred to M3a (process profiles: the cnc lints read the process's tooling and edge-break settings).
+114. **A profile left without `.on()` fails only later**, as a chamfer error on the misplaced solid (wall_hook; see 88 for a cut).
+    - **Status:** **Deferred** to Later: a profile on the part's origin plane is valid and often meant, so a warning would misfire; `bbox` finds it, and 88's message covers the cut case.
+115. **`feature-failed chamfer` names no edge, and one chamfer per statement** (a list is `bad-feature-args`) (cable_clip, pillow_block).
+    - **Status:** **Deferred** to Later: OpenCascade's fillet builder reports the failure for the whole set, so naming the edge needs a retry per edge, a cost on every failed build; one attribute per chamfer keeps each named in the tree.
+116. **No PETG strain allowance and no `[sls]` minimum wall** in the numbers (cable_clip, shelf_bracket; see 87).
+    - **Status:** **Deferred** to M3a (process profiles: material and process data with sources, where a strain allowance and an sls wall belong); the agent states a typical value and its source in a `check()` meanwhile.
+117. **Different-sized holes in a loop need `self.add(...)`** (hex_organizer).
+    - **Status:** **Deferred** to M6a (the hole vocabulary, where a hole set of several sizes belongs); `self.add` with a name per size works meanwhile.
+118. **Whether a press allowance applies to a D's flat** (knob; see 32).
+    - **Status:** **Deferred** to Later (catalog tables of standard dimensions, 32): a D-shaft's flat tolerance is on the maker's drawing; `fit()` gives the allowance and the agent states which sizes take it.
+119. **Whether `examples/knob`'s radius is the barrel or the overall** (knob).
+    - **Status:** **Fixed** in M2d Task 9 (the re-run's report commit): the param's comment says it is the barrel's, the ribs standing 1mm proud.
+120. **No weld-prep bevel feature, and no M12 in the catalog** (pipe_flange: a 37.5deg bevel drawn into the half-section; a custom `Bolt` for the 14mm hole).
+    - **Status:** **Deferred** to M7a (fastener families: M6 to M16 bolts with their clearances); the bevel to Later (an edge chamfer at a stated angle and root face); drawing it into the half-section serves meanwhile.
+121. **No `gap()` to the wall of a cut made in an assembly**: its faces include the floor (picture_frame).
+    - **Status:** **Deferred** to Later: a cut's faces by direction (`cut_by[opening].face("-y")`) is a new reference kind, which needs §8.8's tests and fuzzing; `bbox` and `no_interference` state it meanwhile.
+122. **`load-unsupported` misfires on a line contact** (a keyhole's round shank on a flat end), **and an assembly cannot `allow` on a child's port** (picture_frame).
+    - **Status:** **Deferred** to M8b (load cases: contact found by distance, not area); a child's port in `allow(on=)` to Later (the allow scope rule); the child's own `allow(on=)`, with its reason, serves meanwhile.
+123. **`wood.finger_joint` refuses boards of different heights**, so a finger-jointed sliding box cannot be written (sliding_box; see 91).
+    - **Status:** **Deferred** to Later (the next wood-kit pass, with dovetails and `wood.sliding_lid`): fingers on a lowered front need a stopped joint; a rebate is plywood's convention anyway.
+124. **`measure` refuses `.center` and `.diameter` on a feature and a part-pattern instance, and `.count` on a feature pattern** (bookshelf, enclosure, knob; the scorer).
+    - **Status:** **Deferred** to Later: a feature's or instance's centre is a new reference kind (§8.8's tests); a face's `.center` and `bbox()` of the feature serve meanwhile.
+125. **A lid's screw positions need two lists and a turned flag**: u runs opposite ways on the plate and the lip (enclosure).
+    - **Status:** **Deferred** to M7a (`fasten()`: screws placed from the hole pattern they fasten, on both parts at once).
+126. **No in-plane distance** (a boss to a board's edge) (enclosure).
+    - **Status:** **Deferred** to Later: a distance projected onto a plane is a new measure; two `bbox` readings serve meanwhile.
+127. **No flush-socket example in `housing-electronics`** (enclosure: the socket flush with the board's edge, reached by a counterbore).
+    - **Status:** **Deferred** to M3 (the guides' removal, when the skills' examples are reworked); the skill's steps give the counterbore and `Plug(counterbore=)` meanwhile.

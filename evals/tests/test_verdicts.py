@@ -467,7 +467,7 @@ def test_a_symlink_that_leaves_the_project_is_never_followed(aicad, project, tmp
     inside = project / "parts" / "inside.py"
     inside.symlink_to(project / "parts" / "plate.py")  # a symlink within the project is fine
     try:
-        for target in ("parts/link.py", "elsewhere/parts/plate.py"):
+        for target in ("parts/link.py", "parts/link.py:Plate", "elsewhere/parts/plate.py"):
             entry = {"args": ["measure", target, "bbox(plate)"], "saw": "size (120mm, 40mm, 4mm)"}
             item = rerun(one([entry]), aicad, project)["items"][0]
             assert item["reproduced"] is False, target

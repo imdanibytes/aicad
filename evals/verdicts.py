@@ -228,10 +228,13 @@ def _escapes(project: Path, args: list[str]) -> str | None:
     for arg in args[1:]:
         if arg.startswith("-"):
             continue
-        path = Path(project) / arg
+        # a target may name its class, `parts/plate.py:Plate`: check the file part too
+        file_part = re.sub(r":[A-Za-z_]\w*$", "", arg)
         try:
-            if os.path.lexists(path) and not path.resolve().is_relative_to(root):
-                return arg
+            for candidate in {arg, file_part}:
+                path = Path(project) / candidate
+                if os.path.lexists(path) and not path.resolve().is_relative_to(root):
+                    return arg
         except (OSError, RuntimeError, ValueError):
             return arg
     return None

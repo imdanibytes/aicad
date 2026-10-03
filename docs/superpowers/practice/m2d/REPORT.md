@@ -40,3 +40,7 @@ What the loop did show: every miss in every round was fixed in the next round wh
 ## Friction
 
 The rounds named 17 + 26 + 29 friction items; rounds 1 and 2 are numbered into `../../friction-log.md` (45–85); round 3's are in `round-3/SCORES.md` and go to Task 8.
+
+## Note added after the loop (2026-10-03)
+
+The `load-unstated` lint added after the loop (commit d2c5743) fires on round 3's enclosure-2, as intended, and also on **round 1's two enclosures**, which round 1's scorer marked yes: they too state no load where the board sits on its standoffs. Round 1 was scored before round 2's ruling on loads (a part carried on a hole-pattern port states its load on a face port at the same interface). Under that later ruling round 1 would have scored 6 of 10, not 8. The verdict above (criterion 1 not met) does not change; the recorded scores are left as their scorers wrote them.

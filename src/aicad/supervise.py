@@ -625,8 +625,9 @@ def _report(diagnostic, *, command: str, target: str, root, json_out: bool, trac
     from aicad.replies import build_summary, test_dir
 
     root = test_dir(root) if command == "test" else project_root(root, target)
-    result = synthetic_reply(diagnostic, root, target)["result"]
-    error = {"code": diagnostic.code, "message": f"{diagnostic.path}: {diagnostic.message}"}
+    if json_out or trace is not None:
+        result = synthetic_reply(diagnostic, root, target)["result"]
+        error = {"code": diagnostic.code, "message": f"{diagnostic.path}: {diagnostic.message}"}
     if not json_out:
         print(format_result(_Result(diagnostic), root=root))
     else:
@@ -639,8 +640,11 @@ def _report(diagnostic, *, command: str, target: str, root, json_out: bool, trac
         print(json.dumps(out, ensure_ascii=False))
     sys.stdout.flush()
     if trace is not None:
-        out = None if command == "build" else (
-            {"schema": SCHEMA, "error": error} if command == "test" else
-            {"schema": SCHEMA, "error": error, "build": build_summary(result)})
-        trace.attach(result=None if command == "test" else result, out=out)
+        try:
+            out = None if command == "build" else (
+                {"schema": SCHEMA, "error": error} if command == "test" else
+                {"schema": SCHEMA, "error": error, "build": build_summary(result)})
+            trace.attach(result=None if command == "test" else result, out=out, root=root)
+        except Exception:  # builtin-ok: the trace is never an error of the command (1e spec §2)
+            pass
         trace.finish(exit_code)

@@ -277,3 +277,30 @@ def test_a_build_the_parent_stopped_or_saw_crash_has_one_record(project, tmp_pat
     [record] = records(log)
     assert (record["command"], record["ok"], record["exit"]) == ("build", False, done.returncode)
     assert [d["code"] for d in record["diagnostics"]] == [code]
+    assert record["root"] == str(project.resolve())  # the parent's record names the project, as the child's does
+    assert record["source_hash"] == trace.source_hash(project) and record["source_hash"] is not None
+
+
+def test_nothing_is_computed_for_the_trace_when_it_is_unset(project, monkeypatch):
+    from aicad._build import BuildResult
+
+    calls = []
+    real = BuildResult.to_dict
+    monkeypatch.setattr(BuildResult, "to_dict", lambda self, *a, **k: calls.append(1) or real(self, *a, **k))
+    assert main(["measure", "parts/plate.py", "plate.volume"]) == 0
+    assert main(["inspect", "parts/plate.py"]) == 0
+    assert calls == []
+    monkeypatch.setenv(trace.ENV, str(project / "t.jsonl"))
+    assert main(["measure", "parts/plate.py", "plate.volume"]) == 0
+    assert calls  # traced: the record needs the build's facts
+
+
+def test_a_trace_side_failure_is_not_an_error(project, tmp_path, monkeypatch):
+    from aicad import cli
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setenv(trace.ENV, str(tmp_path / "trace.jsonl"))
+    monkeypatch.setattr(cli, "test_dir", boom)
+    assert cli._trace_call(cli.parser().parse_args(["test", "."])) is None

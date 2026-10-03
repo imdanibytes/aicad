@@ -285,12 +285,20 @@ class AicadTools:
         """`_answer`, traced (`aicad.trace`, when `AICAD_TRACE` is set)."""
         call = None
         if trace.enabled():  # unset: nothing is computed
-            call = trace.start("mcp", action, _trace_target(action, params, file), params.get("overrides"),
-                               _trace_root(action, params, root, file))
+            try:
+                call = trace.start("mcp", action, _trace_target(action, params, file), params.get("overrides"),
+                                   _trace_root(action, params, root, file))
+            except Exception:  # builtin-ok: the trace is never an error of the call (1e spec §2)
+                call = None
         reply, internal = await self._answer(action, params, file, root, timeout_scale)
         if call is not None:
-            call.attach(result=reply.get("result"), out=reply.get("action"))
-            call.finish(trace.exit_code(action, reply.get("result"), reply.get("action")))
+            try:
+                call.attach(result=reply.get("result"), out=reply.get("action"))
+                code = trace.exit_code(action, reply.get("result"), reply.get("action"))
+            except Exception:  # builtin-ok: as above
+                pass
+            else:
+                call.finish(code)
         return reply, internal
 
     async def _answer(self, action: str, params: dict, file: str | None, root: str | None,

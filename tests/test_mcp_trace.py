@@ -119,3 +119,16 @@ def test_an_unknown_skill_is_not_traced(tools, project, tmp_path, monkeypatch):
     with pytest.raises(Exception):  # builtin-ok: the SDK's resource error
         anyio.run(create_server(tools).read_resource, "aicad://skills/no-such-skill")
     assert not log.exists()
+
+
+@pytest.mark.parametrize("broken", ["exit_code", "start"])
+def test_a_trace_side_failure_is_not_an_mcp_error(tools, project, tmp_path, monkeypatch, broken):
+    def boom(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    log = tmp_path / "mcp.jsonl"
+    monkeypatch.setenv(trace.ENV, str(log))
+    monkeypatch.setattr(trace, broken, boom)
+    result = anyio.run(partial(tools.build, "parts/plate.py"))
+    assert not result.is_error and result.structured_content["ok"] is True
+    assert not log.exists()

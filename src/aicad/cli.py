@@ -182,7 +182,8 @@ def _build(args, name: str, **extra):
         return 2
     result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug)
     out = run(action, result, params)
-    _attach(args, result=result.to_dict(), out=out, root=root)
+    if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
+        _attach(args, result=result.to_dict(), out=out, root=root)
     return result, out, root, params
 
 
@@ -206,18 +207,21 @@ def _trace_call(args):
     if not trace.enabled():
         return None
     command = args.command
-    if command == "test":
-        target = str(test_dir(args.dir))
-    elif command == "compare":
-        files = list(args.files) + [o.file for o in args.option]
-        target = files[0] if files else ""
-    elif command == "catalog":
-        target = args.query
-    elif command == "skill":
-        target = trace.skill_target(args.name, args.file, args.example)
-    else:
-        target = getattr(args, "target", "")
-    return trace.start("cli", command, target, dict(getattr(args, "override", None) or ()))
+    try:
+        if command == "test":
+            target = str(test_dir(args.dir))
+        elif command == "compare":
+            files = list(args.files) + [o.file for o in args.option]
+            target = files[0] if files else ""
+        elif command == "catalog":
+            target = args.query
+        elif command == "skill":
+            target = trace.skill_target(args.name, args.file, args.example)
+        else:
+            target = getattr(args, "target", "")
+        return trace.start("cli", command, target, dict(getattr(args, "override", None) or ()))
+    except Exception:  # builtin-ok: the trace is never an error of the command (1e spec §2)
+        return None
 
 
 def _attach(args, **reply) -> None:

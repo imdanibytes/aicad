@@ -478,6 +478,53 @@ def test_42_thin_wall_is_allowed_on_the_lip_only():
     assert thin and all(d.suppressed_reason for d in thin)
 
 
+def _flush_lipped(declare, front: float = 1.0):
+    """A 40 x 40 x 20mm box with a 34 x 36mm pocket moved toward -y so the
+    front wall is `front` mm (the others 3mm), and a 0.6mm lip on the front
+    wall's top, flush with the pocket's inner face (the two faces merge)."""
+    from aicad import Extrude, Sketch, min_wall
+
+    class Tray(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(40 * mm, 40 * mm, 20 * mm)
+            self.pocket = Extrude(Sketch.rect(34 * mm, 36 * mm).on(self.body.top, offset=(0 * mm, (front - 2) * mm)),
+                                  15 * mm, cut=True)
+            self.lip = Extrude(Sketch.rect(34 * mm, 0.6 * mm).on(self.body.top, offset=(0 * mm, (front - 20.3) * mm)),
+                               3 * mm)
+            self.allow("thin-wall", on=self.lip, reason="the standard's 0.6mm lip")
+
+        def checks(self):
+            yield from declare(self, min_wall)
+
+    return build(Tray())
+
+
+def test_42_a_lip_flush_with_a_wall_does_not_take_the_wall_from_min_wall():
+    result = _flush_lipped(lambda self, min_wall: [min_wall(2 * mm), min_wall(0.5 * mm, on=self.lip, name="lip")])
+    checks = {c.name: c for c in result.checks}
+    assert checks["min_wall"].status == "fail", checks["min_wall"].message
+    assert checks["min_wall"].measured.value == pytest.approx(1.0)
+    assert checks["lip"].status == "pass" and checks["lip"].measured.value == pytest.approx(0.6)
+
+
+def test_42_the_lips_own_thin_wall_stays_with_min_wall_on():
+    result = _flush_lipped(lambda self, min_wall: [min_wall(0.9 * mm), min_wall(0.7 * mm, on=self.lip, name="lip")])
+    checks = {c.name: c for c in result.checks}
+    assert checks["min_wall"].status == "pass", checks["min_wall"].message
+    assert checks["min_wall"].measured.value == pytest.approx(1.0)
+    assert checks["lip"].status == "fail" and checks["lip"].measured.value == pytest.approx(0.6)
+
+
+def test_42_thin_wall_allowed_on_a_flush_lip_keeps_the_walls_own_warning():
+    """`allow("thin-wall", on=self.lip)` reads the same walls as
+    `min_wall(on=self.lip)`: the lip's, not the 1mm wall it stands on."""
+    result = _flush_lipped(lambda self, min_wall: [], front=0.7)  # under the default 0.8mm min_wall
+    thin = {round(d.measured.value, 6): bool(d.suppressed_reason) for d in result.diagnostics if d.code == "thin-wall"}
+    assert thin == {0.6: True, 0.7: False}
+
+
 def test_42_min_wall_on_takes_a_feature():
     from aicad import min_wall
     from aicad.core.graph import ModelError

@@ -94,7 +94,7 @@ class Declaration:
 @dataclass(frozen=True)
 class MinWall(Declaration):
     t: Quantity | None = None  # None: the profile's min_wall
-    # a feature, pattern instance or face ref of the part: only walls with a face of it (M2d Task 8)
+    # a feature, pattern instance or face ref of the part: only walls both of whose faces are its (M2d Task 8)
     on: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
@@ -189,12 +189,16 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
     the `thin-wall` lint.
 
-    `on` (M2d Task 8: friction 42) narrows it to the walls with a face of
-    one feature, pattern instance or face ref of this part: a standard's
-    deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`. A plain
-    `min_wall()` of the same part then leaves those walls to it. The
-    `thin-wall` lint narrows the same way: `self.allow("thin-wall",
-    on=self.lip, reason=...)`."""
+    `on` (M2d Task 8: friction 42) narrows it to the walls both of whose
+    faces are one feature's, pattern instance's or face ref's of this part
+    (each face read by the feature latest in the timeline among its tags):
+    a standard's deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`.
+    A plain `min_wall()` of the same part then leaves those walls to it. A
+    lip stood flush on a wall's inner face merges with that face, yet the
+    wall under it (the body's outer face to the merged face) is not the
+    lip's and stays with the plain check. The `thin-wall` lint narrows the
+    same way, wall for wall: `self.allow("thin-wall", on=self.lip,
+    reason=...)`."""
     source = caller_source()
     if t is not None:
         require(t, "length", "min_wall t", source)

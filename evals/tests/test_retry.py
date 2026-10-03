@@ -8,7 +8,7 @@ import shutil
 import pytest
 
 from evals import __main__ as cli
-from evals import model, report, runner, tasks
+from evals import gates, model, report, runner, scoring, tasks
 from evals.model import FAILED, HarnessError, Manifest, session_dir
 
 from .test_report import BASELINE, FIXTURES, edit_json, results
@@ -93,18 +93,32 @@ def test_a_retry_keeps_the_first_attempt_and_plans_the_session_again(runs, check
     assert (dest / "project" / "parts" / "plate.py").exists()  # the first attempt is untouched
 
 
-def test_a_second_retry_keeps_the_second_attempt_beside_the_first(runs, checkout, task_root):
+def test_a_session_is_retried_at_most_once_and_a_second_failure_stands(runs, checkout, task_root):
     manifest, rd = prepared_run(runs, checkout, task_root)
     fail(manifest, rd, calls=3)
     runner.retry(manifest, rd, "plate-1", cause="api-error", reason="a 529 from the service")
     runner.prepare(manifest, rd, task_root=task_root, session="plate-1")
     fail(manifest, rd, calls=1, cause="the harness lost the agent")
-    runner.retry(manifest, rd, "plate-1", cause="harness-error", reason="the dispatcher restarted")
-    sdir = session_dir(rd, "plate-1")
-    assert (sdir / "attempts" / "1" / "project" / "parts" / "plate.py").read_text() == "# attempt 1\n"
-    assert (sdir / "attempts" / "2" / "project" / "parts" / "plate.py").read_text() == "# attempt 2\n"
-    history = manifest.entry("plate-1").history
-    assert [(h["attempt"], h["cause"], h["calls"]) for h in history] == [(1, "api-error", 3), (2, "harness-error", 1)]
+    for cause in ("harness-error", "api-error", "no-aicad-call"):
+        with pytest.raises(HarnessError, match="at most once"):
+            runner.retry(manifest, rd, "plate-1", cause=cause, reason="again")
+    assert manifest.entry("plate-1").state == FAILED  # it stays failed: nothing moved
+    assert (session_dir(rd, "plate-1") / "project" / "parts" / "plate.py").read_text() == "# attempt 2\n"
+    assert [h["attempt"] for h in manifest.entry("plate-1").history] == [1]
+
+
+def test_a_recollection_is_not_a_retry_and_attempt_numbers_continue(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", report="first", tokens=1, tool_uses=1, wall_ms=1)
+    runner.collect(manifest, rd, "plate-1", report="second", tokens=2, tool_uses=2, wall_ms=2, force=True)
+    fail_after = session_dir(rd, "plate-1")
+    (fail_after / "trace.jsonl").write_text("")
+    runner.collect(manifest, rd, "plate-1", failed="then it crashed", tokens=None, tool_uses=None, wall_ms=None,
+                   force=True)
+    runner.retry(manifest, rd, "plate-1", cause="no-aicad-call", reason="it died on its first message")
+    assert [(h["attempt"], h["kind"]) for h in manifest.entry("plate-1").history] == [
+        (1, "recollect"), (2, "recollect"), (3, "retry")]
+    assert (fail_after / "attempts" / "3").is_dir()
 
 
 def test_a_crash_before_the_first_call_needs_an_empty_trace(runs, checkout, task_root):
@@ -182,3 +196,95 @@ def test_the_report_lists_every_kept_attempt_with_its_cause(tmp_path):
     text = report.report_text(out)
     assert "plate_wider-2 attempt 1: retry, cause api-error: a 529 from the service (0 aicad call(s)" in text
     assert results(BASELINE)["reruns"] == []  # the canned run has none
+
+
+# -- the guards --------------------------------------------------------------------------------------------
+
+def aicad_failure(**changes) -> str:
+    return json.dumps({"trace": 1, "command": "build", "target": "parts/plate.py", "source_hash": "sha256:a",
+                       "error": None, "diagnostics": [], **changes})
+
+
+@pytest.mark.parametrize("record", [
+    {"error": "kernel-crash"}, {"error": "kernel-timeout"}, {"error": "worker-exit"},
+    {"diagnostics": [{"code": "thin-wall", "level": "warning", "path": "P", "allowed": False},
+                     {"code": "kernel-crash", "level": "error", "path": "P", "allowed": False}]},
+    {"diagnostics": [{"code": "worker-exit", "level": "error", "path": "P", "allowed": True}]}])
+@pytest.mark.parametrize("cause", ["api-error", "harness-error"])
+def test_a_trace_with_an_aicad_failure_is_never_retried(runs, checkout, task_root, record, cause):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    fail(manifest, rd, calls=1)
+    trace = session_dir(rd, "plate-1") / "trace.jsonl"
+    trace.write_text(RECORD + "\n" + aicad_failure(**record) + "\n")
+    with pytest.raises(HarnessError, match="call 2 of its trace is an aicad failure"):
+        runner.retry(manifest, rd, "plate-1", cause=cause, reason="the service failed")
+    assert manifest.entry("plate-1").state == FAILED and manifest.entry("plate-1").history == []
+    assert (session_dir(rd, "plate-1") / "project").is_dir()  # nothing moved
+
+
+def test_other_codes_and_errors_in_the_trace_do_not_block_a_retry(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    fail(manifest, rd, calls=0)
+    (session_dir(rd, "plate-1") / "trace.jsonl").write_text(
+        aicad_failure(error="bad-request", diagnostics=[{"code": "thin-wall", "level": "warning"}]) + "\n")
+    runner.retry(manifest, rd, "plate-1", cause="api-error", reason="a 529 from the service")
+    assert manifest.entry("plate-1").state == "planned"
+
+
+def test_no_aicad_call_needs_a_trace_that_exists_and_is_empty(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    sdir = session_dir(rd, "plate-1")
+    assert (sdir / "trace.jsonl").read_text() == ""  # `prepare` makes it, empty
+    fail(manifest, rd, calls=0)
+    (sdir / "trace.jsonl").unlink()  # missing: the agent may have bypassed bin/aicad
+    with pytest.raises(HarnessError, match="does not exist.*bypassed"):
+        runner.retry(manifest, rd, "plate-1", cause="no-aicad-call", reason="it died on its first message")
+    (sdir / "trace.jsonl").write_text("not a record\n")  # not empty either
+    with pytest.raises(HarnessError, match="aicad call"):
+        runner.retry(manifest, rd, "plate-1", cause="no-aicad-call", reason="it died on its first message")
+    assert manifest.entry("plate-1").state == FAILED
+    (sdir / "trace.jsonl").write_text("")
+    runner.retry(manifest, rd, "plate-1", cause="no-aicad-call", reason="it died on its first message")
+    assert manifest.entry("plate-1").state == "planned"
+
+
+def test_a_session_that_never_called_aicad_is_noted_at_collection(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", report="x", tokens=1, tool_uses=1, wall_ms=1)
+    notes = runner.collection_notes(rd, "plate-1", tasks.find_task("held-out/plate", task_root))
+    assert any("trace.jsonl is empty" in n for n in notes)
+
+
+def test_attempts_are_evidence_and_never_reach_the_figures(tmp_path):
+    runs = tmp_path / "runs"
+    shutil.copytree(FIXTURES, runs)
+    before = results(BASELINE, runs)
+    manifest = Manifest.load(runs / BASELINE / "manifest.json")
+    for session in ("plate-2", "plate_wider-2"):  # a scored session and a failed one
+        stale = session_dir(runs / BASELINE, session) / "attempts" / "1"
+        (stale / "verdicts").mkdir(parents=True)
+        # everything contradicts the live files: a failed gate, all-no verdicts, other usage and a regressing trace
+        (stale / "gates.json").write_text(json.dumps({"gates": 1, "passed": False, "keeps": {}, "strict": None,
+                                                      "build": {"passed": False}, "test": {"passed": False}}))
+        (stale / "verdicts" / "primary.json").write_text(json.dumps({"verdict": 1, "packet": "b", "scorer": "primary",
+                                                                     "items": []}))
+        (stale / "usage.json").write_text(json.dumps({"tokens": 1, "tool_uses": 1, "wall_ms": 1}))
+        (stale / "trace.jsonl").write_text(aicad_failure(error="kernel-crash") + "\n")
+        (stale / "report.md").write_text("## Check items\n\n- `designing-an-object/intake`: **does not hold**.\n")
+    assert results(BASELINE, runs) == before
+    for entry in manifest.sessions:
+        if entry.state == "scored":
+            assert scoring.final_items(runs / BASELINE, entry) == scoring.final_items(FIXTURES / BASELINE, entry)
+    assert scoring.double_scored(manifest, runs / BASELINE) == scoring.double_scored(manifest, FIXTURES / BASELINE)
+    assert gates.run_gates(manifest, runs / BASELINE, task_root=None, session=None) == []  # none is `ran`
+
+
+def test_the_report_counts_the_runs_retries(tmp_path):
+    runs = tmp_path / "runs"
+    shutil.copytree(FIXTURES, runs)
+    assert "- Retries: 0" in report.report_text(results(BASELINE))
+    retry = {"attempt": 1, "kind": "retry", "state": "failed", "failure": "x", "cause": "api-error",
+             "reason": "a 529", "calls": 0, "archived": []}
+    recollect = {**retry, "attempt": 2, "kind": "recollect", "cause": None}
+    edit_json(runs / BASELINE / "manifest.json", lambda d: d["sessions"][3].update(history=[retry, recollect]))
+    assert "- Retries: 1 (a failed session is run again at most once" in report.report_text(results(BASELINE, runs))

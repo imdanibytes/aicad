@@ -589,7 +589,9 @@ def report_text(results: dict, against: dict | None = None, *, found: dict | Non
     out += [f"- Arm: {results['arm']}", f"- Commit: {results['commit']}",
             f"- Models: agent {results['agent_model']}, scorer {results['scorer_model']}",
             f"- Sessions: {len(sessions) + results['unscored']} ({results['scored']} scored, {results['failed']} "
-            f"failed, {results['unscored']} not yet scored)", ""]
+            f"failed, {results['unscored']} not yet scored)",
+            f"- Retries: {sum(1 for r in results.get('reruns', ()) if r['kind'] == 'retry')} (a failed session is "
+            f"run again at most once, for an infrastructure cause only)", ""]
     if results["unscored"]:
         out += [f"{_plural(results['unscored'], 'session')} not yet scored, left out of every figure: "
                 f"{', '.join(results['unscored_sessions'])}.", ""]

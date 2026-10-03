@@ -186,6 +186,7 @@ def prepare(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, s
         else:
             project.mkdir()
         write_wrapper(sdir / "bin" / "aicad", manifest.aicad, sdir / "trace.jsonl")
+        (sdir / "trace.jsonl").write_text("", encoding="utf-8")  # empty: a session that never calls aicad leaves it so
         brief = render_brief(text, {
             "session": entry.id, "project": str(project), "task": str(sdir / "task.md"),
             "aicad": str(sdir / "bin" / "aicad"), "checkout": checkout, "main": task.main,
@@ -245,6 +246,10 @@ RETRY_CAUSES = {"api-error": "the agent service failed (an API error, a rate lim
                 "harness-error": "the harness or the dispatcher failed (the agent never got its brief, or a "
                                  "tool of the controller broke)",
                 "no-aicad-call": "the session crashed before its first aicad call (its trace is empty)"}
+# The codes aicad gives a failure that is its own: the worker or the kernel died or hung (copied from
+# src/aicad/client.py: the harness never imports aicad). A trace record with one of these, as its `error` or as a
+# diagnostic's code, shows an aicad-caused failure, which is never re-rolled by a retry.
+AICAD_FAILURES = ("kernel-crash", "kernel-timeout", "worker-exit")
 _ATTEMPT_FILES = ("project", "report.md", "usage.json", "trace.jsonl", "gates.json", "gates", "verdicts",
                   "rulings.json")
 
@@ -295,11 +300,28 @@ def retry(manifest: Manifest, run_dir: Path, session: str, *, cause: str, reason
                            + ". A crash or hang caused by aicad stays a failure.")
     if not reason or not reason.strip():
         raise HarnessError("a re-run needs its --reason: what happened, in words")
-    calls = len(read_trace(session_dir(run_dir, session) / "trace.jsonl").records)
-    if cause == "no-aicad-call" and calls:
-        raise HarnessError(f"session {session}: the trace shows {calls} aicad call(s), so the session did not crash "
-                           f"before its first: a crash after it may be aicad's, and stays a failure (use "
-                           f"api-error or harness-error if the cause really was the service or the harness)")
+    if any(h.get("kind") == "retry" for h in entry.history):
+        raise HarnessError(f"session {session} has already been retried once ({next(h for h in entry.history if h.get('kind') == 'retry').get('cause')}): a "
+                           f"session is run again at most once, so a second failure stands")
+    trace = session_dir(run_dir, session) / "trace.jsonl"
+    log = read_trace(trace)
+    calls = len(log.records)
+    for number, record in enumerate(log.records, 1):
+        codes = [c for c in [record.get("error"), *[d.get("code") for d in record.get("diagnostics") or ()
+                                                    if isinstance(d, dict)]] if c in AICAD_FAILURES]
+        if codes:
+            raise HarnessError(f"session {session}: call {number} of its trace is an aicad failure ({codes[0]}): "
+                               f"a crash or hang that aicad caused stays a failure and is never retried")
+    if cause == "no-aicad-call":
+        if not trace.is_file():
+            raise HarnessError(f"session {session}: trace.jsonl does not exist, so nothing shows the session never "
+                               f"called aicad (it may have bypassed bin/aicad); `prepare` makes an empty one for "
+                               f"each session, and only an empty one counts")
+        if calls or log.bad_lines:
+            raise HarnessError(f"session {session}: the trace shows {calls or log.bad_lines} aicad call(s), so the "
+                               f"session did not crash before its first: a crash after it may be aicad's, and stays "
+                               f"a failure (use api-error or harness-error if the cause really was the service or "
+                               f"the harness)")
     dest = archive(manifest, run_dir, entry, kind="retry", files=_ATTEMPT_FILES, move=True, cause=cause,
                    reason=reason.strip())
     if dest is None:  # nothing was on disk: still record the retry
@@ -321,8 +343,10 @@ def collection_notes(run_dir: Path, session: str, task: Task) -> list[str]:
     for needed in ("project.toml", task.main):
         if not (sdir / "project" / needed).is_file():
             notes.append(f"{session}: project/{needed} is missing (the session will fail its gates)")
-    if not (sdir / "trace.jsonl").is_file():
-        notes.append(f"{session}: trace.jsonl is missing (no aicad call was recorded)")
+    trace = sdir / "trace.jsonl"
+    if not trace.is_file() or trace.stat().st_size == 0:
+        notes.append(f"{session}: trace.jsonl is {'missing' if not trace.is_file() else 'empty'} (no aicad call "
+                     f"was recorded)")
     return notes
 
 

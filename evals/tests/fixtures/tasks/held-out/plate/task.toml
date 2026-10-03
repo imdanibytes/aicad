@@ -1,0 +1,5 @@
+id = "plate"
+set = "held-out"
+title = "A mounting plate"
+main = "parts/plate.py"
+processes = ["fdm"]

@@ -33,8 +33,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/aicad"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/evals"]
+
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "evals/tests"]
+pythonpath = ["."]
 # `crash` tests deliberately segfault a worker subprocess (a known OCCT
 # crash). The worker exits quietly on a fatal signal (no macOS crash report
 # or dialog), so they run with the suite; `-m crash` selects just them.

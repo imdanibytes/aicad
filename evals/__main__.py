@@ -1,0 +1,158 @@
+"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status. Every command prints a short
+report and exits 1 on a HarnessError (or a TaskError) with its message on stderr."""
+import argparse
+import datetime
+import json
+import sys
+from pathlib import Path
+
+from evals import gates, model, runner, tasks
+from evals.model import STATES, HarnessError, Manifest
+
+
+def _csv(text: str) -> list[str]:
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def _load(run: str) -> tuple[Manifest, Path]:
+    rd = model.run_dir(run, model.RUNS)
+    path = rd / "manifest.json"
+    if not path.is_file():
+        raise HarnessError(f"no run {run!r}: {path} does not exist (plan it first)")
+    return Manifest.load(path), rd
+
+
+def _plan(args) -> int:
+    manifest = runner.plan(
+        sets=_csv(args.set), arm=args.arm, attempts=args.attempts, tasks=_csv(args.tasks) if args.tasks else None,
+        checkout=Path(args.checkout) if args.checkout else model.REPO,
+        date=args.date or datetime.date.today().isoformat(), agent_model=args.agent_model,
+        scorer_model=args.scorer_model, runs=model.RUNS, task_root=tasks.TASKS_DIR)
+    print(f"run {manifest.run}: {len(manifest.sessions)} sessions, checkout {manifest.checkout} "
+          f"at {manifest.commit[:10]}")
+    print(f"  {_counts(manifest)}")
+    return 0
+
+
+def _counts(manifest: Manifest) -> str:
+    counts = runner.status(manifest)
+    return ", ".join(f"{state}: {counts[state]}" for state in STATES if state in counts) or "no sessions"
+
+
+def _prepare(args) -> int:
+    manifest, rd = _load(args.run)
+    prompts = runner.prepare(manifest, rd, task_root=tasks.TASKS_DIR, session=args.session)
+    for session, prompt in prompts:
+        print(f"== {session}")
+        print(prompt)
+    if not prompts:
+        print(f"nothing to prepare in {manifest.run}: {_counts(manifest)}", file=sys.stderr)
+    return 0
+
+
+def _collect(args) -> int:
+    manifest, rd = _load(args.run)
+    entry = manifest.entry(args.session)
+    try:
+        report = Path(args.report).read_text(encoding="utf-8")
+    except OSError as error:
+        raise HarnessError(f"{args.report}: cannot read the report ({error.strerror})") from None
+    before = entry.state
+    runner.collect(manifest, rd, args.session, report=report, tokens=args.tokens, tool_uses=args.tool_uses,
+                   wall_ms=args.wall_ms)
+    if before != entry.state:
+        print(f"collected {args.session}: {args.tokens} tokens, {args.tool_uses} tool uses, {args.wall_ms}ms")
+        task = tasks.find_task(entry.task, tasks.TASKS_DIR)
+        for note in runner.collection_notes(rd, args.session, task):
+            print(f"note: {note}")
+    else:
+        print(f"{args.session} is already {entry.state}: its first collection stands")
+    return 0
+
+
+def _gate(args) -> int:
+    manifest, rd = _load(args.run)
+    gated = gates.run_gates(manifest, rd, task_root=tasks.TASKS_DIR, session=args.session, force=args.force)
+    for session in gated:
+        print(_gate_line(rd, session))
+    if not gated:
+        print(f"nothing to gate in {manifest.run}: {_counts(manifest)}", file=sys.stderr)
+    return 0
+
+
+def _gate_line(rd: Path, session: str) -> str:
+    result = json.loads((model.session_dir(rd, session) / "gates.json").read_text(encoding="utf-8"))
+    names = ("build", "test", "export", "determinism")
+    parts = " ".join(f"{n}={'ok' if result[n]['passed'] else 'FAIL'}" for n in names)
+    keeps = result.get("keeps") or {}
+    if keeps:
+        parts += " keeps=" + ",".join(f"{k}:{v['equal']}" for k, v in keeps.items())
+    return f"gated {session}: {'passed' if result['passed'] else 'FAILED'} ({parts})"
+
+
+def _status(args) -> int:
+    manifest, rd = _load(args.run)
+    print(f"run {manifest.run} ({manifest.arm}, checkout {manifest.checkout} at {manifest.commit[:10]})")
+    counts = runner.status(manifest)
+    for state in STATES:
+        print(f"  {state}: {counts.get(state, 0)}")
+    todo = [e for e in manifest.sessions if e.state != "scored"]
+    if todo:
+        print("still to do:")
+        for entry in todo:
+            print(f"  {entry.id} ({entry.state})")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m evals", description="aicad's eval harness (test tooling).")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+
+    plan = sub.add_parser("plan", help="write a run's manifest (or resume the one already planned)")
+    plan.add_argument("--set", required=True, help=f"SET[,SET]: {', '.join(tasks.SETS)}")
+    plan.add_argument("--arm", required=True, choices=model.ARMS)
+    plan.add_argument("--attempts", required=True, type=int, help="sessions per task")
+    plan.add_argument("--tasks", help="ID[,ID]: only these tasks")
+    plan.add_argument("--checkout", help="the aicad checkout the sessions use (default: this repository)")
+    plan.add_argument("--date", help="YYYY-MM-DD (default: today)")
+    plan.add_argument("--agent-model", default="sonnet")
+    plan.add_argument("--scorer-model", default="opus")
+    plan.set_defaults(handler=_plan)
+
+    prepare = sub.add_parser("prepare", help="make each planned session's directory and print its prompt")
+    prepare.add_argument("--run", required=True)
+    prepare.add_argument("--session")
+    prepare.set_defaults(handler=_prepare)
+
+    collect = sub.add_parser("collect", help="save a session's returned report and usage")
+    collect.add_argument("--run", required=True)
+    collect.add_argument("--session", required=True)
+    collect.add_argument("--report", required=True, metavar="FILE", help="the agent's final message, saved to a file")
+    collect.add_argument("--tokens", required=True, type=int)
+    collect.add_argument("--tool-uses", required=True, type=int)
+    collect.add_argument("--wall-ms", required=True, type=int)
+    collect.set_defaults(handler=_collect)
+
+    gate = sub.add_parser("gate", help="re-run the gates on each collected session")
+    gate.add_argument("--run", required=True)
+    gate.add_argument("--session")
+    gate.add_argument("--force", action="store_true", help="redo one session's gates (with --session)")
+    gate.set_defaults(handler=_gate)
+
+    status = sub.add_parser("status", help="the sessions in each state, and what is still to do")
+    status.add_argument("--run", required=True)
+    status.set_defaults(handler=_status)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.handler(args)
+    except (HarnessError, tasks.TaskError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

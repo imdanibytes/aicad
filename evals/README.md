@@ -2,6 +2,136 @@
 
 Test tooling for aicad's own development. Nothing here is part of the product or the installed package, and none of it is for users.
 
+## The harness
+
+The harness runs agent sessions on design tasks, re-checks what they made, scores it and measures how their design loop went (1e spec, `docs/superpowers/specs/2026-10-03-aicad-1e-evals-design.md`). It runs from the repository root:
+
+```
+uv run python -m evals plan|prepare|collect|gate|status ...
+```
+
+What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite (`uv run pytest -q`), with canned sessions only; a test never starts an agent. What it is not: part of aicad. The wheel ships only `src/aicad`, the sdist excludes `/evals`, there is no `aicad` command for it, and **no module under `evals/` imports `aicad`** (`evals/tests/test_packaging.py` scans for it). It drives a checkout's CLI as a subprocess (`evals.aicad.Aicad`), so one harness can measure any commit, and its own calls are never traced: `Aicad` removes `AICAD_TRACE` from the child's environment.
+
+### A task folder
+
+`evals/tasks/<set>/<id>/`, with `<set>` one of `dev`, `held-out`, `modification`:
+
+| File | What it is |
+|---|---|
+| `task.md` | The user's words, shown to the agent. |
+| `reference.md` | The hidden must-haves (grammar below). Never shown to an agent. |
+| `task.toml` | Metadata (below). |
+| `start/` | A modification task only: the user's project (`project.toml`, the main part file, `.gitignore`). It builds, passes `aicad test` and meets its own reference. No other task has a `start/`. |
+
+```toml
+id = "plate_wider"            # [a-z0-9_]+(-[a-z0-9_]+)*, the folder's name
+set = "modification"          # the folder's set
+title = "Make the plate wider"
+main = "parts/plate.py"       # the main part file, relative to the project: parts/*.py
+processes = ["fdm"]           # for the spread of the set; any of fdm, sla, sls, cnc, none
+origin = "evals/tests/fixtures"   # optional; dev tasks: the practice round they come from
+```
+
+`reference.md` is parsed (`evals.tasks.parse_reference`), so its form is fixed:
+
+```markdown
+# <Task title>: the conventional design (the scorer's reference)
+
+## Must-haves
+
+### four-holes: Four screw holes, one near each corner
+- One clearance hole for an M3 screw at each corner, through the plate.
+- Source: U "a screw hole near each corner"
+- Signals: code thin-wall; check holes clear; skill designing-for-fdm/walls
+
+## Must not change          <- modification tasks only
+
+### holes-fixed: The first hole's position
+- Measure: `plate.holes[0].center`
+- Source: U "the holes must stay exactly where they are"
+
+## Also expected, Key measures, Scoring   <- free sections: the scorer reads them, the parser ignores them
+```
+
+- A must-have is a `### <id>: <title>` heading with a kebab-case id, unique in the task, followed by bullets. A bullet is a `- ` line and its continuation lines. One bullet must be `- Source: ...` (where the requirement comes from: the user's words, or a research checklist line). The other bullets are the requirement.
+- An optional `- Signals: <kind> <value>; ...` says which aicad outputs should have pointed at this requirement (Task 4's attribution). Kinds: `code` (a diagnostic code), `check` (a check name prefix), `skill` (`NAME` or `NAME/ITEM`).
+- A keep (`## Must not change`) has exactly one `- Measure: ` bullet holding an aicad measure expression in backticks, valid on `start/`, and a `- Source:` bullet. The harness measures it on `start/` and on the session's project, and the two must agree within 0.01mm.
+- A must-have `x` is scored as `must/x`; a keep `x` as `keep/x`.
+- Errors name the file and the item (`TaskError`).
+
+### A run
+
+`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`):
+
+```
+manifest.json                      what was meant to run, and each session's state
+sessions/<task id>-<attempt>/
+  brief.md  task.md  bin/aicad  project/      written by `prepare`
+  report.md  usage.json                       `collect`
+  trace.jsonl                                 written by the session's own aicad calls
+  gates.json  gates/export/                   `gate` (the STEP file; gitignored)
+  verdicts/<scorer>.json  rulings.json        scoring (Task 3)
+blind/  results.json  REPORT.md               run level (Tasks 3 and 4); blind/ is gitignored
+```
+
+**The manifest** (`"manifest": 1`) holds the plan's arguments (sets, arm, attempts, tasks), the checkout and its commit (`git rev-parse HEAD`), `aicad` (the sessions' command: `uv run --project <checkout> aicad`), `scoring_aicad` (this repository's), `strict_aicad` (null until Task 9), the adapter, the models and the creation time, then the sessions: task key, attempt, state, `second`, `blind` ids; task by task in set order, then by id, then by attempt. `plan` on an existing run with the same arguments returns it unchanged; with others it is refused, naming the difference.
+
+**States.** A session is `planned`, `prepared`, `ran`, `gated` or `scored`. Each command acts on the sessions in the state before its own and leaves the others alone; re-running one skips the sessions already past it, and saves the manifest after each session, so an interrupted run resumes where it stopped. `--session ID` limits a command to one session. `gate --force --session ID` redoes one session's gates and puts a scored session back to `gated`; its verdicts are then stale.
+
+**The wrapper.** Claude Code cannot set a subagent's environment, so a session calls aicad through `bin/aicad`, which sets `AICAD_TRACE` to the session's `trace.jsonl` and runs the arm's checkout (`exec uv run --project <checkout> aicad "$@"`). The brief tells the agent to use it and never `uv run aicad`.
+
+**Which aicad runs what.** The gates use the session's checkout (what the agent had). Scoring uses this repository's (`scoring_aicad`), so the arm's path never reaches a scorer. Check quality uses a strict-capable checkout, applied to every arm (Task 9).
+
+### The commands
+
+| Command | What it does |
+|---|---|
+| `plan --set SET[,SET] --arm ARM --attempts N [--tasks ID[,ID]] [--checkout DIR] [--date YYYY-MM-DD] [--agent-model M] [--scorer-model M]` | Writes the manifest (the checkout defaults to this repository; the models to `sonnet` and `opus`). Same arguments again: resumes. |
+| `prepare --run RUN [--session ID]` | For each `planned` session: makes its directory, copies `task.md`, makes `project/` (a copy of `start/` without `out/` and `.aicad/` for a modification task, else empty), writes `bin/aicad` and `brief.md`, and prints the prompt to dispatch under a `== <session>` line. An arm whose `evals/briefs/arms/<arm>.md` is missing is refused here. |
+| `collect --run RUN --session ID --report FILE --tokens N --tool-uses N --wall-ms N` | Saves the agent's final message (the file) as `report.md`, writes `usage.json`, notes a missing `project.toml`, main file or `trace.jsonl` (noted, not refused: the session simply fails its gates), and advances the session to `ran`. A `planned` session is refused. |
+| `gate --run RUN [--session ID] [--force]` | Re-runs the four gates on each `ran` session, writes `gates.json`, advances it to `gated`. It builds: run it between batches, not beside running sessions. |
+| `status --run RUN` | The count in each state, and the sessions still to do. |
+
+Every command exits 1 on a refusal, with the message on stderr.
+
+### The brief
+
+`evals/briefs/base.md` is the practice agents' brief: who they are (an outsider who knows aicad only from its public documentation), where their project and report go, the public sources they may use and the places they may not read (`src/`, `tests/`, `docs/`, `evals/`, `.superpowers/`, other sessions, the git history), the CLI table for the MCP resources, the project and how to run every command through their own `bin/aicad`, what "done" means, the process rules, the workflow, and the report format. It holds placeholders (`{{session}}`, `{{project}}`, `{{task}}`, `{{aicad}}`, `{{checkout}}`, `{{quiet}}`, `{{main}}`) filled by `prepare`; one left over is an error. An arm adds a `## Before you finish` section from `evals/briefs/arms/<arm>.md` (`combined` joins `review`, `strict`, `reviewer` in that order); the baseline and the pilot add nothing.
+
+### The gates
+
+Each is re-run by the harness with the session's checkout, never taken from the agent's report (`evals.gates`, `gates.json` with `"gates": 1`):
+
+| Gate | Command | Passes when |
+|---|---|---|
+| `build` | `aicad build <main> --root P --json --timeout 600` | no unsuppressed error and no `deprecated` diagnostic. Also records the check count and `skills` (each skill the build listed, with its Check items), for the scorer. |
+| `test` | `aicad test P --json --timeout 600` | `ok`. |
+| `export` | `aicad export <main> --format step --root P --out <session>/gates/export --json --timeout 600` | no `error`, and every file it lists exists. |
+| `determinism` | `aicad test P --determinism --json --timeout 600` | `ok` and no determinism finding. |
+
+`passed` is all four. `strict` is null until Task 9. For a modification task `keeps` holds, per keep, the measured `before` (on a scratch copy of `start/`, so the task folder never gets a cache) and `after` (on the session's project), and `equal`: true when every number is within 0.01mm and every unit equal, false when not, null when either measure failed (its `{"error": ...}` is kept as the value).
+
+### The Claude Code procedure
+
+The first adapter is Claude Code: the controller (a Claude Code session) runs the sessions as subagents, as the practice rounds did, on the user's subscription. `evals/adapters/claude_code.py` holds the prompts. For one run:
+
+1. **Plan.** `uv run python -m evals plan --set held-out,modification --arm baseline --attempts 2 --checkout <worktree>`. A run for an arm that is not the repository's own commit is planned against that arm's worktree.
+2. **The arm's worktree.** `git worktree add .worktrees/<arm> <commit-or-branch>`, then `uv sync` in it (the `.worktrees/` folder is gitignored). The sessions and the gates run that checkout's `aicad`.
+3. **Prepare.** `uv run python -m evals prepare --run <run>` prints one prompt per session.
+4. **Dispatch.** Give each prompt to a subagent with the Agent tool, model `sonnet`, **at most 3 sessions at once** (scorers count too).
+5. **Collect.** Save each agent's final message to a file and `collect` it, with the usage line of the Agent result (tokens, tool uses, wall time in milliseconds).
+6. **Gate** between batches (it builds), then Task 3's scoring and Task 4's metrics and report.
+
+### The process rules
+
+For the sessions and for the controller:
+- at most 3 sessions (practice agents and scorers together) at once;
+- no pytest inside a session, ever;
+- probes only through `uv run python tools/quiet.py`, never bare `python`;
+- kill only your own PIDs, never `pkill -f` or `killall`;
+- one full suite at a time, never while sessions run; `gate` builds, so it runs between batches, not beside three agents;
+- a session uses public sources only (never `reference.md`), writes only its own directory, and returns its report as text, which the harness saves.
+
 ## The trace
 
 For developers and the eval harness only. Users and agents designing parts never need it: it is not in the user `README.md` or in any skill.

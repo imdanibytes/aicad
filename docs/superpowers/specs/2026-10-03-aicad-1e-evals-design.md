@@ -51,6 +51,10 @@ Three sets:
 
 **The headline** is the success rate on held-out plus modification sessions, with modification counted double.
 
+*(1e decision, 2026-10-03, Task 2)*
+6. **Task metadata lives in `task.toml`** (`id`, `set`, `title`, `main`, `processes`, optional `origin`), beside `task.md` and `reference.md`; the folder's name is the `id` and its parent the `set`. `reference.md` has a parseable grammar, so a miss can be traced to an item: `### <kebab-id>: <title>` headings under `## Must-haves`, each with a `- Source:` bullet (required) and optional `- Signals: <kind> <value>; ...` (`code`, `check`, `skill`, for Task 4's attribution); under `## Must not change` (modification tasks), each with one `- Measure:` bullet (the expression in backticks). Any other section is free text for the scorer. A must-have `x` is scored as `must/x`, a keep `x` as `keep/x`. Only a modification task has a `start/`, and it needs a keep. The format is documented in `evals/README.md`.
+14. **Keeps are decided by the harness's measurement** when both measures work: each keep's expression is measured with the task's `start/` (a scratch copy) and on the session's project, and `equal` is true when every number is within 0.01mm and the units match. When either measure fails `equal` is null and the scorer decides (Task 3).
+
 ## 2. The trace
 
 `AICAD_TRACE=<path>` makes aicad append one JSON line per CLI or MCP call:
@@ -96,6 +100,14 @@ Every loop metric (§5) is computed from the trace and the scorer's verdicts.
   - no pytest;
   - probes only through `tools/quiet.py`;
   - kill only one's own PIDs.
+
+*(1e decision, 2026-10-03, Task 2)*
+5. **The harness never imports aicad.** It drives a checkout's CLI (`--json`) as a subprocess, so one harness measures any commit, and its own calls are never traced (`AICAD_TRACE` is removed from the child's environment). `evals/tests/test_packaging.py` scans every module under `evals/` for an `aicad` import; the sdist excludes `/evals` and the wheel still ships only `src/aicad`; the normal suite collects `evals/tests` (`testpaths`, `pythonpath = ["."]`).
+7. **Sessions call aicad through a per-session wrapper**, `sessions/<id>/bin/aicad`, which sets `AICAD_TRACE` to the session's `trace.jsonl` and runs the arm's checkout. Claude Code cannot set a subagent's environment; the brief says to use the wrapper and never `uv run aicad`.
+8. **Arms run from separate checkouts.** A run's manifest records its checkout and commit. The baseline runs from a worktree at commit B, each single-feature arm from B plus its feature's commit, the combined arm from B plus all three, so no feature leaks into another arm through a listed skill or a `--help` line (Tasks 7 and 11 make them).
+9. **Which aicad runs what.** The gates run with the session's checkout (`manifest.aicad`: what the agent had). Scorers and evidence re-runs use this repository's (`scoring_aicad`), so an arm's path never reaches a scorer. Check quality (Task 9) uses a strict-capable checkout, applied to every arm's projects, the baseline's included.
+
+**Run layout, states and resumption.** A run is `evals/runs/<date>-<arm>/`: `manifest.json`; per session `sessions/<task id>-<attempt>/` with `brief.md`, `task.md`, `bin/aicad`, `project/` and later `report.md`, `usage.json`, `trace.jsonl`, `gates.json`, `verdicts/`, `rulings.json`; at run level `blind/` (gitignored), `results.json`, `REPORT.md`. The manifest (`"manifest": 1`) holds the plan's arguments, the checkout and commit, the commands that run the sessions and the scoring, the adapter, the models, and each session's state. The states are `planned`, `prepared`, `ran`, `gated`, `scored`; each command acts on the sessions in the state before its own, skips those already past it, and saves the manifest after each session, so an interrupted run resumes from the file. `plan` for an existing run with the same arguments returns it; with others it is refused, since the manifest is the record of what was meant to run.
 
 ## 4. Grading
 

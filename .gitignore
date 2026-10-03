@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 tests/kernel/fuzz_crashes.jsonl
 .aicad/
+.worktrees/
+evals/runs/*/blind/
+evals/runs/*/sessions/*/gates/export/

@@ -13,7 +13,7 @@ port it acts on, and the lints check the rest.
 
 ## Check
 
-- [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes, pointing into the face (the force the mating part puts on it): "down" on a face something rests on (an arm's top), "up" on a face held against a wall or the underside of a part that rests on something; each on a face that really bears there (no load-unsupported warning).
+- [ ] load-stated: Every port where the object carries something or is carried states load= in its own axes, pointing into the face (the force the mating part puts on it): "down" on a face something rests on (an arm's top), "up" on a face held against a wall or the underside of a part that rests on something; each on a face that really bears there (no load-unsupported warning). A load is read in its part's own axes, so a part mounted upside down still passes: in the assembly, restate the load on a port forwarding the part's (self.port("shelf", self.bracket.shelf, load="down")), in the assembly's axes, to check how it is mounted.
 - [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace).
 - [ ] brace-below: A braced bracket's brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check()).
 - [ ] arm-length: A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check()).
@@ -86,7 +86,11 @@ catalog yet (M7a): name the one you mean in the docstring, and size its hole
 from a custom `Bolt(...)` with the maker's numbers (`aicad catalog M4`
 shows the constructor), never a bare number. The lints read the loads you state; a port without `load=` is not
 checked, and a load on a face nothing bears on (a cleat's wall-side face
-loaded "down") is `load-unsupported`.
+loaded "down") is `load-unsupported`. A load is read in its part's own
+axes: a bracket mounted upside down in an assembly is not re-checked
+unless the assembly restates the load on a forwarding port (its own
+`load=`, in the assembly's axes). `load-on-brace` reads flat faces only (a
+curved face is not read), and a port whose faces face several ways warns.
 
 ## Resources
 

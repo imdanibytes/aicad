@@ -197,7 +197,7 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 
 44. **A tool wholly inside its target leaves an internal void, silently.** `Cut(self.side, by=self.core)` with `core` inside `side` builds one solid with a closed cavity (spec §3.1: accepted as asked, tested in `tests/kernel/test_m2d_cut.py`). Nothing says the cavity cannot be made: no tool reaches it from outside, so no process can cut it, and an fdm print would need it sealed on purpose.
     - **Fix:** a candidate lint (an assembly cut that leaves a void: the cut body has more than one shell), warning for every process except where a void is intended.
-    - **Status:** **Deferred** to M3a (process profiles: the resin lints check hollow parts for drain holes, the same sealed-void finding): a candidate lint needs a process to say whether a void can be made, and an intended void is legitimate; not in M2d's lint set (M2d Task 8).
+    - **Status:** **Fixed in M2d (final review, commit f7511a6)**: the warning `internal-void` (every process, allowable on the cut: an intended void is legitimate) fires when a cut leaves its target with more shells than its own body had, named on the cut, measured the void's volume. It was deferred to M3a in M2d Task 8; the final review found it a silent wrong result (a screw `Tool` modelled inside a slab) and the controller ruled it fixed now. M3a's resin drain-hole lint can build on it.
 
 ## 2026-10-02: M2d proof loop, round 1 (docs/superpowers/practice/m2d/round-1)
 

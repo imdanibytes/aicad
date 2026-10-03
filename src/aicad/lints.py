@@ -80,10 +80,13 @@ for _info in (
         "one band along one edge of each piece, at most a third of it deep (an upright along the face's edge, "
         "which a mating part butts against); when parts are joined to the port, those their footprint (their "
         "bodies seen along the face's normal, holes filled) sits over and clears (a lid's lip inside the case, "
-        "a boss in the mate's locating hole); when nothing is joined, each island of covered cells surrounded by "
-        "bare face (a lip or boss inside the outline); fires when what counts covers at least max(1mm², 1% of "
-        "the outline), naming the features that stand there and the share of the face they stand on; measured "
-        "is the area that counted, against that threshold",
+        "a boss in the mate's locating hole), and, when their footprints cover at least half the face's bare area, "
+        "every covered cell outside them (what they sit between: a battery's cradle walls); when nothing is "
+        "joined, each island of covered cells surrounded by bare face (a lip or boss inside the outline); fires "
+        "when what counts covers at least max(1mm², 1% of "
+        "the outline), naming the features that stand there (not the feature round the whole face: the Box a "
+        "Shell hollowed) and the share of the face they stand on; measured is the area that counted, against "
+        "that threshold",
         "put the port on the face nothing stands on (often the opposite face), or move what stands there to "
         "the other side; a joined part that cuts through it is named; another part standing on the face (a rail "
         "at a loaded shelf's edge, the jars on it) is never an obstruction: it is the mating side, and "
@@ -91,19 +94,28 @@ for _info in (
     ),
     LintInfo(
         "load-on-brace", "warning", None,
-        "a loaded face port: the angle θ between its load and the face's inward normal; fires at 10deg < θ "
+        "a loaded port: the angle θ between its load and the face's inward normal; fires at 10deg < θ "
         "< 80deg (the mating part bears on a slope, a brace's diagonal) or θ > 100deg (the load pulls the "
-        "mating part off the face: it hangs from the fixings, the brace above it)",
+        "mating part off the face: it hangs from the fixings, the brace above it); a face port is read by its "
+        "flat faces (a curved face is not read), a datum or frame port by the part's flat faces lying in its "
+        "plane, else by its frame's n as the face's outward normal; faces facing several ways warn (the load "
+        "cannot press square into them all); a load is read in its part's own axes, so a part mounted upside "
+        "down is not re-checked unless its assembly restates the load on a forwarding port (in the assembly's "
+        "axes)",
         "carry the load on a face it presses square into, with the brace below; a part modelled upside down "
-        "gives its load in its own axes",
+        "gives its load in its own axes; to check how a part is mounted, give the forwarding port in its "
+        "assembly a load= of its own",
     ),
     LintInfo(
         "load-across-layers", "warning", _FDM,
         "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
         "toward the bed and, under 90% of a grid of points on the port's face (a 9 x 9 grid over its outline, "
         "refined until at least 81 points lie on the face itself: a ring rim's too), the part's material straight "
-        "down ends at its lowest level (a column in compression; a slot or opening bridged on the way counts, a "
-        "cantilever over air does not); a datum port is read by the part's faces lying in its plane",
+        "down ends at its lowest level (a column in compression), every air gap on the way bridged: horizontal "
+        "rays from the gap's mid-height meet the part's material both ways along one horizontal axis (a vent slot "
+        "in a wall, a shelf between two sides); a gap open to one side is a cantilever over air, even with "
+        "material below it on the bed (a C or clamp's mouth under its arm); a datum or frame port is read by the "
+        "part's faces lying in its plane",
         "print the part on its side, or give [fdm] print_direction",
     ),
     LintInfo(
@@ -127,7 +139,8 @@ for _info in (
         "by the faces in its plane) on a face that touches the other (its material in a 0.01mm slab over the "
         "face, 1mm² or more); fires when neither does: the carried part's weight goes unstated",
         "state the load where they touch: the carried part's resting face loaded into it (a board's underside "
-        "load=\"up\"), or the carrier's face under it (standoff tops load=\"down\")",
+        "load=\"up\"), or the carrier's face under it (standoff tops load=\"down\"); or accept it from the "
+        "assembly on either part: self.allow(\"load-unstated\", on=self.case, reason=...)",
     ),
     LintInfo(
         "opening-too-small", "warning", None,
@@ -152,7 +165,6 @@ for _info in (
     ),
 ):
     register(_info)
-
 
 def lints_text() -> str:
     """The registry as text (`aicad help lints`, `aicad://reference/lints`):

@@ -198,7 +198,9 @@ def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None =
     wall under it (the body's outer face to the merged face) is not the
     lip's and stays with the plain check. The `thin-wall` lint narrows the
     same way, wall for wall: `self.allow("thin-wall", on=self.lip,
-    reason=...)`."""
+    reason=...)`. With `on`, a check that finds no wall of its own fails
+    (`nothing was measured on ...`): a check that measured nothing proves
+    nothing."""
     source = caller_source()
     if t is not None:
         require(t, "length", "min_wall t", source)

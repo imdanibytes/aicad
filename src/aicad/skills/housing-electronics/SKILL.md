@@ -81,8 +81,11 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
 6. **The lid**: a plate, a lip ring 0.2 to 0.3mm inside the wall (a `gap`
    param), notched round the bosses, clearance holes over the bosses'
    inserts; seat it on a `Datum.offset` (the notches split its face);
-   `joint(self.case.rim, self.lid.seat)`. The seat is a closure: it needs no
-   `load=`. Port the lip's outer face and the wall it clears, and measure
+   `joint(self.case.rim, self.lid.seat)`. The seat is a closure: jointed by a
+   face or datum it needs no `load=`. A lid jointed by its screws' hole
+   pattern instead is carried on it, so state where it rests: the face
+   that sits on the bosses or rim, `load=` pointing into it in the lid's own
+   axes (else `load-unstated`). Port the lip's outer face and the wall it clears, and measure
    the clearance:
    `self.port("inside_front", self.cavity.inner(self.body.front))` in the
    case, `self.port("lip_front", self.lip.front)` in the lid, and

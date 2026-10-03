@@ -1139,6 +1139,9 @@ _OBSTRUCT_GRID = 25  # samples along each side of a port face's outline (`port-o
 _COLUMN_GRID = 9  # samples along each side of a loaded port's face (`load-across-layers`): at least 81 on it
 _COLUMN_GRID_MAX = 144  # the finest grid a side, refined from 9 until 81 points lie on the face
 _SIDE = 1e-3  # mm: how far either side of a face a sample is classified
+# `port-obstructed`: joined parts whose footprints cover at least this share of the face's bare area hold the
+# face, and only what stands under them counts (final review B3)
+_MATES_HOLD = 0.5
 _OBSTRUCT_MIN_AREA = 1.0  # mm²: `port-obstructed` fires at max(this, _OBSTRUCT_MIN_SHARE of the outline)
 _OBSTRUCT_MIN_SHARE = 0.01
 _SLOPE = (10.0, 80.0)  # deg: `load-on-brace` fires between these (the mating part bears on a slope)
@@ -1185,8 +1188,11 @@ def _port_lints(built: Built, profile: Profile) -> list[Diagnostic]:
                 if face_node is not None and face_node.local_body is not None and face_node.part.kind != "tool":
                     load = _load_in(node, face_node, port.load)
                     given = None if face_node is node else (node.part, _unit(port.load), port.via and port.via.load)
-                    lies_on = _datum_faces(built, face_node, port) if port.kind in ("datum", "frame") else None
-                    diags += [_placed(d, face_node) for d in _loaded(face_node, port, load, profile, given, lies_on)]
+                    datum = port.kind in ("datum", "frame")
+                    lies_on = _datum_faces(built, face_node, port) if datum else None
+                    frame = _local_frame(built, face_node, port) if datum else None
+                    diags += [_placed(d, face_node)
+                              for d in _loaded(face_node, port, load, profile, given, lies_on, frame)]
     return diags
 
 
@@ -1454,20 +1460,20 @@ def _leaves(mate: Built) -> list[Built]:
     return [m for m in _walk(mate) if m.part.kind == "part" and m.body is not None]
 
 
-def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -> tuple[set, dict]:
+def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -> tuple[set, dict, set]:
     """Which covered `cells` the joined parts' footprints sit over and
-    clear, and which they cut through (cell -> the mate). A mate's
-    footprint is its leaf bodies seen along the face's normal, holes
-    filled; over a covered cell it clears when, along +n from the face,
-    none of its material comes before the standing material ends."""
-    if not cells:
-        return set(), {}
+    clear, which they cut through (cell -> the mate), and the footprint
+    itself (every grid cell any mate covers). A mate's footprint is its
+    leaf bodies seen along the face's normal, holes filled; over a covered
+    cell it clears when, along +n from the face, none of its material
+    comes before the standing material ends."""
     n_world = _unit(_world_vec(node, region.n))
     own = IntCurvesFace_ShapeIntersector()
     own.Load(node.local_body.shape, _EPS)
     heights = {c: _first_hit(own, region.side(region.point(*c), 1), region.n) for c in cells}
     covers: dict[tuple, list] = {c: [] for c in cells}  # cell -> [(mate, clears)]
     k = _OBSTRUCT_GRID
+    footprints: set = set()
     for mate in mates:
         for leaf in _leaves(mate):
             ray = IntCurvesFace_ShapeIntersector()
@@ -1475,6 +1481,9 @@ def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -
             starts = {(i, j): node.to_world(region.side(region.point(i, j), 1)) for i in range(k) for j in range(k)}
             first = {c: _first_hit(ray, s, n_world) for c, s in starts.items()}
             footprint = _filled({c for c, t in first.items() if t < math.inf})
+            footprints |= footprint
+            if not cells:
+                continue
             inside = _Classifier(leaf.body.shape)
             for c in cells:
                 if c in footprint:
@@ -1483,7 +1492,14 @@ def _under_mates(node: Built, region: _Region, mates: list[Built], cells: set) -
     exempt = {c for c, found in covers.items() if found and all(clears for _, clears in found)}
     cut = {c: next(m for m, clears in found if not clears) for c, found in covers.items()
            if found and not all(clears for _, clears in found)}
-    return exempt, cut
+    return exempt, cut, footprints
+
+
+def _on_face(region: _Region, c: tuple, classifier, mine) -> bool:
+    """Whether grid cell `c` is on the bare face: on the port feature's own
+    outline, material just under it and none just over it."""
+    p = region.point(*c)
+    return mine.holds(region, p) and classifier.inside(region.side(p, -1)) and not classifier.inside(region.side(p, 1))
 
 
 def _edge_band(cells: set) -> set:
@@ -1586,22 +1602,41 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     outline = sum(area(f) for f in faces) + covered_area
     threshold = max(_OBSTRUCT_MIN_AREA, _OBSTRUCT_MIN_SHARE * outline)
     counted_area, counted, standing, cutters = 0.0, [], set(), []
+    under = {id(r): _under_mates(node, r, mates, set(r.covered)) for r in regions} if mates else {}
+    # When the joined parts' footprints cover most of the face's bare area (`_MATES_HOLD`), the face is
+    # theirs: where they sit is measured, so only what stands under them counts (they clear it or cut it),
+    # and what stands beside them is the locating geometry they sit between (a battery between its cradle's
+    # walls, a lid inside its rim), which no_interference checks. A small mate (a washer) leaves most of the
+    # face to whatever else the port carries, so the whole face still counts there (final review B3).
+    # The features whose tool box holds the whole outline (the Box a Shell hollowed, round its own floor) hold
+    # the face itself: they are named only where nothing else stands (final review B-M2).
+    k = _OBSTRUCT_GRID - 1
+    enclosing = {key for key, box in others
+                 if all(_inside_box(r.point(i, j), box, 1e-3) for r in regions for i in (0, k) for j in (0, k))}
+    held = False
+    if mates:
+        bare = sum(area(f) for f in faces)
+        on_bare = sum(r.cell for r in regions for c in under[id(r)][2]
+                      if c not in r.covered and _on_face(r, c, classifier or _Classifier(shape), mine))
+        held = bare > 0 and on_bare >= _MATES_HOLD * bare
     for region in regions:
         cells = set(region.covered)
         if mates:
-            exempt, cut = _under_mates(node, region, mates, cells)
+            exempt, cut, footprint = under[id(region)]
             cutters += [cut[c] for c in sorted(cut)]
+            if held:
+                cells &= footprint
         else:
             exempt = _islands(region, cells, classifier)
         cells -= exempt
         for c in cells:
-            standing.update(region.covered[c])
+            holders = region.covered[c]
+            standing.update([h for h in holders if h not in enclosing] or holders)
         cells -= _edge_band(cells)
         counted_area += len(cells) * region.cell
         counted += [region.point(*c) for c in sorted(cells)]
     if counted_area < threshold - _EPS:
         return []
-    joined = f"{cutters[0].part.path}, joined here, cuts" if cutters else "a part joined here would cut"
     # The grid decides; the share the message gives is measured exactly: the material in a thin slab
     # just over each piece of the outline, as an area.
     exact = [_standing_area(shape, u, v, n, r.lo, r.hi, w0, port, mine.solids) for r in regions]
@@ -1617,9 +1652,17 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     opposite = _opposite_role(node, tag, n)
     where = f" ({opposite})" if opposite else ""
     one = len(names) == 1
+    if cutters:
+        joined = f"{cutters[0].part.path}, joined here, cuts through {'it' if one else 'them'}"
+    elif mates:  # the joined parts clear it: never say they cut (final review B3)
+        mated = _listed(list(dict.fromkeys(m.part.path for m in mates)))
+        joined = (f"{mated}, joined here, {'clears' if len(mates) == 1 else 'clear'} {'it' if one else 'them'}, "
+                  f"but a part seated on the rest of the face would cut through {'it' if one else 'them'}")
+    else:
+        joined = f"a part joined here would cut through {'it' if one else 'them'}"
     message = (f"{port} is on {face}, but {_listed(names)} {'stands' if one else 'stand'} on {pct:.1f}% of it: "
-               f"{joined} through {'it' if one else 'them'}; put the port on the face nothing stands on{where}, or "
-               f"move what stands there to the other side")
+               f"{joined}; put the port on the face nothing stands on{where}, or move what stands there to the "
+               f"other side")
     location = tuple(sum(c) / len(counted) for c in zip(*counted))
     return [Diagnostic(WARNING, "port-obstructed", str(port), message, source=port._source,
                        measured=Quantity(counted_area, "area"), expected=Bound("<", Quantity(threshold, "area")),
@@ -1728,12 +1771,9 @@ def _as_load(v: Vec) -> str:
     return f'"{name}"' if not name.startswith("(") else _shown(v)
 
 
-def _datum_faces(built: Built, node: Built, port: Port) -> tuple[list, Vec | None] | None:
-    """The planar faces of `node`'s body as modelled that lie in the plane
-    of datum or frame port `port` (round 2 revisions: a lid's seat on a
-    datum is read by the plate's top round its lip), and their common
-    outward normal (None when they face both ways); None when none lies
-    there or the frame cannot be found."""
+def _local_frame(built: Built, node: Built, port: Port) -> tuple[Vec, Vec] | None:
+    """`(origin, n)` of datum or frame port `port`'s frame in `node`'s own
+    axes (the body as modelled), or None when the frame cannot be found."""
     origin = port
     while origin.via is not None:
         origin = origin.via
@@ -1747,6 +1787,19 @@ def _datum_faces(built: Built, node: Built, port: Port) -> tuple[list, Vec | Non
         p = gp_Pnt(*o).Transformed(back)
         w = gp_Vec(*n).Transformed(back)
         o, n = (p.X(), p.Y(), p.Z()), _unit((w.X(), w.Y(), w.Z()))
+    return o, n
+
+
+def _datum_faces(built: Built, node: Built, port: Port) -> tuple[list, Vec | None] | None:
+    """The planar faces of `node`'s body as modelled that lie in the plane
+    of datum or frame port `port` (round 2 revisions: a lid's seat on a
+    datum is read by the plate's top round its lip), and their common
+    outward normal (None when they face both ways); None when none lies
+    there or the frame cannot be found."""
+    local = _local_frame(built, node, port)
+    if local is None:
+        return None
+    o, n = local
     faces, normals = [], set()
     for face in faces_of(node.local_body.shape):
         if not is_planar(face):
@@ -1761,15 +1814,21 @@ def _datum_faces(built: Built, node: Built, port: Port) -> tuple[list, Vec | Non
     return faces, (tuple(c * next(iter(normals)) for c in n) if len(normals) == 1 else None)
 
 
-def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, lies_on=None) -> list[Diagnostic]:
+def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, lies_on=None,
+            frame=None) -> list[Diagnostic]:
     """`load-on-brace` and `load-across-layers` on a loaded port whose face
     or frame is on `node`'s body, `load` in that body's axes. Every face of
     the port is read: faces facing different ways are a `load-on-brace` of
     their own (the load cannot press square into them all). `given` is
     (the part, the load in its axes) when a forwarding port gave the load
     in its assembly's axes: messages name both, and the fix's `load=` is
-    in the assembly's axes. `lies_on` is a datum port's `(faces, normal)`
-    (`_datum_faces`), read by `load-across-layers` only."""
+    in the assembly's axes. `lies_on` is a datum or frame port's `(faces,
+    normal)` (`_datum_faces`) and `frame` its frame's `(origin, n)` in the
+    body's axes (`_local_frame`): `load-on-brace` reads the faces lying in
+    its plane by their outward normal (both ways: faces facing different
+    ways), or, with none there, the frame's n as the face's outward normal
+    (final review B2: an arm's underside given as a frame); `load-across-
+    layers` reads the faces only. A curved face is not read."""
     faces, normals = [], []
     if port.kind == "face":
         _tag, faces = _port_faces(node, port.ref)
@@ -1778,6 +1837,15 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, li
             m = _unit(plane_normal(face))
             if not any(_dot(m, k) > 1 - 1e-9 for k in normals):
                 normals.append(m)
+    elif lies_on is not None:
+        faces = list(lies_on[0])
+        n0 = lies_on[1]
+        if n0 is not None:
+            normals = [n0]
+        elif frame is not None:
+            normals = [frame[1], tuple(-c + 0.0 for c in frame[1])]
+    elif frame is not None:
+        normals = [frame[1]]
     diags = []
     shown = _shown(load)
     back, axes = tuple(-c + 0.0 for c in load), ""
@@ -1810,9 +1878,9 @@ def _loaded(node: Built, port: Port, load: Vec, profile: Profile, given=None, li
                        f"carry it on a face square to the load (within {_SLOPE[0]:.0f}deg), with the brace below")
     if message is not None:
         message += note
+        where = centroid(faces[0]) if faces else frame[0] if frame is not None else None
         diags.append(Diagnostic(WARNING, "load-on-brace", str(port), message, source=port._source,
-                                measured=Quantity(theta, "angle"), location=centroid(faces[0]),
-                                flags=frozenset({port})))
+                                measured=Quantity(theta, "angle"), location=where, flags=frozenset({port})))
     if process_of(node.part, profile).value in IMPLEMENTED["load-across-layers"]:
         if port.kind != "face" and lies_on is not None:
             diags += _across_layers(node, port, load, *lies_on, profile)
@@ -1886,14 +1954,29 @@ def _on_faces(faces: list, n: Vec) -> list:
 def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     """The share of the points on `faces` (`_on_faces`; those with material
     just under the face and none just over it) under which the body's
-    material, along -`d`, ends at its lowest level along `d` (the bed): the
-    last crossing straight down is there, so a slot or opening bridged on the
-    way counts (a rim over a case's vents, round 2 revisions) and a
-    cantilever over air does not. None: no point is on the face."""
+    material, along -`d`, ends at its lowest level along `d` (the bed) with
+    every air gap on the way bridged. A gap is bridged when horizontal rays
+    from its mid-height meet material both ways along u or both ways along v
+    (`_basis(d)`): a slot or vent in a wall, a shelf between two sides, an
+    opening the layers span (a rim over a case's vents, round 2 revisions).
+    A gap open to one side is not: a C's or clamp's mouth under its arm,
+    even with a foot on the bed below it, is a cantilever over air (final
+    review B1). None: no point is on the face."""
     floor = _tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
+    u, v = _basis(d)
     classifier = _Classifier(shape)
     hits = IntCurvesFace_ShapeIntersector()
     hits.Load(shape, _EPS)
+    side = IntCurvesFace_ShapeIntersector()
+    side.Load(shape, _EPS)
+
+    def meets(p: Vec, e: Vec) -> bool:
+        side.Perform(gp_Lin(gp_Pnt(*p), gp_Dir(*e)), 0.0, 1e7)
+        return side.NbPnt() > 0
+
+    def bridged(p: Vec) -> bool:
+        return any(meets(p, e) and meets(p, tuple(-c for c in e)) for e in (u, v))
+
     on, columns = 0, 0
     for p in _on_faces(faces, n):
         start = tuple(c - _SIDE * e for c, e in zip(p, n))
@@ -1902,10 +1985,12 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
         on += 1
         need = _dot(start, d) - floor
         hits.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*(-c for c in d))), 0.0, need + 1.0)
-        # the last crossing straight down is where the material under the point ends: at the lowest level, it
-        # stands on the bed (a vent slot or an opening it bridges on the way is fine; a cantilever over air is not)
-        last = max((hits.WParameter(k) for k in range(1, hits.NbPnt() + 1)), default=math.inf)
-        if last >= need - 1e-6:
+        ts = sorted(hits.WParameter(k) for k in range(1, hits.NbPnt() + 1))
+        # the last crossing straight down is where the material under the point ends: it must be the bed
+        if not ts or ts[-1] < need - 1e-6:
+            continue
+        # from inside the material the crossings alternate exit, entry, ...: the gaps are ts[0]..ts[1], ts[2]..ts[3]
+        if all(bridged(tuple(c - (a + b) / 2 * e for c, e in zip(start, d))) for a, b in zip(ts[0::2], ts[1::2])):
             columns += 1
     return None if on == 0 else columns / on
 

@@ -262,7 +262,8 @@ def _covered(flags, faces, on) -> bool:
 def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None = None) -> CheckResult:
     """The thinnest wall of every body in the subtree, as modelled (any
     thickness, so a passing check still reports it). No wall found (no
-    opposite flat faces) passes with nothing measured. With `on`, only the
+    opposite flat faces) passes with nothing measured; with `on`, it fails
+    (nothing was measured on it, final review B-M3). With `on`, only the
     walls both of whose faces are its (`_covered`); without, the walls a
     sibling `min_wall(on=)` covers are left to it (M2d Task 8)."""
     limit = decl.t if decl.t is not None else profile.min_wall
@@ -279,9 +280,12 @@ def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None 
             if thinnest is None or thickness < thinnest[0]:
                 thinnest = (thickness, built, mid)
     if thinnest is None:
-        what = f"no wall of {decl.on} between opposite flat faces" if decl.on is not None else \
-            "no opposite flat faces to measure a wall between"
-        return _result(node, decl, PASS, what, None, expected)
+        if decl.on is not None:  # a check that measured nothing proves nothing (final review B-M3)
+            return _result(node, decl, FAIL,
+                           f"nothing was measured on {decl.on}: no wall of its own between opposite flat faces "
+                           f"(both faces must be {decl.on}'s; a wall it only stands on is its base's); name the "
+                           f"feature that makes the wall", None, expected)
+        return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)
     if thickness < limit.value - _EPS:

@@ -1,0 +1,5 @@
+# Furniture, not a print: no printing lints. The walls, the bottom and the lid are
+# plywood (each part says so; the project's default is the same).
+[project]
+process = "none"
+material = "plywood"

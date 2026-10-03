@@ -1,0 +1,11 @@
+# A printed Gridfinity bin, printed as it stands: its feet on the bed, the
+# opening upward. PLA on a 0.4mm nozzle.
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"

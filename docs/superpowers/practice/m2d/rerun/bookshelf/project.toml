@@ -1,0 +1,5 @@
+# Furniture, not a print: no process lints. Every part is oak except the
+# plywood back (each part names its own material).
+[project]
+process = "none"
+material = "oak"

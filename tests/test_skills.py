@@ -291,7 +291,35 @@ def test_the_machining_example_taps_and_counterbores_from_the_screws(tmp_path):
     lines = out.splitlines()
     assert lines[0].startswith("adapter_plate.tapped_holes.wall.diameter = 3.3mm")  # M4 less its 0.7mm pitch
     assert lines[1].startswith("adapter_plate.mount_holes.wall.diameter = 5.5mm")  # ISO 273 normal, no allowance
-    assert lines[2].startswith("adapter_plate.counterbores.wall.diameter = 8.9mm")  # the 8.5mm head plus 0.4mm
+    # fix round 1: a machined counterbore is DIN 974-1's (M5 cap screw: 10mm), not the printed head + 0.4mm
+    assert lines[2].startswith("adapter_plate.counterbores.wall.diameter = 10mm")
+
+
+def test_the_machining_example_sets_machined_fits(tmp_path):
+    # fix round 1: H7 against a 608's outer ring (0 to -8um) slides; a pressed ring is M7/N7, so a cnc project's
+    # [fits] press gives a machined press bore, not the printing default of -0.1mm
+    root = _example(tmp_path, "machining-parts")
+    code, out = _cli("catalog", "BEARING_608", "--root", root)
+    assert code == 0, out
+    assert "close=22.01mm press=21.985mm" in out  # H7 (22.000 to 22.021); inside M7 and N7 (21.972 to 22.000)
+    items = {c.id: c.text for c in skills.check_skills()["machining-parts"].checks}
+    assert "M7/N7 for a pressed outer ring, H7 only for a slide-in seat" in items["tolerances"]
+    assert "[fits] press and close" in items["tolerances"]
+    for name in ("machining-parts", "fitting-parts"):  # IT7 is 21um at 18 to 30mm; 25um only at 30 to 50mm
+        assert "+0 to +25µm at 25 to 50mm" not in skills.resource_text(name, "numbers.md"), name
+
+
+def test_the_machining_examples_recess_seats_a_foot_no_sharper_than_its_corners(tmp_path):
+    # fix round 1: the recess keeps the cutter's 4mm corners, so the foot it takes must be at least as round
+    root = _example(tmp_path, "machining-parts")
+    part = root / "parts" / "adapter_plate.py"
+    code = part.read_text(encoding="utf-8")
+    assert "locating pocket" not in code.replace("not a locating pocket", "")
+    assert "foot_corner: Length = 5 * mm" in code
+    part.write_text(code.replace("foot_corner: Length = 5 * mm", "foot_corner: Length = 3 * mm"), encoding="utf-8")
+    code, out = _cli("build", "parts/adapter_plate.py", "--root", root, "--json")
+    failed = [c["name"] for c in json.loads(out)["checks"] if c["status"] != "pass"]
+    assert failed == ["the foot seats without dog-bones: its corners no tighter than the recess's"], failed
 
 
 def test_the_standard_example_takes_nema_17s_sizes(tmp_path):
@@ -303,6 +331,7 @@ def test_the_standard_example_takes_nema_17s_sizes(tmp_path):
     assert lines[0].startswith("motor_plate.pilot.wall.diameter = 22.3mm")  # the 22.0mm pilot plus 0.3mm
     assert lines[1].startswith("motor_plate.motor_holes[0].center = (-15.5mm, -15.5mm,")  # a 31.0mm square
     assert lines[2].startswith("motor_plate.motor_holes[3].center = (15.5mm, 15.5mm,")
+
 
 def test_working_to_a_standard_gives_flange_values_to_use():
     # fix round 1: the agents can read a flange's values (not "never from memory" with nothing to read)

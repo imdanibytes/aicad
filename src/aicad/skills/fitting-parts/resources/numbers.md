@@ -17,7 +17,8 @@ guide" is the M2c fdm-enclosures guide.
 | insert hole depth | the insert's length plus about 1mm, typical | the guide |
 | floor under an insert's hole | at least a wall's thickness, typical | the guide |
 | printed press fit | the bore about 0.1mm under the part, typical (calibrate [fits] press) | the guide |
-| machined bearing housing | H7, for example +0 to +25µm at 25 to 50mm | research §10 (SKF, NSK) |
+| machined seat, outer ring pressed in | about M7/N7: 0 to −28µm at 18 to 30mm (a 608: 21.972 to 22.000mm), typical; [fits] press −0.015mm | ISO 286-2 (typical); the machining-parts skill's numbers |
+| machined seat the ring slides into | H7: +0 to +21µm at 18 to 30mm, +0 to +25µm at 30 to 50mm (IT7) | research §10 (SKF, NSK); ISO 286-1 (from the standard) |
 | bearing seat's inside corner | smaller than the bearing's chamfer r (a 608: about 0.3mm), typical | research §10 (engineersedge) |
 | 608 bearing | 8mm bore, 22mm outside, 7mm wide (a standard size) | the catalog's BEARING_608; research §10 |
 | 608 inner ring's outside | about 12.1mm, typical (see the maker's table) | research §10 (SKF abutment tables) |

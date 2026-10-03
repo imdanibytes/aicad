@@ -35,7 +35,8 @@ never "does a hole exist".
 | a lid or a board that drops in | 0.2 to 0.5mm a side | a gap param, a `gap()` from the lip or edge to the wall (a face port on each), and `no_interference` |
 
 The project's `[fits]` sets the allowances (`clearance`, `press`, `close`):
-calibrate them with a test coupon on your printer. Numbers in
+calibrate them with a test coupon on your printer; a machined part sets
+them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Numbers in
 `resources/numbers.md`; rules in `resources/decisions.md`.
 
 ## Steps

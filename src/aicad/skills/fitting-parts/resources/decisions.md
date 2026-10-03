@@ -38,7 +38,11 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
 
 - The seat is `fit(bearing, "press")`, as deep as the bearing is wide. A
   printed seat is about 0.1mm under the outer ring (calibrate `[fits]
-  press`); a machined one is H7.
+  press`). A machined seat for a pressed outer ring is N7/M7-type (about 0
+  to −28µm at 22mm), with the project's `[fits] press` at about −0.015mm
+  (`machining-parts`), not H7: against a 608's outer ring (0 to −8µm) an H7
+  bore slides or barely touches, so it suits only a seat the ring slides
+  into, held by a shoulder and a cover.
 - A **shoulder** on one side stops the outer ring: its diameter is smaller
   than the outer ring's outside and larger than the inner ring's outside,
   so the turning inner ring clears it. To get the bearing out again, cut

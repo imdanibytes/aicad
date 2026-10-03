@@ -15,14 +15,14 @@ and comes out as drawn.
 ## Check
 
 - [ ] stock: The docstring names the stock the part is cut from (a plate's or a bar's thickness, a round bar's diameter), and a check() keeps the part's sizes within it.
-- [ ] setups: Every feature is reached from as few sides as possible (one or two setups, named in the docstring); nothing needs a cutter under an overhang (an undercut) unless a special cutter is named.
-- [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead.
-- [ ] pocket-depth: Every pocket is no deeper than 4 times its narrowest width, and every drilled hole no deeper than about 4 times its diameter (10 times at most), typical, each in a check().
+- [ ] setups: Every feature is reached from as few sides as possible (one or two setups, named in the docstring, each with the faces it is clamped by and the datum face it is measured from); nothing needs a cutter under an overhang (an undercut) unless a special cutter is named.
+- [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead, or the mating part's corners stated as at least as round. Not applicable to a turned part.
+- [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical, each in a check(). Not applicable to a turned part with no pocket or deep hole.
 - [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
-- [ ] holes: Holes are standard drill sizes; a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with at least 1.5 times the diameter of thread, and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
-- [ ] heads: A screw head that must sit flush or below is counterbored (two Holes at one at=) or countersunk (a Chamfer on the hole's edge), with about 3mm or more of material left under it.
-- [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (H7), a dowel hole, a locating face; each is stated in a check() or the docstring with its fit, and nothing else is.
-- [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical); a pocket floor's own corners may stay as the end mill leaves them.
+- [ ] holes: Holes are standard drill sizes (ISO 273 clearances from clearance(), the tap drills in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
+- [ ] heads: A screw head that must sit flush or below is counterbored to DIN 974-1 (two Holes at one at=; for ISO 4762 cap screws M3 6.5, M4 8, M5 10, M6 11mm across, typical) or countersunk (a Chamfer on the hole's edge), with about 3mm or more of material left under it.
+- [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
+- [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
 - [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, Holes(at=polar(n, r)). Not applicable to a milled part.
 - [ ] standard: A part made to a published standard (a pipe flange, a shaft, a motor's face) takes every dimension from it, as working-to-a-standard says. Not applicable otherwise.
 
@@ -33,21 +33,24 @@ and comes out as drawn.
 | a part from plate | the plate's stock thickness, profiled and pocketed from the top | `Extrude(outline, stock)` and cuts from `.end` |
 | a round part | turned from bar: a half-section revolved | `Revolve(Sketch.path(...).on(Datum.axial("+z")))` |
 | a pocket | inside corners at the cutter, 4 times its width deep at most | `Extrude(rounded_rect(...).on(face), d, cut=True)` (the example) |
-| a square part seated in a pocket | dog-bones: a cutter-sized hole at each corner | `Holes(cutter, at=corners).through(floor)` (no dog-bone feature yet) |
-| a screw into the part | a tapped hole: the tap drill, the thread named | `Holes(M4.d - 0.7*mm)`, `port(..., hardware=M4)` |
+| a square part seated in a pocket | dog-bones: a cutter-sized hole at each corner; or the part's corners at least the pocket's radius, stated | `Holes(cutter, at=corners).through(floor)` (no dog-bone feature yet) |
+| a screw into the part | a tapped hole: the tap drill, the thread named, the entry chamfered | `Holes(M4.d - 0.7*mm)`, `port(..., hardware=M4)` |
 | a screw through the part | a clearance hole, ISO 273, no printing allowance | `clearance(M5)` with `[fits] clearance = "0mm"` |
-| a head below the surface | a counterbore | `Holes(head_d + 0.4*mm, head_h + 0.2*mm)` then `Holes(clearance(...))`, same `at=` |
+| a head below the surface | a counterbore, DIN 974-1 (M5 cap screw: 10mm) | `Holes(10*mm, head_h + 0.4*mm)` then `Holes(clearance(...))`, same `at=` |
 | a bolt circle | drilled, holes straddling the centre lines | `Holes(d, at=polar(4, r, start=45*deg))` |
-| a bearing seat | an H7 bore at the bearing's outside diameter, a shoulder | `fitting-parts`; the fit in a `check()` |
-| a base that must line up | slots, about 1.5 times as long as wide | `Sketch.slot(...)` cut |
+| a bearing pressed in | M7/N7 (0 to −28µm at 22mm), a shoulder; H7 only for a slide-in seat | `[fits] press = "-0.015mm"`, `close = "0.01mm"`; `fit(BEARING_608, "press")` |
+| a base that must line up | slots along the way it adjusts (a pillow block: across the shaft), 1.5 times as long as wide | `Sketch.slot(...)` cut |
 
 Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
 
 ## Steps
 
-1. **Name the stock and the setups.** Pick the stock (`resources/numbers.md`)
-   and the sides the cutter comes from. Model the part so every feature is
-   cut from those faces (`.end` of a plate is the top).
+1. **Name the stock, the setups and the datum.** Pick the stock
+   (`resources/numbers.md`), the sides the cutter comes from, the faces the
+   vice grips, and the datum face every depth is measured from (a plate's
+   underside; a pillow block's base, parallel to its bore, its shaft height
+   stated). Model the part so every feature is cut from those faces (`.end`
+   of a plate is the top).
 2. **Milled or turned.** A prismatic part is an `Extrude` of its outline,
    then cuts; a round part is a `Revolve` of its half-section, so its
    steps, chamfers and grooves are one profile.
@@ -57,11 +60,15 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
    dog-bones (`Holes` of the cutter's diameter at the corners).
 4. **Holes.** Clearance holes from `clearance()`, with the project's
    `[fits] clearance` at 0mm (a drill cuts true). Tapped holes at the tap
-   drill (`M4.d - 0.7*mm`), the thread named on the port's `hardware=`.
-   Heads below the surface in counterbores.
+   drill (`M4.d - 0.7*mm`), the thread named on the port's `hardware=`, the
+   entry chamfered. Heads below the surface in DIN 974-1 counterbores.
 5. **Edges and fits.** Break the outside edges (`Chamfer(0.5*mm,
-   edges_of=self.plate.end)`). State each fit's tolerance in a `check()`;
-   leave everything else at the default.
+   edges_of=self.plate.end)`). Set the project's `[fits]` to the machined
+   fits, not the printer's: `press = "-0.015mm"` (a bearing's outer ring
+   pressed into aluminium, M7/N7) and `close = "0.01mm"` (H7: a slide-in
+   seat, a dowel's hole), so `fit(BEARING_608, "press")` is 21.985mm, not
+   the printed 21.9mm (the example's `project.toml`). State each fit's band
+   in a `check()`; leave everything else at the default.
 6. **Check.** `min_wall(0.8*mm)` (metal) in `checks()`; a `check()` for each
    rule aicad cannot measure (corner radius against the cutter, pocket
    depth, thread length), with the rule in its name. Measure the holes
@@ -85,8 +92,8 @@ More in `resources/sounds-like.md`.
 
 ## Resources
 
-- `resources/decisions.md`: stock, setups, corners, pockets, holes and threads, fits, turned parts, wood on a router.
+- `resources/decisions.md`: stock, setups and workholding, corners, pockets, holes and threads, fits, turned parts, wood on a router.
 - `resources/numbers.md`: the rules of thumb, with sources.
 - `resources/sounds-like.md`: a user's words, and the machining rule they mean.
-- `example/`: an aluminium adapter plate, one setup: a pocket, tapped and counterbored holes.
+- `example/`: an aluminium adapter plate, one setup: a recess, tapped and counterbored holes, the machined `[fits]`.
 - `working-to-a-standard` (read it by name): a part made to a published standard.

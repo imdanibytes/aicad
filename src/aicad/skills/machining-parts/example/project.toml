@@ -4,7 +4,17 @@
 process = "cnc"
 material = "aluminium_6061"
 
-# drilled holes come out at their size: clearance() is ISO 273's normal hole
-# with no printing allowance
+# A machined part's fits, not the printer's (machining-parts, "Tolerances
+# and fits"). Each is one allowance on the nominal, inside the ISO 286 band
+# for 18 to 50mm:
+# - clearance: a drilled hole comes out at its size, so clearance() is ISO
+#   273's hole with no printing allowance;
+# - press: a bearing's outer ring pressed into aluminium, M7/N7 (0 to -28um
+#   at 22mm): fit(BEARING_608, "press") is 21.985mm, not the printed -0.1mm;
+# - close: a slide-in seat or a dowel's hole, H7 (0 to +21um at 22mm):
+#   fit(BEARING_608, "close") is 22.010mm.
+# State each fit's band in a check() or the docstring (aicad has no tolerances).
 [fits]
 clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"

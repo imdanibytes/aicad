@@ -1,13 +1,13 @@
-"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status, score-prep, score-collect, rule. Every
-command prints a short report and exits 1 on a HarnessError (a TaskError, a VerdictError) with its message on
-stderr."""
+"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status, score-prep, score-collect, rule,
+metrics, report, worst, freeze. Every command prints a short report and exits 1 on a HarnessError (a TaskError, a
+VerdictError) with its message on stderr."""
 import argparse
 import datetime
 import json
 import sys
 from pathlib import Path
 
-from evals import gates, model, runner, scoring, tasks
+from evals import gates, model, report, runner, scoring, tasks
 from evals.model import ALL_STATES, FAILED, STATES, HarnessError, Manifest
 from evals.verdicts import VerdictError
 
@@ -162,6 +162,52 @@ def _status(args) -> int:
     return 0
 
 
+def _results(run: str) -> tuple[dict, Path]:
+    manifest, rd = _load(run)
+    return report.results_for(manifest, rd, task_root=tasks.TASKS_DIR), rd
+
+
+def _metrics(args) -> int:
+    results, rd = _results(args.run)
+    path = report.write_results(rd, results)
+    rate = results["headline"]["rate"]
+    print(f"wrote {path}: {results['scored']} scored, {results['failed']} failed, {results['unscored']} not yet "
+          f"scored; headline {'n/a' if rate is None else f'{rate:.0%}'}; agreement "
+          f"{'passes' if results['agreement']['passes'] else 'DOES NOT PASS'}")
+    return 0
+
+
+def _report(args) -> int:
+    results, rd = _results(args.run)
+    against = _results(args.against)[0] if args.against else None
+    text = report.report_text(results, against)
+    adoption = report.adoption_record(results, against) if against is not None else None
+    report.write_results(rd, results)  # the report and results.json always describe the same moment
+    report.write_text(rd / "REPORT.md", text)
+    print(f"wrote {rd / 'REPORT.md'}")
+    if adoption is not None:
+        verdict = "ships" if adoption["decision"]["ships"] else "does not ship"
+        print(f"wrote {report.write_adoption(rd, adoption)}: {verdict}")
+        for warning in adoption["warnings"]:
+            print(warning, file=sys.stderr)
+    return 0
+
+
+def _worst(args) -> int:
+    results, _ = _results(args.run)
+    chosen = report.select_worst(results, args.n)
+    for key in chosen:
+        print(key)
+    print("plan --tasks " + ",".join(key.partition("/")[2] for key in chosen), file=sys.stderr)
+    return 0
+
+
+def _freeze(args) -> int:
+    results, _ = _results(args.run)
+    print(f"froze {report.freeze(results, args.name, report.BARS)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m evals", description="aicad's eval harness (test tooling).")
     sub = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
@@ -221,6 +267,25 @@ def build_parser() -> argparse.ArgumentParser:
     rule.add_argument("--class", dest="cls", help="for a no: language, guidance or author")
     rule.add_argument("--reason", required=True)
     rule.set_defaults(handler=_rule)
+
+    metrics = sub.add_parser("metrics", help="measure every scored session and write results.json")
+    metrics.add_argument("--run", required=True)
+    metrics.set_defaults(handler=_metrics)
+
+    report_ = sub.add_parser("report", help="write REPORT.md (and adoption.json with --against)")
+    report_.add_argument("--run", required=True)
+    report_.add_argument("--against", metavar="BASELINE_RUN", help="the baseline run to compare this arm with")
+    report_.set_defaults(handler=_report)
+
+    worst = sub.add_parser("worst", help="the baseline's worst tasks, for the arms (needs scorer agreement)")
+    worst.add_argument("--run", required=True)
+    worst.add_argument("--n", type=int, default=6)
+    worst.set_defaults(handler=_worst)
+
+    freeze = sub.add_parser("freeze", help="freeze the baseline's tasks and scores as a bar (evals/bars/NAME.json)")
+    freeze.add_argument("--run", required=True)
+    freeze.add_argument("--as", dest="name", required=True, metavar="NAME")
+    freeze.set_defaults(handler=_freeze)
 
     status = sub.add_parser("status", help="the sessions in each state, and what is still to do")
     status.add_argument("--run", required=True)

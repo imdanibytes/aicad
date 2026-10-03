@@ -1,0 +1,106 @@
+{
+  "verdict": 1,
+  "packet": "bRe-2",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/four-holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "must/four-holes is yes",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/edge-distance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "must/edge-distance is yes",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/size",
+      "verdict": "yes",
+      "class": null,
+      "reason": "must/size is yes",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "check/designing-an-object/intake is yes",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "check/designing-an-object/loads is yes",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "check/designing-for-fdm/walls is n/a",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

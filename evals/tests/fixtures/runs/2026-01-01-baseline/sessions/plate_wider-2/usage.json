@@ -1,0 +1,6 @@
+{
+  "tokens": 5000,
+  "tool_uses": 3,
+  "wall_ms": 1800000,
+  "failure": "the agent timed out after 30 minutes"
+}

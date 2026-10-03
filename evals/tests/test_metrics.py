@@ -1,0 +1,516 @@
+"""The per-session metrics (`evals.metrics`): iterations, regressions, calibration, attribution, check quality
+and the whole session record. Records are made by hand, and each test says its expected numbers."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from evals import metrics, scoring
+from evals.metrics import (SIGNALS, STATEFUL, attribution, calibration, check_quality, iterations, load_signals,
+                           regressions, session_metrics, signals_for)
+from evals.model import HarnessError, Manifest
+from evals.tasks import Signal, find_task
+from evals.trace import read_trace
+
+from .conftest import TASK_ROOT
+
+RUNS = Path(__file__).parent / "fixtures" / "runs"
+REPO = Path(__file__).resolve().parents[2]
+A, B, C = "sha256:a", "sha256:b", "sha256:c"
+
+
+def rec(command="build", target="parts/p.py", digest=A, *, ok=True, passed=(), failed=(), diags=(), skills=()):
+    """A trace record with the keys the metrics read. `diags` are `(code, level)` or `(code, level, allowed)`."""
+    return {"trace": 1, "command": command, "target": target, "ok": ok, "source_hash": digest,
+            "checks": {"passed": list(passed), "failed": list(failed)}, "skills": list(skills),
+            "diagnostics": [{"code": d[0], "level": d[1], "path": "P", "allowed": d[2] if len(d) > 2 else False}
+                            for d in diags]}
+
+
+def skill_read(name):
+    return rec("skill", name, None)
+
+
+# -- iterations -------------------------------------------------------------------------------------------
+
+def test_iterations_ignore_skill_reads_and_any_call_without_a_hash():
+    assert iterations([skill_read("fitting-parts"), rec(digest=None, command="catalog")]) == 0
+    assert iterations([skill_read("fitting-parts"), rec(digest=A)]) == 1  # the first build is the first cycle
+
+
+def test_two_builds_of_one_hash_are_one_iteration():
+    assert iterations([rec(digest=A), rec(digest=A), rec("test", ".", A)]) == 1
+
+
+def test_an_edit_back_to_an_earlier_source_counts():
+    assert iterations([rec(digest=A), rec(digest=B), rec(digest=A)]) == 3  # a, b, a
+
+
+def test_a_session_with_no_calls_has_no_iterations():
+    assert iterations([]) == 0
+
+
+# -- regressions ------------------------------------------------------------------------------------------
+
+def test_a_check_passing_then_failing_after_an_edit_is_one_of_one():
+    records = [rec(digest=A, passed=["P: size", "P: holes"]), rec(digest=B, passed=["P: size"], failed=["P: holes"])]
+    assert regressions(records) == (1, 1)
+
+
+def test_a_failing_check_that_stays_failing_is_no_regression():
+    records = [rec(digest=A, failed=["P: holes"]), rec(digest=B, failed=["P: holes"])]
+    assert regressions(records) == (0, 1)
+
+
+def test_an_ok_build_turning_into_an_error_is_a_regression():
+    records = [rec(digest=A, ok=True), rec(digest=B, ok=False)]
+    assert regressions(records) == (1, 1)
+
+
+def test_an_error_that_is_fixed_is_not_a_regression():
+    records = [rec(digest=A, ok=False), rec(digest=B, ok=True)]
+    assert regressions(records) == (0, 1)
+
+
+def test_two_targets_are_tracked_apart():
+    # x passes `a` and y passes `b` at hash a. The edit to b is counted once, at its first call (x: fine). The
+    # edit to c is y's first change: `b` passed before and fails now (1 of 2). The edit to d fails a check named
+    # `b` on x, which never passed one of that name: y's state does not leak (still 1, of 3).
+    records = [rec(target="x.py", digest=A, passed=["P: a"]),
+               rec(target="y.py", digest=A, passed=["P: b"]),
+               rec(target="x.py", digest=B, passed=["P: a"]),
+               rec(target="y.py", digest=C, failed=["P: b"]),
+               rec(target="x.py", digest="sha256:d", passed=["P: a"], failed=["P: b"])]
+    assert regressions(records) == (1, 3)
+
+
+def test_an_edit_counts_once_at_its_first_call_whichever_target_that_is():
+    records = [rec(target="x.py", digest=A, passed=["P: a"]), rec(target="y.py", digest=A, passed=["P: b"]),
+               rec(target="x.py", digest=B, passed=["P: a"]), rec(target="y.py", digest=B, failed=["P: b"])]
+    assert regressions(records) == (0, 1)  # y's call after the same edit is not a second edit
+
+
+def test_a_first_call_on_a_new_target_after_an_edit_is_not_an_edit():
+    records = [rec(target="x.py", digest=A), rec(target="y.py", digest=B, ok=False)]
+    assert regressions(records) == (0, 0)
+
+
+def test_a_rebuild_with_no_edit_is_not_an_edit():
+    records = [rec(digest=A, passed=["P: a"]), rec(digest=A, failed=["P: a"], ok=False)]
+    assert regressions(records) == (0, 0)
+
+
+def test_only_stateful_commands_are_tracked():
+    assert {"build", "test", "inspect", "measure", "query", "render", "export", "review"} == STATEFUL
+    records = [rec(digest=A, passed=["P: a"]), rec("compare", "x", B, ok=False), rec("skill", "s", None)]
+    assert regressions(records) == (0, 0)
+
+
+def test_a_session_with_no_edit_has_no_regressions():
+    assert regressions([]) == (0, 0)
+    assert regressions([rec(digest=A)]) == (0, 0)
+
+
+def test_a_check_that_failed_before_and_passes_now_is_not_a_regression():
+    records = [rec(digest=A, failed=["P: a"]), rec(digest=B, passed=["P: a"])]
+    assert regressions(records) == (0, 1)
+
+
+# -- calibration ------------------------------------------------------------------------------------------
+
+REPORT = """# Plate (session x): fdm, pla
+
+## Result
+
+- **Matches the conventional design:** partially. The holes are too near the edge.
+
+## Check items
+
+One line for every Check item:
+
+- `designing-an-object/intake`: **holds**. The docstring.
+- `designing-an-object/loads`: **holds**. A load is stated.
+- `designing-for-fdm/walls`: **holds**. 1.6mm.
+- `designing-for-fdm/bridges`: **not applicable**. No bridges.
+- `fitting-parts/reach`: **does not hold**. The reach is short.
+
+## Measurements
+
+- `not-an-item/here`: **holds**.
+"""
+
+
+def final(**verdicts):
+    return {"check/" + k.replace("__", "/").replace("_", "-"): {"verdict": v} for k, v in verdicts.items()}
+
+
+def test_calibration_counts_claimed_holds_the_scorer_judged_and_those_that_agreed():
+    out = calibration(REPORT, final(designing_an_object__intake="yes", designing_an_object__loads="no",
+                                    designing_for_fdm__walls="no"))
+    # three holds were judged (yes, no, no): one agreed
+    assert out == {"claimed_holds": 3, "agreed": 1, "precision": pytest.approx(1 / 3, abs=1e-3),
+                   "claimed_conventional": "partially"}
+
+
+def test_an_item_the_scorer_judged_not_applicable_is_left_out():
+    out = calibration(REPORT, final(designing_an_object__intake="yes", designing_an_object__loads="yes",
+                                    designing_for_fdm__walls="n/a"))
+    assert (out["claimed_holds"], out["agreed"], out["precision"]) == (2, 2, 1.0)
+
+
+def test_an_item_the_agent_marked_holds_but_the_scorer_never_saw_is_left_out():
+    out = calibration(REPORT, final(designing_an_object__intake="yes"))  # loads, walls: no verdict
+    assert (out["claimed_holds"], out["agreed"]) == (1, 1)
+
+
+def test_only_lines_under_check_items_count_and_only_holds_claims():
+    # `fitting-parts/reach` does not hold and `designing-for-fdm/bridges` is n/a: neither is a claimed hold
+    out = calibration(REPORT, final(fitting_parts__reach="no", designing_for_fdm__bridges="yes"))
+    assert out["claimed_holds"] == 0
+
+
+def test_a_report_with_no_check_items_section_has_no_precision():
+    out = calibration("# Plate\n\n## Result\n\n- **Matches the conventional design:** yes\n", final())
+    assert out == {"claimed_holds": 0, "agreed": 0, "precision": None, "claimed_conventional": "yes"}
+
+
+def test_an_item_written_with_its_check_prefix_is_still_read():
+    report = "## Check items\n\n- `check/designing-an-object/intake`: **holds**. The docstring.\n"
+    out = calibration(report, final(designing_an_object__intake="yes"))
+    assert (out["claimed_holds"], out["agreed"]) == (1, 1)
+
+
+def test_no_conventional_claim_is_none_and_an_empty_report_is_all_none():
+    out = calibration("", {})
+    assert out == {"claimed_holds": 0, "agreed": 0, "precision": None, "claimed_conventional": None}
+
+
+# -- the table of signals ---------------------------------------------------------------------------------
+
+def test_the_shipped_table_loads_and_names_real_skills_items_and_codes():
+    table = load_signals()
+    assert SIGNALS.name == "signals.toml" and table
+    skills = {}
+    for md in sorted((REPO / "src" / "aicad" / "skills").glob("*/SKILL.md")):
+        skills[md.parent.name] = set(re.findall(r"^- \[ \] ([a-z0-9-]+):", md.read_text(encoding="utf-8"), re.M))
+    source = "".join(p.read_text(encoding="utf-8") for p in (REPO / "src" / "aicad").glob("*.py"))
+    for key, entry in table.items():
+        skill, _, item = key.partition("/")
+        assert item in skills.get(skill, ()), f"{key} is not a Check item of a skill"
+        assert set(entry) <= {"codes", "checks", "warnings"}
+        for code in entry.get("codes", []):
+            assert f'"{code}"' in source, f"{key}: no diagnostic code {code}"
+
+
+def test_a_bad_table_is_refused_with_its_path_and_key(tmp_path):
+    for body in ['["a/b"]\ncodez = ["x"]\n', '["a/b"]\ncodes = "x"\n', '["a/b"]\nwarnings = "yes"\n',
+                 '["a/b"]\nchecks = [1]\n', 'x = 1\n', 'not toml [\n']:
+        path = tmp_path / "s.toml"
+        path.write_text(body)
+        with pytest.raises(HarnessError, match="s.toml"):
+            load_signals(path)
+
+
+def test_a_table_is_read_from_its_file(tmp_path):
+    path = tmp_path / "s.toml"
+    path.write_text('["fitting-parts/reach"]\ncodes = ["opening-too-small"]\nwarnings = true\n')
+    assert load_signals(path) == {"fitting-parts/reach": {"codes": ["opening-too-small"], "warnings": True}}
+
+
+# -- signals_for ------------------------------------------------------------------------------------------
+
+TABLE = {"fitting-parts/reach": {"codes": ["opening-too-small"]},
+         "housing-electronics/walls": {"codes": ["thin-wall"], "checks": ["min_wall"]},
+         "designing-an-object/checks-pass": {"checks": ["*"], "warnings": True}}
+
+
+@pytest.fixture(scope="module")
+def plate():
+    return find_task("held-out/plate", TASK_ROOT)
+
+
+@pytest.fixture(scope="module")
+def wider():
+    return find_task("modification/plate_wider", TASK_ROOT)
+
+
+def test_a_check_item_is_pointed_at_by_its_skill_and_by_its_table_entry(plate):
+    assert signals_for("check/housing-electronics/walls", plate, TABLE) == [
+        Signal("skill", "housing-electronics/walls"), Signal("code", "thin-wall"), Signal("check", "min_wall")]
+    assert signals_for("check/designing-an-object/checks-pass", plate, TABLE) == [
+        Signal("skill", "designing-an-object/checks-pass"), Signal("check", "*"), Signal("warning", "*")]
+
+
+def test_a_check_item_with_no_table_entry_is_pointed_at_by_its_skill_alone(plate):
+    assert signals_for("check/making-joints/corner-joint", plate, TABLE) == [Signal("skill", "making-joints/corner-joint")]
+
+
+def test_a_must_have_is_pointed_at_by_its_reference_signals(plate, wider):
+    assert signals_for("must/four-holes", plate, TABLE) == [Signal("check", "holes clear"),
+                                                            Signal("skill", "designing-for-fdm/walls")]
+    assert signals_for("must/holes-stay-put", wider, TABLE) == [Signal("skill", "fitting-parts")]
+    assert signals_for("must/size", plate, TABLE) == []  # a must-have with no Signals line
+
+
+def test_a_keep_has_no_signals(wider):
+    assert signals_for("keep/holes-fixed", wider, TABLE) == []
+
+
+def test_an_item_the_task_does_not_have_is_an_error(plate):
+    with pytest.raises(HarnessError, match="must/nope"):
+        signals_for("must/nope", plate, TABLE)
+    with pytest.raises(HarnessError, match="check/oops"):
+        signals_for("check/oops", plate, TABLE)
+
+
+# -- attribution ------------------------------------------------------------------------------------------
+
+def no(cls="guidance", gap="what aicad could have said"):
+    return {"verdict": "no", "class": cls, "gap": gap}
+
+
+def test_a_signal_fixed_by_an_edit_and_gone_from_the_final_build_is_acted(plate):
+    records = [skill_read("fitting-parts"),
+               rec(digest=A, diags=[("opening-too-small", "error")], skills=["fitting-parts"]),
+               rec(digest=B, skills=["fitting-parts"]),
+               rec("test", ".", B, skills=[])]
+    [row] = attribution({"check/fitting-parts/reach": no()}, records, plate, TABLE)
+    assert row == {"item": "check/fitting-parts/reach", "class": "guidance", "signal": "acted",
+                   "pointers": [{"call": 2, "command": "build", "signal": "code opening-too-small"},
+                                {"call": 3, "command": "build", "signal": "skill fitting-parts/reach"}],
+                   "skill_read": True, "gap": "what aicad could have said"}
+
+
+def test_the_same_signal_never_edited_is_ignored(plate):
+    records = [rec(digest=A, diags=[("opening-too-small", "error")], skills=["fitting-parts"]),
+               rec(digest=A, diags=[("opening-too-small", "error")], skills=["fitting-parts"])]
+    [row] = attribution({"check/fitting-parts/reach": no()}, records, plate, TABLE)
+    assert row["signal"] == "ignored"
+    assert row["skill_read"] is False  # the skill was listed and never read
+
+
+def test_an_edit_that_leaves_the_signal_standing_is_ignored(plate):
+    records = [rec(digest=A, diags=[("opening-too-small", "error")]),
+               rec(digest=B, diags=[("opening-too-small", "error")])]
+    [row] = attribution({"check/fitting-parts/reach": no()}, records, plate, TABLE)
+    assert row["signal"] == "ignored"
+
+
+def test_an_allowed_diagnostic_does_not_point(plate):
+    records = [rec(digest=A, diags=[("opening-too-small", "error", True)])]  # allowed: no skill listed either
+    [row] = attribution({"check/fitting-parts/reach": no()}, records, plate, TABLE)
+    assert row["signal"] == "none" and row["pointers"] == []
+
+
+def test_a_must_have_whose_signals_match_nothing_is_none_with_the_gap(plate):
+    records = [rec(digest=A, passed=["P: size"], diags=[("potential-overhang", "warning")], skills=["designing-an-object"])]
+    [row] = attribution({"must/four-holes": no("language", "aicad has no hole pattern helper")}, records, plate, TABLE)
+    assert row == {"item": "must/four-holes", "class": "language", "signal": "none", "pointers": [],
+                   "skill_read": False, "gap": "aicad has no hole pattern helper"}
+
+
+def test_a_failed_check_points_by_its_name_prefix(plate):
+    records = [rec(digest=A, failed=["Plate: holes clear of the edge"]),
+               rec(digest=B, passed=["Plate: holes clear of the edge"])]
+    [row] = attribution({"must/four-holes": no()}, records, plate, TABLE)
+    assert row["signal"] == "acted"
+    assert row["pointers"] == [{"call": 1, "command": "build", "signal": "check holes clear"}]
+
+
+def test_a_passing_check_does_not_point(plate):
+    records = [rec(digest=A, passed=["Plate: holes clear of the edge"])]
+    [row] = attribution({"must/four-holes": no()}, records, plate, TABLE)
+    assert row["signal"] == "none"
+
+
+def test_a_star_check_signal_and_a_warning_signal(plate):
+    table = {"designing-an-object/checks-pass": {"checks": ["*"], "warnings": True}}
+    item = {"check/designing-an-object/checks-pass": no()}
+    [row] = attribution(item, [rec(digest=A, failed=["P: anything"])], plate, table)
+    assert row["signal"] == "ignored" and row["pointers"][0]["signal"] == "check *"
+    [row] = attribution(item, [rec(digest=A, diags=[("thin-wall", "warning")])], plate, table)
+    assert row["pointers"][0]["signal"] == "warning *" and row["signal"] == "ignored"
+    [row] = attribution(item, [rec(digest=A, diags=[("thin-wall", "warning", True)])], plate, table)
+    assert row["signal"] == "none"
+    # an unallowed error is not a warning
+    [row] = attribution(item, [rec(digest=A, diags=[("thin-wall", "error")])], plate, table)
+    assert row["signal"] == "none"
+
+
+def test_a_skill_only_signal_is_acted_once_an_edit_follows(plate):
+    item = {"check/making-joints/corner-joint": no()}
+    pointing = rec(digest=A, skills=["making-joints"])
+    assert attribution(item, [pointing, rec(digest=B, skills=["making-joints"])], plate, TABLE)[0]["signal"] == "acted"
+    assert attribution(item, [pointing, rec(digest=A, skills=["making-joints"])], plate, TABLE)[0]["signal"] == "ignored"
+
+
+def test_skill_read_is_true_when_a_skill_record_reads_the_skill_or_a_resource_or_its_example(plate):
+    item = {"check/making-joints/corner-joint": no()}
+    base = [rec(digest=A, skills=["making-joints"])]
+    for target in ("making-joints", "making-joints/joints.md", "making-joints/example"):
+        assert attribution(item, [skill_read(target), *base], plate, TABLE)[0]["skill_read"] is True
+    for target in ("", "making-joints-extra", "fitting-parts"):  # the index, a longer name, another skill
+        assert attribution(item, [skill_read(target), *base], plate, TABLE)[0]["skill_read"] is False
+
+
+def test_skill_read_is_null_without_a_skill_signal(plate):
+    [row] = attribution({"must/size": no("author", None)}, [rec(digest=A)], plate, TABLE)
+    assert row["skill_read"] is None and row["gap"] is None
+
+
+def test_only_the_items_judged_no_are_attributed_in_the_order_given(plate):
+    items = {"must/four-holes": {"verdict": "yes", "class": None, "gap": None},
+             "must/size": no("author", None),
+             "check/making-joints/corner-joint": {"verdict": "n/a", "class": None, "gap": None},
+             "must/edge-distance": no()}
+    rows = attribution(items, [rec(digest=A)], plate, TABLE)
+    assert [r["item"] for r in rows] == ["must/size", "must/edge-distance"]
+
+
+# -- check quality ----------------------------------------------------------------------------------------
+
+def test_check_quality_from_a_strict_block():
+    gates = {"strict": {"checks": 12, "tested": 11, "never_fail": 3, "rebuilds": 40}}
+    assert check_quality(gates) == {"checks": 12, "tested": 11, "never_fail": 3, "share": pytest.approx(3 / 11, abs=1e-3)}
+
+
+def test_check_quality_is_null_without_a_strict_measurement():
+    assert check_quality({"strict": None}) is None
+    assert check_quality({}) is None
+
+
+def test_check_quality_with_nothing_tested_has_no_share():
+    gates = {"strict": {"checks": 2, "tested": 0, "never_fail": 0, "rebuilds": 0}}
+    assert check_quality(gates)["share"] is None
+
+
+def test_a_malformed_strict_block_is_refused():
+    for strict in ("yes", {"checks": 1}, {"checks": 1, "tested": "x", "never_fail": 0}):
+        with pytest.raises(HarnessError, match="strict"):
+            check_quality({"strict": strict})
+
+
+# -- a whole session --------------------------------------------------------------------------------------
+
+EXAMPLE_KEYS = {"session", "task", "set", "attempt", "gates", "success", "must_haves", "check_items", "iterations",
+                "regressions", "edits", "regression_rate", "cost", "calibration", "attribution", "check_quality",
+                "trace"}
+
+
+def canned(run, session):
+    """Everything `session_metrics` takes, read from a canned run."""
+    rd = RUNS / run
+    manifest = Manifest.load(rd / "manifest.json")
+    entry = manifest.entry(session)
+    sdir = rd / "sessions" / session
+    log = read_trace(sdir / "trace.jsonl")
+    return dict(entry=entry, task=find_task(entry.task, TASK_ROOT),
+                gates=json.loads((sdir / "gates.json").read_text()), final=scoring.final_items(rd, entry),
+                records=log.records, report=(sdir / "report.md").read_text(),
+                usage=json.loads((sdir / "usage.json").read_text()), table=load_signals(), bad_lines=log.bad_lines)
+
+
+def test_a_session_record_holds_every_key_of_the_design():
+    out = session_metrics(**canned("2026-01-01-baseline", "plate-2"))
+    assert set(out) == EXAMPLE_KEYS | {"state"}
+    assert out["state"] == "scored"
+    assert (out["session"], out["task"], out["set"], out["attempt"]) == ("plate-2", "held-out/plate", "held-out", 2)
+    assert out["gates"] == {"build": True, "test": True, "export": True, "determinism": True, "passed": True}
+    json.dumps(out)  # it goes into results.json
+
+
+def test_plate_2s_numbers_worked_out_by_hand():
+    out = session_metrics(**canned("2026-01-01-baseline", "plate-2"))
+    # three must-haves, one yes (four-holes); three Check items, one yes (intake); the loads and walls are no
+    assert out["success"] is False
+    assert out["must_haves"] == {"met": 1, "total": 3, "fraction": 0.333}
+    assert out["check_items"] == {"held": 1, "applicable": 3, "fraction": 0.333}
+    # hashes a, b: 2 iterations; the second build broke `holes`, which passed in the first: 1 of 1 edits
+    assert (out["iterations"], out["regressions"], out["edits"], out["regression_rate"]) == (2, 1, 1, 1.0)
+    assert out["cost"] == {"tokens": 120000, "tool_uses": 55, "wall_ms": 900000}
+    # the report claims three holds; the scorer agreed with one (intake)
+    assert out["calibration"] == {"claimed_holds": 3, "agreed": 1, "precision": 0.333,
+                                  "claimed_conventional": "partially"}
+    assert out["check_quality"] is None
+    assert out["trace"] == {"calls": 4, "bad_lines": 0}
+    rows = {r["item"]: r for r in out["attribution"]}
+    assert list(rows) == ["must/edge-distance", "must/size", "check/designing-an-object/loads",
+                          "check/designing-for-fdm/walls"]
+    # thin-wall and min_wall pointed from the first build, an edit came, the final measure still has both
+    assert rows["must/edge-distance"]["signal"] == "ignored"
+    assert rows["must/size"]["signal"] == "none" and rows["must/size"]["gap"].startswith("A size given")
+    # the skill was listed, and an edit followed; no code or check signal exists for it in the table
+    assert rows["check/designing-an-object/loads"]["signal"] == "acted"
+    assert rows["check/designing-an-object/loads"]["skill_read"] is True
+    assert rows["check/designing-for-fdm/walls"]["signal"] == "ignored"
+    assert rows["check/designing-for-fdm/walls"]["skill_read"] is False
+
+
+def test_a_clean_session_succeeds_and_counts_the_bad_trace_line():
+    out = session_metrics(**canned("2026-01-01-baseline", "plate-1"))
+    # three of three must-haves, two of two applicable Check items (walls is n/a)
+    assert out["success"] is True
+    assert out["must_haves"] == {"met": 3, "total": 3, "fraction": 1.0}
+    assert out["check_items"] == {"held": 2, "applicable": 2, "fraction": 1.0}
+    assert out["attribution"] == []
+    assert out["calibration"]["precision"] == 1.0
+    assert (out["iterations"], out["regressions"], out["edits"], out["regression_rate"]) == (2, 0, 1, 0.0)
+    assert out["trace"] == {"calls": 4, "bad_lines": 1}
+
+
+def test_a_modification_session_counts_its_keeps_among_the_must_haves():
+    out = session_metrics(**canned("2026-01-01-baseline", "plate_wider-1"))
+    assert out["must_haves"] == {"met": 4, "total": 4, "fraction": 1.0}  # two must-haves and two keeps
+    assert out["success"] is True and out["set"] == "modification"
+
+
+def test_no_edit_means_a_null_regression_rate():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["records"] = [rec(digest=A)]
+    assert session_metrics(**args)["regression_rate"] is None
+
+
+def test_a_failing_gate_is_an_unsuccessful_session_whatever_the_verdicts_say():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["gates"] = {**args["gates"], "passed": False, "test": {"passed": False}}
+    out = session_metrics(**args)
+    assert out["success"] is False and out["gates"]["test"] is False and out["gates"]["passed"] is False
+
+
+def test_one_applicable_check_item_that_is_no_stops_success_even_with_every_must_have_met():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["final"] = {**args["final"], "check/designing-an-object/loads": {"verdict": "no", "class": "guidance", "gap": "x"}}
+    out = session_metrics(**args)
+    assert out["must_haves"]["met"] == out["must_haves"]["total"] == 3
+    assert out["success"] is False  # Decision 31
+    assert out["check_items"] == {"held": 1, "applicable": 2, "fraction": 0.5}
+
+
+def test_a_keep_that_is_no_stops_success():
+    args = canned("2026-01-01-baseline", "plate_wider-1")
+    args["final"] = {**args["final"], "keep/holes-fixed": {"verdict": "no", "class": "author", "gap": None}}
+    out = session_metrics(**args)
+    assert out["success"] is False and out["must_haves"]["met"] == 3
+
+
+def test_a_session_whose_check_items_are_all_not_applicable_has_a_null_fraction():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["final"] = {k: ({**v, "verdict": "n/a", "class": None} if k.startswith("check/") else v)
+                     for k, v in args["final"].items()}
+    out = session_metrics(**args)
+    assert out["check_items"] == {"held": 0, "applicable": 0, "fraction": None}
+    assert out["success"] is True
+
+
+def test_check_quality_goes_into_the_record():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["gates"] = {**args["gates"], "strict": {"checks": 4, "tested": 4, "never_fail": 1, "rebuilds": 16}}
+    assert session_metrics(**args)["check_quality"] == {"checks": 4, "tested": 4, "never_fail": 1, "share": 0.25}
+
+
+def test_a_usage_file_missing_a_number_is_refused():
+    args = canned("2026-01-01-baseline", "plate-1")
+    args["usage"] = {"tokens": 1}
+    with pytest.raises(HarnessError, match="usage"):
+        session_metrics(**args)

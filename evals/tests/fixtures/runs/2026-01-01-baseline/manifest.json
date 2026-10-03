@@ -1,0 +1,82 @@
+{
+  "manifest": 1,
+  "run": "2026-01-01-baseline",
+  "sets": [
+    "held-out",
+    "modification"
+  ],
+  "arm": "baseline",
+  "attempts": 2,
+  "tasks": null,
+  "checkout": "/fixture/checkout",
+  "commit": "0000000000000000000000000000000000000000",
+  "aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/fixture/checkout",
+    "aicad"
+  ],
+  "scoring_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/fixture/repo",
+    "aicad"
+  ],
+  "strict_aicad": null,
+  "adapter": "claude-code",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "created": "2026-01-01T09:00:00Z",
+  "sessions": [
+    {
+      "id": "plate-1",
+      "task": "held-out/plate",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "bplate01"
+      },
+      "failure": null,
+      "gating": 1
+    },
+    {
+      "id": "plate-2",
+      "task": "held-out/plate",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "bplate02"
+      },
+      "failure": null,
+      "gating": 1
+    },
+    {
+      "id": "plate_wider-1",
+      "task": "modification/plate_wider",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "bplate0w"
+      },
+      "failure": null,
+      "gating": 1
+    },
+    {
+      "id": "plate_wider-2",
+      "task": "modification/plate_wider",
+      "attempt": 2,
+      "state": "failed",
+      "second": false,
+      "blind": {
+        "primary": "bplate0w"
+      },
+      "failure": "the agent timed out after 30 minutes",
+      "gating": 1
+    }
+  ]
+}

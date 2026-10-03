@@ -7,7 +7,7 @@ Test tooling for aicad's own development. Nothing here is part of the product or
 The harness runs agent sessions on design tasks, re-checks what they made, scores it and measures how their design loop went (1e spec, `docs/superpowers/specs/2026-10-03-aicad-1e-evals-design.md`). It runs from the repository root:
 
 ```
-uv run python -m evals plan|prepare|collect|gate|status|score-prep|score-collect|rule ...
+uv run python -m evals plan|prepare|collect|gate|status|score-prep|score-collect|rule|metrics|report|worst|freeze ...
 ```
 
 What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite (`uv run pytest -q`), with canned sessions only; a test never starts an agent. What it is not: part of aicad. The wheel ships only `src/aicad`, the sdist excludes `/evals`, there is no `aicad` command for it, and **no module under `evals/` imports `aicad`** (`evals/tests/test_packaging.py` scans for it). It drives a checkout's CLI as a subprocess (`evals.aicad.Aicad`), so one harness can measure any commit, and its own calls are never traced: `Aicad` removes `AICAD_TRACE` from the child's environment.
@@ -71,7 +71,7 @@ sessions/<task id>-<attempt>/
   trace.jsonl                                 written by the session's own aicad calls
   gates.json  gates/export/                   `gate` (the STEP file; gitignored)
   verdicts/<scorer>.json  rulings.json        scoring (below)
-results.json  REPORT.md                       run level (Task 4); the scorers' packets are not in a run (evals/blind/)
+results.json  REPORT.md  adoption.json      run level: `metrics`, `report`, `report --against`; the scorers' packets are not in a run (evals/blind/)
 ```
 
 **The manifest** (`"manifest": 1`) holds the plan's arguments (sets, arm, attempts, tasks), the checkout and its commit (`git rev-parse HEAD`), `aicad` (the sessions' command: `uv run --project <checkout> aicad`), `scoring_aicad` (this repository's), `strict_aicad` (null until Task 9), the adapter, the models and the creation time, then the sessions: task key, attempt, state, `second`, `blind` ids; task by task in set order, then by id, then by attempt. `plan` on an existing run with the same arguments returns it unchanged; with others it is refused, naming the difference.
@@ -93,6 +93,10 @@ results.json  REPORT.md                       run level (Task 4); the scorers' p
 | `score-prep --run RUN [--recheck]` | Makes the blind packets for the `gated` sessions and prints each packet's prompt under `== <blind id> (<scorer>)`. With `--recheck`: one packet per session with unreproduced items. See "Scoring". |
 | `score-collect --run RUN --packet BLIND --file VERDICT.json` | Validates a scorer's verdict, re-runs all its evidence, saves it, and prints the items that did not reproduce. A refused verdict leaves nothing saved. |
 | `rule --run RUN --session ID --item ITEM --verdict yes\|no [--class C] --reason TEXT` | The controller's ruling on an item still unreproduced after its recheck. |
+| `metrics --run RUN` | Measures every `scored` session (and records every `failed` one) and writes `results.json`. Refuses a scored session with an unresolved item. See "Metrics, reports and the adoption rule". |
+| `report --run RUN [--against BASELINE_RUN]` | Writes `REPORT.md` (and refreshes `results.json`); with `--against`, the arm's comparison with the baseline, and `adoption.json`. |
+| `worst --run RUN [--n 6]` | Prints the run's worst tasks, one key a line, for the arms to run on (the matching `plan --tasks` list goes to stderr). Refuses unless the scorer agreement passed and every session is scored or failed. |
+| `freeze --run RUN --as NAME` | Writes the baseline's tasks and scores as the bar, `evals/bars/NAME.json`. Same refusals as `worst`; only a `baseline` run; never overwrites. |
 | `status --run RUN` | The count in each state, and the sessions still to do. |
 
 Every command exits 1 on a refusal, with the message on stderr.
@@ -123,7 +127,7 @@ The first adapter is Claude Code: the controller (a Claude Code session) runs th
 3. **Prepare.** `uv run python -m evals prepare --run <run>` prints one prompt per session.
 4. **Dispatch.** Give each prompt to a subagent with the Agent tool, model `sonnet`, **at most 3 sessions at once** (scorers count too).
 5. **Collect.** Save each agent's final message to a file and `collect` it, with the usage line of the Agent result (tokens, tool uses, wall time in milliseconds).
-6. **Gate** between batches (it builds), then score (below) and, with Task 4, the metrics and report.
+6. **Gate** between batches (it builds), then score (below), then `metrics` and `report` (below).
 
 ### Scoring
 
@@ -165,6 +169,42 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 **Final items** (`evals.scoring.final_items`): the primary verdict, each item replaced by its recheck's, then by a ruling; then each `keep/` item replaced by the harness's own measurement when `gates.json` has `equal` true or false (yes; or no, class `author`, the two values as evidence), the scorer's verdict standing only where the measurement is null. Each item says its `source`.
 
 **Agreement** (`evals.scoring.agreement`): for each double-scored session the primary's and the second's raw verdicts are compared item by item (yes, no, n/a must be equal). An item's key is `<task>:<id>` for `must/` and `keep/` items and its id for `check/` items; `must` pools must and keep items, `check` the Check items. It passes when the overall rate, each kind's rate and the rate of each item with at least 3 pairs are all at least 80% (`MIN_RATE`, `MIN_PAIRS`; spec Decision 13); `failing()` names what fell short. Nothing compared does not pass.
+
+### Metrics, reports and the adoption rule
+
+`metrics` and `report` read a run by its manifest: only `scored` sessions are measured (`evals.metrics`), and a `failed` one is an unsuccessful session in every figure (it meets none of its task's must-haves and keeps, its cost is its `usage.json`) and is never read for verdicts, so the stale files `collect --force` can leave behind are never used. A session in any other state is listed as unscored and left out of every figure.
+
+**Per session** (`results.json`, `"results": 1`, `sessions[]`):
+
+| Key | What it is |
+|---|---|
+| `success` | The gates passed, every `must/` and `keep/` final item is yes, and every applicable (not n/a) `check/` item is yes, as in every practice round's strict yes. |
+| `must_haves`, `check_items` | `met` over `total` of the `must/` and `keep/` items; `held` over `applicable` of the Check items. |
+| `iterations` | The calls with a source hash that differs from the previous hashed call's; the first counts. |
+| `regressions`, `edits`, `regression_rate` | Per target, the last state (ok, the passing checks). The first call after an edit (its hash differs from the previous hashed call's) on a target with a state is an edit; it regressed when the target was ok and is not, or a check that passed now fails. An edit is counted once, at the first call after it, so a second target called after the same edit is not a second edit. The rate is null with no edit. |
+| `cost` | `usage.json`: tokens, tool uses, wall time. |
+| `calibration` | The report's `## Check items` lines: of the items the agent marked holds that the scorer judged yes or no, `claimed_holds`, `agreed` and `precision`; and `claimed_conventional` (`yes`, `partially`, `no`). |
+| `attribution` | For each final item that is no: `class`, `gap`, and `signal`: `none` (nothing in the trace pointed at it: a feedback gap), `ignored` (something pointed at it and it was not fixed) or `acted` (an edit came after the first pointing call and no code, check or warning signal still points in the final stateful call), the `pointers` (calls), and `skill_read`. |
+| `check_quality` | From `gates.json`'s `strict` (Task 9): `checks`, `tested`, `never_fail`, `share`; null until measured. |
+| `trace` | The calls read and the lines that were not records (`evals.trace.read_trace`). |
+
+**What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
+
+**Per run.** The headline (spec §1) is `(S_h + 2 S_m) / (N_h + 2 N_m)` over held-out (h) and modification (m) sessions, failed ones counted as failures. Per task: sessions, successes, must-haves met and total pooled, mean iterations, mean regression rate, mean tokens, pooled check quality. The agreement is Task 3's, over the double-scored sessions that are scored. `REPORT.md` has the identity, headline, agreement, a table per task, the gates' failures, the misses with their classes, the attribution counts and the gaps named, calibration, and the noise.
+
+**Agreement before arms** (spec §8.3). `worst` and `freeze` refuse unless the baseline's scorer agreement passed (a run with nothing double-scored does not pass) and every baseline session is scored or failed; `report --against` puts a WARNING at the top of the arm's report, in `adoption.json` and on stderr when the baseline's agreement did not pass.
+
+**The adoption rule** (spec §7.3, Decision 17; `evals.report.adopt`, coded before any result and not tuned after). On the arm's tasks, compared with the baseline's sessions on the same tasks, an improvement ships when both hold:
+- successes up by at least 2, or the must-haves met (pooled over the arm's sessions, as a share of the must-haves total) up by at least 10 percentage points with no drop in successes; and
+- the mean tokens per session up by no more than 50%.
+
+Both thresholds are compared exactly (70 of 100 against 60 of 100 is 10 points). `stack` (Decision 20): the winners are the singles that ship; if the combined arm also ships, all of them do; otherwise only the winner with the most successes, then the higher must-have share, then the lower token ratio.
+
+**The worst tasks** (Decision 18): per task, the must-haves met over the total, pooled over its attempts, ascending (a failed session meets none); ties go to modification tasks, then to fewer successes, then to the key. Dev tasks are never candidates.
+
+**Noise** (Decision 19). Successes: Fisher's exact test, two-sided; inside the noise at p >= 0.05. Per-session must-have share and tokens: a 90% bootstrap interval of the difference (2000 resamples of sessions, seeded `"<arm run>:<baseline run>:<metric>"`); inside the noise when it holds 0. The report says for each difference which side it is on, and notes when the arm and baseline session counts differ or the arm's tasks are not the baseline's worst. A report with no baseline says how far the run alone could be off by chance, and compares nothing.
+
+**The bar** (`freeze`): `evals/bars/NAME.json`, `{"bar": 1, "name", "run", "commit", "tasks": {key: {sessions, successes, must_met, must_total}}, "headline"}`: the baseline's tasks and scores, which M3a's breaking change must not regress. The modification tasks are a cheaper smoke subset, runnable alone (`plan --set modification`).
 
 ### The process rules
 

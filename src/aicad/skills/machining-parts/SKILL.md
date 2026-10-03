@@ -23,7 +23,7 @@ and comes out as drawn.
 - [ ] heads: A screw head that must sit flush or below is counterbored to DIN 974-1 (two Holes at one at=; for ISO 4762 cap screws M3 6.5, M4 8, M5 10, M6 11mm across, typical) or countersunk (a Chamfer on the hole's edge), with about 3mm or more of material left under it.
 - [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
 - [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
-- [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, Holes(at=polar(n, r)). Not applicable to a milled part.
+- [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, straddling the centre lines: Holes(at=polar(n, r, start=180deg/n)). Not applicable to a milled part.
 - [ ] standard: A part made to a published standard (a pipe flange, a shaft, a motor's face) takes every dimension from it, as working-to-a-standard says. Not applicable otherwise.
 
 ## Decide first

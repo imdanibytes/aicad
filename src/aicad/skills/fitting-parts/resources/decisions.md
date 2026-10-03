@@ -54,7 +54,7 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   shoulder. Leave it sharp, or cut a small relief.
 - Of two bearings on one shaft, one is located both ways and the other
   floats (thermal growth).
-- A pillow block's bolt holes are slots, square to the shaft, for alignment.
+- A pillow block's bolt holes are slots running across the shaft axis (a slot lets the part move along its length), for alignment.
 
 ## Plugs and connectors
 

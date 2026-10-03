@@ -33,6 +33,13 @@ def test_the_plugin():
     assert args[-4:] == ["aicad", "mcp", "serve", "--stdio"]  # `aicad mcp serve` refuses to start without --stdio
 
 
+def test_the_plugins_description_names_every_skill():
+    # final review C4: it named five of the eight
+    description = json.loads(PLUGIN.read_text())["description"]
+    folders = [p.name for p in skills.PACKAGE_DIR.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))]
+    assert [name for name in folders if name not in description] == []
+
+
 def test_the_marketplace():
     plugin = json.loads(PLUGIN.read_text())
     market = json.loads(MARKETPLACE.read_text())

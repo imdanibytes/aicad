@@ -20,7 +20,7 @@ docs/superpowers/research/2026-10-01-construction-conventions.md.
 | IT7 band | 21µm for 18 to 30mm, 25µm only for 30 to 50mm (H7 at 22mm: +0 to +21µm) | ISO 286-1 (from the standard) |
 | pressed outer ring in aluminium | about M7/N7: M7 0 to −21µm, N7 −7 to −28µm at 18 to 30mm, typical | ISO 286-2; research §10 ("tighter fits") |
 | slide-in bearing seat, dowel hole | H7 (at 22mm: 22.000 to 22.021mm), typical | research §10 (SKF, NSK) |
-| 608 outer ring | 22mm, 0 to −8µm (normal tolerance class), typical | ISO 492 (the maker's table) |
+| 608 outer ring | 22mm, 0 to −9µm (normal tolerance class, D over 18 to 30mm), typical | ISO 492 (the maker's table) |
 | [fits] for cnc | press −0.015mm (inside M7 and N7, 18 to 50mm), close +0.01mm (inside H7), typical | from the bands above (typical) |
 | edge break | a 0.2 to 0.5mm chamfer or round, typical | common machine-shop practice (typical) |
 | counterbore for ISO 4762 | DIN 974-1: M3 6.5mm, M4 8mm, M5 10mm, M6 11mm across, about 0.4mm deeper than the head, typical shop values | DIN 974-1 (typical) |

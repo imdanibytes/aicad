@@ -66,7 +66,12 @@ loaded board in an end rebate: the load pulls it out of the joint. More rules in
    loop, `setattr(self, f"dado_{i}", wood.dado(self.left, shelf))`. A
    pattern's instances are `self.shelves.instances` or `self.shelves[i]`.
 4. **Read the refusal.** A joint a woodworker would not cut is `bad-joinery`,
-   with the fix (`lengthen front by 12mm`, `use wood.rebate`).
+   with the fix (`lengthen front by 12mm`, `use wood.rebate`). The kit reads
+   a board's thickness as its smallest extent, and a joint's depth along
+   that axis: a piece lower than it is thick (a 9mm rim of 12mm stock) is
+   read across its height, so a rebate, dado or groove in it can be refused
+   as going through or too deep. Cut such a piece with a `Tool` and
+   `Cut(...)` instead.
 5. **Check.** `no_interference` between every pair of boards; a `gap()`
    for each clearance aicad can measure (a sliding lid's tongue: port the
    lid's top and underside and a grooved wall's inside face, then
@@ -93,6 +98,11 @@ docstring (the bottom is unglued; a solid panel floats). The kit checks only
 each joint's geometry. A carcass's layout (full-height sides, levels, a
 plinth, spans, anchoring a tall case), frames and tables are in
 `resources/decisions.md`, their numbers in `resources/numbers.md`.
+
+## Known limits
+
+- The skill is listed only for the ten woods its `aicad.toml` names (pine, oak, plywood, birch_plywood, mdf, birch, beech, maple, walnut, ash) or a wood kit call; a project's own wood (`[materials.cherry]`) does not list it: read it by name (`aicad skill making-joints`).
+- A board's thickness is its smallest extent (see step 4).
 
 ## Resources
 

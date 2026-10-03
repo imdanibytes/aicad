@@ -62,7 +62,8 @@ Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
 `--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
 1e7, for no limit; for `test`, per part file; for `compare`, per option's
-build and per option's render): a `kernel-timeout` error,
+build and per option's render, one option that runs out of time ending
+the whole comparison with no sheet): a `kernel-timeout` error,
 exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
 it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
@@ -524,7 +525,8 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
-              "checks and lints, and what differs", [output, limit, writes])
+              "checks and lints, and what differs; an option that runs out of --timeout ends the whole comparison",
+              [output, limit, writes])
     cmd.add_argument("files", nargs="*", metavar="FILE", help="a part file, an option named after its stem "
                      "(parts/box.py, or parts/box.py:Box)")
     cmd.add_argument("--option", action="append", default=[], type=_compare_option,
@@ -575,6 +577,23 @@ def parser() -> argparse.ArgumentParser:
 BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare}
 
 
+def _compare_override_hint(argv: list[str]) -> str | None:
+    """For `aicad compare a.py b.py -o k=v` (final review C5): overrides
+    belong inside an `--option` string, which argparse alone reports as a
+    bare `unrecognized arguments`. The usage error naming the fix, or None."""
+    if not argv or argv[0] != "compare":
+        return None
+    rest = iter(argv[1:])
+    for arg in rest:
+        if arg == "--option":
+            next(rest, None)  # its value is one quoted string, -o and all
+        elif arg in ("-o", "--override") or arg.startswith(("-o=", "--override=")) or (
+                arg.startswith("-o") and "=" in arg):
+            return ("aicad compare: -o goes inside an option, in one quoted string: --option \"NAME FILE -o K=V\" "
+                    "(e.g. --option \"thick parts/box.py -o wall=3mm\"); a positional FILE takes no overrides")
+    return None
+
+
 def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
     """Run one command: its exit code (argparse exits 2 itself on bad usage).
 
@@ -584,6 +603,10 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
     (`argv` None): a caller passing `argv` (the tests) runs the command
     in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
     error (2) either way."""
+    hint = _compare_override_hint(sys.argv[1:] if argv is None else argv)
+    if hint:
+        print(hint, file=sys.stderr)
+        return 2
     args = parser().parse_args(argv)
     if args.handler not in BUILDING:
         return args.handler(args)

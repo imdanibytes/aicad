@@ -24,7 +24,9 @@ each optional (false or empty by default): `always`, `processes`,
 `materials`, `kits`, `hardware`, `tools`, `loads` and `lints`. Unknown
 `[match]` keys and other tables are ignored by the readers (a newer add-on's
 new key must not hide its skill from an older core) and kept in
-`Skill.extra`; the strict check refuses them.
+`Skill.extra`; the strict check refuses them, and a `lints` value that is
+no registered lint or a `hardware` value that is neither a catalog kind
+nor a catalog item's name (a typo never matches).
 
 **Where skills come from** (`skill_dirs()`), in this order; on a duplicate
 name the first directory wins: `SKILL_DIRS` (the package's own directory;
@@ -388,7 +390,29 @@ def read_skill(folder: str | os.PathLike) -> Skill:
         raise _unknown_keys(folder, extra)
     if found.extra:
         raise _unknown_match(folder, found.extra)
+    _check_match_values(folder, found.match)
     return found
+
+
+def _check_match_values(folder: Path, match: Match) -> None:
+    """The strict check of `[match]`'s values (final review C8): a typo
+    never matches, so each `lints` value must be a registered lint
+    (`aicad.lints.LINTS`) and each `hardware` value a hardware kind or item
+    name of the catalog (`bolt`, `M3`)."""
+    from aicad.catalog import Bearing, Bolt, Connector, Insert  # pure, as this module
+    from aicad.catalog.data import ITEMS
+    from aicad.lints import LINTS
+
+    unknown = [code for code in match.lints if code not in LINTS]
+    if unknown:
+        raise SkillError(f"{MATCH_FILE} [match] lints names {', '.join(unknown)}, not a lint (lints: "
+                         f"{', '.join(LINTS)})", path=str(folder))
+    kinds = list(dict.fromkeys([cls.kind for cls in (Bolt, Insert, Bearing, Connector)] + [i.kind for i in ITEMS]))
+    names = [item.name for item in ITEMS]
+    unknown = [h for h in match.hardware if h not in kinds and h not in names]
+    if unknown:
+        raise SkillError(f"{MATCH_FILE} [match] hardware names {', '.join(unknown)}, neither a hardware kind "
+                         f"({', '.join(kinds)}) nor a catalog item ({', '.join(names)})", path=str(folder))
 
 
 # --- loading ----------------------------------------------------------------------------------------
@@ -485,6 +509,7 @@ def load_skills(*, strict: bool = False) -> dict[str, Skill]:
             raise _unknown_keys(entry.path, entry.extra)
         if entry.skill.extra:
             raise _unknown_match(entry.path, entry.skill.extra)
+        _check_match_values(entry.path, entry.skill.match)
         if entry.skill.name in found:
             raise _duplicate(entry.skill.name, found[entry.skill.name].path, entry.path)
         found[entry.skill.name] = entry.skill

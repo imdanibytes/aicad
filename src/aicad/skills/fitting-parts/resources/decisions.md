@@ -40,7 +40,7 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   printed seat is about 0.1mm under the outer ring (calibrate `[fits]
   press`). A machined seat for a pressed outer ring is N7/M7-type (about 0
   to −28µm at 22mm), with the project's `[fits] press` at about −0.015mm
-  (`machining-parts`), not H7: against a 608's outer ring (0 to −8µm) an H7
+  (`machining-parts`), not H7: against a 608's outer ring (0 to −9µm) an H7
   bore slides or barely touches, so it suits only a seat the ring slides
   into, held by a shoulder and a cover.
 - A **shoulder** on one side stops the outer ring: its diameter is smaller

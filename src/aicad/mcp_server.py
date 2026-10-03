@@ -117,7 +117,8 @@ WRITE_FAILED = "export-failed"  # the request's when it names the directory (`ou
 
 INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.py in a project holding project.toml).
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
-part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP. Every building
+part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP, and `compare` to
+build two or more options side by side (the numbers and differences an options docstring cites). Every building
 tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
 for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
@@ -525,7 +526,7 @@ class AicadTools:
         the sheet as an image: the renders side by side, labelled. It writes <root>/out/compare/ (or under
         `out`): compare.png, compare.md and each <name>-iso.png. A failed build is a row, not an error, and is
         left out of the differences. The time limit is the server's per build, times two (a build and a render)
-        times the number of options. Structured: `{"options": [{"name", "file", "overrides", "target", "status",
+        times the number of options; running out of it ends the whole comparison (no sheet). Structured: `{"options": [{"name", "file", "overrides", "target", "status",
         "size", "mass", "parts", "checks", "lints", "allowed", "errors", "render"}], "differences" (every line),
         "difference_kinds", "sheet"}`; the text shows at most 8 lines of each kind of difference."""
         from aicad.compare import OptionError, options_from

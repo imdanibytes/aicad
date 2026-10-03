@@ -31,7 +31,8 @@ Options considered:
 2. an L bracket holding the motor on its side: the standard sizes are the
    same, but its motor face stands upright, so the 22.3mm pilot hole would
    need a pointed top that the boss does not fit."""
-from aicad import (M3, M4, Bolt, Chamfer, Extrude, Holes, Length, Part, Sketch, check, clearance, fit, min_wall, mm)
+from aicad import (M3, M4, Bolt, Chamfer, Extrude, Holes, Length, Part, Sketch, check, clearance, fit, gap, min_wall,
+                   mm)
 
 # NEMA ICS 16, frame size 17 (the motor's datasheet repeats these: check yours)
 NEMA17_FACE = 42.3 * mm  # the faceplate, square, at most
@@ -75,7 +76,10 @@ class MotorPlate(Part):
                     self.along >= NEMA17_FACE and self.across >= NEMA17_FACE)
         yield check("the rail screws' heads clear the faceplate (the slots outside it)",
                     self.slots_at - self.rail_bolt.head_d / 2 > NEMA17_FACE / 2)
-        yield check("the slots give the belt its 8mm of travel (given)", self.travel >= 8 * mm)
+        # measured: in each slot the screw moves from one round end to the other, the ends' nearest points
+        # (where they meet the flats) as far apart as it travels
+        yield gap(self.slots.side["-u"], self.slots.side["+u"], at_least=8 * mm,
+                  name="the slots give the belt its 8mm of travel (given), measured end to end")
 
 
 __main_part__ = MotorPlate

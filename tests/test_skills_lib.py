@@ -217,6 +217,28 @@ def test_unknown_aicad_toml_entries_are_ignored_by_readers_and_refused_by_the_st
     assert words in str(caught.value) and "aicad.toml" in str(caught.value)
 
 
+@pytest.mark.parametrize("line, words", [
+    ('lints = ["port-obstruct"]', "[match] lints names port-obstruct, not a lint"),
+    ('hardware = ["bolts"]', "[match] hardware names bolts, neither a hardware kind"),
+])
+def test_a_match_value_that_can_never_match_is_refused_by_the_strict_check(tmp_path, monkeypatch, line, words):
+    # final review C8: a typo in [match] never matches, so only the strict check can catch it
+    folder = _skill(tmp_path, toml=GOOD_TOML + line + "\n")
+    _use(monkeypatch, tmp_path)
+    assert "good" in skills.load_skills()
+    with pytest.raises(SkillError) as caught:
+        skills.check_skills()
+    assert words in str(caught.value) and str(folder) in str(caught.value)
+    with pytest.raises(SkillError, match=words.replace("[", r"\[").replace("]", r"\]")):
+        skills.read_skill(folder)
+
+
+def test_match_values_the_registry_and_catalog_know_pass_the_strict_check(tmp_path):
+    toml = GOOD_TOML + 'lints = ["load-on-brace", "internal-void"]\nhardware = ["bolt", "connector", "M3", "USB_C"]\n'
+    match = skills.read_skill(_skill(tmp_path, toml=toml)).match
+    assert match.lints == ("load-on-brace", "internal-void") and match.hardware == ("bolt", "connector", "M3", "USB_C")
+
+
 @pytest.mark.parametrize("file", ["SKILL.md", "aicad.toml"])
 def test_a_skill_file_that_is_a_directory_is_not_a_file(tmp_path, file):
     folder = _skill(tmp_path)

@@ -235,6 +235,21 @@ def test_a_bad_option_is_a_usage_error(capsys):
     assert "expected a name and a file" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("argv", [["parts/a.py", "parts/b.py", "-o", "wall=3mm"], ["parts/a.py", "-owall=3mm"],
+                                  ["parts/a.py", "parts/b.py", "--override", "wall=3mm"]])
+def test_an_override_outside_an_option_says_where_it_goes(capsys, argv):
+    # final review C5: argparse alone said only "unrecognized arguments"
+    assert main(["compare", *argv]) == 2
+    err = capsys.readouterr().err
+    assert 'aicad compare: -o goes inside an option, in one quoted string: --option "NAME FILE -o K=V"' in err
+
+
+def test_an_override_inside_an_option_is_not_refused():
+    from aicad.cli import _compare_override_hint
+
+    assert _compare_override_hint(["compare", "parts/a.py", "--option", "thick parts/a.py -o wall=3mm"]) is None
+
+
 def test_compare_runs_under_the_time_limit_a_file_at_a_time(tmp_path):
     """The CLI supervises `compare` as it does `test`: the clock restarts as
     each option starts its build, and again its render

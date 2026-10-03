@@ -143,7 +143,7 @@ feature of that setup from above.
 - **A bearing's outer ring pressed in** (a stationary housing in
   aluminium): about M7/N7, roughly 0 to −28µm for a 22mm bore (M7 0 to
   −21µm, N7 −7 to −28µm, for 18 to 30mm). A 608's outer ring is itself 0
-  to −8µm, so an **H7** bore (22.000 to 22.021mm) against it is a slide or
+  to −9µm, so an **H7** bore (22.000 to 22.021mm) against it is a slide or
   transition fit, not a press fit: use H7 only for a seat the ring slides
   into (held by a shoulder and a cover or circlip), or for a dowel's hole.
 - **Set the project's `[fits]` to the machined fits.** The defaults are a

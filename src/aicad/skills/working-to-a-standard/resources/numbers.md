@@ -35,7 +35,7 @@ docs/superpowers/research/2026-10-01-construction-conventions.md.
 From the standard; verify against EN 1092-1 / ASME B16.5 before manufacture.
 D the outside diameter, K the bolt circle, n × d the holes (and the bolts),
 C a typical thickness (it varies with the type: say which you model), d1 ×
-f1 the raised face. The pipe is the steel pipe's outside diameter above.
+f1 the raised face (f1 is 2mm up to DN32 and 3mm from DN40, from the standard). The pipe is the steel pipe's outside diameter above.
 
 EN 1092-1, PN16 (the same D, K and holes as PN40 up to DN50), all in mm;
 C for type 11 (weld neck), typical:
@@ -46,8 +46,8 @@ C for type 11 (weld neck), typical:
 | 20 | 105 | 75 | 4 × 14 (M12) | 18 | 58 × 2 | EN 1092-1 (from the standard; C typical) |
 | 25 | 115 | 85 | 4 × 14 (M12) | 18 | 68 × 2 | EN 1092-1 (from the standard; C typical) |
 | 32 | 140 | 100 | 4 × 18 (M16) | 18 | 78 × 2 | EN 1092-1 (from the standard; C typical) |
-| 40 | 150 | 110 | 4 × 18 (M16) | 18 | 88 × 2 | EN 1092-1 (from the standard; C typical) |
-| 50 | 165 | 125 | 4 × 18 (M16) | 18 | 102 × 2 | EN 1092-1 (from the standard; C typical) |
+| 40 | 150 | 110 | 4 × 18 (M16) | 18 | 88 × 3 | EN 1092-1 (from the standard; C typical) |
+| 50 | 165 | 125 | 4 × 18 (M16) | 18 | 102 × 3 | EN 1092-1 (from the standard; C typical) |
 
 The weld neck's hub, EN 1092-1 type 11, PN16, all in mm: N1 the hub's
 diameter where it meets the disc, S the wall at the weld end (the pipe's),

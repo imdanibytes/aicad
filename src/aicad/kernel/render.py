@@ -253,15 +253,25 @@ def _removed_plus(axis: int, view: str, flip: bool) -> bool:
 
 def _require_crossing(bodies, axis: int, offset: float) -> None:
     """A section plane must cut at least one body: one that misses them all
-    would draw every view empty or uncut."""
+    would draw every view empty or uncut. Each body is checked on its own
+    (a solid is one piece, so a plane strictly inside its extent along the
+    axis cuts it): a plane in the gap between two parts misses too (fix
+    round 1), named with the nearest body."""
+    plane, letter = {0: "yz", 1: "xz", 2: "xy"}[axis], "xyz"[axis]
+    spans = [(built, bounds(body.shape)) for built, body in bodies]
+    if any(box[axis] + 1e-9 < offset < box[axis + 3] - 1e-9 for _, box in spans):
+        return
     box = _union_bounds([body.shape for _, body in bodies])
     lo, hi = box[axis], box[axis + 3]
     if not lo + 1e-9 < offset < hi - 1e-9:
-        plane = {0: "yz", 1: "xz", 2: "xy"}[axis]
-        letter = "xyz"[axis]
         raise AicadError(f"section {plane} at {offset:g}mm misses every body: their {letter} runs from {lo:g}mm "
                          f"to {hi:g}mm; give an offset between them, e.g. {plane}:{(lo + hi) / 2:g}",
                          code=BAD_ARGS_CODE)
+    built, near = min(spans, key=lambda s: max(s[1][axis] - offset, offset - s[1][axis + 3]))
+    a, b = near[axis], near[axis + 3]
+    raise AicadError(f"section {plane} at {offset:g}mm misses every body: it falls between them; the nearest, "
+                     f"{built.part.path}, runs along {letter} from {a:g}mm to {b:g}mm; give an offset within a body, "
+                     f"e.g. {plane}:{(a + b) / 2:g}", code=BAD_ARGS_CODE)
 
 
 def _half_space(axis: int, offset: float, flip: bool, box: tuple) -> object | None:

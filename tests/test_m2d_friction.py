@@ -104,6 +104,25 @@ def test_46_a_plane_that_misses_every_body_is_refused(cube):
     assert "misses" in str(err.value) and "z" in str(err.value) and "0mm" in str(err.value)
 
 
+def test_46_a_plane_in_the_gap_between_two_bodies_is_refused():
+    from aicad import Assembly
+    from aicad.kernel.render import render
+
+    class Pair(Assembly):
+        def build(self):
+            self.a = Cube()
+            self.b = Cube().at(40 * mm, 0 * mm)  # x from 30mm to 50mm; a's from -10mm to 10mm
+
+    result = build(Pair())
+    with pytest.raises(AicadError) as err:
+        render(result, views=("iso",), size=(200, 150), section={"plane": "yz", "offset": 18})
+    assert err.value.code == "bad-render-args"
+    assert str(err.value) == ("section yz at 18mm misses every body: it falls between them; the nearest, pair.a, runs "
+                              "along x from -10mm to 10mm; give an offset within a body, e.g. yz:0")
+    (shown,) = render(result, views=("front",), size=(200, 150), section={"plane": "yz", "offset": 40})
+    assert shown.png
+
+
 # --- 26, 61, 99: views along a direction, and from any corner ------------------------------------------------
 
 

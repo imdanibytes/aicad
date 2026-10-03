@@ -16,7 +16,9 @@ mounting face of a hybrid stepper motor. Each value is a named constant with
 its source; the motor's own datasheet is checked against them before
 printing (makers keep to these mounting sizes, typical):
 - faceplate: 42.3mm square, at most;
-- mounting holes: M3, on a 31.0mm square, centred on the shaft;
+- mounting holes: on a 31.0mm square, centred on the shaft; the standard
+  gives #4-40 UNC screws, and this motor, like most metric hobby motors,
+  takes M3 (given);
 - pilot (register) boss: 22.0mm across, 2.0mm proud of the face;
 - shaft: 5.0mm.
 The plate takes each from those constants and adds only the printer's
@@ -33,8 +35,8 @@ from aicad import (M3, M4, Bolt, Chamfer, Extrude, Holes, Length, Part, Sketch, 
 
 # NEMA ICS 16, frame size 17 (the motor's datasheet repeats these: check yours)
 NEMA17_FACE = 42.3 * mm  # the faceplate, square, at most
-NEMA17_BOLTS = 31.0 * mm  # the M3 holes' square, centre to centre
-NEMA17_BOLT = M3
+NEMA17_BOLTS = 31.0 * mm  # the screws' square, centre to centre
+NEMA17_BOLT = M3  # a metric motor's (the standard's own is #4-40 UNC)
 NEMA17_PILOT = 22.0 * mm  # the pilot boss, across
 NEMA17_PILOT_H = 2.0 * mm  # how far it stands proud of the face
 NEMA17_SHAFT = 5.0 * mm
@@ -72,7 +74,7 @@ class MotorPlate(Part):
         yield check("the plate carries the whole 42.3mm faceplate",
                     self.along >= NEMA17_FACE and self.across >= NEMA17_FACE)
         yield check("the rail screws' heads clear the faceplate (the slots outside it)",
-                    self.slots_at - clearance(self.rail_bolt) / 2 > NEMA17_FACE / 2)
+                    self.slots_at - self.rail_bolt.head_d / 2 > NEMA17_FACE / 2)
         yield check("the slots give the belt its 8mm of travel (given)", self.travel >= 8 * mm)
 
 

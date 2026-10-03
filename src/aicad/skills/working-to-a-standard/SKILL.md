@@ -8,7 +8,8 @@ description: Use when a part is made to, or must mate with, a published standard
 A standard part mates with things made by other people to the same
 document: a bin with every Gridfinity baseplate, a flange with every flange
 of its size and class, a knob with every shaft of its kind. So its sizes
-are not yours to round, and a value from memory is a guess. A square corner
+are not yours to round: each comes from the standard's table or from the
+user, and anything else is a guess, to be marked as one. A square corner
 where the standard has a radius, a straight hub where it tapers, a bolt
 circle a millimetre off: each one builds, and none of them fits.
 
@@ -16,7 +17,7 @@ circle a millimetre off: each one builds, and none of them fits.
 
 - [ ] named: The docstring names the standard, with the part, table or clause used and the size or class (EN 1092-1, DN50 PN16, type 11; Gridfinity, a 2 x 2 x 4 unit bin; NEMA ICS 16, frame 17).
 - [ ] constants: Every dimension the standard fixes is a named constant with its source on its line; a value not taken from the document itself is marked typical, with where it came from (the maker's drawing, a measurement).
-- [ ] every-dimension: Every feature the standard shapes takes all of its dimensions from it, corner radii, chamfers, steps, gaps and clearances included, none rounded or from memory (a square corner where the standard has a radius stops a bin seating in its baseplate).
+- [ ] every-dimension: Every feature the standard shapes takes all of its dimensions from it, corner radii, chamfers, steps, gaps and clearances included, none rounded, each from resources/numbers.md's tables, the standard's document or a value the user gives (a square corner where the standard has a radius stops a bin seating in its baseplate).
 - [ ] type: Where the standard has types or classes (a weld-neck, slip-on or blind flange; a raised or flat face; a pressure class), the type is named and the geometry is that type's: a weld neck's hub tapers to the pipe's outside diameter and is bored to the pipe's inside; a slip-on's hub is straight and bored to take the pipe.
 - [ ] mating-side: The process's allowance is added on the side that lets the mating part go in, from the standard's nominal (a hole fit(d, "clearance") or clearance(), a press bore fit(d, "press")), and a clearance the standard already includes (a Gridfinity bin's 0.5mm gap to its neighbour) is not added twice.
 - [ ] pattern: A hole pattern from a standard is placed as it says (a flange's bolt holes straddling the centre lines, their count a multiple of 4; a motor's screw square centred on its pilot), and one hole's centre is measured on the model.
@@ -27,24 +28,26 @@ circle a millimetre off: each one builds, and none of them fits.
 
 | the standard | where its numbers are | in aicad |
 |---|---|---|
-| Gridfinity (bins, baseplates) | the Gridfinity specification: a 42mm grid, 7mm height units, the base profile and lip | a ruled `Loft` of rounded sections (README, Modelling) |
-| a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face, hub | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))` |
+| Gridfinity (bins, baseplates) | the Gridfinity specification: a 42mm grid, 7mm height units, the foot's profile and the stacking lip's (`resources/numbers.md`) | a ruled `Loft` of rounded sections (README, Modelling) |
+| a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face, hub (PN16 DN15 to DN50, class 150 ½ to 2 in: `resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
 | a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `Sketch.d_shape(d, across_flat)` with `fit()` |
-| a motor's face (NEMA 17, 23) | NEMA ICS 16 and the motor's drawing: the screw square, the pilot | the example |
-| a DIN rail mount | EN 60715: the 35 x 7.5mm top-hat rail | a clip profile from the rail's sizes |
+| a motor's face (NEMA 17, 23) | NEMA ICS 16 and the motor's drawing: the screw square (#4-40 UNC in the standard, M3 on metric motors), the pilot | the example |
+| a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |
 | screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `clearance()`, `insert_hole()`, `fit()`, `Plug` (`fitting-parts`) |
 
-The values themselves are in the standard's document, not here: aicad has
-no tables for flanges, D-shafts or Gridfinity yet. Rules in
-`resources/decisions.md`; the numbers this skill can give, with their
-sources, in `resources/numbers.md`.
+aicad's catalog has no tables for flanges, D-shafts or Gridfinity yet:
+`resources/numbers.md` has small flanges (EN 1092-1 PN16, ASME B16.5 class
+150), NEMA 17, Gridfinity and DIN rail values, with their sources. Use its
+table, or a value the user gives; when neither has the value, mark it
+typical and say so. Rules in `resources/decisions.md`.
 
 ## Steps
 
-1. **Find the document.** Name the standard, the size and the class. If you
-   do not have its table, say so, take the values from the best source you
-   have (a maker's drawing, the catalog), mark each typical with that
-   source, and ask the user to confirm them before making the part.
+1. **Find the values.** Name the standard, the size and the class. Take
+   each value from `resources/numbers.md`'s table or from the user (their
+   drawing, their part, a measurement). When neither has it, take the best
+   source you have (a maker's drawing, the catalog), mark the value typical
+   with that source, and say so in the docstring and in your answer.
 2. **Write the constants first**, at the top of the part file, one per
    line with its source (`NEMA17_BOLTS = 31.0 * mm  # NEMA ICS 16, frame 17`),
    and build every standard feature from them.
@@ -71,7 +74,7 @@ More in `resources/sounds-like.md`.
 
 ## Known limits
 
-- No standards tables in aicad (flanges, D-shafts, Gridfinity are Later, spec §10): type the values in with their source.
+- No standards tables in aicad's catalog (flanges, D-shafts, Gridfinity are Later, spec §10): type the values in from `resources/numbers.md` or the user, with their source.
 - No threads and no tolerance model: name a thread, state a fit.
 
 ## Resources

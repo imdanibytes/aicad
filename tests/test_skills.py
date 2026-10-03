@@ -62,7 +62,8 @@ MATCHES = {
 
 # a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in
 UNIT = re.compile(r"\d(?:\.\d+)?\s*(?:mm²|mm³|mm|cm|m|in|deg|°|%|kg|g|µm|N)(?![a-zA-Z])")
-CITED = re.compile(r"typical|§\d|https?://")
+# a value a standard fixes, quoted from its table, says so: "from the standard" (M2d Task 9 fix round 1)
+CITED = re.compile(r"typical|§\d|https?://|from the standard")
 
 
 @pytest.fixture(autouse=True)
@@ -302,3 +303,16 @@ def test_the_standard_example_takes_nema_17s_sizes(tmp_path):
     assert lines[0].startswith("motor_plate.pilot.wall.diameter = 22.3mm")  # the 22.0mm pilot plus 0.3mm
     assert lines[1].startswith("motor_plate.motor_holes[0].center = (-15.5mm, -15.5mm,")  # a 31.0mm square
     assert lines[2].startswith("motor_plate.motor_holes[3].center = (15.5mm, 15.5mm,")
+
+def test_working_to_a_standard_gives_flange_values_to_use():
+    # fix round 1: the agents can read a flange's values (not "never from memory" with nothing to read)
+    text = skills.resource_text("working-to-a-standard", "numbers.md")
+    assert "verify against EN 1092-1 / ASME B16.5 before manufacture" in text
+    assert "| 25 | 115 | 85 | 4 × 14 (M12) |" in text  # EN 1092-1 PN16 DN25
+    assert "| 2 | 150 (6.00) | 120.7 (4.75) | 4 × 19 (⅝ in) |" in text  # ASME B16.5 class 150 NPS 2
+    assert "stacking lip" in text and "7mm" in text
+    decisions = skills.resource_text("working-to-a-standard", "decisions.md")
+    assert "never take it from memory" not in decisions and "ask the user to confirm" not in decisions
+    assert "polar(n, K / 2, start=180*deg / n)" in decisions.split("## Flanges")[1]
+    code, out = _cli("help", "features")
+    assert "start=180*deg/n" in out

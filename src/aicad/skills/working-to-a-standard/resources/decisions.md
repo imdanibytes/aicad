@@ -8,15 +8,16 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 ## Finding the values
 
-- Take each value from the standard's document: its table for the size and
-  class, or its drawing. A maker's datasheet repeats the standard's mating
-  sizes for its own part and is the next best source.
-- If you have neither, say so in the docstring and in your answer, take the
-  values from the best source you have (the catalog, a maker's drawing, a
-  measurement of the mating part), mark each typical with its source, and
-  ask the user to confirm them before the part is made.
-- Never round a standard value, and never take it from memory: a 31mm
-  square is not "about 30mm".
+- Take each value from a table: `resources/numbers.md` (small flanges,
+  NEMA 17, Gridfinity, DIN rail, pipe diameters), the catalog, or the
+  standard's document if you have it. A maker's datasheet repeats the
+  standard's mating sizes for its own part and is as good.
+- Or from the user: a value they give (their drawing, their part, a
+  measurement of the mating part) is the value, said so in the docstring.
+- When neither a table nor the user has it, take the best source you have,
+  mark the value typical with that source, and say so in the docstring and
+  in your answer: the user then knows which numbers to check.
+- Never round a standard value: a 31mm square is not "about 30mm".
 
 ## Writing them down
 
@@ -24,7 +25,7 @@ with a straight hub labelled a weld neck both built and neither fitted.
   its line, and every standard feature built from the constants:
 
       # NEMA ICS 16, frame size 17 (the motor's datasheet repeats these)
-      NEMA17_BOLTS = 31.0 * mm  # the M3 holes' square, centre to centre
+      NEMA17_BOLTS = 31.0 * mm  # the screws' square, centre to centre (M3 on a metric motor)
       NEMA17_PILOT = 22.0 * mm  # the pilot boss, across
 
 - The docstring names the standard, the part or table, the size and the
@@ -59,7 +60,8 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 - A bolt circle: the count and the circle from the table; holes evenly
   spaced, a multiple of 4 for a flange, straddling the centre lines (none
-  on them): `Holes(d, at=polar(n, K / 2, start=180*deg / n))`.
+  on them): `Holes(d, at=polar(n, K / 2, start=180*deg / n))` (4 holes:
+  `start=45*deg`; 8: `start=22.5*deg`).
 - A rectangle or square of holes is centred where the standard centres it
   (a motor's square on its shaft and pilot).
 - Measure one hole's centre on the model: `aicad measure FILE
@@ -81,7 +83,13 @@ with a straight hub labelled a weld neck both built and neither fitted.
   overall; one foot per unit, each with the specification's stepped,
   tapered profile and rounded corners (the radius matters: a square foot
   does not seat in a rounded pocket); a solid floor; and, to stack, a lip on
-  top with its own profile.
+  top with its own profile (from its top inward and down: about 0.7mm at
+  45deg, 1.8mm upright, 1.9mm at 45deg, typical), so the next bin's feet
+  drop into it.
+- A bin's height is N units ("4u" or "Nu"): 7mm each, measured from the
+  bottom of the feet to the top of the wall, the stacking lip standing
+  above that (typical: generators differ on whether the lip counts, so
+  name the one you match).
 - Model the foot as a ruled `Loft` of rounded sections on `Datum.offsets`
   levels (the README's Modelling section builds one) and pattern it per
   unit; the lip as a revolve-like loft or a cut on the top.
@@ -90,13 +98,18 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 ## Flanges
 
-- Outside diameter, bolt circle, hole count and size, thickness, raised
-  face, hub dimensions: all from EN 1092-1 (DN, PN) or ASME B16.5 (NPS,
-  class) for the size and class. The pipe's outside diameter from EN 10220
-  or ISO 4200 (`resources/numbers.md`).
+- Outside diameter D, bolt circle K, hole count and size n × d,
+  thickness C, raised face d1 × f1, hub dimensions: all from EN 1092-1
+  (DN, PN) or ASME B16.5 (NPS, class) for the size and class.
+  `resources/numbers.md` has PN16 DN15 to DN50 and class 150 ½ to 2 in;
+  the pipe's outside diameter from EN 10220 or ISO 4200 there too.
+  Thickness and hub vary with the type: the table's C is typical for one
+  type, so say which.
 - A gasket face is always there: a raised face (the default) as a short
-  step, or a flat face to meet cast iron.
-- Chamfer the edges; the bolt holes straddle the centre lines.
+  step, d1 across and f1 high, or a flat face to meet cast iron.
+- The bolt holes straddle the centre lines, none on them:
+  `Holes(d, at=polar(n, K / 2, start=180*deg / n))`, so 4 holes start at
+  45deg. Chamfer the edges.
 - Modelled as turned (`machining-parts`): one `Revolve` of the disc, the
   hub and the raised face, then the bolt holes by `polar`.
 
@@ -114,10 +127,13 @@ with a straight hub labelled a weld neck both built and neither fitted.
 ## Motor faces, rails, bought-in parts
 
 - A stepper's face (NEMA 17, 23): the screw square and the pilot boss, from
-  NEMA ICS 16 and the motor's drawing. The pilot boss locates the motor:
-  its hole is a clearance fit; the screws' holes are `clearance()`.
-- A DIN rail (EN 60715): the 35mm top-hat rail, 7.5mm or 15mm deep; a clip
-  is sized from the rail.
+  NEMA ICS 16 and the motor's drawing. NEMA ICS 16 gives #4-40 UNC screws;
+  the metric motors sold for printers and most hobby kits take M3 on the
+  same 31.0mm square: name the one yours takes. The pilot boss locates the
+  motor: its hole is a clearance fit; the screws' holes are `clearance()`.
+- A DIN rail (EN 60715): the 35mm top-hat rail, TH35-7.5 (7.5mm deep, 1mm
+  steel) or TH35-15 (15mm deep, 1.5mm steel); a clip is sized from the
+  rail.
 - Screws, nuts, heat-set inserts, a 608 bearing and USB-C are in the
   catalog (`aicad catalog`), sized by ISO or the connector's specification:
   use them, not your own numbers (`fitting-parts`).

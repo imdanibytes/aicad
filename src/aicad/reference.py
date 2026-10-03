@@ -45,7 +45,9 @@ METHODS = {
               "a sketch with no .on() lies on the part's origin (z=0, n +z) and cuts down; inspect says which way "
               "each cut runs"),
     Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "
-            "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle; at=grid(...)); "
+            "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle from +u; "
+            "polar(n, r, start=180*deg/n) turns it half a pitch, so the holes straddle the centre lines, as a "
+            "flange's do; at=grid(...)); "
             "drilled against the face's n; one face's holes are measured one at a time as holes[i] "
             "(bbox(flange.bolts[0]), flange.bolts[0].center)"),
     Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "

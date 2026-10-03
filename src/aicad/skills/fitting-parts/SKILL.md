@@ -48,7 +48,10 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
    own gives `clearances=` so `clearance()` takes it).
 2. **Size the hole from it** (the table above). Give the port its hardware:
    `self.port("mount", self.holes, hardware=M3)`; a bearing seat or a plug's
-   socket too (`hardware=BEARING_608`, `hardware=USB_C`).
+   socket too (`hardware=BEARING_608`, `hardware=USB_C`). `clearance()` adds
+   the project's `[fits] clearance` (0.3mm by default, a printer's): a
+   woodwork or machined project sets `clearance = "0mm"`, or its own value,
+   so `clearance(M5)` drills 5.5mm there, not 5.8mm.
 3. **Bosses and shoulders.** A boss round an insert keeps about 2mm of wall;
    its hole stays blind over a wall-thick floor. A bearing seat's shoulder
    is between the inner ring's outside and the outer ring's outside, with

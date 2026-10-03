@@ -60,6 +60,12 @@ and reads as evidence it is not. A `check()` computes its result from the
 model's numbers (a hinge's distance from the end, a mortise's depth
 against the leaf's thickness).
 
+A fastener the catalog lacks (a wood screw, a bed bolt) is still modelled as
+its holes: the bill of materials names it, and the parts carry the holes it
+needs, sized from a custom `Bolt(..., clearances=...)` and `clearance()` of
+it, or `fit(d, "clearance")` (`fitting-parts`). Leaving the holes out
+because the screw is only "named" leaves the joint with nothing to screw.
+
 ## Which way a load points
 
 `load=` points **into the face**: it is the force the mating part puts on

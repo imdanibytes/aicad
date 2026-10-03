@@ -52,7 +52,9 @@ METHODS = {
             "(bbox(flange.bolts[0]), flange.bolts[0].center)"),
     Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
               "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
-              "no face; turns right-handed about the axis"),
+              "no face; turns right-handed about the axis; a full 360deg turn has no start or end: its faces are "
+              "side[0..n], one per profile segment in drawing order (or the segment's key=), so a bun foot's flat "
+              "bottom, drawn first, is side[0]"),
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
            "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
            "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
@@ -156,6 +158,9 @@ IDIOMS = (
      "a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is "
      ".on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = "
      "Datum.offset(self.origin, h)"),
+    ("a flat end of a full Revolve (360deg has no start or end)",
+     "its faces are side[0..n], one per profile segment in drawing order (or the key= given): a bun foot whose profile "
+     "starts with the flat bottom has it as self.foot.side[0]"),
 )
 
 

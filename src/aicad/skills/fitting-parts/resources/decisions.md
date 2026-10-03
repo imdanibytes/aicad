@@ -29,10 +29,13 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   the maker's numbers makes `clearance()` and the bill of materials honest
   (`aicad catalog M4` prints the constructor).
 - **Under the project's `[fits]`**: `clearance()` adds the project's
-  allowance, so an sls project with `clearance = "0.2mm"` drills M5 at
-  5.7mm, not the 5.8mm of aicad's defaults; `aicad catalog M5` run in the
-  project (or with `--root`) prints the sizes it will use and says whose
-  `[fits]` they include.
+  `[fits] clearance` allowance to every drilled hole, 0.3mm by default (set
+  for a printer). A woodwork or machined project, where nothing prints
+  undersize, sets `[fits] clearance = "0mm"` (or its own value), and
+  `clearance(M5)` is then ISO 273's 5.5mm. An sls project with
+  `clearance = "0.2mm"` drills M5 at 5.7mm, not the 5.8mm of aicad's defaults;
+  `aicad catalog M5` run in the project (or with `--root`) prints the sizes
+  it will use and says whose `[fits]` they include.
 
 ## Bearings
 

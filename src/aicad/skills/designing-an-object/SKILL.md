@@ -79,8 +79,11 @@ published standard (no build can tell, so none lists it).
    `gap()` or `aicad measure` where aicad can measure it. A trivially true
    `check("...", True)` proves nothing: bought-in hardware (hinges, a lid
    stay, anchors, screws) is named in the docstring's bill of materials,
-   not checked. The build's reply ends with the skills that apply and
-   their Check items: answer every one, with evidence, or mark it not
+   not checked. A fastener the catalog lacks (a wood screw, a bed bolt) is
+   still modelled as its holes, as well as named: size them from a custom
+   `Bolt(..., clearances=...)` and `clearance()` of it, or `fit(d,
+   "clearance")`, so the joint has its holes. The build's reply ends with
+   the skills that apply and their Check items: answer every one, with evidence, or mark it not
    applicable and say why (a skill listed for a bolt has a bearing item).
 6. **Explain.** In your answer: what you built, the evidence for each Check
    item, and where you departed from a convention, and why.

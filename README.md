@@ -44,6 +44,8 @@ if __name__ == "__main__":
     print(build(Bracket(wall=0.5 * mm)))
 ```
 
+Lengths are `mm`, `cm` and `inch` (`from aicad import inch`; `1.5 * inch` is 38.1mm), angles are `deg`. In a string, as in `project.toml` and `-o`, the inch is written `in` (`"1.5in"`), since `in` is a Python keyword.
+
 `clearance(M3)` comes from the hardware catalog: the ISO 273 hole plus the printer's clearance allowance. `process = "fdm"` makes the printing lints (`thin-wall`, `potential-overhang`, `exceeds-build-volume`) apply; without it, and with no project default, only the checks you ask for would catch the thin wall. Run as a script (`python bracket.py`), the second build is too thin:
 
 ```
@@ -278,7 +280,7 @@ A shape is a **sketch** placed on a face or a datum, then an operation on it:
 - **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`). `Sketch.rect` (and `Box`) has square corners: a rounded rectangle is a path with `.fillet(r)` at each corner and `.close(fillet=r)` at the start (`rounded()` below).
 - **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(d, depth=None, at=[(u, v)]).through(face)`, `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
 - **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
-- **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance.
+- **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance. A pose is `(u, v)`, `(u, v, n)` (n along the frame's normal) or `Pose(u, v, n, turn)`, so a part can be placed in 3D: `Peg().at_each([(0*mm, 0*mm, 0*mm), (20*mm, 0*mm, 30*mm)])`.
 - **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
 - **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance. The catalog has M2.5 to M5 bolts and M2.5 to M4 inserts; `aicad catalog bolt` shows how to declare one it lacks (`Bolt(..., clearances={...})`, `Insert(...)`).
 - **Joints between parts**: in an `Assembly`, `Cut(target, by=tool)` cuts one child by another (or by a `Tool`, a body that only cuts), and `meeting(a, b)` is where two children overlap. Cuts on one target apply in the order recorded, and a tool wholly inside its target (a screw modelled inside a solid part) leaves a closed void: `internal-void` warns. The wood kit names the joints a woodworker cuts, made of exactly these: `self.fl = wood.finger_joint(self.front, self.left, reason="...")`, `wood.rebate`, `wood.dado`, `wood.groove`, `wood.mitre`, `wood.butt`, and `wood.butt_hinge(self.back, self.lid)`, which places the hinges and cuts their mortises (`from aicad.kits import wood`). Size the boards to overlap by the joint's depth (`wood.dado_depth(18*mm)` is 6mm) and the kit cuts it; a joint a woodworker would not cut is `bad-joinery`, with the fix (the `making-joints` skill).
@@ -408,6 +410,7 @@ Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=
 | features that differ in size, one per key | `for i, size in enumerate(self.SIZES): self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it` |
 | one instance of a pattern differs | `a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern (self.rails = Rail().at_each(...); self.divider = Divider().at(...))` |
 | a feature at a height on a side wall | `a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is .on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
+| a flat end of a full Revolve (360deg has no start or end) | `its faces are side[0..n], one per profile segment in drawing order (or the key= given): a bun foot whose profile starts with the flat bottom has it as self.foot.side[0]` |
 
 Default-pose frames (on the part's origin, no `.on()`):
 
@@ -499,7 +502,7 @@ uv run aicad help    frames                             # how u, v and n are cho
 uv run aicad skill   designing-an-object                # a skill
 ```
 
-The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 120s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit) is stopped with a `kernel-timeout` error, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`.
+The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits; a length takes `mm`, `cm` or `in` as in `-o slat_t=1.5in`, an angle `deg`), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 120s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit) is stopped with a `kernel-timeout` error, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`.
 
 ## Use with Claude Code
 

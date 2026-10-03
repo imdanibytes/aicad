@@ -204,7 +204,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build, and `making-joints` because the veneer is oak with no process:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build; `making-joints` would follow from two oak parts with no process, but one oak veneer among a metal and a printed panel has nothing to join in wood:
 
 ```
 $ aicad build parts/kit.py
@@ -214,7 +214,7 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
-skills: designing-an-object, making-joints (aicad skill NAME, aicad://skills/NAME)
+skills: designing-an-object (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
   [ ] options: The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences).
@@ -224,16 +224,6 @@ check designing-an-object (every build):
   [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
-check making-joints (process none; material oak):
-  [ ] corner-joint: Every corner of a box or carcass is a named kit joint other than a plain butt (finger_joint, rebate, mitre, or one written out); a wood.butt carries a reason.
-  [ ] plywood-corner: In plywood, each corner is a rebate (or a lock mitre) unless the kit call's reason says why not.
-  [ ] bottom-groove: A box's or drawer's bottom sits in a groove in all four walls (wood.groove on each), and is not glued.
-  [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support; a carcass bottom that carries the load (the lowest jar or book shelf) is a fixed shelf: in a dado, the sides running 10 to 20mm past it (a skirt or plinth), never in an end rebate (a rebate at the sides' ends is for a top, or a bottom that carries nothing).
-  [ ] back-rebated: A carcass back sits in rebates (wood.rebate) or a groove in the sides.
-  [ ] depth-limit: No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error.
-  [ ] sliding-lid: For a sliding lid: it runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove, measured: a gap() from each of the lid's faces to a grooved wall's inside face (0.1 to 0.25mm each), not constant arithmetic. Not applicable to a hinged lid, or without a lid.
-  [ ] hinged-lid: For a hinged lid: its butt hinges (wood.butt_hinge, or written out) have one leaf mortised into the back wall's top edge and the other into the lid's underside, each mortise open through the back's outside face (measured: its bbox reaches that face), the leaf no wider than the edge, the knuckle its radius behind the back face on the joint line, each hinge about one hinge length in from its end; no leaf is screwed into the lid's plywood edge; a lid stay is named (a soft-close or safety stay on a toy box or chest). Not applicable to a sliding lid, or without a lid.
-  [ ] front-rail: A front rail across a shelf (a spice rack's bar) is about a quarter to a third of the item's height, and the headroom above the item is at least the rail's height (jar lift: headroom >= rail >= item height / 4), each a check() from the model's numbers. Not applicable without a rail.
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly

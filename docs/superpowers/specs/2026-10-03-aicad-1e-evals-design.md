@@ -1,0 +1,189 @@
+# 1e: evals, and the design-time loop — design
+
+Status: proposed (2026-10-03). Brainstormed with the user 2026-10-03; each section approved in turn. Milestone 1e of the main spec (`docs/superpowers/specs/2026-09-26-aicad-design.md`, §8.5 and §10's 1e row). It runs after milestone 2 (2a–2d, merged 2026-10-03).
+
+## Why
+
+Every quality signal aicad has had so far came from hand-run practice. Fresh agents model objects from the public surface, a strict scorer grades them against researched conventions, and the misses drive the next revision. That loop works:
+- M2 scored 5, then 8, of 12;
+- M2d's proof loop went 8, 7, 9 of 10;
+- the M2d re-run scored 9 of 12.
+
+The loop is also expensive, inconsistent and blind in places:
+- **Expensive and unrepeatable.** Each round is orchestrated by hand, with briefs, scorer briefs and reports assembled per run. Nothing can be re-run as it was, so nothing tells whether a later change regressed earlier competence. The roadmap needs exactly that: "every milestone ships its eval task, in 1e's harness", and M3a's breaking change must not regress the baseline.
+- **Scored on tuned tasks.** The practice sets were used to tune the skills, and two of the M2d re-run's passes were copied from `examples/`. A score on them flatters aicad.
+- **Blind to the agent's own loop.**
+  - Agents scored themselves optimistically: they marked "holds" where the scorer said no (the M2d re-run's flange edge and Gridfinity lip).
+  - Their `checks()` sometimes compared a param with itself.
+  - Several misses had a signal in the build the agent never acted on.
+  - Others had no signal at all: the slat bed's scorer named five feedback gaps (`fitting-parts` never listed, no lint for a joint cut through a turned section, a "screwed" joint with no holes, no interference check against a context part, a noise skill listed).
+  - Nothing measured which.
+
+1e builds the measurement and uses it once. It runs a baseline, then tests three improvements to the agents' design-time loop against it, and keeps only what measurably helps.
+
+## Principles
+
+- **The harness is test tooling, not product.** It lives in the repo under `evals/`, like `tools/`. It is not part of the `aicad` package, not an `aicad` command, and not installed with aicad. The one hook inside aicad is the trace (§2). It does nothing unless set, and is documented for developers only.
+- **Improvements are product features under test.** `aicad review`, `aicad test --strict` and the `reviewing-a-design` skill are built like any feature. They ship only if the experiment (§7) says they help. What doesn't help is recorded and left on its branch.
+- **Never trust a claim the harness can re-check.** The gates re-run the build. The scorer's evidence is re-run. The agent's self-scores are compared against the scorer's verdicts.
+- **Decide the adoption rule before the results.** The rule is in §7 and is not tuned after.
+- **Honest about noise.** At about 12 sessions per arm, only big effects are visible. The report says what is inside the noise.
+
+## 1. The task suite
+
+Each task is a folder `evals/tasks/<set>/<id>/` holding:
+- `task.md`: the user's words, in a non-maker's voice, as `docs/superpowers/practice/*/TASKS.md` are;
+- `reference.md`: the hidden must-haves, each with its source (the form of `practice/bed/PARTS.md`). Never shown to a practice agent;
+- for a modification task, `start/`: a project that builds, passes `aicad test` and meets its own reference, plus the change in `task.md`.
+
+Three sets:
+- **dev.** The existing practice tasks, with their references converted: the M2 twelve, the M2d five, and the slat bed. Used freely while tuning. Never the headline score.
+- **held-out.** About 7 new objects, chosen to span the processes (fdm, cnc, woodwork, an assembly). Each has researched conventions, written the way `docs/superpowers/research/*-conventions.md` are. They are never shown while tuning skills, examples or briefs.
+  - **The leak check:** a reviewer confirms that no `examples/` project and no skill example answers any held-out task, so a pass cannot come from copying.
+- **modification.** About 5 edits of passing projects, of the §8.5 kind:
+  - switch every fastener from M3 to M4;
+  - make the walls 2.4mm and keep the board fit;
+  - add a 40mm fan mount without moving the mounting holes;
+  - add a shelf;
+  - raise a bed by 50mm.
+  
+  §8.5 weights these higher: they test parametric stability. Their references add "what must not change", for example the mounting holes' positions, measured before and after.
+
+**The headline** is the success rate on held-out plus modification sessions, with modification counted double.
+
+## 2. The trace
+
+`AICAD_TRACE=<path>` makes aicad append one JSON line per CLI or MCP call:
+- the time;
+- the surface (CLI or MCP);
+- the command and target;
+- the overrides;
+- `ok` and the exit code;
+- the diagnostics (code, severity, path);
+- the checks passed and failed, by name;
+- the skills listed;
+- a hash of the project's part sources (`parts/*.py` and `project.toml`), so an edit between two calls is visible;
+- the duration.
+
+When the variable is unset, nothing is written and nothing changes. A trace write that fails is never an error of the command. The format is versioned (`"trace": 1`).
+
+Every loop metric (§5) is computed from the trace and the scorer's verdicts.
+
+## 3. The runner
+
+`evals/` holds a small Python package, run as `uv run python -m evals <command>`:
+
+- **`plan --set <set> --arm <arm> --attempts <n>`** writes a run manifest, `evals/runs/<date>-<arm>/manifest.json`. Each session it lists has a task, an attempt, an arm, a brief and a session directory. The manifest is the record of what was meant to run. A run resumes from it and skips sessions that are already done.
+- **The runner interface** prepares each session:
+  - the session directory;
+  - the brief: today's practice brief plus the arm's instruction (§6);
+  - the task, and `start/` for a modification;
+  - `AICAD_TRACE` set to the session's trace file.
+  
+  It hands the session to an adapter, then collects the project, the report, the trace and the usage (tokens, tool uses, wall time).
+- **The first adapter is Claude Code.** The controller runs sessions as subagents, as the practice rounds did, on the user's subscription. The adapter is a documented procedure plus the files the harness writes and reads. An Agent SDK adapter, headless and CI-able on an API key, is a later second adapter behind the same interface. It is not built in 1e.
+- **Isolation, as the practice rules:**
+  - public sources only, never `reference.md`;
+  - each session writes only its own directory;
+  - the report is returned as text, and the harness saves it;
+  - at most 3 sessions at once;
+  - no pytest;
+  - probes only through `tools/quiet.py`;
+  - kill only one's own PIDs.
+
+## 4. Grading
+
+1. **Gates, re-run by the harness** on each finished project, never taken from the agent:
+   - `aicad build`: no error, no `deprecated`;
+   - `aicad test`: passes;
+   - `aicad export`: STEP;
+   - determinism: `aicad test --determinism`.
+2. **The evidence-bound scorer.** A fresh scorer agent gets the reference, the project and the agent's report, blind to the arm. It returns a structured verdict (JSON) for every must-have and every applicable Check item of every listed skill. Each verdict is yes, no or not applicable, with:
+   - its class: language, guidance or author;
+   - its evidence, as `aicad measure` (or `inspect`/`build`) commands and the results the scorer saw.
+   
+   The harness re-runs every evidence command. A verdict whose result does not reproduce is marked unreproduced, and the item is rechecked by a second scorer. "Partially" is no, as in every practice round.
+3. **Agreement.** A second, independent scorer grades a random 25% of sessions. Agreement is reported per item and overall.
+
+## 5. Metrics
+
+Per session, from the trace, the verdicts and the usage:
+
+- **Success:** the gates pass and every must-have is met. Also reported: must-haves met (a fraction) and Check items held (a fraction).
+- **Iterations:** edit→build cycles: the builds in the trace whose source hash differs from the previous call's.
+- **Regression rate (§8.5):** the share of edits after which a check or gate that passed before now fails, across the session.
+- **Cost:** tokens, tool uses and wall time.
+- **Self-score calibration:** for each Check item the agent marked "holds", whether the scorer agreed. Reported as the agent's precision.
+- **Signal attribution:** for each scorer miss:
+  - whether any diagnostic, failed check or listed skill in the trace pointed at it;
+  - if so, whether the agent saw it and acted;
+  - if not, which feedback gap it reveals.
+  
+  This separates "aicad didn't say" from "aicad said and was ignored".
+- **Check quality:** the harness runs `aicad test --strict` (§6) on every finished project, in every arm, and records the share of the agent's checks that never fail. So it is measured even where the agent never saw `--strict`.
+
+Per run: these metrics, per arm and per task; the headline; agreement; and a plain statement of which differences are inside the noise.
+
+Each run's record is in `evals/runs/<date>-<arm>/`:
+- `manifest.json`;
+- per session: the project, report, trace, verdicts and gate results;
+- `results.json`;
+- `REPORT.md`.
+
+## 6. Three improvements to the design-time loop
+
+Each is built, with its own tests, before its arm runs.
+
+- **`aicad review <target>`**, a CLI command plus an MCP tool. It builds the target, then reports every Check item of every listed skill as one of:
+  - **holds**, with the evidence: a passing `check()` by name, a lint that is absent, a measure result;
+  - **fails**, with the evidence against;
+  - **needs-judgement**, with what to look at: which render, which measure to run.
+  
+  An item may carry an optional machine form in the skill's `aicad.toml`, such as a lint whose absence is the evidence or a measure expression. An item without one is needs-judgement, so coverage grows item by item. The arm's brief tells the agent to run it before finishing and to answer every fails and needs-judgement item.
+- **`aicad test --strict`.** For each `check()`, it perturbs the params the check reads (±10%, or a sign flip where that makes sense), rebuilds, and warns `check-never-fails` when a check passes under every perturbation. It is opt-in and capped (a maximum number of rebuilds), because it costs a rebuild per perturbation. The arm's brief tells the agent to run it and to fix or justify each warning.
+- **The `reviewing-a-design` skill**, a competency like the others: SKILL.md, Check items, resources and an example. Its steps:
+  1. re-read the intake;
+  2. render the views a stranger would need;
+  3. measure each size the user gave;
+  4. for each Check item, find the evidence or say what is missing;
+  5. try to break each check;
+  6. list the objections, then answer or fix each one.
+  
+  An agent uses it to review its own work, or hands it to a sub-agent. It lists for an `Assembly`, and for any part with `checks()`. The arm's brief tells the agent to apply it before finishing.
+
+## 7. The experiment and the adoption rule
+
+1. **Baseline:** every held-out and modification task, 2 attempts each (about 24 sessions), with today's aicad and brief.
+2. **Arms:** review, strict, the reviewer skill, and all three together. Each runs on the 6 tasks the baseline did worst on (fewest must-haves met across both attempts; ties go to modification tasks, then to the lower success count), 2 attempts each (about 12 sessions per arm). An arm's comparison is against the baseline's sessions on the same 6 tasks.
+3. **The adoption rule**, fixed now. An improvement ships if both hold, on its tasks:
+   - it raises successes by at least 2 of 12 sessions, or raises the must-haves met by at least 10% with no drop in successes; and
+   - it raises the token cost by no more than 50%.
+   
+   The combined arm decides whether the winners stack. An improvement that fails the rule is recorded with its numbers and is not merged.
+4. **The regression bar for M3a.** The baseline's tasks and scores are frozen as the bar that M3a's breaking change (removing the deprecated spellings) must not regress. The modification tasks are a cheaper smoke subset, runnable on their own.
+
+## 8. Success criteria
+
+1. **The harness works end to end.**
+   - A run goes from plan through sessions, gates, scoring and metrics to its report, writes its record, and resumes from its manifest.
+   - Every scorer verdict's evidence is re-run and recorded.
+   - The harness has its own tests, which run in the normal suite with no agents: graders, metrics and trace parsing on canned sessions.
+2. **The task sets exist.**
+   - About 7 held-out tasks with researched, sourced references; the leak check is passed and recorded.
+   - About 5 modification tasks whose `start/` projects pass and meet their references.
+   - The dev set is converted.
+3. **The baseline is recorded.**
+   - Every baseline session is gated and scored, with every metric of §5.
+   - Scorer agreement is at least 80% per item on the double-scored sample. If it is lower, the scorer brief is fixed and the sample re-scored before any arm runs.
+4. **The arms are run and compared,** and each improvement's adoption is decided by §7's rule and recorded.
+5. **The trace hook** changes nothing when unset. The full suite passes with it present.
+
+The bar is on the harness and the experiment, not on today's agents' score. The baseline is a measurement.
+
+## Out of scope
+
+- The Agent SDK adapter: a second adapter later, behind the same interface.
+- Scheduled or CI eval runs, which need that adapter.
+- Smarter skill matching (listing skills from the fit helpers used; dropping noise skills). The bed run found it; friction 133 and 137 defer it. The baseline's signal attribution will show whether it matters.
+- The flagship rubric (M12c).
+- **The milestone 1d carry-overs filed "into 1e"** (cache globals, `-0.0` keys, the `fits` contact rule, determinism face order, curved walls, `Bound`, `out` resolution, override paths). They are not evals, and move to M3a or Later, recorded in the main spec's §10.

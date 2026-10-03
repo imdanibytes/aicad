@@ -88,7 +88,7 @@ def _hole_offset(item, src) -> tuple[float, float]:
         return item.u.value, item.v.value
     if not isinstance(item, (tuple, list)) or len(item) != 2:
         raise ModelError(f"Holes at= takes (u, v) offsets or poses (at=polar(4, 42.5*mm), at=grid(2, 2, ...)), "
-                         f"got {item!r}", code="bad-feature-args", source=src)
+                         f"got {value_text(item)}", code="bad-feature-args", source=src)
     u, v = item
     return to_mm(u, "hole u", src), to_mm(v, "hole v", src)
 

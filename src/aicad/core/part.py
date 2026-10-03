@@ -1027,9 +1027,9 @@ class Part(Node):
         source = caller_source()
         if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
             raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
-                             f"got {name!r}", path=self.path, code="bad-feature-args", source=source)
+                             f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
         if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node):
-            raise ModelError(f"{self.path}.add({name!r}, ...) takes a feature, datum, part, part pattern or kit "
+            raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern or kit "
                              f"call, got {type(node).__name__}", path=self.path, code="bad-feature-args",
                              source=source)
         if name in self.__dict__ or name in self._ports:

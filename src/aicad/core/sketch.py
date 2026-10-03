@@ -240,7 +240,7 @@ class Sketch(Placeable):
         length_mm, width_mm = to_mm(length, "Sketch.slot length", source), to_mm(width, "Sketch.slot width", source)
         _positive(width_mm, "slot width", source)
         if along not in ("u", "v"):
-            raise ModelError(f"Sketch.slot along must be \"u\" or \"v\", got {along!r}", code="bad-feature-args",
+            raise ModelError(f"Sketch.slot along must be \"u\" or \"v\", got {value_text(along)}", code="bad-feature-args",
                              source=source)
         if not length_mm > width_mm:
             raise InvalidSketchError(

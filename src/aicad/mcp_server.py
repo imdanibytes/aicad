@@ -317,6 +317,9 @@ class AicadTools:
             source = params.get("expr") or params.get("selector")
             lines = error_text(out["error"], source)
         code = out["error"]["code"] if "error" in out and reply.get("action") is not None else None
+        if code is None:  # a list of expressions: the request is wrong when one of them is (fix round 1)
+            code = next((item["error"]["code"] for item in out.get("results", ())
+                         if "error" in item and item["error"]["code"] in REQUEST_ERRORS), None)
         flagged = internal or _request_error(code, result, params, out_given=bool(out_arg))
         if not summary["ok"]:
             lines = [build_status(build_text), *lines, build_text]
@@ -382,7 +385,8 @@ class AicadTools:
 
         Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
         "unit"}, "location"}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply each. A
-        bad expression is an error pointing at its column (in a list, that expression's reply)."""
+        bad expression is an error pointing at its column (in a list, that expression's reply, and the whole
+        reply is an error, as the CLI exits 1)."""
         params = self._params(file, overrides, root, debug, expr=expr)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 

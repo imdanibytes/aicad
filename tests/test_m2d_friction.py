@@ -455,6 +455,38 @@ def test_41_measure_json_has_a_result_per_expression(enclosure, capsys):
     assert code == 0 and [r["expr"] for r in reply["results"]] == ["enclosure.lid.volume", "bbox(enclosure)"]
 
 
+def test_41_mcp_measure_list_is_an_error_when_an_expression_is_a_bad_request(enclosure):
+    """A list is flagged as one expression alone would be: `isError` when any
+    of them is a request error (a bad expression, an unknown path), the
+    CLI's exit 1; `not-measurable` on a failed build stays a normal result."""
+    pytest.importorskip("mcp")
+    import anyio
+
+    from aicad.client import WorkerClient
+    from aicad.mcp_server import AicadTools
+
+    client = WorkerClient(timeout=120)
+    try:
+        tools = AicadTools(client)
+
+        def call(file, expr):
+            return anyio.run(lambda: tools.measure(file=file, expr=expr))
+
+        good = call("parts/enclosure.py", ["enclosure.lid.volume", "bbox(enclosure)"])
+        assert not good.is_error
+        bad = call("parts/enclosure.py", ["enclosure.lid.volume", "gap(a, b)"])
+        assert bad.is_error
+        assert [r.get("error", {}).get("code") for r in bad.structured_content["results"]] == [None, "bad-expression"]
+        (enclosure / "parts" / "broken.py").write_text(
+            "from aicad import Box, Part, mm\n\n\nclass Broken(Part):\n    def build(self):\n"
+            "        self.body = Box(10 * mm, 10 * mm, -1 * mm)\n")
+        failed = call("parts/broken.py", ["bbox(broken)", "broken.volume"])
+        assert {r["error"]["code"] for r in failed.structured_content["results"]} == {"not-measurable"}
+        assert not failed.is_error
+    finally:
+        client.close()
+
+
 def test_82_89_measure_names_angle_and_says_what_gap_and_meeting_are(capsys):
     from aicad.measure_parse import ParseError, parse
 

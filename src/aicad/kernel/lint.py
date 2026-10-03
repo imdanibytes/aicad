@@ -1974,7 +1974,10 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     every air gap on the way bridged. A gap is bridged when, both ways along
     u or both ways along v (`_basis(d)`), the layer over it is held: just
     under the gap's ceiling (`_HOLD` below it) a horizontal ray meets
-    material, and just over it (`_HOLD` above) the ray crosses no air on
+    material, the same ray just over the gap's floor meets material too
+    (the side stands on the floor: what hangs from the ceiling, a jaw pad
+    or an arm's underside sloping to its tip, does not), and just over the
+    ceiling (`_HOLD` above) the ray crosses no air on
     the way there without material straight above that air (the ceiling
     goes on to the wall: a sloped ceiling, an arch or a pointed vent's top,
     may rise over the ray; open sky past an arm's end may not): the wall
@@ -1995,13 +1998,18 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
         side.Perform(gp_Lin(gp_Pnt(*p), gp_Dir(*e)), 0.0, 1e7)
         return sorted(side.WParameter(k) for k in range(1, side.NbPnt() + 1))
 
-    def held(top: Vec, e: Vec) -> bool:
+    def held(top: Vec, e: Vec, low: Vec) -> bool:
         # top: a point on the gap's ceiling. Just under it, the ray along e meets the material beside the gap
         # at `reach`; just over it, the ceiling's own material must carry the layer that far: every stretch of
         # air the ray crosses on the way has material straight above it (an arch's or a pointed vent's sloped
         # ceiling rising over the ray), never open sky (past an arm's end, before a fin or a lip beyond it)
         under = tuple(c - _HOLD * x for c, x in zip(top, d))
         over = tuple(c + _HOLD * x for c, x in zip(top, d))
+        # and the side stands on the gap's floor: the same ray just over the floor meets material too, which
+        # a slot's wall, an arch's jamb or a hole's side does, and what hangs from the ceiling (a jaw pad, an
+        # arm's underside sloping down to its tip) never does (round 3 of the final review)
+        if not crossings(tuple(c + _HOLD * x for c, x in zip(low, d)), e):
+            return False
         found = crossings(under, e)
         if not found:
             return False
@@ -2015,8 +2023,8 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
                 return False
         return True
 
-    def bridged(top: Vec) -> bool:
-        return any(held(top, e) and held(top, tuple(-c for c in e)) for e in (u, v))
+    def bridged(top: Vec, low: Vec) -> bool:
+        return any(held(top, e, low) and held(top, tuple(-c for c in e), low) for e in (u, v))
 
     on, columns = 0, 0
     for p in _on_faces(faces, n):
@@ -2030,8 +2038,10 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
         # the last crossing straight down is where the material under the point ends: it must be the bed
         if not ts or ts[-1] < need - 1e-6:
             continue
-        # from inside the material the crossings alternate exit, entry, ...: each gap's ceiling is ts[0], ts[2], ...
-        if all(bridged(tuple(c - a * e for c, e in zip(start, d))) for a in ts[0:-1:2]):
+        # from inside the material the crossings alternate exit, entry, ...: each gap runs from its ceiling
+        # (ts[0], ts[2], ...) down to its floor (ts[1], ts[3], ...)
+        if all(bridged(tuple(c - a * e for c, e in zip(start, d)), tuple(c - b * e for c, e in zip(start, d)))
+               for a, b in zip(ts[0::2], ts[1::2])):
             columns += 1
     return None if on == 0 else columns / on
 

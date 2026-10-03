@@ -102,6 +102,52 @@ def test_a_long_c_with_a_lip_at_its_mouth_is_a_cantilever():
     assert [d.path for d in of(build(LongLipC()), "load-across-layers")] == ["long_lip_c.lip"]
 
 
+class PadC(Part):
+    """Round 3: a C-clamp, a post (10 x 10 x 60mm), a 5mm foot and a 10mm arm (z 45..55) both `length` long, and a
+    2mm jaw pad hanging under the arm's tip (z 35..45), touching nothing: the arm is a cantilever. Under the arm
+    a ray just under its ceiling meets the pad, but the same ray just over the foot does not: what hangs from
+    the ceiling holds nothing."""
+
+    process = "fdm"
+    length = 80.0
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 60 * mm)
+        _block(self, "foot", 0, self.length / 2, 0, 10, self.length, 5)
+        _block(self, "arm", 0, self.length / 2, 45, 10, self.length, 10)
+        _block(self, "jaw", 0, self.length - 1, 35, 10, 2, 10)
+        self.port("lip", self.arm.end, load="down")
+
+
+def test_a_jaw_pad_hanging_under_a_long_arms_tip_does_not_hold_it():
+    assert [d.path for d in of(build(PadC()), "load-across-layers")] == ["pad_c.lip"]
+
+
+class SlopedC(Part):
+    """Round 3: a hook, a post, a 5mm foot and an arm (z 35..55) `length` long, its underside sloping down from
+    z 45 at y 5 to z 35 at the tip (thicker at its tip): the sloped underside hangs from the arm, holding
+    nothing."""
+
+    process = "fdm"
+    length = 40.0
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 60 * mm)
+        _block(self, "foot", 0, self.length / 2, 0, 10, self.length, 5)
+        _block(self, "arm", 0, self.length / 2, 35, 10, self.length, 20)
+        self.under_plane = Datum.frame(at=(5 * mm, 0 * mm, 0 * mm), normal="+x")
+        top = self.length + 1
+        self.under = Extrude(Sketch.polygon(points=[(5 * mm, 34 * mm), (top * mm, 34 * mm), (top * mm, 35 * mm),
+                                                    (5 * mm, 45 * mm)]).on(self.under_plane), 10 * mm, cut=True)
+        self.port("lip", self.arm.end, load="down")
+
+
+@pytest.mark.parametrize("length", [40.0, 80.0])
+def test_an_arms_underside_sloping_down_to_its_tip_is_a_cantilever(length):
+    found = of(build(type("S", (SlopedC,), {"length": length})()), "load-across-layers")
+    assert [d.path for d in found] == ["s.lip"]
+
+
 class SlottedWall(Part):
     """A 60 x 3 x 30mm wall (x -30..30), its top loaded down, a 10mm-wide opening cut through it 10mm deep from a
     frame at z 15, centred at x `at`: at 5 a closed slot, at 24 a slot 1mm from the wall's end (a 1mm post holds

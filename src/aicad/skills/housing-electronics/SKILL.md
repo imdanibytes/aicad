@@ -14,7 +14,7 @@ screws into inserts, or snaps. Everything is sized from the board.
 ## Check
 
 - [ ] board-part: The board is its own Part, process "none", material "fr4", jointed to the case by its hole pattern (joint(case.board, pcb.mount, turn=...)).
-- [ ] standoffs: Standoffs stand on the board's hole pattern, 3 to 5mm tall or more where parts hang underneath, with heat-set inserts or self-tap holes, blind.
+- [ ] standoffs: Standoffs stand on the board's hole pattern, 3 to 5mm tall or more where parts hang underneath, with heat-set inserts or self-tap holes, blind; the board's weight is stated where it sits on them: its underside `load="up"` or the standoff tops `load="down"` (the hole pattern takes no load=; no load-unstated warning).
 - [ ] connectors-declared: Each edge connector is a port on the board with its Connector as hardware (a Datum.frame at the socket's mouth), with a Plug jointed on it.
 - [ ] connector-flush: Each socket's mouth is within about 1mm of the outer face (a web thinned to min_wall counts), measured with aicad measure FILE "distance(pcb.usb, case.body.<face>)" and checked by a gap() between the socket's face and the case's outer face; or the Plug counterbores the outside down to the mouth (counterbore=USB_C.tip_length). No opening-too-small warning.
 - [ ] board-clearance: The board keeps 0.5mm or more from the inner walls (a check() or gap()), and no_interference(board, case) passes.
@@ -43,15 +43,20 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
    defined in `project.toml`): its outline, its own holes (their real size,
    no printing allowance), the sockets and a components envelope as boxes.
    Ports: `self.port("mount", self.holes, face=self.board.bottom,
-   hardware=M3)`; each socket's mouth as `Datum.frame(at=..., normal=...)`,
-   n out of the socket, `self.port("usb", self.mouth, hardware=USB_C)`.
+   hardware=M3)`; its weight on the standoffs, `self.port("underside",
+   self.board.bottom, load="up")` (the standoffs push up on it; or
+   `load="down"` on the case's standoff tops); each socket's mouth as
+   `Datum.frame(at=..., normal=...)`, n out of the socket,
+   `self.port("usb", self.mouth, hardware=USB_C)`.
 2. **The case**: a `Box`, `Shell(self.body.top, wall)`, then standoffs as one
    `Cylinder(...).on(floor).at_each(...)` on the board's pattern, inserts
    with `insert_hole()` 1mm deeper, corner bosses up to the rim for the lid.
    Shell first, then every other cut.
 3. **Place the board by its connector**: the case's size from the board, its
    socket side 0.5mm from the wall; joint it by its hole pattern with a
-   `turn` (a rectangle fits two ways: say which).
+   `turn` (a rectangle fits two ways: say which). The pattern locates the
+   board but states no load: the `underside` port does, and without a load
+   where the board touches its standoffs the lint `load-unstated` fires.
 4. **The opening**: `self.plug = Plug(connector=USB_C, point=...)`,
    `joint(self.pcb.usb, self.plug.tip)`, `self.usb = Cut(self.case,
    by=self.plug)`. Bring the mouth within about 1mm of the outside:

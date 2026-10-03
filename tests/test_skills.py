@@ -200,3 +200,15 @@ def test_a_custom_bolt_lists_fitting_parts_as_a_catalog_bolt_does():
     assert tree["ports"][0]["hardware_kind"] == "bolt"
     why = {m.skill.name: m.why for m in skills.matching(tree, [])}
     assert why["fitting-parts"] == ("hardware bolt on plate.fixings",)
+
+
+def test_housing_electronics_states_the_boards_load():
+    # after the proof loop (round 3's enclosure-2 followed the example, which stated no board load): the
+    # standoffs item, the steps and the example state it where the board sits on its standoffs
+    texts = {c.id: c.text for c in skills.check_skills()["housing-electronics"].checks}
+    assert 'its underside `load="up"` or the standoff tops `load="down"`' in texts["standoffs"]
+    assert "load-unstated" in texts["standoffs"]
+    folder = skills.PACKAGE_DIR / "housing-electronics"
+    assert 'self.port("underside",\n   self.board.bottom, load="up")' in (folder / "SKILL.md").read_text()
+    example = (folder / "example" / "parts" / "sensor_box.py").read_text()
+    assert 'self.port("underside", self.board.bottom, load="up")' in example

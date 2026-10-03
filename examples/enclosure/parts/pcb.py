@@ -39,6 +39,9 @@ class Pcb(Part):
         # The board is fastened by its holes: the port is the hole pattern, on
         # the underside that rests on the standoffs.
         self.port("mount", self.mounting, face=self.board.bottom, hardware=self.bolt)
+        # The pattern takes no load: the board's weight is stated on the same
+        # underside, where the standoffs push up on it.
+        self.port("underside", self.board.bottom, load="up")
         # where a plug goes in: the middle of the socket's mouth, n out of the socket (-x)
         self.mouth = Datum.frame(at=(-self.width / 2 - self.overhang, 0 * mm, self.thickness + self.socket_h / 2),
                                  normal="-x")

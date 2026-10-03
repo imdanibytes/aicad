@@ -11,7 +11,8 @@ Intake:
 
 The housing convention, each part sized from the board:
 - the board is its own part in fr4, on four standoffs on its hole pattern,
-  with heat-set inserts, jointed by the pattern;
+  with heat-set inserts, jointed by the pattern; its weight is stated where
+  it sits on them: its underside `load="up"` (the pattern takes no load);
 - it is placed by its socket side, 0.5mm from that inner wall; its socket
   stands out past the board's edge, and the wall is thinned from inside to
   a 1.2mm web in front of it (`min_wall`, three perimeters), so the mouth is
@@ -65,6 +66,7 @@ class SensorBoard(Part):
         self.components = Box(self.width - 6 * mm, self.depth - 12 * mm, self.parts_h).on(
             self.board.top, offset=(0 * mm, -3 * mm))
         self.port("mount", self.holes, face=self.board.bottom, hardware=M3)
+        self.port("underside", self.board.bottom, load="up")  # its weight: the standoffs push up on it
         self.mouth = Datum.frame(at=(0 * mm, self.depth / 2 + self.overhang, self.thickness + 1.63 * mm), normal="+y")
         self.port("usb", self.mouth, hardware=USB_C)  # the socket's mouth, n out of it
         self.port("socket_face", self.socket.back)  # the mouth's face, for gap() to the case's outside

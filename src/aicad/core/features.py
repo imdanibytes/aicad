@@ -109,6 +109,8 @@ class Hole:
     def __str__(self) -> str:
         return self.path
 
+    __repr__ = __str__
+
     def __eq__(self, other) -> bool:
         return isinstance(other, Hole) and other.feature is self.feature and other.number == self.number
 

@@ -36,8 +36,11 @@ screw, an insert or a bearing are `fitting-parts`.
   the part so the ledge stands up.
 - The first layer squashes out (elephant's foot): a 0.4 to 0.5mm chamfer
   round the bed face hides it, so a part sits flush and its edge is clean.
-- A round underside lying on the plate (a fillet round the bed face's edge)
-  prints; the same round higher up, off the plate, overhangs.
+- **Bottom edges are chamfered, top edges may be filleted.** A fillet
+  round the bed face's edge starts flat against the plate, so its first
+  layers overhang and curl; a 45deg chamfer there prints clean. Edges
+  facing up (the top face's) take any fillet, since each layer sits on the
+  one below.
 
 ## Holes and round tops
 
@@ -78,11 +81,14 @@ screw, an insert or a bearing are `fitting-parts`.
 ## Walls and ribs
 
 - Walls at least the project's `min_wall`: 1.2mm (three lines of 0.4mm) is
-  the usual minimum; 2mm for a part that is handled or screwed.
+  the usual minimum; 2mm where a screw, an insert or a clamp's load goes
+  through the wall.
 - **Uniform**: a thick block prints slowly, shrinks unevenly and warps.
-  Where a wall must be stiffer, add ribs: 0.8 to 1.2mm (2 to 3 lines), no
-  thicker than the wall, and never under `min_wall`. (Injection moulding's
-  "rib half the wall", against sink marks, would fail `min_wall` here.)
+  Where a wall must be stiffer, add ribs: 0.8 to 1.2mm (2 to 3 lines) and
+  at least `min_wall`, so 1.2mm at the default 1.2mm `min_wall` (0.8mm only
+  in a project whose `min_wall` is 0.8mm), and no thicker than the wall.
+  (Injection moulding's "rib half the wall", against sink marks, would fail
+  `min_wall` here.)
 - Strength comes from walls before infill: more perimeters (4 to 6) before
   more infill. aicad does not model infill or perimeters: name them in the
   docstring when strength matters.

@@ -19,7 +19,7 @@ support. A part that builds is not yet a part that prints.
 - [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
 - [ ] round-tops: A hole or round underside in a wall that stands upright in the print is round only up to [fdm] max_round_top (5mm, typical) across; a wider one has a teardrop or pointed top, 45deg sides pointing up the print direction (a connector's opening too).
 - [ ] bridges: A flat roof (a bridge) spans about 10mm or less (typical) and is the only overhang allowed, by allow("potential-overhang", on=<its feature>) with its span in the reason, never a whole-part allow; a pointed top or a cone replaces it where the shape allows. Not applicable without a flat roof.
-- [ ] walls: Every wall is at least the project's min_wall (1.2mm, three lines of 0.4mm, typical; 2mm where it is handled or screwed) and about uniform: min_wall() passes and there is no thin-wall warning; a wall that must be stiffer gets ribs, not thickness.
+- [ ] walls: Every wall is at least the project's min_wall (1.2mm, three lines of 0.4mm, typical; 2mm where a screw, insert or clamp load goes through it) and about uniform: min_wall() passes and there is no thin-wall warning; a wall that must be stiffer gets ribs, not thickness.
 - [ ] hollow: A hollow over a solid base (a bin, a holder, a pot, a block of pockets: a floor thicker than its walls, or a foot or step below it) is a pocket cut down from the top that stops above the bed, not a Shell. Not applicable without one, or to a case whose floor is a wall like the others (a Shell, housing-electronics).
 - [ ] corners: Inside corners on the load path are filleted, 1mm or more (typical).
 - [ ] flex: A flexing feature (a snap beam, a clip's jaws, a snap-in slot) flexes in the bed's plane, tapers from root to tip, has a root fillet half its thickness or more, and is PETG or nylon, not PLA. Not applicable without one.
@@ -37,7 +37,7 @@ support. A part that builds is not yet a part that prints.
 | a ledge or an underside sticking out | a 45deg chamfer or cone under it | `Chamfer`, or the 45deg drawn in the profile |
 | a flat roof that must stay flat | a bridge, about 10mm or less | `allow("potential-overhang", on=self.slot, reason="8mm bridge")` |
 | a bin, a holder, a pot | one pocket from the top, the floor solid | `Extrude(..., cut=True)` stopping above the bed |
-| a wall that must be stiffer | ribs 0.8 to 1.2mm, not a thicker wall | `Box(...).on(...)` ribs |
+| a wall that must be stiffer | ribs 0.8 to 1.2mm and at least `min_wall` (1.2mm at the default), not a thicker wall | `Box(...).on(...)` ribs |
 | a snap or a clip | flexing in the bed's plane, tapered, a root fillet | PETG; its strain stated in a `check()` |
 
 Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.

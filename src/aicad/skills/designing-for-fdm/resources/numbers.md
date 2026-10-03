@@ -15,10 +15,10 @@ guide" is the M2c fdm-enclosures guide, whose rules these replace.
 | a teardrop's or pointed top's sides | 45deg from vertical, typical | the guide |
 | bridge (a flat roof) | up to about 10mm with ordinary settings, longer with good cooling, typical | the guide |
 | minimum wall | 1.2mm, three lines of 0.4mm ([fdm] min_wall), typical | the guide |
-| a wall that is handled or screwed | 2mm, typical | the guide |
-| rib | 0.8 to 1.2mm (2 to 3 lines), no thicker than its wall and never under min_wall, typical | the guide |
+| a wall a screw, insert or clamp load goes through | 2mm, typical | the guide |
+| rib | 0.8 to 1.2mm (2 to 3 lines) and at least min_wall (1.2mm at the default), no thicker than its wall, typical | the guide |
 | solid floor under a pocket | 2mm or more, typical | the guide (the desk holder) |
-| bed chamfer | 0.4 to 0.5mm round the bed face, typical | the guide |
+| bed chamfer | 0.4 to 0.5mm round the bed face; bottom edges chamfered, top edges may be filleted, typical | the guide |
 | a printed hole | about 0.2mm under its size (a 3mm hole prints about 2.8mm): clearance() adds [fits] clearance, typical | the guide |
 | inside fillet on a load path | 1mm or more, typical | research §7 (checklist) |
 | snap beam length | 5 times its root thickness or more, typical (single source) | research §7 |

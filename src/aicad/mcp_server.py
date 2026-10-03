@@ -430,8 +430,8 @@ class AicadTools:
                                                          "xy (normal z), yz (normal x), xz (normal y), e.g. xz:5; "
                                                          "each view removes the half on its side, so the cut face "
                                                          "faces the camera; written as "
-                                                         "<part>-<view>-section-<plane>[-<offset>mm][-flip].png, "
-                                                         "so the plain views are kept")]
+                                                         "<part>-<view>-section-<plane>[-<offset>mm][-flip].png "
+                                                         "(-5mm as m5mm), so the plain views are kept")]
             = None,
             flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
                                                     "outside of the half nearer it")] = False,

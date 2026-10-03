@@ -66,6 +66,15 @@ def test_22_a_section_writes_its_own_file_and_keeps_the_plain_view(enclosure, ca
     assert (enclosure / "out" / "enclosure-front-section-xz-1.5mm-flip.png").is_file()
 
 
+def test_22_a_negative_offset_is_written_with_an_m():
+    from aicad.replies import render_file
+
+    assert render_file("box", "front", {"plane": "xz", "offset": -5.0}) == "box-front-section-xz-m5mm.png"
+    assert render_file("box", "front", {"plane": "xz", "offset": -0.5, "flip": True}) == \
+        "box-front-section-xz-m0.5mm-flip.png"
+    assert render_file("box", "front", {"plane": "xz", "offset": 5.0}) == "box-front-section-xz-5mm.png"
+
+
 def test_22_the_render_help_names_the_planes_and_the_side_shown(capsys):
     with pytest.raises(SystemExit):
         main(["render", "--help"])

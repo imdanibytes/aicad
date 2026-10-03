@@ -496,7 +496,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
 
     cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
-              "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png, so the plain views are kept",
+              "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "
+              "are kept",
               [builds, limit, writes])
     cmd.add_argument("--views", type=_views, metavar="V1,V2",
                      help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "

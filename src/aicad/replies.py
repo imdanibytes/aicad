@@ -635,11 +635,13 @@ def parse_section(text: str) -> dict | None:
 def render_file(name: str, view: str, section: dict | None) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
-    never overwrites the plain view (M2d Task 8: friction 22)."""
+    never overwrites the plain view (M2d Task 8: friction 22). A negative
+    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1)."""
     if not section:
         return f"{name}-{view}.png"
     offset = float(section.get("offset", 0.0) or 0.0)
-    return (f"{name}-{view}-section-{section['plane']}" + (f"-{offset:g}mm" if offset else "")
+    shown = f"m{-offset:g}" if offset < 0 else f"{offset:g}"
+    return (f"{name}-{view}-section-{section['plane']}" + (f"-{shown}mm" if offset else "")
             + ("-flip" if section.get("flip") else "") + ".png")
 
 

@@ -1148,6 +1148,7 @@ _SLOPE = (10.0, 80.0)  # deg: `load-on-brace` fires between these (the mating pa
 _PULLS_OFF = 100.0  # deg: and above this (the load pulls the mating part off the face)
 _ACROSS = 45.0  # deg: `load-across-layers` fires for a load within this of the print direction
 _COLUMN_SHARE = 0.9  # unless it presses toward the bed over a column under this share of the face
+_HOLD = 0.01  # mm: a gap's ceiling is read this far under and over it (`load-across-layers`' bridged gap)
 _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boolean noise floor)
 
 # Each lint's processes (None: every process), held equal to `aicad.lints.LINTS` by a meta-test: the body
@@ -1643,7 +1644,13 @@ def _obstructed(node: Built, port: Port, mates: list[Built]) -> list[Diagnostic]
     share = covered_area
     if all(x is not None for x in exact):
         share = sum(exact)
-    pct = 100 * share / (sum(area(f) for f in faces) + share)
+    outline_area = sum(area(f) for f in faces) + share
+    if held:  # only what stands under the mates is named: the share is of those features alone (round 2)
+        named = [box for key, box in others if key in standing]
+        within = [_standing_area(shape, u, v, n, r.lo, r.hi, w0, port, mine.solids, within=named) for r in regions]
+        if named and all(x is not None for x in within):
+            share = sum(within)
+    pct = 100 * share / outline_area
     order = {id(f): k for k, f in enumerate(node.part.features)}
     keys = sorted(standing, key=lambda key: (order.get(id(key[0]), -1), -1 if key[1] is None else key[1]))
     names = list(dict.fromkeys(_name_of(key) for key in keys))
@@ -1704,7 +1711,8 @@ class _OwnOutline:
 _SLAB = 1e-2  # mm: the slab over a port face whose material, divided by this, is the area standing on it
 
 
-def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, solids=()) -> float | None:
+def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, solids=(),
+                   within=None) -> float | None:
     """The area of `shape`'s material standing on the rectangle `lo`..`hi`
     (in (u, v)) of the plane n.p = w0: its volume within a `_SLAB`-thick
     slab just over the plane, over the slab's thickness (exact for walls
@@ -1712,11 +1720,19 @@ def _standing_area(shape, u: Vec, v: Vec, n: Vec, lo, hi, w0: float, feature, so
     stands within them counts (the face's own outline, as the grid clips
     it): each solid as it lies (a cut's tool, over its floor) or moved
     `_SLAB` along n (an add's tool, under its end), whichever holds more.
+    With `within` (tool boxes, `(xmin, ymin, zmin, xmax, ymax, zmax)`),
+    only the material inside their union counts (the named features').
     None if the boolean fails (the grid's figure stands)."""
     origin = tuple(lo[0] * a + lo[1] * b + w0 * c for a, b, c in zip(u, v, n))
     try:
         slab = BRepPrimAPI_MakeBox(gp_Ax2(gp_Pnt(*origin), gp_Dir(*n), gp_Dir(*u)), hi[0] - lo[0], hi[1] - lo[1],
                                    _SLAB).Shape()
+        if within:
+            clip = None
+            for box in within:
+                solid = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Shape()
+                clip = solid if clip is None else _done(BRepAlgoAPI_Fuse(clip, solid), feature, "overlap")
+            slab = _done(BRepAlgoAPI_Common(slab, clip), feature, "overlap")
         if not solids:
             return _overlap(shape, slab, feature) / _SLAB
         with _kernel_errors(feature, f"{feature}: measuring what overlaps the port's face failed"):
@@ -1955,13 +1971,18 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     """The share of the points on `faces` (`_on_faces`; those with material
     just under the face and none just over it) under which the body's
     material, along -`d`, ends at its lowest level along `d` (the bed) with
-    every air gap on the way bridged. A gap is bridged when horizontal rays
-    from its mid-height meet material both ways along u or both ways along v
-    (`_basis(d)`): a slot or vent in a wall, a shelf between two sides, an
-    opening the layers span (a rim over a case's vents, round 2 revisions).
-    A gap open to one side is not: a C's or clamp's mouth under its arm,
-    even with a foot on the bed below it, is a cantilever over air (final
-    review B1). None: no point is on the face."""
+    every air gap on the way bridged. A gap is bridged when, both ways along
+    u or both ways along v (`_basis(d)`), the layer over it is held: just
+    under the gap's ceiling (`_HOLD` below it) a horizontal ray meets
+    material, and just over it (`_HOLD` above) the ray crosses no air on
+    the way there without material straight above that air (the ceiling
+    goes on to the wall: a sloped ceiling, an arch or a pointed vent's top,
+    may rise over the ray; open sky past an arm's end may not): the wall
+    beside a slot or vent carries the layer that spans it (a rim over a case's vents, round 2 revisions; a shelf between
+    two sides). A gap open to one side is not: a C's or clamp's mouth under
+    its arm, even with a foot or a lip below it, and material that stands
+    beyond the ceiling's end (a fin past an arm's tip) holds nothing (final
+    review B1, bounded in round 2). None: no point is on the face."""
     floor = _tight_bounds(shape, _to_local(d, _basis(d)[0]))[2]
     u, v = _basis(d)
     classifier = _Classifier(shape)
@@ -1970,12 +1991,32 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
     side = IntCurvesFace_ShapeIntersector()
     side.Load(shape, _EPS)
 
-    def meets(p: Vec, e: Vec) -> bool:
+    def crossings(p: Vec, e: Vec) -> list[float]:
         side.Perform(gp_Lin(gp_Pnt(*p), gp_Dir(*e)), 0.0, 1e7)
-        return side.NbPnt() > 0
+        return sorted(side.WParameter(k) for k in range(1, side.NbPnt() + 1))
 
-    def bridged(p: Vec) -> bool:
-        return any(meets(p, e) and meets(p, tuple(-c for c in e)) for e in (u, v))
+    def held(top: Vec, e: Vec) -> bool:
+        # top: a point on the gap's ceiling. Just under it, the ray along e meets the material beside the gap
+        # at `reach`; just over it, the ceiling's own material must carry the layer that far: every stretch of
+        # air the ray crosses on the way has material straight above it (an arch's or a pointed vent's sloped
+        # ceiling rising over the ray), never open sky (past an arm's end, before a fin or a lip beyond it)
+        under = tuple(c - _HOLD * x for c, x in zip(top, d))
+        over = tuple(c + _HOLD * x for c, x in zip(top, d))
+        found = crossings(under, e)
+        if not found:
+            return False
+        reach = found[0]
+        ts = crossings(over, e)  # from inside the ceiling: exit, entry, exit, ...
+        for a, b in zip(ts[0::2], ts[1::2] + [math.inf]):
+            if a >= reach:
+                break
+            mid = (a + min(b, reach)) / 2
+            if _first_hit(side, tuple(c + mid * x for c, x in zip(over, e)), d) == math.inf:
+                return False
+        return True
+
+    def bridged(top: Vec) -> bool:
+        return any(held(top, e) and held(top, tuple(-c for c in e)) for e in (u, v))
 
     on, columns = 0, 0
     for p in _on_faces(faces, n):
@@ -1989,8 +2030,8 @@ def _column_share(shape, faces: list, n: Vec, d: Vec) -> float | None:
         # the last crossing straight down is where the material under the point ends: it must be the bed
         if not ts or ts[-1] < need - 1e-6:
             continue
-        # from inside the material the crossings alternate exit, entry, ...: the gaps are ts[0]..ts[1], ts[2]..ts[3]
-        if all(bridged(tuple(c - (a + b) / 2 * e for c, e in zip(start, d))) for a, b in zip(ts[0::2], ts[1::2])):
+        # from inside the material the crossings alternate exit, entry, ...: each gap's ceiling is ts[0], ts[2], ...
+        if all(bridged(tuple(c - a * e for c, e in zip(start, d))) for a in ts[0:-1:2]):
             columns += 1
     return None if on == 0 else columns / on
 
@@ -2537,17 +2578,36 @@ def _internal_voids(built: Built) -> list[Diagnostic]:
                 props = [volume_props(BRepBuilderAPI_MakeSolid(sh).Solid()) for sh in shells]
                 volume = sum(abs(p.Mass()) for p in props)
                 c = props[0].CentreOfMass()
-                tools = _listed([t.path for t in owner.tools])
+                inside = _void_tools(node, child, owner, shells)
+                one = len(inside) == 1
                 message = (f"{owner.path} leaves a closed void of {round(volume, 3) + 0.0:g}mm³ inside "
-                           f"{child.part.path}: {tools} lies wholly inside it, so nothing reaches the space it "
-                           f"removed and the part still builds as one solid (a screw or pin modelled inside a solid "
-                           f"part); make the tool reach a face (a hole from the outside), or allow it when the "
-                           f"void is meant (a sealed cavity)")
+                           f"{child.part.path}: {_listed(inside)} {'lies' if one else 'lie'} wholly inside it, so "
+                           f"nothing reaches the space {'it' if one else 'they'} removed and the part still builds "
+                           f"as one solid (a screw or pin modelled inside a solid part); make the tool reach a face "
+                           f"(a hole from the outside), or allow it when the void is meant (a sealed cavity)")
                 diags.append(Diagnostic(WARNING, "internal-void", owner.path, message,
                                         source=getattr(owner, "_source", None), measured=Quantity(volume, "volume"),
                                         location=child.to_world((c.X(), c.Y(), c.Z())),
                                         flags=frozenset({owner})))
     return diags
+
+
+def _void_tools(node: Built, target: Built, cut, shells: list) -> list[str]:
+    """The paths of `cut`'s tools whose placed body's box holds one of the
+    void `shells` (in `target`'s own frame), in the cut's order: the tool
+    that made the void, not every tool of a multi-tool cut (round 2 of the
+    final review). All of them when none can be read (a meeting's region)."""
+    loc = None if target.placement is None else TopLoc_Location(target.placement)
+    boxes = [_tight_bounds(sh, loc) for sh in shells]
+    held = []
+    for tool in cut.tools:
+        tool_node = node.children.get(getattr(tool, "name", None)) if isinstance(tool, Part) else None
+        if tool_node is None or tool_node.body is None:
+            continue
+        tool_box = _tight_bounds(tool_node.body.shape)
+        if any(_box_holds(tool_box, box) for box in boxes):
+            held.append(tool.path)
+    return held or [t.path for t in cut.tools]
 
 
 def _box_holds(outer, inner, eps: float = 1e-3) -> bool:

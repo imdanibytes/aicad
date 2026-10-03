@@ -81,7 +81,9 @@ for _info in (
         "which a mating part butts against); when parts are joined to the port, those their footprint (their "
         "bodies seen along the face's normal, holes filled) sits over and clears (a lid's lip inside the case, "
         "a boss in the mate's locating hole), and, when their footprints cover at least half the face's bare area, "
-        "every covered cell outside them (what they sit between: a battery's cradle walls); when nothing is "
+        "every covered cell outside them (what they sit between: a battery's cradle walls): a face mostly held by "
+        "jointed parts is read only under them, so a brace beside a short shelf is not read, and the share named "
+        "is of what stands under them; when nothing is "
         "joined, each island of covered cells surrounded by bare face (a lip or boss inside the outline); fires "
         "when what counts covers at least max(1mm², 1% of "
         "the outline), naming the features that stand there (not the feature round the whole face: the Box a "
@@ -111,11 +113,13 @@ for _info in (
         "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
         "toward the bed and, under 90% of a grid of points on the port's face (a 9 x 9 grid over its outline, "
         "refined until at least 81 points lie on the face itself: a ring rim's too), the part's material straight "
-        "down ends at its lowest level (a column in compression), every air gap on the way bridged: horizontal "
-        "rays from the gap's mid-height meet the part's material both ways along one horizontal axis (a vent slot "
-        "in a wall, a shelf between two sides); a gap open to one side is a cantilever over air, even with "
-        "material below it on the bed (a C or clamp's mouth under its arm); a datum or frame port is read by the "
-        "part's faces lying in its plane",
+        "down ends at its lowest level (a column in compression), every air gap on the way bridged: both ways "
+        "along one horizontal axis, a ray just under the gap's ceiling meets the part's material, and just over "
+        "the ceiling the ray crosses no air on the way without material straight above it (the wall beside a vent "
+        "slot holds the layer over it; an arched or pointed top may rise over the ray, open sky may not); a "
+        "gap open to one side is a cantilever over air, even with material below it on the bed or a lip at its "
+        "mouth (a C or clamp under its arm), and material standing beyond the ceiling's end (a fin past an arm's "
+        "tip) holds nothing; a datum or frame port is read by the part's faces lying in its plane",
         "print the part on its side, or give [fdm] print_direction",
     ),
     LintInfo(

@@ -349,12 +349,16 @@ def _covered(on: object, flags: frozenset, code: str) -> bool:
     what it measured, not what it is about); or, for `port-obstructed`,
     `on` is the face ref the port is declared on (the port's own face); or,
     for `load-unstated` (flagging both ends of a joint), `on` is a direct
-    child holding either end."""
+    child holding either end; or, for `internal-void` (flagging its cut),
+    `on` is the part the cut cuts."""
     if all(allow_covers(on, flag) for flag in flags):
         return True
     ports = [f for f in flags if isinstance(f, Port)]
     if isinstance(on, Port):
         return any(allow_covers(on, f) for f in ports)
+    if code == "internal-void" and isinstance(on, Part):
+        # its flag is the cut: an allow on the part it cuts covers it too (round 2 of the final review, as B4)
+        return any(getattr(f, "target", None) is on for f in flags)
     if code == "load-unstated" and isinstance(on, Part):
         # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
         # its message and help recommend (final review B4)

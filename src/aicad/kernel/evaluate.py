@@ -1165,16 +1165,26 @@ def _placement_order(part: Part) -> list[Step]:
         if any(s is step for s in chain):
             loop = chain[next(i for i, s in enumerate(chain) if s is step):]
             if all(s[0] == "cut" for s in loop):
-                text = " -> ".join(_step_name(part, s) for s in loop)
+                text = " -> ".join(_step_name(part, s) for s in loop) + _order_hint(loop)
                 raise ModelError(f"cut cycle: {text}", path=part.path, code="cut-cycle", source=_step_source(step))
             loop = loop + [step]
             what = "joint" if all(s[0] == "joint" for s in loop) else "placement"
-            text = " -> ".join(_step_name(part, s) for s in loop)
+            text = " -> ".join(_step_name(part, s) for s in loop) + _order_hint(loop)
             raise ModelError(f"{what} cycle: {text}", path=part.path, code="joint-cycle", source=_step_source(step))
         for dep in before(step):
             visit(dep, chain + [step])
         done.add(id(step))
         order.append(step)
+
+    def _order_hint(loop: list[Step]) -> str:
+        # two cuts on one target in the loop: the recording order is what closed it (round 2 of the final review)
+        for target, same in cuts_of.items():
+            mine = [s for s in same if any(s is t for t in loop)]
+            if len(mine) >= 2:
+                later, earlier = mine[-1][1], mine[0][1]
+                return (f"; cuts on one target apply in recording order: record {later.path} before "
+                        f"{earlier.path}")
+        return ""
 
     for step in steps:
         visit(step, [])

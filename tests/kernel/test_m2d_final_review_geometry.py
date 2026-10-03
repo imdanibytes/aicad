@@ -88,6 +88,27 @@ def test_a_tool_placed_on_an_earlier_cut_and_cut_after_it_stays_acyclic():
     assert bounds(slab)[5] == pytest.approx(15, abs=1e-6)
 
 
+def test_a_cycle_closed_by_the_recording_order_says_which_cut_to_record_first():
+    """Round 2: a pocket cut by `cutter` (c0), then c1 lowering the top, then the cutter placed on c1's face: c0
+    needs the cutter, the cutter needs c1, and c1 comes after c0 in recording order."""
+
+    class Backwards(Assembly):
+        def build(self):
+            self.slab = Slab()
+            self.cutter = Pocket()
+            self.big = Sheet().at(0 * mm, 0 * mm, 15 * mm)
+            self.c0 = Cut(self.slab, by=self.cutter)
+            self.c1 = Cut(self.slab, by=self.big)
+            self.cutter.on(self.c1.cut_by("big"))
+
+    result = build(Backwards())
+    (err,) = [d for d in result.diagnostics if d.level == "error"]
+    assert err.code == "joint-cycle"
+    assert err.message.startswith("placement cycle: "), err.message
+    assert err.message.endswith("; cuts on one target apply in recording order: record backwards.c1 before "
+                                "backwards.c0"), err.message
+
+
 # --- A2: internal-void ---------------------------------------------------------------------------------
 
 
@@ -130,6 +151,39 @@ def test_internal_void_is_allowed_on_the_cut():
     (d,) = of(result, "internal-void")
     assert d.suppressed_reason == "a sealed magnet cavity"
     assert not of(result, "unused-allow")
+
+
+def test_internal_void_is_allowed_on_the_part_the_cut_cuts():
+    # round 2: like load-unstated's ends (B4), the cut's target covers it from the assembly
+    class OnSlab(Hidden):
+        def build(self):
+            super().build()
+            self.allow("internal-void", reason="a sealed magnet cavity", on=self.slab)
+
+    result = build(OnSlab())
+    (d,) = of(result, "internal-void")
+    assert d.suppressed_reason == "a sealed magnet cavity"
+    assert not of(result, "unused-allow")
+
+
+def test_a_multi_tool_cut_names_only_the_tool_inside():
+    """Round 2: one cut by a screw wholly inside (x 18.5..21.5, z 5..15) and a through drill at x = 0: only the
+    screw is named, with a verb that agrees."""
+
+    class Drill(Tool):
+        def build(self):
+            self.box = Box(3 * mm, 3 * mm, 30 * mm)
+
+    class Mixed(Assembly):
+        def build(self):
+            self.slab = Slab()
+            self.screw = Screw().at(20 * mm, 0 * mm, 5 * mm)
+            self.drill = Drill().at(0 * mm, 0 * mm, -5 * mm)
+            self.c = Cut(self.slab, by=[self.screw, self.drill])
+
+    (d,) = of(build(Mixed()), "internal-void")
+    assert ": mixed.screw lies wholly inside it, so nothing reaches the space it removed" in d.message, d.message
+    assert "mixed.drill" not in d.message
 
 
 @pytest.mark.parametrize("z, height, what", [(-5, 30, "a through hole"), (12, 10, "a pocket from the top")])

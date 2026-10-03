@@ -8,9 +8,10 @@ failing when nothing was measured (B-M3).
 Oracles are the closed-form layouts written in each docstring here."""
 import pytest
 
-from aicad import (Assembly, Box, Cylinder, Datum, Extrude, Part, Shell, Sketch, build, deg, joint, min_wall, mm)
+from aicad import (Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Shell, Sketch, build, deg, joint, min_wall,
+                   mm)
 
-from tests.kernel.test_m2d_lints import mounted
+from tests.kernel.test_m2d_lints import bracket, mounted
 from tests.kernel.test_m2d_post_loop_lints import Board, Case
 from tests.kernel.test_m2d_round2_lints import Cap, Tray
 
@@ -45,6 +46,101 @@ class Gamma(Part):
 def test_a_gap_open_to_one_side_is_a_cantilever(foot, what):
     found = of(build(type("G", (Gamma,), {"foot": foot})()), "load-across-layers")
     assert [d.path for d in found] == ["g.lip"], what
+
+
+def _block(part, name, cx, cy, z, w, length, h):
+    """A w x length x h block (x, y, z), centred on (cx, cy) in plan, from z up: an Extrude on a frame."""
+    plane = Datum.frame(at=(cx * mm, cy * mm, z * mm))
+    setattr(part, f"{name}_plane", plane)
+    setattr(part, name, Extrude(Sketch.rect(w * mm, length * mm).on(plane), h * mm))
+
+
+class FarFin(Part):
+    """Round 2 of the review: the Γ (post 10 x 10 x 60, arm y 0..40 at z 45..55) on a 2mm base plate y -5..100,
+    a 1mm fin 58mm tall standing at y 90, 50mm past the arm's tip; `sideways` puts the plate across x -60..60 and
+    two fins at x = +-55 instead. A ray from under the arm meets a fin, but the fin stands beyond where the arm
+    ends: it holds nothing."""
+
+    process = "fdm"
+    sideways = False
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 60 * mm)
+        _block(self, "arm", 0, 20, 45, 10, 40, 10)
+        if self.sideways:
+            _block(self, "plate", 0, 20, 0, 120, 40, 2)
+            _block(self, "fin_l", -55, 20, 2, 1, 40, 58)
+            _block(self, "fin_r", 55, 20, 2, 1, 40, 58)
+        else:
+            _block(self, "plate", 0, 47.5, 0, 10, 105, 2)
+            _block(self, "fin", 0, 90, 2, 10, 1, 58)
+        self.port("lip", self.arm.end, load="down")
+
+
+@pytest.mark.parametrize("sideways", [False, True], ids=["a fin past the tip", "fins either side"])
+def test_material_beyond_the_arms_end_does_not_bridge_the_gap(sideways):
+    found = of(build(type("F", (FarFin,), {"sideways": sideways})()), "load-across-layers")
+    assert [d.path for d in found] == ["f.lip"]
+
+
+class LongLipC(Part):
+    """A C with an 80mm arm (y 0..80, z 45..55), a 5mm foot under it and a 2mm lip at its mouth (y 78..80)
+    rising to z 40, 5mm short of the arm: a ray under the arm meets the lip, but the arm ends where the lip
+    stands, so the lip holds nothing (with the old mid-height rays it was silent)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.post = Box(10 * mm, 10 * mm, 60 * mm)
+        _block(self, "arm", 0, 40, 45, 10, 80, 10)
+        _block(self, "foot", 0, 40, 0, 10, 80, 5)
+        _block(self, "mouth", 0, 79, 5, 10, 2, 35)
+        self.port("lip", self.arm.end, load="down")
+
+
+def test_a_long_c_with_a_lip_at_its_mouth_is_a_cantilever():
+    assert [d.path for d in of(build(LongLipC()), "load-across-layers")] == ["long_lip_c.lip"]
+
+
+class SlottedWall(Part):
+    """A 60 x 3 x 30mm wall (x -30..30), its top loaded down, a 10mm-wide opening cut through it 10mm deep from a
+    frame at z 15, centred at x `at`: at 5 a closed slot, at 24 a slot 1mm from the wall's end (a 1mm post holds
+    the layer over it), at 25 a notch open at the end (x 20..30: the layer over it is a cantilever)."""
+
+    process = "fdm"
+    at = 5.0
+
+    def build(self):
+        self.wall = Box(60 * mm, 3 * mm, 30 * mm)
+        self.cut_plane = Datum.frame(at=(self.at * mm, 0 * mm, 15 * mm))
+        self.opening = Extrude(Sketch.rect(10 * mm, 3 * mm).on(self.cut_plane), 10 * mm, cut=True)
+        self.port("top", self.wall.top, load="down")
+
+
+@pytest.mark.parametrize("at", [5.0, 24.0], ids=["a closed slot", "a slot 1mm from the end"])
+def test_a_slot_in_a_wall_is_bridged(at):
+    assert of(build(type("W", (SlottedWall,), {"at": at})()), "load-across-layers") == []
+
+
+class RoundHoledWall(Part):
+    """The 60 x 3 x 30mm wall with a round 10mm hole through it, its centre 10mm up: its ceiling is an arch,
+    sloped everywhere but its crown; the layers over it are held all the same (round-2 enclosure-2's arched
+    USB opening and pointed vents)."""
+
+    process = "fdm"
+
+    def build(self):
+        self.wall = Box(60 * mm, 3 * mm, 30 * mm)
+        self.hole = Holes(10 * mm, at=[(0 * mm, -5 * mm)]).through(self.wall.front)
+        self.port("top", self.wall.top, load="down")
+
+
+def test_an_arched_opening_is_bridged():
+    assert of(build(RoundHoledWall()), "load-across-layers") == []
+
+
+def test_a_notch_open_at_the_walls_end_is_not():
+    assert [d.path for d in of(build(type("W", (SlottedWall,), {"at": 25.0})()), "load-across-layers")] == ["w.top"]
 
 
 class VentTub(Part):
@@ -147,6 +243,62 @@ def test_a_clear_washer_is_never_said_to_cut():
     assert "would cut through" in d.message and "joined here, cuts" not in d.message
     assert "mounted.washer, joined here, clears them, but a part seated on the rest of the face would cut through " \
            "them" in d.message, d.message
+
+
+class Plank(Part):
+    """A `w` x `length` x 18mm board, its underside a port."""
+
+    process = "sls"
+    w = 40.0
+    length = 50.0
+
+    def build(self):
+        self.board = Box(self.w * mm, self.length * mm, 18 * mm)
+        self.port("under", self.board.bottom)
+
+
+class FarBrace(Part):
+    """The bracket's 40 x 100mm arm (x -20..20, y -50..50) and its upright (y 45..50), with a 5mm brace under the
+    far half only: from the far edge (y -50, 20mm tall) down to the arm at y -5."""
+
+    process = "sls"
+
+    def build(self):
+        self.shelf = Extrude(Sketch.rect(40 * mm, 100 * mm), 5 * mm)
+        self.upright = Extrude(Sketch.rect(40 * mm, 5 * mm).on(self.shelf.end, offset=(0 * mm, 47.5 * mm)), 75 * mm)
+        self.brace_plane = Datum.frame(at=(-2.5 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.brace = Extrude(Sketch.polygon(points=[(-50 * mm, 25 * mm), (-50 * mm, 5 * mm), (-5 * mm, 5 * mm)])
+                             .on(self.brace_plane), 5 * mm)
+        self.port("seat", self.shelf.end)
+
+
+def test_a_mate_holding_most_of_the_face_is_read_only_under_it_so_a_brace_beside_it_is_silent():
+    """Round 2, a documented limit (spec carry-over, M8a): a 40 x 50mm shelf jointed on the arm's near half
+    (y -5..45) covers more than half the bare face, so only what stands under it counts; the brace under the far
+    half, which a shelf over the whole arm would cut, is not read. Alone, the arm fires."""
+
+    class Held(Assembly):
+        def build(self):
+            self.arm = FarBrace()
+            self.shelf = Plank()
+            joint(self.arm.seat, self.shelf.under, offset=(0 * mm, 20 * mm, 0 * mm))
+
+    assert of(build(Held()), "port-obstructed") == []
+    assert len(of(build(FarBrace()), "port-obstructed")) == 1
+
+
+def test_a_held_faces_share_is_of_what_it_names():
+    """Round 2: a 40 x 50mm shelf on the bracket arm's far half (y -50..0) cuts the gusset only; the message names
+    the gusset alone, and its share is the gusset's: 5 x 76mm of the 40 x 100mm arm, 9.5%."""
+
+    class Far(Assembly):
+        def build(self):
+            self.bracket = bracket()
+            self.shelf = Plank()
+            joint(self.bracket.seat, self.shelf.under, offset=(0 * mm, -25 * mm, 0 * mm))
+
+    (d,) = of(build(Far()), "port-obstructed")
+    assert "but gusset stands on 9.5% of it: far.shelf, joined here, cuts through it" in d.message, d.message
 
 
 # --- B-M2: the feature round the whole face is not named ----------------------------------------------------

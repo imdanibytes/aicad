@@ -69,6 +69,12 @@ When the variable is unset, nothing is written and nothing changes. A trace writ
 
 Every loop metric (§5) is computed from the trace and the scorer's verdicts.
 
+*(1e decision, 2026-10-03, Task 1)*
+1. **The trace is written at the front ends, not in the worker.** Around each CLI handler; in the supervising parent for a build it stopped or saw crash (a child it killed never wrote its own record, so a call has exactly one); around each MCP worker call and each skill read. Both surfaces hand the trace the same dict forms, so one call makes the same record on either surface, a crash included. The worker never writes.
+2. **The record's form.** The keys of `aicad.trace.RECORD_KEYS`, in order. Diagnostics are `code`, `level` (this section's "severity"), `path` and `allowed` (an `allow()` covered it). Checks are named `"<part path>: <check name>"`. A skill read is traced as command `skill` on either surface (target `""`, `NAME`, `NAME/FILE` or `NAME/example`), so attribution can tell a listed skill that was read from one that was ignored. A usage error (exit 2: a request refused before it runs), `help`, `guide` and `mcp serve` are not traced. An MCP record's `exit` is what the CLI exits with for that reply (`trace.exit_code`), 1 for a crash.
+3. **The source hash** covers `project.toml` and `parts/*.py` (not nested folders), each as its root-relative path and its bytes; null without a project root (a skill read, a catalog lookup).
+4. **A failed trace write is silent**, with no line on stderr: a note would reach an agent as noise on every call.
+
 ## 3. The runner
 
 `evals/` holds a small Python package, run as `uv run python -m evals <command>`:

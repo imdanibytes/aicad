@@ -21,6 +21,8 @@
     aicad guide   [NAME]                      deprecated (removed in M3): the design guides
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
+For developers: `AICAD_TRACE=<path>` appends one JSON line per command; see `evals/README.md`.
+
 The commands that build take `--override k=v` (repeatable), `--root DIR`
 (the project root; a relative TARGET is then relative to it, else to the
 working directory), `--debug` (error rows carry the exception chain),
@@ -88,6 +90,7 @@ import json
 import sys
 from pathlib import Path
 
+from aicad import trace
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
 from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
@@ -179,6 +182,7 @@ def _build(args, name: str, **extra):
         return 2
     result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug)
     out = run(action, result, params)
+    _attach(args, result=result.to_dict(), out=out, root=root)
     return result, out, root, params
 
 
@@ -195,6 +199,41 @@ def _finish(args, result, out: dict, root, lines) -> int:
         if not result.ok:
             print(format_result(result, root=root))
     return 1 if ("error" in out or not result.ok) else 0
+
+
+def _trace_call(args):
+    """This command's trace (`aicad.trace`), or None when `AICAD_TRACE` is unset."""
+    if not trace.enabled():
+        return None
+    command = args.command
+    if command == "test":
+        target = str(test_dir(args.dir))
+    elif command == "compare":
+        files = list(args.files) + [o.file for o in args.option]
+        target = files[0] if files else ""
+    elif command == "catalog":
+        target = args.query
+    elif command == "skill":
+        target = trace.skill_target(args.name, args.file, args.example)
+    else:
+        target = getattr(args, "target", "")
+    return trace.start("cli", command, target, dict(getattr(args, "override", None) or ()))
+
+
+def _attach(args, **reply) -> None:
+    """Hand a command's reply to its trace, when there is one."""
+    call = getattr(args, "trace", None)
+    if call is not None:
+        call.attach(**reply)
+
+
+def _traced(args) -> int:
+    """Run the command, then append its trace record (when `AICAD_TRACE` is set)."""
+    code = args.handler(args)
+    call = getattr(args, "trace", None)
+    if call is not None:
+        call.finish(code)
+    return code
 
 
 def _out_dir(args, root: Path) -> Path:
@@ -299,6 +338,7 @@ def cmd_export(args) -> int:
 
 def cmd_catalog(args) -> int:
     out = run(ACTIONS["catalog"], {"query": args.query, "root": args.root}, None)
+    _attach(args, out=out)
     if args.json:
         _print_json(out)
     else:
@@ -310,6 +350,7 @@ def cmd_test(args) -> int:
     directory = test_dir(args.dir)
     params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism}
     out = run(ACTIONS["test"], params, _cache(directory))
+    _attach(args, out=out, root=directory)
     if args.json:
         _print_json(out)
     else:
@@ -346,6 +387,7 @@ def cmd_compare(args) -> int:
         print(f"aicad compare: {err}", file=sys.stderr)
         return 2
     out = run(ACTIONS["compare"], params, BuildCache(None))
+    _attach(args, out=out)
     if "error" in out:
         if args.json:
             _print_json(out)
@@ -610,15 +652,16 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         print(hint, file=sys.stderr)
         return 2
     args = parser().parse_args(argv)
+    args.trace = _trace_call(args)
     if args.handler not in BUILDING:
-        return args.handler(args)
+        return _traced(args)
     try:
         timeout = resolve_timeout(args.timeout)
     except TimeoutSettingError as err:
         print(f"aicad {args.command}: {err}", file=sys.stderr)
         return 2
     if not (argv is None if supervise is None else supervise):
-        return args.handler(args)
+        return _traced(args)
     if args.handler is cmd_test:
         target, root = args.dir or ".", args.dir
     elif args.handler is cmd_compare:
@@ -626,5 +669,5 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         target, root = (files[0] if files else "compare"), args.root
     else:
         target, root = args.target, args.root
-    return supervised(lambda: args.handler(args), timeout=timeout, command=args.command, target=target, root=root,
-                      json_out=args.json, debug=args.debug)
+    return supervised(lambda: _traced(args), timeout=timeout, command=args.command, target=target, root=root,
+                      json_out=args.json, debug=args.debug, trace=args.trace)

@@ -89,6 +89,7 @@ from mcp.server.mcpserver.exceptions import ResourceError, ResourceNotFoundError
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field
 
+from aicad import trace
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
@@ -176,6 +177,27 @@ class _Request:
         self.done = threading.Event()
 
 
+def _trace_target(action: str, params: dict, file: str | None) -> str:
+    """What the call names, as the CLI's record names it."""
+    if file is not None:
+        return file
+    if action == "test":
+        return params["dir"]
+    if action == "catalog":
+        return params["query"]
+    if action == "compare":
+        return params["options"][0]["file"]
+    return ""
+
+
+def _trace_root(action: str, params: dict, root: str | None, file: str | None):
+    if action == "test":
+        return params["dir"]
+    if action in ("catalog", "compare"):
+        return None
+    return project_root(root, file)
+
+
 class AicadTools:
     """The MCP tools, as plain async methods (the tests call them without
     a transport). `client` is the `WorkerClient` they share (default: a new
@@ -260,6 +282,19 @@ class AicadTools:
 
     async def _reply(self, action: str, params: dict, file: str | None, root: str | None,
                      timeout_scale: float = 1.0) -> tuple[dict, bool]:
+        """`_answer`, traced (`aicad.trace`, when `AICAD_TRACE` is set)."""
+        call = None
+        if trace.enabled():  # unset: nothing is computed
+            call = trace.start("mcp", action, _trace_target(action, params, file), params.get("overrides"),
+                               _trace_root(action, params, root, file))
+        reply, internal = await self._answer(action, params, file, root, timeout_scale)
+        if call is not None:
+            call.attach(result=reply.get("result"), out=reply.get("action"))
+            call.finish(trace.exit_code(action, reply.get("result"), reply.get("action")))
+        return reply, internal
+
+    async def _answer(self, action: str, params: dict, file: str | None, root: str | None,
+                      timeout_scale: float = 1.0) -> tuple[dict, bool]:
         """`(worker reply, internal)`: when the worker cannot serve the
         request (it would not start, or an aicad bug), a reply shaped like a
         crash's whose one error is `worker-error`, and `internal` True."""
@@ -646,24 +681,35 @@ class UnknownSkillResourceError(SkillResourceError, UnknownSkillError, ResourceN
     """A skill, resource or example that does not exist; its message lists what there is."""
 
 
-def _skill_resource(read, *args) -> str:
+def _skill_resource(read, target: str, *args) -> str:
+    """`read(*args)`, as a resource, traced as a skill read of `target` (`aicad.trace`)."""
+    call = trace.start("mcp", "skill", target)
     try:
-        return read(*args)
+        text = read(*args)
     except SkillError as err:
+        if call is not None:
+            call.finish(2 if isinstance(err, UnknownSkillError) else 1)
         cls = UnknownSkillResourceError if isinstance(err, UnknownSkillError) else SkillResourceError
         raise cls(err.message, path=err.path, code=err.code) from err
+    if call is not None:
+        call.finish(0)
+    return text
+
+
+def _skills_index() -> str:
+    return _skill_resource(skills_index_text, "")
 
 
 def _skill(name: str) -> str:
-    return _skill_resource(skill_text, name)
+    return _skill_resource(skill_text, trace.skill_target(name), name)
 
 
 def _skill_file(name: str, file: str) -> str:
-    return _skill_resource(resource_text, name, file)
+    return _skill_resource(resource_text, trace.skill_target(name, file), name, file)
 
 
 def _skill_example(name: str) -> str:
-    return _skill_resource(example_text, name)
+    return _skill_resource(example_text, trace.skill_target(name, example=True), name)
 
 
 def create_server(tools: AicadTools | None = None) -> MCPServer:
@@ -687,7 +733,7 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                                 "(the text of aicad help lints)")(lints_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
-                                "aicad skill)")(skills_index_text)
+                                "aicad skill)")(_skills_index)
     server.resource(SKILL_TEMPLATE, name="skill", mime_type="text/markdown",
                     description="one skill's SKILL.md: when to use it, its steps, its Check items and its "
                                 "resources (aicad skill NAME)")(_skill)

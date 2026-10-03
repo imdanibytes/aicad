@@ -114,11 +114,13 @@ def timeout_text(seconds: float) -> str:
 
 
 def supervised(run: Callable[[], int], *, timeout: float | None, command: str, target: str, root,
-               json_out: bool, debug: bool) -> int:
+               json_out: bool, debug: bool, trace=None) -> int:
     """Run `run()` (a CLI command, returning its exit code) under the
     limit, and return the exit code (see the module docstring). `command`
     names it (`build`), `target` is what it builds (a test's directory),
-    `root` the project root for the text form (or None)."""
+    `root` the project root for the text form (or None). `trace` is the
+    command's `aicad.trace.Call` (or None): a build the parent stopped or saw
+    crash is recorded through it, as the child never wrote its own record."""
     if timeout is None:
         return run()
     if not hasattr(os, "fork"):
@@ -151,7 +153,7 @@ def supervised(run: Callable[[], int], *, timeout: float | None, command: str, t
     if pid == 0:  # the child: never returns
         _child(run, read_fd, write_fd, timeout, debug, old_mask, old_chld)
     parent = _Parent(pid, read_fd, timeout, command=command, target=target, root=root, json_out=json_out,
-                     debug=debug)
+                     debug=debug, trace=trace)
     return parent.wait(write_fd, old_mask, old_chld)
 
 
@@ -362,10 +364,10 @@ class _Terminated(BaseException):
 
 class _Parent:
     def __init__(self, pid: int, fd: int, timeout: float, *, command: str, target: str, root, json_out: bool,
-                 debug: bool):
+                 debug: bool, trace=None):
         self.pid, self.fd, self.timeout = pid, fd, timeout
         self.command, self.target, self.root = command, target, root
-        self.json_out, self.debug = json_out, debug
+        self.json_out, self.debug, self.trace = json_out, debug, trace
         self.progress: dict | None = None
         self.buffer = b""
         self.status: int | None = None
@@ -520,7 +522,8 @@ class _Parent:
             return
         self._drain()
         diagnostic = crash_diagnostic(self.progress, self.target, returncode, self.command)
-        _report(diagnostic, command=self.command, target=self.target, root=self.root, json_out=self.json_out)
+        _report(diagnostic, command=self.command, target=self.target, root=self.root, json_out=self.json_out,
+                trace=self.trace, exit_code=self.status if self.status >= 0 else 128 - self.status)
 
     def _interrupt(self) -> int:
         self._kill()
@@ -537,7 +540,8 @@ class _Parent:
         self._kill()
         self._drain()
         diagnostic = timeout_diagnostic(self.progress, self.target, self.timeout, self.command)
-        _report(diagnostic, command=self.command, target=self.target, root=self.root, json_out=self.json_out)
+        _report(diagnostic, command=self.command, target=self.target, root=self.root, json_out=self.json_out,
+                trace=self.trace, exit_code=1)
         return 1
 
     def _drain(self) -> None:
@@ -607,23 +611,25 @@ def crash_diagnostic(progress: dict | None, target: str, returncode: int, comman
     return Diagnostic(ERROR, KERNEL_CRASH, _where(progress, target), message, source=source)
 
 
-def _report(diagnostic, *, command: str, target: str, root, json_out: bool) -> None:
+def _report(diagnostic, *, command: str, target: str, root, json_out: bool, trace=None,
+            exit_code: int = 1) -> None:
     """Print a build the child never finished as a build the worker never
     answered is shown: the text form of a failed build (relative to the
     project root; for `test`, the root it tests), or with `--json`
     `BuildResult`'s shape (`build`), `{"schema", "error", "build"}` (the
     actions that build) or `{"schema", "error"}` (`test`: the files it
-    finished are not reported)."""
+    finished are not reported). With a `trace` (the command's
+    `aicad.trace.Call`) it then records the call, with `exit_code`."""
     from aicad.client import _Result, project_root, synthetic_reply
     from aicad.diagnostics import SCHEMA, format_result
     from aicad.replies import build_summary, test_dir
 
     root = test_dir(root) if command == "test" else project_root(root, target)
+    result = synthetic_reply(diagnostic, root, target)["result"]
+    error = {"code": diagnostic.code, "message": f"{diagnostic.path}: {diagnostic.message}"}
     if not json_out:
         print(format_result(_Result(diagnostic), root=root))
     else:
-        result = synthetic_reply(diagnostic, root, target)["result"]
-        error = {"code": diagnostic.code, "message": f"{diagnostic.path}: {diagnostic.message}"}
         if command == "build":
             out = result
         elif command == "test":
@@ -632,3 +638,9 @@ def _report(diagnostic, *, command: str, target: str, root, json_out: bool) -> N
             out = {"schema": SCHEMA, "error": error, "build": build_summary(result)}
         print(json.dumps(out, ensure_ascii=False))
     sys.stdout.flush()
+    if trace is not None:
+        out = None if command == "build" else (
+            {"schema": SCHEMA, "error": error} if command == "test" else
+            {"schema": SCHEMA, "error": error, "build": build_summary(result)})
+        trace.attach(result=None if command == "test" else result, out=out)
+        trace.finish(exit_code)

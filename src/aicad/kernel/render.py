@@ -30,15 +30,24 @@ What a picture shows:
   origin), then every other labelled face as `\u2013 <tag> (not visible
   in this view)`.
 - `section`: `{"plane": "xy"|"yz"|"xz", "offset": mm}` cuts every body with
-  a half-space before tessellating: the side of the plane toward +Z, +X or
-  +Y is removed (`"flip": True` removes the other side), so the `iso`,
-  `top`, `right` and `back` cameras look at the cut. Cut faces are a flat
-  hatch colour with diagonal lines.
+  a half-space before tessellating. Each view removes the half on its
+  camera's side of the plane, so every view looks at the cut face (`front`
+  of an `xz` section shows the back half's cut, `back` the front half's); a
+  view along the plane (`top` of an `xz` section) removes the side toward
+  +Z, +X or +Y. `"flip": True` removes the other half instead: the camera
+  then sees the outside of the half nearer it. A plane that misses every
+  body is `bad-render-args` naming the bodies' extent along its normal.
+  Cut faces are a flat hatch colour with diagonal lines (M2d Task 8:
+  friction 45, 46).
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
-`top` down -Z, `bottom` up +Z. Z is up on screen except in `top` and
-`bottom`, where +Y is up. Each view is fitted to what it shows with a margin.
+`top` down -Z, `bottom` up +Z. `along+x` ... `along-z` looks along that
+axis; `from+x-y+z` (any signs, each axis once in x, y, z order) looks from
+that corner toward the origin: `from+x-y+z` is an iso that sees the front,
+`from+x-y-z` one that sees the underside (M2d Task 8: friction 26, 61,
+99). Z is up on screen except when the camera looks along z, where +Y is
+up. Each view is fitted to what it shows with a margin.
 
 The same build gives byte-identical PNGs: meshing is serial, every order is
 the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
@@ -233,6 +242,28 @@ def _section_args(section) -> tuple[int, float, bool]:
     return PLANES[section["plane"]], float(offset), bool(section.get("flip", False))
 
 
+def _removed_plus(axis: int, view: str, flip: bool) -> bool:
+    """Whether a section seen in `view` removes the plane's + side: the half
+    on the camera's side, so the view looks at the cut (the + side for a
+    view along the plane); `flip` removes the other half."""
+    d = view_direction(view)[0]
+    plus = True if abs(d[axis]) < 1e-9 else d[axis] < 0
+    return plus != flip
+
+
+def _require_crossing(bodies, axis: int, offset: float) -> None:
+    """A section plane must cut at least one body: one that misses them all
+    would draw every view empty or uncut."""
+    box = _union_bounds([body.shape for _, body in bodies])
+    lo, hi = box[axis], box[axis + 3]
+    if not lo + 1e-9 < offset < hi - 1e-9:
+        plane = {0: "yz", 1: "xz", 2: "xy"}[axis]
+        letter = "xyz"[axis]
+        raise AicadError(f"section {plane} at {offset:g}mm misses every body: their {letter} runs from {lo:g}mm "
+                         f"to {hi:g}mm; give an offset between them, e.g. {plane}:{(lo + hi) / 2:g}",
+                         code=BAD_ARGS_CODE)
+
+
 def _half_space(axis: int, offset: float, flip: bool, box: tuple) -> object | None:
     """A box covering the removed side of the plane over `box` (xmin, ymin,
     zmin, xmax, ymax, zmax), or None if that side holds nothing."""
@@ -314,8 +345,8 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
     deflection = max(diag * 1.5e-3, 1e-3)
     half = None
     if section is not None:
-        axis, offset, flip = _section_args(section)
-        half = _half_space(axis, offset, flip, box)
+        axis, offset, plus = section
+        half = _half_space(axis, offset, not plus, box)
 
     vertices, triangles, tri_face, faces, segments = [], [], [], [], []
     base = 0
@@ -497,8 +528,34 @@ def _nearest_faces(bodies, point, tol: float) -> set:
 # --- rasterising --------------------------------------------------------------------------------
 
 
+_AXES = {"x": 0, "y": 1, "z": 2}
+VIEW_SPELLINGS = ("iso, front, back, left, right, top, bottom; along+x ... along-z (looking along an axis); "
+                  "from+x-y+z (looking from that corner toward the origin, any signs)")
+
+
+def view_direction(name) -> tuple[tuple, tuple] | None:
+    """`(direction the camera looks, world up on screen)` of a view name, or
+    None when `name` is not one (`VIEW_SPELLINGS`)."""
+    if not isinstance(name, str):
+        return None
+    if name in VIEWS:
+        return VIEWS[name]
+    d = None
+    if name.startswith("along") and len(name) == 7 and name[5] in "+-" and name[6] in _AXES:
+        d = [0.0, 0.0, 0.0]
+        d[_AXES[name[6]]] = 1.0 if name[5] == "+" else -1.0
+    elif name.startswith("from") and len(name) == 10:
+        signs = name[4::2]
+        if all(c in "+-" for c in signs) and name[5::2] == "xyz":
+            d = [-1.0 if c == "+" else 1.0 for c in signs]
+    if d is None:
+        return None
+    up = (0.0, 1.0, 0.0) if d[0] == 0.0 and d[1] == 0.0 else (0.0, 0.0, 1.0)
+    return tuple(d), up
+
+
 def _camera(name: str):
-    d, up = VIEWS[name]
+    d, up = view_direction(name)
     d = _unit(d)
     right = _unit(np.cross(d, up))
     return d, right, np.cross(right, d)
@@ -903,8 +960,8 @@ def render(
                              code="bad-target")
     names = [views] if isinstance(views, str) else list(views)
     for name in names:
-        if name not in VIEWS:
-            raise AicadError(f"unknown view {name!r}; use one of {', '.join(VIEWS)}", code=BAD_ARGS_CODE)
+        if view_direction(name) is None:
+            raise AicadError(f"unknown view {name!r}; use {VIEW_SPELLINGS}", code=BAD_ARGS_CODE)
     try:
         w, h = (int(c) for c in size)
     except (TypeError, ValueError):
@@ -929,10 +986,20 @@ def render(
         items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part, DatumRef)) else highlight
         highlighted = _highlight(root, bodies, maps, items, frames)
 
-    scene = _scene(bodies, highlighted, section, labels)
-    scene.markers = markers
-    scene.frames = frames
-    scene.labels = labels
     font = ImageFont.load_default(size=FONT_SIZE)  # Pillow's bundled scalable font: no system lookup
-    panel = _legend_width(scene, w, font) if labels else 0
-    return [_draw_view(scene, name, (w, h), font, panel, debug, fit) for name in names]
+    cut = None if section is None else _section_args(section)
+    if cut is not None:
+        _require_crossing(bodies, *cut[:2])
+    scenes: dict = {}
+    out = []
+    for name in names:
+        side = None if cut is None else _removed_plus(cut[0], name, cut[2])
+        if side not in scenes:
+            scene = _scene(bodies, highlighted, None if cut is None else (cut[0], cut[1], side), labels)
+            scene.markers = markers
+            scene.frames = frames
+            scene.labels = labels
+            scenes[side] = (scene, _legend_width(scene, w, font) if labels else 0)
+        scene, panel = scenes[side]
+        out.append(_draw_view(scene, name, (w, h), font, panel, debug, fit))
+    return out

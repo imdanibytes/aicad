@@ -341,7 +341,9 @@ def inspect_text(out: dict, root) -> list[str]:
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]
     if kind == "feature":
-        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *_face_lines(node)]
+        cuts = [f"  cuts {node['cuts']}"] if node.get("cuts") else []
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *cuts,
+                *_face_lines(node)]
     if kind == "instance":
         count = node["count"]
         head = (f"instance {node['path']} ({node['type']}, {node['index']} of 0-{count - 1})  "
@@ -379,6 +381,17 @@ def inspect_text(out: dict, root) -> list[str]:
 
 
 def measure_text(out: dict) -> list[str]:
+    """`EXPR = value  at (x, y, z)`; for several expressions (`"results"`),
+    a line each, an error as `EXPR: error: <code>: <message>`."""
+    if "results" in out:
+        lines = []
+        for item in out["results"]:
+            if "error" in item:
+                error = item["error"]
+                lines.append(f"{item['expr']}: error: {error['code']}: {error['message']}")
+            else:
+                lines += measure_text(item)
+        return lines
     line = f"{out['expr']} = {fmt(out['value'])}"
     if out.get("location") is not None:
         line += f"  at {fmt(out['location'])}"
@@ -609,6 +622,17 @@ def parse_section(text: str) -> dict | None:
     except ValueError:
         return None
     return {"plane": plane.strip(), "offset": value}
+
+
+def render_file(name: str, view: str, section: dict | None) -> str:
+    """The file a render writes: `<name>-<view>.png`, or for a section
+    `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
+    never overwrites the plain view (M2d Task 8: friction 22)."""
+    if not section:
+        return f"{name}-{view}.png"
+    offset = float(section.get("offset", 0.0) or 0.0)
+    return (f"{name}-{view}-section-{section['plane']}" + (f"-{offset:g}mm" if offset else "")
+            + ("-flip" if section.get("flip") else "") + ".png")
 
 
 def section_error(text: str) -> str:

@@ -112,22 +112,24 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
             declared.append(decl)
     except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
         error = _handled(on_error, err, part.path)
-    results = [_run_declared(node, decl, profile, on_error) for decl in declared]
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    results = [_run_declared(node, decl, profile, on_error, narrow) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
     return results
 
 
-def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError) -> CheckResult:
+def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
+                  narrow: list | None = None) -> CheckResult:
     try:
-        return _run_one(node, decl, profile)
+        return _run_one(node, decl, profile, narrow or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
 
 
-def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
+def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits)):
@@ -140,7 +142,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
         placed = []
     try:
         if isinstance(decl, MinWall):
-            return _min_wall(node, decl, profile)
+            return _min_wall(node, decl, profile, narrow or [])
         if isinstance(decl, MaxOverhang):
             return _max_overhang(node, decl, profile)
         if isinstance(decl, NoInterference):
@@ -243,19 +245,37 @@ def _shape(built: Built):
 # --- min_wall / max_overhang ---------------------------------------------------------
 
 
-def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
+def _covered(built: Built, faces, on) -> bool:
+    """Whether a face of `faces` carries a tag of `on` (a `min_wall(on=)`
+    target), as `allow(on=)` reads a lint's faces."""
+    from aicad.core.part import allow_covers
+
+    table = built.local_body.table.faces
+    return any(allow_covers(on, tag) for face in faces for tag in table.get(FaceKey(face), ()))
+
+
+def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None = None) -> CheckResult:
     """The thinnest wall of every body in the subtree, as modelled (any
     thickness, so a passing check still reports it). No wall found (no
-    opposite flat faces) passes with nothing measured."""
+    opposite flat faces) passes with nothing measured. With `on`, only the
+    walls with a face of it; without, the walls a sibling `min_wall(on=)`
+    covers are left to it (M2d Task 8)."""
     limit = decl.t if decl.t is not None else profile.min_wall
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
+    others = [] if decl.on is not None else [d.on for d in narrow or ()]
     for built, shape in _local_bodies(node):
-        for thickness, _a, _b, mid in thin_walls(shape, math.inf):
+        for thickness, a, b, mid in thin_walls(shape, math.inf):
+            if decl.on is not None and not _covered(built, (a, b), decl.on):
+                continue
+            if any(_covered(built, (a, b), on) for on in others):
+                continue
             if thinnest is None or thickness < thinnest[0]:
                 thinnest = (thickness, built, mid)
     if thinnest is None:
-        return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
+        what = f"no wall of {decl.on} between opposite flat faces" if decl.on is not None else \
+            "no opposite flat faces to measure a wall between"
+        return _result(node, decl, PASS, what, None, expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)
     if thickness < limit.value - _EPS:

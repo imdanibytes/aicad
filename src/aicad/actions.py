@@ -218,7 +218,15 @@ def _geometry(built, found) -> dict:
     if isinstance(found, FeatureInstance):
         return {"faces": feature_faces(built, found.feature, found.index)}
     if isinstance(found, Feature):
-        return {"faces": feature_faces(built, found)}
+        from aicad.core.features import Extrude
+        from aicad.kernel.evaluate import cut_direction_of
+
+        out = {"faces": feature_faces(built, found)}
+        if isinstance(found, Extrude) and found.cut:
+            direction = cut_direction_of(built, found)
+            if direction is not None:
+                out["cuts"] = direction
+        return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)
         if "note" not in detail:
@@ -282,9 +290,16 @@ def _tree_index(tree: dict) -> dict:
 
 
 def _measure(result, params) -> dict:
+    """One expression: its reply (`{"expr", "value", "location"?}` or
+    `{"expr", "error"}`). A list (M2d Task 8: friction 41): `{"results":
+    [reply, ...]}`, one per expression in order, all from the one build; a
+    bad expression is its own reply's error and the others still measure."""
     from aicad.kernel.measure_expr import measure
 
-    return measure(result, params["expr"])
+    expr = params["expr"]
+    if isinstance(expr, list):
+        return {"results": [measure(result, e) for e in expr]}
+    return measure(result, expr)
 
 
 def _query(result, params) -> dict:
@@ -559,7 +574,9 @@ ACTIONS: dict[str, Action] = {
     "build": Action(_build, dict(BUILD_PARAMS), needs_build=True),
     "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL}, needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
-    "measure": Action(_measure, {**BUILD_PARAMS, "expr": REQUIRED_STRING}, needs_build=True),
+    "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
+        lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
+        "must be a string or a non-empty list of strings", required=True)}, needs_build=True),
     "query": Action(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE,

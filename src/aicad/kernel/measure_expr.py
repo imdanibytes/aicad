@@ -97,7 +97,7 @@ from OCP.gp import gp_Pnt
 
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern, DatumRef
-from aicad.core.features import Draft
+from aicad.core.features import Draft, Hole
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
@@ -106,7 +106,7 @@ from aicad.errors import AicadError
 from aicad.kernel.boolean import meeting_result, meeting_shape, removed_region, removed_volume
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
+from aicad.kernel.faces import bounds as face_bounds, centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
@@ -310,6 +310,8 @@ class _Evaluator:
                 raise NotMeasurable(f"{name} is a cut; measure its faces ({name}.faces), the volume it removed "
                                     f"({name}.removed) or the box of that region (bbox({name}))", column=path.column)
             return _Target(name, None, [], region)
+        if isinstance(found, Hole):
+            return self._hole_target(name, found, path.column)
         if whole and isinstance(found, (Feature, FeatureInstance)):
             return self._feature_target(name, found, path.column)
         if isinstance(found, FeatureInstance):
@@ -343,6 +345,32 @@ class _Evaluator:
                 raise NotMeasurable(self.built.no_face_message(found, name), column=path.column)
             return _Target(name, None, faces, _compound(faces))
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
+
+    def _hole_target(self, name: str, hole: Hole, column: int | None) -> _Target:
+        """One hole of a `Holes` drilled at several offsets on one face
+        (M2d Task 8): its wall and floor faces, the ones of the feature's
+        faces lying in the box of that hole's own tool (`Built.tools`, one
+        per hole in `at` order)."""
+        feature = hole.feature
+        owner = self.built.owner_of(Ref(feature, "wall"))
+        boxes = owner.tools.get((feature, None)) or ()
+        if hole.number >= len(boxes) or owner.body is None:
+            raise NotMeasurable(f"{name} was not drilled", column=column)
+        box = tuple(boxes[hole.number][:6])
+        if owner.placement is not None:  # the tool boxes are in the part's own frame, its body placed
+            solid = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()
+            box = face_bounds(solid.Moved(TopLoc_Location(owner.placement)))
+        tol = 1e-6 * max(1.0, max(abs(c) for c in box))
+        faces = []
+        for key, tags in owner.body.table.faces.items():
+            if not any(t.feature is feature for t in tags):
+                continue
+            lo_hi = face_bounds(key.face)
+            if all(box[i] - tol <= lo_hi[i] and lo_hi[i + 3] <= box[i + 3] + tol for i in range(3)):
+                faces.append(key.face)
+        if not faces:
+            raise NotMeasurable(f"{name} has no faces left", column=column)
+        return _Target(name, None, faces, _compound(faces))
 
     def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None) -> _Target:
         """What a feature (one instance, for a `FeatureInstance`) contributes

@@ -379,13 +379,20 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | sketch | keys (`side[key]`) |
 |---|---|
 | `Sketch.rect(du, dv)` | +u, -u, +v, -v |
-| `Sketch.circle(r)` | none (its one side is side) |
-| `Sketch.slot(length, width)` | +u, -u, +v, -v |
+| `Sketch.circle(r)` | none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm) |
+| `Sketch.slot(length, width, *, along="u")` | +u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; along="v" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along="v") |
 | `Sketch.polygon(n=None, *, across_flats=None, across_corners=None, points=None)` | 0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i) |
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
 | `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or .arc_to(p, center=c), .tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 
 Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y, z=0*mm, turn=0*deg)`, `.at_each(poses)`.
+
+| idiom | how |
+|---|---|
+| datums in a loop (a datum is never made inline in .on()) | `self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); for i, h in enumerate(self.HEIGHTS): self.add(f"shelf_{i}", Box(w, d, t).on(self.levels[i]))` |
+| features that differ in size, one per key | `for i, size in enumerate(self.SIZES): self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it` |
+| one instance of a pattern differs | `a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern (self.rails = Rail().at_each(...); self.divider = Divider().at(...))` |
+| a feature at a height on a side wall | `a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is .on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = Datum.offset(self.origin, h)` |
 
 Default-pose frames (on the part's origin, no `.on()`):
 

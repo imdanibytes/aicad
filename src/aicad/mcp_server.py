@@ -100,7 +100,7 @@ from aicad.reference import features_text, frames_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.replies import (build_status, build_summary, catalog_text, compare_files, error_text, export_text,
                            inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
-                           section_error, short_tree, skills_lines, test_dir, test_text, write_png)
+                           render_file, section_error, short_tree, skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -135,7 +135,14 @@ Overrides = Annotated[dict[str, str] | None, Field(
 Root = Annotated[str | None, Field(description="the project root (default: the nearest directory above the file "
                                                "holding project.toml)")]
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
-View = Literal["iso", "front", "back", "left", "right", "top", "bottom"]
+# the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
+VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
+         *(f"along{s}{a}" for a in "xyz" for s in "+-"),
+         *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-"))
+View = Annotated[Literal[VIEWS], Field(
+    description="iso (from +x+y+z), front (looking along +y), back, left, right, top, bottom; along+x ... along-z "
+                "(looking along an axis); from+x-y+z (an iso from that corner, any signs: from+x-y+z sees the "
+                "front, from+x-y-z the underside)")]
 Pixels = Annotated[int, Field(ge=16, le=8192)]
 Size = Annotated[list[Pixels] | None, Field(min_length=2, max_length=2,
                                             description="image size in pixels, [width, height] (default [800, 600])")]
@@ -360,14 +367,19 @@ class AicadTools:
         params = self._params(file, overrides, root, debug, path=path)
         return await self._building("inspect", file, root, params, inspect_text)
 
-    async def measure(self, file: File, expr: Annotated[str, Field(
-            description="e.g. enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
-                        "bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
+    async def measure(self, file: File, expr: Annotated[str | list[str], Field(
+            description="one expression or a list (measured from one build, a line each), e.g. "
+                        "enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
+                        "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
             overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
-        """Measure an expression on a fresh build: a value with units, and where it was measured.
+        """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
+        Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
+        angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center,
+        .normal, .diameter, .count).
 
-        Returns `EXPR = 4800mm³  at (0, 0, 1)`. Structured: `{"expr", "value": {"value", "unit"}, "location"}`
-        (mm, mm2, mm3, deg, g). A bad expression is an error pointing at its column."""
+        Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
+        "unit"}, "location"}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply each. A
+        bad expression is an error pointing at its column (in a list, that expression's reply)."""
         params = self._params(file, overrides, root, debug, expr=expr)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 
@@ -407,9 +419,15 @@ class AicadTools:
                 description="face or feature paths to draw red; ['diagnostics'] alone for the build's findings "
                             "(not mixed with paths)")] = None,
             labels: Annotated[bool, Field(description="number the faces and list them in the legend")] = False,
-            section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm, e.g. xz:5")]
+            section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm along its normal: "
+                                                         "xy (normal z), yz (normal x), xz (normal y), e.g. xz:5; "
+                                                         "each view removes the half on its side, so the cut face "
+                                                         "faces the camera; written as "
+                                                         "<part>-<view>-section-<plane>[-<offset>mm][-flip].png, "
+                                                         "so the plain views are kept")]
             = None,
-            flip: Annotated[bool, Field(description="with section, keep the other side")] = False,
+            flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
+                                                    "outside of the half nearer it")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are.
@@ -429,7 +447,7 @@ class AicadTools:
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output["views"]:
                 png = shown.pop("png")
-                path = directory / f"{name}-{shown['view']}.png"
+                path = directory / render_file(name, shown["view"], cut)
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed

@@ -215,7 +215,7 @@ def test_fuse_that_does_not_touch_the_body():
     with pytest.raises(KernelOpError) as exc:
         evaluate(Split())
     assert exc.value.code == "invalid-solid"
-    assert str(exc.value) == "split.peg: does not touch the body (result would be 2 separate solids)"
+    assert str(exc.value) == "split.peg: does not touch the body (result would be 2 separate solids); features join the body in the order build() assigns them: if a later feature connects this one (a loft foot below a body still to come), assign that feature first"
 
 
 def test_cut_that_splits_the_body_in_two():
@@ -279,7 +279,9 @@ def test_split_reference_error_names_its_consumer():
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(part)
     err = exc.value
-    assert str(err) == "ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib')"
+    assert str(err) == ("ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib'): the pieces' "
+                        "centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of them; anchor it "
+                        "on a datum instead (self.seat = Datum.offset(...), and port or place on that)")
     assert err.path == "ribbed.cap"
     assert err.used_by is part.cap
     assert (err.ref, err.expected, err.actual, err.cause) == (part.body.top.tag, 1, 2, part.rib)
@@ -302,7 +304,10 @@ def test_mate_reference_error_names_the_mating_part():
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(rack)
     # Named on the port (and the line declaring it), not the assembly.
-    assert str(exc.value) == "rack.a.top: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib')"
+    assert str(exc.value) == ("rack.a.top: rack.a.body.top: expected 1 face, got 2 (split by 'rack.a.rib'): the "
+                              "pieces' centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of "
+                              "them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or place "
+                              "on that)")
     assert exc.value.used_by is rack.a.top
     assert exc.value.source.endswith(f"{HERE}:{Ribbed.line}")
 

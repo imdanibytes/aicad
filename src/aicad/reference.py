@@ -39,13 +39,22 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
-    Extrude: "taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed",
-    Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)",
+    Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
+              "cut=True runs against its plane's n, into the face it sits on (from a datum: "
+              "Datum.frame(at=(0*mm, -10*mm, 5*mm), normal=\"-y\") on a box's front cuts along +y, into the box); "
+              "a sketch with no .on() lies on the part's origin (z=0, n +z) and cuts down; inspect says which way "
+              "each cut runs"),
+    Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "
+            "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle; at=grid(...)); "
+            "drilled against the face's n; one face's holes are measured one at a time as holes[i] "
+            "(bbox(flange.bolts[0]), flange.bolts[0].center)"),
     Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
               "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
               "no face; turns right-handed about the axis"),
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
-           "(rect -> rect), else only side; a 2-section loft is ruled"),
+           "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
+           "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
+           "bin above them) comes after that feature"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),
@@ -123,6 +132,24 @@ def _boolean_lines() -> list[str]:
             KIT_HEAD, *(f"  {name}  {note}" for name, note in KIT_FUNCTIONS)]
 
 
+# Idioms (M2d Task 8: friction 25, 35, 38, 96): the loops and variations the practice runs asked for.
+IDIOMS = (
+    ("datums in a loop (a datum is never made inline in .on())",
+     "self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); "
+     "for i, h in enumerate(self.HEIGHTS): self.add(f\"shelf_{i}\", Box(w, d, t).on(self.levels[i]))"),
+    ("features that differ in size, one per key",
+     "for i, size in enumerate(self.SIZES): self.add(f\"pocket_{i}\", Extrude(Sketch.polygon(6, "
+     "across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it"),
+    ("one instance of a pattern differs",
+     "a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern "
+     "(self.rails = Rail().at_each(...); self.divider = Divider().at(...))"),
+    ("a feature at a height on a side wall",
+     "a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is "
+     ".on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = "
+     "Datum.offset(self.origin, h)"),
+)
+
+
 # Sample arguments: a feature or sketch built only to read its roles or keys.
 _SAMPLES = {
     Box: (1 * mm, 1 * mm, 1 * mm), Cylinder: (1 * mm, 1 * mm),
@@ -132,6 +159,10 @@ _SAMPLES = {
 
 # Keys the samples cannot say in general.
 _KEY_NOTES = {
+    "slot": ("+u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; "
+             "along=\"v\" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along=\"v\")"),
+    "circle": "none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, "
+              "offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm)",
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
@@ -309,6 +340,9 @@ def features_text() -> str:
         "Placement (a sketch, a Box or Cylinder, a child part)",
         *(f"  {p}" for p in _placement()),
         "",
+        "Idioms",
+        *(f"  {what}: {how}" for what, how in IDIOMS),
+        "",
         "Default-pose frames (on the part's origin, no .on())",
         *_frame_rows(),
     ]
@@ -406,6 +440,7 @@ def features_markdown() -> str:
         "| sketch | keys (`side[key]`) |", "|---|---|", *(f"| `{sig}` | {keys} |" for _, sig, keys in _sketches()),
         "", "Placement of a sketch, a `Box` or `Cylinder`, or a child part: "
         + ", ".join(f"`{p}`" for p in _placement()) + ".", "",
+        "| idiom | how |", "|---|---|", *(f"| {what} | `{how}` |" for what, how in IDIOMS), "",
         "Default-pose frames (on the part's origin, no `.on()`):", "",
         "| " + " | ".join(_FRAME_HEAD) + " |", "|---|---|---|---|---|",
         *("| " + " | ".join(_code(c) if c != "—" else c for c in row) + " |" for row in DEFAULT_FRAMES), "",

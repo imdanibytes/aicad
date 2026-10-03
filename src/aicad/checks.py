@@ -94,9 +94,11 @@ class Declaration:
 @dataclass(frozen=True)
 class MinWall(Declaration):
     t: Quantity | None = None  # None: the profile's min_wall
+    # a feature, pattern instance or face ref of the part: only walls with a face of it (M2d Task 8)
+    on: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
-        return "min_wall"
+        return "min_wall" if self.on is None else f"min_wall on {self.on}"
 
 
 @dataclass(frozen=True)
@@ -182,14 +184,27 @@ def _not_a_tool(part: Part, named: object, source: str | None) -> None:
         raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
 
 
-def min_wall(t: Quantity | None = None, *, name: str | None = None) -> MinWall:
+def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None = None) -> MinWall:
     """Every wall of this part (and its children) is at least `t` thick;
     `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
-    the `thin-wall` lint."""
+    the `thin-wall` lint.
+
+    `on` (M2d Task 8: friction 42) narrows it to the walls with a face of
+    one feature, pattern instance or face ref of this part: a standard's
+    deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`. A plain
+    `min_wall()` of the same part then leaves those walls to it. The
+    `thin-wall` lint narrows the same way: `self.allow("thin-wall",
+    on=self.lip, reason=...)`."""
     source = caller_source()
     if t is not None:
         require(t, "length", "min_wall t", source)
-    return MinWall(t, name=name, source=source)
+    if on is not None:
+        from aicad.core.graph import Feature, FeatureInstance
+
+        if not isinstance(on, (Feature, FeatureInstance, Ref)) or isinstance(on, Port):
+            raise ModelError(f"min_wall(on=...) takes a feature, a pattern instance or a face ref of this part, "
+                             f"got {value_text(on)}", code="bad-check-args", source=source)
+    return MinWall(t, on=on, name=name, source=source)
 
 
 def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOverhang:

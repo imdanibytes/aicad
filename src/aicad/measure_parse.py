@@ -33,6 +33,16 @@ FUNCTIONS = {"distance": 2, "angle": 2, "bbox": 1, "volume": 1, "area": 1, "mass
 REF_PROPERTIES = ("area", "normal", "center", "diameter", "radius", "count")
 PART_PROPERTIES = ("volume", "mass", "bbox")
 PROPERTIES = REF_PROPERTIES + PART_PROPERTIES
+# Names of other aicad calls an expression may try (M2d Task 8: friction 82, 89, 98): what to measure instead.
+NOT_FUNCTIONS = {
+    "gap": "gap() is a check (in checks()); measure the same value with distance(a, b), the nearest distance "
+           "between two parts or face sets (a child's face by its path, no port needed)",
+    "meeting": "a meeting is measured by its path, not called: box.fl_meeting.volume, .area, .center, "
+               "bbox(box.fl_meeting)",
+    "fits": "fits() is a check (in checks()); measure distance(a, b) or bbox(x)",
+    "no_interference": "no_interference() is a check (in checks()); measure distance(a, b) (0 where they touch "
+                       "or overlap)",
+}
 
 
 class ParseError(AicadError):
@@ -150,6 +160,8 @@ class _Parser:
     def call(self) -> Call:
         name = self.take()
         arity = FUNCTIONS.get(name.text)
+        if arity is None and name.text in NOT_FUNCTIONS:
+            raise ParseError(f"unknown function {name.text}(): {NOT_FUNCTIONS[name.text]}", name.column)
         if arity is None:
             close = difflib.get_close_matches(name.text, FUNCTIONS, n=1)
             hint = f"; did you mean {close[0]}()?" if close else f"; functions: {', '.join(f'{f}()' for f in FUNCTIONS)}"

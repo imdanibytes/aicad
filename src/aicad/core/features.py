@@ -76,6 +76,46 @@ def _face_on(placement: Placement | None) -> Ref | None:
     return placement.ref if isinstance(placement.ref, Ref) else None
 
 
+def _hole_offset(item, src) -> tuple[float, float]:
+    """One `Holes(at=)` item, `(u, v)` or a `Pose` (from `polar()` or
+    `grid()`: its u and v; a round hole has no turn), as (u, v) in mm."""
+    from aicad.core.pattern import Pose
+
+    if isinstance(item, Pose):
+        if item.n.value != 0:
+            raise ModelError(f"a hole's position is (u, v) on its face; this pose has n={item.n.value:g}mm",
+                             code="bad-feature-args", source=src)
+        return item.u.value, item.v.value
+    if not isinstance(item, (tuple, list)) or len(item) != 2:
+        raise ModelError(f"Holes at= takes (u, v) offsets or poses (at=polar(4, 42.5*mm), at=grid(2, 2, ...)), "
+                         f"got {item!r}", code="bad-feature-args", source=src)
+    u, v = item
+    return to_mm(u, "hole u", src), to_mm(v, "hole v", src)
+
+
+class Hole:
+    """One hole of a `Holes` drilled at several offsets on one face (not a
+    pattern): `flange.bolts[0]`, the hole at `at[0]`, for `measure` (its
+    walls and floor: `bbox(flange.bolts[0])`, `flange.bolts[0].center`;
+    M2d Task 8: friction 37)."""
+
+    def __init__(self, feature: "Holes", number: int):
+        self.feature, self.number = feature, number
+
+    @property
+    def path(self) -> str:
+        return f"{self.feature.path}[{self.number}]"
+
+    def __str__(self) -> str:
+        return self.path
+
+    def __eq__(self, other) -> bool:
+        return isinstance(other, Hole) and other.feature is self.feature and other.number == self.number
+
+    def __hash__(self) -> int:
+        return hash((id(self.feature), self.number))
+
+
 class Holes(Feature):
     """Holes drilled into a planar face, at `at` offsets (u, v) from the face
     centre in the face frame, along the face's inward normal.
@@ -104,7 +144,7 @@ class Holes(Feature):
         src = self._source
         self.r = positive(diameter, "Holes diameter", src) / 2
         self.depth = None if depth is None else positive(depth, "Holes depth", src)
-        self.at = [(to_mm(u, "hole u", src), to_mm(v, "hole v", src)) for u, v in (at or [(0 * mm, 0 * mm)])]
+        self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None
         self.faces: tuple = ()  # one face ref per instance
@@ -257,6 +297,8 @@ def _straight_edges(sketch: Sketch) -> dict:
     if kind == "slot":
         r = dims["width"] / 2
         a = dims["length"] / 2 - r
+        if dims.get("along") == "v":
+            return {"+u": ((r, -a), (r, a)), "-u": ((-r, a), (-r, -a))}
         return {"-v": ((-a, -r), (a, -r)), "+v": ((a, r), (-a, r))}
     if kind == "polygon":
         pts = dims["points"]

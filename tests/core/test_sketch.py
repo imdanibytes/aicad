@@ -44,7 +44,8 @@ def test_a_zero_circle_is_invalid_sketch():
 
 def test_a_slot_not_longer_than_wide_is_invalid_sketch():
     err = _sketch_error(lambda: Sketch.slot(8 * mm, 10 * mm))
-    assert str(err) == "slot length 8mm must be longer than its width 10mm"
+    assert str(err) == ("slot length 8mm must be longer than its width 10mm (Sketch.slot(length, width, "
+                        "along=\"u\"): length end to end, then width)")
     _sketch_error(lambda: Sketch.slot(10 * mm, 10 * mm))
 
 

@@ -137,7 +137,9 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     n = len(solids_of(shape)) if check else 1
     if n != 1:
         if kind == "fuse":
-            reason = f"does not touch the body (result would be {n} separate solids)"
+            reason = (f"does not touch the body (result would be {n} separate solids); features join the body in "
+                      "the order build() assigns them: if a later feature connects this one (a loft foot below a "
+                      "body still to come), assign that feature first")
         elif kind == "cut":
             reason = f"splits the body into {n} pieces"
         else:

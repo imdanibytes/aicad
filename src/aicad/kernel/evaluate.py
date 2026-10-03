@@ -28,7 +28,7 @@ from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
-from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
+from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
@@ -594,8 +594,16 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     longer lies on it).
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
-    back to the centroid would silently move whatever is anchored there."""
-    face = faces.one().face
+    back to the centroid would silently move whatever is anchored there.
+
+    A face a later cut split into pieces (M2d Task 8: friction 29) still
+    anchors at its nominal frame when exactly one piece holds that frame's
+    origin; otherwise `reference-cardinality` names each piece's centre
+    and the fix (a datum seat)."""
+    if len(faces.keys) > 1:
+        face = _piece_at_nominal(tagged, faces, ref)
+    else:
+        face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
     tilted = _is_tilted(tagged, ref.tag)
@@ -610,6 +618,41 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
             code="missing-frame", source=source,
         )
     return face_frame(face)
+
+
+def _piece_at_nominal(tagged: TaggedShape, faces: FaceSet, ref: Ref):
+    """The one piece of a split face that holds the face's nominal frame's
+    origin (within 1e-6mm), or `reference-cardinality` naming the pieces."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    nominal = None if is_stale(tagged, ref.tag, _is_draft_tag) else tagged.frames.get(ref.tag)
+    # a Split's pieces are named on purpose (split.above(...)), and a draft moves its pieces: never chosen
+    chosen_by_split = faces.divided_by is not None or any(
+        isinstance(f, (Split, Draft)) for f in (*faces.history, faces.cause) if f is not None)
+    holding = []
+    if nominal is not None and not chosen_by_split:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*nominal.origin)).Vertex()
+        for key in faces.keys:
+            dist = BRepExtrema_DistShapeShape(vertex, key.face)
+            if dist.IsDone() and dist.Value() <= 1e-6:
+                holding.append(key)
+    if len(holding) == 1:
+        return holding[0].face
+    try:
+        faces.one()
+    except AicadError as err:
+        if chosen_by_split:
+            raise
+        centres = "; ".join("(" + ", ".join(f"{round(c, 4) + 0.0:g}" for c in centroid(key.face)) + ")"
+                            for key in faces.keys)
+        where = ("its frame's origin lies on none of them" if nominal is not None and not holding else
+                 "its frame's origin lies on more than one" if holding else "it has no nominal frame to choose by")
+        err.message = (f"{err.message}: the pieces' centres are {centres}, and {where}; anchor it on a datum "
+                       "instead (self.seat = Datum.offset(...), and port or place on that)")
+        err.args = (err.message,)
+        raise
+    return faces.one().face
 
 
 def placement_frame(
@@ -638,6 +681,55 @@ def placement_frame(
                 raise ModelError(f"{owner.path} is placed on {ref}, which has no frame yet", path=owner.path,
                                  code="timeline-order", source=owner._source)
     return base.placed(placement.offset, placement.lift, placement.turn)
+
+
+def _negated(n) -> tuple:
+    return tuple(0.0 if c == 0 else -c for c in n)
+
+
+def _unplaced(placement: Placement | None) -> bool:
+    return placement is None or placement.ref is None or isinstance(getattr(placement.ref, "datum", None), Origin) \
+        or isinstance(placement.ref, Origin)
+
+
+def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
+    """How an `Extrude(cut=True)` runs (spec §3.4), as `inspect` and its
+    `no-effect` say it: `along -z, against its plane's n (+z)`, and for a
+    sketch with no `.on()`, that it lies on the part's origin plane (M2d
+    Task 8: friction 23, 88)."""
+    text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
+    if _unplaced(placement):
+        text += "; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)"
+    return text
+
+
+def _cut_missed(err: KernelOpError, feature: Extrude, frame: Frame, body: TaggedShape, placement) -> None:
+    """A cut `Extrude` that removed nothing: its message also names the
+    direction it ran and the side of its plane the body lies on."""
+    lo_hi = bounds(body.shape)
+    centre = [(lo_hi[i] + lo_hi[i + 3]) / 2 for i in range(3)]
+    side = sum((c - o) * k for c, o, k in zip(centre, frame.origin, frame.n))
+    where = (f"the body lies on the plane's n side ({direction_name(tuple(frame.n))}), behind the cut's start: put "
+             "the sketch on a face of the body facing out of it, or turn the plane over" if side > 0 else
+             f"the body lies on the side it cut toward ({direction_name(_negated(frame.n))}) but out of reach")
+    extra = f"Extrude(cut=True) runs {cut_direction(feature, frame.n, placement)}; {where}"
+    err.message = f"{err.message}; {extra}"
+    err.args = (err.message,)
+
+
+def cut_direction_of(built: "Built", feature: Extrude) -> str | None:
+    """`cut_direction` of a built cut `Extrude` (its first instance), in the
+    build's world axes as `inspect`'s frames are; None when its plane's
+    frame cannot be read back (a face the build later removed)."""
+    placement = instances(feature.placement)[0][1]
+    try:
+        if _unplaced(placement):
+            n = built.frame_of(feature.owner.origin).n
+        else:
+            n = built.frame_of(placement.ref).n
+    except (AicadError, AttributeError, TypeError, ValueError):
+        return None
+    return cut_direction(feature, tuple(round(c, 9) + 0.0 for c in n), placement)
 
 
 def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None):
@@ -732,6 +824,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         except KernelOpError as err:
             if err.code == "no-effect" and index is not None:
                 err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            if err.code == "no-effect" and feature.cut:
+                _cut_missed(err, feature, frame, body, placement)
             raise
     return body
 

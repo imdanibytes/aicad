@@ -3,7 +3,7 @@
 
     aicad build   TARGET                      the build: a short part tree, then the text form
     aicad inspect TARGET [PATH]               the part tree, or the node at PATH
-    aicad measure TARGET EXPR                 a value with units
+    aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
     aicad query   TARGET SELECTOR [--render]  the matching faces
     aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
@@ -88,8 +88,8 @@ from pathlib import Path
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
 from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
-                           legend_text, measure_text, part_path, query_text, short_tree, skills_lines, test_dir,
-                           test_text, write_png)
+                           legend_text, measure_text, part_path, query_text, render_file, short_tree, skills_lines,
+                           test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
@@ -224,12 +224,16 @@ def cmd_inspect(args) -> int:
 
 
 def cmd_measure(args) -> int:
-    built = _build(args, "measure", expr=args.expr)
+    """One expression, or several from one build (a line each; exit 1 when
+    any of them is an error)."""
+    expr = args.expr[0] if len(args.expr) == 1 else list(args.expr)
+    built = _build(args, "measure", expr=expr)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
-    lines = error_text(out["error"], args.expr) if "error" in out else measure_text(out)
-    return _finish(args, result, out, root, lines)
+    lines = error_text(out["error"], expr if isinstance(expr, str) else None) if "error" in out else measure_text(out)
+    code = _finish(args, result, out, root, lines)
+    return 1 if any("error" in item for item in out.get("results", ())) else code
 
 
 def cmd_query(args) -> int:
@@ -269,7 +273,7 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
-        path = out_dir / f"{name}-{view['view']}.png"
+        path = out_dir / render_file(name, view["view"], extra.get("section"))
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -478,9 +482,11 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
 
-    cmd = add("measure", cmd_measure, "measure an expression, e.g. enclosure.lid.volume, "
-              "distance(a.top, b.bottom), bbox(x), mass(x)", [builds, limit])
-    cmd.add_argument("expr")
+    cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
+              "property (enclosure.lid.volume, .area, .center, .normal, .diameter, .count, .bbox, .mass) or a "
+              "function: distance(a, b) (the nearest distance between two parts or faces: what a gap() check "
+              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x)", [builds, limit])
+    cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
               [builds, limit, writes])
@@ -489,16 +495,25 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
 
-    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top)", [builds, limit, writes])
-    cmd.add_argument("--views", type=_views, metavar="V1,V2", help="iso, front, back, left, right, top, bottom")
+    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
+              "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png, so the plain views are kept",
+              [builds, limit, writes])
+    cmd.add_argument("--views", type=_views, metavar="V1,V2",
+                     help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "
+                     "bottom (looking up); along+x ... along-z (looking along that axis); from+x-y+z (an iso from "
+                     "that corner, any signs: from+x-y+z sees the front, from+x-y-z the underside)")
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
                      help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
-                     help="cut with a plane (xy, yz or xz) at OFFSET mm, e.g. xz:5")
-    cmd.add_argument("--flip", action="store_true", help="with --section, remove the other side")
+                     help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
+                     "horizontal cut), yz (normal x), xz (normal y), e.g. xz:5; each view removes the half on "
+                     "its side, so the cut face faces the camera (a view along the plane, top of an xz section, "
+                     "keeps the - side); a plane that misses every body is refused")
+    cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
+                     "the outside of the half nearer it")
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))

@@ -332,8 +332,19 @@ class Part(Node):
         unknown = set(overrides) - set(self._param_specs)
         if unknown:
             valid = ", ".join(sorted(self._param_specs)) or "none"
+            annotations = _annotations(type(self))
+            plain = sorted(name for name in unknown if name in annotations)
+            # M2d Task 8 (friction 55): say which types a parameter takes, and why a declared one is not
+            if plain:
+                kind = getattr(annotations[plain[0]], "__name__", str(annotations[plain[0]]))
+                what = f"{plain[0]}: {kind} is a plain class attribute, not a parameter"
+            else:
+                what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
+            hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "
+                    f"Connector); vary a plain attribute with a subclass (class Other({type(self).__name__}): "
+                    f"{(plain or sorted(unknown))[0]} = ...)")
             raise ParamError(
-                f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid})",
+                f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid}){hint}",
                 source=call_source,
             )
         object.__setattr__(self, "_features", [])
@@ -975,6 +986,14 @@ class Part(Node):
             return
         owner = ref.node._owner
         if owner is None:
+            from aicad.core.datums import Datum
+
+            if isinstance(ref.node, Datum):
+                raise ModelError(
+                    f"{what} a datum made inline, never assigned: assign it first, as in self.level = "
+                    "Datum.offset(self.origin, 5*mm), then .on(self.level); for several (a loop), "
+                    "self.levels = Datum.offsets(self.origin, [5*mm, 10*mm]), then .on(self.levels[i])",
+                    code="unassigned-feature", source=source)
             raise ModelError(
                 f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
             )
@@ -994,6 +1013,29 @@ class Part(Node):
                 f"{what} {ref}, which is internal to {owner.path}; use one of its ports ({ports or 'none'})",
                 source=source,
             )
+
+    def add(self, name: str, node):
+        """Assign `node` (a feature, datum, part, part pattern or kit call) to
+        `self.<name>` and return it: the loop idiom for features that differ
+        in size, one per key (M2d Task 8: friction 35):
+
+            for i, size in enumerate(self.SIZES):
+                self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(x, 0*mm), depth, cut=True))
+
+        The name is checked as an assignment is: a Python identifier, not
+        private (`_`), not reserved, not already taken."""
+        source = caller_source()
+        if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+            raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
+                             f"got {name!r}", path=self.path, code="bad-feature-args", source=source)
+        if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node):
+            raise ModelError(f"{self.path}.add({name!r}, ...) takes a feature, datum, part, part pattern or kit "
+                             f"call, got {type(node).__name__}", path=self.path, code="bad-feature-args",
+                             source=source)
+        if name in self.__dict__ or name in self._ports:
+            raise DuplicateNameError(f"'{name}' is already defined in {self.path}", path=self.path, source=source)
+        setattr(self, name, node)
+        return node
 
     def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
              load: object = None) -> Port:

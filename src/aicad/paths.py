@@ -45,7 +45,7 @@ import re
 
 from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -312,6 +312,9 @@ def _walk(root: Part, segments: list[Segment]):
                 feature = next((f for f in features if f.name == name), None)
                 if feature is None:
                     return None
+                if feature.pattern_count is None and isinstance(feature, Holes) and len(feature.at) > 1:
+                    current = Hole(feature, _index(feature.path, bracket, len(feature.at), "holes"))
+                    continue
                 if feature.pattern_count is None:
                     raise _NotThere(f"{feature.path} is not a pattern, so it takes no [{bracket}]")
                 noun = "datums" if isinstance(feature, DatumPattern) else "instances"

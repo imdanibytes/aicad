@@ -131,7 +131,10 @@ def test_split_reference_error_names_paths():
 
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(Ribbed())
-    assert str(exc.value) == "ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib')"
+    assert str(exc.value) == ("ribbed.cap: ribbed.body.top: expected 1 face, got 2 (split by 'ribbed.rib'): the "
+                              "pieces' centres are (0, -6, 10); (0, 6, 10), and its frame's origin lies on none of "
+                              "them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or place "
+                              "on that)")
 
 
 class Plate(Part):
@@ -264,7 +267,7 @@ def test_cylinder_off_the_part_is_not_a_single_solid():
             self.body = Box(20 * mm, 20 * mm, 10 * mm)
             self.peg = Cylinder(3 * mm, 5 * mm).on(self.body.top, offset=(40 * mm, 0 * mm))
 
-    with pytest.raises(KernelOpError, match=r"^split.peg: does not touch the body \(result would be 2 separate solids\)$") as exc:
+    with pytest.raises(KernelOpError, match=r"^split.peg: does not touch the body \(result would be 2 separate solids\); features join the body in the order build\(\) assigns them") as exc:
         evaluate(Split())
     assert exc.value.code == "invalid-solid"
 
@@ -333,5 +336,8 @@ def test_a_reference_error_names_every_feature_that_split_the_face():
     with pytest.raises(ReferenceCardinalityError) as exc:
         evaluate(Grooved())
     assert str(exc.value) == (
-        "grooved.pad: grooved.base.top: expected 1 face, got 4 (split by 'grooved.b', earlier by 'grooved.a')"
+        "grooved.pad: grooved.base.top: expected 1 face, got 4 (split by 'grooved.b', earlier by 'grooved.a'): "
+        "the pieces' centres are (-11.5, -9, 10); (-11.5, 9, 10); (11.5, 9, 10); (11.5, -9, 10), and its frame's "
+        "origin lies on none of them; anchor it on a datum instead (self.seat = Datum.offset(...), and port or "
+        "place on that)"
     )

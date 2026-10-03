@@ -1,6 +1,6 @@
 # M2d: the AI-facing surface — design
 
-Status: brainstormed with the user 2026-10-01; approved in full, section 6 included, 2026-10-02.
+Status: done, with success criteria 1 and 5 not met (2026-10-03, branch `m2d`). Brainstormed with the user 2026-10-01; approved in full, section 6 included, 2026-10-02. What was built, each criterion's evidence and the carry-overs are in the main spec's §10, "Milestone 2d: done" (`docs/superpowers/specs/2026-09-26-aicad-design.md`); the proof loop's report is `docs/superpowers/practice/m2d/REPORT.md` and the re-run's `docs/superpowers/practice/m2d/rerun/REPORT.md`.
 
 ## Why
 
@@ -64,7 +64,7 @@ Two rules keep this from producing silent wrong geometry:
 
 Candidates for later, from the research: `allowing-for-wood-movement`, `building-shelves-and-cabinets`, `fastening`, `designing-for-fdm`, `preparing-resin-prints`, `machining-parts`, `working-to-a-standard`.
 
-Written in Task 9, from the rounds' and the M2 re-run's evidence: `designing-for-fdm` (matches process fdm), `machining-parts` (process cnc) and `working-to-a-standard` (matches nothing: no model says it follows a standard, so it is read by name, and `designing-an-object`, `designing-for-fdm` and `machining-parts` point to it). The carcass layout, frames and tables went into `making-joints`' resources instead of a `building-shelves-and-cabinets` skill, which could not be matched to a carcass without listing on every wooden box *(M2 decision, 2026-10-03, M2d Task 9)*.
+Written in Task 9, from the rounds' and the M2 re-run's evidence: `designing-for-fdm` (matches process fdm), `machining-parts` (process cnc) and `working-to-a-standard` (matches nothing: no model says it follows a standard, so it is read by name, and `designing-an-object`, `designing-for-fdm` and `machining-parts` point to it). The carcass layout, frames and tables went into `making-joints`' resources instead of a `building-shelves-and-cabinets` skill, which could not be matched to a carcass without listing on every wooden box *(M2 decision, 2026-10-03, M2d Task 9)*. Not written, because no round's miss and no friction item named a gap a skill could close: `allowing-for-wood-movement` (`making-joints` covers floating panels and the movement number; the next wood-kit pass), `fastening` (friction 48 and 83 are catalog items and a joint kind, M7a's `fasten()`) and `preparing-resin-prints` (no resin part in any round; the `sla` process is M3a's).
 
 ## 4. Comparing options
 
@@ -83,12 +83,14 @@ A loop, run within the milestone:
 3. Score strictly, as in `REPORT.md`. Read where agents still go wrong; revise the skills (split, merge, reword, add) or the kit.
 4. Repeat until a round passes; then write the remaining skills that the rounds showed are needed.
 
-**Success criteria (proposed):**
+**Success criteria:**
 1. In the final round, every attempt of the three systematic misses matches its conventional design (6 of 6), and both new parts match in both attempts.
 2. `port-obstructed` fires on the first-attempt shelf brackets (f6ab7e0 and the seeds), and `opening-too-small` on the first-attempt enclosure; neither fires on the examples.
 3. A finger-jointed box written with the kit and the same box written by hand with core features build to the same geometry.
 4. Every friction item 22–43 is fixed or deferred with a reason.
 5. The full M2 practice set (12 parts) re-run once more scores at least 9 of 12, each miss naming a gap outside scope.
+
+**Result (2026-10-03):** criteria 2, 3 and 4 met; criterion 1 not met (the loop's third round scored 9 of 10, the cap); criterion 5 not met (9 of 12, but two of the three misses are inside scope). Evidence per criterion: main spec §10, "Milestone 2d: done".
 
 ## Out of scope
 

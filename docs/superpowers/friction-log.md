@@ -1,6 +1,6 @@
 # Friction log
 
-Places where modelling with aicad was harder than the object. Each entry says what happened, what it cost, and the fix it points to. The AI evals (§8.5) should measure the same friction on agents that only see the MCP tools and the docs. Entries move into the spec (§10 or a milestone) once they are designed. M2d Task 8 (2026-10-03) closed every entry from 22 on: each status says fixed (where) or deferred (to which milestone, and why); `tests/test_friction_log.py` keeps it so.
+Places where modelling with aicad was harder than the object. Each entry says what happened, what it cost, and the fix it points to. The AI evals (§8.5) should measure the same friction on agents that only see the MCP tools and the docs. Entries move into the spec (§10 or a milestone) once they are designed. M2d Task 8 (2026-10-03) closed every entry from 22 to 104, and Task 9 (the re-run) 105 to 127, so at M2d's close every entry from 22 to 127 is closed: each status says fixed (where) or deferred (to which milestone, and why); `tests/test_friction_log.py` keeps it so.
 
 ## 2026-09-27: bookshelf (examples/bookshelf)
 
@@ -376,7 +376,7 @@ The scorer's de-duplicated friction (`rerun/SCORES.md`), with the three practice
 112. **No weld-neck hub sizes**: the skill's table said the hub was in `numbers.md`, which had none, so the hub came from memory, wrong (pipe_flange: the run's miss).
     - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1): an EN 1092-1 type 11 PN16 hub table (N1, S, H2, H3, R for DN15 to DN50) with its sources; the skill's table says ASME's hub is not tabled.
 113. **Nothing measures an unbroken outside edge on a cnc part**, and `machining-parts/edges` did not name a turned part's raised face (pipe_flange: the run's miss).
-    - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1) for the item: `edges` names a turned part's rim, raised face and bore mouths. A cnc lint for sharp outside edges is deferred to M3a (process profiles: the cnc lints read the process's tooling and edge-break settings).
+    - **Status:** **Fixed** in M2d Task 9 (commit 562dbc1) for the item: `edges` names a turned part's rim, raised face and bore mouths. A cnc lint for sharp outside edges is deferred to M10a (the CNC lints, with 31; they read the process's tooling and edge-break settings).
 114. **A profile left without `.on()` fails only later**, as a chamfer error on the misplaced solid (wall_hook; see 88 for a cut).
     - **Status:** **Deferred** to Later: a profile on the part's origin plane is valid and often meant, so a warning would misfire; `bbox` finds it, and 88's message covers the cut case.
 115. **`feature-failed chamfer` names no edge, and one chamfer per statement** (a list is `bad-feature-args`) (cable_clip, pillow_block).

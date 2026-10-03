@@ -303,3 +303,48 @@ The 26 friction items of `round-2/SCORES.md` ("New friction"), in its order. Two
     - **Status:** open → Task 8.
 85. **Pattern instance order on a turned board, and `gap()` between faces facing away**, undocumented (storage_box-2).
     - **Status:** open → Task 8.
+
+## 2026-10-03: M2d proof loop, round 3 (docs/superpowers/practice/m2d/round-3)
+
+The 29 friction items of `round-3/SCORES.md` ("New friction"), in its order. Twelve are merged into earlier entries: the user's numbers against a typical rule (73), no wood screw, cavity anchor or lid stay (48), one part on several supports (72), section renders: overwrite, which side, `--flip`, plane names (45, 46), `unused-port` on BOM hole patterns (66), no built-in birch plywood (75), where `gap()` lands in a groove (76), a `Quantity` refused by `math.hypot` (49), lid bosses at a 0.5mm USB end (70), `bool`/`int` params refused (55), no `wood.french_cleat` (54), a `check()` cannot read a measured bbox (39). The last item is split in three, so 19 are numbered here. Those fixed after the loop (its verdict stands as recorded) say so; the rest go to Task 8, the friction sweep.
+
+86. **`making-joints` is listed for any pine part**, even a bought-in shelf board, and `mounting-and-bracing` for any `load=` (see 77) (shelf_bracket-2, enclosure-1).
+    - **Status:** open → Task 8.
+87. **`sls` has no lints or `min_wall()` default**, undocumented (shelf_bracket-1, -2).
+    - **Status:** open → Task 8.
+88. **A `no-effect` error for an unplaced sketch names only bounds**: a profile missing its `.on(plane)` (shelf_bracket-1).
+    - **Status:** open → Task 8.
+89. **`gap()` is not a measure function**; `distance()` is the way, undocumented (shelf_bracket-2).
+    - **Status:** open → Task 8.
+90. **Offsetting a joint to a point on a face** (from its edge) needs hand arithmetic, first got wrong (shelf_bracket-2).
+    - **Status:** open → Task 8.
+91. **No sliding-lid example**: the lid sized from its groove by hand (sliding_box-2).
+    - **Status:** open → Task 8.
+92. **No lid-lip or groove heights in `making-joints`' `numbers.md`** (sliding_box-2).
+    - **Status:** open → Task 8.
+93. **Sizing a bought-in board's holes**: nothing says what its mounting holes are sized from (enclosure-1).
+    - **Status:** open → Task 8.
+94. **No non-tautological counterbore-reach check**: with a counterbore down to the mouth, the socket-to-outside `gap()` holds by construction (enclosure-1).
+    - **Status:** open → Task 8.
+95. **Whether a `Plug`'s params are readable** as attributes for a `check()` (`self.plug.counterbore`) (enclosure-2).
+    - **Status:** open → Task 8.
+96. **A feature at a height on a side wall**: a face's v runs from its middle, so vents at a height above the bed take `vent_at - height / 2` (enclosure-2).
+    - **Status:** open → Task 8.
+97. **Recessing lid screw heads**: no counterbore or countersink guidance for a head on a 2mm plate (enclosure-2).
+    - **Status:** open → Task 8.
+98. **`gap()` on a child's feature face needs a port** (spice_rack-1: a port on each cleat bevel).
+    - **Status:** open → Task 8.
+99. **The iso view shows the back of a wall-hung rack**: the jars show only in `front` and a section (spice_rack-1; see 26, 61).
+    - **Status:** open → Task 8.
+100. **Whether a free-standing box should state loads**: doing so lists `mounting-and-bracing`'s not-applicable items, and a wall has no port on its bottom edge (sliding_box-1, storage_box-1, -2).
+    - **Status:** open → Task 8.
+101. **`butt_hinge` knuckles stand in the bbox** (the box measures 404mm deep), **and the hinge inset is not queryable** (storage_box-1, -2).
+    - **Status:** open → Task 8.
+102. **`load-unsupported` exempts "down" payload faces**: a bracket arm lowered 10mm clear of its shelf is not flagged (the scorer's probe of shelf_bracket-1).
+    - **Fix:** a payload face nothing bears on warns when a part meant to rest on it stands clear: one jointed or placed on its port, or another part's loaded face facing it, over it by less than the payload part's own extent along the normal, the nearest material there (`measured` the gap).
+    - **Status:** fixed in M2d (post-loop).
+103. **Nothing flags an unstated load**: enclosure-2 stated no load where its board sits on its standoffs, following the `housing-electronics` example (`sensor_box`), which stated none (the round's one miss).
+    - **Fix:** the lint `load-unstated` (a joint by a hardware hole pattern with no loaded face port of either part where they touch); the example, its steps and the `standoffs` item state the board's load (its underside `load="up"`, or the standoff tops `load="down"`); `examples/enclosure` states it too.
+    - **Status:** fixed in M2d (post-loop).
+104. **No rule for a context part's load sign** (a plasterboard wall's front face holding brackets up, shelf_bracket-1).
+    - **Status:** open → Task 8.

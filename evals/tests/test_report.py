@@ -112,9 +112,42 @@ def test_a_baseline_with_no_tokens_cannot_be_compared_and_does_not_ship():
     assert out.token_ratio == math.inf and not out.cost and not out.ships
 
 
+def test_tokens_just_over_1_5_times_do_not_ship():
+    assert not adopt(arm(successes=6, tokens=1500.1), BASE).ships  # x1.5001
+    assert adopt(arm(successes=6, tokens=1500.0), BASE).ships
+
+
+def test_must_haves_are_compared_across_different_totals():
+    # the arm's 60 must-haves against the baseline's 100: 42/60 = 70% against 60% is exactly 10 points
+    base = ArmStats(12, 4, 60, 100, 1000.0)
+    assert adopt(ArmStats(12, 4, 42, 60, 1000.0), base).ships  # +10 points, +0 successes
+    assert not adopt(ArmStats(12, 4, 41, 60, 1000.0), base).ships  # 68.3%: +8.3 points
+    assert adopt(ArmStats(12, 4, 45, 60, 1000.0), base).ships  # 75%
+    assert not adopt(ArmStats(12, 3, 45, 60, 1000.0), base).ships  # +15 points but one fewer success
+    # and the gain is the share's, not the counts': 50 more must-haves met of 200 against 100 of 300
+    assert not adopt(ArmStats(12, 4, 70, 200, 1000.0), ArmStats(12, 4, 100, 300, 1000.0)).ships  # 35% against 33%
+
+
+def test_sessions_with_no_recorded_usage_are_left_out_of_the_token_mean_and_counted():
+    sessions = [session("held-out/a", 1, 2, tokens=100), session("held-out/a", 0, 2, state="failed", tokens=None),
+                session("held-out/a", 0, 2, state="failed", tokens=0),  # an old zero default means unknown too
+                session("held-out/a", 0, 2, state="failed", tokens=300)]
+    out = arm_stats(sessions, {"held-out/a"})
+    assert (out.sessions, out.tokens_mean, out.tokens_unknown) == (4, 200.0, 2)  # (100 + 300) / 2
+
+
+def test_an_arm_or_baseline_with_no_known_tokens_cannot_pass_the_cost_test():
+    known = ArmStats(4, 2, 4, 8, 1000.0)
+    silent = ArmStats(4, 4, 8, 8, 0.0, tokens_unknown=4)
+    for arm_, base_ in ((silent, known), (known, silent)):
+        out = adopt(arm_, base_)
+        assert out.token_ratio == math.inf and not out.cost and not out.ships
+    assert "no usage recorded for 4 arm and 0 baseline" in adopt(silent, known).why
+
+
 def test_the_why_line_gives_every_number():
     out = adopt(arm(successes=6, must_met=72, tokens=1250.0), BASE)
-    assert out.why == ("successes 4 -> 6 of 12 (+2); must-haves 60% -> 72% (+12%); tokens x1.25")
+    assert out.why == ("successes 4 -> 6 of 12 (+2); must-haves 60% -> 72% (+12 points); tokens x1.25")
     assert isinstance(out, Adoption) and out.ships
 
 
@@ -326,6 +359,29 @@ def test_a_failed_session_is_unsuccessful_and_its_stale_files_are_never_read(tmp
     assert results(BASELINE, clean) == results(BASELINE)
 
 
+def test_a_failed_session_with_no_usage_is_flagged_and_its_tokens_are_left_out(runs_copy):
+    path = runs_copy / BASELINE / "sessions" / "plate_wider-2" / "usage.json"
+    edit_json(path, lambda d: d.update(tokens=None, tool_uses=None, wall_ms=None))
+    out = results(BASELINE, runs_copy)
+    failed = {s["session"]: s for s in out["sessions"]}["plate_wider-2"]
+    assert failed["cost"] == {"tokens": None, "tool_uses": None, "wall_ms": None}
+    wider = out["tasks"][WIDER]
+    assert (wider["tokens_mean"], wider["tokens_unknown"]) == (110000.0, 1)  # wider-1's alone
+    assert out["tasks"][PLATE]["tokens_unknown"] == 0
+    text = report_text(out)
+    assert "plate_wider-2: the agent timed out after 30 minutes (NO USAGE RECORDED" in text
+    against = report_text(results(REVIEW, runs_copy), against=out)
+    assert "1 failed baseline session(s) have no recorded usage (plate_wider-2)" in against
+    assert "(0 arm and 1 baseline session(s) have no recorded usage and are left out)" in against
+    # a zero is as unknown as a null
+    edit_json(path, lambda d: d.update(tokens=0))
+    assert "NO USAGE RECORDED" in report_text(results(BASELINE, runs_copy))
+
+
+def test_a_failed_session_with_recorded_usage_is_not_flagged():
+    assert "NO USAGE RECORDED" not in report_text(results(BASELINE))
+
+
 def test_tasks_pool_their_sessions_with_failed_ones_counted():
     tasks_ = results(BASELINE)["tasks"]
     assert list(tasks_) == [PLATE, WIDER]
@@ -436,8 +492,14 @@ def test_worst_refuses_when_the_baselines_agreement_did_not_pass(runs_copy):
         select_worst(out)
 
 
-def test_worst_refuses_a_run_with_nothing_double_scored():
+def test_worst_refuses_a_run_with_nothing_double_scored(runs_copy):
+    (runs_copy / BASELINE / "sessions" / "plate-1" / "verdicts" / "second.json").unlink()
     with pytest.raises(HarnessError, match="agreement"):
+        select_worst(results(BASELINE, runs_copy))
+
+
+def test_worst_refuses_a_run_that_is_not_the_baseline():
+    with pytest.raises(HarnessError, match="baseline.*review|review.*baseline"):
         select_worst(results(REVIEW))
 
 
@@ -552,6 +614,28 @@ def test_the_arm_report_refuses_a_baseline_with_no_sessions_on_the_arms_tasks(ru
         report_text(results(REVIEW, runs_copy), against=results(BASELINE, runs_copy))
 
 
+def test_a_baseline_that_failed_agreement_makes_the_adoption_provisional_and_never_a_ship(sandbox, capsys):
+    break_agreement(sandbox)
+    assert cli.main(["report", "--run", REVIEW, "--against", BASELINE]) == 0
+    data = json.loads((sandbox / REVIEW / "adoption.json").read_text())
+    assert data["provisional"] is True and "agreement did not pass" in data["provisional_reason"]
+    assert data["decision"]["ships"] is False  # a reader of `ships` alone sees no false ship
+    assert data["decision"]["computed_ships"] is True  # what the rule alone said is kept
+    assert "provisional, not shipped" in data["decision"]["why"]
+    assert data["warnings"] and "agreement" in data["warnings"][0]
+    text = (sandbox / REVIEW / "REPORT.md").read_text()
+    assert "Adoption: PROVISIONAL, does not ship" in text and "the rule alone would say: ships" in text
+    assert "does not ship" in capsys.readouterr().out
+
+
+def test_a_baseline_with_unscored_sessions_also_makes_it_provisional(sandbox):
+    edit_json(sandbox / BASELINE / "manifest.json", lambda d: d["sessions"][2].update(state="ran"))
+    assert cli.main(["report", "--run", REVIEW, "--against", BASELINE]) == 0
+    data = json.loads((sandbox / REVIEW / "adoption.json").read_text())
+    assert data["provisional"] is True and data["decision"]["ships"] is False
+    assert "not yet scored" in data["provisional_reason"]
+
+
 def test_a_note_says_when_the_arms_tasks_are_not_the_baselines_worst():
     sessions = [session("held-out/a", 0, 4), session("held-out/b", 1, 4), session("held-out/c", 4, 4)]
     assert arm_task_note({"held-out/a", "held-out/b"}, sessions) is None
@@ -625,7 +709,8 @@ def test_report_against_writes_adoption_json_which_recomputes(sandbox):
     assert data["adoption"] == 1 and data["arm"] == REVIEW and data["baseline"] == BASELINE
     assert data["tasks"] == [PLATE, WIDER]
     again = adopt(ArmStats(**data["arm_stats"]), ArmStats(**data["base_stats"]))
-    assert data["decision"] == dataclasses.asdict(again) and data["decision"]["ships"] is True
+    assert data["decision"] == {**dataclasses.asdict(again), "computed_ships": True}
+    assert data["decision"]["ships"] is True and data["provisional"] is False
     assert data["arm_stats"]["sessions"] == 3 and data["base_stats"]["sessions"] == 4
     assert data["agreement"] == {"baseline": True, "arm": False}
     assert set(data["noise"]) == {"successes", "must_haves", "tokens"}

@@ -45,7 +45,8 @@ class ArmStats:
     successes: int
     must_met: int
     must_total: int
-    tokens_mean: float
+    tokens_mean: float  # over the sessions with recorded usage
+    tokens_unknown: int = 0  # sessions left out of that mean: a failed session with zero or unknown usage
 
     @property
     def must_fraction(self) -> float:
@@ -73,11 +74,16 @@ def adopt(arm: ArmStats, base: ArmStats) -> Adoption:
     must-have comparison is exact: 70 of 100 against 60 of 100 is 10 points, not the 9.999...97 that floats give."""
     success_gain = arm.successes - base.successes
     must_gain = arm.must_fraction - base.must_fraction
-    token_ratio = arm.tokens_mean / base.tokens_mean if base.tokens_mean else float("inf")
+    known = arm.sessions > arm.tokens_unknown and base.sessions > base.tokens_unknown
+    token_ratio = arm.tokens_mean / base.tokens_mean if known and base.tokens_mean else float("inf")
     quality = success_gain >= 2 or (_share(arm) - _share(base) >= Fraction(1, 10) and success_gain >= 0)
     cost = token_ratio <= MAX_TOKEN_RATIO + _EPS
     why = (f"successes {base.successes} -> {arm.successes} of {arm.sessions} ({success_gain:+d}); must-haves "
-           f"{base.must_fraction:.0%} -> {arm.must_fraction:.0%} ({must_gain:+.0%}); tokens x{token_ratio:.2f}")
+           f"{base.must_fraction:.0%} -> {arm.must_fraction:.0%} ({must_gain * 100:+.0f} points); "
+           f"tokens x{token_ratio:.2f}")
+    if arm.tokens_unknown or base.tokens_unknown:
+        why += (f" (no usage recorded for {arm.tokens_unknown} arm and {base.tokens_unknown} baseline "
+                f"session(s): left out of the token means)")
     return Adoption(quality and cost, success_gain, must_gain, token_ratio, quality, cost, why)
 
 
@@ -85,14 +91,21 @@ def _counted(sessions: list[dict]) -> list[dict]:
     return [s for s in sessions if s.get("state", "scored") in COUNTED]
 
 
+def _tokens_known(s: dict) -> bool:
+    """Whether a session's tokens were recorded: always for a scored session; for a failed one only when its
+    usage says more than zero (a figure never given is null, and an old zero default means the same)."""
+    return s.get("state", "scored") != FAILED or bool(s["cost"]["tokens"])
+
+
 def arm_stats(sessions: list[dict], tasks: set[str]) -> ArmStats:
     """The sessions of `tasks` that are scored or failed (a failed one is an unsuccessful session that met
     nothing; an unscored one is left out), so an arm is always compared with the baseline's sessions on the same
     tasks."""
     mine = [s for s in _counted(sessions) if s["task"] in tasks]
-    tokens = [s["cost"]["tokens"] for s in mine]
+    tokens = [s["cost"]["tokens"] for s in mine if _tokens_known(s)]
     return ArmStats(len(mine), sum(1 for s in mine if s["success"]), sum(s["must_haves"]["met"] for s in mine),
-                    sum(s["must_haves"]["total"] for s in mine), sum(tokens) / len(tokens) if tokens else 0.0)
+                    sum(s["must_haves"]["total"] for s in mine), sum(tokens) / len(tokens) if tokens else 0.0,
+                    len(mine) - len(tokens))
 
 
 def stack(combined: Adoption, singles: dict[str, Adoption], single_stats: dict[str, ArmStats]) -> list[str]:
@@ -201,11 +214,19 @@ def noise_for(arm_sessions: list[dict], base_sessions: list[dict], *, arm_run: s
                          "base_sessions": len(base_sessions), "difference": won - base_won, "p": p,
                          "inside": p >= 0.05}}
     for name, pick in (("must_haves", _must_share), ("tokens", lambda s: float(s["cost"]["tokens"]))):
-        arm_values, base_values = [pick(s) for s in arm_sessions], [pick(s) for s in base_sessions]
+        arm_rows, base_rows = arm_sessions, base_sessions
+        if name == "tokens":  # a failed session with no recorded usage has no tokens to compare
+            arm_rows = [s for s in arm_sessions if _tokens_known(s)]
+            base_rows = [s for s in base_sessions if _tokens_known(s)]
+        unknown = {"arm_unknown": len(arm_sessions) - len(arm_rows), "base_unknown": len(base_sessions) - len(base_rows)}
+        if not arm_rows or not base_rows:
+            out[name] = {"arm": None, "base": None, "difference": None, "interval": None, "inside": None, **unknown}
+            continue
+        arm_values, base_values = [pick(s) for s in arm_rows], [pick(s) for s in base_rows]
         low, high = bootstrap_interval(arm_values, base_values, seed=f"{arm_run}:{base_run}:{name}")
         arm_mean, base_mean = statistics.fmean(arm_values), statistics.fmean(base_values)
         out[name] = {"arm": arm_mean, "base": base_mean, "difference": arm_mean - base_mean,
-                     "interval": [low, high], "inside": low <= 0 <= high}
+                     "interval": [low, high], "inside": low <= 0 <= high, **unknown}
     return out
 
 
@@ -217,6 +238,17 @@ def _p_text(p: float) -> str:
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}" if p < 0.01 else f"p = {p:.2f}"
 
 
+def _tokens_sentence(t: dict) -> str:
+    left_out = ""
+    if t.get("arm_unknown") or t.get("base_unknown"):
+        left_out = (f" ({t['arm_unknown']} arm and {t['base_unknown']} baseline session(s) have no recorded usage "
+                    f"and are left out)")
+    if t["interval"] is None:
+        return f"- Tokens per session: not compared, no recorded usage on one side{left_out}."
+    return (f"- Tokens per session: {t['arm']:.0f} against {t['base']:.0f} ({t['difference']:+.0f}; 90% interval for "
+            f"the difference {t['interval'][0]:+.0f} to {t['interval'][1]:+.0f}): {_side(t['inside'])}{left_out}.")
+
+
 def noise_sentences(noise: dict) -> list[str]:
     """One plain sentence for each difference, saying which side of the noise it is on."""
     s, m, t = noise["successes"], noise["must_haves"], noise["tokens"]
@@ -226,8 +258,7 @@ def noise_sentences(noise: dict) -> list[str]:
         f"- Must-haves met: {m['arm']:.0%} against {m['base']:.0%} per session ({m['difference'] * 100:+.0f} points; "
         f"90% interval for the difference {m['interval'][0] * 100:+.0f} to {m['interval'][1] * 100:+.0f} points): "
         f"{_side(m['inside'])}.",
-        f"- Tokens per session: {t['arm']:.0f} against {t['base']:.0f} ({t['difference']:+.0f}; 90% interval for "
-        f"the difference {t['interval'][0]:+.0f} to {t['interval'][1]:+.0f}): {_side(t['inside'])}.",
+        _tokens_sentence(t),
     ]
 
 
@@ -259,7 +290,7 @@ def _failed_record(entry: SessionEntry, rd: Path, task_root: Path) -> dict:
             "gates": None, "success": False,
             "must_haves": {"met": 0, "total": len(task.must_haves) + len(task.keeps), "fraction": 0.0},
             "check_items": None, "iterations": None, "regressions": None, "edits": None, "regression_rate": None,
-            "cost": metrics.cost(entry, usage), "calibration": None, "attribution": [], "check_quality": None,
+            "cost": metrics.cost(entry, usage, allow_null=True), "calibration": None, "attribution": [], "check_quality": None,
             "trace": None}
 
 
@@ -300,7 +331,8 @@ def _task_rows(sessions: list[dict]) -> dict[str, dict]:
                     "must_total": sum(s["must_haves"]["total"] for s in mine),
                     "iterations_mean": _mean([s["iterations"] for s in mine]),
                     "regression_rate_mean": _mean([s["regression_rate"] for s in mine]),
-                    "tokens_mean": _mean([s["cost"]["tokens"] for s in mine]), "check_quality": pooled}
+                    "tokens_mean": _mean([s["cost"]["tokens"] for s in mine if _tokens_known(s)]),
+                    "tokens_unknown": sum(1 for s in mine if not _tokens_known(s)), "check_quality": pooled}
     return out
 
 
@@ -335,7 +367,9 @@ def results_for(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DI
             "agreement": _agreement(manifest, rd),
             "scored": sum(1 for s in sessions if s["state"] == "scored"),
             "failed": sum(1 for s in sessions if s["state"] == FAILED),
-            "unscored": len(unscored), "unscored_sessions": unscored}
+            "unscored": len(unscored), "unscored_sessions": unscored,
+            "reruns": [{"session": e.id, **{k: h.get(k) for k in ("attempt", "kind", "cause", "reason", "calls")}}
+                       for e in manifest.sessions for h in e.history]}
 
 
 def write_text(path: Path, text: str) -> None:
@@ -377,7 +411,11 @@ def require_baseline_ready(results: dict, doing: str) -> None:
 
 
 def select_worst(results: dict, n: int = 6) -> list[str]:
-    """The baseline's `n` worst tasks (spec §7.2), refusing without agreement or with unscored sessions."""
+    """The baseline's `n` worst tasks (spec §7.2), refusing a run that is not the baseline, one without
+    agreement and one with unscored sessions."""
+    if results["arm"] != "baseline":
+        raise HarnessError(f"{results['run']}: the worst tasks are the baseline's (spec §7.2); this is the "
+                           f"{results['arm']} arm")
     require_baseline_ready(results, "select the worst tasks")
     return worst_tasks(results["sessions"], n)
 
@@ -425,23 +463,39 @@ def compare(results: dict, against: dict) -> dict:
     note = arm_task_note(tasks, against["sessions"])
     if note:
         notes.append(note)
+    for name, rows in (("arm", arm_sessions), ("baseline", base_sessions)):
+        silent = [s["session"] for s in rows if not _tokens_known(s)]
+        if silent:
+            notes.append(f"{len(silent)} failed {name} session(s) have no recorded usage ({', '.join(silent)}) and "
+                         f"are left out of the token means")
+    reasons = [w.removeprefix("WARNING: ") for w in warnings]
     return {"tasks": sorted(tasks), "arm_stats": arm, "base_stats": base, "decision": adopt(arm, base),
             "noise": noise_for(arm_sessions, base_sessions, arm_run=results["run"], base_run=against["run"]),
-            "warnings": warnings, "notes": notes}
+            "warnings": warnings, "notes": notes,
+            # a result that rests on a baseline that is not final or not trusted is provisional: it never ships
+            "provisional": bool(warnings), "provisional_reason": "; ".join(reasons) or None}
 
 
 def _finite(value):
     return value if not isinstance(value, float) or isfinite(value) else None
 
 
-def adoption_record(results: dict, against: dict) -> dict:
-    """`adoption.json` (`"adoption": 1`): what `report --against` decides, with everything it decides from."""
-    found = compare(results, against)
+def adoption_record(results: dict, against: dict, *, found: dict | None = None) -> dict:
+    """`adoption.json` (`"adoption": 1`): what `report --against` decides, with everything it decides from.
+    When the baseline's agreement failed or its figures are not final the record is `provisional` and
+    `decision.ships` is false (`decision.computed_ships` keeps what the rule alone said), so a reader of
+    `ships` never sees a ship the baseline cannot back."""
+    found = found if found is not None else compare(results, against)
+    decision = {k: _finite(v) for k, v in dataclasses.asdict(found["decision"]).items()}
+    decision["computed_ships"] = decision["ships"]
+    if found["provisional"]:
+        decision["ships"] = False
+        decision["why"] = f"provisional, not shipped ({found['provisional_reason']}); the rule alone: {decision['why']}"
     return {"adoption": ADOPTION_FORMAT, "arm": results["run"], "baseline": against["run"], "tasks": found["tasks"],
             "arm_stats": dataclasses.asdict(found["arm_stats"]),
             "base_stats": dataclasses.asdict(found["base_stats"]),
-            "decision": {k: _finite(v) for k, v in dataclasses.asdict(found["decision"]).items()},
-            "noise": found["noise"],
+            "decision": decision, "provisional": found["provisional"],
+            "provisional_reason": found["provisional_reason"], "noise": found["noise"],
             "agreement": {"baseline": against["agreement"]["passes"], "arm": results["agreement"]["passes"]},
             "warnings": found["warnings"], "notes": found["notes"]}
 
@@ -510,18 +564,24 @@ def _against_lines(results: dict, against: dict, found: dict) -> list[str]:
         out.append(f"| {name} | {stats.sessions} | {stats.successes} | {stats.must_met}/{stats.must_total} "
                    f"({_pct(stats.must_fraction)}) | {stats.tokens_mean:.0f} |")
     decision = found["decision"]
-    out += ["", f"Adoption: {'ships' if decision.ships else 'does not ship'} ({decision.why}).",
+    if found["provisional"]:
+        line = (f"Adoption: PROVISIONAL, does not ship ({found['provisional_reason']}); the rule alone would say: "
+                f"{'ships' if decision.ships else 'does not ship'} ({decision.why}).")
+    else:
+        line = f"Adoption: {'ships' if decision.ships else 'does not ship'} ({decision.why})."
+    out += ["", line,
             "The rule (spec §7.3): successes up by at least 2, or must-haves met up by at least 10 points with no "
             "drop in successes; and mean tokens per session up by no more than 50%.", "",
             "Each difference, and which side of the noise it is on:"]
     return out + noise_sentences(found["noise"])
 
 
-def report_text(results: dict, against: dict | None = None) -> str:
+def report_text(results: dict, against: dict | None = None, *, found: dict | None = None) -> str:
     """`REPORT.md`: the run's identity, headline, agreement, per-task table, gate failures, misses, attribution,
     calibration, noise, and with `against` (the baseline's results) the arm's comparison and adoption."""
     sessions = results["sessions"]
-    found = compare(results, against) if against is not None else None
+    if found is None and against is not None:
+        found = compare(results, against)
     scored = [s for s in sessions if s["state"] == "scored"]
     out = [f"# Run {results['run']}", ""]
     for warning in (found["warnings"] if found else []):
@@ -536,7 +596,15 @@ def report_text(results: dict, against: dict | None = None) -> str:
     failed = [s for s in sessions if s["state"] == FAILED]
     if failed:
         out += [f"{_plural(len(failed), 'session')} failed (counted as unsuccessful in every figure, never read "
-                f"for verdicts):"] + [f"- {s['session']}: {s['failure']}" for s in failed] + [""]
+                f"for verdicts):"]
+        out += [f"- {s['session']}: {s['failure']}" + ("" if _tokens_known(s) else
+                " (NO USAGE RECORDED: zero or unknown tokens, left out of the token figures)") for s in failed]
+        out += [""]
+    if results.get("reruns"):
+        out += ["Kept attempts (the first attempt's files are under `sessions/<id>/attempts/<n>/`):"]
+        out += [f"- {r['session']} attempt {r['attempt']}: {r['kind']}"
+                + (f", cause {r['cause']}" if r["cause"] else "") + (f": {r['reason']}" if r["reason"] else "")
+                + f" ({r['calls']} aicad call(s) in its trace)" for r in results["reruns"]] + [""]
 
     h = results["headline"]
     out += ["## Headline", ""]

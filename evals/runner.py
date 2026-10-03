@@ -12,9 +12,10 @@ import subprocess
 from pathlib import Path
 
 from evals.adapters import ADAPTERS
-from evals.model import (ALL_STATES, ARMS, FAILED, REPO, RUNS, STATES, HarnessError, Manifest, SessionEntry, run_dir as _run_dir,
-                         session_dir)
+from evals.model import (ALL_STATES, ARMS, FAILED, REPO, RUNS, STATES, HarnessError, Manifest, SessionEntry,
+                         clear_scoring, run_dir as _run_dir, session_dir)
 from evals.tasks import SETS, TASKS_DIR, Task, TaskError, find_task, load_set
+from evals.trace import read_trace
 
 BRIEFS = REPO / "evals" / "briefs"
 COMBINED_ARMS = ("review", "strict", "reviewer")  # the order `combined` joins them
@@ -198,13 +199,17 @@ def prepare(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, s
 
 # -- collect ----------------------------------------------------------------------------------------------
 
-def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str = "", tokens: int = 0,
-            tool_uses: int = 0, wall_ms: int = 0, failed: str | None = None, force: bool = False) -> None:
+def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str = "", tokens: int | None = 0,
+            tool_uses: int | None = 0, wall_ms: int | None = 0, failed: str | None = None,
+            force: bool = False) -> None:
     """Save a prepared session's returned report and usage, and advance it to `ran`. `failed` is the cause when
     the agent session itself failed (crashed, timed out, returned nothing): the session goes to the terminal
     state `failed` with the cause in `usage.json` and the manifest, and no later step acts on it. A session past
     `prepared` keeps its first collection; `force` redoes it (and puts a gated or scored session back to `ran`,
-    or to `failed`; its gates and verdicts are then stale). `collection_notes` says what the session left."""
+    or to `failed`; its gates and verdicts are then stale; the report and usage it replaces are kept under
+    `attempts/<n>/`, see `archive`). For a failed session a usage figure may be `None` (not known: the Agent result
+    never came back): it is written as null and the session's tokens are left out of the token means.
+    `collection_notes` says what the session left."""
     run_dir = Path(run_dir)
     entry = manifest.entry(session)
     if entry.state == "planned":
@@ -214,9 +219,13 @@ def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str = ""
     if failed is not None and not failed.strip():
         raise HarnessError("a failed session needs its cause: --failed \"<what went wrong>\"")
     for name, value in (("tokens", tokens), ("tool_uses", tool_uses), ("wall_ms", wall_ms)):
+        if value is None and failed is not None:
+            continue
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise HarnessError(f"{name} must be a whole number, 0 or more; got {value!r}")
     sdir = session_dir(run_dir, session)
+    if entry.state != "prepared":  # a forced redo: what it replaces is kept
+        archive(manifest, run_dir, entry, kind="recollect", files=("report.md", "usage.json"), move=False)
     if report.strip() or failed is None:
         (sdir / "report.md").write_text(report, encoding="utf-8")
     else:  # a failed session with no report: no stale one from an earlier collection
@@ -228,6 +237,80 @@ def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str = ""
     entry.state = FAILED if failed is not None else "ran"
     entry.failure = failed.strip() if failed is not None else None
     manifest.save_session(run_dir / "manifest.json", entry)
+
+
+# -- keeping a first attempt's evidence ---------------------------------------------------------------------
+
+RETRY_CAUSES = {"api-error": "the agent service failed (an API error, a rate limit, a dropped connection)",
+                "harness-error": "the harness or the dispatcher failed (the agent never got its brief, or a "
+                                 "tool of the controller broke)",
+                "no-aicad-call": "the session crashed before its first aicad call (its trace is empty)"}
+_ATTEMPT_FILES = ("project", "report.md", "usage.json", "trace.jsonl", "gates.json", "gates", "verdicts",
+                  "rulings.json")
+
+
+def archive(manifest: Manifest, run_dir: Path, entry: SessionEntry, *, kind: str, files, move: bool,
+            cause: str | None = None, reason: str | None = None) -> Path | None:
+    """Keep what a re-run or a redone collection is about to replace: `files` of the session's directory go
+    (moved, or copied) to `sessions/<id>/attempts/<n>/`, and a record goes into `entry.history` (the caller saves
+    the entry). Returns the directory, or None when there was nothing to keep."""
+    sdir = session_dir(run_dir, entry.id)
+    present = [name for name in files if (sdir / name).exists() or (sdir / name).is_symlink()]
+    if not present:
+        return None
+    n = len(entry.history) + 1
+    dest = sdir / "attempts" / str(n)
+    if dest.exists():
+        raise HarnessError(f"{dest}: already exists (the manifest's history and the folder disagree)")
+    dest.mkdir(parents=True)
+    calls = len(read_trace(sdir / "trace.jsonl").records)
+    for name in present:
+        src = sdir / name
+        if move:
+            shutil.move(str(src), str(dest / name))
+        elif src.is_dir():
+            shutil.copytree(src, dest / name, symlinks=True)
+        else:
+            shutil.copy2(src, dest / name)
+    entry.history.append({"attempt": n, "kind": kind, "state": entry.state, "failure": entry.failure,
+                          "cause": cause, "reason": reason, "calls": calls, "archived": present})
+    return dest
+
+
+def retry(manifest: Manifest, run_dir: Path, session: str, *, cause: str, reason: str) -> Path:
+    """Run a failed session again (1e spec Decision 32), keeping the first attempt. Allowed only for a `failed`
+    session and only for an infrastructure cause: `api-error`, `harness-error`, or `no-aicad-call` (the trace
+    must then be empty). A crash or hang that aicad caused (a native crash, a stuck build) stays a failure and
+    is never retried. The session's project, report, usage, trace, gates and verdicts move to
+    `attempts/<n>/`, the cause goes into the manifest's history for that session, and the session is `planned`
+    again: `prepare` makes it afresh. The same rule holds for every arm."""
+    run_dir = Path(run_dir)
+    entry = manifest.entry(session)
+    if entry.state != FAILED:
+        raise HarnessError(f"session {session} is {entry.state}: only a failed session can be retried (one that "
+                           f"returned is scored as it is; `collect --force` redoes its collection)")
+    if cause not in RETRY_CAUSES:
+        raise HarnessError(f"{cause!r} is not a cause a session may be re-run for; the causes are: "
+                           + "; ".join(f"{k} ({v})" for k, v in RETRY_CAUSES.items())
+                           + ". A crash or hang caused by aicad stays a failure.")
+    if not reason or not reason.strip():
+        raise HarnessError("a re-run needs its --reason: what happened, in words")
+    calls = len(read_trace(session_dir(run_dir, session) / "trace.jsonl").records)
+    if cause == "no-aicad-call" and calls:
+        raise HarnessError(f"session {session}: the trace shows {calls} aicad call(s), so the session did not crash "
+                           f"before its first: a crash after it may be aicad's, and stays a failure (use "
+                           f"api-error or harness-error if the cause really was the service or the harness)")
+    dest = archive(manifest, run_dir, entry, kind="retry", files=_ATTEMPT_FILES, move=True, cause=cause,
+                   reason=reason.strip())
+    if dest is None:  # nothing was on disk: still record the retry
+        entry.history.append({"attempt": len(entry.history) + 1, "kind": "retry", "state": entry.state,
+                              "failure": entry.failure, "cause": cause, "reason": reason.strip(), "calls": 0,
+                              "archived": []})
+        dest = session_dir(run_dir, session) / "attempts"
+    clear_scoring(run_dir, entry)
+    entry.state, entry.failure = "planned", None
+    manifest.save_session(run_dir / "manifest.json", entry)
+    return dest
 
 
 def collection_notes(run_dir: Path, session: str, task: Task) -> list[str]:

@@ -1,5 +1,5 @@
-"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status, score-prep, score-collect, rule,
-metrics, report, worst, freeze. Every command prints a short report and exits 1 on a HarnessError (a TaskError, a
+"""`uv run python -m evals <command>`: plan, prepare, collect, retry, gate, status, score-prep, score-collect,
+rule, metrics, report, worst, freeze. Every command prints a short report and exits 1 on a HarnessError (a TaskError, a
 VerdictError) with its message on stderr."""
 import argparse
 import datetime
@@ -66,7 +66,8 @@ def _collect(args) -> int:
     usage = (args.tokens, args.tool_uses, args.wall_ms)
     if args.failed is None and any(v is None for v in usage):
         raise HarnessError("collect needs --tokens, --tool-uses and --wall-ms (from the Agent result)")
-    tokens, tool_uses, wall_ms = (0 if v is None else v for v in usage)
+    # for a failed session a figure not given is not known: null, and left out of the token means (not a free 0)
+    tokens, tool_uses, wall_ms = usage
     redo = args.force or entry.state == "prepared"
     runner.collect(manifest, rd, args.session, report=report, tokens=tokens, tool_uses=tool_uses, wall_ms=wall_ms,
                    failed=args.failed, force=args.force)
@@ -74,11 +75,22 @@ def _collect(args) -> int:
         print(f"{args.session} is already {entry.state}: its first collection stands (--force redoes it)")
     elif entry.state == FAILED:
         print(f"collected {args.session} as FAILED: {entry.failure}")
+        if not tokens:
+            print(f"note: {args.session} has no recorded usage; its tokens are left out of the token figures "
+                  f"(pass --tokens, --tool-uses, --wall-ms when the Agent result gave them)")
     else:
         print(f"collected {args.session}: {tokens} tokens, {tool_uses} tool uses, {wall_ms}ms")
         task = tasks.find_task(entry.task, tasks.TASKS_DIR)
         for note in runner.collection_notes(rd, args.session, task):
             print(f"note: {note}")
+    return 0
+
+
+def _retry(args) -> int:
+    manifest, rd = _load(args.run)
+    dest = runner.retry(manifest, rd, args.session, cause=args.cause, reason=args.reason)
+    print(f"{args.session}: the first attempt is kept under {dest}; the session is planned again "
+          f"(cause {args.cause}: {args.reason.strip()}); prepare it to run it afresh")
     return 0
 
 
@@ -154,6 +166,12 @@ def _status(args) -> int:
         print("still to do:")
         for entry in todo:
             print(f"  {entry.id} ({entry.state})")
+    reruns = [e for e in manifest.sessions if e.history]
+    if reruns:
+        print("kept attempts (attempts/<n>/ under each session):")
+        for entry in reruns:
+            print(f"  {entry.id}: " + ", ".join(f"{h['attempt']} {h['kind']}" + (f" ({h['cause']})" if h["cause"] else "")
+                                               for h in entry.history))
     failures = [e for e in manifest.sessions if e.state == FAILED]
     if failures:
         print("failed sessions (unsuccessful; no later step acts on them):")
@@ -180,8 +198,9 @@ def _metrics(args) -> int:
 def _report(args) -> int:
     results, rd = _results(args.run)
     against = _results(args.against)[0] if args.against else None
-    text = report.report_text(results, against)
-    adoption = report.adoption_record(results, against) if against is not None else None
+    found = report.compare(results, against) if against is not None else None  # once, for both outputs
+    text = report.report_text(results, against, found=found)
+    adoption = report.adoption_record(results, against, found=found) if against is not None else None
     report.write_results(rd, results)  # the report and results.json always describe the same moment
     report.write_text(rd / "REPORT.md", text)
     print(f"wrote {rd / 'REPORT.md'}")
@@ -234,12 +253,22 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("--report", metavar="FILE", help="the agent's final message, saved to a file")
     collect.add_argument("--tokens", type=int)
     collect.add_argument("--tool-uses", type=int)
-    collect.add_argument("--wall-ms", type=int)
+    collect.add_argument("--wall-ms", "--wall", dest="wall_ms", type=int)
     collect.add_argument("--failed", metavar="CAUSE",
                         help="the agent session itself failed (crashed, timed out, returned nothing): record "
                              "the cause; the session is terminal and counts as unsuccessful")
     collect.add_argument("--force", action="store_true", help="redo one session's collection")
     collect.set_defaults(handler=_collect)
+
+    retry = sub.add_parser("retry", help="run a failed session again for an infrastructure cause, keeping the first "
+                                         "attempt under attempts/<n>/")
+    retry.add_argument("--run", required=True)
+    retry.add_argument("--session", required=True)
+    retry.add_argument("--cause", required=True, choices=sorted(runner.RETRY_CAUSES),
+                       help="; ".join(f"{k}: {v}" for k, v in runner.RETRY_CAUSES.items())
+                            + ". A crash or hang that aicad caused stays a failure.")
+    retry.add_argument("--reason", required=True, help="what happened, in words (recorded)")
+    retry.set_defaults(handler=_retry)
 
     gate = sub.add_parser("gate", help="re-run the gates on each collected session")
     gate.add_argument("--run", required=True)

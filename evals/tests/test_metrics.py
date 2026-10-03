@@ -85,10 +85,20 @@ def test_two_targets_are_tracked_apart():
     assert regressions(records) == (1, 3)
 
 
-def test_an_edit_counts_once_at_its_first_call_whichever_target_that_is():
-    records = [rec(target="x.py", digest=A, passed=["P: a"]), rec(target="y.py", digest=A, passed=["P: b"]),
-               rec(target="x.py", digest=B, passed=["P: a"]), rec(target="y.py", digest=B, failed=["P: b"])]
-    assert regressions(records) == (0, 1)  # y's call after the same edit is not a second edit
+def test_a_test_run_after_a_build_is_its_own_edit_observation():
+    # the usual loop: build the part, test the project; edit; build, test. The edit shows on each target
+    # on its own, so the project test's regression is seen (2 edits, 1 regression), not hidden behind the build
+    records = [rec("build", "parts/x.py:P", A, passed=["P: a"]), rec("test", ".", A, passed=["P: a"]),
+               rec("build", "parts/x.py:P", B, passed=["P: a"]), rec("test", ".", B, ok=False, failed=["P: a"])]
+    assert regressions(records) == (1, 2)
+
+
+def test_a_new_target_seen_first_after_an_edit_does_not_use_up_the_edit():
+    # y.py is new after the edit (no earlier state: not an edit, not a regression); x.py then shows the edit
+    records = [rec(target="x.py", digest=A, passed=["P: a"]),
+               rec(target="y.py", digest=B, passed=["P: b"]),
+               rec(target="x.py", digest=B, ok=False, failed=["P: a"])]
+    assert regressions(records) == (1, 1)
 
 
 def test_a_first_call_on_a_new_target_after_an_edit_is_not_an_edit():

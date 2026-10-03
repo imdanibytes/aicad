@@ -64,12 +64,13 @@ def iterations(records: list[dict]) -> int:
 
 
 def regressions(records: list[dict]) -> tuple[int, int]:
-    """`(regressions, edits)` over a session's trace (1e spec §5). Per target the last state is kept (`ok`, the
-    set of passing checks); a call after an edit (its hash differs from the previous hashed call's) on a target
-    with a state is an edit, and it regressed when the target was ok and is not, or a check that passed now
-    fails."""
-    state: dict[str, tuple[bool, frozenset]] = {}
-    last, edits, regressed = None, 0, 0
+    """`(regressions, edits)` over a session's trace (1e spec §5). Per target the last call is kept (its source
+    hash, `ok`, the set of passing checks). A call on a target that has one, whose hash differs from that
+    call's, is an edit observed on that target (so a `test .` after an edit to a part, and a new target seen first
+    after it, each count on their own); it regressed when the target was ok and is not, or a check that passed
+    now fails. Calls with no hash, and commands that do not build, are skipped."""
+    state: dict[str, tuple[str, bool, frozenset]] = {}
+    edits = regressed = 0
     for record in records:
         digest = record.get("source_hash")
         if digest is None or record.get("command") not in STATEFUL:
@@ -78,13 +79,12 @@ def regressions(records: list[dict]) -> tuple[int, int]:
         checks = record.get("checks") or {}
         passed, failed = frozenset(checks.get("passed", ())), frozenset(checks.get("failed", ()))
         ok = bool(record.get("ok"))
-        if last is not None and digest != last and target in state:
+        if target in state and state[target][0] != digest:
             edits += 1
-            was_ok, passed_before = state[target]
+            _, was_ok, passed_before = state[target]
             if (was_ok and not ok) or (passed_before & failed):
                 regressed += 1
-        state[target] = (ok, passed)
-        last = digest
+        state[target] = (digest, ok, passed)
     return regressed, edits
 
 
@@ -241,10 +241,15 @@ def _fraction(part: int, whole: int) -> float | None:
     return round(part / whole, 3) if whole else None
 
 
-def cost(entry: SessionEntry, usage: dict) -> dict:
+def cost(entry: SessionEntry, usage: dict, *, allow_null: bool = False) -> dict:
+    """The session's `{tokens, tool_uses, wall_ms}` from its `usage.json`. A failed session's figures may be
+    null (`allow_null`): the Agent result never came back, so they are not known."""
     out = {}
     for key in _USAGE:
         value = usage.get(key) if isinstance(usage, dict) else None
+        if value is None and allow_null:
+            out[key] = None
+            continue
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise HarnessError(f"{entry.id}: usage.json lacks a whole number {key!r} (got {usage!r})")
         out[key] = value

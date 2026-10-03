@@ -21,6 +21,8 @@ VERDICTS = ("yes", "no", "n/a")
 CLASSES = ("language", "guidance", "author")
 COMMANDS = ("build", "measure", "inspect", "query", "test")
 _FORBIDDEN_FLAGS = ("--root", "--json", "--out")  # the harness supplies the root and reads the text form
+_OVERRIDES = ("-o", "--override")  # an override changes the design: evidence is about the project as it is
+_MUST_SUCCEED = ("measure", "inspect", "query")  # these print a value or nothing; a failing one shows nothing
 _RERUN_TIMEOUT = 900  # a backstop; the building commands carry no limit of their own here
 _ITEM_KEYS = {"id", "verdict", "class", "reason", "gap", "evidence"}
 
@@ -64,9 +66,20 @@ def _evidence(where: str, entry) -> None:
         if args[0] not in COMMANDS:
             _fail(where, f"evidence runs one of {', '.join(COMMANDS)}, not {args[0]!r}")
         for arg in args:
-            if arg.split("=", 1)[0] in _FORBIDDEN_FLAGS:
-                _fail(where, f"'args' must not hold {arg.split('=', 1)[0]} (the harness supplies the project root "
+            flag = arg.split("=", 1)[0]
+            if flag in _FORBIDDEN_FLAGS:
+                _fail(where, f"'args' must not hold {flag} (the harness supplies the project root "
                              f"and reads the text form)")
+            if flag in _OVERRIDES or (arg.startswith("-o") and not arg.startswith("--")):
+                _fail(where, f"'args' must not hold an override ({arg.split('=', 1)[0]}): evidence is about the "
+                             f"project as it stands, not a variant of it")
+            path = Path(arg)
+            if path.is_absolute() or ".." in path.parts or arg.startswith("~"):
+                _fail(where, f"'args' must not name a path outside the project ({arg!r}): files are relative to "
+                             f"the project, with no '..'")
+        if args[0] == "test" and any(not a.startswith("-") for a in args[1:]):
+            _fail(where, "a test's 'args' is just [\"test\"] (the harness adds the project directory); "
+                         f"got {args}")
     elif keys == {"file"}:
         file = entry["file"]
         if not isinstance(file, str) or not file.strip():
@@ -143,7 +156,7 @@ def validate(data: dict, expected: dict[str, str], *, scorer: str, packet: str |
 
 # -- reproduction -----------------------------------------------------------------------------------------
 
-_TOKEN = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|[^\s\d]+|\d")
+_TOKEN = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|[^\W\d_]+|\S")
 
 
 def _same(a: str, b: str) -> bool:
@@ -158,7 +171,8 @@ def _same(a: str, b: str) -> bool:
 
 def reproduces(saw: str, output: str) -> bool:
     """Whether `saw` appears in `output`: the same tokens in a row, whitespace ignored, numbers equal
-    within 1e-6 relative."""
+    within 1e-6 relative. A token is a number (with its sign), a word (letters, so `mm` and `mm³`) or one other
+    character, so `60mm` is found in `(60mm, 40mm)`."""
     want, have = _TOKEN.findall(saw), _TOKEN.findall(output)
     if not want:
         return False
@@ -174,7 +188,12 @@ def _run_entry(entry: dict, aicad: Aicad, project: Path) -> dict:
         args = entry["args"]
         argv = [*args, str(project)] if args[0] == "test" else [*args, "--root", str(project)]
         done = aicad.run(argv, timeout=_RERUN_TIMEOUT)
-        entry["reran"] = {"exit": done.code, "matched": reproduces(entry["saw"], done.stdout + "\n" + done.stderr)}
+        output = done.stdout + "\n" + done.stderr
+        # A match counts only if it measures the project: not when the command failed where it must succeed (an
+        # error message echoes the arguments), and not when the scorer's own arguments alone explain it.
+        matched = (reproduces(entry["saw"], output) and not reproduces(entry["saw"], " ".join(args))
+                   and (done.code == 0 or args[0] not in _MUST_SUCCEED))
+        entry["reran"] = {"exit": done.code, "matched": matched}
         return entry
     path = Path(project) / entry["file"]
     try:

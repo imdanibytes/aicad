@@ -5,4 +5,5 @@ tests/kernel/fuzz_crashes.jsonl
 .aicad/
 .worktrees/
 evals/runs/*/blind/
+evals/blind/
 evals/runs/*/sessions/*/gates/export/

@@ -48,6 +48,7 @@ class SessionEntry:
     second: bool = False  # picked for the second scorer's sample (Task 3)
     blind: dict[str, str] = field(default_factory=dict)  # scorer name -> the session's blind id (Task 3)
     failure: str | None = None  # why the session failed (state `failed`), else None
+    gating: int = 0  # how many times the session's gates have been run: blind ids are versioned by it
 
 
 @dataclass
@@ -122,7 +123,7 @@ class Manifest:
                         for other in disk.sessions:
                             if other.id == held.id:
                                 held.state, held.second, held.blind = other.state, other.second, other.blind
-                                held.failure = other.failure
+                                held.failure, held.gating = other.failure, other.gating
             disk._write(path)
 
     def entry(self, id: str) -> SessionEntry:
@@ -146,6 +147,12 @@ def session_dir(run_dir: Path, session: str) -> Path:
     return Path(run_dir) / "sessions" / session
 
 
+def blind_root(run_dir: Path) -> Path:
+    """Where the scorers' packets live: `evals/blind/`, beside `runs/` and outside every run, so a packet's path
+    names neither the run nor its arm (the blind ids hash the run's name, so they cannot collide)."""
+    return Path(run_dir).parent.parent / "blind"
+
+
 def clear_scoring(run_dir: Path, entry: SessionEntry) -> None:
     """Forget a session's scoring: its verdicts, its rulings and its blind packets, and the blind ids in its
     entry (the caller saves it). Done when its gates are redone, so a `gated` session's scoring files are always
@@ -155,5 +162,5 @@ def clear_scoring(run_dir: Path, entry: SessionEntry) -> None:
     shutil.rmtree(sdir / "verdicts", ignore_errors=True)
     (sdir / "rulings.json").unlink(missing_ok=True)
     for blind in entry.blind.values():
-        shutil.rmtree(run_dir / "blind" / blind, ignore_errors=True)
+        shutil.rmtree(blind_root(run_dir) / blind, ignore_errors=True)
     entry.blind = {}

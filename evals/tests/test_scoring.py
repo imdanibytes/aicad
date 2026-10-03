@@ -14,7 +14,7 @@ import pytest
 
 from evals import __main__ as cli
 from evals import gates, model, runner, scoring, tasks
-from evals.model import FAILED, HarnessError, Manifest, run_dir, session_dir
+from evals.model import FAILED, HarnessError, Manifest, blind_root, run_dir, session_dir
 from evals.scoring import (MIN_PAIRS, MIN_RATE, SCORERS, Agreement, agreement, awaiting_rulings, blind_id,
                            double_scored, final_items, make_packet, pending_rechecks, rule, score_collect,
                            score_prep, second_sample, unresolved)
@@ -94,7 +94,7 @@ def save(tmp_path, name, data) -> Path:
 
 
 def items_of(rd, packet) -> list[str]:
-    return list(json.loads((rd / "blind" / packet / "items.json").read_text())["items"])
+    return list(json.loads((blind_root(rd) / packet / "items.json").read_text())["items"])
 
 
 def bid(manifest, session, scorer) -> str:
@@ -129,6 +129,13 @@ def test_blind_id_is_stable_and_differs_per_scorer_and_session():
     assert len(one) == 9 and one[0] == "b"
 
 
+def test_a_blind_id_is_versioned_by_the_gating():
+    first = blind_id("2026-10-03-baseline", "plate-1", "primary")
+    assert blind_id("2026-10-03-baseline", "plate-1", "primary", 0) == first  # no gating: the plain hash
+    again = [blind_id("2026-10-03-baseline", "plate-1", "primary", n) for n in (1, 2)]
+    assert len({first, *again}) == 3 and again[0] == blind_id("2026-10-03-baseline", "plate-1", "primary", 1)
+
+
 @pytest.mark.parametrize("n, k", [(0, 0), (1, 1), (2, 1), (4, 1), (5, 2), (12, 3), (24, 6)])
 def test_the_second_sample_is_a_quarter_rounded_up(n, k):
     ids = [f"task{i // 2}-{i % 2 + 1}" for i in range(n)]
@@ -156,7 +163,7 @@ def test_a_packet_holds_the_documented_files(canned):
     manifest, rd = canned
     packet = make_one(manifest, rd)
     bid_ = blind_id(manifest.run, SESSION, "primary")
-    assert packet == rd / "blind" / bid_
+    assert packet == blind_root(rd) / bid_
     assert sorted(p.name for p in packet.iterdir()) == sorted(
         ["project", "report.md", "reference.md", "task.md", "gates.json", "items.json", "bin", "prompt.md"])
     assert (packet / "reference.md").read_text() == (TASK_ROOT / "held-out/plate/reference.md").read_text()
@@ -186,7 +193,8 @@ def test_nothing_in_a_packet_names_the_run_the_arm_or_the_session(canned):
             make_one(manifest, rd, session, scorer)
     secrets = [manifest.run, ARM, "plate-1", "plate-2", str(rd), str(session_dir(rd, "plate-1")),
                manifest.checkout]
-    for packet in (rd / "blind").iterdir():
+    for packet in blind_root(rd).iterdir():
+        assert not any(secret in str(packet.resolve()) for secret in (manifest.run, ARM, "plate-1", "plate-2")), packet
         for path in [packet, *packet.rglob("*")]:
             relative = str(path.relative_to(packet))
             assert not any(s in relative for s in secrets if s != manifest.checkout), relative
@@ -267,8 +275,8 @@ def test_score_prep_makes_primary_packets_and_second_ones_for_the_sample(canned)
     assert sorted(h.split()[1] for h in headings) == ["(primary)", "(primary)", "(second)"]
     for heading, prompt in prepped:
         packet = heading.split()[0]
-        assert (rd / "blind" / packet / "prompt.md").is_file()
-        assert str(rd / "blind" / packet) in prompt and "prompt.md" in prompt
+        assert (blind_root(rd) / packet / "prompt.md").is_file()
+        assert str(blind_root(rd) / packet) in prompt and "prompt.md" in prompt
     reloaded = Manifest.load(rd / "manifest.json")
     assert [e.second for e in reloaded.sessions] == [e.second for e in manifest.sessions]
     assert all("primary" in e.blind for e in reloaded.sessions)
@@ -286,7 +294,7 @@ def test_the_sample_is_drawn_once_and_kept(canned):
 def test_score_prep_again_returns_the_packets_not_yet_collected_without_rebuilding_them(canned):
     manifest, rd = canned
     first = score_prep(manifest, rd, task_root=TASK_ROOT)
-    packet = rd / "blind" / first[0][0].split()[0]
+    packet = blind_root(rd) / first[0][0].split()[0]
     (packet / "project" / "out").mkdir(exist_ok=True)
     (packet / "project" / "out" / "mine.png").write_text("a scorer's render")
     again = score_prep(manifest, rd, task_root=TASK_ROOT)
@@ -297,18 +305,43 @@ def test_score_prep_again_returns_the_packets_not_yet_collected_without_rebuildi
 def test_score_prep_makes_a_packet_again_when_its_directory_is_gone(canned):
     manifest, rd = canned
     first = score_prep(manifest, rd, task_root=TASK_ROOT)
-    packet = rd / "blind" / first[0][0].split()[0]
+    packet = blind_root(rd) / first[0][0].split()[0]
     shutil.rmtree(packet)
     again = score_prep(manifest, rd, task_root=TASK_ROOT)
     assert [h for h, _ in again] == [h for h, _ in first] and (packet / "prompt.md").is_file()
 
 
+def test_packets_live_outside_the_run(canned):
+    manifest, rd = canned
+    packet = make_one(manifest, rd)
+    assert packet.parent == blind_root(rd) == rd.parent.parent / "blind"
+    assert not (rd / "blind").exists()  # nothing of a packet is inside the run
+    assert manifest.run not in str(packet) and ARM not in str(packet)
+
+
+def test_score_prep_waits_until_no_session_is_before_gated_so_the_sample_is_the_whole_run(runs, checkout, task_root):
+    manifest, rd = canned_run(runs, checkout, task_root, attempts=4,
+                              states={"plate-1": "planned", "plate-2": "ran", "plate-3": FAILED, "plate-4": "prepared"})
+    manifest.entry("plate-3").failure = "it timed out"
+    with pytest.raises(HarnessError, match="until every session is gated, scored or failed.*plate-1, plate-2, plate-4"):
+        score_prep(manifest, rd, task_root=TASK_ROOT)
+    assert not any(e.second for e in manifest.sessions) and not blind_root(rd).exists()
+    for sid in ("plate-1", "plate-2", "plate-4"):  # gate the rest: the sample is drawn over all four sessions
+        manifest.entry(sid).state = "gated"
+    score_prep(manifest, rd, task_root=TASK_ROOT)
+    assert sum(e.second for e in manifest.sessions) == 1  # ceil(3 non-failed / 4)
+    assert not manifest.entry("plate-3").blind
+
+
 def test_score_prep_skips_sessions_by_manifest_state(runs, checkout, task_root):
     manifest, rd = canned_run(runs, checkout, task_root, attempts=4,
-                              states={"plate-1": "planned", "plate-2": "ran", "plate-3": FAILED, "plate-4": "scored"})
+                              states={"plate-3": FAILED, "plate-4": "scored", "plate-2": "ran"})
     manifest.entry("plate-3").failure = "it timed out"
-    assert score_prep(manifest, rd, task_root=TASK_ROOT) == []  # a gated session is all that is prepared
-    assert not (rd / "blind").exists()
+    manifest.entry("plate-1").second = True  # the sample has been drawn: later sessions are skipped, not refused
+    manifest.save_session(rd / "manifest.json", manifest.entry("plate-1"))
+    prepped = score_prep(manifest, rd, task_root=TASK_ROOT)
+    assert sorted(h.split()[1] for h, _ in prepped) == ["(primary)", "(second)"]  # plate-1 alone is `gated`
+    assert [e.id for e in manifest.sessions if e.blind] == ["plate-1"]
 
 
 def test_the_sample_does_not_count_failed_sessions(runs, checkout, task_root):
@@ -322,12 +355,14 @@ def test_the_sample_does_not_count_failed_sessions(runs, checkout, task_root):
 def test_score_prep_keys_on_the_manifest_not_on_stale_files(runs, checkout, task_root):
     """After `collect --force` a session's old verdicts stay on disk; it is `ran` until gated again."""
     manifest, rd = canned_run(runs, checkout, task_root, states={"plate-1": "ran"})
+    manifest.entry("plate-2").second = True  # the sample has been drawn
+    manifest.save_session(rd / "manifest.json", manifest.entry("plate-2"))
     sdir = session_dir(rd, "plate-1")
     (sdir / "verdicts").mkdir()
     (sdir / "verdicts" / "primary.json").write_text("not even json")
     prepped = score_prep(manifest, rd, task_root=TASK_ROOT)
     assert all(not h.startswith(blind_id(manifest.run, "plate-1", "primary")) for h, _ in prepped)
-    assert manifest.entry("plate-1").blind == {}
+    assert len(prepped) == 2 and manifest.entry("plate-1").blind == {}
 
 
 def test_score_collect_refuses_a_session_that_is_not_gated(canned, tmp_path):
@@ -350,12 +385,13 @@ def test_regating_a_session_clears_its_stale_scoring(runs, checkout, task_root, 
     score_prep(manifest, rd, task_root=TASK_ROOT)
     collect_verdict(manifest, rd, tmp_path, SESSION, "primary")
     collect_verdict(manifest, rd, tmp_path, SESSION, "second")  # one session: the sample is that session
-    packet = rd / "blind" / bid(manifest, SESSION, "primary")
+    packet = blind_root(rd) / bid(manifest, SESSION, "primary")
     assert manifest.entry(SESSION).state == "scored" and packet.is_dir()
     monkeypatch.setattr(gates, "gate_session", lambda *a, **k: {})
     assert gates.run_gates(manifest, rd, task_root=TASK_ROOT, session=SESSION, force=True) == [SESSION]
     sdir = session_dir(rd, SESSION)
     assert manifest.entry(SESSION).state == "gated" and manifest.entry(SESSION).blind == {}
+    assert manifest.entry(SESSION).gating == 1 and Manifest.load(rd / "manifest.json").entry(SESSION).gating == 1
     assert not (sdir / "verdicts").exists() and not (sdir / "rulings.json").exists() and not packet.exists()
     assert Manifest.load(rd / "manifest.json").entry(SESSION).blind == {}
     again = score_prep(manifest, rd, task_root=TASK_ROOT)  # it is scored from scratch
@@ -723,3 +759,21 @@ def test_a_refused_verdict_is_a_message_and_exit_one(sandbox, runs, checkout, ta
     assert cli.main(["rule", "--run", manifest.run, "--session", SESSION, "--item", "must/size",
                      "--verdict", "maybe", "--reason", "x"]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def test_a_scorer_working_on_a_stale_packet_cannot_be_collected_after_a_regate(runs, checkout, task_root, tmp_path,
+                                                                             monkeypatch):
+    manifest, rd = canned_run(runs, checkout, task_root, attempts=1)
+    score_prep(manifest, rd, task_root=TASK_ROOT)
+    old = bid(manifest, SESSION, "primary")
+    stale = save(tmp_path, "stale.json", verdict_for(old, "primary", items_of(rd, old)))
+    monkeypatch.setattr(gates, "gate_session", lambda *a, **k: {})
+    gates.run_gates(manifest, rd, task_root=TASK_ROOT, session=SESSION, force=True)
+    with pytest.raises(HarnessError, match=f"no packet '{old}'"):
+        score_collect(manifest, rd, old, stale)  # the packet is gone and its id is not the session's any more
+    score_prep(manifest, rd, task_root=TASK_ROOT)
+    new = bid(manifest, SESSION, "primary")
+    assert new != old and blind_id(manifest.run, SESSION, "primary", 1) == new
+    with pytest.raises(HarnessError, match="no packet"):
+        score_collect(manifest, rd, old, stale)
+    assert not (session_dir(rd, SESSION) / "verdicts").exists()

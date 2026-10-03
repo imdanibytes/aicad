@@ -184,6 +184,7 @@ def run_gates(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR,
         if manifest.entry(entry.id).state != chosen[entry.id]:
             continue
         clear_scoring(run_dir, entry)  # a re-gated session's verdicts, rulings and packets are stale
+        entry.gating += 1  # and a packet made for the old gating can never be collected against the new one
         gate_session(manifest, run_dir, entry, task_root=task_root)
         entry.state = "gated"
         manifest.save_session(run_dir / "manifest.json", entry)

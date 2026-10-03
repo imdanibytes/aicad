@@ -135,6 +135,37 @@ def test_the_flags_the_harness_supplies_are_refused(flag, expected):
         validate(bad, expected, scorer="primary")
 
 
+def one_args(args, saw="size (60mm"):
+    return edit(lambda d: item_of(d, "must/size").update(evidence=[{"args": args, "saw": saw}]))
+
+
+@pytest.mark.parametrize("flag", ["-o", "--override", "--override=width=120mm", "-owidth=120mm", "-o=width=120mm"])
+def test_an_override_is_refused_since_it_measures_a_variant_not_the_project(flag, expected):
+    args = ["measure", "parts/plate.py", "bbox(plate)", flag] + (["width=120mm"] if flag in ("-o", "--override") else [])
+    with pytest.raises(VerdictError, match="must/size: .*override"):
+        validate(one_args(args), expected, scorer="primary")
+
+
+@pytest.mark.parametrize("path", ["/other/parts/plate.py", "../other/parts/plate.py", "parts/../../x.py", "~/x.py",
+                                  "/etc/hosts"])
+def test_a_path_outside_the_project_is_refused_in_args(path, expected):
+    with pytest.raises(VerdictError, match="must/size: .*outside the project"):
+        validate(one_args(["measure", path, "1"]), expected, scorer="primary")
+
+
+def test_an_expression_that_merely_contains_slashes_or_dots_is_not_a_path(expected):
+    for fine in ("bbox(plate).size[0] / 2", "plate.holes[0].center", "1.5 * 2", "[0..2]"):
+        validate(one_args(["measure", "parts/plate.py", fine]), expected, scorer="primary")
+
+
+def test_a_test_takes_no_positional_argument(expected):
+    validate(one_args(["test"]), expected, scorer="primary")
+    validate(one_args(["test", "--determinism"]), expected, scorer="primary")
+    for args in (["test", "project"], ["test", "parts/plate.py"], ["test", "--determinism", "extra"]):
+        with pytest.raises(VerdictError, match=r"must/size: a test's 'args' is just \[\"test\"\]"):
+            validate(one_args(args), expected, scorer="primary")
+
+
 def test_a_file_must_be_relative_and_an_entry_must_be_one_kind(expected):
     for entry, fragment in (({"file": "/etc/passwd", "saw": "root"}, "relative"),
                             ({"file": "parts/plate.py", "args": ["build"], "saw": "ok"}, "not keys"),
@@ -189,6 +220,7 @@ def test_reproduces_exactly():
 def test_reproduces_ignores_whitespace_and_line_breaks():
     assert reproduces("size  (60mm,\n 40mm, 4mm)", "x size (60mm, 40mm,\n\n   4mm) y")
     assert reproduces("size (60mm,   40mm,\t4mm)", "size (60mm, 40mm, 4mm)")
+    assert reproduces("size(60mm,40mm,4mm)", "size (60mm, 40mm, 4mm)")  # punctuation is its own token
 
 
 def test_reproduces_numbers_within_a_millionth():
@@ -202,6 +234,43 @@ def test_reproduces_refuses_tokens_out_of_order_and_missing_ones():
     assert not reproduces("(40mm, 60mm)", "(60mm, 40mm)")
     assert not reproduces("size (60mm, 40mm, 4mm, 9mm)", "size (60mm, 40mm, 4mm)")
     assert not reproduces("width 60mm", "depth 60mm")
+
+
+BBOX = "bbox(plate) = min (-30mm, -20mm, 0mm)  max (30mm, 20mm, 4mm)  size (60mm, 40mm, 4mm)  at (0, 0, 2)"
+HOLE = "plate.holes[0].center = (-24mm, -14mm, 2mm)  at (-24, -14, 2)"
+VOLUME = "volume(plate) = 9427.97mm\u00b3  at (0, 0, 2)"
+QUERY = "  plate #6  cylinder  area 46.4956mm\u00b2  center (-24mm, -14mm, 2mm)  tags plate.holes.wall"
+
+
+@pytest.mark.parametrize("saw, output", [
+    ("60mm", BBOX), ("size (60mm, 40mm, 4mm)", BBOX), ("(60mm, 40mm, 4mm)", BBOX), ("40mm, 4mm)", BBOX),
+    ("min (-30mm, -20mm, 0mm)", BBOX), ("-30mm", BBOX), ("-24mm", HOLE), ("(-24mm, -14mm, 2mm)", HOLE),
+    ("center = (-24mm", HOLE), ("at (0, 0, 2)", BBOX), ("9427.97mm\u00b3", VOLUME), ("volume(plate) = 9427.97", VOLUME),
+    ("area 46.4956mm\u00b2", QUERY), ("cylinder area 46.4956mm\u00b2 center", QUERY),
+    ("tags plate.holes.wall", QUERY), ("60mm by 40mm", "the plate is 60mm by 40mm by 4mm"),
+    ("the holes are 6mm in from each edge", 'Assumed: the holes are 6mm in from each edge."""'),
+    ("edge.", 'from each edge."""'), ("inset: Length = 6 * mm", "    inset: Length = 6 * mm  # from each edge"),
+    ("4mm thick, PLA.", "Given: 60mm by 40mm, 4mm thick, PLA. Assumed"),
+])
+def test_natural_quotes_of_real_output_reproduce(saw, output):
+    assert reproduces(saw, output), (saw, output)
+
+
+@pytest.mark.parametrize("saw, output", [
+    ("-30mm", "(30mm, 20mm)"), ("30mm", "(-30mm, 20mm)"), ("30mm", BBOX.replace("(30mm", "(-30mm")),
+    ("-24mm", "(24mm, 14mm)"), ("(40mm, 60mm)", "(60mm, 40mm)"), ("size (60mm, 40mm, 5mm)", BBOX),
+    ("60.001mm", BBOX), ("9427mm\u00b3", VOLUME), ("9427.97mm", VOLUME), ("60 mm", "60 m"),
+    ("40mm 60mm", "size (60mm, 40mm"), ("mm", "60 cm"), ("x = 4", "x = 4.5"),
+])
+def test_what_is_not_there_does_not_reproduce(saw, output):
+    assert not reproduces(saw, output), (saw, output)
+
+
+def test_a_cubed_unit_is_one_word_and_a_sign_belongs_to_its_number():
+    from evals.verdicts import _TOKEN
+    assert _TOKEN.findall("9427.97mm\u00b3") == ["9427.97", "mm\u00b3"]
+    assert _TOKEN.findall("(-24mm, 2e-3)") == ["(", "-24", "mm", ",", "2e-3", ")"]
+    assert _TOKEN.findall("x-3 - 4") == ["x", "-3", "-", "4"]
 
 
 def test_reproduces_refuses_an_empty_saw():
@@ -259,6 +328,73 @@ def test_a_failing_command_records_its_exit_and_does_not_match(aicad, project):
     item = rerun(verdict, aicad, project)["items"][0]
     assert item["reproduced"] is False
     assert item["evidence"][0]["reran"]["exit"] not in (0, None)
+
+
+def test_a_real_measure_bbox_and_query_line_reproduces_a_piece_of_it(aicad, project):
+    cases = [(["measure", "parts/plate.py", "bbox(plate)"], "size (60mm, 40mm, 4mm)"),
+             (["measure", "parts/plate.py", "bbox(plate)"], "60mm"),
+             (["measure", "parts/plate.py", "plate.holes[0].center"], "(-24mm, -14mm, 2mm)"),
+             (["measure", "parts/plate.py", "volume(plate)"], "mm\u00b3"),
+             (["query", "parts/plate.py", "plate.holes"], "4 faces"),
+             (["query", "parts/plate.py", "plate.holes"], "center (24mm, 14mm, 2mm)")]
+    for args, saw in cases:
+        item = rerun(one([{"args": args, "saw": saw}]), aicad, project)["items"][0]
+        assert item["reproduced"] is True, (args, saw)
+
+
+def test_an_override_variant_would_reproduce_but_is_never_run(aicad, project, expected):
+    """The hole: `-o width=120mm` makes the output say 120mm. `validate` refuses it, so `rerun` never sees it."""
+    bad = edit(lambda d: item_of(d, "must/size").update(evidence=[{
+        "args": ["measure", "parts/plate.py", "bbox(plate)", "-o", "width=120mm"], "saw": "size (120mm, 40mm, 4mm)"}]))
+    with pytest.raises(VerdictError, match="override"):
+        validate(bad, expected, scorer="primary")
+    direct = rerun(one(bad["items"][2]["evidence"]), aicad, project)["items"][0]
+    assert direct["reproduced"] is True  # what the refusal protects against: the variant does print 120mm
+
+
+def test_a_measure_of_a_path_outside_the_project_is_refused_before_it_runs(expected):
+    bad = edit(lambda d: item_of(d, "must/size").update(evidence=[{
+        "args": ["measure", "/elsewhere/parts/plate.py", "bbox(plate)"], "saw": "size (60mm"}]))
+    with pytest.raises(VerdictError, match="outside the project"):
+        validate(bad, expected, scorer="primary")
+
+
+def test_a_saw_that_only_echoes_the_scorers_own_arguments_is_not_a_match(aicad, project):
+    # the error message quotes the expression back; the claim is the expression itself
+    entry = {"args": ["measure", "parts/plate.py", "no_such_thing"], "saw": "no_such_thing"}
+    assert rerun(one([entry]), aicad, project)["items"][0]["evidence"][0]["reran"]["matched"] is False
+    # the same claim about a number the model prints is a real match
+    entry = {"args": ["measure", "parts/plate.py", "bbox(plate)"], "saw": "bbox(plate) = min (-30mm"}
+    assert rerun(one([entry]), aicad, project)["items"][0]["evidence"][0]["reran"]["matched"] is True
+    # a literal expression is echoed too: "120mm wide" proves nothing about the plate
+    entry = {"args": ["measure", "parts/plate.py", "\"the plate is 120mm wide\""], "saw": "the plate is 120mm wide"}
+    assert rerun(one([entry]), aicad, project)["items"][0]["reproduced"] is False
+
+
+def test_a_build_that_fails_only_echoes_its_target_so_quoting_the_target_is_no_match(aicad, project):
+    echo = {"args": ["build", "parts/nothing.py"], "saw": "parts/nothing.py"}
+    assert rerun(one([echo], verdict="no"), aicad, project)["items"][0]["evidence"][0]["reran"] == {
+        "exit": 1, "matched": False}
+    cause = {"args": ["build", "parts/nothing.py"], "saw": "bad-target no such file"}  # what it says, not what was asked
+    assert rerun(one([cause], verdict="no"), aicad, project)["items"][0]["reproduced"] is True
+
+
+def test_a_measure_inspect_or_query_must_exit_zero_but_a_build_or_test_may_fail(aicad, project, tmp_path):
+    # a failing measure whose error text is quoted: the scorer saw an error, which shows no value
+    failing = {"args": ["measure", "parts/plate.py", "no_such_thing"], "saw": "unknown-path"}
+    done = rerun(one([failing]), aicad, project)["items"][0]["evidence"][0]["reran"]
+    assert done["exit"] == 1 and done["matched"] is False
+    broken = copy_project(tmp_path / "broken")
+    path = broken / "parts" / "plate.py"
+    path.write_text(path.read_text().replace("self.body = Box", 'raise RuntimeError("boom"); self.body = Box'))
+    for args in (["measure", "parts/plate.py", "bbox(plate)"], ["inspect", "parts/plate.py"],
+                 ["query", "parts/plate.py", "plate"]):
+        item = rerun(one([{"args": args, "saw": "RuntimeError: boom"}]), aicad, broken)["items"][0]
+        assert item["evidence"][0]["reran"]["exit"] != 0 and item["reproduced"] is False, args
+    # a build that fails is evidence of a no
+    item = rerun(one([{"args": ["build", "parts/plate.py"], "saw": "RuntimeError: boom"}], verdict="no"),
+                 aicad, broken)["items"][0]
+    assert item["evidence"][0]["reran"]["exit"] != 0 and item["reproduced"] is True
 
 
 def test_a_test_runs_with_the_project_last(aicad, project):

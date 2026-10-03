@@ -9,7 +9,8 @@ clears its verdicts, rulings and packets (`model.clear_scoring`), so a `gated` s
 
 On disk, per session: `sessions/<id>/verdicts/<scorer>.json` (the processed verdict: `reran` on each evidence
 entry, `reproduced` on each item) and `sessions/<id>/rulings.json` (a list of the controller's rulings); per
-run: `blind/<blind id>/`, the packets (gitignored)."""
+the packets live outside every run, in `evals/blind/<blind id>/` (`model.blind_root`, gitignored), so their paths
+name neither the run nor the arm."""
 import hashlib
 import json
 import math
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from evals import runner
 from evals.aicad import Aicad
-from evals.model import FAILED, HarnessError, Manifest, SessionEntry, session_dir
+from evals.model import FAILED, STATES, HarnessError, Manifest, SessionEntry, blind_root, session_dir
 from evals.tasks import TASKS_DIR, Task, TaskError, find_task
 from evals.verdicts import CLASSES, VerdictError, expected_items, rerun, validate
 
@@ -32,9 +33,12 @@ MIN_PAIRS = 3  # an item needs this many double-scored pairs to be held to MIN_R
 _COPY_SKIP_TOP = {"out", ".aicad"}
 
 
-def blind_id(run: str, session: str, scorer: str) -> str:
-    """The name a scorer sees instead of the session: stable, different for each scorer of one session."""
-    return "b" + hashlib.sha256(f"{run}:{session}:{scorer}".encode()).hexdigest()[:8]
+def blind_id(run: str, session: str, scorer: str, gating: int = 0) -> str:
+    """The name a scorer sees instead of the session: stable, different for each scorer of one session, and
+    for each gating of it (`gating` > 0 is part of the hash), so a verdict on a packet made for an earlier
+    gating can never be collected against the project as it was gated since."""
+    key = f"{run}:{session}:{scorer}" + (f":{gating}" if gating else "")
+    return "b" + hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
 def second_sample(ids: list[str], run: str) -> set[str]:
@@ -135,16 +139,17 @@ def _prompt(scorer: str, packet_id: str) -> str:
 
 def make_packet(manifest: Manifest, run_dir: Path, entry: SessionEntry, task: Task, scorer: str,
                 items: dict[str, str]) -> Path:
-    """Build `blind/<blind id>/` for one scorer of one session and record the blind id in the manifest. Nothing
+    """Build `evals/blind/<blind id>/` (outside the run) for one scorer of one session and record the blind id in the manifest. Nothing
     in it names the run, the arm or the session (the agent's report and the gates are scrubbed of paths and
     ids; the project is the artefact and is copied as it is). Returns the packet's directory."""
     if scorer not in SCORERS:
         raise HarnessError(f"unknown scorer {scorer!r} (scorers: {', '.join(SCORERS)})")
     run_dir = Path(run_dir)
     sdir = session_dir(run_dir, entry.id)
-    bid = blind_id(manifest.run, entry.id, scorer)
-    final = run_dir / "blind" / bid
-    tmp = run_dir / "blind" / f".{bid}.tmp"
+    bid = blind_id(manifest.run, entry.id, scorer, entry.gating)
+    root = blind_root(run_dir)
+    final = root / bid
+    tmp = root / f".{bid}.tmp"
     for stale in (tmp, final):
         shutil.rmtree(stale, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -172,9 +177,16 @@ def make_packet(manifest: Manifest, run_dir: Path, entry: SessionEntry, task: Ta
 
 
 def _draw_second(manifest: Manifest, run_dir: Path) -> None:
-    """Draw the second scorer's sample once, at the first `score-prep`: over every session that has not failed."""
+    """Draw the second scorer's sample once, at the first `score-prep`, over every session that has not failed.
+    It is drawn only when no session is before `gated`, so the sample is `ceil(n / 4)` of the whole run and the
+    same however the run was batched (a session still running or ungated would change n)."""
     if any(e.second for e in manifest.sessions):
         return
+    early = [e.id for e in manifest.sessions if e.state != FAILED and STATES.index(e.state) < STATES.index("gated")]
+    if early:
+        raise HarnessError(f"{manifest.run}: score-prep draws the second scorer's sample over the whole run, so it "
+                           f"waits until every session is gated, scored or failed; still before gated: "
+                           f"{', '.join(early)} (collect and gate them, or `collect --failed` the ones that died)")
     picked = second_sample([e.id for e in manifest.sessions if e.state != FAILED], manifest.run)
     for entry in manifest.sessions:
         if entry.id in picked:
@@ -207,13 +219,14 @@ def score_prep(manifest: Manifest, run_dir: Path, *, recheck: bool = False, task
         except TaskError as error:
             raise HarnessError(str(error)) from None
         if recheck:
-            jobs = [("recheck", pending_rechecks(run_dir, entry))] if pending_rechecks(run_dir, entry) else []
+            pending = pending_rechecks(run_dir, entry)
+            jobs = [("recheck", pending)] if pending else []
         else:
             jobs = [(s, None) for s in ("primary", "second") if (s == "primary" or entry.second)
                     and _verdict(run_dir, entry, s) is None]
         for scorer, wanted in jobs:
-            bid = blind_id(manifest.run, entry.id, scorer)
-            packet = run_dir / "blind" / bid
+            bid = blind_id(manifest.run, entry.id, scorer, entry.gating)
+            packet = blind_root(run_dir) / bid
             if not packet.is_dir() or entry.blind.get(scorer) != bid:
                 items = expected_items(task, _gates(run_dir, entry)["build"]["skills"])
                 if wanted is not None:
@@ -254,7 +267,7 @@ def score_collect(manifest: Manifest, run_dir: Path, packet: str, file: Path) ->
         data = json.loads(text)
     except ValueError as error:
         raise VerdictError(f"verdict: not JSON ({error})") from None
-    items_file = run_dir / "blind" / packet / "items.json"
+    items_file = blind_root(run_dir) / packet / "items.json"
     if not items_file.is_file():
         raise HarnessError(f"{items_file}: the packet is gone (score-prep makes it again after `gate --force`)")
     expected = _read_json(items_file, "the packet's items")["items"]
@@ -300,10 +313,12 @@ def waiting(run_dir: Path, entry: SessionEntry) -> list[str]:
         out.append("a primary scorer")
     if entry.second and _verdict(run_dir, entry, "second") is None:
         out.append("a second scorer")
-    if pending_rechecks(run_dir, entry):
-        out.append(f"a recheck of {', '.join(pending_rechecks(run_dir, entry))}")
-    if awaiting_rulings(run_dir, entry):
-        out.append(f"the controller's ruling on {', '.join(awaiting_rulings(run_dir, entry))}")
+    pending = pending_rechecks(run_dir, entry)
+    if pending:
+        out.append(f"a recheck of {', '.join(pending)}")
+    rulings = awaiting_rulings(run_dir, entry)
+    if rulings:
+        out.append(f"the controller's ruling on {', '.join(rulings)}")
     return out
 
 
@@ -381,7 +396,8 @@ def _rate(agree: int, total: int) -> float:
     return agree / total if total else 1.0
 
 
-def _short(rate_pair: tuple[int, int]) -> bool:
+def _meets(rate_pair: tuple[int, int]) -> bool:
+    """Whether `(agreed, compared)` reaches `MIN_RATE`."""
     agree, total = rate_pair
     return total > 0 and _rate(agree, total) >= MIN_RATE - 1e-12
 
@@ -398,10 +414,10 @@ class Agreement:
     def failing(self) -> list[str]:
         """What fell short of `MIN_RATE`: `overall`, a kind, or an item with at least `MIN_PAIRS` pairs."""
         out = []
-        if self.overall[1] and not _short(self.overall):
+        if self.overall[1] and not _meets(self.overall):
             out.append("overall")
-        out += [k for k, v in self.kinds.items() if v[1] and not _short(v)]
-        out += [k for k, v in self.items.items() if v[1] >= MIN_PAIRS and not _short(v)]
+        out += [k for k, v in self.kinds.items() if v[1] and not _meets(v)]
+        out += [k for k, v in self.items.items() if v[1] >= MIN_PAIRS and not _meets(v)]
         return out
 
     @property

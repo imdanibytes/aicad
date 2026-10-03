@@ -29,7 +29,7 @@ Your packet is the directory that holds this file. Below, `<packet>` means that 
 5. Render it into `<packet>/project/out/score/`: iso and front views, and a section through each joint, opening or seat that matters. Look at the images.
 6. Measure every number the reference names, on the model, with `<packet>/bin/aicad measure <main part> "<expression>" --root <packet>/project`. Use `inspect` and `query` to see what a part holds.
 
-Run aicad **only** as `<packet>/bin/aicad <command> ... --root <packet>/project` (for `test`, the project directory is the argument). Never `uv run aicad`.
+Run aicad **only** as `<packet>/bin/aicad <command> ... --root <packet>/project` (when you run `test` yourself, the project directory is its argument, as in step 4; in your evidence it is not, see below). Never `uv run aicad`.
 
 ## Judging
 
@@ -65,7 +65,13 @@ Every yes and every no carries at least one piece of evidence. An n/a carries no
     "saw": "(25.4mm, 38.1mm, 114.3mm)"}
    ```
 
-   `args` starts with `build`, `measure`, `inspect`, `query` or `test`, and holds the command's own arguments. **Leave out `--root`, `--json` and `--out`**: the harness adds the project's root, and reads the text output.
+   `args` starts with `build`, `measure`, `inspect`, `query` or `test`, and holds the command's own arguments. The harness adds the project: **leave out `--root`, `--json` and `--out`**, and for `test` give just `["test"]` (the harness adds the project directory):
+
+   ```json
+   {"args": ["test"], "saw": "1 part passed"}
+   ```
+
+   Evidence is about the project as it stands, so these are refused: an override (`-o`, `--override`), an absolute path, and any `..`. A `measure`, `inspect` or `query` that fails (a non-zero exit) shows nothing, so it is not evidence. A `build` or a `test` that fails may be: it shows a no. And a `saw` that is only your own arguments echoed back (an error message quoting your expression) counts for nothing.
 
 2. A quote from a project file, for what no command shows (a docstring's intake, a line of code):
 
@@ -75,10 +81,10 @@ Every yes and every no carries at least one piece of evidence. An n/a carries no
 
    `file` is relative to the project, with no `..`.
 
-**The harness re-runs every command and re-reads every file.** `saw` must appear in the output (or the file) as the same words and numbers in a row, with spaces and line breaks ignored and numbers equal to a millionth. So:
+**The harness re-runs every command and re-reads every file.** `saw` must appear in the output (or the file) as the same words, numbers and punctuation in a row, with spaces and line breaks ignored and numbers equal to a millionth. A word is a run of letters (`mm` is a word, so `60mm` is the number 60 and the word `mm`); a number keeps its sign (`-30mm` is not `30mm`); every other character stands alone. So you may quote a piece of a line, such as `60mm` from `size (60mm, 40mm, 4mm)`, but:
 - copy `saw` from what the command printed, or from the file, character for character; never from memory or from the report;
-- keep it short, and cut it at a space: a word is whatever lies between spaces (and numbers), so `edge.` and `edge."""` are different words;
-- never retype a number to a different precision "to be tidy".
+- keep the words in the order they were printed;
+- never retype a number to a different value or sign.
 
 An item whose evidence does not reproduce is marked unreproduced and rechecked by another scorer, and if that fails, the controller rules on it. Evidence that is not exact only costs everyone time.
 

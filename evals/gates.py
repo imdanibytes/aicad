@@ -12,30 +12,31 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from evals.aicad import Aicad
-from evals.model import STATES, HarnessError, Manifest, SessionEntry, session_dir
+from evals.aicad import Aicad, Completed, cause
+from evals.model import FAILED, STATES, HarnessError, Manifest, SessionEntry, session_dir
 from evals.tasks import TASKS_DIR, Task, TaskError, find_task
 
 GATES_FORMAT = 1
 _TIMEOUT = ["--timeout", "600"]  # the building commands' own limit; `Aicad`'s timeout is the backstop
 
 
-def _note(reply: dict | None) -> str:
-    """Why a gate had nothing to read: no reply at all, or the reply's own error."""
+def _note(reply: dict | None, done: Completed | None = None) -> str:
+    """Why a gate had nothing to read: no reply at all (with the call's exit code, a timeout's message and its
+    stderr tail), or the reply's own error."""
     if reply is None:
-        return "no JSON reply"
+        return "no JSON reply" + (f" ({cause(done)})" if done is not None else "")
     error = reply.get("error")
     if isinstance(error, dict):
         return f"{error.get('code', 'error')}: {error.get('message', '')}".strip()
     return "the reply has no diagnostics"
 
 
-def build_gate(reply: dict | None) -> dict:
+def build_gate(reply: dict | None, done: Completed | None = None) -> dict:
     """Passes with no unsuppressed error and no `deprecated` diagnostic; records the skills the build listed
     (for the scorer's Check items) and the checks' count."""
     if reply is None or "diagnostics" not in reply:
         return {"passed": False, "errors": 0, "deprecated": 0, "checks": 0, "failed_checks": 0, "skills": [],
-                "note": _note(reply)}
+                "note": _note(reply, done)}
     diagnostics = reply["diagnostics"]
     errors = sum(1 for d in diagnostics if d.get("level") == "error" and d.get("suppressed_reason") is None)
     deprecated = sum(1 for d in diagnostics if d.get("code") == "deprecated")
@@ -48,24 +49,27 @@ def build_gate(reply: dict | None) -> dict:
             "skills": skills}
 
 
-def tests_gate(reply: dict | None) -> dict:
-    return {"passed": bool(reply) and reply.get("ok") is True} | ({} if reply else {"note": _note(reply)})
+def tests_gate(reply: dict | None, done: Completed | None = None) -> dict:
+    return {"passed": bool(reply) and reply.get("ok") is True} | ({} if reply else {"note": _note(reply, done)})
 
 
-def export_gate(reply: dict | None) -> dict:
+def export_gate(reply: dict | None, done: Completed | None = None) -> dict:
     """Passes when the export reports no error and every file it lists exists."""
     files = [f.get("path") for f in (reply or {}).get("files", []) if isinstance(f, dict)]
     ok = bool(reply) and "error" not in reply and bool(files) and all(f and Path(f).is_file() for f in files)
     out = {"passed": ok, "files": files}
     if not ok:
-        out["note"] = _note(reply) if not reply or "error" in reply else "an exported file is missing"
+        out["note"] = _note(reply, done) if not reply or "error" in reply else "an exported file is missing"
     return out
 
 
-def determinism_gate(reply: dict | None) -> dict:
+def determinism_gate(reply: dict | None, done: Completed | None = None) -> dict:
     """Passes when `aicad test --determinism` is ok and no part has a determinism finding."""
     findings = sum(len(p.get("determinism") or []) for p in (reply or {}).get("parts", []))
-    return {"passed": bool(reply) and reply.get("ok") is True and findings == 0, "findings": findings}
+    out = {"passed": bool(reply) and reply.get("ok") is True and findings == 0, "findings": findings}
+    if not reply:
+        out["note"] = _note(reply, done)
+    return out
 
 
 def gate_project(project: Path, main: str, aicad: Aicad, out_dir: Path) -> dict:
@@ -74,11 +78,11 @@ def gate_project(project: Path, main: str, aicad: Aicad, out_dir: Path) -> dict:
     project, out_dir = Path(project), Path(out_dir)
     root = str(project)
     out_dir.mkdir(parents=True, exist_ok=True)
-    build = build_gate(aicad.json(["build", main, "--root", root, "--json", *_TIMEOUT]))
-    test = tests_gate(aicad.json(["test", root, "--json", *_TIMEOUT]))
-    export = export_gate(aicad.json(["export", main, "--format", "step", "--root", root, "--out", str(out_dir),
-                                     "--json", *_TIMEOUT]))
-    determinism = determinism_gate(aicad.json(["test", root, "--determinism", "--json", *_TIMEOUT]))
+    build = build_gate(*aicad.call(["build", main, "--root", root, "--json", *_TIMEOUT]))
+    test = tests_gate(*aicad.call(["test", root, "--json", *_TIMEOUT]))
+    export = export_gate(*aicad.call(["export", main, "--format", "step", "--root", root, "--out", str(out_dir),
+                                      "--json", *_TIMEOUT]))
+    determinism = determinism_gate(*aicad.call(["test", root, "--determinism", "--json", *_TIMEOUT]))
     return {"gates": GATES_FORMAT, "build": build, "test": test, "export": export, "determinism": determinism,
             "passed": all(g["passed"] for g in (build, test, export, determinism)), "keeps": {}, "strict": None}
 
@@ -101,9 +105,9 @@ def values_equal(a, b, tol: float = 0.01) -> bool:
 
 def _measure(aicad: Aicad, main: str, expr: str, root: Path):
     """The measured value, or `{"error": ...}` when the measure failed (or gave no reply)."""
-    reply = aicad.json(["measure", main, expr, "--root", str(root), "--json", *_TIMEOUT])
+    reply, done = aicad.call(["measure", main, expr, "--root", str(root), "--json", *_TIMEOUT])
     if reply is None:
-        return {"error": {"code": "no-reply", "message": "aicad printed no JSON reply"}}
+        return {"error": {"code": "no-reply", "message": f"aicad printed no JSON reply ({cause(done)})"}}
     if "value" in reply and "error" not in reply:
         return reply["value"]
     return {"error": reply.get("error") or {"code": "no-value", "message": "the reply holds no value"}}
@@ -153,14 +157,19 @@ def gate_session(manifest: Manifest, run_dir: Path, entry: SessionEntry, *, task
 def run_gates(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, session: str | None = None,
               force: bool = False) -> list[str]:
     """Gate every `ran` session (or `session`) and advance it to `gated`; return the ids gated. A session past
-    `ran` is skipped; `force` (one session) redoes it, and puts a session that was already scored back to
-    `gated` (its verdicts, if any, are stale: score it again)."""
+    `ran` is skipped, and so is a `failed` one; `force` (one session) redoes it, and puts a session that was
+    already scored back to `gated` (its verdicts, if any, are stale: score it again)."""
     run_dir = Path(run_dir)
     if force and session is None:
         raise HarnessError("gate --force redoes one session's gates: name it with --session")
     ran = STATES.index("ran")
     if session is not None:
         entry = manifest.entry(session)
+        if entry.state == FAILED:  # an agent that failed has no project to gate: it stays an unsuccessful session
+            if force:
+                raise HarnessError(f"session {session} failed ({entry.failure}): there is nothing to gate; "
+                                   f"`collect --force` redoes its collection")
+            return []
         if STATES.index(entry.state) < ran:
             raise HarnessError(f"session {session} is {entry.state}: collect its report before gating it")
         targets = [entry] if STATES.index(entry.state) == ran or force else []
@@ -170,6 +179,6 @@ def run_gates(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR,
     for entry in targets:
         gate_session(manifest, run_dir, entry, task_root=task_root)
         entry.state = "gated"
-        manifest.save(run_dir / "manifest.json")
+        manifest.save_session(run_dir / "manifest.json", entry)
         done.append(entry.id)
     return done

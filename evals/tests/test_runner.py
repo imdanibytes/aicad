@@ -12,9 +12,9 @@ from pathlib import Path
 import pytest
 
 from evals import __main__ as cli
-from evals import model, runner, tasks
+from evals import gates, model, runner, tasks
 from evals.adapters import ADAPTERS, Adapter, ClaudeCodeAdapter
-from evals.model import ARMS, REPO, STATES, HarnessError, Manifest, SessionEntry, run_dir, session_dir
+from evals.model import ALL_STATES, ARMS, FAILED, REPO, STATES, HarnessError, Manifest, SessionEntry, run_dir, session_dir
 
 from .conftest import PLATE_START
 
@@ -369,6 +369,122 @@ def test_collection_notes_say_what_is_missing_without_refusing(runs, checkout, t
     assert runner.collection_notes(rd, "plate_wider-1", tasks.find_task("modification/plate_wider", task_root)) == []
 
 
+def test_a_failed_session_is_recorded_with_its_cause(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", report="", tokens=0, tool_uses=3, wall_ms=1800000,
+                   failed="the agent timed out after 30 minutes")
+    sdir = session_dir(rd, "plate-1")
+    entry = manifest.entry("plate-1")
+    assert (entry.state, entry.failure) == (FAILED, "the agent timed out after 30 minutes")
+    assert json.loads((sdir / "usage.json").read_text()) == {
+        "tokens": 0, "tool_uses": 3, "wall_ms": 1800000, "failure": "the agent timed out after 30 minutes"}
+    assert not (sdir / "report.md").exists()
+    on_disk = Manifest.load(rd / "manifest.json").entry("plate-1")
+    assert (on_disk.state, on_disk.failure) == (FAILED, entry.failure)
+    assert runner.status(manifest) == {"prepared": 3, "failed": 1}
+    assert FAILED in ALL_STATES and FAILED not in STATES  # outside the progression
+
+
+def test_a_failed_cause_cannot_be_empty(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    with pytest.raises(HarnessError, match="cause"):
+        runner.collect(manifest, rd, "plate-1", failed="  ")
+    assert manifest.entry("plate-1").state == "prepared"
+
+
+def test_no_later_step_acts_on_a_failed_session(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", failed="crashed")
+    manifest.aicad = ["no-such-aicad-command"]  # a gate that ran would raise
+    assert gates.run_gates(manifest, rd, task_root=task_root) == []
+    assert gates.run_gates(manifest, rd, task_root=task_root, session="plate-1") == []
+    with pytest.raises(HarnessError, match="crashed"):
+        gates.run_gates(manifest, rd, task_root=task_root, session="plate-1", force=True)
+    assert runner.prepare(manifest, rd, task_root=task_root) == []
+    runner.collect(manifest, rd, "plate-1", report="late", tokens=1, tool_uses=1, wall_ms=1)  # not forced: no change
+    assert manifest.entry("plate-1").state == FAILED
+    assert not (session_dir(rd, "plate-1") / "gates.json").exists()
+
+
+def test_force_redoes_one_sessions_collection(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", report="first", tokens=1, tool_uses=1, wall_ms=1)
+    runner.collect(manifest, rd, "plate-1", report="second", tokens=2, tool_uses=2, wall_ms=2, force=True)
+    sdir = session_dir(rd, "plate-1")
+    assert (sdir / "report.md").read_text() == "second"
+    assert json.loads((sdir / "usage.json").read_text()) == {"tokens": 2, "tool_uses": 2, "wall_ms": 2}
+    assert manifest.entry("plate-1").state == "ran"
+
+    manifest.entry("plate-1").state = "scored"  # a later step: forcing puts it back to `ran`
+    runner.collect(manifest, rd, "plate-1", report="third", tokens=3, tool_uses=3, wall_ms=3, force=True)
+    assert manifest.entry("plate-1").state == "ran"
+    assert Manifest.load(rd / "manifest.json").entry("plate-1").state == "ran"
+
+    # a failed collection is redone as a good one, and the other way round
+    runner.collect(manifest, rd, "plate-1", failed="it died", force=True)
+    assert manifest.entry("plate-1").state == FAILED and not (sdir / "report.md").exists()
+    runner.collect(manifest, rd, "plate-1", report="recovered", tokens=4, tool_uses=4, wall_ms=4, force=True)
+    entry = manifest.entry("plate-1")
+    assert (entry.state, entry.failure) == ("ran", None)
+    assert "failure" not in json.loads((sdir / "usage.json").read_text())
+
+
+def test_forcing_a_planned_session_is_still_refused(runs, checkout, task_root):
+    manifest = plan_both(runs, checkout, task_root)
+    with pytest.raises(HarnessError, match="planned"):
+        runner.collect(manifest, run_dir(manifest.run, runs), "plate-1", report="x", force=True)
+
+
+def test_a_save_keeps_what_another_command_saved_meanwhile(runs, checkout, task_root):
+    """`gate` holds the manifest for a long time: a `collect` run in that time must not be reverted."""
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    path = rd / "manifest.json"
+    runner.collect(manifest, rd, "plate-1", report="r", tokens=1, tool_uses=1, wall_ms=1)
+    gating = Manifest.load(path)  # what a long `gate` holds
+    assert gating.entry("plate-2").state == "prepared"
+
+    other = Manifest.load(path)  # a `collect`, run in another process meanwhile
+    runner.collect(other, rd, "plate-2", report="r2", tokens=1, tool_uses=1, wall_ms=1)
+    runner.collect(other, rd, "plate_wider-1", failed="crashed")
+
+    gating.entry("plate-1").state = "gated"  # the gate finishes its session and saves it
+    gating.save_session(path, gating.entry("plate-1"))
+    disk = Manifest.load(path)
+    assert [(s.id, s.state, s.failure) for s in disk.sessions] == [
+        ("plate-1", "gated", None), ("plate-2", "ran", None), ("plate_wider-1", "failed", "crashed"),
+        ("plate_wider-2", "prepared", None)]
+    assert gating.entry("plate-2").state == "ran"  # and the holder sees it now
+
+
+def test_concurrent_saves_from_threads_lose_nothing(runs, checkout, task_root):
+    import threading
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    path = rd / "manifest.json"
+    errors = []
+
+    def work(session):
+        try:
+            mine = Manifest.load(path)
+            for _ in range(5):
+                entry = mine.entry(session)
+                entry.state = "ran"
+                mine.save_session(path, entry)
+                entry.state = "prepared"
+                mine.save_session(path, entry)
+            entry.state = "ran"
+            mine.save_session(path, entry)
+        except Exception as error:  # noqa: BLE001 - reported below
+            errors.append(error)
+
+    threads = [threading.Thread(target=work, args=(s.id,)) for s in manifest.sessions]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert errors == []
+    assert [s.state for s in Manifest.load(path).sessions] == ["ran"] * 4
+
+
 def test_a_run_resumes_from_its_manifest(runs, checkout, task_root):
     manifest = plan_both(runs, checkout, task_root)
     rd = run_dir(manifest.run, runs)
@@ -441,6 +557,35 @@ def test_the_commands_end_to_end(sandbox, checkout, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "prepared: 1" in out and "ran: 1" in out and "plate_wider-1" in out
     assert (sandbox / "2026-10-03-pilot" / "sessions" / "plate-1" / "report.md").read_text() == "# Report\n"
+
+
+def test_collect_failed_and_force_on_the_command_line(sandbox, checkout, tmp_path, capsys):
+    assert cli.main(["plan", "--set", "held-out,modification", "--arm", "pilot", "--attempts", "1",
+                     "--checkout", str(checkout), "--date", DATE]) == 0
+    assert cli.main(["prepare", "--run", "2026-10-03-pilot"]) == 0
+    capsys.readouterr()
+    run = ["--run", "2026-10-03-pilot"]
+    assert cli.main(["collect", *run, "--session", "plate-1", "--failed", "agent timed out"]) == 0  # no report needed
+    assert "FAILED: agent timed out" in capsys.readouterr().out
+    assert cli.main(["status", *run]) == 0
+    out = capsys.readouterr().out
+    assert "failed: 1" in out and "plate-1: agent timed out" in out
+    assert "plate-1 (" not in out.split("failed sessions")[0]  # not "still to do"
+
+    assert cli.main(["collect", *run, "--session", "plate_wider-1"]) == 1  # neither a report nor a failure
+    assert "--report" in capsys.readouterr().err
+    report = tmp_path / "r.md"
+    report.write_text("# first\n")
+    assert cli.main(["collect", *run, "--session", "plate_wider-1", "--report", str(report)]) == 1  # no usage
+    assert "--tokens" in capsys.readouterr().err
+    usage = ["--tokens", "1", "--tool-uses", "1", "--wall-ms", "1"]
+    assert cli.main(["collect", *run, "--session", "plate_wider-1", "--report", str(report), *usage]) == 0
+    report.write_text("# second\n")
+    assert cli.main(["collect", *run, "--session", "plate_wider-1", "--report", str(report), *usage]) == 0
+    assert "first collection stands" in capsys.readouterr().out.splitlines()[-1]
+    assert cli.main(["collect", *run, "--session", "plate_wider-1", "--report", str(report), *usage, "--force"]) == 0
+    sdir = sandbox / "2026-10-03-pilot" / "sessions" / "plate_wider-1"
+    assert (sdir / "report.md").read_text() == "# second\n"
 
 
 def test_a_harness_error_is_a_message_and_exit_one(sandbox, checkout, capsys):

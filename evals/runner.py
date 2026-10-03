@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 from evals.adapters import ADAPTERS
-from evals.model import (ARMS, REPO, RUNS, STATES, HarnessError, Manifest, SessionEntry, run_dir as _run_dir,
+from evals.model import (ALL_STATES, ARMS, FAILED, REPO, RUNS, STATES, HarnessError, Manifest, SessionEntry, run_dir as _run_dir,
                          session_dir)
 from evals.tasks import SETS, TASKS_DIR, Task, TaskError, find_task, load_set
 
@@ -191,33 +191,43 @@ def prepare(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, s
             "quiet": f"uv run --project {checkout} python {checkout}/tools/quiet.py"})
         (sdir / "brief.md").write_text(brief, encoding="utf-8")
         entry.state = "prepared"
-        manifest.save(run_dir / "manifest.json")
+        manifest.save_session(run_dir / "manifest.json", entry)
         prompts.append((entry.id, adapter.session_prompt(sdir / "brief.md", entry.id)))
     return prompts
 
 
 # -- collect ----------------------------------------------------------------------------------------------
 
-def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str, tokens: int, tool_uses: int,
-            wall_ms: int) -> None:
-    """Save a prepared session's returned report and usage, and advance it to `ran`. A session past `prepared`
-    keeps its first collection. `collection_notes` says what the session left missing."""
+def collect(manifest: Manifest, run_dir: Path, session: str, *, report: str = "", tokens: int = 0,
+            tool_uses: int = 0, wall_ms: int = 0, failed: str | None = None, force: bool = False) -> None:
+    """Save a prepared session's returned report and usage, and advance it to `ran`. `failed` is the cause when
+    the agent session itself failed (crashed, timed out, returned nothing): the session goes to the terminal
+    state `failed` with the cause in `usage.json` and the manifest, and no later step acts on it. A session past
+    `prepared` keeps its first collection; `force` redoes it (and puts a gated or scored session back to `ran`,
+    or to `failed`; its gates and verdicts are then stale). `collection_notes` says what the session left."""
     run_dir = Path(run_dir)
     entry = manifest.entry(session)
     if entry.state == "planned":
         raise HarnessError(f"session {session} is planned: prepare it before collecting its report")
-    if STATES.index(entry.state) > STATES.index("prepared"):
+    if entry.state != "prepared" and not force:
         return
+    if failed is not None and not failed.strip():
+        raise HarnessError("a failed session needs its cause: --failed \"<what went wrong>\"")
     for name, value in (("tokens", tokens), ("tool_uses", tool_uses), ("wall_ms", wall_ms)):
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise HarnessError(f"{name} must be a whole number, 0 or more; got {value!r}")
     sdir = session_dir(run_dir, session)
-    (sdir / "report.md").write_text(report, encoding="utf-8")
-    (sdir / "usage.json").write_text(
-        json.dumps({"tokens": tokens, "tool_uses": tool_uses, "wall_ms": wall_ms}, indent=2) + "\n",
-        encoding="utf-8")
-    entry.state = "ran"
-    manifest.save(run_dir / "manifest.json")
+    if report.strip() or failed is None:
+        (sdir / "report.md").write_text(report, encoding="utf-8")
+    else:  # a failed session with no report: no stale one from an earlier collection
+        (sdir / "report.md").unlink(missing_ok=True)
+    usage = {"tokens": tokens, "tool_uses": tool_uses, "wall_ms": wall_ms}
+    if failed is not None:
+        usage["failure"] = failed.strip()
+    (sdir / "usage.json").write_text(json.dumps(usage, indent=2) + "\n", encoding="utf-8")
+    entry.state = FAILED if failed is not None else "ran"
+    entry.failure = failed.strip() if failed is not None else None
+    manifest.save_session(run_dir / "manifest.json", entry)
 
 
 def collection_notes(run_dir: Path, session: str, task: Task) -> list[str]:
@@ -234,6 +244,6 @@ def collection_notes(run_dir: Path, session: str, task: Task) -> list[str]:
 
 
 def status(manifest: Manifest) -> dict[str, int]:
-    """The number of sessions in each state (states with none are left out)."""
-    counts = {state: sum(1 for e in manifest.sessions if e.state == state) for state in STATES}
+    """The number of sessions in each state (states with none are left out; `failed` last)."""
+    counts = {state: sum(1 for e in manifest.sessions if e.state == state) for state in ALL_STATES}
     return {state: n for state, n in counts.items() if n}

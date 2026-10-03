@@ -3,16 +3,34 @@
 A run is `evals/runs/<date>-<arm>/`; its `manifest.json` is the record of what was meant to run, and the
 state of every session in it. Each command acts on the sessions in the state before its own and saves the
 manifest as it goes, so a run resumes from the file alone."""
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RUNS = REPO / "evals" / "runs"
 STATES = ("planned", "prepared", "ran", "gated", "scored")
+# A session whose agent crashed, timed out or returned nothing (`collect --failed CAUSE`): terminal, outside the
+# progression above. No later step (gate, scoring, metrics) acts on it; it counts as an unsuccessful session,
+# and its cause is in the manifest (`SessionEntry.failure`) and its `usage.json`.
+FAILED = "failed"
+ALL_STATES = STATES + (FAILED,)
 ARMS = ("pilot", "baseline", "review", "strict", "reviewer", "combined")
 MANIFEST_FORMAT = 1
+
+
+@contextmanager
+def _locked(directory: Path):
+    """An exclusive lock on a run's directory (released on close): two commands never write the manifest at once."""
+    fd = os.open(directory, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 class HarnessError(Exception):
@@ -28,6 +46,7 @@ class SessionEntry:
     state: str = "planned"
     second: bool = False  # picked for the second scorer's sample (Task 3)
     blind: dict[str, str] = field(default_factory=dict)  # scorer name -> the session's blind id (Task 3)
+    failure: str | None = None  # why the session failed (state `failed`), else None
 
 
 @dataclass
@@ -68,13 +87,42 @@ class Manifest:
             raise HarnessError(f"{path}: the manifest is malformed ({error})") from None
 
     def save(self, path: Path) -> None:
-        """Write the manifest whole and atomically: a crash leaves the old file or the new, never half."""
+        """Write the whole manifest, atomically: a crash leaves the old file or the new, never half. For a new
+        run; a command that changes one session saves with `save_session`."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        with _locked(path.parent):
+            self._write(path)
+
+    def _write(self, path: Path) -> None:
         body = {"manifest": MANIFEST_FORMAT, **asdict(self)}
-        tmp = path.with_name(path.name + ".tmp")
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
+
+    def save_session(self, path: Path, entry: SessionEntry) -> None:
+        """Save one session's change without reverting anyone else's: under a lock, reload the manifest from
+        disk, put `entry` into it, write it back, and bring the other sessions in memory up to date. A `collect`
+        run during a long `gate` is kept, though `gate` holds an older copy."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with _locked(path.parent):
+            disk = Manifest.load(path) if path.exists() else self
+            if disk is not self:
+                mine = SessionEntry(**asdict(entry))
+                for i, other in enumerate(disk.sessions):
+                    if other.id == entry.id:
+                        disk.sessions[i] = mine
+                        break
+                else:
+                    disk.sessions.append(mine)
+                for held in self.sessions:  # what others changed, in memory
+                    if held.id != entry.id:
+                        for other in disk.sessions:
+                            if other.id == held.id:
+                                held.state, held.second, held.blind = other.state, other.second, other.blind
+                                held.failure = other.failure
+            disk._write(path)
 
     def entry(self, id: str) -> SessionEntry:
         for entry in self.sessions:

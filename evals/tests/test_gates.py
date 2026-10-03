@@ -1,12 +1,15 @@
 """Gates the harness re-runs with a session's own checkout; keeps measured before and after. The aicad
 command is the test's own interpreter running `aicad.cli.main`; the project is the fixture `start/`."""
 import json
+import os
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from evals import gates, runner, tasks
-from evals.aicad import Aicad
+from evals.aicad import Aicad, Completed, cause
 from evals.gates import GATES_FORMAT, gate_project, gate_session, measure_keeps, run_gates, values_equal
 from evals.model import HarnessError, Manifest, run_dir, session_dir
 
@@ -102,6 +105,72 @@ def test_a_determinism_finding_fails_that_gate():
     assert found["passed"] is False and found["findings"] == 1
     assert gates.determinism_gate({"ok": False, "parts": []})["passed"] is False
     assert gates.determinism_gate(None)["passed"] is False
+
+
+# -- a call with no reply keeps its cause -----------------------------------------------------------------
+
+def stub(done: Completed) -> Aicad:
+    """An `Aicad` whose every call ends as `done` (a timeout, a crash)."""
+    class Stub(Aicad):
+        def run(self, args, *, timeout=1800):
+            return done
+    return Stub(["stub"])
+
+
+def test_a_timed_out_call_is_recorded_with_its_cause(tmp_path):
+    done = Completed(124, "", "building...\ntimed out after 5s")
+    result = gate_project(tmp_path, PLATE, stub(done), tmp_path / "export")
+    assert result["passed"] is False
+    for name in ("build", "test", "export", "determinism"):
+        note = result[name]["note"]
+        assert "no JSON reply" in note and "exit 124" in note and "timed out after 5s" in note, name
+
+
+def test_a_crashed_call_is_recorded_with_its_exit_code_and_stderr(tmp_path):
+    done = Completed(139, "", "Traceback (most recent call last):\n  File x\nSegmentation fault")
+    result = gate_project(tmp_path, PLATE, stub(done), tmp_path / "export")
+    assert result["passed"] is False
+    for name in ("build", "test", "export", "determinism"):
+        assert "exit 139" in result[name]["note"] and "Segmentation fault" in result[name]["note"], name
+
+
+def test_a_call_that_printed_no_json_keeps_its_cause_in_a_keep_too(tmp_path, plate_task):
+    done = Completed(1, "not json\n", "boom: the aicad crashed")
+    keeps = measure_keeps(plate_task, tmp_path, stub(done))
+    for keep in keeps.values():
+        assert keep["equal"] is None
+        assert keep["after"]["error"]["code"] == "no-reply"
+        assert "exit 1" in keep["after"]["error"]["message"] and "the aicad crashed" in keep["after"]["error"]["message"]
+
+
+def test_cause_keeps_the_tail_of_a_long_stderr():
+    text = cause(Completed(2, "", "x" * 1000 + "THE END"), limit=50)
+    assert text.startswith("exit 2: ...") and text.endswith("THE END") and len(text) < 80
+    assert cause(Completed(3, "", "")) == "exit 3"
+
+
+def test_call_returns_the_reply_and_what_the_process_did():
+    reply, done = Aicad([sys.executable, "-c", "print('noise'); print('{\"ok\": true}')"]).call([])
+    assert reply == {"ok": True} and done.code == 0
+    reply, done = Aicad([sys.executable, "-c", "print('[1]')"]).call([])
+    assert reply is None and done.stdout.strip() == "[1]"
+
+
+def test_a_real_timeout_says_so_and_kills_what_the_call_started(tmp_path):
+    pidfile = tmp_path / "pid"
+    script = f"sleep 60 & echo $! > {pidfile}; wait"
+    done = Aicad(["sh", "-c", script]).run([], timeout=1)
+    assert done.code == 124 and "timed out after 1s" in done.stderr
+    pid = int(pidfile.read_text())
+    for _ in range(50):  # the kill is a signal: give the process a moment to go
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)  # ours (started by this test); do not leave it
+        pytest.fail("the call's background process survived the timeout")
 
 
 # -- keeps ------------------------------------------------------------------------------------------------

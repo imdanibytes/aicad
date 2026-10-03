@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from evals import gates, model, runner, tasks
-from evals.model import STATES, HarnessError, Manifest
+from evals.model import ALL_STATES, FAILED, STATES, HarnessError, Manifest
 
 
 def _csv(text: str) -> list[str]:
@@ -36,7 +36,7 @@ def _plan(args) -> int:
 
 def _counts(manifest: Manifest) -> str:
     counts = runner.status(manifest)
-    return ", ".join(f"{state}: {counts[state]}" for state in STATES if state in counts) or "no sessions"
+    return ", ".join(f"{state}: {counts[state]}" for state in ALL_STATES if state in counts) or "no sessions"
 
 
 def _prepare(args) -> int:
@@ -53,20 +53,30 @@ def _prepare(args) -> int:
 def _collect(args) -> int:
     manifest, rd = _load(args.run)
     entry = manifest.entry(args.session)
-    try:
-        report = Path(args.report).read_text(encoding="utf-8")
-    except OSError as error:
-        raise HarnessError(f"{args.report}: cannot read the report ({error.strerror})") from None
-    before = entry.state
-    runner.collect(manifest, rd, args.session, report=report, tokens=args.tokens, tool_uses=args.tool_uses,
-                   wall_ms=args.wall_ms)
-    if before != entry.state:
-        print(f"collected {args.session}: {args.tokens} tokens, {args.tool_uses} tool uses, {args.wall_ms}ms")
+    report = ""
+    if args.report is not None:
+        try:
+            report = Path(args.report).read_text(encoding="utf-8")
+        except OSError as error:
+            raise HarnessError(f"{args.report}: cannot read the report ({error.strerror})") from None
+    elif args.failed is None:
+        raise HarnessError("collect needs --report FILE (or --failed CAUSE for a session that failed)")
+    usage = (args.tokens, args.tool_uses, args.wall_ms)
+    if args.failed is None and any(v is None for v in usage):
+        raise HarnessError("collect needs --tokens, --tool-uses and --wall-ms (from the Agent result)")
+    tokens, tool_uses, wall_ms = (0 if v is None else v for v in usage)
+    redo = args.force or entry.state == "prepared"
+    runner.collect(manifest, rd, args.session, report=report, tokens=tokens, tool_uses=tool_uses, wall_ms=wall_ms,
+                   failed=args.failed, force=args.force)
+    if not redo:
+        print(f"{args.session} is already {entry.state}: its first collection stands (--force redoes it)")
+    elif entry.state == FAILED:
+        print(f"collected {args.session} as FAILED: {entry.failure}")
+    else:
+        print(f"collected {args.session}: {tokens} tokens, {tool_uses} tool uses, {wall_ms}ms")
         task = tasks.find_task(entry.task, tasks.TASKS_DIR)
         for note in runner.collection_notes(rd, args.session, task):
             print(f"note: {note}")
-    else:
-        print(f"{args.session} is already {entry.state}: its first collection stands")
     return 0
 
 
@@ -96,11 +106,18 @@ def _status(args) -> int:
     counts = runner.status(manifest)
     for state in STATES:
         print(f"  {state}: {counts.get(state, 0)}")
-    todo = [e for e in manifest.sessions if e.state != "scored"]
+    if FAILED in counts:
+        print(f"  {FAILED}: {counts[FAILED]}")
+    todo = [e for e in manifest.sessions if e.state not in ("scored", FAILED)]
     if todo:
         print("still to do:")
         for entry in todo:
             print(f"  {entry.id} ({entry.state})")
+    failures = [e for e in manifest.sessions if e.state == FAILED]
+    if failures:
+        print("failed sessions (unsuccessful; no later step acts on them):")
+        for entry in failures:
+            print(f"  {entry.id}: {entry.failure}")
     return 0
 
 
@@ -127,10 +144,14 @@ def build_parser() -> argparse.ArgumentParser:
     collect = sub.add_parser("collect", help="save a session's returned report and usage")
     collect.add_argument("--run", required=True)
     collect.add_argument("--session", required=True)
-    collect.add_argument("--report", required=True, metavar="FILE", help="the agent's final message, saved to a file")
-    collect.add_argument("--tokens", required=True, type=int)
-    collect.add_argument("--tool-uses", required=True, type=int)
-    collect.add_argument("--wall-ms", required=True, type=int)
+    collect.add_argument("--report", metavar="FILE", help="the agent's final message, saved to a file")
+    collect.add_argument("--tokens", type=int)
+    collect.add_argument("--tool-uses", type=int)
+    collect.add_argument("--wall-ms", type=int)
+    collect.add_argument("--failed", metavar="CAUSE",
+                        help="the agent session itself failed (crashed, timed out, returned nothing): record "
+                             "the cause; the session is terminal and counts as unsuccessful")
+    collect.add_argument("--force", action="store_true", help="redo one session's collection")
     collect.set_defaults(handler=_collect)
 
     gate = sub.add_parser("gate", help="re-run the gates on each collected session")

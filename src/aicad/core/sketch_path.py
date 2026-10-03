@@ -23,6 +23,11 @@ and `mirror()` return the `Sketch` (kind `"path"`).
   through any sweep short of a full turn; `p` is projected onto that
   circle (along the ray from `c`), and may be off it by at most 0.01mm; further
   is `invalid-sketch` naming the point meant (M2 decision, 2026-10-01, M2c Task 1).
+  With `center=` the default is counterclockwise (u towards v, seen from n),
+  so the arc is the long one when the way you mean is clockwise: from
+  (10, 0) to (0, 10) about the origin it is the quarter turn, but from
+  (0, 10) to (10, 0) it is three quarters; pass `ccw=False` for the quarter.
+  `radius=` is always the minor arc, `ccw=` only choosing its side.
 - `tangent_arc_to(p)` draws the arc to `p` tangent to the segment before.
 - `fillet(r)` rounds the corner at the current point, between the segment
   before and the one after (the closing line, or segment 0 when the path
@@ -273,7 +278,10 @@ class SketchPath:
         clockwise with `ccw=False`; or the arc `through` a point; or the arc
         about `center` (`centre=` is the same argument), of the radius from
         the current point to it, turning counterclockwise (`ccw=False`:
-        clockwise) through any sweep short of a full turn. With `center=`,
+        clockwise) through any sweep short of a full turn: counterclockwise
+        is the default, so an arc you mean clockwise about the centre (an
+        inside curve) comes out the long way round unless you pass
+        `ccw=False`. With `center=`,
         `p` only needs to lie on that circle: the arc ends where the circle
         meets the ray from the centre through `p`, which may move `p` by at
         most 0.01mm; further is `invalid-sketch`."""

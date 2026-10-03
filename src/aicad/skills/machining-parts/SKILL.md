@@ -50,7 +50,10 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
    vice grips, and the datum face every depth is measured from (a plate's
    underside; a pillow block's base, parallel to its bore, its shaft height
    stated). Model the part so every feature is cut from those faces (`.end`
-   of a plate is the top).
+   of a plate is the top). Write them as a setups paragraph in the
+   docstring, one entry per setup: the faces clamped, the datum, the
+   features cut, and why none is cut through a clamped face (a worked
+   pillow block is in `resources/decisions.md`, "A setups paragraph").
 2. **Milled or turned.** A prismatic part is an `Extrude` of its outline,
    then cuts; a round part is a `Revolve` of its half-section, so its
    steps, chamfers and grooves are one profile.

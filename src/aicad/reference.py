@@ -173,7 +173,9 @@ _KEY_NOTES = {
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
              "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or "
-             ".arc_to(p, center=c), "
+             ".arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the "
+             "long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes "
+             "the short arc, ccw= picks its side), "
              '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
              "sketch origin"),
 }
@@ -397,6 +399,17 @@ def frames_text() -> str:
     offset, _, frame, axial = _datums()
     return "\n".join([
         "aicad frames: how u, v and n are chosen", "",
+        "Where a face's (u, v) starts",
+        "  a face's frame is at the centroid of the face's area: offset=(0, 0) is that point, not the middle of the "
+        "part or of the outline. On a rectangle it is the middle; on any other face it is not",
+        "  e.g. an L-shaped plate of 100 x 60mm with arms 20mm wide: its end face's centroid is (38.6, 18.6)mm, "
+        "11.4mm each way from the bounding box's middle (50, 30); a notch, one rounded corner or a hole off to one "
+        "side shifts it the same way, so .on(plate.body.end, offset=(40*mm, 10*mm)) lands 40mm and 10mm from there, "
+        "not from the corner",
+        "  so for a feature at a place on such a face: measure the face's centre first (aicad measure "
+        "plate.body.end.center) and offset from it, or put a Datum.frame(at=(x, y, z), normal=\"+z\") at the "
+        "point you know (a corner, the outline's middle) and place .on() that",
+        "",
         "Directions",
         '  "+x" ... "-z" are the node\'s own axes (a part\'s or an assembly\'s); a general direction is (x, y, z) '
         "in them",

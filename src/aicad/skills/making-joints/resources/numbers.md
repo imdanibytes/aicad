@@ -19,7 +19,7 @@ sources are listed at the end. The guide is the M2c woodwork-casework guide.
 | a sliding lid's finger notch | no deeper than about half the lid's thickness, typical | woodworking practice (no research source; check your lid) |
 | butt hinges | set in from each end by about the hinge's length; the leaf's mortise as deep as the leaf is thick, open through the back's outside face; one leaf in the back's top edge, one in the lid's underside, typical | woodworking practice (no research source); `wood.butt_hinge` |
 | a butt hinge's leaf | no wider than the edge it goes in, from the knuckle's centre (a 12mm edge: a 12mm leaf, its mortise 10mm in); a narrow 50mm hinge has 12mm leaves, 1.5mm thick, a 4mm knuckle, typical | woodworking practice (no research source); `wood.butt_hinge`'s defaults |
-| a loaded carcass bottom | in a dado, the sides 10 to 20mm past it (a skirt or plinth), typical | woodworking practice (no research source) |
+| a loaded carcass bottom | in a dado, the sides at least 10mm past it (a skirt or plinth; a taller one only adds material under the housing), typical | woodworking practice (no research source) |
 | a piano hinge | for a lid wider than about 600mm, or one that must not twist, typical | woodworking practice (no research source) |
 | a solid-wood bottom wider than 300mm | floats in its groove with room to expand, typical | research §1 (FineWoodworking forum) |
 | sliding-lid groove | about 3mm by 3mm (1/8 in), cut slightly deeper than the tongue, typical | research §1 (single source: Woodsmith) |

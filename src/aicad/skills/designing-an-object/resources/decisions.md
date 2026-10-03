@@ -30,7 +30,12 @@ the conventional design.
 | the cheaper option leaves out a convention (a brace, a groove, a joint) | the conventional one, unless the user asked for cheap and you say so |
 
 When options differ in structure, build both and compare them (a render
-each, `aicad measure` of mass and size) before choosing.
+each, `aicad measure` of mass and size) before choosing. `-o` in `aicad
+compare` overrides only `Length` and `Angle` params (and a catalog type by
+name): a structural option (`-o corner=finger`) is `unknown-param`. Write it
+as a subclass in a second file (`class Fingered(Box): corner = "finger"`) and
+pass both files to `compare`. An option that cannot build stays out of
+`parts/`, since `aicad test` builds every file there.
 
 ## What counts as evidence
 

@@ -15,7 +15,7 @@ beginner's model, however well it builds.
 - [ ] corner-joint: Every corner of a box or carcass is a named kit joint other than a plain butt (finger_joint, rebate, mitre, or one written out); a wood.butt carries a reason.
 - [ ] plywood-corner: In plywood, each corner is a rebate (or a lock mitre) unless the kit call's reason says why not.
 - [ ] bottom-groove: A box's or drawer's bottom sits in a groove in all four walls (wood.groove on each), and is not glued.
-- [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support; a carcass bottom that carries the load (the lowest jar or book shelf) is a fixed shelf: in a dado, the sides running 10 to 20mm past it (a skirt or plinth), never in an end rebate (a rebate at the sides' ends is for a top, or a bottom that carries nothing).
+- [ ] shelf-housed: Every fixed shelf sits in a dado in each side (wood.dado) or on a named support; a carcass bottom that carries the load (the lowest jar or book shelf) is a fixed shelf: in a dado, the sides running at least 10mm past it (a skirt or plinth, typical), never in an end rebate (a rebate at the sides' ends is for a top, or a bottom that carries nothing).
 - [ ] back-rebated: A carcass back sits in rebates (wood.rebate) or a groove in the sides.
 - [ ] depth-limit: No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error.
 - [ ] sliding-lid: For a sliding lid: it runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove, measured: a gap() from each of the lid's faces to a grooved wall's inside face (0.1 to 0.25mm each), not constant arithmetic. Not applicable to a hinged lid, or without a lid.
@@ -32,7 +32,7 @@ beginner's model, however well it builds.
 | a corner in plywood | rebate (a finger jig tears the veneer) | `wood.rebate(...)` |
 | a box or drawer bottom | groove in all four walls, unglued | `wood.groove(wall, bottom)` per wall |
 | a fixed shelf in a side | dado (housing) | `wood.dado(side, shelf)` |
-| a carcass bottom that carries the load (a rack's lowest shelf) | a fixed shelf: dado, the sides 10 to 20mm past it (a skirt or plinth) | `wood.dado(side, bottom)` |
+| a carcass bottom that carries the load (a rack's lowest shelf) | a fixed shelf: dado, the sides at least 10mm past it (a skirt or plinth, typical) | `wood.dado(side, bottom)` |
 | a carcass back | rebate on the sides' back edges | `wood.rebate(side, back)` |
 | a front rail flush with a side's front edge (a spice rack's bar), a quarter to a third of the item's height | rebate on the side's front edge; set back from it, a dado | `wood.rebate(side, rail)` / `wood.dado(side, rail)` |
 | a carcass top flush with the sides (or a bottom that carries nothing) | rebate across each side's end | `wood.rebate(side, top)` |

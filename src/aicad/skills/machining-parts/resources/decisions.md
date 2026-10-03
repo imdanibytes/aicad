@@ -45,6 +45,29 @@ flange's or a motor face's sizes are `working-to-a-standard`.
   param (the base to the bore's centre). Its base slots run across the
   shaft (Holes and threads, below).
 
+### A setups paragraph, worked
+
+A pillow block for a 12mm shaft, milled from 25mm aluminium plate (base
+60mm wide and 10mm thick, shaft height 25mm). Write the paragraph in the
+docstring, one entry per setup: what is clamped, the datum, what is cut.
+
+> Setups. **1**: the plate lies flat on parallels set clear of the bore and
+> the profile, gripped by its two long sides in the vice (a 5mm margin each
+> side, outside the profile); datum the plate's underside; cutter down from
+> the top face for the profile, all round except two 5mm tabs, and the 12mm
+> bore, through. **2**: the block stands on its base in the vice, gripped by
+> its two flat faces (the plate's top and underside); datum the base's
+> underside, the shaft height measured up from it; cutter down for the two
+> 6.5mm slots through the base. No feature is cut through a clamped face:
+> in 1 the jaws hold the margin that the profile leaves out, in 2 they hold
+> the flat faces and the slots lie in the base's top, at least 5mm in from
+> them; the bore opens in those faces but was cut in 1, before they were
+> gripped.
+
+Check it the way a machinist would: for each setup, the faces the jaws or
+clamps touch carry no feature cut in that setup, and the cutter reaches every
+feature of that setup from above.
+
 ## Inside corners and pockets
 
 - Every **vertical inside corner** keeps the cutter's radius. Draw it about

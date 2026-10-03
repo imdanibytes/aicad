@@ -44,7 +44,12 @@ published standard (no build can tell, so none lists it).
 2. **Options.** Name two or more ways to make it (a different structure, joint
    or process), pick one, say why in the docstring. When two structures are
    both plausible, model each (two part files, or one file under different
-   `-o` overrides when only sizes change) and compare them:
+   `-o` overrides when only sizes change) and compare them. `-o` overrides
+   only a `Length` or `Angle` param (or a catalog type, `-o bolt=M4`); a
+   plain attribute (`-o corner=finger`) is `unknown-param`, and a feature
+   sized to nothing is `no-effect`. A different structure is a subclass in
+   a second file passed to `compare`; keep an option that cannot build out
+   of `parts/`, since `aicad test` builds every file there:
    `aicad compare parts/box.py --option "rebated parts/box_rebated.py"`
    builds both and writes one sheet: the renders side by side, size, mass,
    part count, which checks and lints pass, and what differs (parts, params,
@@ -97,7 +102,8 @@ More in `resources/sounds-like.md`.
 - `aicad measure FILE "distance(a, b)"`, `"bbox(part)"`, `"mass(part)"`.
 - `aicad render FILE --views iso,front` and `--section xz:0`.
 - `aicad compare A.py B.py`, or `--option "thick FILE -o wall=3mm"`: options
-  side by side, with their numbers and differences.
+  side by side, with their numbers and differences (`-o` takes Length and
+  Angle params only; a structural option is a second file).
 - `self.allow("code", reason="...", on=self.port_name)` covers one port only;
   a genuine misfire only, never a fix.
 

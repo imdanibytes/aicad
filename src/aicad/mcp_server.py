@@ -514,7 +514,8 @@ class AicadTools:
             root: Root = None, out: Out = None, debug: Debug = False) -> CallToolResult:
         """Build two or more design options and compare them on one sheet: use it to choose between structural
         options (a finger joint or a rebate, a bracket or a cleat), separate files or one file under different
-        overrides. Each option is built and its iso view rendered, all at one scale.
+        overrides. An override changes only a Length or Angle param (or a catalog type, by name): a different
+        structure is a subclass in a second file, and an option that cannot build stays out of `parts/`. Each option is built and its iso view rendered, all at one scale.
 
         Returns a table (`option  status  size  mass  parts  checks  lints`: size and mass of the root, the
         part count without tools, checks passed of total, lint counts and `allowed ×n`), each option's errors and

@@ -51,8 +51,9 @@ frames) and the woodwork-casework guide (M2c), which these rules replace.
 - Have at least one fixed shelf in a tall unit (it braces the case).
 - **A carcass bottom that carries the load is a fixed shelf** (a spice
   rack's or a bookcase's lowest shelf): it sits in a **dado** across each
-  side, the sides running 10 to 20mm past it below (a skirt, or a plinth
-  that lifts it off the wall or the floor), typical. Never in a rebate at
+  side, the sides running at least 10mm past it below (a skirt, or a plinth
+  that lifts it off the wall or the floor), typical. A taller skirt only
+  adds material under the housing, and a user's base height can force one. Never in a rebate at
   the sides' ends: a load on a board in an end rebate pulls it out of the
   joint (the rebate's open side faces the load, so only the glue and the
   pins hold it), while in a dado the side's material under the housing
@@ -253,11 +254,16 @@ From the research's §3 and the M2c guide's mitred frame.
   each corner, or V-nails under it. A plain glued mitre is weak.
 - **A hanging slot** or hanger in the top rail's back, in the land outside
   the rebate.
-- **In aicad**: four rail parts (two part patterns of one `Rail`, turned
-  into place), each long enough to overlap its neighbours at the corners,
-  `wood.mitre(a, b)` at each corner, and the rebate cut along each rail's
-  back inner edge in the rail itself (an `Extrude` cut over the full
-  length), so it runs continuous round the corners.
+- **In aicad**: four plain rail parts (two part patterns of one `Rail`,
+  turned into place), each long enough to overlap its neighbours at the
+  corners, and `wood.mitre(a, b)` at each corner. Mitre first, rebate
+  after: `wood.mitre` splits each corner's overlap on its diagonal, and
+  refuses a rail that already carries the rebate (`meeting(top, left) is
+  not a box ... it has no half`), because the cut leaves the overlap no
+  longer a box. So cut the rebate in the assembly, in all four rails at
+  once: one `Tool` block (the opening: the glass's size plus play, as deep
+  as the stack plus 1mm) and a `Cut(rail, by=self.opening)` per rail, so it
+  runs continuous round the corners. Not an `Extrude` cut inside each rail.
 
 ## Tables
 

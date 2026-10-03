@@ -169,7 +169,14 @@ def test_the_bookshelf_is_an_assembly_of_one_part_per_piece(replies):
 
 
 def test_the_picture_frame_is_an_assembly_of_four_rails(replies):
+    """One part per piece: four rails, each mitred to two others by the wood
+    kit; any other piece (glass, backing, splines) is a part of its own, and a
+    cutter is a tool."""
     tree = _main(replies, "picture_frame")["tree"]
     assert tree["kind"] == "assembly", tree["kind"]
-    assert len(tree["children"]) == 4, [c["path"] for c in tree["children"]]
-    assert all(c["kind"] == "part" for c in tree["children"]), [c["path"] for c in tree["children"]]
+    kinds = {c["path"].rsplit(".", 1)[-1]: c["kind"] for c in tree["children"]}
+    assert set(kinds.values()) <= {"part", "tool"}, kinds
+    mitres = [k for k in tree["kit_calls"] if k["call"] == "wood.mitre"]
+    assert len(mitres) == 4, [k["call"] for k in tree["kit_calls"]]
+    rails = {r for k in mitres for r in (k["args"]["a"], k["args"]["b"])}
+    assert len(rails) == 4 and all(kinds.get(r) == "part" for r in rails), (rails, kinds)

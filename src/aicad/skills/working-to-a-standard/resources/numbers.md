@@ -18,7 +18,7 @@ docs/superpowers/research/2026-10-01-construction-conventions.md.
 | Gridfinity height unit | 7mm, typical | the Gridfinity specification |
 | Gridfinity bin footprint | the grid less 0.5mm (41.5mm for one unit), typical | the Gridfinity specification |
 | Gridfinity foot | 4.75mm tall: 0.8mm at 45deg, 1.8mm upright, 2.15mm at 45deg, typical | the Gridfinity specification |
-| Gridfinity stacking lip | from its top, inward and down: about 0.7mm at 45deg, 1.8mm upright, 1.9mm at 45deg, typical | the Gridfinity specification |
+| Gridfinity stacking lip | 4.4mm tall, from a sharp top edge on the wall's outside face, inward and down: 1.9mm at 45deg, 1.8mm upright, 0.7mm at 45deg; its upright is 1.9mm inside the outside face, 0.25mm outside the foot's upright (2.15mm in), so the next bin's foot seats | the Gridfinity specification (from the standard: gridfinity-rebuilt's `STACKING_LIP_LINE`) |
 | Gridfinity bin height | N units of 7mm ("Nu"), from the bottom of the feet to the top of the wall, the lip above, typical (generators differ: name yours) | the Gridfinity specification |
 | Gridfinity bin corner | 3.75mm radius at the foot's top, typical | the Gridfinity specification |
 | DIN rail | 35mm wide: TH35-7.5 7.5mm deep in 1mm steel, TH35-15 15mm deep in 1.5mm steel, typical | EN 60715 (TH35) |
@@ -49,6 +49,23 @@ C for type 11 (weld neck), typical:
 | 40 | 150 | 110 | 4 × 18 (M16) | 18 | 88 × 2 | EN 1092-1 (from the standard; C typical) |
 | 50 | 165 | 125 | 4 × 18 (M16) | 18 | 102 × 2 | EN 1092-1 (from the standard; C typical) |
 
+The weld neck's hub, EN 1092-1 type 11, PN16, all in mm: N1 the hub's
+diameter where it meets the disc, S the wall at the weld end (the pipe's),
+H2 the flange's overall length, H3 the straight length at the weld end, R
+the root radius between hub and disc. The weld end's outside is the pipe's
+(the steel pipe row above); it is bored to the pipe's inside (the pipe's
+outside less 2 × S). Check on the standard's drawing whether H2 includes the
+raised face.
+
+| DN | N1 | S | H2 | H3 | R | source |
+|---|---|---|---|---|---|---|
+| 15 | 32 | 2.0 | 38 | 6 | 4 | EN 1092-1 (from the standard) |
+| 20 | 40 | 2.3 | 40 | 6 | 4 | EN 1092-1 (from the standard) |
+| 25 | 46 | 2.6 | 40 | 6 | 4 | EN 1092-1 (from the standard) |
+| 32 | 56 | 2.6 | 42 | 6 | 6 | EN 1092-1 (from the standard) |
+| 40 | 64 | 2.6 | 45 | 7 | 6 | EN 1092-1 (from the standard) |
+| 50 | 74 | 2.9 | 45 | 8 | 6 | EN 1092-1 (from the standard) |
+
 ASME B16.5, class 150, all in mm (the standard's inches in brackets); C
 the least thickness without the raised face, typical:
 
@@ -66,3 +83,5 @@ Sources:
 - https://texasflange.com/weld-neck-flanges/
 - https://www.texasflange.com/slip-on-flanges/
 - https://en.wikipedia.org/wiki/Flange
+- https://www.wermac.org/din/dim_wn_flg_pn16.html
+- https://github.com/kennetek/gridfinity-rebuilt-openscad (`src/core/standard.scad`)

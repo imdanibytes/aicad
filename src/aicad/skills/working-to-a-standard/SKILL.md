@@ -29,7 +29,7 @@ circle a millimetre off: each one builds, and none of them fits.
 | the standard | where its numbers are | in aicad |
 |---|---|---|
 | Gridfinity (bins, baseplates) | the Gridfinity specification: a 42mm grid, 7mm height units, the foot's profile and the stacking lip's (`resources/numbers.md`) | a ruled `Loft` of rounded sections (README, Modelling) |
-| a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face, hub (PN16 DN15 to DN50, class 150 ½ to 2 in: `resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
+| a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face (PN16 DN15 to DN50, class 150 ½ to 2 in), the weld neck's hub (EN 1092-1 PN16; ASME's is not tabled: say where yours comes from) (`resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
 | a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `Sketch.d_shape(d, across_flat)` with `fit()` |
 | a motor's face (NEMA 17, 23) | NEMA ICS 16 and the motor's drawing: the screw square (#4-40 UNC in the standard, M3 on metric motors), the pilot | the example |
 | a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |

@@ -83,9 +83,12 @@ with a straight hub labelled a weld neck both built and neither fitted.
   overall; one foot per unit, each with the specification's stepped,
   tapered profile and rounded corners (the radius matters: a square foot
   does not seat in a rounded pocket); a solid floor; and, to stack, a lip on
-  top with its own profile (from its top inward and down: about 0.7mm at
-  45deg, 1.8mm upright, 1.9mm at 45deg, typical), so the next bin's feet
-  drop into it.
+  top with its own profile (4.4mm tall, from a sharp top edge on the
+  wall's outside face, inward and down: 1.9mm at 45deg, 1.8mm upright,
+  0.7mm at 45deg), so the next bin's feet drop into it. The lip's upright
+  sits 1.9mm inside the outside face, 0.25mm outside the foot's upright
+  (2.15mm in): put it at the foot's inset and the bins nest with no
+  clearance and stand high.
 - A bin's height is N units ("4u" or "Nu"): 7mm each, measured from the
   bottom of the feet to the top of the wall, the stacking lip standing
   above that (typical: generators differ on whether the lip counts, so

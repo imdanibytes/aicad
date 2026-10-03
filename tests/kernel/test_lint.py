@@ -517,4 +517,23 @@ def test_unused_port_counts_joints_on_and_assembly_datums():
     diags = of(lint(evaluate(Shelf()), fdm()), "unused-port")
     assert sorted(d.path for d in diags) == ["shelf.a.base", "shelf.b.base", "shelf.b.side", "shelf.c.side",
                                              "shelf.c.tip"]
-    assert all(d.message == f"port '{d.path.rsplit('.', 1)[1]}' is not used by any joint" for d in diags)
+    assert all(d.message.split(";")[0] == f"port '{d.path.rsplit('.', 1)[1]}' is not used by any joint"
+               for d in diags)
+
+
+class LoadedPeg(Part):
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, 10 * mm)
+        self.port("wall", self.body.left, load="up")  # faces the world: the wall holds it up
+        self.port("spare", self.body.top)
+
+
+class Mount(Part):
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 4 * mm)
+        self.peg = LoadedPeg()
+
+
+def test_unused_port_skips_a_loaded_port():
+    # a port with load= is an interface to the world by intent (a wall face), not a forgotten joint
+    assert [d.path for d in of(lint(evaluate(Mount()), fdm()), "unused-port")] == ["mount.peg.spare"]

@@ -5,7 +5,7 @@ A `Diagnostic` is data, not an exception: lints return lists of them, and
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from aicad.errors import AicadError, _plain
 
@@ -24,7 +24,20 @@ LEVELS = (ERROR, WARNING, INFO)
 ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile-reference", "unused-port",
              "uncacheable-part",
              # a positive Draft that moves a face outward: it already leaned further (M2b Task 6, fix round 1)
-             "draft-reduces")
+             "draft-reduces",
+             # the port and assembly lints (M2d Task 3, `aicad.lints`)
+             "port-obstructed", "load-on-brace", "load-across-layers", "opening-too-small",
+             # a stated load on a face that bears on nothing (M2d Task 6, round 2 revisions)
+             "load-unsupported",
+             # a part carried on a hole pattern with no load stated where it touches (M2d, after the proof loop)
+             "load-unstated",
+             # a cut that leaves a closed void inside its target (M2d final review, friction 44)
+             "internal-void")
+# The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
+# them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
+# (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
+SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
+            "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({
@@ -68,6 +81,10 @@ STOPPING = frozenset({
     # to itself, or of a part already placed); joints and placements that place each other in a loop (§3.6);
     # port() of something that is not a frame (§3.2); a pattern joint that fits at several turns, given no turn=
     "assembly-feature", "bad-joint", "joint-cycle", "bad-port", "ambiguous-joint",
+    # cuts between an assembly's parts that cut each other in a loop (M2d Task 1)
+    "cut-cycle",
+    # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
+    "bad-joinery",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope
@@ -78,8 +95,10 @@ STOPPING = frozenset({
 # warning `deprecated` (an old spelling that still builds, spec §3.7): act on
 # it, since M3 removes the spelling; and the warning `bad-guide` (a design
 # guide file or directory that could not be read, which the build skipped:
-# `aicad.guides`, M2c).
-ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide"})
+# `aicad.guides`, M2c); and `bad-skill` (a skill folder or directory that
+# could not be read, which the build skipped: `aicad.skills`, M2d).
+ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
+                      "bad-skill"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;
@@ -104,7 +123,13 @@ class Diagnostic:
     Two optional fields appear in `to_dict()` only when set: `cause`, the
     plain-language reason a kernel op failed (spec §5.5; the message already
     ends with it), and `detail`, the formatted exception chain behind an
-    error, which only a `debug=True` build records."""
+    error, which only a `debug=True` build records.
+
+    `flags` (M2d, internal: never serialized, never compared) holds what a
+    lint flagged, for `allow(..., on=)`: a port lint's port (and the
+    features covering it), a tool, or a body lint's face tags (the tag of
+    the feature behind each flagged face, latest in the part's timeline,
+    as `source` reads)."""
 
     level: str
     code: str
@@ -117,6 +142,7 @@ class Diagnostic:
     suppressed_reason: str | None = None
     cause: str | None = None
     detail: str | None = None
+    flags: frozenset = field(default=frozenset(), compare=False, repr=False)
 
     def __post_init__(self):
         if self.level not in LEVELS:
@@ -189,7 +215,8 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     The last line is `ok — 2 checks passed, 3 warnings` or `FAILED — 1 error,
     1 failed check, 2 checks passed, 3 warnings`: zero counts are left out,
     except checks passed, which is always shown (`0 checks passed` means no
-    checks ran). Allowed diagnostics and info are listed but not counted.
+    checks ran); info rows are counted last (`2 info`, M2d Task 8). Allowed
+    diagnostics are listed but not counted.
 
     A diagnostic's `detail` (only a debug build records one) follows its
     row, each line indented by four spaces."""
@@ -230,10 +257,12 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
     unsuppressed = [d for d in diags if d.suppressed_reason is None]
     errors = sum(d.level == ERROR for d in unsuppressed)
     warnings = sum(d.level == WARNING for d in unsuppressed)
+    infos = sum(d.level == INFO for d in unsuppressed)
     counts = [_count(errors, "error") if errors else None,
               _count(len(failed), "failed check") if failed else None,
               f"{passed} check passed" if passed == 1 else f"{passed} checks passed",
-              _count(warnings, "warning") if warnings else None]
+              _count(warnings, "warning") if warnings else None,
+              f"{infos} info" if infos else None]  # M2d Task 8: an info row is easy to miss without its count
     status = "ok" if result.ok else "FAILED"
     lines.append(f"{status} — " + ", ".join(c for c in counts if c))
     return "\n".join(lines)

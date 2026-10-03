@@ -8,8 +8,11 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 - `build_summary`, the `build` block every building action's structured
   reply carries next to its output (`{"ok", "errors", "warnings",
   "failed_checks"}`), and `build_status`, the one-line status the MCP text
-  starts with when the build is not ok, and `guides_line`, the line it
-  ends with when the build points to design guides (M2c);
+  starts with when the build is not ok; `skills_lines`, the block the
+  build's text ends with: the skills it points to and their Check items
+  (M2d); `guides_line`, the line it ended with when it pointed to design
+  guides (M2c, deprecated: no longer printed);
+- `compare_files`, the lines naming what `compare` wrote;
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
   `PLANE[:OFFSET]`.
@@ -17,6 +20,7 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
 Pure Python: it never imports OCP or the kernel (the meta-test checks)."""
 import base64
 import os
+import re
 from pathlib import Path
 
 from aicad.diagnostics import ERROR, WARNING, _display_source
@@ -80,6 +84,9 @@ def _port_line(port: dict, root) -> str:
         line += f" via {port['via']}"
     if port.get("hardware"):
         line += f" hardware {port['hardware']}"
+    if port.get("load"):
+        word = {"-z": " (down)", "+z": " (up)"}.get(direction_text(port["load"]), "")
+        line += f"  load {direction_text(port['load'])}{word}"
     kind = port.get("kind", "face")
     if kind == "pattern":
         line += f"  pattern, {port.get('spacing') or _count(port.get('count', 0), 'hole')}"
@@ -179,6 +186,50 @@ def _made_line(node: dict) -> str | None:
     return f"process {process['value']} {_origin(process)}  material {name}{density} {_origin(material)}"
 
 
+def cut_text(cut: dict) -> str:
+    """`c1  Cut(side, by=front)  removes 2000mm³` (M2d Task 1): a cut, its
+    target and tools by their names in the assembly, and, once evaluated,
+    the volume it removed (`fmt`: the tree's `mm3` reads `mm³`)."""
+    by = cut["by"][0] if len(cut["by"]) == 1 else f"[{', '.join(cut['by'])}]"
+    text = f"{cut['name']}  Cut({cut['target']}, by={by})"
+    if cut.get("clearance", {}).get("value"):
+        text = text[:-1] + f", clearance={fmt(cut['clearance'])})"
+    if cut.get("removed") is not None:
+        text += f"  removes {fmt({'value': round(cut['removed']['value'], 3) + 0.0, 'unit': 'mm3'})}"
+    return text
+
+
+def meeting_text(meeting: dict) -> str:
+    """`m  meeting(front, left)  overlap 8100mm³` (M2d Task 2): a meeting,
+    its parts by their names in the assembly, and, once evaluated, its kind
+    and size (an overlap's volume, a contact's shared area)."""
+    text = f"{meeting['name']}  meeting({meeting['a']}, {meeting['b']})"
+    if meeting.get("kind") == "overlap":
+        text += f"  overlap {fmt({'value': round(meeting['volume']['value'], 3) + 0.0, 'unit': 'mm3'})}"
+    elif meeting.get("kind") == "contact":
+        text += f"  contact {fmt({'value': round(meeting['area']['value'], 3) + 0.0, 'unit': 'mm2'})}"
+    return text
+
+
+def kit_call_text(call: dict) -> str:
+    """`fl  wood.finger_joint(front, left)  reason: strong corner` (M2d
+    Task 2): a kit call with its parts and any argument it was given."""
+    args = dict(call["args"])
+    shown = [args.pop("a", "?"), args.pop("b", "?")]
+    for name, value in args.items():
+        if value is None or (isinstance(value, dict) and not value.get("value")):
+            continue
+        shown.append(f"{name}={fmt(value) if isinstance(value, dict) else value}")
+    text = f"{call['name']}  {call['call']}({', '.join(shown)})"
+    return text + (f"  reason: {call['reason']}" if call.get("reason") else "")
+
+
+def _kit_lines(call: dict, root, pad: str) -> list[str]:
+    """A kit call, then each node it made in core spelling, valid as code."""
+    head = f"{pad}  {kit_call_text(call)}  {_display_source(call['source'], root)}"
+    return [head, *(f"{pad}    {line}" for line in call.get("code", ()))]
+
+
 def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
     pad = "  " * depth
     head = f"{pad}part {node['path']} ({node['class']})  {_display_source(node['source'], root)}"
@@ -191,8 +242,15 @@ def _part_lines(node: dict, root, depth: int = 0) -> list[str]:
         lines.append(f"{pad}  {made}")
     if node["params"]:
         lines.append(f"{pad}  params  {_params(node['params'])}")
+    if node.get("kind") == "tool":
+        lines.append(f"{pad}  {node['path'].rpartition('.')[2]}  tool  approach "
+                     f"{direction_text(node['approach']) if node.get('approach') else 'none'}")
     lines += [f"{pad}  {_port_line(p, root)}" for p in node["ports"]]
     lines += [f"{pad}  {_feature_line(f, root)}" for f in node["features"]]
+    lines += [f"{pad}  {meeting_text(m)}" for m in node.get("meetings", ()) if m.get("kit") is None]
+    lines += [f"{pad}  {cut_text(c)}" for c in node.get("cuts", ()) if c.get("kit") is None]
+    for call in node.get("kit_calls", ()):
+        lines += _kit_lines(call, root, pad)
     for child in node["children"]:
         lines += _part_lines(child, root, depth + 1)
     return lines
@@ -270,11 +328,22 @@ def inspect_text(out: dict, root) -> list[str]:
         first, last = node["instances"][0], node["instances"][-1]
         return [f"pattern {node['path']} ({node['class']} x{node['count']})  {_display_source(node['source'], root)}",
                 f"  part pattern of {_count(node['count'], 'instance')}, {first}…[{last.rpartition('[')[2]}"]
+    if kind == "cut":
+        text = cut_text(node).split("  ", 1)[1]
+        return [f"cut {node['path']}  {text}  {_display_source(node['source'], root)}"]
+    if kind == "meeting":
+        text = meeting_text(node).split("  ", 1)[1]
+        kit = f"  (made by {node['kit']})" if node.get("kit") else ""
+        return [f"meeting {node['path']}  {text}{kit}  {_display_source(node['source'], root)}"]
+    if kind == "kit":
+        return [line.strip() if i == 0 else line[2:] for i, line in enumerate(_kit_lines(node, root, ""))]
     if kind == "feature" and node["type"] == "Datum":
         return [_feature_line(node, root)] + [f"  datum {d['path']}  {_frame_text(d['frame'])}"
                                               for d in node.get("frames", [])]
     if kind == "feature":
-        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *_face_lines(node)]
+        cuts = [f"  cuts {node['cuts']}"] if node.get("cuts") else []
+        return [_feature_line(node, root), f"  roles  {_roles_text(node)}", *_args_lines(node), *cuts,
+                *_face_lines(node)]
     if kind == "instance":
         count = node["count"]
         head = (f"instance {node['path']} ({node['type']}, {node['index']} of 0-{count - 1})  "
@@ -312,6 +381,17 @@ def inspect_text(out: dict, root) -> list[str]:
 
 
 def measure_text(out: dict) -> list[str]:
+    """`EXPR = value  at (x, y, z)`; for several expressions (`"results"`),
+    a line each, an error as `EXPR: error: <code>: <message>`."""
+    if "results" in out:
+        lines = []
+        for item in out["results"]:
+            if "error" in item:
+                error = item["error"]
+                lines.append(f"{item['expr']}: error: {error['code']}: {error['message']}")
+            else:
+                lines += measure_text(item)
+        return lines
     line = f"{out['expr']} = {fmt(out['value'])}"
     if out.get("location") is not None:
         line += f"  at {fmt(out['location'])}"
@@ -337,9 +417,18 @@ def query_text(out: dict) -> list[str]:
     return lines
 
 
+# How to declare a bolt or insert the catalog lacks (M2d Task 6): shown under any bolt or insert, and under no match.
+CUSTOM_HARDWARE = [
+    'your own: Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm, nut_h=1.6*mm, '
+    'clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose": 2.6*mm})',
+    '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
+    'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
+]
+
+
 def catalog_text(out: dict) -> list[str]:
     if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}"]
+        return [f"no catalog item matches {out['query']!r}", *CUSTOM_HARDWARE]
     lines = []
     for item in out["items"]:
         flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
@@ -350,6 +439,16 @@ def catalog_text(out: dict) -> list[str]:
             cells.append(_params(flat))
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
         lines.append("  ".join(cells))
+    fits = out.get("fits")
+    # said when it matters (M2d Task 8, friction 74): no project here, or a project whose [fits] are its own
+    if fits and any(item["kind"] in ("bolt", "bearing") for item in out["items"]) and (
+            fits["from"] == "defaults" or fits.get("custom")):
+        allowances = ", ".join(f"{k} {fmt(v)}" for k, v in fits.items() if k not in ("from", "custom"))
+        where = "aicad's defaults (no project.toml here)" if fits["from"] == "defaults" else fits["from"]
+        lines.append(f"hole sizes include the [fits] allowances of {where} ({allowances}); clearance() and fit() in "
+                     "a part read its own project's: run aicad catalog in that project, or give --root")
+    if any(item["kind"] in ("bolt", "insert") for item in out["items"]):
+        lines += CUSTOM_HARDWARE
     return lines
 
 
@@ -381,11 +480,14 @@ def export_text(out: dict) -> list[str]:
 
 def error_text(error: dict, text: str | None = None) -> list[str]:
     """`error: <code>: <message>`, and a caret under `text` at the error's
-    1-based `column` when it has one."""
+    1-based `column` when it has one, labelled with the code and what was
+    not understood (the message up to its first `: ` or `;`), so the caret
+    line read alone still says what is wrong (M2d Task 6)."""
     lines = [f"error: {error['code']}: {error['message']}"]
     column = error.get("column")
     if text is not None and isinstance(column, int) and column >= 1:
-        lines += [f"  {text}", "  " + " " * (column - 1) + "^"]
+        head = re.split(r": |; ", error["message"], maxsplit=1)[0]
+        lines += [f"  {text}", "  " + " " * (column - 1) + f"^ {error['code']}: {head}"]
     return lines
 
 
@@ -445,12 +547,40 @@ def build_status(build_text: str) -> str:
 
 
 def guides_line(guides: list[str]) -> str | None:
-    """`guides: aicad://guides/a, aicad://guides/b`: the last line of
-    `build`'s text (the CLI's and MCP's), or None when no guide matches."""
+    """`guides: aicad://guides/a, aicad://guides/b`, or None when no guide
+    matches: the last line of `build`'s text in M2c. Deprecated (M2d): the
+    skills block (`skills_lines`) replaced it, and nothing prints it."""
     return "guides: " + ", ".join(guides) if guides else None
 
 
+def skills_lines(skills: list[dict]) -> list[str]:
+    """The block that ends `build`'s text (the CLI's and MCP's), after the
+    status line, from a build reply's `"skills"`: a line naming the skills
+    and how to read one, then each skill's Check items under a line saying
+    why it applies; `[]` when no skill matches.
+
+        skills: alpha, gamma (aicad skill NAME, aicad://skills/NAME)
+        check alpha (process fdm):
+          [ ] wall: Every printed wall is at least 1.2mm thick.
+        check gamma (load on rest.seat; lint port-obstructed):
+          [ ] load-path: Each load runs to a fixing."""
+    if not skills:
+        return []
+    lines = [f"skills: {', '.join(s['name'] for s in skills)} (aicad skill NAME, aicad://skills/NAME)"]
+    for s in skills:
+        lines.append(f"check {s['name']} ({'; '.join(s['why'])}):")
+        lines += [f"  [ ] {c['id']}: {c['text']}" for c in s["checks"]]
+    return lines
+
+
 # --- files --------------------------------------------------------------------------------------------
+
+
+def compare_files(out: dict) -> list[str]:
+    """The files `compare` wrote, after its sheet's text (M2d Task 7): the
+    sheet and the markdown beside it."""
+    sheet = Path(out["sheet"])
+    return [f"wrote {sheet}", f"wrote {sheet.with_name('compare.md')}"]
 
 
 def part_path(tree: dict | None, part: str | None) -> str:
@@ -500,6 +630,19 @@ def parse_section(text: str) -> dict | None:
     except ValueError:
         return None
     return {"plane": plane.strip(), "offset": value}
+
+
+def render_file(name: str, view: str, section: dict | None) -> str:
+    """The file a render writes: `<name>-<view>.png`, or for a section
+    `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
+    never overwrites the plain view (M2d Task 8: friction 22). A negative
+    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1)."""
+    if not section:
+        return f"{name}-{view}.png"
+    offset = float(section.get("offset", 0.0) or 0.0)
+    shown = f"m{-offset:g}" if offset < 0 else f"{offset:g}"
+    return (f"{name}-{view}-section-{section['plane']}" + (f"-{shown}mm" if offset else "")
+            + ("-flip" if section.get("flip") else "") + ".png")
 
 
 def section_error(text: str) -> str:

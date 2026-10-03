@@ -9,11 +9,12 @@ failed and each ancestor whose own `build()` was interrupted by it. A child
 registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
-from aicad.core.part import Joint, Part, Port, moved_child
+from aicad.core.part import Joint, Part, Port, _example, moved_child
 from aicad.core.placement import Placement
-from aicad.errors import _plain
+from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
 from aicad.profile import Profile
 
@@ -75,15 +76,23 @@ def recorded_placement(part: Part) -> dict | None:
     return {"by": "origin"} if placement is None else placement_record(placement)
 
 
-def _port(port: Port) -> dict:
+def _port(port: Port, load_angles: dict | None = None) -> dict:
     out = {"name": port.name, "path": str(port), "face": str(port.ref)}
     if port.via is not None:
         out["via"] = str(port.via)
     if port.hardware is not None:
         out["hardware"] = str(port.hardware)
+        kind = getattr(port.hardware, "kind", None)
+        if isinstance(kind, str):  # a custom Bolt(...) is a bolt too (round 2 revisions)
+            out["hardware_kind"] = kind
     out["source"] = port.__dict__.get("_source")
     out["kind"] = port.kind
     out["ref"] = str(port.ref)
+    out["load"] = None if port.load is None else [c + 0.0 for c in port.load]  # M2d: [x, y, z] or null
+    if load_angles is not None and str(port) in load_angles:
+        # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall;
+        # on a hardware hole pattern, a load of its part runs across its holes: the part hangs from its fixings
+        out["load_across"] = 45.0 < load_angles[str(port)] < 135.0
     if port.kind == "pattern":
         holes = port.ref
         out["count"] = len(holes.at) * max(len(holes.faces), 1)
@@ -134,7 +143,66 @@ def feature_args(feature: Feature) -> dict:
     return {}
 
 
-def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None) -> dict:
+def cut_record(cut: Cut, removed: dict | None = None) -> dict:
+    """The §4.3 record of a cut (M2d Task 1): `{"name", "target", "by",
+    "clearance", "kit", "source", "path", "removed"}`, the target and tools
+    by their names in the assembly; `"removed"` is the volume it removed
+    (mm3) when the build evaluated it (`removed`: `{cut path: mm3}`), else
+    None."""
+    out = {"name": cut.name, "path": cut.path, "target": cut.target.name, "by": list(cut.keys),
+           "clearance": _q(cut.clearance), "kit": None if cut._kit is None else str(cut._kit),
+           "source": cut._source, "removed": None}
+    if removed is not None and cut.path in removed:
+        out["removed"] = _q(removed[cut.path], "mm3")
+    return out
+
+
+def meeting_record(meeting: Meeting, evaluated: dict | None = None) -> dict:
+    """The §4.3 record of a meeting (M2d Task 2): `{"name", "path", "a",
+    "b", "rule", "kit", "source", "kind", "volume", "area"}`, its parts by
+    their names in the assembly, `rule` whether it has one, `kit` the kit
+    call that made it (its name) or None; `kind` (`"overlap"` or
+    `"contact"`), `volume` (mm3) and `area` (mm2) once the build evaluated
+    it (`evaluated`: `{meeting path: {"kind", "volume", "area", ...}}`),
+    else None."""
+    out = {"name": meeting.name, "path": meeting.path, "a": meeting.a.name, "b": meeting.b.name,
+           "rule": meeting.rule is not None, "kit": None if meeting._kit is None else str(meeting._kit),
+           "source": meeting._source, "kind": None, "volume": None, "area": None}
+    done = (evaluated or {}).get(meeting.path)
+    if done is not None:
+        out["kind"] = done["kind"]
+        out["volume"] = _q(done["volume"], "mm3")
+        out["area"] = _q(done["area"], "mm2")
+    return out
+
+
+def kit_call_record(call, nodes: dict, evaluated: dict | None = None) -> dict:
+    """The §4.3 record of a kit call (M2d Task 2): `{"name", "call",
+    "args", "reason", "made", "source", "code"}`; `code` is each node it
+    made in core spelling, valid in the assembly's `build()`
+    (`self.fl_front = Cut(self.front, by=self.fl_meeting.slabs(5)[1::2])`),
+    a default slab count as evaluated when the build evaluated it."""
+    counts = {path: done.get("counts", {}) for path, done in (evaluated or {}).items()}
+    made = [nodes[name] for name in call.made if name in nodes]
+    return {"name": call.name, "call": call.call, "args": _plain(call.args), "reason": call.reason,
+            "made": list(call.made), "source": call.source, "code": [_node_code(n, counts) for n in made]}
+
+
+def _node_code(node, counts: dict) -> str:
+    """A kit's node in core spelling: a meeting's or a cut's own `code()`;
+    a part it placed (`wood.butt_hinge`'s hinges, round 2 revisions) as
+    `self.h_hinge_0 = ButtHinge(length=50*mm, ...).on(self.h_meeting.edge_frame(end=-1, inset=75 * mm))`."""
+    if isinstance(node, Meeting):
+        return node.code()
+    if isinstance(node, Part):
+        params = ", ".join(f"{k}={_example(v)}" for k, v in node.params().items())
+        ref = node.__dict__["_placement"].ref
+        return f"self.{node.name} = {type(node).__name__}({params}).on({ref.code() if hasattr(ref, 'code') else ref})"
+    return node.code(counts)
+
+
+def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
+              removed: dict | None = None, meetings: dict | None = None, load_angles: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
     children}` for `part` and its descendants, in registration order, plus
     `"incomplete": true` on a part whose `build()` raised. `process` and
@@ -143,8 +211,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     the ancestor's path or `"project"`, and a material's also has its
     `density` (None when the name is unknown). `params` maps each name to its structured
     value (`{"value": 2.0, "unit": "mm"}`, or a catalog item's name); a port
-    is `{name, path, face, via?, hardware?, source}` (`via`: the child port
-    a forwarded port re-exposes); a feature `{name, path, type, source,
+    is `{name, path, face, via?, hardware?, hardware_kind?, source}` (`via`:
+    the child port a forwarded port re-exposes; `hardware_kind` the
+    hardware's catalog kind, `"bolt"`, a custom `Bolt(...)`'s too); a feature `{name, path, type, source,
     roles}`. Sources are absolute `file.py:LINE`: the class statement for a
     part, the creating line for a feature or port.
 
@@ -158,25 +227,56 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     datum reads `"type": "Datum"`; an M2b feature has the arguments that
     shape it (`feature_args`: `taper`, `axis`, `offset`, `angle`,
     `sections`, `ruled`, `at`, `neutral`); a port has its `kind`, its `ref` (the
-    path it names, as `face` still does) and, for a hole pattern, `count`."""
+    path it names, as `face` still does) and, for a hole pattern, `count`.
+
+    M2d adds (Task 1): an assembly's `cuts` (`cut_record`, each with its
+    `removed` volume where `removed`, `{cut path: mm3}`, has it, else None;
+    its cuts are not in `features`), a part node's `cut_by` (the paths of
+    the cuts applied to it; an assembly or a tool cannot be cut, so has none), and a `Tool`'s `"kind": "tool"` with `approach` (`[x, y,
+    z]`, a unit vector in its own axes, or null) and no `process` or
+    `material`. Task 2 adds an assembly's `meetings` (`meeting_record`,
+    with its `kind`, `volume` and `area` where `meetings`, `{meeting path:
+    {...}}`, has them) and `kit_calls` (`kit_call_record`); its meetings
+    are not in `features` either, and a cut's `kit` names the kit call that
+    made it. Task 8 adds, in an evaluated tree (`load_angles`, `{port path:
+    deg}`), a loaded face port's `load_across`: whether its load runs
+    across its face (between 45deg and 135deg from the inward normal: a
+    part hung on a wall), which skill matching reads; and a hardware
+    hole-pattern port's of a loaded part (fix round 1): whether a load of
+    its part runs across its holes (the part hung from its fixings)."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)
     if placements is not None and part.path in placements:
         placement = placements[part.path]
+    tool = part.kind == "tool"
     out = {
         "path": part.path,
         "class": type(part).__name__,
         "source": part._source,
         "params": {name: _plain(value) for name, value in part.params().items()},
-        "process": process_of(part, profile, strict=False).to_dict(),
-        "material": material_of(part, profile, strict=False).to_dict(),
-        "ports": [_port(p) for p in ports.values()],
-        "features": [_feature(f) for f in features],
-        "children": [part_tree(c, profile, placements) for c in children.values()],
+        "process": None if tool else process_of(part, profile, strict=False).to_dict(),
+        "material": None if tool else material_of(part, profile, strict=False).to_dict(),
+        "ports": [_port(p, load_angles) for p in ports.values()],
+        "features": [_feature(f) for f in features if not isinstance(f, (Cut, Meeting))],
+        "children": [part_tree(c, profile, placements, removed, meetings, load_angles) for c in children.values()],
         "kind": part.kind,
         "placement": placement,
     }
+    if part.kind == "part":
+        out["cut_by"] = [c.path for c in cuts_of(part)]
+    if tool:
+        del out["process"], out["material"]  # a Tool carries no material (spec M2d §1)
+        try:
+            approach = approach_of(part)
+        except AicadError:
+            approach = None  # a bad approach is refused when the tool records; the partial tree still reads
+        out["approach"] = None if approach is None else [float(c) + 0.0 for c in approach]
+    if part.kind == "assembly":
+        out["cuts"] = [cut_record(f, removed) for f in features if isinstance(f, Cut)]
+        out["meetings"] = [meeting_record(f, meetings) for f in features if isinstance(f, Meeting)]
+        nodes = {**{f.name: f for f in features}, **children}  # a kit may place parts too (wood.butt_hinge)
+        out["kit_calls"] = [kit_call_record(c, nodes, meetings) for c in part.__dict__.get("_kit_calls", ())]
     instance = part.__dict__.get("_pattern")
     if instance is not None:
         out["pattern"], out["index"] = instance[0].path, instance[1]

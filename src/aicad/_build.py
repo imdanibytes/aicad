@@ -35,11 +35,13 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 
 from aicad.checks import CheckResult
-from aicad.core.graph import ModelError
-from aicad.core.part import Part, _overrides, _stage
+from aicad.core.graph import ModelError, Ref
+from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
 from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
 from aicad.errors import _PACKAGE, AicadError
+from aicad import skills as _skills
 from aicad.guides import matching, pointers
+from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
@@ -67,7 +69,11 @@ class BuildResult:
     `guides` is the URIs of the design guides the tree points to, which
     `build()` sets (with a `bad-guide` warning for each guide that does not
     load, `_with_guides`); None for a result made by hand, whose `to_dict()`
-    matches its tree then."""
+    matches its tree then. `skills` (M2d) is the skills the build points
+    to, as `"skills"` entries (`aicad.skills.SkillMatch.to_dict`), set the
+    same way with a `bad-skill` warning for each skill that does not load;
+    None for a result made by hand, whose `to_dict()` matches its tree and
+    diagnostic codes then."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -77,6 +83,7 @@ class BuildResult:
     tree: dict | None = field(default=None, repr=False)
     profile: Profile | None = field(default=None, repr=False)
     guides: list[str] | None = field(default=None, repr=False)
+    skills: list[dict] | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -86,13 +93,16 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree", "profile", "guides"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree", "profile", "guides", "skills"}`. Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), `cache` the hits and misses, or None for a build without
         a cache, and `profile` the project defaults a part falls back to,
         `{"process", "material"}` (None for a result made by hand), and
         `guides` the URIs of the design guides the tree points to
-        (`aicad.guides.matching`, M2c)."""
+        (`aicad.guides.matching`, M2c; deprecated, kept until the next
+        schema), and `skills` the skills the build points to, sorted by
+        name: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`
+        (`aicad.skills.matching`, M2d)."""
         return {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -104,6 +114,8 @@ class BuildResult:
             "profile": ({"process": self.profile.process, "material": self.profile.material}
                         if self.profile is not None else None),
             "guides": list(self.guides) if self.guides is not None else matching(self.tree),
+            "skills": (list(self.skills) if self.skills is not None else
+                       [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics])]),
         }
 
     def __str__(self) -> str:
@@ -235,16 +247,37 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
     diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
     return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                                    tree=part_tree(part, profile, evaluated_placements(built)), profile=profile))
+                                    tree=part_tree(part, profile, evaluated_placements(built),
+                                                   removed_volumes(built), meeting_records(built),
+                                                   _load_angles(built)),
+                                    profile=profile))
+
+
+def _load_angles(built) -> dict | None:
+    """`kernel.lint.load_angles` (the tree's `load_across`), or None when
+    it cannot be read: a fact for skill matching never breaks a build."""
+    from aicad.kernel.lint import load_angles
+
+    try:
+        return load_angles(built)
+    except Exception:  # builtin-ok: matching falls back to the recorded tree
+        return None
 
 
 def _with_guides(result: BuildResult) -> BuildResult:
     """Set `result.guides` from its tree (`aicad.guides.pointers`, which
     never raises) and add a `bad-guide` warning for each guide file or
     directory that could not be read: its path, and the fault. A broken
-    guide never breaks a build reply."""
+    guide never breaks a build reply. Likewise `result.skills`, from the
+    tree and the build's diagnostic codes (`aicad.skills.pointers`), with a
+    `bad-skill` warning for each skill that does not load (M2d)."""
+    codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
+    found, skill_problems = _skills.pointers(result.tree, codes)
+    result.skills = [m.to_dict() for m in found]
     result.diagnostics += [Diagnostic(WARNING, "bad-guide", err.path or "guides", err.message) for err in problems]
+    result.diagnostics += [Diagnostic(WARNING, "bad-skill", err.path or "skills", err.message)
+                           for err in skill_problems]
     return result
 
 
@@ -302,30 +335,66 @@ def _diagnostic_or_raise(err: Exception, root: Part, debug: bool = False) -> Dia
 
 def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
     """`part path -> part` for every part in the tree that made an `allow()`, in tree order."""
-    if part.allows:
+    if part.allows or part.scoped_allows:
         out[part.path] = part
     for child in part.children.values():
         _allowing(child, out)
     return out
 
 
+def _covered(on: object, flags: frozenset, code: str) -> bool:
+    """Whether a scoped allow `on` covers a diagnostic of `code` flagging
+    `flags`: every flag is `on` or inside it; or `on` is the port a port
+    lint is about (its other flags, the features covering the port, are
+    what it measured, not what it is about); or, for `port-obstructed`,
+    `on` is the face ref the port is declared on (the port's own face); or,
+    for `load-unstated` (flagging both ends of a joint), `on` is a direct
+    child holding either end; or, for `internal-void` (flagging its cut),
+    `on` is the part the cut cuts."""
+    if all(allow_covers(on, flag) for flag in flags):
+        return True
+    ports = [f for f in flags if isinstance(f, Port)]
+    if isinstance(on, Port):
+        return any(allow_covers(on, f) for f in ports)
+    if code == "internal-void" and isinstance(on, Part):
+        # its flag is the cut: an allow on the part it cuts covers it too (round 2 of the final review, as B4)
+        return any(getattr(f, "target", None) is on for f in flags)
+    if code == "load-unstated" and isinstance(on, Part):
+        # its flags are both ends of the joint, on two parts: a direct child holding either end covers it, as
+        # its message and help recommend (final review B4)
+        return any(allow_covers(on, f) for f in ports)
+    if code == "port-obstructed" and isinstance(on, Ref):
+        return any(isinstance(f.ref, Ref) and (same_target(on, f.ref) or on.tag.matches(f.ref.tag)) for f in ports)
+    return False
+
+
 def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: bool = True) -> list[Diagnostic]:
     """Suppress each diagnostic allowed by its own part or an ancestor, by
     path component (`rack.tray` covers `rack.tray.tip`, not `rack.tray2`);
-    the innermost allow wins.
+    the innermost allow wins. A scoped allow (`allow(code, on=x)`, M2d)
+    comes first: it suppresses a diagnostic of its code whose every flag
+    (`Diagnostic.flags`) is `x` or inside it (`allow_covers`).
 
     With `report_unused` (the lints ran), each allow that suppressed nothing,
     including one shadowed by an inner allow of the same code, adds an info
-    `unused-allow` at its part and its `allow()` line."""
+    `unused-allow` at its part and its `allow()` line; each scoped allow on
+    its own."""
     parts = _allowing(root, {})
     if not parts:
         return diagnostics
     allowances = {path: part.allows for path, part in parts.items()}
+    scoped = [(path, a) for path, part in parts.items() for a in part.scoped_allows]
     used: set[tuple[str, str]] = set()
+    used_scoped: set[int] = set()
 
     def reason_for(d: Diagnostic) -> str | None:
         if d.level == ERROR or d.code not in ALLOWABLE:
             return None
+        if d.flags:
+            for _, a in scoped:
+                if a.code == d.code and _covered(a.on, d.flags, d.code):
+                    used_scoped.add(id(a))
+                    return a.reason
         path = d.path
         while True:
             reason = allowances.get(path, {}).get(d.code)
@@ -349,6 +418,15 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
                 source=part.__dict__.get("_allow_sources", {}).get(code),
             )
             for path, part in parts.items() for code in allowances[path] if (path, code) not in used
+        ]
+        out += [
+            Diagnostic(
+                INFO, "unused-allow", path,
+                f"{path}: allow('{a.code}', on={a.text}) suppressed nothing: no {a.code} diagnostic flagged only "
+                f"{a.text}; remove it",
+                source=a.source,
+            )
+            for path, a in scoped if id(a) not in used_scoped
         ]
     return out
 

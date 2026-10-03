@@ -1,0 +1,10 @@
+# A shelf bracket laser-sintered in nylon (PA12), modelled as it hangs: z up,
+# x out of the wall, y along the wall.
+[project]
+process = "sls"
+material = "nylon"
+
+# SLS holes come out close to size; 0.2mm over ISO 273's normal series
+# (typical: the service's own guide settles it).
+[fits]
+clearance = "0.2mm"

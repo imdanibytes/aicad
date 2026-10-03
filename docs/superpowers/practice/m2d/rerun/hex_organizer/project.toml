@@ -1,0 +1,14 @@
+# A printed hex-key organizer, printed as it stands on the desk: its bottom on
+# the bed, the holes opening upward, so every hole stands upright in the print.
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"
+
+[fits]
+clearance = "0.3mm"

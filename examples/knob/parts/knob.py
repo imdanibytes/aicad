@@ -12,13 +12,15 @@ Eighteen grip ribs stand on the barrel, one `polar` pattern, stopping below
 the round. The bore is a D (`Sketch.d_shape`) cut up into the bottom,
 sized with `fit(self.shaft, "press")` from the project's `[fits]`, and a
 groove across the top marks the pointer. Printed as modelled, bottom on the
-bed, with a 0.5mm chamfer round it; it follows the fdm-enclosures guide
-(`aicad guide fdm-enclosures`)."""
+bed, with a 0.5mm chamfer round it; it follows the `designing-for-fdm` skill
+(once the fdm-enclosures guide). Printed face down instead (`[fdm]
+print_direction = [0, 0, -1]`), the bore would need no bridge, but the
+pointer groove would then be one."""
 from aicad import Chamfer, Datum, Extrude, Length, Part, Revolve, Sketch, check, fit, min_wall, mm, polar
 
 
 class Knob(Part):
-    radius: Length = 15 * mm
+    radius: Length = 15 * mm  # the barrel's; the ribs stand 1mm proud, so the knob is 2 * radius + 2mm across
     height: Length = 16 * mm
     top_round: Length = 2 * mm  # the radius of the rounded top edge
     shaft: Length = 6 * mm  # the D-shaft's diameter
@@ -37,9 +39,10 @@ class Knob(Part):
         # centred on the barrel's surface so it stands 1mm proud; the ribs stop where the round starts
         self.ribs = Extrude(Sketch.rect(2 * mm, 1.6 * mm).at_each(polar(self.RIBS, r)), h - c)
         # the bore is cut into the bottom: the bed. Its roof is a 6mm bridge, which prints without support.
-        self.allow("potential-overhang", reason="the blind bore's roof prints as a short bridge")
         bore = Sketch.d_shape(fit(self.shaft, "press"), self.flat)  # keys: arc, flat
         self.bore = Extrude(bore.on(self.body.side[0]), self.bore_depth, cut=True)
+        # its roof is a 6mm flat bridge (under the typical 10mm): allowed on the bore alone, never the whole part
+        self.allow("potential-overhang", on=self.bore, reason="the blind bore's roof prints as a 6mm bridge")
         # the pointer: a groove in the top, from 5mm off the axis to 1mm short of the round
         self.pointer = Extrude(Sketch.rect(7 * mm, 1.2 * mm).on(self.body.side[3], offset=(8.5 * mm, 0 * mm)),
                                0.6 * mm, cut=True)

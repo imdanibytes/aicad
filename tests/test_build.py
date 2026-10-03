@@ -377,7 +377,7 @@ def test_allowed_warnings_do_not_count_in_the_summary():
         def checks(self):
             yield check("never", False)
 
-    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed"
+    assert format_result(build(Mixed())).splitlines()[-1] == "FAILED — 1 failed check, 0 checks passed, 1 info"
 
 
 def test_allow_covers_descendants_but_not_siblings_or_parents():
@@ -545,7 +545,7 @@ def test_an_allow_that_suppressed_nothing_is_an_unused_allow_info():
     )
     assert d.suppressed_reason is None
     assert result.ok
-    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed"
+    assert format_result(result).splitlines()[-1] == "ok — 0 checks passed, 1 info"
 
 
 def test_a_used_allow_is_not_reported():
@@ -641,7 +641,7 @@ def test_text_form_exact_layout():
         " [allowed: printed on its side]",
         "-                     box.lid          warning  potential-overhang  lid.bottom overhangs 90deg from vertical",
         "/elsewhere/tray.py:7  rack.tray.tip    info     unused-port         port 'tip' is not used by any mate",
-        "FAILED — 1 error, 1 failed check, 1 check passed, 1 warning",
+        "FAILED — 1 error, 1 failed check, 1 check passed, 1 warning, 1 info",
     ])
 
 
@@ -655,7 +655,7 @@ def test_text_form_summary_pluralises():
     assert format_result(result).splitlines()[-1] == "FAILED — 2 errors, 2 failed checks, 0 checks passed, 2 warnings"
 
 
-def test_ok_summary_counts_passed_checks_and_warnings_but_not_allowed_or_info():
+def test_ok_summary_counts_passed_checks_warnings_and_info_but_not_allowed():
     result = BuildResult(
         built=None,
         diagnostics=[Diagnostic("warning", "thin-wall", "a", "t"), Diagnostic("warning", "thin-wall", "b", "u"),
@@ -664,7 +664,7 @@ def test_ok_summary_counts_passed_checks_and_warnings_but_not_allowed_or_info():
                      Diagnostic("info", "unused-port", "a.p", "x")],
         checks=[CheckResult("c1", "a", "pass", "passed"), CheckResult("c2", "a", "pass", "passed")],
     )
-    assert format_result(result).splitlines()[-1] == "ok — 2 checks passed, 3 warnings"
+    assert format_result(result).splitlines()[-1] == "ok — 2 checks passed, 3 warnings, 1 info"
 
 
 def test_text_form_collapses_newlines():
@@ -740,7 +740,7 @@ def test_to_dict_is_json_serialisable():
     for result in (fixture_result(), build(AllowedPlate()), build(BadFillet()), build(Failing())):
         out = result.to_dict()
         json.loads(json.dumps(out, allow_nan=False))
-        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides"}
+        assert set(out) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills"}
         assert out["profile"] == (None if result.profile is None else {"process": "none", "material": None})
         assert out["ok"] is result.ok
 

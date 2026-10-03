@@ -1,0 +1,12 @@
+# A turned steel pipe flange, DN25 PN16 (EN 1092-1 type 11 weld neck): turned
+# from bar, the bolt holes drilled after. A machined part's fits, not a
+# printer's: a drilled hole comes out at its size, so clearance() adds nothing.
+# No fit on this part is tighter than the shop's default (about +-0.1mm).
+[project]
+process = "cnc"
+material = "steel"
+
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"

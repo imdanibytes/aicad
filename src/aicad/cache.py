@@ -489,6 +489,43 @@ def part_key(part: Part, profile: Profile, memo: dict | None = None) -> str | No
     return key
 
 
+def cut_key(target_key: str | None, tool_keys: list[str | None], relative: list[list[list[float]]],
+            clearance: float, name: str = "") -> str | None:
+    """The cache key of a cut's result (spec §5.3, M2d Task 1): a sha256 over
+    `["cut", FORMAT, name, target_key, tool_keys, relative, clearance]`.
+    `target_key` and each of `tool_keys` is that part's effective key: its
+    own part key, or the key of the last cut applied to it (which holds the
+    cuts before it), so a cut applied to a tool changes the key of every cut
+    it makes; the evaluator prefixes each tool key with the tool's name,
+    which its faces' `cut_by` tags carry. `relative` is each tool's placement
+    relative to the target's, a 4 x 4 matrix rounded to 1e-9, so moving the
+    whole assembly hits; `name` is the cut's own name in the assembly, which
+    the entry's tags name. Any key None is None: not cached."""
+    if target_key is None or any(k is None for k in tool_keys):
+        return None
+    rounded = [[[round(float(c), 9) + 0.0 for c in row] for row in matrix] for matrix in relative]
+    material = ["cut", FORMAT, name, target_key, list(tool_keys), rounded, round(float(clearance), 9) + 0.0]
+    return hashlib.sha256(json.dumps(material, separators=(",", ":")).encode()).hexdigest()
+
+
+def cut_paths(cut) -> tuple:
+    """`(path_of, node_of)` of a cut entry: the target's own graph
+    (`graph_paths`), plus each cut of the assembly as `@<name>`."""
+    path_of, node_of = graph_paths(cut.target)
+    from aicad.core.boolean import Cut
+
+    cuts = {f"@{c.name}": c for c in cut.owner.__dict__.get("_features", ()) if isinstance(c, Cut)}
+    paths = {id(c): path for path, c in cuts.items()}
+
+    def cut_path_of(node) -> str:
+        return paths[id(node)] if id(node) in paths else path_of(node)
+
+    def cut_node_of(path: str):
+        return cuts[path] if isinstance(path, str) and path in cuts else node_of(path)
+
+    return cut_path_of, cut_node_of
+
+
 # --- the cache -----------------------------------------------------------------------------------
 
 
@@ -607,6 +644,28 @@ class BuildCache:
         except Exception:
             self.discard(key)
             return False, None
+
+    def load_cut(self, cut, key: str) -> tuple[bool, LocalBody | None]:
+        """`(hit, the target's cut body)` of `cut` under `key` (`cut_key`). A
+        corrupt entry, or one whose tags the fresh graph lacks, is
+        discarded: a miss."""
+        data = self.get(key)
+        if data is None:
+            return False, None
+        try:
+            return True, load_local(data, cut_paths(cut)[1])
+        except Exception:
+            self.discard(key)
+            return False, None
+
+    def store_cut(self, cut, key: str, local: LocalBody) -> None:
+        """Cache `cut`'s result: the target's cut body in its own frame, and
+        the removed region; one that cannot be serialized is skipped."""
+        try:
+            data = dump_tagged(local.body, cut_paths(cut)[0], tools=local.tools)
+        except Exception:
+            return
+        self.put(key, data)
 
     def store(self, part: Part, key: str, local: LocalBody) -> None:
         """Cache `part`'s local body, datum frames, selector roles, notes and tool boxes; one that

@@ -1,0 +1,13 @@
+# A printed flange block for a 608 bearing, printed seat up.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+
+# allowances: clearance() adds clearance, fit(d, "press") adds press (a test
+# coupon on your own printer settles both)
+[fits]
+clearance = "0.3mm"
+press = "-0.1mm"

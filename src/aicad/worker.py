@@ -11,7 +11,7 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
 - On start, once aicad is imported: `{"schema": 1, "ready": true, "pid": <pid>}`.
 - A request is `{"id": n, "action": name, "cwd": str | null, ...params}`:
   `name` is a key of `aicad.actions.ACTIONS` (build, test, inspect,
-  measure, query, render, export, catalog, ping), whose params schema
+  measure, query, render, export, catalog, compare, ping), whose params schema
   `aicad.actions.validate` checks; `cwd` (any action; the client's working
   directory) is where the worker changes to first, so relative paths read
   as they do in the client. `timeout` (any action; seconds, or null) is
@@ -41,8 +41,12 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   `aicad.project.resolve_target`); `debug` is passed to `build_file` (error
   diagnostics carry `detail`); `root` defaults to `find_root()` of the
   target (as in `build_file`), and the text shows sources relative to it.
-- Any other action (`test`, `catalog`) -> `{"schema": 1, "id": n,
-  "action": <output>}` (`test` sends progress lines while it builds).
+- Any other action (`test`, `catalog`, `compare`) -> `{"schema": 1, "id": n,
+  "action": <output>}` (`test` and `compare` send progress lines while they
+  build). `compare` (M2d Task 7) builds two or more options one after
+  another through the worker's cache, each in its own project's disk
+  cache, renders each one's iso view and writes the comparison sheet
+  (`aicad.actions._compare`).
 - An action's output carries `"schema": 1`. A user's mistake is an output
   `{"schema": 1, ..., "error": {"code", "message"}}`, never an error reply
   (`aicad.actions.run`).
@@ -151,10 +155,11 @@ class Worker:
 
     def _use_cache_of(self, root: Path) -> None:
         """Only a project (a root holding project.toml) gets a disk cache:
-        never an `.aicad/` next to loose files."""
-        from aicad.project import PROJECT_FILE
+        never an `.aicad/` next to loose files (`compare` switches it for
+        each option's root itself)."""
+        from aicad.actions import use_cache_of
 
-        self.cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
+        use_cache_of(self.cache, root)
 
     @contextmanager
     def _progress(self, request_id):

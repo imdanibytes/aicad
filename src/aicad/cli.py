@@ -3,15 +3,22 @@
 
     aicad build   TARGET                      the build: a short part tree, then the text form
     aicad inspect TARGET [PATH]               the part tree, or the node at PATH
-    aicad measure TARGET EXPR                 a value with units
+    aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
     aicad query   TARGET SELECTOR [--render]  the matching faces
     aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
+    aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
+                                              two or more options side by side: one sheet of
+                                              renders, numbers, checks, lints and differences
     aicad catalog QUERY                       hardware dimensions and hole sizes
     aicad test    [DIR]                       every parts/*.py main part, a line each
-    aicad help    features|frames             every feature and sketch (arguments, roles, aliases, frames),
-                                              or how u, v and n are chosen
-    aicad guide   [NAME]                      the design guides' index, or the guide NAME
+    aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
+                                              how u, v and n are chosen, or every lint (what it measures,
+                                              its fix)
+    aicad skill   [NAME [FILE] | NAME --example]
+                                              the skills' index, a skill's SKILL.md, one of its
+                                              resources (resources/decisions.md) or its example
+    aicad guide   [NAME]                      deprecated (removed in M3): the design guides
     aicad mcp serve --stdio                   the MCP server (needs the `mcp` extra)
 
 The commands that build take `--override k=v` (repeatable), `--root DIR`
@@ -30,23 +37,44 @@ a command that builds adds the `build` block next to its output (`{"ok",
 PNGs and exported files go to `<root>/out/` (or `--out DIR`), never a
 temporary directory; their absolute paths are printed.
 
-`aicad build`'s text ends with `guides: <uri>, ...` when the tree points
-to design guides (`"guides"` in the JSON); no other command prints it.
+`aicad build`'s text ends, after the status line, with the skills block
+(`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
+aicad://skills/NAME)`, then each matched skill's Check items under a line
+saying why it applies (`"skills"` in the JSON). No other command prints
+it; `aicad test --json` carries `"skills"` in each part's reply. The M2c
+`guides:` line is no longer printed (`"guides"` stays in the JSON,
+deprecated), and `aicad guide` notes its deprecation on stderr.
+
+`aicad compare` (M2d Task 7) builds each option (a positional FILE, named
+after its stem, or `--option "NAME FILE [-o K=V ...]"`) one after another
+through the cache and writes `<out>/compare/compare.png` (the iso renders
+side by side, at one scale, each labelled with its name),
+`<out>/compare/compare.md` and each `<name>-iso.png`; it prints the table
+(option, status, size, mass, parts, checks, lints), each option's errors
+and failed checks, and the differences (`aicad.compare.sheet_text`), then
+the files written. `-o` overrides only Length and Angle params (and a
+catalog type by name): a different structure is a subclass in a second file
+passed to `compare`. `--json` prints `{"schema": 1, "options": [...],
+"differences": [...], "sheet": <path>}`. A failed build is a row; the
+command exits 0 once the sheet is written, 2 for fewer than two options.
 
 Timeout: the `aicad` script runs a command that builds (and `test`) in a
 forked child and kills it when the kernel has not finished within
 `--timeout SECONDS` (else `$AICAD_TIMEOUT`, else 120s; 0, or more than
-1e7, for no limit; for `test`, per part file): a `kernel-timeout` error,
+1e7, for no limit; for `test`, per part file; for `compare`, per option's
+build and per option's render, one option that runs out of time ending
+the whole comparison with no sheet): a `kernel-timeout` error,
 exit 1. OpenCascade can spin in native code where Ctrl-C cannot reach
 it; Ctrl-C kills such a child after 2s. Normal output and exit codes are
 unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unlimited.
 
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
-<message>`), or the build hit its time limit, or `aicad guide` meets a
-guide file that does not load; 2 for a usage error (argparse's own, a bad
-`--timeout` or `AICAD_TIMEOUT`, a missing `mcp` extra, or `aicad guide` of
-a name no guide has). A build that crashes natively (a signal) prints a
+<message>`), or the build hit its time limit, or `aicad guide` or `aicad
+skill` meets a guide or skill that does not load; 2 for a usage error
+(argparse's own, a bad `--timeout` or `AICAD_TIMEOUT`, a missing `mcp`
+extra, `aicad guide` of a name no guide has, or `aicad skill` of a skill,
+resource or example that does not exist). A build that crashes natively (a signal) prints a
 `kernel-crash` error, as the MCP server reports its worker's crash, and
 exits with the crash's own status: 128 + the signal's number, or on macOS
 (where the crash is made quiet) the signal's number itself, 11 for SIGSEGV.
@@ -62,9 +90,9 @@ from pathlib import Path
 
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.replies import (build_summary, catalog_text, error_text, export_text, guides_line, inspect_text,
-                           legend_text, measure_text, part_path, query_text, short_tree, test_dir, test_text,
-                           write_png)
+from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
+                           legend_text, measure_text, part_path, query_text, render_file, short_tree, skills_lines,
+                           test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
@@ -185,9 +213,7 @@ def cmd_build(args) -> int:
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root))
-        line = guides_line(result.guides or [])
-        if line is not None:
-            print(line)
+        _print(skills_lines(result.to_dict()["skills"]))
     return 0 if result.ok else 1
 
 
@@ -201,12 +227,16 @@ def cmd_inspect(args) -> int:
 
 
 def cmd_measure(args) -> int:
-    built = _build(args, "measure", expr=args.expr)
+    """One expression, or several from one build (a line each; exit 1 when
+    any of them is an error)."""
+    expr = args.expr[0] if len(args.expr) == 1 else list(args.expr)
+    built = _build(args, "measure", expr=expr)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
-    lines = error_text(out["error"], args.expr) if "error" in out else measure_text(out)
-    return _finish(args, result, out, root, lines)
+    lines = error_text(out["error"], expr if isinstance(expr, str) else None) if "error" in out else measure_text(out)
+    code = _finish(args, result, out, root, lines)
+    return 1 if any("error" in item for item in out.get("results", ())) else code
 
 
 def cmd_query(args) -> int:
@@ -246,7 +276,7 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
-        path = out_dir / f"{name}-{view['view']}.png"
+        path = out_dir / render_file(name, view["view"], extra.get("section"))
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -287,20 +317,72 @@ def cmd_test(args) -> int:
     return 0 if out.get("ok") else 1
 
 
+def _compare_option(text: str):
+    from aicad.compare import OptionError, parse_option
+
+    try:
+        return parse_option(text)
+    except OptionError as err:
+        raise argparse.ArgumentTypeError(str(err)) from None
+
+
+def cmd_compare(args) -> int:
+    """`aicad compare` (M2d Task 7): each positional FILE is an option named
+    after its stem, then each `--option` in order. Prints the table, the
+    errors and failed checks, the differences and the files written; exits
+    0 once the sheet is written, whatever the options' builds did; 2 for
+    a request `compare` refuses (`bad-request`: fewer than two options, a
+    name given twice); 1 for any other error (a sheet that cannot be
+    written)."""
+    from aicad.cache import BuildCache
+    from aicad.compare import Option, sheet_text
+
+    options = [Option(None, file, ()) for file in args.files] + list(args.option)
+    params = {"options": [{"name": o.name, "file": o.file, "overrides": list(o.overrides)} for o in options],
+              "root": args.root, "out": str(Path(args.out).resolve()) if args.out else None, "debug": args.debug}
+    try:
+        params = validate("compare", ACTIONS["compare"], params)
+    except WorkerError as err:
+        print(f"aicad compare: {err}", file=sys.stderr)
+        return 2
+    out = run(ACTIONS["compare"], params, BuildCache(None))
+    if "error" in out:
+        if args.json:
+            _print_json(out)
+        else:
+            _print(error_text(out["error"]))
+        return 2 if out["error"]["code"] == "bad-request" else 1
+    out.pop("png")
+    if args.json:
+        _print_json(out)
+    else:
+        print(sheet_text(out["options"], out["differences"], out.get("difference_kinds")))
+        _print(compare_files(out))
+    return 0
+
+
 def cmd_help(args) -> int:
+    from aicad.lints import lints_text
     from aicad.reference import features_text, frames_text
 
-    print(frames_text() if args.topic == "frames" else features_text())
+    texts = {"features": features_text, "frames": frames_text, "lints": lints_text}
+    print(texts[args.topic]())
     return 0
+
+
+GUIDE_DEPRECATED = "aicad guide is deprecated: use aicad skill (guides are removed in M3)"
 
 
 def cmd_guide(args) -> int:
     """Reads the guides as a build's pointers do (a broken guide elsewhere is
     skipped; the index lists it as `skipped:`). An unknown name is bad usage
     (2); a named guide that does not load is 1. An `AICAD_GUIDE_DIRS` entry
-    that is not a directory is a note on stderr."""
+    that is not a directory is a note on stderr. Deprecated (M2d, spec
+    §3.7): it says so on stderr only, so its output still equals the
+    `aicad://guides*` resources."""
     from aicad.guides import GuideError, UnknownGuideError, env_notes, guide_text, index_text
 
+    print(GUIDE_DEPRECATED, file=sys.stderr)
     for note in env_notes():
         print(f"aicad guide: note: {note}", file=sys.stderr)
     try:
@@ -310,6 +392,43 @@ def cmd_guide(args) -> int:
         return 2
     except GuideError as err:
         print(f"aicad guide: {err}", file=sys.stderr)
+        return 1
+    print(text)
+    return 0
+
+
+def cmd_skill(args) -> int:
+    """The skills (M2d): the index; a skill's `SKILL.md`; one of its
+    resources (`aicad skill NAME resources/decisions.md`, or just the file
+    name); its example project (`--example`). Reads them as a build's
+    pointers do. A skill, resource or example that does not exist is bad
+    usage (2); a skill that does not load is 1. An `AICAD_SKILL_DIRS` entry
+    that is not a directory is a note on stderr."""
+    from aicad.skills import SkillError, UnknownSkillError, env_notes, example_text, index_text, resource_text, \
+        skill_text
+
+    for note in env_notes():
+        print(f"aicad skill: note: {note}", file=sys.stderr)
+    if not args.name and (args.file or args.example):
+        print("aicad skill: name a skill (aicad skill lists them)", file=sys.stderr)
+        return 2
+    if args.file and args.example:
+        print("aicad skill: give a resource FILE or --example, not both", file=sys.stderr)
+        return 2
+    try:
+        if not args.name:
+            text = index_text()
+        elif args.example:
+            text = example_text(args.name)
+        elif args.file:
+            text = resource_text(args.name, args.file)
+        else:
+            text = skill_text(args.name)
+    except UnknownSkillError as err:
+        print(f"aicad skill: {err}", file=sys.stderr)
+        return 2
+    except SkillError as err:
+        print(f"aicad skill: {err}", file=sys.stderr)
         return 1
     print(text)
     return 0
@@ -366,9 +485,11 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
 
-    cmd = add("measure", cmd_measure, "measure an expression, e.g. enclosure.lid.volume, "
-              "distance(a.top, b.bottom), bbox(x), mass(x)", [builds, limit])
-    cmd.add_argument("expr")
+    cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
+              "property (enclosure.lid.volume, .area, .center, .normal, .diameter, .count, .bbox, .mass) or a "
+              "function: distance(a, b) (the nearest distance between two parts or faces: what a gap() check "
+              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x)", [builds, limit])
+    cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",
               [builds, limit, writes])
@@ -377,20 +498,48 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--view", default="iso", help="the view of --render (default: iso)")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
 
-    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top)", [builds, limit, writes])
-    cmd.add_argument("--views", type=_views, metavar="V1,V2", help="iso, front, back, left, right, top, bottom")
+    cmd = add("render", cmd_render, "render PNGs (default views: iso, front, top), written as <part>-<view>.png; "
+              "a section as <part>-<view>-section-<plane>[-<offset>mm][-flip].png (-5mm as m5mm), so the plain views "
+              "are kept",
+              [builds, limit, writes])
+    cmd.add_argument("--views", type=_views, metavar="V1,V2",
+                     help="iso (from +x+y+z), front (looking along +y), back, left, right, top (looking down), "
+                     "bottom (looking up); along+x ... along-z (looking along that axis); from+x-y+z (an iso from "
+                     "that corner, any signs: from+x-y+z sees the front, from+x-y-z the underside)")
     cmd.add_argument("--part", help="render this part's subtree only")
     cmd.add_argument("--size", type=parse_size, metavar="WxH", help="image size in pixels (default: 800x600)")
     cmd.add_argument("--highlight", action="append", metavar="PATH",
                      help="draw these faces red (repeatable; 'diagnostics' alone for the build's findings)")
     cmd.add_argument("--labels", action="store_true", help="number the faces and print the legend")
     cmd.add_argument("--section", type=parse_section, metavar="PLANE[:OFFSET]",
-                     help="cut with a plane (xy, yz or xz) at OFFSET mm, e.g. xz:5")
-    cmd.add_argument("--flip", action="store_true", help="with --section, remove the other side")
+                     help="cut with a plane at OFFSET mm along its normal (default 0): xy (normal z, a "
+                     "horizontal cut), yz (normal x), xz (normal y), e.g. xz:5; each view removes the half on "
+                     "its side, so the cut face faces the camera (a view along the plane, top of an xz section, "
+                     "keeps the - side); a plane that misses every body is refused")
+    cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
+                     "the outside of the half nearer it")
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
+
+    cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
+              "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
+              "checks and lints, and what differs; an option that runs out of --timeout ends the whole comparison",
+              [output, limit, writes])
+    cmd.add_argument("files", nargs="*", metavar="FILE", help="a part file, an option named after its stem "
+                     "(parts/box.py, or parts/box.py:Box)")
+    cmd.add_argument("--option", action="append", default=[], type=_compare_option,
+                     metavar="\"NAME FILE [-o K=V ...]\"",
+                     help="an option: a name, a part file and its overrides, in one quoted string "
+                     "(repeatable), e.g. --option \"thick parts/box.py -o wall=3mm\". -o overrides only "
+                     "Length and Angle params (and a catalog type by name, -o bolt=M4): a plain attribute "
+                     "(corner=finger) is unknown-param, and a feature sized to 0mm is no-effect. A different "
+                     "structure (a finger joint or a rebate) is a subclass in a second file, given as another "
+                     "FILE or --option; keep one that cannot build out of parts/, since aicad test builds "
+                     "every file there")
+    cmd.add_argument("--root", help="the project root (default: the nearest directory holding project.toml)")
+    cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
     cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608", [output])
     cmd.add_argument("query")
@@ -403,10 +552,18 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
-              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen", [])
-    cmd.add_argument("topic", choices=("features", "frames"))
+              "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
+              "lint, what it measures and its fix", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints"))
 
-    cmd = add("guide", cmd_guide, "the design guides: their index, or the guide NAME", [])
+    cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
+              "example project", [])
+    cmd.add_argument("name", nargs="?", help="a skill's name (aicad skill lists them)")
+    cmd.add_argument("file", nargs="?", help="one of its resources, e.g. resources/decisions.md")
+    cmd.add_argument("--example", action="store_true", help="print its example project, a file at a time")
+
+    cmd = add("guide", cmd_guide, "deprecated (removed in M3; use aicad skill): the design guides' index, or the "
+              "guide NAME", [])
     cmd.add_argument("name", nargs="?", help="a guide's name (aicad guide lists them)")
 
     mcp = sub.add_parser("mcp", help="the MCP server", description="the MCP server")
@@ -417,7 +574,24 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test}
+BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare}
+
+
+def _compare_override_hint(argv: list[str]) -> str | None:
+    """For `aicad compare a.py b.py -o k=v` (final review C5): overrides
+    belong inside an `--option` string, which argparse alone reports as a
+    bare `unrecognized arguments`. The usage error naming the fix, or None."""
+    if not argv or argv[0] != "compare":
+        return None
+    rest = iter(argv[1:])
+    for arg in rest:
+        if arg == "--option":
+            next(rest, None)  # its value is one quoted string, -o and all
+        elif arg in ("-o", "--override") or arg.startswith(("-o=", "--override=")) or (
+                arg.startswith("-o") and "=" in arg):
+            return ("aicad compare: -o goes inside an option, in one quoted string: --option \"NAME FILE -o K=V\" "
+                    "(e.g. --option \"thick parts/box.py -o wall=3mm\"); a positional FILE takes no overrides")
+    return None
 
 
 def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int:
@@ -429,6 +603,10 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
     (`argv` None): a caller passing `argv` (the tests) runs the command
     in-process, unforked and unlimited. A bad `AICAD_TIMEOUT` is a usage
     error (2) either way."""
+    hint = _compare_override_hint(sys.argv[1:] if argv is None else argv)
+    if hint:
+        print(hint, file=sys.stderr)
+        return 2
     args = parser().parse_args(argv)
     if args.handler not in BUILDING:
         return args.handler(args)
@@ -441,6 +619,9 @@ def main(argv: list[str] | None = None, *, supervise: bool | None = None) -> int
         return args.handler(args)
     if args.handler is cmd_test:
         target, root = args.dir or ".", args.dir
+    elif args.handler is cmd_compare:
+        files = list(args.files) + [o.file for o in args.option]
+        target, root = (files[0] if files else "compare"), args.root
     else:
         target, root = args.target, args.root
     return supervised(lambda: args.handler(args), timeout=timeout, command=args.command, target=target, root=root,

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 
 from OCP.gp import gp_Pnt, gp_Trsf
 
+from aicad.core.boolean import Cut, Meeting, MeetingFrame, RegionRef
 from aicad.core.datums import Datum, DatumRef, FrameRef, Origin, frame_refs
 from aicad.core.features import Chamfer, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.directions import direction_name
@@ -27,7 +28,7 @@ from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
 from aicad.kernel.datums import datum_frames, datum_keys
-from aicad.kernel.faces import edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
+from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
     WORLD, Frame, any_turn, candidate_turns, face_frame, facing_points, joint_transform, placement_transform,
     spacing_text, turn_fits, turn_text, turns_text,
@@ -37,6 +38,7 @@ from aicad.kernel.ops import (
     fuse, holes, loft_cut, moved, revolve_cut, shell, tool_boxes,
 )
 from aicad.kernel import faceops, sweeps
+from aicad.kernel.boolean import apply_cut, edge_frame, evaluate_meeting
 from aicad.kernel.sketch import sketch_face
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody, TaggedShape, ToolBox, drop_tilted_frames, is_stale
@@ -90,10 +92,22 @@ class Built:
     placed_by: dict[str, dict] = field(default_factory=dict)
     notes: tuple = ()  # `(feature, code, message)` warnings evaluation found (`LocalBody.notes`)
     tools: dict = field(default_factory=dict)  # each feature's tool boxes, in the part's own frame (`LocalBody.tools`)
+    # the part's effective cache key: its own part key, or the key of the last cut applied to it (M2d Task 1)
+    key: str | None = None
+    # the part's own body and key, as its build() made them, before any cut of its assembly: what a
+    # meeting reads (M2d Task 2)
+    own: TaggedShape | None = None
+    own_key: str | None = None
+    # an assembly's evaluated meetings, by `Meeting`, each in its `a`'s own frame (`kernel.boolean.MeetingResult`)
+    meetings: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
             self.local_body = self.body
+        if self.own is None:
+            self.own = self.local_body
+        if self.own_key is None:
+            self.own_key = self.key
 
     def to_world(self, point) -> tuple[float, float, float]:
         """A point on `local_body` in world coordinates."""
@@ -111,6 +125,12 @@ class Built:
         return built
 
     def _find_owner(self, ref: "Ref | DatumRef") -> "Built | None":
+        if isinstance(ref.node, Cut):
+            # a cut's faces (`box.c1.faces`) are on its target's body (spec M2d §1)
+            if ref.node.target is self.part:
+                return self
+            if ref.node.owner is self.part:
+                return self.children.get(ref.node.target.name)
         if ref.node.owner is self.part:
             return self
         for child in self.children.values():
@@ -185,8 +205,11 @@ class Built:
         return f"{name or ref} has no face in the result: {self.why_no_face(ref)}"
 
     def solids(self) -> list[TaggedShape]:
+        """This part's body and every descendant's, as placed. A `Tool`
+        below this part is left out: it only cuts, and carries no material
+        (spec M2d §1); a tool's own node keeps its own body."""
         own = [self.body] if self.body is not None else []
-        return own + [s for child in self.children.values() for s in child.solids()]
+        return own + [s for child in self.children.values() if child.part.kind != "tool" for s in child.solids()]
 
     @property
     def shape(self):
@@ -205,6 +228,10 @@ class Built:
             self.placed_by,
             self.notes,
             self.tools,
+            self.key,
+            self.own,
+            self.own_key,
+            self.meetings,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -512,7 +539,7 @@ def _nonempty(faces: FaceSet) -> FaceSet:
 # The op (a `DERIVED_ROLES` key) that evaluates each derived feature type;
 # an `Extrude` is derived only as a cut (`_derived_op`).
 _DERIVED_OPS = {Holes: "holes", Fillet: "fillet", Chamfer: "chamfer", Shell: "shell", Extrude: "extrude_cut",
-                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft"}
+                Revolve: "revolve_cut", Loft: "loft_cut", Split: "split", Draft: "draft", Cut: "cut_body"}
 
 
 def _derived_op(feature) -> str | None:
@@ -567,8 +594,16 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
     longer lies on it).
     A primitive face without a frame is a `missing-frame` error: the
     geometry lost it (e.g. a cache load that dropped frames), and falling
-    back to the centroid would silently move whatever is anchored there."""
-    face = faces.one().face
+    back to the centroid would silently move whatever is anchored there.
+
+    A face a later cut split into pieces (M2d Task 8: friction 29) still
+    anchors at its nominal frame when exactly one piece holds that frame's
+    origin; otherwise `reference-cardinality` names each piece's centre
+    and the fix (a datum seat)."""
+    if len(faces.keys) > 1:
+        face = _piece_at_nominal(tagged, faces, ref)
+    else:
+        face = faces.one().face
     if not is_planar(face):
         raise KernelOpError(owner, f"{ref} is curved; this needs a flat face", code="not-planar", source=source)
     tilted = _is_tilted(tagged, ref.tag)
@@ -583,6 +618,41 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
             code="missing-frame", source=source,
         )
     return face_frame(face)
+
+
+def _piece_at_nominal(tagged: TaggedShape, faces: FaceSet, ref: Ref):
+    """The one piece of a split face that holds the face's nominal frame's
+    origin (within 1e-6mm), or `reference-cardinality` naming the pieces."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    nominal = None if is_stale(tagged, ref.tag, _is_draft_tag) else tagged.frames.get(ref.tag)
+    # a Split's pieces are named on purpose (split.above(...)), and a draft moves its pieces: never chosen
+    chosen_by_split = faces.divided_by is not None or any(
+        isinstance(f, (Split, Draft)) for f in (*faces.history, faces.cause) if f is not None)
+    holding = []
+    if nominal is not None and not chosen_by_split:
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*nominal.origin)).Vertex()
+        for key in faces.keys:
+            dist = BRepExtrema_DistShapeShape(vertex, key.face)
+            if dist.IsDone() and dist.Value() <= 1e-6:
+                holding.append(key)
+    if len(holding) == 1:
+        return holding[0].face
+    try:
+        faces.one()
+    except AicadError as err:
+        if chosen_by_split:
+            raise
+        centres = "; ".join("(" + ", ".join(f"{round(c, 4) + 0.0:g}" for c in centroid(key.face)) + ")"
+                            for key in faces.keys)
+        where = ("its frame's origin lies on none of them" if nominal is not None and not holding else
+                 "its frame's origin lies on more than one" if holding else "it has no nominal frame to choose by")
+        err.message = (f"{err.message}: the pieces' centres are {centres}, and {where}; anchor it on a datum "
+                       "instead (self.seat = Datum.offset(...), and port or place on that)")
+        err.args = (err.message,)
+        raise
+    return faces.one().face
 
 
 def placement_frame(
@@ -611,6 +681,55 @@ def placement_frame(
                 raise ModelError(f"{owner.path} is placed on {ref}, which has no frame yet", path=owner.path,
                                  code="timeline-order", source=owner._source)
     return base.placed(placement.offset, placement.lift, placement.turn)
+
+
+def _negated(n) -> tuple:
+    return tuple(0.0 if c == 0 else -c for c in n)
+
+
+def _unplaced(placement: Placement | None) -> bool:
+    return placement is None or placement.ref is None or isinstance(getattr(placement.ref, "datum", None), Origin) \
+        or isinstance(placement.ref, Origin)
+
+
+def cut_direction(feature: Feature, n, placement: Placement | None) -> str:
+    """How an `Extrude(cut=True)` runs (spec §3.4), as `inspect` and its
+    `no-effect` say it: `along -z, against its plane's n (+z)`, and for a
+    sketch with no `.on()`, that it lies on the part's origin plane (M2d
+    Task 8: friction 23, 88)."""
+    text = f"along {direction_name(_negated(n))}, against its plane's n ({direction_name(tuple(n))})"
+    if _unplaced(placement):
+        text += "; the sketch has no .on(), so its plane is the part's origin (z=0, n +z)"
+    return text
+
+
+def _cut_missed(err: KernelOpError, feature: Extrude, frame: Frame, body: TaggedShape, placement) -> None:
+    """A cut `Extrude` that removed nothing: its message also names the
+    direction it ran and the side of its plane the body lies on."""
+    lo_hi = bounds(body.shape)
+    centre = [(lo_hi[i] + lo_hi[i + 3]) / 2 for i in range(3)]
+    side = sum((c - o) * k for c, o, k in zip(centre, frame.origin, frame.n))
+    where = (f"the body lies on the plane's n side ({direction_name(tuple(frame.n))}), behind the cut's start: put "
+             "the sketch on a face of the body facing out of it, or turn the plane over" if side > 0 else
+             f"the body lies on the side it cut toward ({direction_name(_negated(frame.n))}) but out of reach")
+    extra = f"Extrude(cut=True) runs {cut_direction(feature, frame.n, placement)}; {where}"
+    err.message = f"{err.message}; {extra}"
+    err.args = (err.message,)
+
+
+def cut_direction_of(built: "Built", feature: Extrude) -> str | None:
+    """`cut_direction` of a built cut `Extrude` (its first instance), in the
+    build's world axes as `inspect`'s frames are; None when its plane's
+    frame cannot be read back (a face the build later removed)."""
+    placement = instances(feature.placement)[0][1]
+    try:
+        if _unplaced(placement):
+            n = built.frame_of(feature.owner.origin).n
+        else:
+            n = built.frame_of(placement.ref).n
+    except (AicadError, AttributeError, TypeError, ValueError):
+        return None
+    return cut_direction(feature, tuple(round(c, 9) + 0.0 for c in n), placement)
 
 
 def _sketch_face(feature: "Extrude | Revolve | Loft", frame: Frame, sketch=None):
@@ -705,6 +824,8 @@ def _apply_extrude(feature: Extrude, body: TaggedShape | None, datums: dict, rol
         except KernelOpError as err:
             if err.code == "no-effect" and index is not None:
                 err.path = f"{feature}[{index}]"  # the instance that changed nothing, as the batched route names it
+            if err.code == "no-effect" and feature.cut:
+                _cut_missed(err, feature, frame, body, placement)
             raise
     return body
 
@@ -950,26 +1071,46 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
 
 # One step of placing a part's children (`_placement_order`): `("place",
 # child)` for a child placed by `.at()`/`.on()`, `("datum", datum)` for an
-# assembly's datum, `("joint", joint)` for a joint (or a deprecated mate).
+# assembly's datum, `("joint", joint)` for a joint (or a deprecated mate),
+# `("cut", cut)` for an assembly's cut (M2d Task 1), `("meeting", meeting)`
+# for an assembly's meeting (M2d Task 2).
 Step = tuple[str, object]
 
 
 def _placement_order(part: Part) -> list[Step]:
-    """`part`'s placements, assembly datums and joints in dependency order:
-    each step runs after the step that places the child whose port it uses
-    (a child's placement or joint) and after the assembly datum it is built
-    on, so a chain lands where its anchor ends up regardless of declaration
-    order. The owner's origin, its own faces and ports, and a deprecated
-    `Part`'s datums (evaluated with its body) need nothing first. A cycle
-    is `joint-cycle`: `joint cycle: a -> b -> a` when every step is a
-    joint, else `placement cycle: ...`."""
+    """`part`'s placements, assembly datums, joints and cuts in dependency
+    order: each step runs after the step that places the child whose port
+    it uses (a child's placement or joint) and after the assembly datum it
+    is built on, so a chain lands where its anchor ends up regardless of
+    declaration order. A cut (M2d Task 1) runs after the placements of its
+    target and its tools, after every cut applied to its tools and after
+    the cuts recorded on its target before it (cuts on one target apply in
+    recording order); a placement, joint or datum that uses a cut's faces
+    runs after that cut.
+    A meeting (M2d Task 2) runs after the placements of its two parts and
+    reads their own bodies, so it never waits for a cut; a cut by one of its
+    regions runs after it.
+    The owner's origin, its own faces and ports, and a deprecated `Part`'s
+    datums (evaluated with its body) need nothing first. A cycle among cuts
+    alone is `cut-cycle` (`cut cycle: box.a cut by box.b -> box.b cut by
+    box.a`); any other is `joint-cycle`: `joint cycle: a -> b -> a` when
+    every step is a joint, else `placement cycle: ...`."""
     children = part.children
     steps: list[Step] = [("place", c) for c in children.values() if c._placement is not None]
     if isinstance(part, Assembly):
         steps += [("datum", f) for f in part.features if isinstance(f, Datum)]
     steps += [("joint", j) for j in part.joints]
+    if isinstance(part, Assembly):
+        steps += [("meeting", m) for m in part.meetings]
+        steps += [("cut", c) for c in part.cuts]
     placing = {id(c): step for step in steps if (c := _placed_child(part, step)) is not None}
     datum_step = {id(step[1]): step for step in steps if step[0] == "datum"}
+    cut_step = {id(step[1]): step for step in steps if step[0] == "cut"}
+    meeting_step = {id(step[1]): step for step in steps if step[0] == "meeting"}
+    cuts_of: dict[int, list[Step]] = {}
+    for step in steps:
+        if step[0] == "cut":
+            cuts_of.setdefault(id(step[1].target), []).append(step)
 
     def after_port(port: Port) -> list[Step]:
         child = moved_child(part, port)
@@ -983,7 +1124,21 @@ def _placement_order(part: Part) -> list[Step]:
         if isinstance(ref, (Datum, DatumRef)):
             datum = ref.datum if isinstance(ref, DatumRef) else ref
             return [datum_step[id(datum)]] if id(datum) in datum_step else []
+        if isinstance(ref, Ref) and isinstance(ref.node, Cut):
+            return [cut_step[id(ref.node)]] if id(ref.node) in cut_step else []
+        if isinstance(ref, MeetingFrame):  # a meeting's edge frame: after the meeting
+            return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
         return []
+
+    def earlier_cuts(step: Step) -> list[Step]:
+        # The cuts recorded on the same target before this one: cuts on one
+        # target apply in recording order, so a placement on a later cut's
+        # face (which pulls that cut ahead) never reads a body missing an
+        # earlier cut (final review A1). A pocket, a tool placed on its floor
+        # and a cut by that tool stay acyclic: the second cut comes after the
+        # first both ways.
+        same = cuts_of[id(step[1].target)]
+        return same[:next(i for i, s in enumerate(same) if s is step)]
 
     def before(step: Step) -> list[Step]:
         kind, what = step
@@ -991,6 +1146,14 @@ def _placement_order(part: Part) -> list[Step]:
             return after_frame(what._placement.ref)
         if kind == "datum":
             return [s for base in what._bases() for s in after_frame(base)]
+        if kind == "meeting":  # after both parts are placed; it reads their own bodies, never a cut's
+            return [placing[id(p)] for p in (what.a, what.b) if id(p) in placing]
+        if kind == "cut":
+            parts = [what.target, *what.parts]
+            return ([placing[id(p)] for p in parts if id(p) in placing]
+                    + [meeting_step[id(r.meeting)] for r in what.regions if id(r.meeting) in meeting_step]
+                    + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
+                    + earlier_cuts(step))
         return after_frame(what.anchor)
 
     order: list[Step] = []
@@ -1000,14 +1163,28 @@ def _placement_order(part: Part) -> list[Step]:
         if id(step) in done:
             return
         if any(s is step for s in chain):
-            loop = chain[next(i for i, s in enumerate(chain) if s is step):] + [step]
+            loop = chain[next(i for i, s in enumerate(chain) if s is step):]
+            if all(s[0] == "cut" for s in loop):
+                text = " -> ".join(_step_name(part, s) for s in loop) + _order_hint(loop)
+                raise ModelError(f"cut cycle: {text}", path=part.path, code="cut-cycle", source=_step_source(step))
+            loop = loop + [step]
             what = "joint" if all(s[0] == "joint" for s in loop) else "placement"
-            text = " -> ".join(_step_name(part, s) for s in loop)
+            text = " -> ".join(_step_name(part, s) for s in loop) + _order_hint(loop)
             raise ModelError(f"{what} cycle: {text}", path=part.path, code="joint-cycle", source=_step_source(step))
         for dep in before(step):
             visit(dep, chain + [step])
         done.add(id(step))
         order.append(step)
+
+    def _order_hint(loop: list[Step]) -> str:
+        # two cuts on one target in the loop: the recording order is what closed it (round 2 of the final review)
+        for target, same in cuts_of.items():
+            mine = [s for s in same if any(s is t for t in loop)]
+            if len(mine) >= 2:
+                later, earlier = mine[-1][1], mine[0][1]
+                return (f"; cuts on one target apply in recording order: record {later.path} before "
+                        f"{earlier.path}")
+        return ""
 
     for step in steps:
         visit(step, [])
@@ -1015,7 +1192,7 @@ def _placement_order(part: Part) -> list[Step]:
 
 
 def _placed_child(part: Part, step: Step) -> Part | None:
-    """The child `step` moves, or None (an assembly datum)."""
+    """The child `step` moves, or None (an assembly datum or a cut)."""
     kind, what = step
     if kind == "place":
         return what
@@ -1025,6 +1202,13 @@ def _placed_child(part: Part, step: Step) -> Part | None:
 
 
 def _step_name(part: Part, step: Step) -> str:
+    """How a cycle message names `step`: the child it places, a datum's
+    path, or a cut as `box.side cut by box.front`."""
+    if step[0] == "cut":
+        cut = step[1]
+        return f"{cut.target.path} cut by {', '.join(t.path for t in cut.tools)}"
+    if step[0] == "meeting":
+        return step[1].path
     child = _placed_child(part, step)
     return child.path if child is not None else step[1].path
 
@@ -1049,6 +1233,8 @@ def _frame_in(built: Built, ref, owner) -> Frame:
         return _port_frame(built, ref).frame
     if isinstance(ref, Ref):
         return built.frame_of(ref)
+    if isinstance(ref, MeetingFrame):
+        return edge_frame(built, ref)
     (dref,) = frame_refs(ref, "on", None)
     if isinstance(dref.datum, Origin):
         return WORLD
@@ -1343,20 +1529,26 @@ def _own_body(part: Part) -> LocalBody:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     finally:
         tool_boxes.reset(token)
-    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools))
+    ported = {id(port.ref.node) for port in part.ports.values()
+              if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
+    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported))
 
 
-def _shared_tool_solids(body: TaggedShape | None, tools: dict) -> dict:
+def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
     """`tools` with a tool's solid (`ToolBox.solid`) kept only where
     `bbox()` can clip to it: for a `(feature, index)` some face of the
     final `body` carries together with a tag of another feature or instance
     that has tools (what `measure_expr._contribution` calls shared). The
     others keep just their box, so neither memory nor the cache holds a
-    solid nothing will clip to (harden 3)."""
+    solid nothing will clip to (harden 3). A feature whose face carries a
+    face port (`ported`: the features' ids) keeps its solids too: the
+    `port-obstructed` lint grids the port's face on the tool's own outline
+    (a round pocket's floor is its circle, not its box; M2d Task 5 fix
+    round 1)."""
     if not any(box.solid is not None for boxes in tools.values() for box in boxes):
         return tools
     solid = {feature for feature, _ in tools}
-    shared: set = set()
+    shared: set = {key for key in tools if id(key[0]) in ported}
     for tags in ([] if body is None else body.table.faces.values()):
         keys = {(t.feature, t.index) for t in tags if t.feature in solid}
         if len(keys) > 1:
@@ -1364,7 +1556,7 @@ def _shared_tool_solids(body: TaggedShape | None, tools: dict) -> dict:
     return {key: boxes if key in shared else tuple(ToolBox(box) for box in boxes) for key, boxes in tools.items()}
 
 
-def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody:
+def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[LocalBody, str | None]:
     """`part`'s local body and datum frames from `cache` if its key hits,
     else evaluated and stored. Records `part.path` in `stats["hits"]` or `stats["misses"]`
     (a miss before its body is evaluated, so a failing part is listed).
@@ -1375,7 +1567,9 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
     A part whose inputs changed in place after it was recorded, or whose
     external state or class data is not plain data (`cache.unkeyable`), is
     not cached either; it is listed in `stats["uncacheable"]` as `(part,
-    reason)`, the reason None for an in-place change."""
+    reason)`, the reason None for an in-place change. Returns the local
+    body and the key it was looked up under (None: not cached), which a cut
+    of the part extends (`kernel.boolean.apply_cut`)."""
     recorded = part.__dict__.get("_profile")
     key = None
     if part.inputs_changed():
@@ -1399,7 +1593,7 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> LocalBody
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools)
         if key is not None:
             cache.store(part, key, local)
-    return local
+    return local, key
 
 
 def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict | None = None) -> Built:
@@ -1420,17 +1614,22 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
     hook = on_part.get()
     if hook is not None:
         hook(part)
+    key = None
     if cache is None:
         local = _own_body(part)
     else:
         _memo = {} if _memo is None else _memo
-        local = _cached_body(part, cache, stats, _memo)
+        local, key = _cached_body(part, cache, stats, _memo)
     built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes),
-                  tools=dict(local.tools))
+                  tools=dict(local.tools), key=key)
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):
-        if kind == "place":
+        if kind == "meeting":
+            _meeting_step(built, what)
+        elif kind == "cut":
+            _cut_step(built, what, cache, stats)
+        elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)
             target = target.placed(placement.offset, placement.lift, placement.turn)
@@ -1457,3 +1656,21 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             built.children[moving_child.name] = moving_built.moved(trsf)
             built.placed_by[moving_child.name] = _joint_record(what, turn)
     return built
+
+
+def _cut_step(built: Built, cut: Cut, cache, stats: dict | None) -> None:
+    """Apply `cut` (`kernel.boolean.apply_cut`), reported to `on_feature`
+    first, so a crash inside OpenCascade names it."""
+    hook = on_feature.get()
+    if hook is not None:
+        hook(cut)
+    apply_cut(built, cut, cache, stats)
+
+
+def _meeting_step(built: Built, meeting: Meeting) -> None:
+    """Evaluate `meeting` and run its rule (`kernel.boolean.evaluate_meeting`),
+    reported to `on_feature` first."""
+    hook = on_feature.get()
+    if hook is not None:
+        hook(meeting)
+    evaluate_meeting(built, meeting)

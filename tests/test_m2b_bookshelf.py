@@ -27,7 +27,7 @@ from aicad.kernel.measure_expr import measure
 from aicad.profile import find_profile
 from aicad.project import load_part_class
 
-BOOKSHELF = Path(__file__).parent.parent / "examples" / "bookshelf"
+BOOKSHELF = Path(__file__).parent / "fixtures" / "projects" / "examples_m2c" / "bookshelf"  # M2d Task 5: frozen
 TARGET = "parts/bookshelf.py"
 TOL = 1e-6
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

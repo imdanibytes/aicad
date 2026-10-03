@@ -18,6 +18,7 @@ frame conventions (`aicad help frames`, M2c), whose rows come from
 Pure Python: never imports OCP or `aicad.kernel` (the MCP server serves it)."""
 import inspect
 
+from aicad.core.boolean import Cut, meeting
 from aicad.core.datums import Datum
 from aicad.core.features import Box, Chamfer, Cylinder, Draft, Extrude, Fillet, Holes, Loft, Revolve, Shell, Split
 from aicad.core.graph import Feature
@@ -38,13 +39,24 @@ DERIVED_METHODS = {"inner": "inner(ref)", "face": "between(a, b)", "below": "bel
 
 # Other methods a feature has, as the reference lists them.
 METHODS = {
-    Extrude: "taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed",
-    Holes: ".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern)",
+    Extrude: ("taper > 0 narrows toward end; a taper that closes the section before depth is feature-failed; "
+              "cut=True runs against its plane's n, into the face it sits on (from a datum: "
+              "Datum.frame(at=(0*mm, -10*mm, 5*mm), normal=\"-y\") on a box's front cuts along +y, into the box); "
+              "a sketch with no .on() lies on the part's origin (z=0, n +z) and cuts down; inspect says which way "
+              "each cut runs"),
+    Holes: (".through(face | [faces] | pattern.role): drill into one face, or each of several (a pattern); at: "
+            "(u, v) offsets from the face centre, or poses (at=polar(4, 42.5*mm), a bolt circle from +u; "
+            "polar(n, r, start=180*deg/n) turns it half a pitch, so the holes straddle the centre lines, as a "
+            "flange's do; at=grid(...)); "
+            "drilled against the face's n; one face's holes are measured one at a time as holes[i] "
+            "(bbox(flange.bolts[0]), flange.bolts[0].center)"),
     Revolve: ("the axis is the line along u or v through the sketch origin shifted by offset; start, end only when "
               "angle < 360deg; the sketch lies on one side of the axis (touching allowed); an edge on the axis makes "
               "no face; turns right-handed about the axis"),
     Loft: ("sections: at least 2 placed sketches, in order; side[key] only when every section has the same keys "
-           "(rect -> rect), else only side; a 2-section loft is ruled"),
+           "(rect -> rect), else only side; a 2-section loft is ruled; features join the body in the order build() "
+           "assigns them, so a loft that only touches the body through a later feature (two feet joined by the "
+           "bin above them) comes after that feature"),
     Split: ("at: a datum, an origin or one planar face; above is the plane's n side; the body is unchanged; every "
             "face must cross the plane (no-effect names those it misses); below and above are every piece on that "
             "side, and a curved or non-convex face can give several"),
@@ -52,6 +64,100 @@ METHODS = {
             "the neutral plane, set to angle from its normal (the pull direction); a positive angle narrows the part "
             "away from the neutral plane; a face the plane crosses is feature-failed: Split it there first"),
 }
+
+# Booleans between parts (spec M2d §1): recorded in an Assembly, between its direct children.
+BOOLEANS_HEAD = ("Booleans between parts (in an Assembly's build(), between its direct children; the target's own "
+                 "build() and cache entry never see the cut)")
+CUT_ROLES = "faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2])"
+CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, "
+            "applied in order; the tools are unchanged; each tool is used after every cut applied to it; cuts on one target "
+            "apply in the order recorded; a cycle is cut-cycle; a tool wholly inside its target warns internal-void; "
+            "also a path on the target: box.side.cut_by[front]; .removed is the volume it removed")
+TOOL_HEAD = 'Tool  (a part kind: class Plug(Tool), approach = "+x")'
+TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits "
+             "and gap refuse it, no_interference checks its envelope; approach: the direction, in its own axes, it "
+             "leaves its seat")
+
+
+PLUG_HEAD = ("Plug(connector=USB_C, clearance=0.3mm, point=0mm, counterbore=0mm)  (aicad.kits.electronics; "
+             "a Tool)")
+PLUG_NOTE = ("a plug's clearance envelope: the tip (grown by clearance per side) from the tip face at its origin back "
+             "along -z, the overmold behind it (grown by clearance too); point gives each box's top a 45deg roof; "
+             "counterbore runs the overmold that far over the tip (USB_C.tip_length: up to the socket's mouth, "
+             "a counterbore of the outside; point is at most half the tip's width plus its clearance, e.g. "
+             "Plug(connector=USB_C, point=USB_C.tip_w/2 + 0.3*mm, counterbore=USB_C.tip_length)); its params "
+             "read back in a check() (self.plug.counterbore, self.plug.clearance); "
+             "port tip (n +z, into the socket: joint(self.pcb.usb, self.plug.tip)); approach -z, which the "
+             "opening-too-small lint sweeps along")
+
+
+MEETING_NOTE = ("where two direct children meet, from their own placed bodies: their overlap, or the faces they "
+                "share (a contact); no geometry of its own; measure .volume, .area, .center, bbox(); rule(info) "
+                "returning a string is bad-joinery")
+REGIONS = (
+    ("m (the meeting)", "the whole overlap: Cut(a, by=self.m); faces cut_by[m]"),
+    ("m.slabs(count=None, *, pitch=None, along=None, odd=False)[i | a:b:c]",
+     "slabs along the longest axis (or along; along=\"edge\" is a corner's edge), pitch the smallest extent, count "
+     "round(L/pitch) (odd: the nearer odd count, at least 3); faces cut_by[m.slabs]"),
+    ("m.half(toward=part)", "the half of a corner's overlap next to toward's rest, split on the diagonal (a mitre); "
+     "faces cut_by[m.half]"),
+    ("m.edge_frame(end=0, inset=0mm)", "a frame to place a child .on(): where b rests on an edge of a, flush with "
+     "one of a's faces: on the joint line at that face, at the edge's middle or inset from its -1 or 1 end; n out "
+     "of the face, v toward b (wood.butt_hinge's hinges)"),
+)
+REGION_NOTE = ("Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut")
+KIT_HEAD = ("Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, "
+            "reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix; t, a board's "
+            "thickness, is its smallest own extent, and a depth is read along it: a piece lower than it is thick "
+            "(a 9mm rim of 12mm stock) can be refused as cut through: cut it with a Tool)")
+KIT_FUNCTIONS = (
+    ("wood.finger_joint(a, b, *, fingers=None, clearance=0mm, reason=None)",
+     "a box corner: odd slabs about a board thick, up the corner's edge; needs a square corner overlap and at least "
+     "3 fingers; clearance is the gap per flank"),
+    ("wood.rebate(a, b, *, reason=None)", "a step on one edge of a, as deep as b overlaps it (typical t/2, at most "
+     "2/3 of a's thickness)"),
+    ("wood.dado(a, b, *, reason=None)", "a shelf housed across a side, not at its end (typical t/3, at most t/2)"),
+    ("wood.groove(a, b, *, clearance=0mm, reason=None)", "a bottom or panel in a wall (typical t/3, at most t/2); "
+     "clearance is the gap per face"),
+    ("wood.mitre(a, b, *, reason=None)", "a corner split on its diagonal; members equal across the corner"),
+    ("wood.butt(a, b, *, reason=None)", "boards that touch, the end over at least half its area; nothing is cut (the "
+     "choice, named)"),
+    ("wood.butt_hinge(back, lid, *, length=50mm, leaf=12mm, thickness=1.5mm, knuckle=4mm, count=2, inset=None, "
+     "reason=None)", "butt hinges for a lid on the back's top edge, flush with its outside face: places count "
+     "ButtHinge parts (h_hinge_0, ...) set in one length from each end, and cuts their mortises in the back's edge "
+     "and the lid's underside (h_back, h_lid), open through the back's outside face; the knuckle its radius behind "
+     "it; a leaf wider than the edge is refused; the knuckles stand behind the back, so bbox() of the box counts "
+     "them (measure the boards for the box's own size); where a hinge sits: bbox(box.h_hinge_0), and inspect "
+     "box.h shows the inset it used"),
+    ("wood.rebate_depth(t), wood.dado_depth(t), wood.groove_depth(t)", "the typical depths: t/2, t/3, t/3"),
+)
+
+
+def _boolean_lines() -> list[str]:
+    return [BOOLEANS_HEAD, f"  {_signature(Cut.__init__, 'Cut')}", f"    roles  {CUT_ROLES}", f"    {CUT_NOTE}",
+            f"  {TOOL_HEAD}", f"    {TOOL_NOTE}", f"  {PLUG_HEAD}", f"    {PLUG_NOTE}",
+            f"  {_signature(meeting, 'meeting')}", f"    {MEETING_NOTE}",
+            *(f"    {name}  {note}" for name, note in REGIONS), f"    {REGION_NOTE}",
+            KIT_HEAD, *(f"  {name}  {note}" for name, note in KIT_FUNCTIONS)]
+
+
+# Idioms (M2d Task 8: friction 25, 35, 38, 96): the loops and variations the practice runs asked for.
+IDIOMS = (
+    ("datums in a loop (a datum is never made inline in .on())",
+     "self.levels = Datum.offsets(self.origin, [10*mm, 20*mm, 30*mm]); "
+     "for i, h in enumerate(self.HEIGHTS): self.add(f\"shelf_{i}\", Box(w, d, t).on(self.levels[i]))"),
+    ("features that differ in size, one per key",
+     "for i, size in enumerate(self.SIZES): self.add(f\"pocket_{i}\", Extrude(Sketch.polygon(6, "
+     "across_flats=size).at(i * pitch, 0*mm), depth, cut=True)); self.add(name, node) assigns and returns it"),
+    ("one instance of a pattern differs",
+     "a subclass for the odd one: class Divider(Rail): notch = True, placed on its own beside the pattern "
+     "(self.rails = Rail().at_each(...); self.divider = Divider().at(...))"),
+    ("a feature at a height on a side wall",
+     "a face's offset (u, v) runs from its centre: a vent h above the floor of a wall H tall is "
+     ".on(self.body.front, offset=(0*mm, h - H/2)); or place it on a level: self.vent_level = "
+     "Datum.offset(self.origin, h)"),
+)
+
 
 # Sample arguments: a feature or sketch built only to read its roles or keys.
 _SAMPLES = {
@@ -62,11 +168,17 @@ _SAMPLES = {
 
 # Keys the samples cannot say in general.
 _KEY_NOTES = {
+    "slot": ("+u, -u, +v, -v (the round ends ±u, the flats ±v); length is end to end and runs along u; "
+             "along=\"v\" turns it, its ends then ±v: Sketch.slot(length=14*mm, width=5*mm, along=\"v\")"),
+    "circle": "none (its one side is side); centred on the sketch origin: move it with .at(x, y) or .on(ref, "
+              "offset=(u, v)), e.g. Sketch.circle(3*mm).at(10*mm, 5*mm)",
     "polygon": "0 … n-1 (edge 0 faces +u, counterclockwise); with points=, 0 … k-1 (edge i from point i)",
     "path": ("each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a "
              "mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image "
              "and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or "
-             ".arc_to(p, center=c), "
+             ".arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the "
+             "long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes "
+             "the short arc, ccw= picks its side), "
              '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
              "sketch origin"),
 }
@@ -228,6 +340,8 @@ def features_text() -> str:
         "  every feature: .face(direction) is its one role facing +x ... -z or (x, y, z) in the part's axes "
         "(within 45deg); a pattern's [i] is one instance, .role every instance's",
         "",
+        *_boolean_lines(),
+        "",
         "Datums (a frame, no faces; paths: part.levels[i], part.origin)",
         *(f"  {d}" for d in _datums()),
         "",
@@ -237,10 +351,33 @@ def features_text() -> str:
         "Placement (a sketch, a Box or Cylinder, a child part)",
         *(f"  {p}" for p in _placement()),
         "",
+        "Idioms",
+        *(f"  {what}: {how}" for what, how in IDIOMS),
+        "",
         "Default-pose frames (on the part's origin, no .on())",
         *_frame_rows(),
     ]
     return "\n".join(lines)
+
+
+# A worked joint (M2d Task 8: friction 60, 68, 85, 90, 96), checked by tests/test_m2d_friction.py.
+JOINT_WORKED = (
+    "  worked: a base Box(100, 50, 10) with port top (its top: n +z, u +x, v +y, origin (0, 0, 10)) and a lid "
+    "Box(40, 20, 4) modelled lip-up, port seat on its top; joint(self.base.top, self.lid.seat, offset=(10*mm, "
+    "5*mm, 0*mm)):",
+    "    offset is (u, v, n) in a's frame, all three given: the seat's centre lands 10mm along the base top's u and "
+    "5mm along its v, at (10, 5, 10); the third value lifts it off the face along n",
+    "    b's frame is laid against a's: n opposed, v along v, u reversed, so b turns about the shared v: the lid "
+    "lands upside down, its top at z=10 facing -z and its right (+x) face at x=-10 facing -x; measure which face "
+    "is where (aicad measure lid.body.right.center) before naming one in a gap()",
+    "    a point on a face from its edge: a face's frame is at its centre, so a place e from the -u edge of a face "
+    "W wide is offset u = e - W/2 (a vent h above the floor on a wall H tall: v = h - H/2)",
+    "    a pattern's [i] counts in the part's own axes: turned or turned over, [0] may sit at the other end in the "
+    "world (aicad measure box.back.slots[0].center says where)",
+    "  gap(a, b) and distance(a, b) read the nearest distance between the two faces as placed, whichever way "
+    "they face (two outward faces of two walls give the distance between the walls); on a grooved or cut face "
+    "the nearest point may be a lip of the groove: port the face you mean (the groove's floor) and check that",
+)
 
 
 # --- the frames reference -----------------------------------------------------------------------------
@@ -265,6 +402,17 @@ def frames_text() -> str:
     offset, _, frame, axial = _datums()
     return "\n".join([
         "aicad frames: how u, v and n are chosen", "",
+        "Where a face's (u, v) starts",
+        "  a face's frame is at the centroid of the face's area: offset=(0, 0) is that point, not the middle of the "
+        "part or of the outline. On a rectangle it is the middle; on any other face it is not",
+        "  e.g. an L-shaped plate of 100 x 60mm with arms 20mm wide: its end face's centroid is (38.6, 18.6)mm, "
+        "11.4mm each way from the bounding box's middle (50, 30); a notch, one rounded corner or a hole off to one "
+        "side shifts it the same way, so .on(plate.body.end, offset=(40*mm, 10*mm)) lands 40mm and 10mm from there, "
+        "not from the corner",
+        "  so for a feature at a place on such a face: measure the face's centre first (aicad measure "
+        "plate.body.end.center) and offset from it, or put a Datum.frame(at=(x, y, z), normal=\"+z\") at the "
+        "point you know (a corner, the outline's middle) and place .on() that",
+        "",
         "Directions",
         '  "+x" ... "-z" are the node\'s own axes (a part\'s or an assembly\'s); a general direction is (x, y, z) '
         "in them",
@@ -280,6 +428,7 @@ def frames_text() -> str:
         "turn is right-handed about n (counterclockwise seen from the n side)",
         "  .at(x, y, z, turn) is .on(self.origin, offset=(x, y), lift=z, turn=turn)",
         "  joint(a, b): the two ports' frames face each other (n opposed), offset and turn in a's frame",
+        *JOINT_WORKED,
         "",
         "Datums",
         f"  {offset}: plane's frame moved h along its n; u and v as plane's",
@@ -322,10 +471,19 @@ def features_markdown() -> str:
         "", "Every feature also has `.face(direction)`, its one role facing `+x` ... `-z` or `(x, y, z)` in the "
         "part's axes (within 45deg); a pattern's `[i]` is one instance, and a role on the pattern is every "
         "instance's.", "",
+        f"{BOOLEANS_HEAD}:", "",
+        "| boolean | roles | notes |", "|---|---|---|",
+        f"| `{_signature(Cut.__init__, 'Cut')}` | {CUT_ROLES} | {CUT_NOTE} |",
+        f"| `{TOOL_HEAD.split('  ')[0]}` (a part kind) | | {TOOL_NOTE} |",
+        f"| `{_signature(meeting, 'meeting')}` | | {MEETING_NOTE} |",
+        *(f"| `{name}` (a region) | | {note} |" for name, note in REGIONS), "", f"{REGION_NOTE}.", "",
+        f"{KIT_HEAD}:", "", "| kit call | notes |", "|---|---|",
+        *(f"| `{name}` | {note} |" for name, note in KIT_FUNCTIONS), "",
         "| datum (a frame, no faces) |", "|---|", *(f"| `{d}` |" for d in _datums()), "",
         "| sketch | keys (`side[key]`) |", "|---|---|", *(f"| `{sig}` | {keys} |" for _, sig, keys in _sketches()),
         "", "Placement of a sketch, a `Box` or `Cylinder`, or a child part: "
         + ", ".join(f"`{p}`" for p in _placement()) + ".", "",
+        "| idiom | how |", "|---|---|", *(f"| {what} | `{how}` |" for what, how in IDIOMS), "",
         "Default-pose frames (on the part's origin, no `.on()`):", "",
         "| " + " | ".join(_FRAME_HEAD) + " |", "|---|---|---|---|---|",
         *("| " + " | ".join(_code(c) if c != "—" else c for c in row) + " |" for row in DEFAULT_FRAMES), "",

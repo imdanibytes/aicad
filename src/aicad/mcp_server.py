@@ -1,7 +1,9 @@
 """The aicad MCP server (spec §6): `aicad mcp serve --stdio`.
 
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
-`query`, `render`, `export` and `catalog`. Their parameters mirror the CLI:
+`query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
+a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
+and `debug`). Their parameters mirror the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -12,16 +14,19 @@ Every reply is a `CallToolResult`:
 - **text**: the CLI's text form (`aicad.replies`), which is compact, with
   sources relative to the project root. When the build is not ok it starts
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
-  ends with the build's text form. The `build` tool's text ends with
-  `guides: aicad://guides/<name>, ...` when the tree matches design guides
-  (M2c); no other tool's does.
+  ends with the build's text form. The `build` tool's text ends with the
+  skills block (`replies.skills_lines`: the skills the build points to and
+  their Check items, M2d), as `aicad build`'s does; no other tool's does.
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
   reads as success.
 - **images**: `render` and `query` with `render=true` return one PNG
   (`ImageContent`) per view, and also write it to `<root>/out/` (or `out`)
-  as the CLI does.
+  as the CLI does. `compare` returns the CLI's text (the table, errors,
+  failed checks, differences and the files written) and the sheet, the
+  renders side by side, as one PNG; a failed option is a row, not an
+  error, and fewer than two options is `bad-request`.
 
 `isError` is set for an invalid request or an aicad-internal failure, and
 only then (`REQUEST_ERRORS`, `_request_error`): a malformed param
@@ -46,13 +51,24 @@ thread retries until the call is in flight or over. Logs go to stderr;
 stdout carries only the protocol.
 
 The resource `aicad://reference/features` is the text of `aicad help
-features`, and `aicad://reference/frames` that of `aicad help frames`
-(`aicad.reference`, pure); both are `text/plain`. `aicad://guides` is the
-guide index (`aicad guide`, `text/plain`) and the template
-`aicad://guides/{name}` one guide (`aicad guide NAME`, `text/markdown`), from
-`aicad.guides` (pure): an unknown name is a resource error whose message
-lists the guides. The prompts `design` (`object`, and optionally `process`
-and `material`) and `review-structure` (`file`) are `aicad.prompts` (M2c).
+features`, `aicad://reference/frames` that of `aicad help frames`
+(`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
+help lints` (`aicad.lints`, M2d); all are `text/plain`. The skills (M2d,
+`aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
+`text/plain`), and the templates `aicad://skills/{name}` a skill's
+`SKILL.md` (`aicad skill NAME`, `text/markdown`),
+`aicad://skills/{name}/resources/{file}` one of its resources (`aicad skill
+NAME FILE`, `text/markdown`) and `aicad://skills/{name}/example` its example
+project (`aicad skill NAME --example`, `text/plain`), each byte-equal to the
+CLI's output. A skill, resource or example that does not exist is a
+not-found resource error whose message lists what there is; a skill that
+does not load is a resource error naming its folder. Deprecated (spec §3.7,
+removed in M3): `aicad://guides`, the guide index (`aicad guide`,
+`text/plain`), and the template `aicad://guides/{name}` one guide (`aicad
+guide NAME`, `text/markdown`), from `aicad.guides`. The prompts `design`
+(`object`, and optionally `process` and `material`: read and follow the
+`designing-an-object` skill) and `review-structure` (`file`: review it
+against the Check items of the skills its build lists) are `aicad.prompts`.
 
 With `AICAD_MCP_DEBUG=1` in the environment the server also has an
 `aicad_debug` tool that reports its pid, its worker's pid, and whether OCP
@@ -64,7 +80,7 @@ import sys
 import threading
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 import anyio
 import anyio.to_thread
@@ -76,11 +92,15 @@ from pydantic import Field
 from aicad.client import WorkerClient, WorkerError, project_root, synthetic_reply
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
+from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
+from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
+from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
-from aicad.replies import (build_status, build_summary, catalog_text, error_text, export_text, guides_line,
-                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text, section_error,
-                           short_tree, test_dir, test_text, write_png)
+from aicad.compare import sheet_text as compare_sheet_text
+from aicad.replies import (build_status, build_summary, catalog_text, compare_files, error_text, export_text,
+                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
+                           render_file, section_error, short_tree, skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -97,13 +117,14 @@ WRITE_FAILED = "export-failed"  # the request's when it names the directory (`ou
 
 INSTRUCTIONS = """aicad builds parametric CAD parts written in Python (parts/*.py in a project holding project.toml).
 Edit the part files with your own file tools, then call `build` to see diagnostics and checks. Use `inspect` for the
-part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP. Every building
+part tree, `measure` and `query` for geometry, `render` to look at it, `export` for STL/3MF/STEP, and `compare` to
+build two or more options side by side (the numbers and differences an options docstring cites). Every building
 tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
 for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
-Before modelling, read aicad://guides and the guide for the part's process and material (a build's reply lists the
-matching ones), and aicad://reference/frames for how u, v and n are chosen; the design prompt walks through the
-workflow."""
+Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
+apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
+lints."""
 
 # --- parameter types (their descriptions reach the AI through the tool schema) --------------------------
 
@@ -115,13 +136,32 @@ Overrides = Annotated[dict[str, str] | None, Field(
 Root = Annotated[str | None, Field(description="the project root (default: the nearest directory above the file "
                                                "holding project.toml)")]
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
-View = Literal["iso", "front", "back", "left", "right", "top", "bottom"]
+# the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
+VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
+         *(f"along{s}{a}" for a in "xyz" for s in "+-"),
+         *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-"))
+View = Annotated[Literal[VIEWS], Field(
+    description="iso (from +x+y+z), front (looking along +y), back, left, right, top, bottom; along+x ... along-z "
+                "(looking along an axis); from+x-y+z (an iso from that corner, any signs: from+x-y+z sees the "
+                "front, from+x-y-z the underside)")]
 Pixels = Annotated[int, Field(ge=16, le=8192)]
 Size = Annotated[list[Pixels] | None, Field(min_length=2, max_length=2,
                                             description="image size in pixels, [width, height] (default [800, 600])")]
 Out = Annotated[str | None, Field(description="the directory files are written to (default: <root>/out)")]
 Part = Annotated[str | None, Field(description="a sub-part's dotted path, full or relative to the root part, "
                                                "e.g. lid")]
+
+
+
+class CompareOption(TypedDict):
+    """One option of `compare`: a label (null: the file's stem), a part file
+    (relative to `root` if given, else to the server's working directory)
+    and its overrides as `KEY=VALUE` strings."""
+
+    name: NotRequired[str | None]
+    file: str
+    overrides: NotRequired[list[str]]
+
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
@@ -149,14 +189,14 @@ class AicadTools:
 
     # --- calling the worker, cancellably -----------------------------------------------------------------
 
-    async def _call(self, action: str, params: dict) -> dict | None:
+    async def _call(self, action: str, params: dict, timeout_scale: float = 1.0) -> dict | None:
         """`client.call(action, **params)` on a thread. If the MCP request is
         cancelled while it runs, the worker call is cancelled too
         (`WorkerClient.cancel()`) and the cancellation propagates; the
         abandoned call then returns `cancelled` to nobody."""
         request = _Request()
         try:
-            return await anyio.to_thread.run_sync(partial(self._run, request, action, params),
+            return await anyio.to_thread.run_sync(partial(self._run, request, action, params, timeout_scale),
                                                   abandon_on_cancel=True)
         except anyio.get_cancelled_exc_class():
             if not self._cancel_now(request):
@@ -164,7 +204,7 @@ class AicadTools:
                                  daemon=True).start()
             raise
 
-    def _run(self, request: _Request, action: str, params: dict) -> dict | None:
+    def _run(self, request: _Request, action: str, params: dict, timeout_scale: float = 1.0) -> dict | None:
         with self._state:
             request.started = True
         try:
@@ -174,6 +214,8 @@ class AicadTools:
                         return None  # cancelled while it waited its turn
                     self._current = request
                 try:
+                    if timeout_scale != 1.0:
+                        return self.client.call(action, timeout_scale=timeout_scale, **params)
                     return self.client.call(action, **params)
                 finally:
                     with self._state:
@@ -216,12 +258,13 @@ class AicadTools:
         error = {"code": BAD_REQUEST_CODE, "message": message}
         return cls._result(error_text(error), {"schema": SCHEMA, "error": error}, error=True)
 
-    async def _reply(self, action: str, params: dict, file: str | None, root: str | None) -> tuple[dict, bool]:
+    async def _reply(self, action: str, params: dict, file: str | None, root: str | None,
+                     timeout_scale: float = 1.0) -> tuple[dict, bool]:
         """`(worker reply, internal)`: when the worker cannot serve the
         request (it would not start, or an aicad bug), a reply shaped like a
         crash's whose one error is `worker-error`, and `internal` True."""
         try:
-            return await self._call(action, params), False
+            return await self._call(action, params, timeout_scale), False
         except WorkerError as err:
             log.warning("%s failed: %s", action, err)
             target = file or action
@@ -275,6 +318,9 @@ class AicadTools:
             source = params.get("expr") or params.get("selector")
             lines = error_text(out["error"], source)
         code = out["error"]["code"] if "error" in out and reply.get("action") is not None else None
+        if code is None:  # a list of expressions: the request is wrong when one of them is (fix round 1)
+            code = next((item["error"]["code"] for item in out.get("results", ())
+                         if "error" in item and item["error"]["code"] in REQUEST_ERRORS), None)
         flagged = internal or _request_error(code, result, params, out_given=bool(out_arg))
         if not summary["ok"]:
             lines = [build_status(build_text), *lines, build_text]
@@ -288,10 +334,12 @@ class AicadTools:
 
         Returns the short part tree (a line per part: path, params with values, port count), then one row per
         error, failed check, warning and info (`source  path  level  code  message`), then the status line
-        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last, when the parts' processes and materials
-        match design guides, `guides: aicad://guides/<name>, ...` (read them). Structured: `BuildResult.to_dict()`
+        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last the skills that apply to the design
+        (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
+        Check items (`[ ] intake: ...`): read each skill and answer each item. Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
-        `material`, and `guides`: the matching guides' URIs) plus the `build` counts. No images: use `render`."""
+        `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, and `guides`, deprecated)
+        plus the `build` counts. No images: use `render`."""
         params = self._params(file, overrides, root, debug)
         try:
             _validate("build", params)
@@ -303,9 +351,7 @@ class AicadTools:
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
-        guides = guides_line(result.get("guides", []))
-        if guides is not None:
-            lines.append(guides)
+        lines += skills_lines(result.get("skills", []))
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
 
@@ -328,14 +374,20 @@ class AicadTools:
         params = self._params(file, overrides, root, debug, path=path)
         return await self._building("inspect", file, root, params, inspect_text)
 
-    async def measure(self, file: File, expr: Annotated[str, Field(
-            description="e.g. enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
-                        "bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
+    async def measure(self, file: File, expr: Annotated[str | list[str], Field(
+            description="one expression or a list (measured from one build, a line each), e.g. "
+                        "enclosure.lid.volume, distance(enclosure.lid.plate.bottom, enclosure.floor.top), "
+                        "angle(a.top, b.side), bbox(enclosure), mass(enclosure), area(enclosure.floor.top)")],
             overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
-        """Measure an expression on a fresh build: a value with units, and where it was measured.
+        """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
+        Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
+        angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center,
+        .normal, .diameter, .count).
 
-        Returns `EXPR = 4800mm³  at (0, 0, 1)`. Structured: `{"expr", "value": {"value", "unit"}, "location"}`
-        (mm, mm2, mm3, deg, g). A bad expression is an error pointing at its column."""
+        Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
+        "unit"}, "location"}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply each. A
+        bad expression is an error pointing at its column (in a list, that expression's reply, and the whole
+        reply is an error, as the CLI exits 1)."""
         params = self._params(file, overrides, root, debug, expr=expr)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 
@@ -375,9 +427,15 @@ class AicadTools:
                 description="face or feature paths to draw red; ['diagnostics'] alone for the build's findings "
                             "(not mixed with paths)")] = None,
             labels: Annotated[bool, Field(description="number the faces and list them in the legend")] = False,
-            section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm, e.g. xz:5")]
+            section: Annotated[str | None, Field(description="cut with a plane, PLANE[:OFFSET] in mm along its normal: "
+                                                         "xy (normal z), yz (normal x), xz (normal y), e.g. xz:5; "
+                                                         "each view removes the half on its side, so the cut face "
+                                                         "faces the camera; written as "
+                                                         "<part>-<view>-section-<plane>[-<offset>mm][-flip].png "
+                                                         "(-5mm as m5mm), so the plain views are kept")]
             = None,
-            flip: Annotated[bool, Field(description="with section, keep the other side")] = False,
+            flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
+                                                    "outside of the half nearer it")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are.
@@ -397,7 +455,7 @@ class AicadTools:
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output["views"]:
                 png = shown.pop("png")
-                path = directory / f"{name}-{shown['view']}.png"
+                path = directory / render_file(name, shown["view"], cut)
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed
@@ -450,6 +508,54 @@ class AicadTools:
         params = {"dir": str(test_dir(dir)), "debug": debug, "determinism": determinism}
         return await self._plain("test", params, test_text)
 
+    async def compare(self, options: Annotated[list[CompareOption], Field(
+            description="two or more options to compare, each {\"name\": a label or null (the file's stem), "
+                        "\"file\": a part file, \"overrides\": [\"KEY=VALUE\", ...]}; one file may be several "
+                        "options under different overrides")],
+            root: Root = None, out: Out = None, debug: Debug = False) -> CallToolResult:
+        """Build two or more design options and compare them on one sheet: use it to choose between structural
+        options (a finger joint or a rebate, a bracket or a cleat), separate files or one file under different
+        overrides. An override changes only a Length or Angle param (or a catalog type, by name): a different
+        structure is a subclass in a second file, and an option that cannot build stays out of `parts/`. Each option is built and its iso view rendered, all at one scale.
+
+        Returns a table (`option  status  size  mass  parts  checks  lints`: size and mass of the root, the
+        part count without tools, checks passed of total, lint counts and `allowed ×n`), each option's errors and
+        failed checks, then `differences:` (size or mass beyond 1%, parts in only some options, process, material,
+        kit calls matched by the parts they join such as `front+left: wood.finger_joint (a) vs wood.rebate (b)`,
+        params, feature counts), and the files written; plus
+        the sheet as an image: the renders side by side, labelled. It writes <root>/out/compare/ (or under
+        `out`): compare.png, compare.md and each <name>-iso.png. A failed build is a row, not an error, and is
+        left out of the differences. The time limit is the server's per build, times two (a build and a render)
+        times the number of options; running out of it ends the whole comparison (no sheet). Structured: `{"options": [{"name", "file", "overrides", "target", "status",
+        "size", "mass", "parts", "checks", "lints", "allowed", "errors", "render"}], "differences" (every line),
+        "difference_kinds", "sheet"}`; the text shows at most 8 lines of each kind of difference."""
+        from aicad.compare import OptionError, options_from
+
+        items = [dict(o) for o in options]
+        params = {"options": items, "root": root, "out": None, "debug": debug}
+        try:
+            _validate("compare", params)
+            first = options_from(items)[0].file
+        except (WorkerError, OptionError) as err:
+            return self._refused(str(err))
+        if out:
+            params["out"] = str(self._out_dir(out, root, project_root(root, first)))
+        # one request builds and renders every option: its time limit is the server's per build and per render
+        reply, internal = await self._reply("compare", params, None, root, timeout_scale=2 * len(items))
+        output = reply.get("action")
+        if output is None:  # the worker never answered, or could not serve it
+            first_error = next(d for d in reply["result"]["diagnostics"] if d["level"] == ERROR)
+            output = {"schema": SCHEMA, "error": {"code": first_error["code"], "message": first_error["message"]}}
+            return self._result(error_text(output["error"]), output, error=internal)
+        if "error" in output:
+            code = output["error"]["code"]
+            flagged = code in REQUEST_ERRORS or (code == WRITE_FAILED and bool(out))
+            return self._result(error_text(output["error"]), output, error=flagged)
+        png = output.pop("png")
+        lines = [compare_sheet_text(output["options"], output["differences"], output.get("difference_kinds")),
+                 *compare_files(output)]
+        return self._result(lines, output, images=[png])
+
     async def _plain(self, action: str, params: dict, text) -> CallToolResult:
         """A tool that does not build: `catalog`, `test`."""
         try:
@@ -501,12 +607,17 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
-GUIDES_URI = "aicad://guides"  # `aicad guide`: the index
-GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME`
-WRITING_TOOLS = frozenset({"render", "export"})
+LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
+GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
+GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
+SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
+SKILL_TEMPLATE = "aicad://skills/{name}"  # `aicad skill NAME`
+SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad skill NAME FILE`
+SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
+WRITING_TOOLS = frozenset({"render", "export", "compare"})
 
 
 class GuideResourceError(GuideError, ResourceError):
@@ -527,6 +638,34 @@ def _guide_resource(name: str) -> str:
         raise cls(err.message, path=err.path, code=err.code) from err
 
 
+class SkillResourceError(SkillError, ResourceError):
+    """A skill that cannot be served, as the SDK's anticipated resource error."""
+
+
+class UnknownSkillResourceError(SkillResourceError, UnknownSkillError, ResourceNotFoundError):
+    """A skill, resource or example that does not exist; its message lists what there is."""
+
+
+def _skill_resource(read, *args) -> str:
+    try:
+        return read(*args)
+    except SkillError as err:
+        cls = UnknownSkillResourceError if isinstance(err, UnknownSkillError) else SkillResourceError
+        raise cls(err.message, path=err.path, code=err.code) from err
+
+
+def _skill(name: str) -> str:
+    return _skill_resource(skill_text, name)
+
+
+def _skill_file(name: str, file: str) -> str:
+    return _skill_resource(resource_text, name, file)
+
+
+def _skill_example(name: str) -> str:
+    return _skill_resource(example_text, name)
+
+
 def create_server(tools: AicadTools | None = None) -> MCPServer:
     """An `MCPServer` serving `tools` (default: a new `AicadTools`)."""
     tools = tools if tools is not None else AicadTools()
@@ -543,16 +682,32 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
                     description="the frame conventions: directions, face frames (u, v, n), placement, datums "
                                 "including Datum.axial, and the default-pose frames (the text of aicad help "
                                 "frames)")(frames_text)
+    server.resource(LINTS_URI, name="lints", mime_type="text/plain",
+                    description="every lint: its level, the processes it runs for, what it measures and its fix "
+                                "(the text of aicad help lints)")(lints_text)
+    server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
+                    description="the skills: each one's name, what it matches and when to use it (the text of "
+                                "aicad skill)")(skills_index_text)
+    server.resource(SKILL_TEMPLATE, name="skill", mime_type="text/markdown",
+                    description="one skill's SKILL.md: when to use it, its steps, its Check items and its "
+                                "resources (aicad skill NAME)")(_skill)
+    server.resource(SKILL_RESOURCE_TEMPLATE, name="skill-resource", mime_type="text/markdown",
+                    description="one of a skill's resources: decision tables, numbers with sources, what a "
+                                "request sounds like (aicad skill NAME FILE)")(_skill_file)
+    server.resource(SKILL_EXAMPLE_TEMPLATE, name="skill-example", mime_type="text/plain",
+                    description="a skill's example aicad project, each file under a '# file: <path>' line (aicad "
+                                "skill NAME --example)")(_skill_example)
     server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
                     description="the design guides: name, title, processes, materials and summary of each (the "
-                                "text of aicad guide)")(index_text)
+                                "text of aicad guide). Deprecated: use aicad://skills")(index_text)
     server.resource(GUIDE_TEMPLATE, name="guide", mime_type="text/markdown",
                     description="one design guide: structure, joinery and fasteners, rules of thumb, and the aicad "
-                                "idiom as code that builds (aicad guide NAME)")(_guide_resource)
-    server.prompt(name="design", description="design an object with aicad: choose the process and material, read "
-                                             "the guide, decide the pieces, model, check and iterate")(design_prompt)
-    server.prompt(name="review-structure", description="review a part file's structure against the design guides "
-                                                       "that match it; report only")(review_structure_prompt)
+                                "idiom as code that builds (aicad guide NAME). Deprecated: use "
+                                "aicad://skills/{name}")(_guide_resource)
+    server.prompt(name="design", description="design an object with aicad: read and follow the designing-an-object "
+                                             "skill for it")(design_prompt)
+    server.prompt(name="review-structure", description="review a part file against the Check items of the skills "
+                                                       "its build lists; report only")(review_structure_prompt)
     server.aicad_tools = tools
     return server
 

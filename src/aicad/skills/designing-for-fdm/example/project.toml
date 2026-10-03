@@ -1,0 +1,14 @@
+# A printed phone stand, modelled as it stands on the desk (z up, x from its
+# front lip back) and printed lying on its side: [fdm] print_direction says
+# the layers stack along +y, across the stand, so the profile lies in each
+# layer and the phone's weight bends it along the layers, not across them.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"  # three lines at 0.4mm
+max_overhang = "45deg"
+max_round_top = "5mm"  # a round top up to 5mm across prints; wider takes a pointed top
+print_direction = [0, 1, 0]

@@ -1,0 +1,8 @@
+# A toy box in 12mm plywood: furniture, not a print, so no process lints.
+# Hinges are brass, which aicad does not have built in.
+[project]
+process = "none"
+material = "plywood"
+
+[materials.brass]
+density = "8.5g/cm3"

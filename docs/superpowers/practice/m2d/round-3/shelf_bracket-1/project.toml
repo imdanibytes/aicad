@@ -1,0 +1,7 @@
+# Shelf brackets for a pine book shelf, SLS-printed in nylon (PA12).
+[project]
+process = "none"
+material = "pine"
+
+[materials.plasterboard]   # the wall's lining: not built in
+density = "0.8g/cm3"

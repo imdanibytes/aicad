@@ -1,0 +1,12 @@
+# Furniture, not a print: no printing lints. The rails and the splines are oak,
+# the backing 3mm plywood (each part says so); the glass and the print are
+# bought-in and need their own materials for their mass.
+[project]
+process = "none"
+material = "oak"
+
+[materials.glass]
+density = "2.5g/cm3"
+
+[materials.paper]
+density = "0.9g/cm3"

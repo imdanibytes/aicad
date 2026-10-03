@@ -902,7 +902,7 @@ The maintainer approved the direction above (2026-09-29) and asked for smaller s
 
 | Slice | Goal | Exit demo | Depends on | Size | Old |
 |---|---|---|---|---|---|
-| **M2d** AI-facing surface (proposed) | part-to-part booleans and the wood kit, load direction and measurable lints, knowledge as skills, `aicad compare`, the discoverability sweep (spec `2026-10-01-aicad-m2d-ai-facing-surface-design.md`) | the three systematic practice misses **match in every attempt** of the skill-testing rounds | M2c | M | new (2026-10-01) |
+| **M2d** AI-facing surface (done 2026-10-03, with criteria 1 and 5 not met; spec §10) | part-to-part booleans and the wood kit, load direction and measurable lints, knowledge as skills, `aicad compare`, the discoverability sweep (spec `2026-10-01-aicad-m2d-ai-facing-surface-design.md`) | the three systematic practice misses **match in every attempt** of the skill-testing rounds | M2c | M | new (2026-10-01) |
 | **G1** Gears I: involute gears | smooth curves in `Sketch.path` (core); `aicad.kits.mech`: spur and internal (ring) gears, rack and pinion, `mesh()` placement and mesh checks, a planetary set as an assembly helper; process-aware defaults (minimum module on FDM vs resin) | a **printed planetary gearbox** (sun, three planets, ring, carrier) that turns by hand | M2d | M | new (2026-10-01) |
 | **G2** Gears II: worm, bevel, pulleys | helical sweeps (core, from spec §10 "Later"); worm and worm wheel, bevel gears, helical spur gears, GT2 and timing pulleys shared with M7b | a **printed worm drive and a rack-and-pinion slide** | G1 (soft: M6b for turning joints) | M | new (2026-10-01) |
 | **M3a** Process profiles | `sla` process, per-process fits, resin lints, coupon projects; deprecations removed | a **resin fit coupon** printed and measured | 1e | M | new |
@@ -911,7 +911,7 @@ The maintainer approved the direction above (2026-09-29) and asked for smaller s
 | **M4b** Laser joinery and nesting | finger and tab/slot joints, living hinges, nesting on a sheet | a **laser-cut plywood box** | M4a | M | new |
 | **M5a** Sheet-metal bends | `sheet` process, flat-first blank and bends, exact flat pattern, bend layers in DXF | a **sheet-metal bracket** whose flat length matches a hand calculation | M4a | M | M6 |
 | **M5b** Sheet-metal enclosures | flanges, reliefs, sheet lints, base and cover | a **sheet-metal electronics box** (eval) | M5a | S | M6 |
-| **M6a** Hole vocabulary | counterbore, countersink, threaded holes with metadata | **printed enclosure v2** with counterbored screws; M4 → M5 eval | 1e | S | M3 |
+| **M6a** Hole vocabulary | counterbore, countersink, threaded holes with metadata, to ISO/UNC/UNF/BSP/NPT/trapezoidal standards (addendum 2026-10-02; modelled threads after G2) | **printed enclosure v2** with counterbored screws; M4 → M5 eval | 1e | S | M3 |
 | **M6b** Axis ports and configurations | joints along a rail, slot or shaft; named states; checks across them | a **3D-printer enclosure** with a hinged door, checked open and closed | M6a | M | M3 |
 | **M6c** Scale and structured STEP | instancing, culling, tree paging, XCAF STEP, cache GC, budgets in CI | a **300-part fixture** within budget; the STEP opens in FreeCAD | 1e (soft: M6b) | M | M3 |
 | **M7a** Hardware and fasteners | `Hardware` node kind, fastener families, `fasten()` | printed enclosure v3 **assembled with `fasten()`-chosen screws** | M6a | M | M4 |
@@ -1067,11 +1067,10 @@ Pulled forward from the old M6, because flat parts need only 2D output, not the 
 
 **M4b: Laser joinery and nesting (M).**
 - **Tasks:**
-  1. **Finger and tab/slot joints between flat parts, without breaking encapsulation.**
-     - A `FingerJoint(...)` value (length, finger count, thickness, fit) is passed as a param to both parts.
-     - Each part cuts its own fingers from it, and the assembly joints the two edges.
-     - A mismatch of the two values is `port-mismatch`.
-     - No cross-part feature: §3.1 forbids it, and this keeps it so.
+  1. **Finger and tab/slot joints between flat parts, without breaking encapsulation** *(rewritten 2026-10-02, M2d Task 2)*.
+     - Laser finger and tab joints between flat parts are `aicad.kits.wood.finger_joint` (or a laser kit's variant) on sheet parts: the assembly places the two sheets so their edges overlap, and the kit records a meeting and the cuts it makes, in the assembly's graph, as M2d's cuts are. Encapsulation and the per-part cache still hold: neither sheet's own `build()` or cache entry sees the joint.
+     - The `FingerJoint` value passed to both parts, and its `port-mismatch` check, are dropped: one cut makes both sides, so they cannot disagree.
+     - M4b adds kerf compensation and DXF export of the cut bodies. Kerf compensation is not `clearance=`: the beam removes about half the kerf on each side of its path, so a laser-cut finger comes out narrower and a socket wider, and compensating means *enlarging* the fingers (offsetting the cut path outward), a negative clearance, which `Cut` refuses (cuts cannot add material) *(noted 2026-10-02, M2d Task 2 fix round 1)*. So M4b must add a kerf parameter (the kit or the DXF export offsets the outline by half the kerf from `[laser] kerf`) or allow material-adding compensation; the kit's `clearance=` stays the designed gap per flank on top of that.
   2. **Living hinges:** a helper for a kerf-pattern feature on a flat part, with minimum bend radius and ligament width from the material.
   3. **Nesting.** `aicad nest TARGET --sheet 600x400` packs the flat parts' outlines, deterministic bottom-left, with spacing. It writes one DXF per sheet and gives `does-not-fit-sheet` naming the part.
   4. **A `laser-boxes` guide** and the plywood-box showcase: a finger-jointed box with a living-hinge lid.
@@ -1356,7 +1355,7 @@ This is the old M10.
 - **The reality loop comes first (M3).** The maintainer's resin printer can check fits today. A misfit found on a coupon costs an hour; one found on a machine costs a rebuild. It also puts `sla` into the process list early, which the addendum asked for.
 - **Laser and sheet metal come forward (M4, M5).** They need 2D output and fits, not force or stress. They give physical results early, and the plotter's base can be either one.
 - **Per-process fits (M3a)** are new. They are the smallest change that lets resin, FDM and laser each carry their own calibration.
-- **Joinery between flat parts (M4b)** keeps §3.1's no-cross-part-feature rule. Both parts read the same `FingerJoint` value through their params and cut their own fingers, the same way two parts share a hole spacing today.
+- **Joinery between flat parts (M4b)** *(rewritten 2026-10-02, M2d Task 2)* uses M2d's booleans between parts: `aicad.kits.wood.finger_joint` (or a laser kit's variant) on sheet parts records a meeting and its cuts in the assembly's graph, so encapsulation and the per-part cache still hold. The `FingerJoint` value passed to both parts and its `port-mismatch` check are dropped, since one cut makes both sides; M4b adds kerf compensation and DXF export of cut bodies; kerf compensation enlarges the fingers (a negative clearance, which `Cut` refuses), so it needs a kerf parameter or material-adding compensation, not `clearance=` (M4b task 1).
 - **Units and materials (M8a) can start straight after 1e.** They are a wide, risky refactor of `Quantity`, and doing it early is cheaper.
 - **The plotter (M12b) no longer waits for FEA or G-code.** Only the router does.
 
@@ -1368,7 +1367,7 @@ Every manufacturing process is an add-on that supplies all of its own parts. M3a
 1. **Settings** in its `project.toml` section, validated. For resin: layer height, exposure, shrinkage, and minimum feature size.
 2. **Checks** that run on its parts, each with a code, a location, and a named model with its validity limits.
 3. **Outputs**: STL or 3MF for printing, DXF for laser and sheet metal, `cam.json` and G-code for CNC.
-4. **A design guide** served over MCP. The add-on ships its guides as package data and names that package in an `aicad.guides` entry point (`[project.entry-points."aicad.guides"]`, `sla = "aicad_sla.guides"`). aicad finds them through `importlib.metadata` without importing the add-on, so the CLI, the MCP server and the build worker all see them. The order is aicad's own guides, then the entry points sorted by name, then `register_dir` (one process only), then `AICAD_GUIDE_DIRS`; on a duplicate name the first wins, so an add-on cannot replace a core guide. A broken add-on guide is a `bad-guide` warning in build replies, never a failed reply (spec §6, M2c).
+4. **Its own skills**, served over MCP and as part of the plugin *(rewritten 2026-10-03, M2d Task 10: M2d's skills replace the design guides, spec §6)*. The add-on ships its skills as package data, each a folder of `SKILL.md`, `aicad.toml` (which builds list it: by process, material, kit, hardware or lint code), `resources/` and an `example/` that CI builds, and names that package in an `aicad.skills` entry point (`[project.entry-points."aicad.skills"]`, `sla = "aicad_sla.skills"`). aicad finds them through `importlib.metadata` without importing the add-on, so the CLI, the MCP server and the build worker all see them. The order is aicad's own skills, then the entry points sorted by name, then `register_dir` (one process only), then `AICAD_SKILL_DIRS`; on a duplicate name the first wins, so an add-on cannot replace a core skill. A broken add-on skill is a `bad-skill` warning in build replies, never a failed reply (spec §6, M2d). The `aicad.guides` group it replaces is deprecated and removed in M3 (spec §3.7); where this roadmap says "guide" for an add-on's or a milestone's (`calibration`, `laser-boxes`, `sheet-enclosures`, `linear-motion`, `machine-frames`, `cnc-router`), read "skill".
 5. **A calibration coupon**: an example project and a documented loop from measuring to settings.
 
 **Resin (`sla`) checks:**
@@ -1391,3 +1390,12 @@ The maintainer asked for gears as a first-class abstraction: planetary sets, wor
 - **Meshing.** `mesh(a, b)` places the second gear at the centre distance m(z₁+z₂)/2 (plus profile shift), turned so the teeth interlock. Checks refuse mismatched modules or pressure angles and report backlash and the contact ratio. A planetary helper checks the assembly condition, (ring + sun) divisible by the planet count, and spaces the planets.
 - **Process-aware defaults** through the skills: a minimum module per process (coarser on FDM; resin, such as the maintainer's Saturn 2, holds finer teeth), tooth clearance from the project's `[fits]`, and print orientation with the teeth in the layer plane.
 - **Machines.** GT2 and timing pulleys are toothed profiles too, so G2 provides them for M7b's motion hardware. Gearing ratios feed M8c's drive-train checks.
+
+## Addendum (2026-10-02): holes and threads to standards
+
+The maintainer asked for holes that can be cut and threaded to any common standard, with their parameters. This extends M6a ("hole vocabulary") and leans on G2's helical sweep.
+
+- **One hole vocabulary, many standards.** A hole is a spec, not a cylinder: `Hole(thread="M5", depth=12*mm, kind="tapped" | "clearance" | "counterbore" | "countersink" | "insert")`, with the standard's numbers looked up (ISO metric coarse and fine, UNC/UNF, BSP parallel and taper, NPT, and trapezoidal/ACME lead-screw threads for M7b). Clearance fits (close, normal, loose per ISO 273), tap drills, counterbore and countersink sizes per fastener family (ISO 4762, ISO 10642, DIN 7991 and the inch equivalents) come from the catalog with sources, the same way bearings do today. Custom threads take explicit diameter, pitch, angle, starts, handedness and class.
+- **Cosmetic by default, modelled on request.** A threaded hole carries its thread as metadata (spec, depth, class, tap drill, handedness) and models the tap-drill bore: that is what drawings call out (M9b), CAM taps (M10a) and the BOM lists. A process that needs real helical geometry asks for it: `thread="M8", modelled=True` builds the true thread form with G2's helical sweep (internal and external), so a resin or FDM part can print its own threads. External threads (studs, bolts, lead screws) use the same spec.
+- **Process-aware checks, through the skills and lints.** A thread finer than the process can hold warns, with the alternative (FDM: below about M6 prefer a heat-set insert, a captive nut or a self-tapping pilot; resin such as the maintainer's Saturn 2 holds finer threads, about M3 and up, typical), modelled threads get the process's clearance from `[fits]` (calibrated by the M3a coupon), and a tapped hole too close to an edge or too shallow for its engagement (about 1–1.5× the diameter in plastic and aluminium) warns.
+- **Order.** Metadata, tap drills, clearance and counterbore/countersink from the catalog in M6a; modelled threads after G2's helical sweep; thread callouts in M9b; tapping operations in M10a.

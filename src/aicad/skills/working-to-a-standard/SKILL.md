@@ -1,0 +1,85 @@
+---
+name: working-to-a-standard
+description: Use when a part is made to, or must mate with, a published standard, whatever its process: a Gridfinity bin or baseplate, a pipe flange (EN 1092-1, ASME B16.5), a D-shaft or keyway, a NEMA motor face, a DIN rail, a thread, a bearing: every dimension the standard fixes from its document, as named constants with their source, corner radii and clearances included. No build lists it (nothing in a model says it follows a standard): read it by name.
+---
+
+# Working to a standard
+
+A standard part mates with things made by other people to the same
+document: a bin with every Gridfinity baseplate, a flange with every flange
+of its size and class, a knob with every shaft of its kind. So its sizes
+are not yours to round: each comes from the standard's table or from the
+user, and anything else is a guess, to be marked as one. A square corner
+where the standard has a radius, a straight hub where it tapers, a bolt
+circle a millimetre off: each one builds, and none of them fits.
+
+## Check
+
+- [ ] named: The docstring names the standard, with the part, table or clause used and the size or class (EN 1092-1, DN50 PN16, type 11; Gridfinity, a 2 x 2 x 4 unit bin; NEMA ICS 16, frame 17).
+- [ ] constants: Every dimension the standard fixes is a named constant with its source on its line; a value not taken from the document itself is marked typical, with where it came from (the maker's drawing, a measurement).
+- [ ] every-dimension: Every feature the standard shapes takes all of its dimensions from it, corner radii, chamfers, steps, gaps and clearances included, none rounded, each from resources/numbers.md's tables, the standard's document or a value the user gives (a square corner where the standard has a radius stops a bin seating in its baseplate).
+- [ ] type: Where the standard has types or classes (a weld-neck, slip-on or blind flange; a raised or flat face; a pressure class), the type is named and the geometry is that type's: a weld neck's hub tapers to the pipe's outside diameter and is bored to the pipe's inside; a slip-on's hub is straight and bored to take the pipe.
+- [ ] mating-side: The process's allowance is added on the side that lets the mating part go in, from the standard's nominal (a hole fit(d, "clearance") or clearance(), a press bore fit(d, "press")), and a clearance the standard already includes (a Gridfinity bin's 0.5mm gap to its neighbour) is not added twice.
+- [ ] pattern: A hole pattern from a standard is placed as it says (a flange's bolt holes straddling the centre lines, their count a multiple of 4; a motor's screw square centred on its pilot), and one hole's centre is measured on the model.
+- [ ] measured: Each dimension that mates is measured on the built model (aicad measure) and equals the standard's value plus the stated allowance.
+- [ ] thin-feature: A feature the standard makes thinner than the project's min_wall (a Gridfinity stacking lip's top) is checked on its own, min_wall(t, on=feature), and allowed narrowly, not by lowering min_wall for the project. Not applicable without one.
+
+## Decide first
+
+| the standard | where its numbers are | in aicad |
+|---|---|---|
+| Gridfinity (bins, baseplates) | the Gridfinity specification: a 42mm grid, 7mm height units, the foot's profile and the stacking lip's (`resources/numbers.md`) | a ruled `Loft` of rounded sections (README, Modelling) |
+| a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face (PN16 DN15 to DN50, class 150 ½ to 2 in), the weld neck's hub (EN 1092-1 PN16; ASME's is not tabled: say where yours comes from) (`resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
+| a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `Sketch.d_shape(d, across_flat)` with `fit()` |
+| a motor's face (NEMA 17, 23) | NEMA ICS 16 and the motor's drawing: the screw square (#4-40 UNC in the standard, M3 on metric motors), the pilot | the example |
+| a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |
+| screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `clearance()`, `insert_hole()`, `fit()`, `Plug` (`fitting-parts`) |
+
+aicad's catalog has no tables for flanges, D-shafts or Gridfinity yet:
+`resources/numbers.md` has small flanges (EN 1092-1 PN16, ASME B16.5 class
+150), NEMA 17, Gridfinity and DIN rail values, with their sources. Use its
+table, or a value the user gives; when neither has the value, mark it
+typical and say so. Rules in `resources/decisions.md`.
+
+## Steps
+
+1. **Find the values.** Name the standard, the size and the class. Take
+   each value from `resources/numbers.md`'s table or from the user (their
+   drawing, their part, a measurement). When neither has it, take the best
+   source you have (a maker's drawing, the catalog), mark the value typical
+   with that source, and say so in the docstring and in your answer.
+2. **Write the constants first**, at the top of the part file, one per
+   line with its source (`NEMA17_BOLTS = 31.0 * mm  # NEMA ICS 16, frame 17`),
+   and build every standard feature from them.
+3. **Name the type and model that type** (a weld neck tapers; a slip-on
+   does not).
+4. **Add the allowance on the mating side**: `clearance()` or `fit()` from
+   the standard's nominal, and nothing on a gap the standard already gives.
+5. **Check the relations** in `checks()`: each allowance in its typical
+   range, the part covering what it must; a check that a param equals its
+   own default proves nothing.
+6. **Measure** each mating size on the model (`aicad measure FILE
+   "plate.motor_holes[0].center"`, `"plate.pilot.wall.diameter"`) and quote
+   the standard's value beside it.
+
+## Sounds like
+
+| the user says | they mean |
+|---|---|
+| "it won't sit in my baseplate", "doesn't fit the grid" | Gridfinity: the radii, steps and gaps from its specification |
+| "a DN25 flange", "a 1 inch flange" | the flange table for that size and class, and a named type |
+| "the knob spins on the shaft" | the D-shaft's flat from its maker, and a press fit |
+
+More in `resources/sounds-like.md`.
+
+## Known limits
+
+- No standards tables in aicad's catalog (flanges, D-shafts, Gridfinity are Later, spec §10): type the values in from `resources/numbers.md` or the user, with their source.
+- No threads and no tolerance model: name a thread, state a fit.
+
+## Resources
+
+- `resources/decisions.md`: finding the values, types, mating allowances, patterns, and each standard above.
+- `resources/numbers.md`: the values this skill gives, with their sources.
+- `resources/sounds-like.md`: a user's words, and the standard they point to.
+- `example/`: a printed plate for a NEMA 17 stepper, slotted to tension its belt.

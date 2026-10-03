@@ -33,7 +33,7 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge
 from aicad.kernel import explain, tighten
 from aicad.kernel.faces import (
     FaceKey, bounds, centroid, edges_of, faces_of, is_planar, is_valid, plane_normal, shared_edges, solids_of,
-    vertices_of, volume,
+    vertices_of, volume, volume_props,
 )
 from aicad.kernel.frames import Frame, face_frame
 from aicad.kernel.history import propagate, shapes_of
@@ -70,6 +70,7 @@ DERIVED_ROLES: dict[str, frozenset[str]] = {
     "loft_cut": frozenset({"side", "start", "end"}),
     "split": frozenset({"below", "above"}),  # the pieces of a split face, by the side of the plane
     "draft": frozenset({"faces"}),  # every drafted face
+    "cut_body": frozenset({"cut_by"}),  # the faces another part's cut makes on a part (M2d Task 1)
 }
 
 
@@ -136,7 +137,9 @@ def _shape_or_raise(op, feature: Hashable, message: str, build: bool = True, che
     n = len(solids_of(shape)) if check else 1
     if n != 1:
         if kind == "fuse":
-            reason = f"does not touch the body (result would be {n} separate solids)"
+            reason = (f"does not touch the body (result would be {n} separate solids); features join the body in "
+                      "the order build() assigns them: if a later feature connects this one (a loft foot below a "
+                      "body still to come), assign that feature first")
         elif kind == "cut":
             reason = f"splits the body into {n} pieces"
         else:
@@ -1488,3 +1491,68 @@ def moved(part: TaggedShape, trsf) -> TaggedShape:
     faces = {FaceKey(TopoDS.Face(k.face.Moved(loc))): tags for k, tags in part.table.faces.items()}
     frames = {tag: frame.transformed(trsf) for tag, frame in part.frames.items()}
     return TaggedShape(part.shape.Moved(loc), TagTable(faces, part.table.last_change, part.table.history), frames)
+
+
+# --- booleans between parts (spec M2d §1) -------------------------------------------------------------
+
+
+def _tagged_tool(shape, tag: Tag) -> TaggedShape:
+    """`shape` with every face tagged `tag`: its images in the cut body are
+    the faces the tool made."""
+    return TaggedShape(shape, TagTable({FaceKey(f): frozenset({tag}) for f in faces_of(shape)}))
+
+
+def _cut(body: TaggedShape, shapes: list, tags: list[Tag]) -> tuple[TaggedShape, ToolBox]:
+    """`(cut body, removed region)`: `body` cut by every shape in `shapes`
+    (tagged `tags`), and the region it lost (`body ∩ tools`) as a `ToolBox`
+    (its tight box, holding the region's solid)."""
+    feature = tags[0].feature
+    tools = [_tagged_tool(s, t) for s, t in zip(shapes, tags)]
+    before = body.shape
+    with _kernel_errors(feature, "boolean cut failed"):
+        for n, tool in enumerate(tools):  # each tool removes something, as applied in list order
+            if _instance_effect(before, tools, n, feature, "cut") <= _noise(_guard_volume(tool.shape)):
+                err = KernelOpError(feature, "cut had no effect", code="no-effect")
+                err.tool_index = n
+                err.overlap = _common_volume(before, tool.shape, feature, "cut") > _noise(_guard_volume(tool.shape))
+                raise err
+        groups = [_fuse_tools(group, feature) for group in _overlapping_groups(tools)]
+        tool = groups[0] if len(groups) == 1 else compound(groups)
+        op = BRepAlgoAPI_Cut(before, tool.shape)
+        shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, check=False)
+        pieces = solids_of(shape)
+        if not pieces:  # the tools hold the whole body
+            err = KernelOpError(feature, "the cut removes the whole body", code="feature-failed")
+            err.swallowed = True
+            raise err
+        if len(pieces) > 1:
+            err = KernelOpError(feature, f"the cut leaves {len(pieces)} pieces", code="invalid-solid")
+            err.pieces = [volume_props(p).Mass() for p in pieces]
+            raise err
+        if not is_valid(shape) or volume(shape) <= 0:
+            raise KernelOpError(feature, "boolean cut failed: result is not a valid solid")
+        _require_within(before, tool.shape, shape, feature, "cut")
+        removed = _done(BRepAlgoAPI_Common(before, tool.shape), feature, "cut")
+        material = _guard_volume(removed)
+        defect = _common_volume(shape, tool.shape, feature, "cut")
+        if defect > _noise(material):
+            raise KernelOpError(feature, f"boolean cut failed: the cut left material inside the tools "
+                                         f"({defect:.3g}mm3 of {material:.3g}mm3)")
+        table = propagate(body.table.union(tool.table), op, shape, feature)
+        region = ToolBox(_box(removed, optimal=True), removed)
+    return TaggedShape(shape, table, dict(body.frames)), region
+
+
+def cut_body(body: TaggedShape, tool, tag: "Tag | list[Tag]") -> TaggedShape:
+    """`body` cut by `tool` (a shape, or a list of shapes cut in one
+    boolean), every face the tool makes tagged `tag` (one per shape, for a
+    list). The body's own faces keep their tags, split ones on each piece.
+    `no-effect` when a tool removes nothing (in list order: what the tools
+    before it took does not count), `invalid-solid` when the body is left
+    in pieces (the error's `pieces` holds their volumes), `feature-failed`
+    when the tools hold the whole body (the error's `swallowed` is True) or
+    the result fails the boolean guards."""
+    shapes = tool if isinstance(tool, list) else [tool]
+    tags = tag if isinstance(tag, list) else [tag] * len(shapes)
+    shapes = [s.shape if isinstance(s, TaggedShape) else s for s in shapes]
+    return _cut(body, shapes, tags)[0]

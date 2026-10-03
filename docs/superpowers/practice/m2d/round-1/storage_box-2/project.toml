@@ -1,0 +1,4 @@
+# Furniture, not a print: no process lints. Plywood throughout; the hinges are bought in (steel).
+[project]
+process = "none"
+material = "plywood"

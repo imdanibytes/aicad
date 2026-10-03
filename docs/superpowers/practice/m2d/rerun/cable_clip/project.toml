@@ -1,0 +1,16 @@
+# A printed cable clip for a desk edge, modelled as it clips on (z up, the
+# desk's edge pushed in along +x) and printed on its side: the layers stack
+# along y, across the clip, so the jaws and the channel flex along them.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"
+print_direction = [0, 1, 0]
+
+[fits]
+clearance = "0.3mm"

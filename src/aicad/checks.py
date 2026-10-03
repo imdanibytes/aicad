@@ -94,9 +94,11 @@ class Declaration:
 @dataclass(frozen=True)
 class MinWall(Declaration):
     t: Quantity | None = None  # None: the profile's min_wall
+    # a feature, pattern instance or face ref of the part: only walls both of whose faces are its (M2d Task 8)
+    on: object = field(default=None, compare=False)
 
     def default_name(self) -> str:
-        return "min_wall"
+        return "min_wall" if self.on is None else f"min_wall on {self.on}"
 
 
 @dataclass(frozen=True)
@@ -160,25 +162,55 @@ class Check(Declaration):
         return "check"
 
 
-def _part(value: object, what: str, source: str | None) -> "Part | PartPattern":
+def _part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
     """A part (an `Assembly` too: all its bodies) or a part pattern (every
-    instance); anything else is `not-a-child`."""
+    instance); anything else is `not-a-child`, and a `Tool` (or a pattern
+    of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
+    checks a tool's envelope)."""
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
             code="not-a-child", source=source,
         )
+    if not tool:
+        _not_a_tool(value.prototype if isinstance(value, PartPattern) else value, value, source)
     return value
 
 
-def min_wall(t: Quantity | None = None, *, name: str | None = None) -> MinWall:
+def _not_a_tool(part: Part, named: object, source: str | None) -> None:
+    from aicad.core.boolean import TOOL_CHECK  # boolean imports part, which imports nothing of this module
+
+    if part.kind == "tool":
+        raise ModelError(f"{named.path} {TOOL_CHECK}", path=named.path, code="bad-check-args", source=source)
+
+
+def min_wall(t: Quantity | None = None, *, on: object = None, name: str | None = None) -> MinWall:
     """Every wall of this part (and its children) is at least `t` thick;
     `None` uses the profile's `min_wall`. Heuristic: opposite flat faces, as
-    the `thin-wall` lint."""
+    the `thin-wall` lint.
+
+    `on` (M2d Task 8: friction 42) narrows it to the walls both of whose
+    faces are one feature's, pattern instance's or face ref's of this part
+    (each face read by the feature latest in the timeline among its tags):
+    a standard's deliberately thin lip, `min_wall(0.7*mm, on=self.lip)`.
+    A plain `min_wall()` of the same part then leaves those walls to it. A
+    lip stood flush on a wall's inner face merges with that face, yet the
+    wall under it (the body's outer face to the merged face) is not the
+    lip's and stays with the plain check. The `thin-wall` lint narrows the
+    same way, wall for wall: `self.allow("thin-wall", on=self.lip,
+    reason=...)`. With `on`, a check that finds no wall of its own fails
+    (`nothing was measured on ...`): a check that measured nothing proves
+    nothing."""
     source = caller_source()
     if t is not None:
         require(t, "length", "min_wall t", source)
-    return MinWall(t, name=name, source=source)
+    if on is not None:
+        from aicad.core.graph import Feature, FeatureInstance
+
+        if not isinstance(on, (Feature, FeatureInstance, Ref)) or isinstance(on, Port):
+            raise ModelError(f"min_wall(on=...) takes a feature, a pattern instance or a face ref of this part, "
+                             f"got {value_text(on)}", code="bad-check-args", source=source)
+    return MinWall(t, on=on, name=name, source=source)
 
 
 def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOverhang:
@@ -193,12 +225,15 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
 
 def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterference:
     """Direct children `a` and `b`, as placed, share no volume (touching is
-    fine). Either may be an `Assembly` (all its bodies) or a part pattern
+    fine). Either may be an `Assembly` (all its bodies), a part pattern
     (`self.posts`: every instance against the other side; a pattern against
-    itself checks each pair of its instances)."""
+    itself checks each pair of its instances) or a `Tool`, whose envelope is
+    checked (a lid clear of a plug's: `no_interference(self.lid,
+    self.plug)`; round 2 revisions)."""
     source = caller_source()
     return NoInterference(
-        _part(a, "no_interference a", source), _part(b, "no_interference b", source), name=name, source=source
+        _part(a, "no_interference a", source, tool=True), _part(b, "no_interference b", source, tool=True),
+        name=name, source=source
     )
 
 
@@ -224,7 +259,10 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
 def _gap_face(value: object, what: str, source: str | None) -> "Port | Ref":
     """A face port (a direct child's, or the part's own) or a face ref of the
     part's own; anything else is `bad-check-args`."""
-    if isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face"):
+    if isinstance(value, Port) and value.kind == "face":
+        _not_a_tool(value.owner, value.owner, source)
+        return value
+    if isinstance(value, Ref):
         return value
     shown = f"port {value} (a {value.kind} port)" if isinstance(value, Port) else value_text(value)
     raise ModelError(

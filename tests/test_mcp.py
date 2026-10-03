@@ -279,7 +279,7 @@ def test_an_action_error_from_the_input_is_an_error(tools, enclosure):
     assert text_of(result).splitlines() == [
         "error: bad-expression: expected a name at column 15, got the end",
         "  enclosure.lid.",
-        "                ^",
+        "                ^ bad-expression: expected a name at column 15, got the end",
     ]
     result = call(tools.render, file="parts/enclosure.py", views=["sideways"])
     assert result.is_error and not [c for c in result.content if c.type == "image"]
@@ -459,9 +459,10 @@ def test_the_tools_and_their_annotations(monkeypatch):
     monkeypatch.delenv("AICAD_MCP_DEBUG", raising=False)
     server = create_server(AicadTools(WorkerClient()))
     listed = {t.name: t for t in anyio.run(server.list_tools)}
-    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog"}
+    assert set(listed) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog",
+                           "compare"}  # compare: M2d Task 7
     for name, tool in listed.items():
-        assert tool.annotations.read_only_hint is (name not in ("render", "export")), name
+        assert tool.annotations.read_only_hint is (name not in ("render", "export", "compare")), name
         assert len(tool.description) > 80, name  # written for an AI: what it returns, when to use it
     for name in ("build", "inspect", "measure", "query", "render", "export"):
         assert {"file", "overrides", "root", "debug"} <= set(listed[name].input_schema["properties"]), name
@@ -476,7 +477,9 @@ def test_the_schemas_enumerate_formats_and_views_and_bound_sizes():
         options = schema.get("anyOf", [schema])
         return next(o for o in options if o.get("type") != "null")
 
-    views = ["iso", "front", "back", "left", "right", "top", "bottom"]
+    views = ["iso", "front", "back", "left", "right", "top", "bottom",
+             "along+x", "along-x", "along+y", "along-y", "along+z", "along-z",
+             *(f"from{x}x{y}y{z}z" for x in "+-" for y in "+-" for z in "+-")]
     assert prop("export", "format")["enum"] == ["stl", "3mf", "step"]
     assert prop("query", "view")["enum"] == views
     assert prop("render", "views")["items"]["enum"] == views

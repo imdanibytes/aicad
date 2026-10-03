@@ -1,0 +1,9 @@
+# A plywood box for a desk, made in a workshop: furniture, not a print, so no
+# printing lints. Every board is birch plywood, which is not built in:
+# 0.67g/cm3 is a typical figure for birch ply.
+[project]
+process = "none"
+material = "birch"
+
+[materials.birch]
+density = "0.67g/cm3"

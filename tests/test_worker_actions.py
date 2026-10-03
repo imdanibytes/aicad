@@ -77,7 +77,8 @@ def _write(root: Path, files: dict[str, str]) -> Path:
 def test_the_registry_names_every_action():
     from aicad.actions import ACTIONS
 
-    assert set(ACTIONS) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog", "ping"}
+    assert set(ACTIONS) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog", "ping",
+                            "compare"}  # compare: M2d Task 7
     assert {name for name, a in ACTIONS.items() if a.needs_build} == {
         "build", "inspect", "measure", "query", "render", "export"}
 

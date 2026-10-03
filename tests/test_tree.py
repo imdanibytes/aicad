@@ -66,19 +66,21 @@ def test_the_tree_of_a_nested_assembly():
     assert tree["features"][1]["roles"] == ["rim"]
     top, hinge = tree["ports"]
     assert top == {"name": "top", "path": "enclosure.top", "face": "enclosure.shell.rim",
-                   "source": src("marker: enclosure top"), "kind": "face", "ref": "enclosure.shell.rim"}
+                   "source": src("marker: enclosure top"), "kind": "face", "ref": "enclosure.shell.rim", "load": None}
     # a forwarded port names the port it forwards, and carries its hardware
     assert hinge == {"name": "hinge", "path": "enclosure.hinge", "face": "enclosure.lid.plate.bottom",
-                     "via": "enclosure.lid.hinge", "hardware": str(M3_HEATSET),
-                     "source": src("marker: enclosure hinge"), "kind": "face", "ref": "enclosure.lid.plate.bottom"}
+                     "via": "enclosure.lid.hinge", "hardware": str(M3_HEATSET), "hardware_kind": "insert",
+                     "source": src("marker: enclosure hinge"), "kind": "face", "ref": "enclosure.lid.plate.bottom",
+                     "load": None}
 
     [lid] = tree["children"]
     assert lid["path"] == "enclosure.lid" and lid["class"] == "Lid" and lid["source"] == src("marker: class Lid")
     assert lid["params"] == {"thickness": {"value": 2.0, "unit": "mm"}}
     assert [f["path"] for f in lid["features"]] == ["enclosure.lid.plate", "enclosure.lid.round"]
     assert lid["ports"] == [{"name": "hinge", "path": "enclosure.lid.hinge", "face": "enclosure.lid.plate.bottom",
-                             "hardware": str(M3_HEATSET), "source": src("marker: lid hinge"), "kind": "face",
-                             "ref": "enclosure.lid.plate.bottom"}]
+                             "hardware": str(M3_HEATSET), "hardware_kind": "insert", "source": src("marker: lid hinge"),
+                             "kind": "face",
+                             "ref": "enclosure.lid.plate.bottom", "load": None}]
     assert lid["children"] == []
     json.dumps(tree, allow_nan=False)
 
@@ -214,9 +216,9 @@ TREE_1D = json.loads("""
  "type": "Fillet", "source": "<HERE>:35", "roles": ["faces"]}], "children": []}]}
 """.replace("<HERE>", HERE.replace("\\", "\\\\")))
 
-M2A_NODE_KEYS = {"kind", "placement", "pattern", "index"}
+M2A_NODE_KEYS = {"kind", "placement", "pattern", "index", "cut_by", "cuts", "approach"}
 M2A_FEATURE_KEYS = {"aliases", "count"}
-M2A_PORT_KEYS = {"kind", "ref", "count"}
+M2A_PORT_KEYS = {"kind", "ref", "count", "load", "hardware_kind"}  # hardware_kind: M2d round 2 revisions
 
 
 def _as_1d(node: dict) -> dict:
@@ -318,7 +320,7 @@ def test_ports_carry_their_kind_ref_and_count(bookshelf):
     [board] = case["ports"]
     assert board == {"name": "board", "path": "bookshelf.case.board", "face": "bookshelf.case.inserts",
                      "source": _scene_line('self.port("board"'), "kind": "pattern", "ref": "bookshelf.case.inserts",
-                     "count": 4}
+                     "count": 4, "load": None}
     pcb = next(c for c in bookshelf.tree["children"] if c["path"] == "bookshelf.pcb")
     assert pcb["ports"][0]["kind"] == "pattern" and pcb["ports"][0]["count"] == 4
 

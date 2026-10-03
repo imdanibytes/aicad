@@ -1,0 +1,13 @@
+# A wooden kitchen spice rack: furniture, not a print, so no printing lints.
+# Each part names its own material (pine boards, plywood back, the jars).
+[project]
+process = "none"
+material = "pine"
+
+# The jars as modelled are solid: 143cm3 at 1.05g/cm3 is the 150g of a full
+# 45 x 90mm jar (the user's figure), so mass() of a jar is its filled weight.
+[materials.full_jar]
+density = "1.05g/cm3"
+
+[materials.plywood]
+density = "0.68g/cm3"

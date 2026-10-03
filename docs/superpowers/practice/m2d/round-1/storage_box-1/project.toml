@@ -1,0 +1,4 @@
+# A toy box in 12mm plywood: furniture, not a print, so no process lints.
+[project]
+process = "none"
+material = "plywood"

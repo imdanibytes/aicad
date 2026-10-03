@@ -10,13 +10,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from aicad.core.graph import (
-    MEASURE_NAMES, PART_ATTRIBUTES, PLACEMENT_NAMES, EncapsulationError, Feature, ModelError, Node, Ref, _made,
-    note_made, reserved_name_error,
+    MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
+    ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
 from aicad.core.pattern import PatternMixin, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
-from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING, WARNING, Diagnostic
+from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile, recording_reads
 
@@ -64,7 +64,9 @@ class Port:
     port under a new name; `ref`, `kind` and `face` are copied from that
     child port, so resolution never has to know forwarding happened.
     `hardware` optionally names a catalog item (e.g. a `Bolt`) this port
-    joins with."""
+    joins with. `load` (M2d) is the direction of the force the mating part
+    puts on this part, a unit vector in the axes of the part whose face or
+    frame the port is on (for a forwarded port, the child's), or None."""
 
     owner: "Part"
     name: str
@@ -73,6 +75,8 @@ class Port:
     hardware: object | None = None
     kind: str = "face"
     face: Ref | None = None
+    load: tuple[float, float, float] | None = None
+    own_load: bool = False  # a forwarding port that gave `load=` itself, in its assembly's axes
 
     def __post_init__(self):
         object.__setattr__(self, "_source", caller_source())
@@ -300,7 +304,7 @@ class Part(Node):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        cls._reserved = cls._reserved | PLACEMENT_NAMES
+        cls._reserved = cls._reserved | PLACEMENT_NAMES | PART_METHODS
         cls._source = _class_source(cls)
         # The module object the class was defined in, while it runs: the
         # build cache keys on the bytes that module executed, and refuses a
@@ -328,8 +332,19 @@ class Part(Node):
         unknown = set(overrides) - set(self._param_specs)
         if unknown:
             valid = ", ".join(sorted(self._param_specs)) or "none"
+            annotations = _annotations(type(self))
+            plain = sorted(name for name in unknown if name in annotations)
+            # M2d Task 8 (friction 55): say which types a parameter takes, and why a declared one is not
+            if plain:
+                kind = getattr(annotations[plain[0]], "__name__", str(annotations[plain[0]]))
+                what = f"{plain[0]}: {kind} is a plain class attribute, not a parameter"
+            else:
+                what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
+            hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "
+                    f"Connector); vary a plain attribute with a subclass (class Other({type(self).__name__}): "
+                    f"{(plain or sorted(unknown))[0]} = ...)")
             raise ParamError(
-                f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid})",
+                f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid}){hint}",
                 source=call_source,
             )
         object.__setattr__(self, "_features", [])
@@ -338,7 +353,11 @@ class Part(Node):
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
+        object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_recorded", False)
+        # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
+        # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
+        object.__setattr__(self, "_kit_calls", [])
         # How the parent places this part (`.at()` / `.on()`, spec §3.3): a
         # `Placement`, or None (it sits on its owner's origin, or a mate
         # moves it). `_placed_by` is `(".at()" | ".on()", source)` once set.
@@ -573,6 +592,13 @@ class Part(Node):
                 raise EncapsulationError(f"{what}, which is internal to {owner.path}; {why}", path=child.path,
                                          source=source)
             return
+        from aicad.core.boolean import MeetingFrame  # boolean imports this module
+
+        if isinstance(ref, MeetingFrame):  # a meeting's edge frame (round 2 revisions: wood.butt_hinge)
+            if ref.meeting._assembly is not self:
+                raise EncapsulationError(f"{what}, a meeting of {ref.meeting._assembly.path}; only a meeting of "
+                                         f"{self.path} can place its child", path=child.path, source=source)
+            return
         if isinstance(ref, Ref):
             owner = ref.node._owner
             if owner is self:
@@ -657,6 +683,13 @@ class Part(Node):
         if not lost:
             return
         first = lost[0]
+        kit = getattr(first, "_kit_pending", None)
+        if kit is not None:  # a kit call's nodes (M2d Task 2): the call was never assigned
+            raise ModelError(
+                f"{kit}(...) made here is never assigned to self.<name>, so the assembly does not record its "
+                f"joint: assign it, as in self.fl = {kit}(...)",
+                path=self.path, code="bad-feature-args", source=_made_at(first),
+            )
         what = _unassigned_what(first)
         private = _held_privately(self, first, before)
         others = ""
@@ -741,14 +774,17 @@ class Part(Node):
     def _reset(self) -> None:
         for feature in self._features:
             object.__setattr__(feature, "_frozen", False)
-        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children]:
+        kits = [call.name for call in self.__dict__.get("_kit_calls", ())]
+        for name in [f._name for f in self._features] + [c.partition("[")[0] for c in self._children] + kits:
             self.__dict__.pop(name, None)
+        object.__setattr__(self, "_kit_calls", [])
         object.__setattr__(self, "_features", [])
         object.__setattr__(self, "_children", {})
         object.__setattr__(self, "_ports", {})
         object.__setattr__(self, "_joints", [])
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
+        object.__setattr__(self, "_scoped_allows", [])
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
@@ -802,6 +838,9 @@ class Part(Node):
                     f"them; {CONTAINER_HINT}",
                     path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
                 )
+        if not name.startswith("_") and _is_kit_joint(value):
+            self._assign_kit(name, value)
+            return
         if isinstance(value, (Feature, Part, PartPattern)) and not name.startswith("_"):
             if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
                 raise reserved_name_error(self.path, name, caller_source())
@@ -825,6 +864,17 @@ class Part(Node):
                 raise DuplicateNameError(
                     f"already assigned as '{value.path}'", path=f"{self.path}.{name}", source=caller_source()
                 )
+            if not isinstance(self, Assembly) and _is_tool(value):
+                raise ModelError(
+                    f"{self.path} is a Part: a Tool only cuts, so it belongs in an Assembly's build() beside the part "
+                    f"it cuts (Cut(target, by=self.{name}))",
+                    path=f"{self.path}.{name}", code="bad-feature-args", source=caller_source(),
+                )
+            if _is_tool(value):
+                from aicad.core.boolean import _check_tool_class  # boolean imports this module
+
+                tool = value.prototype if isinstance(value, PartPattern) else value
+                _check_tool_class(type(tool), f"{self.path}.{name}")
             if isinstance(self, Assembly) and isinstance(value, _body_features()):
                 raise ModelError(
                     f"an Assembly has no body, so it cannot record the {type(value).__name__} '{name}'; put it in a "
@@ -855,6 +905,39 @@ class Part(Node):
               and _recording.get() is not self):
             self._external[name] = value
         object.__setattr__(self, name, value)
+
+    def _assign_kit(self, name: str, joint) -> None:
+        """`self.fl = wood.finger_joint(...)` (spec M2d §2): register each
+        node the kit call made as `self.<name>_<role>` (`fl_meeting`,
+        `fl_front`, `fl_left`), as if written out, mark each with the call,
+        and record the call once (`_kit_calls`). Only an Assembly joins
+        parts."""
+        source = caller_source()
+        if not isinstance(self, Assembly):
+            raise ModelError(
+                f"{joint.call} joins parts, so it belongs in an Assembly's build(); {self.path} is a Part",
+                path=f"{self.path}.{name}", code="bad-feature-args", source=source,
+            )
+        if name in MEASURE_NAMES or name in PART_ATTRIBUTES:
+            raise reserved_name_error(self.path, name, source)
+        if name in self.__dict__ or name in self._param_specs or name in self._ports:
+            raise DuplicateNameError(f"'{name}' is already defined", path=self.path, source=source)
+        if joint.kit is not None:
+            raise DuplicateNameError(f"already assigned as '{joint.kit.path}'", path=f"{self.path}.{name}",
+                                     source=source)
+        from aicad.core.boolean import KitCall  # boolean imports this module
+
+        call = KitCall(joint.call, joint.reason, joint.source, dict(joint.args), name=name,
+                       path=f"{self.path}.{name}")
+        for role, node in joint.nodes.items():
+            if not isinstance(node, Node) and callable(node):  # deferred: made now, after the nodes before it
+                node = node()
+            object.__setattr__(node, "_kit", call)
+            setattr(self, f"{name}_{role}", node)
+            call.made.append(f"{name}_{role}")
+        object.__setattr__(joint, "kit", call)
+        self._kit_calls.append(call)
+        object.__setattr__(self, name, joint)
 
     def _add_instances(self, pattern: "PartPattern") -> None:
         """Register one child per instance of `pattern` (just assigned):
@@ -903,6 +986,14 @@ class Part(Node):
             return
         owner = ref.node._owner
         if owner is None:
+            from aicad.core.datums import Datum
+
+            if isinstance(ref.node, Datum):
+                raise ModelError(
+                    f"{what} a datum made inline, never assigned: assign it first, as in self.level = "
+                    "Datum.offset(self.origin, 5*mm), then .on(self.level); for several (a loop), "
+                    "self.levels = Datum.offsets(self.origin, [5*mm, 10*mm]), then .on(self.levels[i])",
+                    code="unassigned-feature", source=source)
             raise ModelError(
                 f"{what} {ref}: assign that feature to self.<name> first", code="unassigned-feature", source=source
             )
@@ -923,7 +1014,31 @@ class Part(Node):
                 source=source,
             )
 
-    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None) -> Port:
+    def add(self, name: str, node):
+        """Assign `node` (a feature, datum, part, part pattern or kit call) to
+        `self.<name>` and return it: the loop idiom for features that differ
+        in size, one per key (M2d Task 8: friction 35):
+
+            for i, size in enumerate(self.SIZES):
+                self.add(f"pocket_{i}", Extrude(Sketch.polygon(6, across_flats=size).at(x, 0*mm), depth, cut=True))
+
+        The name is checked as an assignment is: a Python identifier, not
+        private (`_`), not reserved, not already taken."""
+        source = caller_source()
+        if not isinstance(name, str) or not name.isidentifier() or name.startswith("_"):
+            raise ModelError(f"{self.path}.add: the name must be a public Python identifier (as in self.<name>), "
+                             f"got {value_text(name)}", path=self.path, code="bad-feature-args", source=source)
+        if not isinstance(node, (Feature, Part, PartPattern)) and not _is_kit_joint(node):
+            raise ModelError(f"{self.path}.add({value_text(name)}, ...) takes a feature, datum, part, part pattern or kit "
+                             f"call, got {type(node).__name__}", path=self.path, code="bad-feature-args",
+                             source=source)
+        if name in self.__dict__ or name in self._ports:
+            raise DuplicateNameError(f"'{name}' is already defined in {self.path}", path=self.path, source=source)
+        setattr(self, name, node)
+        return node
+
+    def port(self, name: str, ref: object, *, face: object | None = None, hardware: object | None = None,
+             load: object = None) -> Port:
         """Declare port `name` (spec §3.2): a frame the parent may use. `ref`
         is a face ref (a role or a scoped selector: kind `"face"`), a datum,
         a datum pattern's instance or an origin (`"datum"`), a `Datum.frame`
@@ -932,7 +1047,17 @@ class Part(Node):
         its frame at the centroid of the hole centres on the drilled plane,
         or, with `face=`, on that parallel face the holes pass through (a
         through hole's far side: `face=self.board.bottom`). Anything else is
-        `bad-port`, as is `face=` on anything but a hole pattern."""
+        `bad-port`, as is `face=` on anything but a hole pattern.
+
+        `load` (M2d) is the direction of the force the mating part puts on
+        this part, in this part's own axes: `"+x"` ... `"-z"`, `"down"`
+        (`"-z"`), `"up"` (`"+z"`) or a non-zero `(x, y, z)` (normalised).
+        It points into the face: the force the mating part puts on it. The
+        load lints read it (`load-on-brace`, `load-across-layers`,
+        `load-unsupported`). Only
+        a face, datum or frame port takes one; a forwarded port keeps its
+        child's load unless given (in the child's axes, where its face is).
+        Anything else is `bad-port`."""
         source = caller_source()
         if name in MEASURE_NAMES or name in PART_ATTRIBUTES or name in PLACEMENT_NAMES or name == "kind":
             raise reserved_name_error(self.path, name, source)
@@ -959,9 +1084,12 @@ class Part(Node):
             # A forwarded port carries the hardware of the port it forwards,
             # unless the caller overrides it here.
             forwarded = hardware if hardware is not None else ref.hardware
-            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face)
+            loaded = ref.load if load is None else _load(load, ref.kind, f"{self.path}.{name}", source)
+            self._ports[name] = Port(self, name, ref.ref, via=ref, hardware=forwarded, kind=ref.kind, face=ref.face,
+                                     load=loaded, own_load=load is not None)
             return self._ports[name]
         kind, local = self._port_kind(name, ref, source)
+        loaded = None if load is None else _load(load, kind, f"{self.path}.{name}", source)
         if face is not None and kind != "pattern":
             raise ModelError(f"face= is for a hole-pattern port (a Holes feature), got {_what(ref)}",
                              path=f"{self.path}.{name}", code="bad-port", source=source)
@@ -974,7 +1102,7 @@ class Part(Node):
                     path=f"{self.path}.{name}", code="bad-port", source=source,
                 )
             self._check_local(face, f"port {self.path}.{name} face= uses", source)
-        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face)
+        self._ports[name] = Port(self, name, ref, hardware=hardware, kind=kind, face=face, load=loaded)
         return self._ports[name]
 
     def _port_kind(self, name: str, ref: object, source: str | None) -> tuple[str, object]:
@@ -1001,14 +1129,26 @@ class Part(Node):
         raise ModelError(f"port() takes a face, a datum, a frame or a Holes feature, got {_what(ref)}", path=path,
                          code="bad-port", source=source)
 
-    def allow(self, code: str, reason: str | None = None) -> None:
+    def allow(self, code: str, reason: str | None = None, *, on: object = None) -> None:
         """Inside `build()`: accept diagnostic `code` on this part and its
         descendants, e.g. `self.allow("potential-overhang", reason="printed
         on its side")`. Matching diagnostics keep their level but carry the
         reason and do not fail the build. A reason is required. Only the
         lints (`ALLOWABLE`) can be allowed: errors that stop the build cannot.
         An allow that suppresses nothing in a build is reported there as an
-        info `unused-allow` at this line."""
+        info `unused-allow` at this line.
+
+        `on` (M2d) narrows it to one thing of this part: a feature, a
+        feature-pattern instance (`self.fins[1]`), a face ref
+        (`self.lip.side`), a port (what `self.port(...)` returned) or a
+        direct child part (a `Tool`, for `opening-too-small`; or any child,
+        for whatever its features and ports are flagged with). It then
+        suppresses a `code` diagnostic only when everything the diagnostic
+        flagged (`Diagnostic.flags`: the features behind a body lint's
+        faces, a port lint's port) is `on` or inside it (a pattern's
+        instances, a face ref's faces, a port's forwarders). Several scoped
+        allows of one code coexist, each reported on its own when unused.
+        Anything not of this part is `bad-allow`."""
         source = caller_source()
         if _recording.get() is not self:
             raise ModelError(
@@ -1034,8 +1174,50 @@ class Part(Node):
                 f"allow('{code}') needs a reason, e.g. self.allow('{code}', reason=\"printed on its side\")",
                 path=self.path, code="allow-needs-reason", source=source,
             )
+        if on is not None:
+            if code not in SCOPABLE:
+                raise ModelError(
+                    f"allow('{code}', on=...): a {code} diagnostic flags nothing narrower than its part, so it is "
+                    f"allowed on the whole part: self.allow('{code}', reason=...) without on= (on= takes "
+                    f"{', '.join(SCOPABLE)})",
+                    path=self.path, code="bad-allow", source=source,
+                )
+            self._check_allow_target(code, on, source)
+            # an identical allow (the same code on the same thing, even through a fresh ref) replaces the earlier
+            self._scoped_allows[:] = [a for a in self._scoped_allows if not (a.code == code and same_target(a.on, on))]
+            self._scoped_allows.append(ScopedAllow(code, reason.strip(), on, source))
+            return
         self._allows[code] = reason.strip()
         self._allow_sources[code] = source
+
+    def _check_allow_target(self, code: str, on: object, source: str | None) -> None:
+        """`allow(on=on)` names a feature, an instance, a face ref, a port or
+        a direct child of this part: `bad-allow` otherwise."""
+        owner = _allow_owner(on)
+        if owner is self or (isinstance(on, Part) and on._owner is self):
+            return
+        if owner is None and not isinstance(on, Part):
+            raise ModelError(
+                f"allow('{code}', on=...) takes a feature, a pattern instance, a face ref, a port or a direct child "
+                f"of {self.path}, got {_what(on)}",
+                path=self.path, code="bad-allow", source=source,
+            )
+        child = owner
+        while child is not None and child._owner is not self:
+            child = child._owner
+        whole = (f", or allow it on that whole child from here: self.allow('{code}', on=self.{child._name}, "
+                 "reason=...)") if child is not None and child._name else ""
+        raise ModelError(
+            f"allow('{code}', on={_allow_text(on)}): {_allow_text(on)} is not of {self.path}; an allow on= narrows "
+            f"to this part's own features, faces and ports: put it in the build() of the part that owns it "
+            f"({owner.path}){whole}",
+            path=self.path, code="bad-allow", source=source,
+        )
+
+    @property
+    def scoped_allows(self) -> list["ScopedAllow"]:
+        """Every `allow(..., on=...)` made in this part's `build()`, in order."""
+        return list(self.record()._scoped_allows)
 
     @property
     def allows(self) -> dict[str, str]:
@@ -1182,6 +1364,107 @@ def moved_child(part: "Part", port: Port) -> "Part | None":
             return None
         port = port.via
     return port.owner
+
+
+@dataclass(frozen=True, eq=False)
+class ScopedAllow:
+    """One `allow(code, reason, on=on)` (M2d Task 3) and its line."""
+
+    code: str
+    reason: str
+    on: object
+    source: str | None = None
+
+    @property
+    def text(self) -> str:
+        return _allow_text(self.on)
+
+
+def _allow_owner(on: object) -> "Part | None":
+    """The part `on` (an `allow(on=)` target) belongs to, or None when it
+    is not a feature, instance, face ref or port."""
+    if isinstance(on, Port):
+        return on.owner
+    if isinstance(on, FeatureInstance):
+        return on.feature.owner
+    if isinstance(on, Ref):
+        return on.node.owner
+    if isinstance(on, Feature):
+        return on.owner
+    return None
+
+
+def same_target(a: object, b: object) -> bool:
+    """Whether two `allow(on=)` targets name the same thing: the same
+    object, equal instances, or face refs with equal tags."""
+    if a is b or (isinstance(a, FeatureInstance) and a == b):
+        return True
+    return isinstance(a, Ref) and isinstance(b, Ref) and a.tag == b.tag
+
+
+def allow_covers(on: object, flag: object) -> bool:
+    """Whether `flag` (one of a diagnostic's `flags`) is `on` (an
+    `allow(on=)` target) or inside it: an instance or a face tag of the
+    feature `on`, a face tag of the instance `on`, a face tag the face ref
+    `on` names, or the port a forwarding port `on` re-exposes; or, for a
+    child part `on`, anything of it or its descendants (M2d Task 8)."""
+    if flag is on or (isinstance(flag, FeatureInstance) and flag == on):
+        return True
+    if isinstance(on, Part):  # a direct child, from its assembly: everything of it and its descendants
+        from aicad.refs.tags import Tag
+
+        owner = (flag.owner if isinstance(flag, Port) else flag.feature.owner
+                 if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
+        while owner is not None and owner is not on:
+            owner = owner._owner
+        return owner is on
+    if isinstance(on, Port):
+        via = on.via
+        while via is not None:
+            if via is flag:
+                return True
+            via = via.via
+        return False
+    from aicad.refs.tags import Tag  # refs is pure
+
+    if isinstance(on, FeatureInstance):
+        return isinstance(flag, Tag) and flag.feature is on.feature and flag.index == on.index
+    if isinstance(on, Ref):
+        return isinstance(flag, Tag) and on.tag.matches(flag)
+    if isinstance(on, Feature):
+        return (isinstance(flag, FeatureInstance) and flag.feature is on) or (
+            isinstance(flag, Tag) and flag.feature is on)
+    return False
+
+
+def _allow_text(on: object) -> str:
+    """How a message names an `allow(on=)` target: its path."""
+    return str(on)
+
+
+# `port(load=)`'s spellings beyond the six axis directions (M2d Task 3).
+LOAD_WORDS = {"down": "-z", "up": "+z"}
+
+
+def _load(value: object, kind: str, path: str, source: str | None) -> tuple[float, float, float]:
+    """`port(load=value)` as a unit vector: an axis direction, `"down"`
+    (`"-z"`), `"up"` (`"+z"`) or a non-zero `(x, y, z)`, normalised; a
+    hole-pattern port takes none. `bad-port` otherwise."""
+    from aicad.core.directions import DIRECTIONS, direction  # directions imports graph, as this module does
+
+    if kind == "pattern":
+        raise ModelError(
+            "load= is for a face, datum or frame port; a hole-pattern port carries no load (put the load on the "
+            "face the mating part bears on)", path=path, code="bad-port", source=source,
+        )
+    if isinstance(value, str) and value in LOAD_WORDS:
+        value = LOAD_WORDS[value]
+    try:
+        return direction(value, "load", source)
+    except ModelError:
+        names = ", ".join(f'"{n}"' for n in (*DIRECTIONS, *LOAD_WORDS))
+        raise ModelError(f"load must be one of {names} or a non-zero (x, y, z), got {value_text(value)}",
+                         path=path, code="bad-port", source=source) from None
 
 
 def _bolt(hardware: object) -> object:
@@ -1344,7 +1627,9 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
     if earlier is not None:
         raise ModelError(
             f"{moving_child.path} is already placed by another {earlier._how.removesuffix('()')} "
-            f"({earlier._how} at {earlier._source})",
+            f"({earlier._how} at {earlier._source}); a part is placed once: for one part on two supports (a "
+            f"shelf on two brackets) joint it to one, place the other support on it (joint(<the shelf's port>, "
+            f"<the second bracket's port>, offset=...)), and check the second contact with gap(..., at_most=...)",
             path=part.path, code="bad-joint", source=source,
         )
     anchor_hw = anchor.hardware if isinstance(anchor, Port) else None
@@ -1427,13 +1712,43 @@ class Assembly(Part):
     """A node with no body of its own (spec §3.1): its `build()` records
     child parts and sub-assemblies, places them (`.at()`, `.on()`, `mate()`
     until `joint()`), and may declare params, datums (from its own origin,
-    its own datums or a child's port), ports, checks and allows. Recording
-    a body feature (`BODY_FEATURES`) is `assembly-feature`. A subclass of
-    `Part`, so everything that takes a part takes an assembly."""
+    its own datums or a child's port), ports, checks and allows. From M2d
+    it may also record cuts between its direct children (`Cut`, recorded
+    in its graph, never in the target's own) and hold `Tool` children.
+    Recording a body feature (`BODY_FEATURES`) is `assembly-feature`. A
+    subclass of `Part`, so everything that takes a part takes an assembly."""
 
     @property
     def kind(self) -> str:
         return "assembly"
+
+    @property
+    def cuts(self) -> list:
+        """The cuts this assembly's `build()` recorded, in recording order
+        (spec M2d §1)."""
+        from aicad.core.boolean import Cut  # boolean imports this module
+
+        return [f for f in self.record()._features if isinstance(f, Cut)]
+
+    @property
+    def meetings(self) -> list:
+        """The meetings this assembly's `build()` recorded, in recording
+        order (spec M2d §2)."""
+        from aicad.core.boolean import Meeting  # boolean imports this module
+
+        return [f for f in self.record()._features if isinstance(f, Meeting)]
+
+
+def _is_kit_joint(value: object) -> bool:
+    """A kit call's result (`aicad.kits.KitJoint`, which sets the marker:
+    `aicad.kits` imports this module)."""
+    return getattr(type(value), "_aicad_kit_joint", False) is True
+
+
+def _is_tool(value: object) -> bool:
+    """A `Tool` part, or a pattern of one."""
+    part = value.prototype if isinstance(value, PartPattern) else value
+    return isinstance(part, Part) and part.kind == "tool"
 
 
 def _body_features() -> tuple[type, ...]:

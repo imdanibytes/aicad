@@ -1,0 +1,193 @@
+"""The lint registry (spec §4.2, M2d §2): every lint aicad runs, with what
+it measures and how to fix what it finds. `aicad help lints` prints
+`lints_text()`, and the MCP server serves the same text as
+`aicad://reference/lints`.
+
+A lint is a small named check that warns (or informs) and never blocks;
+`allow(code, reason, on=...)` accepts one. `aicad.kernel.lint` holds the
+implementations; a meta-test holds this registry equal to them and to the
+lint codes in `aicad.diagnostics.ALLOWABLE`. `origin` is `"core"` or the
+kit that contributed the lint (`"kits.wood"`): a kit adds a lint by
+registering its `LintInfo` here (`register`) and its implementation in the
+kernel. M2d's set comes from the core.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass
+
+from aicad.errors import AicadError
+
+__all__ = ["LINTS", "LintInfo", "lints_text", "register"]
+
+
+@dataclass(frozen=True)
+class LintInfo:
+    """One lint: its `code`, its `level` (`"warning"` or `"info"`), the
+    processes whose parts get it (None: every process), what it
+    `measures`, the `fix` its message suggests, and its `origin`."""
+
+    code: str
+    level: str
+    processes: tuple[str, ...] | None
+    measures: str
+    fix: str
+    origin: str = "core"
+
+
+_FDM = ("fdm",)
+
+LINTS: dict[str, LintInfo] = {}
+
+
+def register(info: LintInfo) -> LintInfo:
+    """Add `info` to `LINTS`; a code already registered is refused."""
+    if info.code in LINTS:
+        raise AicadError(f"lint {info.code!r} is already registered (by {LINTS[info.code].origin})",
+                         code="bad-diagnostic")
+    LINTS[info.code] = info
+    return info
+
+
+for _info in (
+    LintInfo(
+        "thin-wall", "warning", _FDM,
+        "two flat faces with opposite normals, material between them, closer than [fdm] min_wall",
+        "thicken the wall to at least min_wall, or allow it on the feature that makes it",
+    ),
+    LintInfo(
+        "potential-overhang", "warning", _FDM,
+        "faces that face down more than [fdm] max_overhang from vertical along the print direction (a round "
+        "top or a round underside on the plate up to max_round_top across is exempt)",
+        "chamfer or cone the underside, use a teardrop or pointed top, or print the part another way up",
+    ),
+    LintInfo(
+        "exceeds-build-volume", "warning", _FDM,
+        "the body's box, as modelled, against [fdm] build_volume, axis by axis",
+        "split the part, or model it in the orientation it is printed in",
+    ),
+    LintInfo(
+        "unused-port", "info", None,
+        "a port of a non-root part that no joint, placement, datum or gap check uses, that states no load= "
+        "(a loaded port faces the world by intent: a wall face) and is not a hole pattern given hardware= (its "
+        "screws bought in, listed for the bill of materials)",
+        "joint something to it (a part placed with .on() uses no port of its own: joint() it by this port), or "
+        "remove it",
+    ),
+    LintInfo(
+        "port-obstructed", "warning", None,
+        "a face port whose face has material of its own part standing on it: a 25 x 25 grid over the face's "
+        "original outline (each instance or connected piece of the face on its own outline: a pattern's dado "
+        "floors one by one), each point tested 1e-3mm either side of the face; covered cells that do not count: "
+        "one band along one edge of each piece, at most a third of it deep (an upright along the face's edge, "
+        "which a mating part butts against); when parts are joined to the port, those their footprint (their "
+        "bodies seen along the face's normal, holes filled) sits over and clears (a lid's lip inside the case, "
+        "a boss in the mate's locating hole), and, when their footprints cover at least half the face's bare area, "
+        "every covered cell outside them (what they sit between: a battery's cradle walls): a face mostly held by "
+        "jointed parts is read only under them, so a brace beside a short shelf is not read, and the share named "
+        "is of what stands under them; when nothing is "
+        "joined, each island of covered cells surrounded by bare face (a lip or boss inside the outline); fires "
+        "when what counts covers at least max(1mm², 1% of "
+        "the outline), naming the features that stand there (not the feature round the whole face: the Box a "
+        "Shell hollowed) and the share of the face they stand on; measured is the area that counted, against "
+        "that threshold",
+        "put the port on the face nothing stands on (often the opposite face), or move what stands there to "
+        "the other side; a joined part that cuts through it is named; another part standing on the face (a rail "
+        "at a loaded shelf's edge, the jars on it) is never an obstruction: it is the mating side, and "
+        "no_interference checks that the two do not overlap",
+    ),
+    LintInfo(
+        "load-on-brace", "warning", None,
+        "a loaded port: the angle θ between its load and the face's inward normal; fires at 10deg < θ "
+        "< 80deg (the mating part bears on a slope, a brace's diagonal) or θ > 100deg (the load pulls the "
+        "mating part off the face: it hangs from the fixings, the brace above it); a face port is read by its "
+        "flat faces (a curved face is not read), a datum or frame port by the part's flat faces lying in its "
+        "plane, else by its frame's n as the face's outward normal; faces facing several ways warn (the load "
+        "cannot press square into them all); a load is read in its part's own axes, so a part mounted upside "
+        "down is not re-checked unless its assembly restates the load on a forwarding port (in the assembly's "
+        "axes)",
+        "carry the load on a face it presses square into, with the brace below; a part modelled upside down "
+        "gives its load in its own axes; to check how a part is mounted, give the forwarding port in its "
+        "assembly a load= of its own",
+    ),
+    LintInfo(
+        "load-across-layers", "warning", _FDM,
+        "a loaded port of an fdm part whose load is within 45deg of [fdm] print_direction, unless it presses "
+        "toward the bed and, under 90% of a grid of points on the port's face (a 9 x 9 grid over its outline, "
+        "refined until at least 81 points lie on the face itself: a ring rim's too), the part's material straight "
+        "down ends at its lowest level (a column in compression), every air gap on the way bridged: both ways "
+        "along one horizontal axis, a ray just under the gap's ceiling meets the part's material, the same ray just "
+        "over the gap's floor does too (a side standing on the floor; what hangs from the ceiling, a jaw pad or an "
+        "underside sloping to the tip, holds nothing), and just over the ceiling the ray crosses no air on the way "
+        "without material straight above it (the wall beside a vent slot holds the layer over it; an arched or "
+        "pointed top may rise over the ray, open sky may not); material anywhere above a gap still counts as "
+        "holding it, so a ledge inside a closed box or a short arm under a joined upper arm is not read; a "
+        "gap open to one side is a cantilever over air, even with material below it on the bed or a lip at its "
+        "mouth (a C or clamp under its arm), and material standing beyond the ceiling's end (a fin past an arm's "
+        "tip) holds nothing; a datum or frame port is read by the part's faces lying in its plane",
+        "print the part on its side, or give [fdm] print_direction",
+    ),
+    LintInfo(
+        "load-unsupported", "warning", None,
+        "a loaded face port of a part in an assembly that no other part bears on (their material in a 0.01mm "
+        "slab over its faces, under 1mm²): when it is not a payload (a load pressing down into a face that faces "
+        "up: jars, toys, a lid sat on), it warns when the face lies inside the assembly's outer extent along "
+        "its normal (measured: how far), where no floor or wall reaches it, or when it lies at the outside but "
+        "its load points down on a face that does not face up (a floor or wall holds a part up, never down); a "
+        "payload warns when a part meant to rest on it stands clear (measured: the gap): one jointed or placed "
+        "on the port, or another part's loaded face facing it, over it, the nearest material there, and closer "
+        "than the payload part's own extent along the normal (a bracket arm lowered under its shelf, not a "
+        "shelf a storey down)",
+        "state the load where the parts touch (a box stands on its walls' bottom edges, a cabinet hangs on its "
+        "cleat's bevel), or move the port to the face that bears",
+    ),
+    LintInfo(
+        "load-unstated", "warning", None,
+        "each joint of an assembly with a hardware hole-pattern port at an end (a board on its standoffs, a part "
+        "screwed on by its pattern): whether either part states a load (a loaded face port, or a datum port read "
+        "by the faces in its plane) on a face that touches the other (its material in a 0.01mm slab over the "
+        "face, 1mm² or more); fires when neither does: the carried part's weight goes unstated",
+        "state the load where they touch: the carried part's resting face loaded into it (a board's underside "
+        "load=\"up\"), or the carrier's face under it (standoff tops load=\"down\"); or accept it from the "
+        "assembly on either part: self.allow(\"load-unstated\", on=self.case, reason=...)",
+    ),
+    LintInfo(
+        "opening-too-small", "warning", None,
+        "each Tool with an approach in an assembly, swept out along it by the assembly's diagonal, against "
+        "every other part but its host (after cuts): an overlap over max(1e-3mm³, the boolean noise floor), "
+        "and where along the approach it starts and ends (measured: its length); and a connector's plug that "
+        "cuts its opening but seats deeper than its tip's insertion length from the part's outer face, so the "
+        "overmold must enter the wall (measured: how far), naming the overmold size cut and the typical range; "
+        "and a socket's mouth deeper behind the outer face (or a counterboring plug's overmold front) than the "
+        "connector's max_recess (USB_C: 1mm, typical) or the part's min_wall where larger (measured: the recess)",
+        "cut the opening with the tool (Cut(self.case, by=self.plug)), through the whole wall, and bring the "
+        "mouth within about 1mm of the outside: thin the wall from inside round the socket, or counterbore the "
+        "outside (Plug(connector=USB_C, counterbore=USB_C.tip_length))",
+    ),
+    LintInfo(
+        "internal-void", "warning", None,
+        "each part an assembly cuts: the shells of its body after the cuts against its own body's before them; "
+        "a new inner shell is a closed void no face reaches (a Tool wholly inside its target: a screw modelled "
+        "inside a solid slab), named on the cut whose removed region holds it; measured is the voids' volume",
+        "make the tool reach a face (a hole cut from the outside, a screw with its clearance hole), or allow it "
+        "on the cut when the void is meant (a sealed cavity): self.allow(\"internal-void\", on=self.cut, reason=...)",
+    ),
+):
+    register(_info)
+
+def lints_text() -> str:
+    """The registry as text (`aicad help lints`, `aicad://reference/lints`):
+    per lint `code  level  processes`, then `measures: ...` and `fix:
+    ...`, indented; no trailing newline."""
+    lines = ["aicad lints: each warns (info for unused-port) and never blocks; accept one with "
+             "self.allow(code, reason=..., on=feature, instance, face or port), in the build() of the part that "
+             "owns what it names (an assembly may name a direct child: on=self.shelf, the whole child); a "
+             "diagnostic's measured is the figure its decision used, and expected the limit it was held to",
+             "Processes: fdm parts get the printing lints; sls, cnc and none parts get only the lints for every "
+             "process (no sls or cnc lints yet: the CNC lints are M10a); min_wall() and max_overhang() with no "
+             "argument read [fdm] min_wall and max_overhang whatever the process, so for an sls part give the "
+             "service's minimum wall: min_wall(t) in checks()", ""]
+    for info in LINTS.values():
+        processes = ", ".join(info.processes) if info.processes else "every process"
+        origin = "" if info.origin == "core" else f"  ({info.origin})"
+        lines += [f"{info.code}  {info.level}  {processes}{origin}", f"  measures: {info.measures}",
+                  f"  fix: {info.fix}"]
+    return "\n".join(lines)

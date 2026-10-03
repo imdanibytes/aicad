@@ -59,6 +59,14 @@ What each name measures (all in world coordinates, as placed):
   before the draft no longer says whose part of it is whose). And a whole
   part pattern, its instances' bodies), `volume(x)` and `mass(x)` (a part), `area(x)` (a face set, or a
   part's whole surface).
+- from M2d (Task 2): a meeting (`box.fl_meeting`): `.volume` (its overlap,
+  0 for a contact), `.area` (a contact's shared area, else the overlap's
+  surface), `.center` (the centre of its box in its `a`'s axes),
+  `bbox(box.fl_meeting)`; a bare meeting path gives all four.
+- from M2d (Task 1): a cut's faces (`box.c1.faces`, `box.c1.cut_by[front]`,
+  `box.side.cut_by[front]`) as any face set; `box.c1.removed`, the volume
+  the cut removed (mm3); `bbox(box.c1)`, the box of the removed region. A
+  `Tool` carries no material: `mass()` and a part's volume leave it out.
 
 A path is a full path from the root (`rig.post.rod.side`) or, when that
 names nothing, one relative to the root (`post.rod.side`). A trailing name
@@ -87,16 +95,18 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 from OCP.gp import gp_Pnt
 
+from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern, DatumRef
-from aicad.core.features import Draft
+from aicad.core.features import Draft, Hole
 from aicad.core.graph import Feature, FeatureInstance, Ref
 from aicad.core.part import Part, PartPattern, Port
 from aicad.core.units import Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError
+from aicad.kernel.boolean import meeting_result, meeting_shape, removed_region, removed_volume
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.frames import Frame
-from aicad.kernel.faces import centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
+from aicad.kernel.faces import bounds as face_bounds, centroid, edges_of, faces_of, plane_normal, surface_props, volume_props
 from aicad.kernel.lint import _tight_bounds
 from aicad.kernel.measure import _KernelFailure, _solutions
 from aicad.measure_parse import PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, Call, ParseError, PathExpr, Prop, parse
@@ -168,6 +178,20 @@ def _at(err: AicadError, column: int) -> AicadError:
 # --- what a path names ------------------------------------------------------------------------------------
 
 
+def _tools_overlap(a, b) -> bool:
+    """Whether two tools (`ToolBox`es of one feature) share volume: their
+    boxes overlap and, when both keep their solid, so do the solids (two
+    round holes whose boxes meet only at the corners stay apart)."""
+    lo = [max(a[i], b[i]) for i in range(3)]
+    hi = [min(a[i + 3], b[i + 3]) for i in range(3)]
+    if any(h - l <= 1e-9 for l, h in zip(lo, hi)):
+        return False
+    if a.solid is None or b.solid is None:
+        return True
+    op = BRepAlgoAPI_Common(a.solid, b.solid)
+    return op.IsDone() and volume_props(op.Shape()).Mass() > 1e-9
+
+
 @dataclass
 class _Target:
     """A measurable thing: a part (its placed solids), a face set, or a
@@ -179,6 +203,7 @@ class _Target:
     shape: object  # the solids' or faces' compound (None for a frame)
     frame: Frame | None = None  # a datum's or frame port's placed frame
     frame_kind: str = "a datum"
+    meeting: object = None  # a meeting's `(result, placed centre)` (M2d Task 2)
 
     @property
     def what(self) -> str:
@@ -219,9 +244,12 @@ def _find(node: Built, part: Part) -> Built | None:
 
 
 def _nodes(node: Built):
+    """`node` and its descendants; a `Tool` child is left out (it carries no
+    material), so `mass()` of an assembly skips it."""
     yield node
     for child in node.children.values():
-        yield from _nodes(child)
+        if child.part.kind != "tool":
+            yield from _nodes(child)
 
 
 class _Evaluator:
@@ -285,6 +313,19 @@ class _Evaluator:
                                 column=path.column)
         if isinstance(found, (Datum, DatumRef)):
             return _Target(name, None, [], None, self.built.frame_of(found))
+        if isinstance(found, Meeting):
+            placed = meeting_shape(self.built, found)
+            if placed is None:
+                raise NotMeasurable(f"{name} was not evaluated", column=path.column)
+            return _Target(name, None, [], placed[0], meeting=(meeting_result(self.built, found), placed[1]))
+        if isinstance(found, Cut):
+            region = removed_region(self.built, found) if whole else None
+            if region is None:
+                raise NotMeasurable(f"{name} is a cut; measure its faces ({name}.faces), the volume it removed "
+                                    f"({name}.removed) or the box of that region (bbox({name}))", column=path.column)
+            return _Target(name, None, [], region)
+        if isinstance(found, Hole):
+            return self._hole_target(name, found, path.column)
         if whole and isinstance(found, (Feature, FeatureInstance)):
             return self._feature_target(name, found, path.column)
         if isinstance(found, FeatureInstance):
@@ -318,6 +359,40 @@ class _Evaluator:
                 raise NotMeasurable(self.built.no_face_message(found, name), column=path.column)
             return _Target(name, None, faces, _compound(faces))
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
+
+    def _hole_target(self, name: str, hole: Hole, column: int | None) -> _Target:
+        """One hole of a `Holes` drilled at several offsets on one face
+        (M2d Task 8): its wall and floor faces, the ones of the feature's
+        faces lying in the box of that hole's own tool (`Built.tools`, one
+        per hole in `at` order). A hole whose tool overlaps another's (the
+        two merged into one opening) is `not-measurable`, naming them
+        (fix round 1)."""
+        feature = hole.feature
+        owner = self.built.owner_of(Ref(feature, "wall"))
+        boxes = owner.tools.get((feature, None)) or ()
+        if hole.number >= len(boxes) or owner.body is None:
+            raise NotMeasurable(f"{name} was not drilled", column=column)
+        merged = [f"{feature.path}[{j}]" for j, other in enumerate(boxes)
+                  if j != hole.number and _tools_overlap(boxes[hole.number], other)]
+        if merged:  # fix round 1: the two share their faces, so neither's alone can be told apart
+            raise NotMeasurable(
+                f"{name} merged with {', '.join(merged)} (the holes overlap): one hole of them cannot be measured; "
+                f"measure {feature.path}, or move them apart", column=column)
+        box = tuple(boxes[hole.number][:6])
+        if owner.placement is not None:  # the tool boxes are in the part's own frame, its body placed
+            solid = BRepPrimAPI_MakeBox(gp_Pnt(*box[:3]), gp_Pnt(*box[3:])).Solid()
+            box = face_bounds(solid.Moved(TopLoc_Location(owner.placement)))
+        tol = 1e-6 * max(1.0, max(abs(c) for c in box))
+        faces = []
+        for key, tags in owner.body.table.faces.items():
+            if not any(t.feature is feature for t in tags):
+                continue
+            lo_hi = face_bounds(key.face)
+            if all(box[i] - tol <= lo_hi[i] and lo_hi[i + 3] <= box[i + 3] + tol for i in range(3)):
+                faces.append(key.face)
+        if not faces:
+            raise NotMeasurable(f"{name} has no faces left", column=column)
+        return _Target(name, None, faces, _compound(faces))
 
     def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None) -> _Target:
         """What a feature (one instance, for a `FeatureInstance`) contributes
@@ -449,6 +524,9 @@ class _Evaluator:
         """`(value, location)` of an expression node."""
         try:
             if isinstance(node, PathExpr):
+                removed = self._removed(node)
+                if removed is not None:
+                    return removed
                 return self.bare(self.target(node))
             if isinstance(node, Prop):
                 return self.prop(self.target(node.path), node.name, node.column)
@@ -458,7 +536,27 @@ class _Evaluator:
             raise NotMeasurable(f"the kernel failed to measure this ({err})", column=node.column) from None
         raise AicadError(f"parse() gave {node!r}")  # an aicad bug: code "error", re-raised
 
+    def _removed(self, path: PathExpr) -> tuple[object, object] | None:
+        """`box.c1.removed`: the volume a cut removed (M2d Task 1), with the
+        removed region's centre; None when `path` is not one."""
+        head, _, last = path.text.rpartition(".")
+        if last != "removed" or not head:
+            return None
+        try:
+            _, found = self.resolve(PathExpr(head, path.column))
+        except AicadError:
+            return None
+        if not isinstance(found, Cut):
+            return None
+        region = removed_region(self.built, found)
+        if region is None:
+            raise NotMeasurable(f"{head} was not applied", column=path.column)
+        volume, center = _volume(region)
+        return _q(removed_volume(self.built, found), "volume"), center
+
     def bare(self, target: _Target) -> tuple[dict, object]:
+        if target.meeting is not None:
+            return {name: self.meeting_prop(target, name)[0] for name in MEETING_PROPERTIES}, None
         if target.frame is not None:
             return {name: self.frame_prop(target, name)[0] for name in FRAME_PROPERTIES}, _round(target.frame.origin)
         names = PART_PROPERTIES if target.part is not None else REF_PROPERTIES
@@ -477,6 +575,8 @@ class _Evaluator:
 
     def prop(self, target: _Target, name: str, column: int | None) -> tuple[object, object]:
         try:
+            if target.meeting is not None:
+                return self.meeting_prop(target, name)
             if target.frame is not None:
                 return self.frame_prop(target, name)
             if target.part is not None:
@@ -495,6 +595,24 @@ class _Evaluator:
         except (NotMeasurable, AmbiguousMeasure) as err:
             raise _at(err, column) if column is not None else err
 
+    @staticmethod
+    def meeting_prop(target: _Target, name: str) -> tuple[object, object]:
+        """A meeting's `volume` (0 for a contact), `area` (a contact's shared
+        area, else the overlap's surface), `center` (the centre of its box in
+        its `a`'s axes, placed) or `bbox` (M2d Task 2)."""
+        result, centre = target.meeting
+        location = _round(list(centre))
+        if name == "volume":
+            return _q(result.info.volume, "volume"), location
+        if name == "area":
+            return _q(result.info.area, "area"), location
+        if name == "center":
+            return [_q(c, "length") for c in centre], location
+        if name == "bbox":
+            return _bbox(target.shape)
+        raise NotMeasurable(f"{target.name} is a meeting ({result.info.kind}): measure its "
+                            f"{', '.join(MEETING_PROPERTIES)}, as in {target.name}.volume")
+
     def part_prop(self, target: _Target, name: str) -> tuple[object, object]:
         if name == "bbox":
             return _bbox(target.shape)
@@ -507,7 +625,7 @@ class _Evaluator:
         """Each body's volume times its own part's material density, summed;
         the location is the centre of mass."""
         bodies = [(n.body.shape, material_of(n.part, self.profile).density.value)
-                  for n in _nodes(subtree) if n.body is not None]
+                  for n in _nodes(subtree) if n.body is not None and n.part.kind != "tool"]  # a Tool has no mass
         if len({density for _, density in bodies}) == 1:  # one material: the compound's centroid
             volume, center = _volume(_compound(shape for shape, _ in bodies))
             return _q(volume / 1000 * bodies[0][1], "mass"), center  # mm³ -> cm³, times g/cm³
@@ -594,6 +712,8 @@ class _Evaluator:
         return _bbox(x.shape)
 
     def fn_volume(self, x: _Target):
+        if x.meeting is not None:
+            return self.meeting_prop(x, "volume")
         self._part_only("volume", x)
         return self.part_prop(x, "volume")
 
@@ -602,6 +722,8 @@ class _Evaluator:
         return self.part_prop(x, "mass")
 
     def fn_area(self, x: _Target):
+        if x.meeting is not None:
+            return self.meeting_prop(x, "area")
         self._not_a_frame("area", x)
         area, center = _surface(x.shape)
         return _q(area, "area"), center
@@ -620,6 +742,7 @@ class _Evaluator:
 # --- geometry -----------------------------------------------------------------------------------------------
 
 FRAME_PROPERTIES = ("center", "normal")
+MEETING_PROPERTIES = ("volume", "area", "center", "bbox")
 
 
 def _dot(a, b) -> float:

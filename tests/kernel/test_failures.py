@@ -126,7 +126,7 @@ def test_fuse_of_disjoint_solids_raises():
     from aicad.kernel.ops import fuse
 
     a = box("a", 10, 10, 10)
-    with pytest.raises(KernelOpError, match=r"^join: does not touch the body \(result would be 2 separate solids\)$"):
+    with pytest.raises(KernelOpError, match=r"^join: does not touch the body \(result would be 2 separate solids\); features join the body in the order build\(\) assigns them"):
         fuse(a, box("b", 10, 10, 10, at=(20, 0, 0)), "join")
 
 

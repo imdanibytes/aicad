@@ -1,0 +1,12 @@
+# A printed wall hook, modelled as it hangs (z up, x out of the wall) and
+# printed on its side: the layers stack along y, across the hook.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+print_direction = [0, 1, 0]
+
+[fits]
+clearance = "0.3mm"

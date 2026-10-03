@@ -8,7 +8,8 @@ from importlib import import_module
 # name -> module it comes from
 _LAZY = {
     **dict.fromkeys(
-        ("BEARING_608", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Bearing", "Bolt", "Insert",
+        ("BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "USB_C", "Bearing", "Bolt", "Connector",
+         "Insert",
          "clearance", "fit", "insert_hole", "lookup"),
         "aicad.catalog",
     ),
@@ -16,6 +17,7 @@ _LAZY = {
     **dict.fromkeys(("CheckResult", "check", "fits", "gap", "max_overhang", "min_wall", "no_interference"), "aicad.checks"),
     **dict.fromkeys(("Box", "Chamfer", "Cylinder", "Fillet", "Holes", "Shell"), "aicad.core.features"),
     **dict.fromkeys(("Datum",), "aicad.core.datums"),
+    **dict.fromkeys(("Cut", "Tool", "meeting"), "aicad.core.boolean"),
     **dict.fromkeys(("Draft", "Extrude", "Loft", "Revolve", "Split"), "aicad.core.features"),
     **dict.fromkeys(("Sketch",), "aicad.core.sketch"),
     **dict.fromkeys(("Pose", "grid", "polar"), "aicad.core.pattern"),
@@ -27,10 +29,10 @@ _LAZY = {
 }
 
 __all__ = [
-    "Angle", "Assembly", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Cylinder",
-    "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "Length", "Loft", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
-    "Pose", "Revolve", "Shell", "Sketch", "Split", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
-    "insert_hole", "joint", "lookup", "mate", "max_overhang", "min_wall", "mm", "no_interference", "polar", "read_project_file",
+    "Angle", "Assembly", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Connector", "Cut", "Cylinder",
+    "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "Length", "Loft", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
+    "Pose", "Revolve", "Shell", "Sketch", "Split", "Tool", "USB_C", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
+    "insert_hole", "joint", "lookup", "mate", "max_overhang", "meeting", "min_wall", "mm", "no_interference", "polar", "read_project_file",
 ]
 
 

@@ -25,7 +25,7 @@ from aicad.project import load_part_class
 from aicad.tree import part_state
 
 PROJECTS = Path(__file__).parent / "fixtures" / "projects"
-EXAMPLES = Path(__file__).parent.parent / "examples"
+EXAMPLES = Path(__file__).parent / "fixtures" / "projects" / "examples_m2c"  # M2d Task 5: the M2a-M2c examples, frozen
 ENCLOSURE = EXAMPLES / "enclosure"
 BOOKSHELF = EXAMPLES / "bookshelf"
 TOL = 1e-6
@@ -87,7 +87,9 @@ def taller():
 def test_the_enclosure_builds_clean_through_the_cli(capsys, tmp_path):
     code, result = cli_build(capsys, _copy(ENCLOSURE, tmp_path), "parts/enclosure.py")
     assert code == 0, result
-    assert result["ok"] and result["diagnostics"] == []  # no error, no warning, no `deprecated`
+    # no error, no warning, no `deprecated`; but `load-unstated`: the frozen M2a-M2c enclosure predates loads
+    # (M2d), so its board states none where it sits on its standoffs
+    assert result["ok"] and [d["code"] for d in result["diagnostics"]] == ["load-unstated"]
     assert {c["name"]: c["status"] for c in result["checks"]} == {
         "fits(pcb, case)": "pass", "no_interference(lid, case)": "pass", "no_interference(lid, pcb)": "pass",
         "min_wall": "pass",

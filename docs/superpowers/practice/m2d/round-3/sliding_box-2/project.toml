@@ -1,0 +1,7 @@
+# Furniture, not a print: no process lints. Birch plywood throughout (9mm and 4mm).
+[project]
+process = "none"
+material = "birch_plywood"
+
+[materials.birch_plywood]
+density = "0.68g/cm3"

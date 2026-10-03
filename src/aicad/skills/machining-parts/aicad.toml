@@ -1,0 +1,2 @@
+[match]
+processes = ["cnc"]

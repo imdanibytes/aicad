@@ -1,0 +1,4 @@
+# Shelf brackets, sintered (SLS) in nylon PA12 by an online service.
+[project]
+process = "sls"
+material = "nylon"

@@ -244,17 +244,19 @@ class WorkerClient:
         except OSError:
             pass  # it died; reading will see EOF
 
-    def _request(self, message: dict):
+    def _request(self, message: dict, timeout: float | None = None):
         """`(reply, last progress)`, the reply being a dict, `_EOF`,
-        `_TIMEOUT` or `_CANCELLED` (`cancel()` killed the worker)."""
+        `_TIMEOUT` or `_CANCELLED` (`cancel()` killed the worker).
+        `timeout` (seconds) replaces the client's for this request."""
+        timeout = self.timeout if timeout is None else timeout
         self._ensure()
         self._next_id += 1
         request_id = self._next_id
         with self._cancel_lock:
             self._inflight, self._cancelled = request_id, None
         try:
-            self._send({"id": request_id, **message, "timeout": self.timeout + WATCHDOG_GRACE})
-            deadline = time.monotonic() + self.timeout
+            self._send({"id": request_id, **message, "timeout": timeout + WATCHDOG_GRACE})
+            deadline = time.monotonic() + timeout
             last = None
             while True:
                 reply = self._next_message(deadline)
@@ -307,7 +309,7 @@ class WorkerClient:
                 raise WorkerError(f"the build worker did not answer a ping ({signal_name(code)})")
             return {k: v for k, v in reply.items() if k != "id"}
 
-    def call(self, action: str, /, **params) -> dict:
+    def call(self, action: str, /, *, timeout_scale: float = 1.0, **params) -> dict:
         """Run `action` in the worker with `params` (spec §6; the actions
         and their params are in `aicad.actions`), and return its reply
         without the `id`: for an action that builds, `{"schema": 1,
@@ -323,19 +325,22 @@ class WorkerClient:
         `build`, `"action": None`. If `cancel()` returned True for this
         request, it returns `cancelled`, even when the worker had just
         answered. A malformed request (or an `id` or `action` in `params`),
-        or a bug in aicad, raises `WorkerError`."""
+        or a bug in aicad, raises `WorkerError`. `timeout_scale` multiplies
+        the client's timeout for this one request (M2d Task 8: `compare`
+        builds and renders each option in one request)."""
         for key in ("id", "action", "timeout"):
             if key in params:
                 raise WorkerError(f"{key!r} is not a param: the client sets the request's {key}")
+        timeout = self.timeout * timeout_scale
         with self._lock:
             params.setdefault("cwd", os.getcwd())
-            reply, last = self._request({"action": action, **params})
+            reply, last = self._request({"action": action, **params}, timeout)
             if isinstance(reply, dict):
                 return {k: v for k, v in reply.items() if k != "id"}
             target = params.get("target") or params.get("dir") or action
             if reply is _TIMEOUT:
                 self._stop(kill=True)
-                diagnostic = failure_diagnostic(progress=last, target=target, timeout=self.timeout)
+                diagnostic = failure_diagnostic(progress=last, target=target, timeout=timeout)
             elif reply is _CANCELLED:
                 self._stop(kill=True)
                 diagnostic = failure_diagnostic(progress=last, target=target, cancelled=True)
@@ -533,7 +538,8 @@ def synthetic_reply(diagnostic: Diagnostic, root, target: str | None = None) -> 
     return {
         "schema": SCHEMA,
         "result": {"schema": SCHEMA, "ok": False, "diagnostics": [diagnostic.to_dict()], "checks": [],
-                   "cache": None, "tree": None, "profile": None, "guides": []},
+                   "cache": None, "tree": None, "profile": None, "guides": [],
+                   "skills": []},
         "text": format_result(_Result(diagnostic), root=project_root(root, target)),
         "cache": None,
     }

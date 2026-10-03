@@ -1,0 +1,4 @@
+# Nylon brackets sintered (SLS) by an online service; the pine shelf overrides per part.
+[project]
+process = "sls"
+material = "nylon"

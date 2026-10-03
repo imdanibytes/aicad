@@ -1,0 +1,7 @@
+# Two shelf brackets for a pine shelf, laser-sintered in nylon (PA12) by an
+# online service. SLS is near-isotropic and the service chooses the build
+# orientation, so no print direction is set; the bracket is modelled as it
+# hangs on the wall (z up, x out of the wall).
+[project]
+process = "sls"
+material = "nylon"

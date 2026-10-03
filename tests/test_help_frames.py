@@ -99,7 +99,8 @@ def test_an_unknown_guide_exits_2(capsys):
     assert main(["guide", "nope"]) == 2
     captured = capsys.readouterr()
     names = ", ".join(guides.load_guides()) or "none"
-    assert captured.err == f"aicad guide: no guide named 'nope' (guides: {names})\n"
+    assert captured.err == ("aicad guide is deprecated: use aicad skill (guides are removed in M3)\n"  # M2d
+                            f"aicad guide: no guide named 'nope' (guides: {names})\n")
     assert captured.out == ""
 
 
@@ -145,7 +146,8 @@ def test_a_broken_file_elsewhere_does_not_stop_a_good_guide(broken, capsys):
     assert main(["guide", "good"]) == 0
     captured = capsys.readouterr()
     assert captured.out == "# Good guide\n\nBody.\n"
-    assert captured.err == (f"aicad guide: note: {broken / 'gone'}: AICAD_GUIDE_DIRS names it, but it is not a "
+    assert captured.err == ("aicad guide is deprecated: use aicad skill (guides are removed in M3)\n"  # M2d
+                            f"aicad guide: note: {broken / 'gone'}: AICAD_GUIDE_DIRS names it, but it is not a "
                             "directory (skipped)\n")
 
 

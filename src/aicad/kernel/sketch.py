@@ -195,6 +195,13 @@ def _edges(
     if kind == "slot":
         r = float(dims["width"]) / 2
         a = float(dims["length"]) / 2 - r
+        if dims.get("along") == "v":  # the same slot turned 90deg: its round ends at ±v
+            return [
+                ("+u", _line(frame, (r, -a), (r, a))),
+                ("+v", _arc(frame, (r, a), (0.0, a + r), (-r, a))),
+                ("-u", _line(frame, (-r, a), (-r, -a))),
+                ("-v", _arc(frame, (-r, -a), (0.0, -a - r), (r, -a))),
+            ]
         return [
             ("-v", _line(frame, (-a, -r), (a, -r))),
             ("+u", _arc(frame, (a, -r), (a + r, 0.0), (a, r))),

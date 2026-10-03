@@ -43,6 +43,8 @@ def _every_op():
     runs.append(("chamfer", "chamfer", chamfer(base, edges_of_keys(base.ref("box", "top")), 1, "chamfer")))
     runs.append(("shell", "shell", shell(base, base.ref("box", "top"), 1, "shell")))
     runs.append(("cut", "cut", cut(base, box("tool", 5, 5, 20, at=(-1, -1, -5)), "cut")))
+    notch = box("block", 5, 5, 20, at=(-1, -1, -5))
+    runs.append(("cut_body", "cut_body", ops.cut_body(base, notch, Tag("cut_body", "cut_by", key="block"))))
     runs.append(("fuse", "fuse", fuse(base, box("other", 5, 5, 5, at=(0, 0, 10)), "fuse")))
     runs.append(("compound", "compound", compound([base, box("far", 1, 1, 1, at=(50, 0, 0))])))
     runs.append(("moved", "moved", moved(base, _shift())))

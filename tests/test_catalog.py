@@ -4,12 +4,16 @@ import pytest
 from aicad import Box, Holes, Part, build, evaluate, mm
 from aicad.catalog import (
     BEARING_608,
+    M2_5,
+    M2_5_HEATSET,
     M3,
     M3_HEATSET,
     M4,
     M4_HEATSET,
     M5,
     Bolt,
+    CatalogError,
+    Insert,
     clearance,
     fit,
     insert_hole,
@@ -281,12 +285,14 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M3, M4, M5]),
-    ("screw", [M3, M4, M5]),
-    ("bolt", [M3, M4, M5]),
+    ("nut", [M2_5, M3, M4, M5]),
+    ("screw", [M2_5, M3, M4, M5]),
+    ("bolt", [M2_5, M3, M4, M5]),
     ("m4 nut", [M4]),
-    ("insert", [M3_HEATSET, M4_HEATSET]),
-    ("heat-set", [M3_HEATSET, M4_HEATSET]),
+    ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
+    ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
+    ("m2.5", [M2_5, M2_5_HEATSET]),
+    ("M2_5", [M2_5, M2_5_HEATSET]),
     ("bearing", [BEARING_608]),
 ])
 def test_lookup_finds_items_by_their_aliases(query, expected):
@@ -298,3 +304,44 @@ def test_catalog_items_have_a_compact_repr():
     assert repr(M3_HEATSET) == "Insert(M3_HEATSET)"
     assert repr(BEARING_608) == "Bearing(BEARING_608)"
     assert repr([M3]) == "[Bolt(M3)]"
+
+
+# --- M2.5, and a bolt of your own (M2d Task 6, round 1 revisions) ------------------------------------
+
+
+def test_m2_5_is_in_the_catalog():
+    import aicad
+
+    assert (M2_5.d, M2_5.head_d, M2_5.head_h, M2_5.nut_af, M2_5.nut_h) == (
+        2.5 * mm, 4.5 * mm, 2.5 * mm, 5.0 * mm, 2.0 * mm)  # ISO 4762, ISO 4032
+    allowance = Profile().fits["clearance"]
+    assert clearance(M2_5, "close") == 2.7 * mm + allowance  # ISO 273
+    assert clearance(M2_5) == 2.9 * mm + allowance
+    assert clearance(M2_5, "loose") == 3.1 * mm + allowance
+    assert M2_5_HEATSET.bolt is M2_5 and insert_hole(M2_5_HEATSET) == (3.5 * mm, 4.0 * mm)
+    assert aicad.M2_5 is M2_5 and aicad.M2_5_HEATSET is M2_5_HEATSET
+
+
+def test_clearance_takes_a_custom_bolts_own_clearances():
+    m2 = Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2 * mm, nut_af=4 * mm, nut_h=1.6 * mm,
+              clearances={"close": 2.2 * mm, "normal": 2.4 * mm, "loose": 2.6 * mm})
+    assert clearance(m2, "close", Profile()) == 2.2 * mm + Profile().fits["clearance"]
+    assert Insert(name="M2_HEATSET", bolt=m2, hole_d=3.2 * mm, depth=4 * mm).bolt is m2
+
+
+def test_clearance_takes_a_custom_bolt_of_a_catalog_size():
+    # a low-head M3: the holes are the catalog M3's
+    low = Bolt(name="M3_LOW", d=3 * mm, head_d=5.5 * mm, head_h=1.65 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
+    assert clearance(low, "normal") == clearance(M3, "normal")
+
+
+def test_clearance_of_an_unknown_size_says_how_to_give_it():
+    odd = Bolt(name="M7", d=7 * mm, head_d=11 * mm, head_h=7 * mm, nut_af=11 * mm, nut_h=5.5 * mm)
+    with pytest.raises(CatalogError, match=r"no ISO 273 data for M7.*clearances=\{"):
+        clearance(odd)
+
+
+def test_a_custom_bolts_clearances_are_checked():
+    with pytest.raises(CatalogError, match="clearances"):
+        Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2 * mm, nut_af=4 * mm, nut_h=1.6 * mm,
+             clearances={"snug": 2.2 * mm})

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from aicad.cli import main
+from tests.skill_blocks import EVERY_BUILD, FDM, ends
 
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 REPO = Path(__file__).parent.parent
@@ -127,14 +128,13 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
         "  enclosure.lid  thickness=2mm  1 port",
         "  enclosure.pcb  thickness=1.6mm  1 port",
     ]
-    assert lines[-2].startswith("ok — ")
-    assert lines[-1] == "guides: aicad://guides/fdm-enclosures"
+    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("ok — ")  # M2d: the skills block replaces the guides line
 
 
 def test_build_json_is_the_build_result(enclosure, capsys):
     code, reply = _json(capsys, "build", "parts/enclosure.py")
     assert code == 0
-    assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides"}
+    assert set(reply) == {"schema", "ok", "diagnostics", "checks", "cache", "tree", "profile", "guides", "skills"}
     assert reply["profile"] == {"process": "fdm", "material": None}  # a [printer] section: fdm
     assert reply["schema"] == 1 and reply["ok"] is True
     assert reply["tree"]["path"] == "enclosure"
@@ -158,8 +158,8 @@ def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     code, out, _ = _run(capsys, "build", "parts/enclosure.py", "--override", "wal=3mm")
     assert code == 1
     assert "did you mean enclosure.wall" in out
-    assert out.splitlines()[-2].startswith("FAILED — 1 error")
-    assert out.splitlines()[-1] == "guides: aicad://guides/fdm-enclosures"
+    lines = out.splitlines()
+    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("FAILED — 1 error")  # M2d: the skills block
 
 
 def test_a_failed_build_still_shows_the_partial_tree(mixed, capsys):
@@ -299,10 +299,19 @@ def test_a_bad_measure_expression_exits_1_and_points_at_the_column(enclosure, ca
     assert out.splitlines() == [
         "error: bad-expression: expected a name at column 15, got the end",
         "  enclosure.lid.",
-        "                ^",
+        "                ^ bad-expression: expected a name at column 15, got the end",
     ]
     code, reply = _json(capsys, "measure", "parts/enclosure.py", "enclosure.lid.")
     assert code == 1 and reply["error"]["code"] == "bad-expression"
+
+
+def test_a_bad_measure_path_says_what_was_not_understood_on_the_caret_line(enclosure, capsys):
+    # M2d round 1: an agent reading the last lines saw the caret alone, with no message
+    code, out, _ = _run(capsys, "measure", "parts/enclosure.py", "distance(enclosure.lid.nope, enclosure.lid)")
+    assert code == 1
+    *_, text, caret = out.splitlines()
+    assert text == "  distance(enclosure.lid.nope, enclosure.lid)"
+    assert caret == "           ^ unknown-path: enclosure.lid.nope"
 
 
 def test_query(enclosure, capsys):
@@ -424,6 +433,15 @@ def test_export_of_a_failed_build_exits_1(mixed, capsys):
 # --- catalog ------------------------------------------------------------------------------------------
 
 
+# how to declare hardware the catalog lacks (M2d round 1: both enclosure agents introspected the constructors)
+CUSTOM = [
+    'your own: Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm, nut_h=1.6*mm, '
+    'clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose": 2.6*mm})',
+    '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
+    'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
+]
+
+
 def test_catalog(enclosure, capsys):
     code, out, _ = _run(capsys, "catalog", "m3")
     assert code == 0
@@ -431,6 +449,7 @@ def test_catalog(enclosure, capsys):
         "bolt M3  d=3mm head_d=5.5mm head_h=3mm nut_af=5.5mm nut_h=2.4mm  clearance close=3.5mm normal=3.7mm "
         "loose=3.9mm",
         "insert M3_HEATSET  bolt=M3 hole_d=4mm depth=5.7mm",
+        *CUSTOM,
     ]
     code, reply = _json(capsys, "catalog", "m3")
     assert reply["schema"] == 1 and [i["name"] for i in reply["items"]] == ["M3", "M3_HEATSET"]
@@ -438,7 +457,7 @@ def test_catalog(enclosure, capsys):
 
 def test_catalog_with_no_match(enclosure, capsys):
     code, out, _ = _run(capsys, "catalog", "zzz")
-    assert code == 0 and out == "no catalog item matches 'zzz'\n"
+    assert code == 0 and out.splitlines() == ["no catalog item matches 'zzz'", *CUSTOM]
 
 
 # --- test ---------------------------------------------------------------------------------------------

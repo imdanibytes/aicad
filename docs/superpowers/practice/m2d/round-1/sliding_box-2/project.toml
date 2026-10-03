@@ -1,0 +1,7 @@
+# Furniture, not a print: no process lints. Birch plywood, which aicad does not have built in.
+[project]
+process = "none"
+material = "birch_ply"
+
+[materials.birch_ply]
+density = "0.68g/cm3"

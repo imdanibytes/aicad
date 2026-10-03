@@ -1,0 +1,14 @@
+{
+  "name": "aicad",
+  "description": "aicad's own marketplace: the aicad plugin, from this repository",
+  "owner": {
+    "name": "DaniBytes"
+  },
+  "plugins": [
+    {
+      "name": "aicad",
+      "description": "AI-native parametric CAD: the aicad MCP server and its design skills",
+      "source": "./"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Always notes
+
+Ask first.

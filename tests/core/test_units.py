@@ -123,3 +123,10 @@ def test_mass_and_density_quantities():
     density = Quantity(1.24, "density")
     assert str(density) == "1.24g/cm³"
     assert density.to_plain() == {"value": 1.24, "unit": "g/cm3"}
+
+
+def test_abs_keeps_the_unit():
+    # M2d round 1: `abs(a - b) <= tol` in a check() raised TypeError
+    assert abs(3 * mm - 5 * mm) == 2 * mm
+    assert abs(-30 * deg) == 30 * deg
+    assert abs(10.15 * mm - 10 * mm) <= 0.2 * mm

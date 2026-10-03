@@ -1,0 +1,8 @@
+# Furniture, not a print: no printing lints. Every piece is birch plywood
+# (the 9mm for the walls, the 4mm for the lid and the bottom).
+[project]
+process = "none"
+material = "birch_plywood"
+
+[materials.birch_plywood]
+density = "0.68g/cm3"

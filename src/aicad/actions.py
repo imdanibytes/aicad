@@ -23,12 +23,13 @@ flat)`:
 |---|---|---|
 | `build` | | none: the reply is the build |
 | `inspect` | `path?` | `{"path", "kind": "part"/"feature"/"port"/"ref", "node"}` |
-| `measure` | `expr` | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}` |
+| `measure` | `expr` (a string, or a list of them: M2d Task 8) | `aicad.kernel.measure_expr.measure`: `{"expr", "value", "location"?}`; for a list, `{"results": [...]}` |
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
+| `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
 `run_tests(dir)` is the directory runner behind `aicad test`: it builds the
@@ -159,7 +160,7 @@ def _inspect(result, params) -> dict:
     """The part tree, or the node at `path` (full, or relative to the root):
     a part, part pattern, feature, feature-pattern instance, datum, port or
     face ref (`kind` `"part"`, `"pattern"`, `"feature"`, `"instance"`,
-    `"datum"`, `"port"`, `"ref"`). It reads the recorded tree, so it works on a failed build too;
+    `"datum"`, `"port"`, `"ref"`; from M2d an assembly's cut, `"cut"`, meeting, `"meeting"`, and kit call, `"kit"`). It reads the recorded tree, so it works on a failed build too;
     the evaluated build adds geometry (faces and their normals, frames, a
     pattern port's hole centres, what a selector resolves to), and a
     derived ref or a selector needs it."""
@@ -176,7 +177,7 @@ def _inspect(result, params) -> dict:
     for candidate in (path, f"{root_path}.{path}"):
         if candidate in index:
             kind, node = index[candidate]
-            if result.built is not None:
+            if result.built is not None and kind not in ("cut", "meeting", "kit"):  # their records hold it all
                 node = {**node, **_geometry(result.built, resolve(result.built.part, candidate))}
             return {"path": candidate, "kind": kind, "node": node}
     if result.built is not None:  # a derived ref or a selector, or an unknown path with close matches
@@ -217,7 +218,15 @@ def _geometry(built, found) -> dict:
     if isinstance(found, FeatureInstance):
         return {"faces": feature_faces(built, found.feature, found.index)}
     if isinstance(found, Feature):
-        return {"faces": feature_faces(built, found)}
+        from aicad.core.features import Extrude
+        from aicad.kernel.evaluate import cut_direction_of
+
+        out = {"faces": feature_faces(built, found)}
+        if isinstance(found, Extrude) and found.cut:
+            direction = cut_direction_of(built, found)
+            if direction is not None:
+                out["cuts"] = direction
+        return out
     if isinstance(found, SelectorRef):
         detail = ref_detail(built, found)
         if "note" not in detail:
@@ -261,6 +270,12 @@ def _tree_index(tree: dict) -> dict:
                 refs(instance, names)
         for port in node["ports"]:
             out.setdefault(port["path"], ("port", port))
+        for cut in node.get("cuts", ()):  # an assembly's cuts (M2d Task 1)
+            out[cut["path"]] = ("cut", cut)
+        for meeting in node.get("meetings", ()):  # its meetings and kit calls (M2d Task 2)
+            out[meeting["path"]] = ("meeting", meeting)
+        for call in node.get("kit_calls", ()):
+            out[f"{node['path']}.{call['name']}"] = ("kit", call)
         for child in node["children"]:
             if "pattern" in child:  # a part pattern, as a whole: its class, count and instances
                 kind, pattern = out.setdefault(child["pattern"], ("pattern", {
@@ -275,9 +290,16 @@ def _tree_index(tree: dict) -> dict:
 
 
 def _measure(result, params) -> dict:
+    """One expression: its reply (`{"expr", "value", "location"?}` or
+    `{"expr", "error"}`). A list (M2d Task 8: friction 41): `{"results":
+    [reply, ...]}`, one per expression in order, all from the one build; a
+    bad expression is its own reply's error and the others still measure."""
     from aicad.kernel.measure_expr import measure
 
-    return measure(result, params["expr"])
+    expr = params["expr"]
+    if isinstance(expr, list):
+        return {"results": [measure(result, e) for e in expr]}
+    return measure(result, expr)
 
 
 def _query(result, params) -> dict:
@@ -327,19 +349,23 @@ def _export(result, params) -> dict:
 def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
-    insert's hole, a bearing's housing bore per fit (`fit()`)."""
-    from aicad.catalog import Bearing, Bolt, Insert, clearance, fit
-    from aicad.catalog.data import CLEARANCE
+    insert's hole, a bearing's housing bore per fit (`fit()`); a
+    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d)."""
+    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, clearance_table, fit
 
     out = {"kind": item.kind, "name": item.name}
     if isinstance(item, Bolt):
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
-        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in CLEARANCE.get(item.name, {})}
+        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
     elif isinstance(item, Insert):
         out.update({"bolt": item.bolt.name, "hole_d": _plain(item.hole_d), "depth": _plain(item.depth)})
     elif isinstance(item, Bearing):
         out.update({k: _plain(getattr(item, k)) for k in ("bore", "od", "width")})
         out["fit"] = {mode: _plain(fit(item, mode, profile)) for mode in profile.fits}
+    elif isinstance(item, Connector):
+        out.update({k: _plain(getattr(item, k)) for k in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length",
+                                                          "overmold_w", "overmold_h", "overmold_length", "max_recess")})
+        out["values"] = "typical" if item.typical else "datasheet"
     return out
 
 
@@ -347,12 +373,164 @@ def _catalog(params, cache) -> dict:
     from aicad.catalog import lookup
     from aicad.profile import find_profile
 
-    profile = find_profile(Path(params["root"] or os.getcwd()))
-    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])]}
+    from aicad.profile import find_root
+
+    start = Path(params["root"] or os.getcwd())
+    profile = find_profile(start)
+    toml = find_root(start) / "project.toml"
+    # M2d Task 8 (friction 74): which [fits] allowances the hole sizes include, and from where
+    from aicad.profile import Profile
+
+    fits = {"from": str(toml) if toml.is_file() else "defaults",
+            **{mode: _plain(value) for mode, value in profile.fits.items()},
+            "custom": profile.fits != Profile().fits}
+    return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])],
+            "fits": fits}
 
 
 def _test(params, cache) -> dict:
     return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"])
+
+
+def use_cache_of(cache, root: Path) -> None:
+    """Point `cache`'s disk store at `root`'s project cache: only a project
+    (a root holding project.toml) gets one, never an `.aicad/` next to
+    loose files (the worker does this for each request's root)."""
+    from aicad.profile import PROJECT_FILE
+
+    cache.dir = root / ".aicad" / "cache" if (root / PROJECT_FILE).is_file() else None
+
+
+COMPARE_SIZE = (600, 450)  # px, each option's iso render on the comparison sheet
+
+
+def _compare(params, cache) -> dict:
+    """`aicad compare` (M2d Task 7): build each option (`aicad.compare`:
+    a name, a file and its overrides), one after another through `cache`
+    (each in its own project's disk cache), measure its box and mass
+    (`bbox(<root>)`, `mass(<root>)`) and render its iso view, every view at
+    one scale (`render(fit=...)`, the largest size along each axis of any
+    option); then write the sheet to `<out>/compare/` (`out` defaults to
+    the first option's `<root>/out`): each render as `<name>-iso.png`, the
+    renders side by side as `compare.png` (`aicad.kernel.compare_sheet`)
+    and the table and differences as `compare.md`.
+
+    A failed build is a row (`status` `"FAILED"`, its `errors`, and no
+    render when it made no geometry), never the command's failure. Too few
+    options, or a malformed one, is `bad-request` before anything builds; a
+    file that cannot be written, `export-failed`. Output: `{"options":
+    [row], "differences": [line], "difference_kinds": [kind], "sheet":
+    <path of compare.png>, "png": <it, base64>}` (a row as `aicad.compare`
+    describes it; every difference, each with its kind, which the text
+    caps per kind; a failed option is left out of the differences). `on_test_file`,
+    when set, is called with the option's file as each option starts its
+    build and its render, so the CLI's time limit bounds each one."""
+    from aicad.cache import BuildCache
+    from aicad.compare import difference_groups, numbers, options_from, overrides_of, sheet_markdown
+    from aicad.kernel.compare_sheet import compose
+    from aicad.project import build_file, resolve_target
+
+    options = options_from(params["options"])
+    cache = cache if cache is not None else BuildCache(None)
+    hook = on_test_file.get()
+    builds = []
+    for option in options:
+        if hook is not None:
+            hook(option.file)
+        target, root = resolve_target(option.file, params["root"])
+        use_cache_of(cache, root)
+        result = build_file(target, overrides=overrides_of(option) or None, root=root, cache=cache,
+                            debug=params["debug"])
+        builds.append((option, target, result, *_measured(result)))
+    first_root = resolve_target(options[0].file, params["root"])[1]
+    out_dir = (Path(params["out"]).resolve() if params["out"] else first_root / "out") / "compare"
+    sizes = [size for *_, size, _ in builds if size]
+    fit = [max(s[axis]["value"] for s in sizes) for axis in range(3)] if sizes else None
+    rows, trees, figures, images, files = [], {}, {}, [], set()
+    for option, target, result, size, mass in builds:
+        if hook is not None:
+            hook(option.file)
+        path = _compare_render(result, _file_name(option.name, files), out_dir, fit)
+        data = result.to_dict()
+        figures[option.name] = numbers({"result": data, "size": size, "mass": mass})
+        errors = [{"code": d["code"], "path": d["path"], "message": d["message"]} for d in data["diagnostics"]
+                  if d["level"] == ERROR and d["suppressed_reason"] is None]
+        # one that did not build (an error) is a row, not a design to compare: its tree and numbers stay out of
+        # the differences; one whose checks fail built, and compares
+        trees[option.name] = data["tree"] if not errors and result.built is not None else None
+        rows.append({"name": option.name, "file": option.file, "overrides": list(option.overrides),
+                     "target": target, "status": "ok" if result.ok else "FAILED", **figures[option.name],
+                     "errors": errors, "render": str(path) if path is not None else None})
+        images.append((option.name, path))
+    groups = difference_groups(trees, {k: v for k, v in figures.items() if trees.get(k) is not None})
+    lines, kinds = [line for _, line in groups], [kind for kind, _ in groups]
+    sheet = out_dir / "compare.png"
+    try:
+        compose(images, sheet)
+        (out_dir / "compare.md").write_text(sheet_markdown(rows, lines, sheet.name, kinds), encoding="utf-8")
+        png = sheet.read_bytes()
+    except OSError as err:
+        raise AicadError(f"{out_dir}: cannot write the comparison sheet ({err.strerror or err})",
+                         code="export-failed") from None
+    return {"options": rows, "differences": lines, "difference_kinds": kinds, "sheet": str(sheet),
+            "png": _b64(png)}
+
+
+def _file_name(name: str, taken: set) -> str:
+    """An option's name as a file name: anything but letters, digits, `_`,
+    `.` and `-` becomes `_`; a clash gets `-2`, `-3`, ..., compared without
+    case (`Thick` and `thick` are one file on a case-insensitive disk)."""
+    import re
+
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip(".") or "option"
+    out, n = base, 1
+    while out.lower() in taken:
+        n += 1
+        out = f"{base}-{n}"
+    taken.add(out.lower())
+    return out
+
+
+def _measured(result) -> tuple[list | None, dict | None]:
+    """`(size, mass)` of a build's root (`bbox(<root>).size`, three
+    quantities in mm, and `mass(<root>)` in g), each None when the build
+    has no geometry to measure."""
+    if result.built is None or result.tree is None:
+        return None, None
+    from aicad.kernel.measure_expr import measure
+
+    root, out = result.tree["path"], []
+    for expr in (f"bbox({root})", f"mass({root})"):
+        try:
+            out.append(measure(result, expr)["value"])
+        except AicadError as err:
+            if err.code in INTERNAL:
+                raise
+            out.append(None)
+    size, mass = out
+    return (size["size"] if size else None), mass
+
+
+def _compare_render(result, name: str, out_dir: Path, fit) -> Path | None:
+    """An option's iso render at the sheet's scale, written to
+    `<out_dir>/<name>-iso.png`; None when its build has nothing to render."""
+    if result.built is None:
+        return None
+    from aicad.kernel.render import render
+
+    try:
+        (view,) = render(result, views=["iso"], size=COMPARE_SIZE, fit=fit)
+    except AicadError as err:
+        if err.code in INTERNAL:
+            raise
+        return None
+    path = out_dir / f"{name}-iso.png"
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(view.png)
+    except OSError as err:
+        raise AicadError(f"{path}: cannot write the render ({err.strerror or err})", code="export-failed") from None
+    return path
 
 
 def _ping(params, cache) -> dict:
@@ -360,7 +538,8 @@ def _ping(params, cache) -> dict:
 
 
 # A hook (or None): `on_test_file(target)` is called as `run_tests` starts
-# each part file, so the CLI's time limit can bound each file (`aicad.supervise`).
+# each part file (and as `compare` starts each option's build and its
+# render), so the CLI's time limit can bound each file (`aicad.supervise`).
 on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 
@@ -413,7 +592,9 @@ ACTIONS: dict[str, Action] = {
     "build": Action(_build, dict(BUILD_PARAMS), needs_build=True),
     "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL}, needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
-    "measure": Action(_measure, {**BUILD_PARAMS, "expr": REQUIRED_STRING}, needs_build=True),
+    "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
+        lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),
+        "string", required=True)}, needs_build=True),  # or a non-empty list of strings (M2d Task 8)
     "query": Action(_query, {
         **BUILD_PARAMS, "selector": REQUIRED_STRING, "render": BOOL,
         "view": Param(_string, "must be a view name", default="iso"), "size": SIZE,
@@ -431,5 +612,10 @@ ACTIONS: dict[str, Action] = {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
+    "compare": Action(_compare, {
+        "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",
+                         required=True),
+        "root": STRING_OR_NULL, "out": STRING_OR_NULL, "debug": BOOL,
+    }, needs_build=False),
     "ping": Action(_ping, {}, needs_build=False, flat=True),
 }

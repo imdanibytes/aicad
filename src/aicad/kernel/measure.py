@@ -40,7 +40,7 @@ from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume_props
-from aicad.kernel.lint import OVERHANG_MARGIN, _tight_bounds, overhangs, thin_walls
+from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
 
@@ -112,22 +112,24 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
             declared.append(decl)
     except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
         error = _handled(on_error, err, part.path)
-    results = [_run_declared(node, decl, profile, on_error) for decl in declared]
+    narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
+    results = [_run_declared(node, decl, profile, on_error, narrow) for decl in declared]
     if error is not None:
         message, source, code = error
         results.append(CheckResult("checks", part.path, FAIL, message, source=source or part._source, code=code))
     return results
 
 
-def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError) -> CheckResult:
+def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
+                  narrow: list | None = None) -> CheckResult:
     try:
-        return _run_one(node, decl, profile)
+        return _run_one(node, decl, profile, narrow or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
 
 
-def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
+def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
     if isinstance(decl, (NoInterference, Fits)):
@@ -140,7 +142,7 @@ def _run_one(node: Built, decl: Declaration, profile: Profile) -> CheckResult:
         placed = []
     try:
         if isinstance(decl, MinWall):
-            return _min_wall(node, decl, profile)
+            return _min_wall(node, decl, profile, narrow or [])
         if isinstance(decl, MaxOverhang):
             return _max_overhang(node, decl, profile)
         if isinstance(decl, NoInterference):
@@ -214,19 +216,23 @@ def _result(node: Built, decl: Declaration, status: str, message: str, measured=
 
 
 def _placed_bodies(node: Built):
-    """`(built, body)` for every body in `node`'s subtree, as placed."""
+    """`(built, body)` for every body in `node`'s subtree, as placed (a
+    `Tool` child left out: it only cuts)."""
     if node.body is not None:
         yield node, node.body
     for child in node.children.values():
-        yield from _placed_bodies(child)
+        if child.part.kind != "tool":
+            yield from _placed_bodies(child)
 
 
 def _local_bodies(node: Built):
-    """`(built, shape)` for every body in `node`'s subtree, as modelled."""
+    """`(built, shape)` for every body in `node`'s subtree, as modelled (a
+    `Tool` child left out: it only cuts)."""
     if node.local_body is not None:
         yield node, node.local_body.shape
     for child in node.children.values():
-        yield from _local_bodies(child)
+        if child.part.kind != "tool":
+            yield from _local_bodies(child)
 
 
 def _shape(built: Built):
@@ -239,18 +245,46 @@ def _shape(built: Built):
 # --- min_wall / max_overhang ---------------------------------------------------------
 
 
-def _min_wall(node: Built, decl: MinWall, profile: Profile) -> CheckResult:
+def _covered(flags, faces, on) -> bool:
+    """Whether the wall between `faces` belongs to `on` (a `min_wall(on=)`
+    target): every face's flag (the tag of the feature latest in the
+    timeline among its tags, `_face_sources`' `flags`) is `on` or inside
+    it. It is the reading `allow("thin-wall", on=)` gives the same wall, so
+    the two agree. Both faces must be `on`'s: a lip stood flush on a wall's
+    inner face merges with it, and the wall under it (the body's outer face
+    to that merged face) stays with the plain `min_wall()`."""
+    from aicad.core.part import allow_covers
+
+    found = flags(*faces)
+    return bool(found) and all(allow_covers(on, tag) for tag in found)
+
+
+def _min_wall(node: Built, decl: MinWall, profile: Profile, narrow: list | None = None) -> CheckResult:
     """The thinnest wall of every body in the subtree, as modelled (any
     thickness, so a passing check still reports it). No wall found (no
-    opposite flat faces) passes with nothing measured."""
+    opposite flat faces) passes with nothing measured; with `on`, it fails
+    (nothing was measured on it, final review B-M3). With `on`, only the
+    walls both of whose faces are its (`_covered`); without, the walls a
+    sibling `min_wall(on=)` covers are left to it (M2d Task 8)."""
     limit = decl.t if decl.t is not None else profile.min_wall
     expected = Bound(">=", limit)
     thinnest: tuple[float, Built, tuple] | None = None
+    others = [] if decl.on is not None else [d.on for d in narrow or ()]
     for built, shape in _local_bodies(node):
-        for thickness, _a, _b, mid in thin_walls(shape, math.inf):
+        flags = _face_sources(built).flags
+        for thickness, a, b, mid in thin_walls(shape, math.inf):
+            if decl.on is not None and not _covered(flags, (a, b), decl.on):
+                continue
+            if any(_covered(flags, (a, b), on) for on in others):
+                continue
             if thinnest is None or thickness < thinnest[0]:
                 thinnest = (thickness, built, mid)
     if thinnest is None:
+        if decl.on is not None:  # a check that measured nothing proves nothing (final review B-M3)
+            return _result(node, decl, FAIL,
+                           f"nothing was measured on {decl.on}: no wall of its own between opposite flat faces "
+                           f"(both faces must be {decl.on}'s; a wall it only stands on is its base's); name the "
+                           f"feature that makes the wall", None, expected)
         return _result(node, decl, PASS, "no opposite flat faces to measure a wall between", None, expected)
     thickness, built, mid = thinnest
     measured, location = thickness * mm, built.to_world(mid)

@@ -20,6 +20,12 @@ feature, face, port or frame.
   selector; a general direction reads `face((0, 0.6, 0.8))`),
   `bracket.origin` (an origin) and `bookshelf.posts` (a whole part
   pattern, a `PartPattern`).
+- from M2d (Task 2): `box.fl_meeting` (a meeting: no faces, measurable),
+  and a region's faces on a target, `box.front.cut_by[fl_meeting.slabs]`.
+- from M2d (Task 1): `box.c1` (a `Cut`), its faces `box.c1.faces` and one
+  tool's `box.c1.cut_by[front]`, and the same faces from the target's side,
+  `box.side.cut_by[front]` (the cut of `side`'s assembly whose tool is
+  `front`; it reads back as `box.c1.cut_by[front]`).
 
 What a bracket means comes from what precedes it, never from its content:
 after a part-pattern, feature-pattern or datum-pattern name it is an
@@ -37,8 +43,9 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 import difflib
 import re
 
+from aicad.core.boolean import Cut, Meeting
 from aicad.core.datums import Datum, DatumPattern
-from aicad.core.features import Extrude, Loft, Revolve, Shell, Split, _EdgeFeature
+from aicad.core.features import Extrude, Hole, Holes, Loft, Revolve, Shell, Split, _EdgeFeature
 from aicad.core.graph import Feature, FeatureInstance, Ref, SelectorRef, role_listing
 from aicad.core.part import Part, PartPattern, Port
 from aicad.errors import AicadError
@@ -188,9 +195,49 @@ def _absent(feature: Feature) -> set[str]:
     return {"start", "end"} if isinstance(feature, Revolve) and feature.full else set()
 
 
+def _cut_role(cut: Cut, segment: Segment) -> Ref:
+    """`faces` (every face the cut made) or `cut_by[key]` (one tool's)."""
+    name, bracket, call = segment
+    if call is not None:
+        raise _NotThere(f"{cut.path} has no .face(): its faces are faces or cut_by[key]")
+    if name == "faces" and bracket is None:
+        return cut.faces
+    if name == "cut_by":
+        if bracket is None:
+            return cut.faces
+        if bracket in cut.keys:
+            return cut.cut_by(bracket)
+        raise _NotThere(f"{cut.path}.cut_by has no key {bracket!r} (keys: {', '.join(cut.keys)})")
+    raise _NotThere(f"{cut.path} has no face {name!r} (faces: faces, cut_by[key])")
+
+
+def _target_cut_by(part: Part, bracket: str | None) -> Ref:
+    """`side.cut_by[front]`: the faces the cut of `part`'s assembly whose
+    tool is `front` made on `part` (the first such cut)."""
+    owner = part._owner
+    cuts = [] if owner is None else [f for f in part_state(owner)[0] if isinstance(f, Cut) and f.target is part]
+    if not cuts:
+        where = f" of {owner.path}" if owner is not None else ""
+        raise _NotThere(f"{part.path} is not cut by any part{where}, so it has no cut_by")
+    keys = list(dict.fromkeys(k for c in cuts for k in c.keys))
+    if bracket is None:
+        if len(cuts) == 1:
+            return cuts[0].faces
+        raise _NotThere(f"{part.path}.cut_by: name a tool, as in {part.path}.cut_by[{keys[0]}] (keys: {', '.join(keys)})")
+    cut = next((c for c in cuts if bracket in c.keys), None)
+    if cut is None:
+        raise _NotThere(f"{part.path}.cut_by has no key {bracket!r} (keys: {', '.join(keys)})")
+    return cut.cut_by(bracket)
+
+
 def _role(root: Part, feature: Feature, index: int | None, segment: Segment) -> Ref:
     """The ref a segment names under `feature` (instance `index`, or every
     instance): a role, a keyed side, a derived ref or a selector."""
+    if isinstance(feature, Cut):
+        return _cut_role(feature, segment)
+    if isinstance(feature, Meeting):
+        raise _NotThere(f"{feature.path} is a meeting: it has no faces; measure it ({feature.path}.volume, .area, "
+                        f".center, bbox({feature.path})), or the faces a cut by it made ({feature.a.path}.cut_by[...])")
     name, bracket, call = segment
     owner = feature.path if index is None else f"{feature.path}[{index}]"
     if call is not None:
@@ -254,6 +301,10 @@ def _walk(root: Part, segments: list[Segment]):
             features, children, ports, _ = part_state(current)
             if call is not None:
                 return None
+            if name == "cut_by" and name not in children and not any(f.name == name for f in features) \
+                    and name not in ports:
+                current = _target_cut_by(current, bracket)
+                continue
             if bracket is not None:
                 if any(key.startswith(f"{name}[") for key in children):
                     current = _child_pattern(current, children, name, bracket)
@@ -261,6 +312,9 @@ def _walk(root: Part, segments: list[Segment]):
                 feature = next((f for f in features if f.name == name), None)
                 if feature is None:
                     return None
+                if feature.pattern_count is None and isinstance(feature, Holes) and len(feature.at) > 1:
+                    current = Hole(feature, _index(feature.path, bracket, len(feature.at), "holes"))
+                    continue
                 if feature.pattern_count is None:
                     raise _NotThere(f"{feature.path} is not a pattern, so it takes no [{bracket}]")
                 noun = "datums" if isinstance(feature, DatumPattern) else "instances"
@@ -328,6 +382,15 @@ def valid_paths(root: Part) -> list[str]:
     def walk(part: Part) -> None:
         features, children, ports, _ = part_state(part)
         for feature in features:
+            if isinstance(feature, Meeting):
+                out.append(feature.path)
+                continue
+            if isinstance(feature, Cut):
+                out.append(feature.path)
+                out.append(str(feature.faces))
+                out.extend(str(feature.cut_by(key)) for key in feature.keys)
+                out.extend(f"{feature.target.path}.cut_by[{key}]" for key in feature.keys)
+                continue
             roles = _listed_roles(feature)
             out.append(feature.path)
             out.extend(f"{feature.path}.{role}" for role in roles)

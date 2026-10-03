@@ -152,7 +152,8 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
     if kind == "circle":
         return -dims["r"], dims["r"]
     if kind == "slot":
-        half = (dims["length"], dims["width"])[k] / 2
+        sizes = (dims["length"], dims["width"])
+        half = (sizes[::-1] if dims.get("along") == "v" else sizes)[k] / 2
         return -half, half
     if kind == "d_shape":
         r = dims["d"] / 2
@@ -229,17 +230,25 @@ class Sketch(Placeable):
         return cls("circle", {"r": r_mm}, (), source=source)
 
     @classmethod
-    def slot(cls, length: Quantity, width: Quantity) -> "Sketch":
-        """A slot `length` long overall along u and `width` wide, centred:
-        keys `+u`, `-u` (the round ends) and `+v`, `-v` (the flats)."""
+    def slot(cls, length: Quantity, width: Quantity, *, along: str = "u") -> "Sketch":
+        """A slot `length` long overall (end to end, round ends included)
+        and `width` wide, centred, its length along u (`along="v"`: along
+        v, the same slot turned 90deg): keys `+u`, `-u`, `+v`, `-v` name the
+        side each edge faces, so the round ends are `±u` (`±v` when
+        `along="v"`) and the flats the other two (M2d Task 8: friction 24)."""
         source = caller_source()
         length_mm, width_mm = to_mm(length, "Sketch.slot length", source), to_mm(width, "Sketch.slot width", source)
         _positive(width_mm, "slot width", source)
+        if along not in ("u", "v"):
+            raise ModelError(f"Sketch.slot along must be \"u\" or \"v\", got {value_text(along)}", code="bad-feature-args",
+                             source=source)
         if not length_mm > width_mm:
             raise InvalidSketchError(
-                f"slot length {_mm(length_mm)} must be longer than its width {_mm(width_mm)}", source=source
+                f"slot length {_mm(length_mm)} must be longer than its width {_mm(width_mm)} (Sketch.slot(length, "
+                "width, along=\"u\"): length end to end, then width)", source=source
             )
-        return cls("slot", {"length": length_mm, "width": width_mm}, _SIDE_KEYS, source=source)
+        dims = {"length": length_mm, "width": width_mm, **({"along": "v"} if along == "v" else {})}
+        return cls("slot", dims, _SIDE_KEYS, source=source)
 
     @classmethod
     def polygon(

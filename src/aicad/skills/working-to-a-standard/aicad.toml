@@ -1,0 +1,4 @@
+# No build lists this skill: nothing in a model says it follows a standard.
+# The skills a standard part's build does list (designing-for-fdm,
+# machining-parts) and designing-an-object point here; read it by name.
+[match]

@@ -1,0 +1,12 @@
+# A printed mounting plate for a NEMA 17 stepper motor, printed flat.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+
+# allowances: clearance() and fit(d, "clearance") add clearance (a test
+# coupon on your own printer settles it)
+[fits]
+clearance = "0.3mm"

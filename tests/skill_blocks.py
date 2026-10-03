@@ -15,7 +15,14 @@ IDS = {
                       "sliding-fit"],
     "housing-electronics": ["board-part", "standoffs", "connectors-declared", "connector-flush", "board-clearance",
                             "lid", "vents", "walls"],
+    # M2d Task 9
+    "designing-for-fdm": ["orientation", "layers", "bed-face", "overhangs", "round-tops", "bridges", "walls",
+                          "hollow", "corners", "flex", "bed-chamfer", "standard"],
+    "machining-parts": ["stock", "setups", "inside-corners", "pocket-depth", "walls", "holes", "heads", "tolerances",
+                        "edges", "turned", "standard"],
 }
+
+FDM = ("designing-for-fdm", "process fdm")  # M2d Task 9: every fdm build
 
 EVERY_BUILD = [("designing-an-object", "every build")]
 

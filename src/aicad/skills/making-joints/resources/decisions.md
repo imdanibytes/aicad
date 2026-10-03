@@ -203,3 +203,82 @@ a lid not on the back's top edge, with the fix.
 A joint the kit lacks (a dovetail, a lock mitre, a stopped dado) is
 `meeting(a, b)` and `Cut(a, by=...)` in the assembly: the kit's calls are
 exactly these, recorded. Name it in the docstring.
+
+## Carcass layout (bookcases, cabinets, racks)
+
+From the research's §2 and the M2c guide's casework structure.
+
+- **Two sides run the full height**, floor to top (or, in a framed piece,
+  four continuous posts). The shelves, the bottom and the top are fixed
+  *between* them at levels you name. Never build a tall piece as segments
+  stacked between shelves, or set each shelf on the one below: no maker
+  builds it that way, and the model then has no part that is "the side".
+- **Levels from params**: name the heights once and place every shelf on
+  them, `self.levels = Datum.offsets(self.origin, heights)` and
+  `.on(self.levels[i])`; the dados come from the same list.
+- **The bottom is raised** off the floor on a plinth or toe kick (the sides
+  running past it, a skirt, or a rail under its front): a loaded bottom is a
+  fixed shelf (Shelves, above).
+- **The back stops racking** (folding into a parallelogram): a 6mm plywood
+  back in rebates, fixed to every fixed shelf, the top and the bottom. A
+  case with no back needs another brace (a fixed shelf glued into its dados,
+  a rail, a diagonal).
+- **A tall case is anchored to the wall**: taller than about 700mm, or
+  twice its depth, a strap or bracket into a stud from the top rail or the
+  top (ASTM F2057's practice, recommended for bookcases): name it in the
+  docstring's bill of materials (the catalog has no anchors yet, M7a).
+  aicad has no tip-over check (M8): state the rule as a `check()` from the
+  model's height and depth.
+- **Spans**: a shelf longer than its board's span sags (`numbers.md`): a
+  thicker board, a hardwood front lip on edge, or a divider. aicad has no
+  sag check (spec §10, Later): a `check()` of the span.
+- **A mirror pair**: a turn about z cannot make a left side into a right one
+  (its back rebate would face forward), so the right side is the left's
+  mirror image: a subclass that cuts on the other edge (`HAND = -1`), until
+  aicad has a mirror placement (Later).
+
+## Frames (picture and mirror frames)
+
+From the research's §3 and the M2c guide's mitred frame.
+
+- **Four rails, mitred at 45deg**, opposite rails exactly equal; each rail's
+  length is measured on the rebate's edge, the picture's size plus its
+  play, not on the outside.
+- **A rebate along the back inner edge** of every rail holds the stack
+  (glass, mount, picture, backing): as deep as the stack plus about 1mm for
+  the points that hold it, a lip of 6 to 10mm, and 1 to 2mm of play overall
+  so glass cut to a tolerance drops in (fitting play, not wood movement: a
+  rail moves little across its narrow width).
+- **Reinforce the mitres** of a frame that hangs: splines or keys across
+  each corner, or V-nails under it. A plain glued mitre is weak.
+- **A hanging slot** or hanger in the top rail's back, in the land outside
+  the rebate.
+- **In aicad**: four rail parts (two part patterns of one `Rail`, turned
+  into place), each long enough to overlap its neighbours at the corners,
+  `wood.mitre(a, b)` at each corner, and the rebate cut along each rail's
+  back inner edge in the rail itself (an `Extrude` cut over the full
+  length), so it runs continuous round the corners.
+
+## Tables
+
+From the research's §4 and the M2c guide's tables.
+
+- **Four legs**, continuous from the floor to the top, joined by an
+  **apron** (four rails) just under the top: the legs carry the load, the
+  aprons stop racking. The apron is tenoned into the legs (mortise and
+  tenon: the mortise in the leg), or doweled or pocket-screwed on a small
+  table.
+- **The top overhangs the apron** on every side (25 to 50mm, typical) and,
+  in solid wood, is fixed so it can move across its grain: buttons in a
+  groove in the apron, or figure-8 fasteners, never glued or screwed tight
+  all round. A plywood or MDF top may be screwed.
+- **A tapered leg** tapers on its two inside faces only, from just below
+  the apron to the floor, so its outside faces stay plumb: `Extrude` the
+  stock, `Split` its two inside faces at the knee, `Draft` the pieces below:
+
+      self.stock = Extrude(Sketch.rect(self.section, self.section), self.height)
+      self.knee = Datum.offset(self.origin, self.height - self.apron)
+      self.split = Split([self.stock.side["+u"], self.stock.side["+v"]], at=self.knee)
+      self.draft = Draft(self.split.below, self.taper, neutral=self.knee)
+
+  The table turns each leg so its tapered faces point inward.

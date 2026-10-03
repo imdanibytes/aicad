@@ -12,7 +12,7 @@ import aicad
 from aicad.cli import main
 from aicad.kernel.faces import is_valid, plane_normal
 from tests.kernel.invariants import assert_all_faces_tagged
-from tests.skill_blocks import EVERY_BUILD, ends
+from tests.skill_blocks import EVERY_BUILD, FDM, ends
 
 EXAMPLES = Path(__file__).parent / "fixtures" / "projects" / "examples_1d"
 BRACKET = str(EXAMPLES / "wall_bracket.py")
@@ -40,7 +40,7 @@ def test_wall_bracket_builds_through_the_cli(capsys):
     code, out = run(capsys, "build", BRACKET)
     assert code == 0, out
     # M2d: the skills block replaces the guides line
-    assert ends(out.splitlines(), [*EVERY_BUILD, ("fitting-parts", "hardware insert on wall_bracket.shelf")]) == [
+    assert ends(out.splitlines(), [*EVERY_BUILD, FDM, ("fitting-parts", "hardware insert on wall_bracket.shelf")]) == [
         "wall_bracket  width=40mm depth=30mm height=50mm wall=4mm floor=8mm screw=M4 insert=M3_HEATSET  2 ports",
         "ok — 2 checks passed",
     ]

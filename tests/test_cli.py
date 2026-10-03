@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from aicad.cli import main
-from tests.skill_blocks import EVERY_BUILD, ends
+from tests.skill_blocks import EVERY_BUILD, FDM, ends
 
 FIXTURES = Path(__file__).parent / "fixtures" / "projects"
 REPO = Path(__file__).parent.parent
@@ -128,7 +128,7 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
         "  enclosure.lid  thickness=2mm  1 port",
         "  enclosure.pcb  thickness=1.6mm  1 port",
     ]
-    assert ends(lines, EVERY_BUILD)[-1].startswith("ok — ")  # M2d: the skills block replaces the guides line
+    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("ok — ")  # M2d: the skills block replaces the guides line
 
 
 def test_build_json_is_the_build_result(enclosure, capsys):
@@ -159,7 +159,7 @@ def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     assert code == 1
     assert "did you mean enclosure.wall" in out
     lines = out.splitlines()
-    assert ends(lines, EVERY_BUILD)[-1].startswith("FAILED — 1 error")  # M2d: the skills block
+    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("FAILED — 1 error")  # M2d: the skills block
 
 
 def test_a_failed_build_still_shows_the_partial_tree(mixed, capsys):

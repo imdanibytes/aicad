@@ -1,9 +1,10 @@
-"""The five first skills (M2d Task 5): exactly these five in the package,
-their Check ids (binding: the proof loop's scorer uses them), what each
-matches, their resources (every number cited or labelled typical; a
+"""The skills (M2d Task 5's five, and Task 9's three): exactly these in the
+package, their Check ids (binding: the proof loop's scorer uses them), what
+each matches, their resources (every number cited or labelled typical; a
 two-column "sounds like" table), and their examples (each passes `aicad
-test` clean and lists its own skill). Each example is copied to `tmp_path`
-first, so no build cache lands in the package."""
+test` clean and lists its own skill, except a skill that matches nothing,
+which no build can list). Each example is copied to `tmp_path` first, so no
+build cache lands in the package."""
 import contextlib
 import io
 import json
@@ -17,7 +18,10 @@ from aicad import skills
 from aicad.cli import main
 
 ROOT = Path(__file__).parents[1]
-NAMES = ["designing-an-object", "fitting-parts", "housing-electronics", "making-joints", "mounting-and-bracing"]
+NAMES = ["designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics", "machining-parts",
+         "making-joints", "mounting-and-bracing", "working-to-a-standard"]
+# M2d Task 9: read by name only (nothing in a model says it follows a standard); the skills that point to it
+INDEX_ONLY = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
 WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
 
 CHECK_IDS = {
@@ -31,6 +35,13 @@ CHECK_IDS = {
                       "sliding-fit"],
     "housing-electronics": ["board-part", "standoffs", "connectors-declared", "connector-flush", "board-clearance",
                             "lid", "vents", "walls"],
+    # M2d Task 9
+    "designing-for-fdm": ["orientation", "layers", "bed-face", "overhangs", "round-tops", "bridges", "walls",
+                          "hollow", "corners", "flex", "bed-chamfer", "standard"],
+    "machining-parts": ["stock", "setups", "inside-corners", "pocket-depth", "walls", "holes", "heads", "tolerances",
+                        "edges", "turned", "standard"],
+    "working-to-a-standard": ["named", "constants", "every-dimension", "type", "mating-side", "pattern", "measured",
+                              "thin-feature"],
 }
 
 MATCHES = {
@@ -43,6 +54,10 @@ MATCHES = {
     "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector"), approach_tools=True,
                                   lints=("opening-too-small",)),
     "housing-electronics": skills.Match(materials=("fr4",), hardware=("connector",), lints=("opening-too-small",)),
+    # M2d Task 9
+    "designing-for-fdm": skills.Match(processes=("fdm",)),
+    "machining-parts": skills.Match(processes=("cnc",)),
+    "working-to-a-standard": skills.Match(),
 }
 
 # a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in
@@ -60,7 +75,7 @@ def package_skills(monkeypatch):
     monkeypatch.setenv(skills.ENV_ONLY, "1")
 
 
-def test_the_package_holds_exactly_the_five():
+def test_the_package_holds_exactly_these_skills():
     assert sorted(skills.check_skills()) == NAMES
 
 
@@ -154,7 +169,20 @@ def test_each_examples_build_lists_its_own_skill(built, name):
     _, (code, reply) = built[name]
     assert code == 0
     listed = [s["name"] for s in reply["skills"]]
-    assert name in listed and "designing-an-object" in listed
+    assert "designing-an-object" in listed
+    if name in INDEX_ONLY:  # no build lists it: the skills it does list point to it
+        assert name not in listed and set(INDEX_ONLY[name]) & set(listed), listed
+    else:
+        assert name in listed, listed
+
+
+@pytest.mark.parametrize("name", sorted(INDEX_ONLY))
+def test_an_index_only_skill_matches_nothing_and_is_pointed_to(name):
+    found = skills.check_skills()
+    assert found[name].match == skills.Match()
+    assert "read it by name" in found[name].description
+    for pointer in INDEX_ONLY[name]:
+        assert f"`{name}`" in (found[pointer].path / "SKILL.md").read_text(encoding="utf-8"), pointer
 
 
 def test_the_readmes_check_lines_quote_the_skills_as_they_are():
@@ -214,3 +242,63 @@ def test_housing_electronics_states_the_boards_load():
     assert 'self.port("underside",\n   self.board.bottom, load="up")' in (folder / "SKILL.md").read_text()
     example = (folder / "example" / "parts" / "sensor_box.py").read_text()
     assert 'self.port("underside", self.board.bottom, load="up")' in example
+
+
+# --- M2d Task 9: the three skills' own rules, on their examples ------------------------------------------------
+
+
+def _example(tmp_path, name) -> Path:
+    return Path(shutil.copytree(skills.PACKAGE_DIR / name / "example", tmp_path / name,
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+
+
+def _cli(*argv) -> tuple[int, str]:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        code = main([str(a) for a in argv])
+    return code, buf.getvalue()
+
+
+def test_designing_for_fdm_reflects_the_current_lints():
+    text = (skills.PACKAGE_DIR / "designing-for-fdm" / "SKILL.md").read_text(encoding="utf-8")
+    items = {c.id: c.text for c in skills.check_skills()["designing-for-fdm"].checks}
+    assert "max_round_top (5mm" in items["round-tops"] and "teardrop or pointed top" in items["round-tops"]
+    assert "load-across-layers" in items["layers"]
+    assert "no allow()" in items["overhangs"]
+    assert 'allow("potential-overhang", on=<its feature>)' in items["bridges"]  # never a whole-part allow
+    assert "print_direction" in text and "M3a" in text  # no bridge rule, no per-part print direction yet
+
+
+def test_the_fdm_example_with_a_round_cable_hole_warns_where_the_teardrop_does_not(tmp_path):
+    root = _example(tmp_path, "designing-for-fdm")
+    part = root / "parts" / "phone_stand.py"
+    code = part.read_text(encoding="utf-8")
+    assert "teardrop(self.cable).on(" in code
+    part.write_text(code.replace("teardrop(self.cable).on(", "Sketch.circle(self.cable / 2).on("), encoding="utf-8")
+    code, out = _cli("build", "parts/phone_stand.py", "--root", root, "--json")
+    rows = [(d["code"], d["message"]) for d in json.loads(out)["diagnostics"] if d["level"] == "warning"]
+    assert [c for c, _ in rows] == ["potential-overhang"], rows
+    assert "stand.cable_hole" in rows[0][1] and "round top 14mm across" in rows[0][1], rows
+
+
+def test_the_machining_example_taps_and_counterbores_from_the_screws(tmp_path):
+    root = _example(tmp_path, "machining-parts")
+    code, out = _cli("measure", "parts/adapter_plate.py", "adapter_plate.tapped_holes.wall.diameter",
+                     "adapter_plate.mount_holes.wall.diameter", "adapter_plate.counterbores.wall.diameter",
+                     "--root", root)
+    assert code == 0, out
+    lines = out.splitlines()
+    assert lines[0].startswith("adapter_plate.tapped_holes.wall.diameter = 3.3mm")  # M4 less its 0.7mm pitch
+    assert lines[1].startswith("adapter_plate.mount_holes.wall.diameter = 5.5mm")  # ISO 273 normal, no allowance
+    assert lines[2].startswith("adapter_plate.counterbores.wall.diameter = 8.9mm")  # the 8.5mm head plus 0.4mm
+
+
+def test_the_standard_example_takes_nema_17s_sizes(tmp_path):
+    root = _example(tmp_path, "working-to-a-standard")
+    code, out = _cli("measure", "parts/motor_plate.py", "motor_plate.pilot.wall.diameter",
+                     "motor_plate.motor_holes[0].center", "motor_plate.motor_holes[3].center", "--root", root)
+    assert code == 0, out
+    lines = out.splitlines()
+    assert lines[0].startswith("motor_plate.pilot.wall.diameter = 22.3mm")  # the 22.0mm pilot plus 0.3mm
+    assert lines[1].startswith("motor_plate.motor_holes[0].center = (-15.5mm, -15.5mm,")  # a 31.0mm square
+    assert lines[2].startswith("motor_plate.motor_holes[3].center = (15.5mm, 15.5mm,")

@@ -128,9 +128,9 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket for a 120mm shelf. One `Sketch.path` profile (a wall leg and an arm, each edge keyed) and a gusset web below the arm, modelled lying on its side as it prints, so the arm's bending runs along the layers. The shelf port is the arm's flat top, `load="-y"` (down in use); catalog screws into the wall, the top one just under the arm, and up through the arm into the shelf. Follows `mounting-and-bracing`. [profile](docs/images/m2d/examples/wall-bracket-bottom.png), [iso](docs/images/m2d/examples/wall-bracket-iso.png); M2c: [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
 - [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`). Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
-- [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`. Follows `fdm-enclosures`. [iso](docs/images/m2c/knob-iso.png)
+- [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
 
-Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`) and a sensor box with a USB-C socket (`housing-electronics`). [renders](docs/images/m2d/skills/)
+Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
 ## A project
 
@@ -204,7 +204,7 @@ class Kit(Assembly):  # three parts side by side
 __main_part__ = Kit
 ```
 
-With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build; `making-joints` would follow from two oak parts with no process, but one oak veneer among a metal and a printed panel has nothing to join in wood:
+With `[project] process = "none"` and `material = "oak"`, the same 0.6mm sheet is too thin only where it is printed, and the build's skills follow from what it uses: `designing-an-object` for every build, `designing-for-fdm` for the printed panel and `machining-parts` for the milled one; `making-joints` would follow from two oak parts with no process, but one oak veneer among a metal and a printed panel has nothing to join in wood:
 
 ```
 $ aicad build parts/kit.py
@@ -214,7 +214,7 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
-skills: designing-an-object (aicad skill NAME, aicad://skills/NAME)
+skills: designing-an-object, designing-for-fdm, machining-parts (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
   [ ] options: The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences).
@@ -224,6 +224,31 @@ check designing-an-object (every build):
   [ ] checks-pass: The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason.
   [ ] measured: Each size the user gave is measured on the built model (aicad measure) and matches.
   [ ] explained: The answer says where the design departs from a skill's convention, and why.
+check designing-for-fdm (process fdm):
+  [ ] orientation: The docstring says which face lies on the bed and why (the load along the layers, a flat face down, no support); the part is modelled that way up, or [fdm] print_direction says how it prints.
+  [ ] layers: A part that bends, hooks, clamps or flexes has the bend in the layers' plane (a hook, a clip or a bracket prints on its side), and the build has no load-across-layers warning; the lint reads a load's direction, not the bending it causes, so the docstring's orientation is the evidence for a bend.
+  [ ] bed-face: The face on the bed is flat and large enough to hold the part down, and no other feature reaches below it (a render along the print direction shows it).
+  [ ] overhangs: No face faces down more than 45deg from vertical (no potential-overhang warning): a ledge gets a 45deg chamfer or cone under it, or the part is turned; no allow() for it.
+  [ ] round-tops: A hole or round underside in a wall that stands upright in the print is round only up to [fdm] max_round_top (5mm, typical) across; a wider one has a teardrop or pointed top, 45deg sides pointing up the print direction (a connector's opening too).
+  [ ] bridges: A flat roof (a bridge) spans about 10mm or less (typical) and is the only overhang allowed, by allow("potential-overhang", on=<its feature>) with its span in the reason, never a whole-part allow; a pointed top or a cone replaces it where the shape allows. Not applicable without a flat roof.
+  [ ] walls: Every wall is at least the project's min_wall (1.2mm, three lines of 0.4mm, typical; 2mm where it is handled or screwed) and about uniform: min_wall() passes and there is no thin-wall warning; a wall that must be stiffer gets ribs, not thickness.
+  [ ] hollow: A hollow over a solid base (a bin, a holder, a pot, a block of pockets: a floor thicker than its walls, or a foot or step below it) is a pocket cut down from the top that stops above the bed, not a Shell. Not applicable without one, or to a case whose floor is a wall like the others (a Shell, housing-electronics).
+  [ ] corners: Inside corners on the load path are filleted, 1mm or more (typical).
+  [ ] flex: A flexing feature (a snap beam, a clip's jaws, a snap-in slot) flexes in the bed's plane, tapers from root to tip, has a root fillet half its thickness or more, and is PETG or nylon, not PLA. Not applicable without one.
+  [ ] bed-chamfer: The bed face's edges have a 0.4 to 0.5mm chamfer against the first layer's flare (elephant's foot), or the docstring says why not (a face that mates flat).
+  [ ] standard: A part made to a published standard (a Gridfinity bin, a D-shaft bore, a motor's face) takes every dimension from it, corner radii included, as working-to-a-standard says. Not applicable otherwise.
+check machining-parts (process cnc):
+  [ ] stock: The docstring names the stock the part is cut from (a plate's or a bar's thickness, a round bar's diameter), and a check() keeps the part's sizes within it.
+  [ ] setups: Every feature is reached from as few sides as possible (one or two setups, named in the docstring); nothing needs a cutter under an overhang (an undercut) unless a special cutter is named.
+  [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead.
+  [ ] pocket-depth: Every pocket is no deeper than 4 times its narrowest width, and every drilled hole no deeper than about 4 times its diameter (10 times at most), typical, each in a check().
+  [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
+  [ ] holes: Holes are standard drill sizes; a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with at least 1.5 times the diameter of thread, and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
+  [ ] heads: A screw head that must sit flush or below is counterbored (two Holes at one at=) or countersunk (a Chamfer on the hole's edge), with about 3mm or more of material left under it.
+  [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (H7), a dowel hole, a locating face; each is stated in a check() or the docstring with its fit, and nothing else is.
+  [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical); a pocket floor's own corners may stay as the end mill leaves them.
+  [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, Holes(at=polar(n, r)). Not applicable to a milled part.
+  [ ] standard: A part made to a published standard (a pipe flange, a shaft, a motor's face) takes every dimension from it, as working-to-a-standard says. Not applicable otherwise.
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly
@@ -441,18 +466,20 @@ uv run aicad help frames                               # how u, v and n are chos
 A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after its status line and in its JSON `"skills"`:
 
 ```
-skills: designing-an-object, fitting-parts, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
+skills: designing-an-object, designing-for-fdm, fitting-parts, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, ...
+check designing-for-fdm (process fdm):
+  [ ] orientation: The docstring says which face lies on the bed and why, ...
 check fitting-parts (hardware bolt on wall_bracket.fixings):
   [ ] from-mating-part: Every hole and opening is sized from its mating part: clearance(), fit(), insert_hole() or a Plug, never a bare round number.
-check mounting-and-bracing (load on wall_bracket.shelf; load on wall_bracket.wall):
+check mounting-and-bracing (load across wall_bracket.wall; load across wall_bracket.fixings):
   [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, ...
 ```
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 
-The five skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs) and `housing-electronics` (a board in a printed case). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
+The skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit; carcasses, frames and tables), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs), `housing-electronics` (a board in a printed case), `designing-for-fdm` (every printed part: orientation, overhangs, round and pointed tops, walls), `machining-parts` (every CNC part: stock, setups, corners, holes, fits) and `working-to-a-standard` (a part made to a published standard; no build can tell, so none lists it: read it by name). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
 
 ## The CLI
 

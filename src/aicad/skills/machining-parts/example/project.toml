@@ -1,0 +1,10 @@
+# A machined aluminium adapter plate, milled from 10mm plate in one setup,
+# everything from the top.
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# drilled holes come out at their size: clearance() is ISO 273's normal hole
+# with no printing allowance
+[fits]
+clearance = "0mm"

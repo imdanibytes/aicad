@@ -1,0 +1,34 @@
+# Numbers
+
+Every value is a rule of thumb (typical) for a 0.4mm nozzle and PLA or PETG,
+from common printing practice, not a standard: a test print on your own
+printer settles it. "Research §N" is
+docs/superpowers/research/2026-10-01-construction-conventions.md; "the
+guide" is the M2c fdm-enclosures guide, whose rules these replace.
+
+| rule | value | source |
+|---|---|---|
+| strength across the layers | 30 to 50% of the strength along them (2 to 4 times weaker), typical | research §7 |
+| a bend that prints strong | its plane within about 30deg of the bed, typical | research §7 (checklist) |
+| overhang without support | up to 45deg from vertical ([fdm] max_overhang), typical | the guide |
+| a round top that prints | up to about 5mm across ([fdm] max_round_top), typical | the guide |
+| a teardrop's or pointed top's sides | 45deg from vertical, typical | the guide |
+| bridge (a flat roof) | up to about 10mm with ordinary settings, longer with good cooling, typical | the guide |
+| minimum wall | 1.2mm, three lines of 0.4mm ([fdm] min_wall), typical | the guide |
+| a wall that is handled or screwed | 2mm, typical | the guide |
+| rib | 0.8 to 1.2mm (2 to 3 lines), no thicker than its wall and never under min_wall, typical | the guide |
+| solid floor under a pocket | 2mm or more, typical | the guide (the desk holder) |
+| bed chamfer | 0.4 to 0.5mm round the bed face, typical | the guide |
+| a printed hole | about 0.2mm under its size (a 3mm hole prints about 2.8mm): clearance() adds [fits] clearance, typical | the guide |
+| inside fillet on a load path | 1mm or more, typical | research §7 (checklist) |
+| snap beam length | 5 times its root thickness or more, typical (single source) | research §7 |
+| snap root fillet | half the beam's thickness or more, typical | research §7 |
+| snap strain allowed | PLA about 0.5 to 0.8%, nylon 3 to 4.5%, typical (single source; sources disagree) | research §7 |
+| strength from walls | 4 to 6 perimeters before more infill, typical | research §7 |
+
+Sources:
+- https://www.printables.com/model/567068-wall-hook-strong-print-orientation
+- https://sovol.uk/blogs/news/how-to-stop-3d-prints-breaking-along-layer-lines
+- https://3dbite.com/print-orientation-for-strength-parts-that-dont-snap/
+- https://www.core77.com/posts/65318/how-to-design-snap-fit-components
+- https://www.sovol3d.com/blogs/news/3d-printed-snap-fit-joints-how-to-design-clips-that-work

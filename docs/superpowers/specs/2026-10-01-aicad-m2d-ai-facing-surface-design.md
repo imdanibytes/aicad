@@ -64,6 +64,8 @@ Two rules keep this from producing silent wrong geometry:
 
 Candidates for later, from the research: `allowing-for-wood-movement`, `building-shelves-and-cabinets`, `fastening`, `designing-for-fdm`, `preparing-resin-prints`, `machining-parts`, `working-to-a-standard`.
 
+Written in Task 9, from the rounds' and the M2 re-run's evidence: `designing-for-fdm` (matches process fdm), `machining-parts` (process cnc) and `working-to-a-standard` (matches nothing: no model says it follows a standard, so it is read by name, and `designing-an-object`, `designing-for-fdm` and `machining-parts` point to it). The carcass layout, frames and tables went into `making-joints`' resources instead of a `building-shelves-and-cabinets` skill, which could not be matched to a carcass without listing on every wooden box *(M2 decision, 2026-10-03, M2d Task 9)*.
+
 ## 4. Comparing options
 
 No change to the language. `aicad compare` builds two or more designs — separate files, or one file under different `-o` overrides — and writes one comparison sheet: renders side by side, key numbers (size, mass, part count), which checks and lints pass, and a short difference list. Options may differ in structure, not only in numbers. Mockups from image generation or web search stay on the agent's side.

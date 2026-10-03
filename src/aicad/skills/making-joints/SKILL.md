@@ -1,6 +1,6 @@
 ---
 name: making-joints
-description: Use when two wooden boards meet, in a box, a drawer, a carcass, a bookcase or a cabinet, in solid wood, plywood or MDF: which joint goes where, and how to cut it with the wood kit (wood.finger_joint, rebate, dado, groove, mitre, butt, and butt_hinge for a hinged lid).
+description: Use when two wooden boards meet, in a box, a drawer, a frame, a table, a carcass, a bookcase or a cabinet, in solid wood, plywood or MDF: which joint goes where, and how to cut it with the wood kit (wood.finger_joint, rebate, dado, groove, mitre, butt, and butt_hinge for a hinged lid).
 ---
 
 # Making joints
@@ -90,12 +90,13 @@ More in `resources/sounds-like.md`.
 
 Grain direction, glue and wood movement are not modelled: say them in the
 docstring (the bottom is unglued; a solid panel floats). The kit checks only
-each joint's geometry. The carcass's layout (spans, a toe kick, anchoring a
-tall case) is in a later skill; the rules are in `resources/numbers.md`.
+each joint's geometry. A carcass's layout (full-height sides, levels, a
+plinth, spans, anchoring a tall case), frames and tables are in
+`resources/decisions.md`, their numbers in `resources/numbers.md`.
 
 ## Resources
 
-- `resources/decisions.md`: which joint where, by tools and material; lids, notches, hinges and stays.
+- `resources/decisions.md`: which joint where, by tools and material; lids, notches, hinges and stays; carcass layout, frames and tables.
 - `resources/numbers.md`: depths, clearances and spans, with sources.
 - `resources/sounds-like.md`: a user's words, and the joint they mean.
 - `example/`: a pine drawer, finger-jointed, its 6mm plywood bottom in a groove.

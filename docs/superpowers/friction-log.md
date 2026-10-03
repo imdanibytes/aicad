@@ -147,9 +147,11 @@ Twelve parts modelled by three fresh agents from the public sources only, scored
 31. **No SLS or CNC-metal guide, and the index does not say which guide to read.** The shelf bracket, the pipe flange and the pillow block built with no guide listed and no `__main_part__`; the numbers came from memory (and were right).
     - **Fix:** a CNC guide (stock, inside corner radii, tool access, tapered bosses) shipped with the CNC lints, and an index line that says "no guide for this process yet" instead of silence.
     - **Status:** deferred to M10a (the CNC lints and process outputs, as `aicad help lints` says; M8 in the old numbering): a CNC guide is written with the lints it points to.
+    - **M2d Task 9:** the guide half has a home: the `machining-parts` skill (listed for every cnc build) gives the conventions (stock, setups, inside corners, pocket depth, walls, tapped holes, fits, turned parts) as Check items, each stated by a `check()` until the CNC lints exist, which stay M10a. SLS still has no skill: none of the spec's candidates is for it, and its parts are near-isotropic (`mounting-and-bracing` says the service decides the orientation).
 32. **The catalog has no D-shaft, flange or Gridfinity tables.** The knob, the pipe flange and the Gridfinity bin took their standard values from memory.
     - **Fix:** catalog tables of standard dimensions, queryable by name.
     - **Status:** **Deferred** to Later (spec §10): catalog tables of standard dimensions (D-shafts, flanges, Gridfinity) need sourced data per family; standard values are taken from their documents meanwhile and named in the docstring.
+    - **M2d Task 9:** the `working-to-a-standard` skill says how: each standard value a named constant with its source, the type named and modelled, the allowance on the mating side; its numbers give the common Gridfinity, NEMA 17, DIN rail, pipe and thread values (typical until checked).
 33. **No text or engraving.** The hex organizer's pockets could not be labelled with their key sizes, so a task that reads "labelled by depth" is only satisfied by the graded depth.
     - **Fix:** a text sketch element and an engraved or embossed feature.
     - **Status:** **Deferred** to Later (spec §10; M7 in the roadmap, optional): text and engraving need a font's outlines in the sketch layer; a graded depth or a docstring label serves meanwhile.

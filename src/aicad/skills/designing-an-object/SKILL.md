@@ -8,7 +8,8 @@ description: Use when designing any object with aicad, from a request in a user'
 The workflow for every design. Other skills say how one kind of thing is
 conventionally made; this one says how to get from a request to a model a
 maker would recognise, and how to show it holds. Read it first, then the
-skills your build lists.
+skills your build lists, and `working-to-a-standard` for a part made to a
+published standard (no build can tell, so none lists it).
 
 ## Check
 
@@ -56,7 +57,9 @@ skills your build lists.
 4. **Model.** For each piece, follow the skills that cover it: joints from the
    wood kit (`making-joints`), holes from `clearance()`, `fit()`,
    `insert_hole()` or a `Plug` (`fitting-parts`), boards in cases
-   (`housing-electronics`), brackets and hooks (`mounting-and-bracing`).
+   (`housing-electronics`), brackets and hooks (`mounting-and-bracing`),
+   printed parts (`designing-for-fdm`), machined parts (`machining-parts`),
+   and a standard's sizes (`working-to-a-standard`).
    Declare a port wherever the object carries or is carried, with its load:
    `self.port("seat", self.body.side["seat"], load="down")`. The load
    points into the face, the force the mating part puts on it: `"down"` on

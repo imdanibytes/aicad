@@ -37,6 +37,13 @@ sources are listed at the end. The guide is the M2c woodwork-casework guide.
 | book depth | 250 to 300mm, typical | research §2 |
 | wood movement | flatsawn about 2% of its width (1/4 in per 12 in), quartersawn about half, typical | research cross-cutting 2, §4 |
 | a tall case is anchored to the wall | taller than about 700mm, or twice its depth, typical | research §2 (ASTM F2057 practice) |
+| a frame's rebate depth | the stack (glass, mount, picture, backing) plus about 1mm, typical | research §3 |
+| a frame's rebate lip | 6 to 10mm, typical | research §3 |
+| a frame's play | glass and backing 1 to 2mm smaller than the rebate opening overall, typical | the guide; research §3 (2 to 3mm) |
+| a tenon's thickness | a third of the mortised stock (a 7 to 8mm tenon in 22mm), typical | research §4; the guide |
+| a tenon's length | 5 times its thickness or more, and at most the leg's width less 6mm, typical | research §4 |
+| a table top's overhang | 25 to 50mm past the apron, typical | the guide; research §4 (25 to 300mm) |
+| a dining or desk table's apron | its underside 610mm or more above the floor, typical | research §4 |
 
 Sources (research §1 to §3):
 - https://www.finepowertools.com/woodworking/wood-joint-types/

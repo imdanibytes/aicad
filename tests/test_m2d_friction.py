@@ -694,6 +694,45 @@ def test_77_100_mounting_and_bracing_is_listed_for_a_load_across_its_face_only()
     assert "mounting-and-bracing" in {s["name"] for s in wall.to_dict()["skills"]}
 
 
+def _fixed(through: str):
+    """A plate loaded down on its top and screwed through `through` (its
+    back: screws across the load, hung from them; its bottom: screws along
+    it, a box screwed down to a base)."""
+    from aicad import M4, Holes, clearance
+
+    class Plate(Part):
+        def build(self):
+            self.body = Box(40 * mm, 30 * mm, 20 * mm)
+            self.screws = Holes(clearance(M4), at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]).through(
+                getattr(self.body, through))
+            self.port("top", self.body.top, load="down")
+            self.port("fixings", self.screws, hardware=M4)
+
+    return build(Plate())
+
+
+def test_77_a_part_hung_from_its_fixings_lists_mounting_and_bracing_without_a_load_on_them():
+    hung, screwed_down = _fixed("back"), _fixed("bottom")
+    ports = {p["name"]: p for p in hung.tree["ports"]}
+    assert ports["top"]["load_across"] is False and ports["fixings"]["load_across"] is True
+    assert {p["name"]: p.get("load_across") for p in screwed_down.tree["ports"]} == {"top": False, "fixings": False}
+    hung_skills = {s["name"]: s["why"] for s in hung.to_dict()["skills"]}
+    assert hung_skills["mounting-and-bracing"] == ["load across plate.fixings"]
+    assert "mounting-and-bracing" not in {s["name"] for s in screwed_down.to_dict()["skills"]}
+
+
+def test_77_the_wall_bracket_with_only_its_arms_load_still_lists_mounting_and_bracing(tmp_path):
+    from aicad.project import build_file
+
+    source = (Path(__file__).parents[1] / "examples" / "wall_bracket.py").read_text()
+    line = 'self.port("wall", self.profile.side["back"], load="+y")'
+    assert line in source
+    (tmp_path / "wall_bracket.py").write_text(source.replace(line, 'self.port("wall", self.profile.side["back"])'))
+    result = build_file(str(tmp_path / "wall_bracket.py"), root=tmp_path)
+    assert not [d for d in result.diagnostics if d.level == "error"]
+    assert "mounting-and-bracing" in {s["name"] for s in result.to_dict()["skills"]}
+
+
 # --- info counted; the lints help (79, 84, 87) --------------------------------------------------------------------
 
 

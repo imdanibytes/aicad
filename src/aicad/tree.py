@@ -90,7 +90,8 @@ def _port(port: Port, load_angles: dict | None = None) -> dict:
     out["ref"] = str(port.ref)
     out["load"] = None if port.load is None else [c + 0.0 for c in port.load]  # M2d: [x, y, z] or null
     if load_angles is not None and str(port) in load_angles:
-        # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall
+        # M2d Task 8: the load runs across its face (45deg..135deg from the inward normal): a part hung on a wall;
+        # on a hardware hole pattern, a load of its part runs across its holes: the part hangs from its fixings
         out["load_across"] = 45.0 < load_angles[str(port)] < 135.0
     if port.kind == "pattern":
         holes = port.ref
@@ -240,7 +241,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     made it. Task 8 adds, in an evaluated tree (`load_angles`, `{port path:
     deg}`), a loaded face port's `load_across`: whether its load runs
     across its face (between 45deg and 135deg from the inward normal: a
-    part hung on a wall), which skill matching reads."""
+    part hung on a wall), which skill matching reads; and a hardware
+    hole-pattern port's of a loaded part (fix round 1): whether a load of
+    its part runs across its holes (the part hung from its fixings)."""
     profile = profile if profile is not None else Profile()
     features, children, ports, incomplete = part_state(part)
     placement = recorded_placement(part)

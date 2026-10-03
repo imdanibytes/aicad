@@ -61,7 +61,10 @@ load; or a code is in `lints`. Each match says why. M2d Task 8 adds
 narrower keys: `approach_tools` (a tool with an `approach`: a plug, not a
 mortise cutter), `wall_loads` (a loaded face port whose load runs across
 its face, the tree's `load_across`: a part hung on a wall, not a box on
-the floor; a tree without `load_across`, recorded only, counts every load)
+the floor; or a hardware hole-pattern port of a loaded part whose load
+runs across its holes, its own `load_across`: a bracket hung from its
+screws that states only its arm's load; a tree without `load_across`,
+recorded only, counts every load and every loaded part's fixings)
 and `min_parts` (the processes/materials rule needs that many matching
 part nodes, or every part node when the tree has fewer: 2 for something
 to join, so one bought-in pine board on metal brackets lists nothing,
@@ -148,7 +151,7 @@ class Match:
     lints: tuple[str, ...] = ()
     # M2d Task 8 (friction 56, 77, 86, 100): narrower forms of the rules above
     approach_tools: bool = False  # a tool with an approach (a plug that leaves its seat), not any tool
-    wall_loads: bool = False  # a load across its face (a part hung on a wall), not any load
+    wall_loads: bool = False  # a load across its face or its part's fixings (a part hung on a wall), not any load
     min_parts: int = 1  # the processes/materials rule needs this many matching parts (or all, when fewer)
 
 
@@ -658,7 +661,8 @@ class _Facts:
     loads: tuple  # loaded port paths
     codes: tuple
     approach_tools: tuple = ()  # paths of tools with an approach
-    wall_loads: tuple = ()  # loaded port paths whose load runs across the face (or unknown: a recorded tree)
+    wall_loads: tuple = ()  # loaded port paths whose load runs across the face, and hardware hole patterns of a
+    # loaded part whose load runs across their holes (or unknown: a recorded tree)
 
 
 def _facts(tree, codes) -> _Facts:
@@ -675,7 +679,9 @@ def _facts(tree, codes) -> _Facts:
             name = call.get("call")
             if isinstance(name, str) and "." in name:
                 kits.append(name.split(".", 1)[0])
-        for port in _list_of_dicts(node.get("ports")):
+        node_ports = _list_of_dicts(node.get("ports"))
+        loaded = any(port.get("load") is not None for port in node_ports)
+        for port in node_ports:
             path = str(port.get("path"))
             item = port.get("hardware")
             if isinstance(item, str):
@@ -685,6 +691,11 @@ def _facts(tree, codes) -> _Facts:
                 loads.append(path)
                 if port.get("load_across", True) is not False:  # a recorded tree cannot tell: counted
                     wall_loads.append(path)
+            elif loaded and port.get("kind") == "pattern" and isinstance(item, str) and \
+                    port.get("load_across", True) is not False:
+                # fix round 1: a loaded part hung from its fixings (its load across their holes), though only
+                # its arm's load is stated; a recorded tree cannot tell: counted
+                wall_loads.append(path)
     return _Facts(tuple(kinds), tuple(kits), tuple(hardware), tuple(tools), tuple(loads),
                   tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads))
 

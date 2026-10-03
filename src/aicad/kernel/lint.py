@@ -1194,11 +1194,19 @@ def load_angles(built: Built) -> dict[str, float]:
     it (M2d Task 8): a load across its face (45deg < θ < 135deg) is a part
     hung on a wall or fixed to its side, which is what `mounting-and-bracing`
     is about; a load square into a face (a box on the floor, a board on its
-    standoffs) is not."""
+    standoffs) is not.
+
+    A hardware hole-pattern port of a loaded part gets θ too (M2d Task 8
+    fix round 1): the angle between its holes' axis and the load of its
+    part that runs most nearly across them, so 45deg < θ < 135deg is a part
+    hung from its fixings (the screws in shear: a wall bracket whose only
+    stated load is its arm's), and a load along the holes (a box screwed
+    down to a base, a board on its standoffs' screws) is not."""
     out: dict[str, float] = {}
     for node in _walk(built):
         if node.part.kind == "tool":
             continue
+        out.update(_fixings_angles(node))
         for port in node.part.ports.values():
             if port.load is None or port.kind != "face" or not (port.via is None or port.own_load):
                 continue
@@ -1214,6 +1222,23 @@ def load_angles(built: Built) -> dict[str, float]:
                 continue
             n = next(iter(normals))
             out[str(port)] = _angle_deg(_load_in(node, face_node, port.load), tuple(-c for c in n))
+    return out
+
+
+def _fixings_angles(node: Built) -> dict[str, float]:
+    """`{port path: θ}` for each hardware hole-pattern port of `node`'s
+    part when the part states a load (`load_angles`): θ between the holes'
+    axis and the load nearest square to it, both placed."""
+    loads = [_world_vec(node, _unit(p.load)) for p in node.part.ports.values() if p.load is not None]
+    out: dict[str, float] = {}
+    for port in node.part.ports.values() if loads else ():
+        if port.kind != "pattern" or port.hardware is None:
+            continue
+        try:
+            n = _unit(port_frame(node, port).frame.n)
+        except AicadError:
+            continue
+        out[str(port)] = min((_angle_deg(load, n) for load in loads), key=lambda theta: abs(theta - 90.0))
     return out
 
 

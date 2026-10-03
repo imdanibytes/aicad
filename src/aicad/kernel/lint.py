@@ -42,7 +42,8 @@ from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.ElSLib import ElSLib
@@ -51,7 +52,8 @@ from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.collections import List_TopoDS_Shape
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
@@ -64,7 +66,7 @@ from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
-from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, volume_props
+from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
 from aicad.process import PROCESSES, process_of
 from aicad.profile import Profile
@@ -98,6 +100,7 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
     diags += _unsupported_loads(built)
     diags += _unstated_loads(built)
     diags += _openings(built, profile)
+    diags += _internal_voids(built)
     diags += _unused_ports(built)
     diags += _evaluation_notes(built)
     return diags
@@ -1149,7 +1152,7 @@ _OPENING_MIN = 1e-3  # mm³: `opening-too-small` fires above max(this, the boole
 IMPLEMENTED: dict[str, tuple[str, ...] | None] = {
     **{code: tuple(kind for kind, p in PROCESSES.items() if code in p.lints) for code in BODY_LINTS},
     "unused-port": None, "port-obstructed": None, "load-on-brace": None, "load-across-layers": ("fdm",),
-    "opening-too-small": None, "load-unsupported": None, "load-unstated": None,
+    "opening-too-small": None, "load-unsupported": None, "load-unstated": None, "internal-void": None,
 }
 
 
@@ -2395,6 +2398,77 @@ def _opening_diag(assembly: Part, tool: Part, hit: Part, a: Vec, start: float, e
 
 
 # --- unused-port -------------------------------------------------------------------------
+
+
+def _shells(shape) -> list:
+    """The shells of `shape`, every solid's."""
+    out, explorer = [], TopExp_Explorer(shape, TopAbs_SHELL)
+    while explorer.More():
+        out.append(TopoDS.Shell(explorer.Current()))
+        explorer.Next()
+    return out
+
+
+def _internal_voids(built: Built) -> list[Diagnostic]:
+    """`internal-void` (final review A2, friction 44): for each part an
+    assembly cuts, when its body after the cuts has more shells than its own
+    body before them, the cuts left a closed void inside it that no face
+    reaches (a screw `Tool` modelled wholly inside a solid slab removes
+    material nobody can see, and the part still builds as one solid). Each
+    new inner shell is laid on the cut whose removed region holds it (by
+    box; else the last cut on the part); one diagnostic per cut, at the
+    cut's path and line, flagging the cut (`allow(..., on=self.cut)`),
+    measured the voids' volume, located at the first void's centre."""
+    diags = []
+    for node in _walk(built):
+        cuts = getattr(node.part, "cuts", None)
+        if not cuts:
+            continue
+        for name, child in node.children.items():
+            mine = [c for c in cuts if c.target.name == name]
+            if not mine or child.part.kind == "tool" or child.local_body is None or child.own is None:
+                continue
+            before, after = child.own.shape, child.local_body.shape
+            if len(_shells(after)) <= len(_shells(before)):
+                continue
+            voids = []
+            for solid in solids_of(after):
+                outer_shell = BRepClass3d.OuterShell_s(solid)
+                voids += [sh for sh in _shells(solid) if not sh.IsSame(outer_shell)]
+            old = [_tight_bounds(sh) for sh in _shells(before)]
+            found: dict[int, list] = {}
+            for shell in voids:
+                box = _tight_bounds(shell)
+                if any(all(abs(a - b) < 1e-6 for a, b in zip(box, o)) for o in old):
+                    continue  # a void the part's own build() made
+                owner = mine[-1]
+                for cut in mine:
+                    region = child.tools.get((cut, None))
+                    if region and _box_holds(region[0], box):
+                        owner = cut
+                        break
+                found.setdefault(id(owner), [owner]).append(shell)
+            for owner, *shells in found.values():
+                props = [volume_props(BRepBuilderAPI_MakeSolid(sh).Solid()) for sh in shells]
+                volume = sum(abs(p.Mass()) for p in props)
+                c = props[0].CentreOfMass()
+                tools = _listed([t.path for t in owner.tools])
+                message = (f"{owner.path} leaves a closed void of {round(volume, 3) + 0.0:g}mm³ inside "
+                           f"{child.part.path}: {tools} lies wholly inside it, so nothing reaches the space it "
+                           f"removed and the part still builds as one solid (a screw or pin modelled inside a solid "
+                           f"part); make the tool reach a face (a hole from the outside), or allow it when the "
+                           f"void is meant (a sealed cavity)")
+                diags.append(Diagnostic(WARNING, "internal-void", owner.path, message,
+                                        source=getattr(owner, "_source", None), measured=Quantity(volume, "volume"),
+                                        location=child.to_world((c.X(), c.Y(), c.Z())),
+                                        flags=frozenset({owner})))
+    return diags
+
+
+def _box_holds(outer, inner, eps: float = 1e-3) -> bool:
+    """Whether box `inner` lies within box `outer` (both `(xmin, ymin, zmin,
+    xmax, ymax, zmax)`), give or take `eps`."""
+    return all(outer[i] - eps <= inner[i] for i in range(3)) and all(inner[i] <= outer[i] + eps for i in range(3, 6))
 
 
 def _parts(part: Part):

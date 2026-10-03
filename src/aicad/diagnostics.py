@@ -30,12 +30,14 @@ ALLOWABLE = ("thin-wall", "potential-overhang", "exceeds-build-volume", "fragile
              # a stated load on a face that bears on nothing (M2d Task 6, round 2 revisions)
              "load-unsupported",
              # a part carried on a hole pattern with no load stated where it touches (M2d, after the proof loop)
-             "load-unstated")
+             "load-unstated",
+             # a cut that leaves a closed void inside its target (M2d final review, friction 44)
+             "internal-void")
 # The allowable codes whose diagnostics carry `flags` (what they flagged), so `allow(code, on=x)` can narrow
 # them to one feature, instance, face or port (M2d Task 3). The rest flag nothing narrower than their part
 # (`exceeds-build-volume` measures the whole body): `on=` is refused for them, and they are allowed whole.
 SCOPABLE = ("thin-wall", "potential-overhang", "unused-port", "port-obstructed", "load-on-brace",
-            "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated")
+            "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated", "internal-void")
 # Known error codes that stop the build (spec §4.2 plus the ones aicad adds),
 # named when `allow()` refuses one.
 STOPPING = frozenset({

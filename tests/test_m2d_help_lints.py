@@ -6,10 +6,11 @@ import pytest
 from aicad.cli import main
 from aicad.lints import LINTS, lints_text
 
-# the ten lints: M2d's first eight, load-unsupported (M2d Task 6, round 2 revisions) and load-unstated (after the
-# proof loop)
+# the eleven lints: M2d's first eight, load-unsupported (M2d Task 6, round 2 revisions), load-unstated (after the
+# proof loop) and internal-void (the final review)
 EIGHT = ("thin-wall", "potential-overhang", "exceeds-build-volume", "unused-port", "port-obstructed",
-         "load-on-brace", "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated")
+         "load-on-brace", "load-across-layers", "opening-too-small", "load-unsupported", "load-unstated",
+         "internal-void")
 
 
 def test_aicad_help_lints_prints_the_registry(capsys):

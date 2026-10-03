@@ -30,7 +30,12 @@ Choosing a joint (rules of thumb, from docs/superpowers/research/
   from each end, the knuckle behind the face on the joint line.
 
 aicad checks only the geometry each rule names; glue, grain direction and
-fixings are not checked.
+fixings are not checked. A rule reads a board's thickness as its smallest
+own-box extent (`RegionInfo.a_thickness`) and a joint's depth along that
+axis (`RegionInfo.depth`): a piece lower than it is thick (a 9mm rim of
+12mm stock) is read across its height, so a rebate, dado or groove in it
+can be refused as going through or too deep; cut such a piece with a
+`Tool` and `Cut(...)`.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math

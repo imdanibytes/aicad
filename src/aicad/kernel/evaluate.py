@@ -1083,8 +1083,10 @@ def _placement_order(part: Part) -> list[Step]:
     it uses (a child's placement or joint) and after the assembly datum it
     is built on, so a chain lands where its anchor ends up regardless of
     declaration order. A cut (M2d Task 1) runs after the placements of its
-    target and its tools and after every cut applied to its tools; a
-    placement, joint or datum that uses a cut's faces runs after that cut.
+    target and its tools, after every cut applied to its tools and after
+    the cuts recorded on its target before it (cuts on one target apply in
+    recording order); a placement, joint or datum that uses a cut's faces
+    runs after that cut.
     A meeting (M2d Task 2) runs after the placements of its two parts and
     reads their own bodies, so it never waits for a cut; a cut by one of its
     regions runs after it.
@@ -1128,6 +1130,16 @@ def _placement_order(part: Part) -> list[Step]:
             return [meeting_step[id(ref.meeting)]] if id(ref.meeting) in meeting_step else []
         return []
 
+    def earlier_cuts(step: Step) -> list[Step]:
+        # The cuts recorded on the same target before this one: cuts on one
+        # target apply in recording order, so a placement on a later cut's
+        # face (which pulls that cut ahead) never reads a body missing an
+        # earlier cut (final review A1). A pocket, a tool placed on its floor
+        # and a cut by that tool stay acyclic: the second cut comes after the
+        # first both ways.
+        same = cuts_of[id(step[1].target)]
+        return same[:next(i for i, s in enumerate(same) if s is step)]
+
     def before(step: Step) -> list[Step]:
         kind, what = step
         if kind == "place":
@@ -1140,7 +1152,8 @@ def _placement_order(part: Part) -> list[Step]:
             parts = [what.target, *what.parts]
             return ([placing[id(p)] for p in parts if id(p) in placing]
                     + [meeting_step[id(r.meeting)] for r in what.regions if id(r.meeting) in meeting_step]
-                    + [s for tool in what.parts for s in cuts_of.get(id(tool), [])])
+                    + [s for tool in what.parts for s in cuts_of.get(id(tool), [])]
+                    + earlier_cuts(step))
         return after_frame(what.anchor)
 
     order: list[Step] = []

@@ -585,8 +585,9 @@ def test_a_tool_that_swallows_the_target_is_feature_failed():
 
 
 def test_a_tool_wholly_inside_its_target_leaves_a_void():
-    """Accepted as asked (spec §3.1): a 10mm cube inside the board, x -5..5,
-    y -5..5, z 5..15, leaves one solid with a closed cavity."""
+    """Built as asked (spec §3.1): a 10mm cube inside the board, x -5..5,
+    y -5..5, z 5..15, leaves one solid with a closed cavity (and an
+    `internal-void` warning: `test_m2d_final_review_geometry.py`)."""
 
     class Cube(Part):
         def build(self):

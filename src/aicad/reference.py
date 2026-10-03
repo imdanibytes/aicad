@@ -70,7 +70,8 @@ BOOLEANS_HEAD = ("Booleans between parts (in an Assembly's build(), between its 
                  "build() and cache entry never see the cut)")
 CUT_ROLES = "faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2])"
 CUT_NOTE = ("by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, "
-            "applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; "
+            "applied in order; the tools are unchanged; each tool is used after every cut applied to it; cuts on one target "
+            "apply in the order recorded; a cycle is cut-cycle; a tool wholly inside its target warns internal-void; "
             "also a path on the target: box.side.cut_by[front]; .removed is the volume it removed")
 TOOL_HEAD = 'Tool  (a part kind: class Plug(Tool), approach = "+x")'
 TOOL_NOTE = ("a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits "
@@ -106,7 +107,9 @@ REGIONS = (
 )
 REGION_NOTE = ("Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut")
 KIT_HEAD = ("Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, "
-            "reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix)")
+            "reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix; t, a board's "
+            "thickness, is its smallest own extent, and a depth is read along it: a piece lower than it is thick "
+            "(a 9mm rim of 12mm stock) can be refused as cut through: cut it with a Tool)")
 KIT_FUNCTIONS = (
     ("wood.finger_joint(a, b, *, fingers=None, clearance=0mm, reason=None)",
      "a box corner: odd slabs about a board thick, up the corner's edge; needs a square corner overlap and at least "

@@ -142,6 +142,14 @@ for _info in (
         "mouth within about 1mm of the outside: thin the wall from inside round the socket, or counterbore the "
         "outside (Plug(connector=USB_C, counterbore=USB_C.tip_length))",
     ),
+    LintInfo(
+        "internal-void", "warning", None,
+        "each part an assembly cuts: the shells of its body after the cuts against its own body's before them; "
+        "a new inner shell is a closed void no face reaches (a Tool wholly inside its target: a screw modelled "
+        "inside a solid slab), named on the cut whose removed region holds it; measured is the voids' volume",
+        "make the tool reach a face (a hole cut from the outside, a screw with its clearance hole), or allow it "
+        "on the cut when the void is meant (a sealed cavity): self.allow(\"internal-void\", on=self.cut, reason=...)",
+    ),
 ):
     register(_info)
 

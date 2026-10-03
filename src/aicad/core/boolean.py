@@ -202,8 +202,10 @@ class Cut(Feature):
                 region = _region_of(item)
                 if region.meeting._assembly is not assembly:
                     raise EncapsulationError(
-                        f"Cut takes regions of {assembly.path}'s own meetings; {region.code()} is a meeting of "
-                        f"{region.meeting._assembly.path}", path=assembly.path, source=source,
+                        f"Cut takes regions of {assembly.path}'s own meetings; {region.path} is a region of "
+                        f"{region.meeting._assembly.path}'s meeting: put the Cut in "
+                        f"{region.meeting._assembly._name or region.meeting._assembly.path}'s build()",
+                        path=assembly.path, source=source,
                     )
                 if any(isinstance(t, RegionRef) and t.code() == region.code() for t in tools):
                     raise ModelError(f"Cut by= names {region.code()} twice",

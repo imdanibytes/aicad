@@ -38,7 +38,7 @@ from aicad.core.graph import ModelError
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, is_planar, plane_normal, surface_props, volume_props
 from aicad.kernel.frames import Frame
-from aicad.kernel.ops import _cut, _done, _kernel_errors, moved
+from aicad.kernel.ops import _cut, _done, _guard_volume, _kernel_errors, _noise, moved
 from aicad.kernel.serialize import prune_frames
 from aicad.kernel.tagged import KernelOpError, LocalBody
 from aicad.refs.tags import Tag
@@ -82,7 +82,10 @@ def _reworded(err: KernelOpError, cut: Cut) -> KernelOpError:
     target = cut.target.path
     if err.code == "no-effect" and hasattr(err, "tool_index"):
         tool = cut.tools[err.tool_index].path
-        why = (f"{tool} does not overlap it" if not err.overlap
+        earlier = getattr(err, "earlier", None)
+        why = (f"{tool} overlaps it only where earlier cuts ({_listed(earlier)}) already removed material"
+               if not err.overlap and earlier
+               else f"{tool} does not overlap it" if not err.overlap
                else f"{tool} overlaps it only where the tools before it already removed material")
         err.message = f"{cut.path} removes nothing from {target}: {why}"
     elif getattr(err, "swallowed", False):
@@ -98,6 +101,20 @@ def _reworded(err: KernelOpError, cut: Cut) -> KernelOpError:
     err.args = (err.message,)
     err.path = cut.path
     return err
+
+
+def _earlier_overlap(target, shape, cut: Cut) -> list[str]:
+    """The paths of the cuts already applied to `target` (a `Built`) whose
+    removed region `shape` (a tool of `cut`, in the target's own frame)
+    overlaps: a tool that misses the target as it stands may still have
+    overlapped it before those cuts (final review A-m1)."""
+    paths = []
+    for (other, _), boxes in target.tools.items():
+        if isinstance(other, Cut) and other is not cut and boxes and boxes[0].solid is not None:
+            common = _done(BRepAlgoAPI_Common(boxes[0].solid, shape), cut, "cut")
+            if volume_props(common).Mass() > _noise(_guard_volume(shape)):
+                paths.append(other.path)
+    return paths
 
 
 def _relative(inverse: gp_Trsf, placement: gp_Trsf | None) -> gp_Trsf:
@@ -164,6 +181,8 @@ def apply_cut(built, cut: Cut, cache=None, stats: dict | None = None) -> None:
             body, region = _cut(target.local_body, shapes, tags)
         except KernelOpError as err:
             if hasattr(err, "tool_index"):
+                if err.code == "no-effect" and not err.overlap:
+                    err.earlier = _earlier_overlap(target, shapes[err.tool_index], cut)
                 err.tool_index = owners[err.tool_index]
             raise _reworded(err, cut).with_traceback(err.__traceback__) from None
         local = LocalBody(prune_frames(body), tools={(cut, None): (region,)})

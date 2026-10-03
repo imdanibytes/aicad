@@ -361,7 +361,7 @@ Booleans between parts (in an Assembly's build(), between its direct children; t
 
 | boolean | roles | notes |
 |---|---|---|
-| `Cut(target, *, by, clearance=0*mm)` | faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2]) | by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, applied in order; the tools are unchanged; each tool is used after every cut applied to it; a cycle is cut-cycle; also a path on the target: box.side.cut_by[front]; .removed is the volume it removed |
+| `Cut(target, *, by, clearance=0*mm)` | faces (every face the cut made), cut_by[key] (one tool's: its name, as in front or posts[2]) | by: a direct child part, a Tool, a part pattern (each instance), a meeting's region or a list of them, applied in order; the tools are unchanged; each tool is used after every cut applied to it; cuts on one target apply in the order recorded; a cycle is cut-cycle; a tool wholly inside its target warns internal-void; also a path on the target: box.side.cut_by[front]; .removed is the volume it removed |
 | `Tool` (a part kind) | | a body that only cuts: no process, material or mass, no lints; export and render leave it out; fits and gap refuse it, no_interference checks its envelope; approach: the direction, in its own axes, it leaves its seat |
 | `meeting(a, b, *, rule=None)` | | where two direct children meet, from their own placed bodies: their overlap, or the faces they share (a contact); no geometry of its own; measure .volume, .area, .center, bbox(); rule(info) returning a string is bad-joinery |
 | `m (the meeting)` (a region) | | the whole overlap: Cut(a, by=self.m); faces cut_by[m] |
@@ -371,7 +371,7 @@ Booleans between parts (in an Assembly's build(), between its direct children; t
 
 Cut(..., clearance=c) grows a box-shaped region by c on every face; a contact cannot cut.
 
-Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix):
+Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.front, self.left, reason=...) registers fl_meeting, fl_front, fl_left; refusals are bad-joinery with the fix; t, a board's thickness, is its smallest own extent, and a depth is read along it: a piece lower than it is thick (a 9mm rim of 12mm stock) can be refused as cut through: cut it with a Tool):
 
 | kit call | notes |
 |---|---|

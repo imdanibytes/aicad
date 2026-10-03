@@ -6,6 +6,7 @@ manifest as it goes, so a run resumes from the file alone."""
 import fcntl
 import json
 import os
+import shutil
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -143,3 +144,16 @@ def run_dir(run: str, runs: Path = RUNS) -> Path:
 
 def session_dir(run_dir: Path, session: str) -> Path:
     return Path(run_dir) / "sessions" / session
+
+
+def clear_scoring(run_dir: Path, entry: SessionEntry) -> None:
+    """Forget a session's scoring: its verdicts, its rulings and its blind packets, and the blind ids in its
+    entry (the caller saves it). Done when its gates are redone, so a `gated` session's scoring files are always
+    its own and never a stale set from an earlier gating."""
+    run_dir = Path(run_dir)
+    sdir = session_dir(run_dir, entry.id)
+    shutil.rmtree(sdir / "verdicts", ignore_errors=True)
+    (sdir / "rulings.json").unlink(missing_ok=True)
+    for blind in entry.blind.values():
+        shutil.rmtree(run_dir / "blind" / blind, ignore_errors=True)
+    entry.blind = {}

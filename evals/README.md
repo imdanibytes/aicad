@@ -7,7 +7,7 @@ Test tooling for aicad's own development. Nothing here is part of the product or
 The harness runs agent sessions on design tasks, re-checks what they made, scores it and measures how their design loop went (1e spec, `docs/superpowers/specs/2026-10-03-aicad-1e-evals-design.md`). It runs from the repository root:
 
 ```
-uv run python -m evals plan|prepare|collect|gate|status ...
+uv run python -m evals plan|prepare|collect|gate|status|score-prep|score-collect|rule ...
 ```
 
 What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite (`uv run pytest -q`), with canned sessions only; a test never starts an agent. What it is not: part of aicad. The wheel ships only `src/aicad`, the sdist excludes `/evals`, there is no `aicad` command for it, and **no module under `evals/` imports `aicad`** (`evals/tests/test_packaging.py` scans for it). It drives a checkout's CLI as a subprocess (`evals.aicad.Aicad`), so one harness can measure any commit, and its own calls are never traced: `Aicad` removes `AICAD_TRACE` from the child's environment.
@@ -70,13 +70,13 @@ sessions/<task id>-<attempt>/
   report.md  usage.json                       `collect`
   trace.jsonl                                 written by the session's own aicad calls
   gates.json  gates/export/                   `gate` (the STEP file; gitignored)
-  verdicts/<scorer>.json  rulings.json        scoring (Task 3)
-blind/  results.json  REPORT.md               run level (Tasks 3 and 4); blind/ is gitignored
+  verdicts/<scorer>.json  rulings.json        scoring (below)
+blind/  results.json  REPORT.md               run level: blind/ the scorers' packets (gitignored); the others Task 4
 ```
 
 **The manifest** (`"manifest": 1`) holds the plan's arguments (sets, arm, attempts, tasks), the checkout and its commit (`git rev-parse HEAD`), `aicad` (the sessions' command: `uv run --project <checkout> aicad`), `scoring_aicad` (this repository's), `strict_aicad` (null until Task 9), the adapter, the models and the creation time, then the sessions: task key, attempt, state, `second`, `blind` ids; task by task in set order, then by id, then by attempt. `plan` on an existing run with the same arguments returns it unchanged; with others it is refused, naming the difference.
 
-**States.** A session is `planned`, `prepared`, `ran`, `gated` or `scored`, or `failed` (terminal: `collect --failed`; no later step, whether gate, scoring or metrics, acts on it, and it counts as an unsuccessful session with its cause on record). Each command acts on the sessions in the state before its own and leaves the others alone; re-running one skips the sessions already past it, and saves the manifest after each session, so an interrupted run resumes where it stopped. Each save reloads the manifest under a lock and changes only that session's entry, so a `collect` run during a long `gate` is kept. `--session ID` limits a command to one session. `gate --force --session ID` redoes one session's gates and puts a scored session back to `gated`; its verdicts are then stale.
+**States.** A session is `planned`, `prepared`, `ran`, `gated` or `scored`, or `failed` (terminal: `collect --failed`; no later step, whether gate, scoring or metrics, acts on it, and it counts as an unsuccessful session with its cause on record). Each command acts on the sessions in the state before its own and leaves the others alone; re-running one skips the sessions already past it, and saves the manifest after each session, so an interrupted run resumes where it stopped. Each save reloads the manifest under a lock and changes only that session's entry, so a `collect` run during a long `gate` is kept. `--session ID` limits a command to one session. `gate --force --session ID` redoes one session's gates and puts a scored session back to `gated`; its verdicts, rulings and packets are then cleared (they belonged to the old gating).
 
 **The wrapper.** Claude Code cannot set a subagent's environment, so a session calls aicad through `bin/aicad`, which sets `AICAD_TRACE` to the session's `trace.jsonl` and runs the arm's checkout (`exec uv run --project <checkout> aicad "$@"`). The brief tells the agent to use it and never `uv run aicad`.
 
@@ -90,6 +90,9 @@ blind/  results.json  REPORT.md               run level (Tasks 3 and 4); blind/ 
 | `prepare --run RUN [--session ID]` | For each `planned` session: makes its directory, copies `task.md`, makes `project/` (a copy of `start/` without `out/` and `.aicad/` for a modification task, else empty), writes `bin/aicad` and `brief.md`, and prints the prompt to dispatch under a `== <session>` line. An arm whose `evals/briefs/arms/<arm>.md` is missing is refused here. |
 | `collect --run RUN --session ID --report FILE --tokens N --tool-uses N --wall-ms N [--failed CAUSE] [--force]` | Saves the agent's final message (the file) as `report.md`, writes `usage.json`, notes a missing `project.toml`, main file or `trace.jsonl` (noted, not refused: the session simply fails its gates), and advances the session to `ran`. A `planned` session is refused. `--failed CAUSE` records that the agent session itself crashed, timed out or returned nothing: no report or usage is needed, the cause goes into `usage.json` (`"failure"`) and the manifest, and the session goes to the terminal state `failed`. `--force` redoes one session's collection (a gated or scored session goes back to `ran`, or to `failed`; its gates and verdicts are then stale). |
 | `gate --run RUN [--session ID] [--force]` | Re-runs the four gates on each `ran` session, writes `gates.json`, advances it to `gated`. It builds: run it between batches, not beside running sessions. |
+| `score-prep --run RUN [--recheck]` | Makes the blind packets for the `gated` sessions and prints each packet's prompt under `== <blind id> (<scorer>)`. With `--recheck`: one packet per session with unreproduced items. See "Scoring". |
+| `score-collect --run RUN --packet BLIND --file VERDICT.json` | Validates a scorer's verdict, re-runs all its evidence, saves it, and prints the items that did not reproduce. A refused verdict leaves nothing saved. |
+| `rule --run RUN --session ID --item ITEM --verdict yes\|no [--class C] --reason TEXT` | The controller's ruling on an item still unreproduced after its recheck. |
 | `status --run RUN` | The count in each state, and the sessions still to do. |
 
 Every command exits 1 on a refusal, with the message on stderr.
@@ -120,7 +123,47 @@ The first adapter is Claude Code: the controller (a Claude Code session) runs th
 3. **Prepare.** `uv run python -m evals prepare --run <run>` prints one prompt per session.
 4. **Dispatch.** Give each prompt to a subagent with the Agent tool, model `sonnet`, **at most 3 sessions at once** (scorers count too).
 5. **Collect.** Save each agent's final message to a file and `collect` it, with the usage line of the Agent result (tokens, tool uses, wall time in milliseconds).
-6. **Gate** between batches (it builds), then Task 3's scoring and Task 4's metrics and report.
+6. **Gate** between batches (it builds), then score (below) and, with Task 4, the metrics and report.
+
+### Scoring
+
+A session is scored by an agent that is fresh, strict and blind, and nothing it says is taken on trust: the harness re-runs every piece of evidence. Scoring acts only on sessions whose **manifest state** is `gated` (it never goes by files on disk, which after a `collect --force` may be stale). A `failed` session is never scored: it counts as unsuccessful.
+
+**The verdict** is JSON (`"verdict": 1`; `evals.verdicts`), the scorer's final message, saved by the controller to a file:
+
+```json
+{"verdict": 1, "packet": "b3f9a1c2e", "scorer": "primary",
+ "items": [
+   {"id": "must/knock-down", "verdict": "no", "class": "guidance",
+    "reason": "The locating tenon is 38.1mm long, against 12 to 20mm.",
+    "gap": "No skill gives a locating tenon's length for a bolted rail.",
+    "evidence": [{"args": ["measure", "parts/slat_bed.py", "bbox(slat_bed.mortise_head_r_side).size"],
+                  "saw": "(25.4mm, 38.1mm, 114.3mm)"}]},
+   {"id": "check/designing-an-object/intake", "verdict": "yes", "class": null,
+    "reason": "Each answer is marked given or assumed.", "gap": null,
+    "evidence": [{"file": "parts/slat_bed.py", "saw": "mattress: 60 x 80in foam, about 10in thick (given)"}]},
+   {"id": "check/making-joints/sliding-lid", "verdict": "n/a", "class": null,
+    "reason": "A bed has no lid.", "gap": null, "evidence": []}]}
+```
+
+- **The items** are exactly: every `must/<id>`, every `keep/<id>`, and `check/<skill>/<item>` for every Check item of every skill the final build listed (`gates.json`'s `build.skills`), each once.
+- **Verdicts** are `yes`, `no` or `n/a`; `must/` and `keep/` items take only yes or no, and "partially" is no. A no has a `class` (`language`: aicad cannot express it; `guidance`: a skill, the README or an example was silent or misleading; `author`: expressible, and the guidance was clear) and a `gap` (what aicad could have said); anything else has a null class.
+- **Evidence.** Every yes and no has at least one entry: `{"args": [...], "saw": ...}` with `args[0]` one of `build`, `measure`, `inspect`, `query`, `test` (never `--root`, `--json` or `--out`), or `{"file": <path relative to the project, no "..">, "saw": ...}`.
+- **Reproduction.** The harness runs each `args` entry as `[*args, "--root", P]` (for `test`, `[*args, P]`) with the manifest's `scoring_aicad` on the session's own project `P`, and reads each `file` from `P`. `saw` reproduces when it appears in the output (or the file) as the same tokens in a row: whitespace is ignored and numbers must be equal within 1e-6 relative (`evals.verdicts.reproduces`). A token is a number or a run of characters that are neither spaces nor digits, so a quote should be cut at a space. The processed verdict, saved as `sessions/<id>/verdicts/<scorer>.json`, gives each entry a `reran: {"exit", "matched"}` and each item `reproduced`.
+
+**Blind packets** (`blind/<blind id>/`, gitignored). The blind id is `"b" + sha256("<run>:<session>:<scorer>")[:8]`, and the manifest keeps the map. A packet holds `project/` (a copy without `out/` and `.aicad/`), `report.md`, `reference.md`, `task.md`, `gates.json`, `items.json` (the items to judge, with their texts), `bin/aicad` (the repository's aicad, untraced) and `prompt.md` (`evals/briefs/scorer.md`, filled). Nothing in it names the run, the arm or the session: the report and the gates have their paths made relative and the run, session and checkout names replaced (`<run>`, `<session>`, `<checkout>`), and the prompt refers to the packet as "the directory that holds this file". The agent's report may still say which tools it ran, and the project is the artefact and is copied as it is; the run's `REPORT.md` says so (spec "Honest about noise"). One thing is not hidden: the packet's own path, which the controller gives the scorer, lies under the run's directory. Give a scorer only the prompt `score-prep` prints, and never run the arm's name through any other message to it.
+
+**The procedure.**
+1. `score-prep --run RUN` makes a primary packet for each `gated` session (and, for the sampled sessions, a second one), and prints each prompt. The second scorer's sample is `ceil(n / 4)` of the run's sessions that have not failed, `random.Random("second:<run>").sample(sorted(ids), k)`, drawn once at the first `score-prep` and stored in the manifest (`second: true`). A sampled session is scored by a fresh primary scorer and a different fresh second scorer, each blind to the other. Run `score-prep` again to see the prompts of packets not yet collected; a packet already made is never rebuilt, since its scorer may be working in it.
+2. Dispatch each prompt to a fresh subagent (model `opus`, counted in the 3 at once). Save its final message to a file.
+3. `score-collect --run RUN --packet BLIND --file VERDICT.json`. It prints the unreproduced items.
+4. `score-prep --run RUN --recheck` makes one recheck packet for each session whose primary verdict has unreproduced items, listing only those (`evals/briefs/recheck.md` adds "your evidence will be re-run; quote exactly what the command prints"). A fresh third scorer judges them; `score-collect` it.
+5. An item still unreproduced after its recheck needs the controller's ruling: `rule --run RUN --session ID --item ITEM --verdict yes|no [--class C] --reason TEXT` (appended to `sessions/<id>/rulings.json`). A keep the harness itself measured (below) needs no recheck or ruling.
+6. A session moves to `scored` when its primary (and second, if sampled) verdict is in and no item is unresolved.
+
+**Final items** (`evals.scoring.final_items`): the primary verdict, each item replaced by its recheck's, then by a ruling; then each `keep/` item replaced by the harness's own measurement when `gates.json` has `equal` true or false (yes; or no, class `author`, the two values as evidence), the scorer's verdict standing only where the measurement is null. Each item says its `source`.
+
+**Agreement** (`evals.scoring.agreement`): for each double-scored session the primary's and the second's raw verdicts are compared item by item (yes, no, n/a must be equal). An item's key is `<task>:<id>` for `must/` and `keep/` items and its id for `check/` items; `must` pools must and keep items, `check` the Check items. It passes when the overall rate, each kind's rate and the rate of each item with at least 3 pairs are all at least 80% (`MIN_RATE`, `MIN_PAIRS`; spec Decision 13); `failing()` names what fell short. Nothing compared does not pass.
 
 ### The process rules
 

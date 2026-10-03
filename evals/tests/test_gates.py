@@ -305,3 +305,36 @@ def test_force_regates_one_session_and_rewinds_what_came_after(runs, checkout, t
     assert run_gates(manifest, rd, task_root=task_root, session="plate_wider-1", force=True) == ["plate_wider-1"]
     assert manifest.entry("plate_wider-1").state == "gated"
     assert json.loads((session_dir(rd, "plate_wider-1") / "gates.json").read_text())["passed"] is False
+
+
+def test_a_session_collected_again_during_a_long_gate_is_not_gated_on_its_old_project(runs, checkout, task_root,
+                                                                                     monkeypatch):
+    """Another command's `collect --failed` (or `--force`) lands while `gate` works: each save refreshes the
+    manifest in memory, and a session no longer in the state it was chosen in is skipped."""
+    manifest, rd = collected_run(runs, checkout, task_root)
+    for sid in ("plate-1", "plate_wider-1"):
+        runner.collect(manifest, rd, sid, report="r", tokens=1, tool_uses=1, wall_ms=1)
+    gated = []
+
+    def stub(m, run, entry, **kwargs):
+        gated.append(entry.id)
+        if len(gated) == 1:  # while the first is gated, another process fails the second
+            runner.collect(Manifest.load(rd / "manifest.json"), rd, "plate_wider-1", failed="timed out", force=True)
+        return {}
+
+    monkeypatch.setattr(gates, "gate_session", stub)
+    assert run_gates(manifest, rd, task_root=task_root) == ["plate-1"]
+    assert gated == ["plate-1"]  # the second was not gated
+    assert manifest.entry("plate_wider-1").state == "failed"
+    assert Manifest.load(rd / "manifest.json").entry("plate_wider-1").state == "failed"
+    assert Manifest.load(rd / "manifest.json").entry("plate-1").state == "gated"
+
+
+def test_a_forced_regate_is_not_skipped_by_that_check(runs, checkout, task_root, monkeypatch):
+    manifest, rd = collected_run(runs, checkout, task_root)
+    runner.collect(manifest, rd, "plate-1", report="r", tokens=1, tool_uses=1, wall_ms=1)
+    monkeypatch.setattr(gates, "gate_session", lambda *a, **k: {})
+    assert run_gates(manifest, rd, task_root=task_root) == ["plate-1"]
+    manifest.entry("plate-1").state = "scored"
+    assert run_gates(manifest, rd, task_root=task_root, session="plate-1", force=True) == ["plate-1"]
+    assert manifest.entry("plate-1").state == "gated"

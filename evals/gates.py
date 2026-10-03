@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from evals.aicad import Aicad, Completed, cause
-from evals.model import FAILED, STATES, HarnessError, Manifest, SessionEntry, session_dir
+from evals.model import FAILED, STATES, HarnessError, Manifest, SessionEntry, clear_scoring, session_dir
 from evals.tasks import TASKS_DIR, Task, TaskError, find_task
 
 GATES_FORMAT = 1
@@ -175,8 +175,15 @@ def run_gates(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR,
         targets = [entry] if STATES.index(entry.state) == ran or force else []
     else:
         targets = [e for e in manifest.sessions if e.state == "ran"]
+    chosen = {e.id: e.state for e in targets}
     done = []
     for entry in targets:
+        # Each save refreshes the other sessions in memory, so a `collect --force` or `--failed` made meanwhile
+        # (by another command, during a long gate) shows here: a session that is no longer in the state it was
+        # chosen in is not gated on its old project.
+        if manifest.entry(entry.id).state != chosen[entry.id]:
+            continue
+        clear_scoring(run_dir, entry)  # a re-gated session's verdicts, rulings and packets are stale
         gate_session(manifest, run_dir, entry, task_root=task_root)
         entry.state = "gated"
         manifest.save_session(run_dir / "manifest.json", entry)

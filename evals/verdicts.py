@@ -1,0 +1,197 @@
+"""The scorer's verdict (1e spec §4.2): a JSON document the scorer returns, the harness validates, re-runs and
+saves. Every yes or no carries evidence, and the harness re-runs all of it:
+
+    {"verdict": 1, "packet": "b3f9a1c2e", "scorer": "primary",
+     "items": [{"id": "must/knock-down", "verdict": "no", "class": "guidance",
+                "reason": "...", "gap": "what aicad could have said",
+                "evidence": [{"args": ["measure", "parts/bed.py", "bbox(bed.tenon).size"], "saw": "(25.4mm, ...)"},
+                             {"file": "parts/bed.py", "saw": "mattress: 60 x 80in foam (given)"}]}]}
+
+`validate` checks the form; `rerun` runs each piece of evidence on the session's own project and records whether
+what the scorer saw reproduced (`reproduces`)."""
+import copy
+import re
+from pathlib import Path
+
+from evals.aicad import Aicad
+from evals.tasks import Task
+
+VERDICT_FORMAT = 1
+VERDICTS = ("yes", "no", "n/a")
+CLASSES = ("language", "guidance", "author")
+COMMANDS = ("build", "measure", "inspect", "query", "test")
+_FORBIDDEN_FLAGS = ("--root", "--json", "--out")  # the harness supplies the root and reads the text form
+_RERUN_TIMEOUT = 900  # a backstop; the building commands carry no limit of their own here
+_ITEM_KEYS = {"id", "verdict", "class", "reason", "gap", "evidence"}
+
+
+class VerdictError(Exception):
+    """A verdict the harness refuses; the message names the item (or "verdict" for the document as a whole)."""
+
+
+def expected_items(task: Task, skills: list[dict]) -> dict[str, str]:
+    """Every item a scorer must judge, id -> text: each `must/<id>` and `keep/<id>` of the task, then
+    `check/<skill>/<item>` for every Check item of every skill the final build listed (`gates.json`'s
+    `build.skills`), in that order."""
+    items: dict[str, str] = {}
+    for must in task.must_haves:
+        items[f"must/{must.id}"] = f"{must.title}\n{must.body}".strip()
+    for keep in task.keeps:
+        items[f"keep/{keep.id}"] = f"{keep.title}: `{keep.expr}` is unchanged from the user's project"
+    for skill in skills:
+        for check in skill.get("checks", []):
+            items[f"check/{skill['name']}/{check['id']}"] = check["text"]
+    return items
+
+
+# -- validation -------------------------------------------------------------------------------------------
+
+def _fail(where: str, message: str):
+    raise VerdictError(f"{where}: {message}")
+
+
+def _evidence(where: str, entry) -> None:
+    if not isinstance(entry, dict):
+        _fail(where, f"an evidence entry must be an object, got {type(entry).__name__}")
+    saw = entry.get("saw")
+    if not isinstance(saw, str) or not saw.strip():
+        _fail(where, "an evidence entry needs a non-empty 'saw' (what the command printed, or the quoted line)")
+    keys = set(entry) - {"saw"}
+    if keys == {"args"}:
+        args = entry["args"]
+        if not isinstance(args, list) or not args or not all(isinstance(a, str) for a in args):
+            _fail(where, "'args' must be a non-empty list of strings")
+        if args[0] not in COMMANDS:
+            _fail(where, f"evidence runs one of {', '.join(COMMANDS)}, not {args[0]!r}")
+        for arg in args:
+            if arg.split("=", 1)[0] in _FORBIDDEN_FLAGS:
+                _fail(where, f"'args' must not hold {arg.split('=', 1)[0]} (the harness supplies the project root "
+                             f"and reads the text form)")
+    elif keys == {"file"}:
+        file = entry["file"]
+        if not isinstance(file, str) or not file.strip():
+            _fail(where, "'file' must be a path relative to the project")
+        path = Path(file)
+        if path.is_absolute() or ".." in path.parts:
+            _fail(where, f"'file' {file!r} must be relative to the project, with no '..'")
+    else:
+        _fail(where, "an evidence entry is {\"args\": [...], \"saw\": ...} or {\"file\": ..., \"saw\": ...}, "
+                     f"not keys {sorted(entry)}")
+
+
+def validate(data: dict, expected: dict[str, str], *, scorer: str, packet: str | None = None) -> dict:
+    """Check a verdict against the items it must cover and return it normalised (every item with all six keys).
+    Each breach is a `VerdictError` naming the item. `packet`, when given, is the blind id it must carry."""
+    if not isinstance(data, dict):
+        _fail("verdict", f"the verdict must be a JSON object, got {type(data).__name__}")
+    if data.get("verdict") != VERDICT_FORMAT or isinstance(data.get("verdict"), bool):
+        _fail("verdict", f"\"verdict\": {VERDICT_FORMAT} expected, got {data.get('verdict')!r}")
+    if data.get("scorer") != scorer:
+        _fail("verdict", f"scorer is {data.get('scorer')!r}, expected {scorer!r}")
+    if packet is not None and data.get("packet") != packet:
+        _fail("verdict", f"packet is {data.get('packet')!r}, expected {packet!r}")
+    if not isinstance(data.get("packet"), str) or not data["packet"]:
+        _fail("verdict", "packet must be the packet's blind id")
+    items = data.get("items")
+    if not isinstance(items, list):
+        _fail("verdict", "items must be a list")
+    seen: set[str] = set()
+    out = []
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            _fail("verdict", f"an item must be an object with an 'id', got {item!r}")
+        ident = item["id"]
+        if ident in seen:
+            _fail(ident, "judged twice")
+        seen.add(ident)
+        if ident not in expected:
+            _fail(ident, "not an item of this packet (items.json lists what to judge)")
+        unknown = set(item) - _ITEM_KEYS
+        if unknown:
+            _fail(ident, f"unknown key {sorted(unknown)[0]!r}")
+        verdict = item.get("verdict")
+        if verdict not in VERDICTS:
+            _fail(ident, f"verdict must be one of {', '.join(VERDICTS)} ('partially' is no); got {verdict!r}")
+        if verdict == "n/a" and not ident.startswith("check/"):
+            _fail(ident, "a must-have or a keep is yes or no, never n/a")
+        cls = item.get("class")
+        if verdict == "no":
+            if cls not in CLASSES:
+                _fail(ident, f"a no needs a class, one of {', '.join(CLASSES)}; got {cls!r}")
+        elif cls is not None:
+            _fail(ident, f"class must be null for a {verdict}, got {cls!r}")
+        reason = item.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            _fail(ident, "reason must be a non-empty string")
+        gap = item.get("gap")
+        if gap is not None and not isinstance(gap, str):
+            _fail(ident, "gap must be a string or null")
+        evidence = item.get("evidence")
+        if not isinstance(evidence, list):
+            _fail(ident, "evidence must be a list")
+        if verdict in ("yes", "no") and not evidence:
+            _fail(ident, f"a {verdict} needs at least one piece of evidence")
+        for entry in evidence:
+            _evidence(ident, entry)
+        out.append({"id": ident, "verdict": verdict, "class": cls, "reason": reason, "gap": gap,
+                    "evidence": copy.deepcopy(evidence)})
+    for ident in expected:
+        if ident not in seen:
+            _fail(ident, "not judged (every item of items.json needs a verdict)")
+    return {"verdict": VERDICT_FORMAT, "packet": data["packet"], "scorer": scorer, "items": out}
+
+
+# -- reproduction -----------------------------------------------------------------------------------------
+
+_TOKEN = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|[^\s\d]+|\d")
+
+
+def _same(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    try:
+        x, y = float(a), float(b)
+    except ValueError:
+        return False
+    return abs(x - y) <= 1e-6 * max(1.0, abs(x), abs(y))
+
+
+def reproduces(saw: str, output: str) -> bool:
+    """Whether `saw` appears in `output`: the same tokens in a row, whitespace ignored, numbers equal
+    within 1e-6 relative."""
+    want, have = _TOKEN.findall(saw), _TOKEN.findall(output)
+    if not want:
+        return False
+    return any(all(_same(w, h) for w, h in zip(want, have[i:i + len(want)]))
+               for i in range(len(have) - len(want) + 1))
+
+
+def _run_entry(entry: dict, aicad: Aicad, project: Path) -> dict:
+    """One piece of evidence, re-run: `[*args, P]` for `test`, `[*args, "--root", P]` otherwise; a `file` entry
+    reads `P/<file>`. The entry gains `reran: {"exit", "matched"}`."""
+    entry = dict(entry)
+    if "args" in entry:
+        args = entry["args"]
+        argv = [*args, str(project)] if args[0] == "test" else [*args, "--root", str(project)]
+        done = aicad.run(argv, timeout=_RERUN_TIMEOUT)
+        entry["reran"] = {"exit": done.code, "matched": reproduces(entry["saw"], done.stdout + "\n" + done.stderr)}
+        return entry
+    path = Path(project) / entry["file"]
+    try:
+        inside = path.resolve().is_relative_to(Path(project).resolve())
+        text = path.read_text(encoding="utf-8") if inside and path.is_file() else None
+    except (OSError, UnicodeDecodeError):
+        text = None
+    entry["reran"] = {"exit": None, "matched": text is not None and reproduces(entry["saw"], text)}
+    return entry
+
+
+def rerun(verdict: dict, aicad: Aicad, project: Path) -> dict:
+    """The verdict with every piece of evidence re-run on the session's own project `project`, using `aicad`
+    (the repository's, never the arm's). Each entry gains `reran`; each item gains `reproduced`: every entry
+    matched (an item with no evidence, an n/a, is reproduced). The input is not changed."""
+    out = copy.deepcopy(verdict)
+    for item in out["items"]:
+        item["evidence"] = [_run_entry(entry, aicad, Path(project)) for entry in item["evidence"]]
+        item["reproduced"] = all(entry["reran"]["matched"] for entry in item["evidence"])
+    return out

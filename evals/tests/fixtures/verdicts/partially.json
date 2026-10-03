@@ -1,0 +1,92 @@
+{
+  "verdict": 1,
+  "packet": "b3f9a1c2e",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/four-holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A hole at each corner, 3.2mm across, through the 4mm plate.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/plate.py",
+            "plate.holes[0].center"
+          ],
+          "saw": "(-24mm, -14mm, 2mm)"
+        },
+        {
+          "file": "parts/plate.py",
+          "saw": "self.holes = Holes(clearance(self.screw), at=[(-dx, -dy), (dx, -dy), (-dx, dy), (dx, dy)]).through("
+        }
+      ]
+    },
+    {
+      "id": "must/edge-distance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The inset is 6mm and a check holds the 4mm edge margin.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "inset: Length = 6 * mm  # from each edge to a hole's centre"
+        }
+      ]
+    },
+    {
+      "id": "must/size",
+      "verdict": "partially",
+      "class": null,
+      "reason": "60mm by 40mm by 4mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/plate.py",
+            "bbox(plate)"
+          ],
+          "saw": "size (60mm, 40mm, 4mm)"
+        }
+      ]
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring marks the sizes given and the inset assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "Given: 60mm by 40mm, 4mm thick, PLA. Assumed: the holes are 6mm in from each"
+        }
+      ]
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The fixings port states no load=.",
+      "gap": "The skill could say that a screw-hole plate states the force the board puts on its face.",
+      "evidence": [
+        {
+          "file": "parts/plate.py",
+          "saw": "self.port(\"fixings\", self.holes, hardware=self.screw)"
+        }
+      ]
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A flat plate has no walls.",
+      "gap": null,
+      "evidence": []
+    }
+  ]
+}

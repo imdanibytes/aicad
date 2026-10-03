@@ -1,13 +1,15 @@
-"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status. Every command prints a short
-report and exits 1 on a HarnessError (or a TaskError) with its message on stderr."""
+"""`uv run python -m evals <command>`: plan, prepare, collect, gate, status, score-prep, score-collect, rule. Every
+command prints a short report and exits 1 on a HarnessError (a TaskError, a VerdictError) with its message on
+stderr."""
 import argparse
 import datetime
 import json
 import sys
 from pathlib import Path
 
-from evals import gates, model, runner, tasks
+from evals import gates, model, runner, scoring, tasks
 from evals.model import ALL_STATES, FAILED, STATES, HarnessError, Manifest
+from evals.verdicts import VerdictError
 
 
 def _csv(text: str) -> list[str]:
@@ -100,6 +102,45 @@ def _gate_line(rd: Path, session: str) -> str:
     return f"gated {session}: {'passed' if result['passed'] else 'FAILED'} ({parts})"
 
 
+def _score_prep(args) -> int:
+    manifest, rd = _load(args.run)
+    prompts = scoring.score_prep(manifest, rd, recheck=args.recheck, task_root=tasks.TASKS_DIR)
+    for heading, prompt in prompts:
+        print(f"== {heading}")
+        print(prompt)
+    if not prompts:
+        print(f"nothing to prepare in {manifest.run}: {_counts(manifest)}", file=sys.stderr)
+    return 0
+
+
+def _score_collect(args) -> int:
+    manifest, rd = _load(args.run)
+    unreproduced = scoring.score_collect(manifest, rd, args.packet, Path(args.file))
+    entry, scorer = scoring.find_packet(manifest, args.packet)
+    print(f"collected the {scorer} verdict for {entry.id} ({args.packet}): "
+          f"{len(unreproduced)} item(s) not reproduced")
+    for ident in unreproduced:
+        print(f"  not reproduced: {ident}")
+    if entry.state == "scored":
+        print(f"{entry.id} is scored")
+    else:
+        for need in scoring.waiting(rd, entry):
+            print(f"{entry.id} is waiting for {need}")
+    return 0
+
+
+def _rule(args) -> int:
+    manifest, rd = _load(args.run)
+    done = scoring.rule(manifest, rd, args.session, args.item, args.verdict, args.reason, cls=args.cls)
+    print(f"ruled {args.item} of {args.session}: {args.verdict}" + (f" ({args.cls})" if args.cls else ""))
+    if done:
+        print(f"{args.session} is scored")
+    else:
+        for need in scoring.waiting(rd, manifest.entry(args.session)):
+            print(f"{args.session} is waiting for {need}")
+    return 0
+
+
 def _status(args) -> int:
     manifest, rd = _load(args.run)
     print(f"run {manifest.run} ({manifest.arm}, checkout {manifest.checkout} at {manifest.commit[:10]})")
@@ -160,6 +201,27 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--force", action="store_true", help="redo one session's gates (with --session)")
     gate.set_defaults(handler=_gate)
 
+    score_prep = sub.add_parser("score-prep", help="make the blind packets for the sessions to be scored")
+    score_prep.add_argument("--run", required=True)
+    score_prep.add_argument("--recheck", action="store_true",
+                            help="packets for the unreproduced items of each primary verdict, for a third scorer")
+    score_prep.set_defaults(handler=_score_prep)
+
+    score_collect = sub.add_parser("score-collect", help="validate, re-run and save a scorer's verdict")
+    score_collect.add_argument("--run", required=True)
+    score_collect.add_argument("--packet", required=True, metavar="BLIND", help="the packet's blind id")
+    score_collect.add_argument("--file", required=True, metavar="VERDICT.json", help="the scorer's final message")
+    score_collect.set_defaults(handler=_score_collect)
+
+    rule = sub.add_parser("rule", help="the controller's ruling on an item still unreproduced after its recheck")
+    rule.add_argument("--run", required=True)
+    rule.add_argument("--session", required=True)
+    rule.add_argument("--item", required=True, help="e.g. must/knock-down")
+    rule.add_argument("--verdict", required=True, help="yes or no")
+    rule.add_argument("--class", dest="cls", help="for a no: language, guidance or author")
+    rule.add_argument("--reason", required=True)
+    rule.set_defaults(handler=_rule)
+
     status = sub.add_parser("status", help="the sessions in each state, and what is still to do")
     status.add_argument("--run", required=True)
     status.set_defaults(handler=_status)
@@ -170,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (HarnessError, tasks.TaskError) as error:
+    except (HarnessError, tasks.TaskError, VerdictError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 

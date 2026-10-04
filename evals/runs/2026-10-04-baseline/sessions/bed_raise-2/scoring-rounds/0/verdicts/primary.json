@@ -1,0 +1,1170 @@
+{
+  "verdict": 1,
+  "packet": "b9285f6a8",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four legs, four rails, two ledgers and a 13-slat pattern, each a pine Part with process none, placed by the PlatformBed Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.leg_head_left"
+          ],
+          "saw": "process none (project default)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.slats[0]"
+          ],
+          "saw": "instance 0 of platform_bed.slats",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "class PlatformBed(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/knock-down",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each joint has an 11.1mm (7/16in) bolt hole through the leg with a 25.4mm counterbore at the outer face, continued into the rail's end, and a 25.4mm nut pocket from the rail's inside face on the bolt's axis (z 280); the tenon is 12mm long, dry; the bolts at a leg are at z 280 and 330 (50mm apart, checked against the hole plus the bolt); bolts and covers in the BOM.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "platform_bed.side_bolt_head_left.shank.side.diameter"
+          ],
+          "saw": "11.1125mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.leg_head_left, type=cylinder)"
+          ],
+          "saw": "center (-1025.47mm, 484mm, 280mm)  tags platform_bed.mortises_head_left.cut_by[side_bolt_head_left]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.left_rail, type=cylinder)"
+          ],
+          "saw": "center (-879.469mm, 484mm, 280mm)  tags platform_bed.bolt_holes_left.cut_by[side_bolt_head_left]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.side_nut_head_left)"
+          ],
+          "saw": "min (-920.7mm, 465mm, 267.3mm)  max (-895.3mm, 492mm, 292.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_rail.tenon_a)"
+          ],
+          "saw": "size (12mm, 12mm, 120mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.end_bolt_head_left)"
+          ],
+          "saw": "at (-984, 449, 330)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "self.bolt_gap >= clearance(BED_BOLT) + BED_BOLT.d",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "8 bed bolts 3/8in x 6in with square nuts, 8 bolt covers",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "a stub tenon locates each rail and goes in dry (no glue: the bed comes apart)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/mattress-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Inside 930 x 1930mm for a 900 x 1900mm mattress (30mm each way); no centre rail, checked against 1400mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.left_rail, platform_bed.right_rail)"
+          ],
+          "saw": "= 930mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.head_rail, platform_bed.foot_rail)"
+          ],
+          "saw": "= 1930mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "no centre rail: the inside is narrower than a US full (about 1400mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/rails-and-legs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Rails 150 x 38mm, legs 70mm square.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_rail)"
+          ],
+          "saw": "size (1954mm, 38mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.leg_head_left)"
+          ],
+          "saw": "size (70mm, 70mm, 380mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/ledgers-and-slats",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Ledgers 1930mm long (the full inside length) against the side rails' inside face (y 465), 4.5mm screw holes modelled, glued and screwed in the BOM; top at 331mm, 49mm below the rail top at 380mm (19 + 30). Slats 89 x 19mm, 61mm gaps, a 4mm screw hole at each end on the ledgers' centre lines, resting on both ledgers (distance 0), no_interference checks pass.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_ledger)"
+          ],
+          "saw": "min (-965mm, 427mm, 293mm)  max (965mm, 465mm, 331mm)  size (1930mm, 38mm, 38mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_rail)"
+          ],
+          "saw": "max (977mm, 503mm, 380mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "platform_bed.left_ledger.screws.wall.diameter"
+          ],
+          "saw": "4.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "16 4.5 x 50mm screws (ledgers), 26 4 x 30mm screws (slats); wood glue",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0], platform_bed.slats[1])"
+          ],
+          "saw": "= 61mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "platform_bed.slats[0].screws.wall.diameter"
+          ],
+          "saw": "4mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "at=[(0 * mm, -self.screw_y), (0 * mm, self.screw_y)]).through(self.board.top)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0], platform_bed.left_ledger)"
+          ],
+          "saw": "= 0mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0], platform_bed.right_ledger)"
+          ],
+          "saw": "= 0mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "yield no_interference(self.slats, self.left_ledger)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each slat's mattress port is load down on its top; each leg's foot is load up; the build shows no load warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.slats[0]"
+          ],
+          "saw": "port platform_bed.slats[0].mattress -> platform_bed.slats[0].board.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.leg_head_left"
+          ],
+          "saw": "port platform_bed.leg_head_left.foot -> platform_bed.leg_head_left.post.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/platform_bed.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/raised-50",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Legs 380mm (was 330), slat tops at 350mm (was 300), rails still 150mm with tops flush at 380mm and bottoms at 230mm, ledger top 49mm below the rail top; no riser in parts/ (the risers option lives in options/ and is not built); the mattress top (380 - 30 + 200 = 550mm) is a 450-640mm check.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.leg_head_left)"
+          ],
+          "saw": "size (70mm, 70mm, 380mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.slats[0])"
+          ],
+          "saw": "max (-855.5mm, 462mm, 350mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_rail)"
+          ],
+          "saw": "min (-977mm, 465mm, 230mm)  max (977mm, 503mm, 380mm)  size (1954mm, 38mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_ledger)"
+          ],
+          "saw": "max (965mm, 465mm, 331mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed)"
+          ],
+          "saw": "size (2070mm, 1070mm, 380mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "top = self.leg_h - self.recess + self.mattress_t",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "450 * mm <= top <= 640 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/joints-follow",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The same z_side/z_end place the bolt frames in the legs and the nut frames in the rails; the leg's and rail's bolt holes are coaxial at z 280 (y 484); the end bolt is at 330 so they pass; the side nut pocket tops out at 292.7mm, below the ledger's 293mm; the docstring gives 380mm legs, 350mm slat tops, about 550mm mattress top and 230mm under the rails.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.leg_head_left, type=cylinder)"
+          ],
+          "saw": "center (-996.475mm, 484mm, 280mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.left_rail, type=cylinder)"
+          ],
+          "saw": "center (-948.532mm, 484mm, 280mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.leg_head_left, type=cylinder)"
+          ],
+          "saw": "center (-984mm, 496.475mm, 330mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.side_nut_head_left)"
+          ],
+          "saw": "max (-895.3mm, 492mm, 292.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_ledger)"
+          ],
+          "saw": "min (-965mm, 427mm, 293mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "z_side = rail_z + self.rail_h / 2 - self.bolt_gap / 2",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "four 70mm square legs, 380mm tall (330mm before the raise), their tops flush with the rails' tops, so the clearance under the rails is 230mm (180mm before)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "the mattress's top about 550mm above the floor (450 to 640mm): the slats' tops at 350mm plus the mattress",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "4 legs 70 x 70 x 380mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/footprint-length",
+      "verdict": "yes",
+      "class": null,
+      "reason": "2070mm, as before (gates: 2070 before).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.leg_head_left.post.left, platform_bed.leg_foot_left.post.right)"
+          ],
+          "saw": "= 2070mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/footprint-width",
+      "verdict": "yes",
+      "class": null,
+      "reason": "1070mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.leg_head_left.post.back, platform_bed.leg_head_right.post.front)"
+          ],
+          "saw": "= 1070mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/inside-length",
+      "verdict": "yes",
+      "class": null,
+      "reason": "1930mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.head_rail, platform_bed.foot_rail)"
+          ],
+          "saw": "= 1930mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/inside-width",
+      "verdict": "yes",
+      "class": null,
+      "reason": "930mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.left_rail, platform_bed.right_rail)"
+          ],
+          "saw": "= 930mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/slat-spacing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "61mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0], platform_bed.slats[1])"
+          ],
+          "saw": "= 61mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/slat-count",
+      "verdict": "yes",
+      "class": null,
+      "reason": "1711mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0], platform_bed.slats[12])"
+          ],
+          "saw": "= 1711mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/slat-thickness",
+      "verdict": "yes",
+      "class": null,
+      "reason": "19mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0].board.top, platform_bed.slats[0].board.bottom)"
+          ],
+          "saw": "= 19mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/slat-width",
+      "verdict": "yes",
+      "class": null,
+      "reason": "89mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0].board.left, platform_bed.slats[0].board.right)"
+          ],
+          "saw": "= 89mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/slat-length",
+      "verdict": "yes",
+      "class": null,
+      "reason": "924mm, as before.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.slats[0].board.front, platform_bed.slats[0].board.back)"
+          ],
+          "saw": "= 924mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Purpose, what it carries, plain or fancy, the change and the constraints are each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "the mattress; assumed: foam, about 200mm thick);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "the change asked for: raise the bed by 50mm, for storage boxes that were too tall to slide underneath (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "made with a saw and a drill (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Options are listed for the joint, the slat support and the raise; the raise's two plausible structures (longer legs, risers) are both modelled (options/platform_bed_risers.py) and the why cites aicad compare's numbers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "both come out 2070 x 1070 x 380mm and 36100.5g, so the footprint does not",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "but the risers make 27 parts to 23",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "options/platform_bed_risers.py",
+          "saw": "class PlatformBedRisers(PlatformBed):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One Part per piece, process and material from project.toml, placed by an Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.left_ledger"
+          ],
+          "saw": "process none (project default)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "class PlatformBed(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Leg feet load up, slat tops load down, on bearing faces; no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.leg_head_left"
+          ],
+          "saw": "load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/platform_bed.py",
+            "platform_bed.slats[0]"
+          ],
+          "saw": "load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Every item is answered, but making-joints/corner-joint is marked not applicable because 'a bed frame is not a box or carcass'; the rail-to-leg corners are this object's carcass corners and the item applies (they pass it as written-out joints), so that answer's reason is wrong.",
+      "gap": "corner-joint's text could say it covers any frame's corners (a bed's rail-to-leg joints, a table's apron), not only a box or carcass.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/platform_bed.py"
+          ],
+          "saw": "corner-joint: Every corner of a box or carcass is a named kit joint other than a plain butt",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "self.add(f\"mortises_{name}\", Cut(leg, by=[side_of[sy], end_of[sx], side_bolt, end_bolt]))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, 38 of 38 checks pass, no warnings, no allow(); aicad test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/platform_bed.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/platform_bed.py  ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The mattress (inside 930 x 1930mm) and the 50mm raise (slat tops 350mm, legs 380mm, from 300 and 330) measured on the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.left_rail, platform_bed.right_rail)"
+          ],
+          "saw": "= 930mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.slats[0])"
+          ],
+          "saw": "min (-944.5mm, -462mm, 331mm)  max (-855.5mm, 462mm, 350mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "distance(platform_bed.leg_head_left.foot, platform_bed.left_rail)"
+          ],
+          "saw": "= 230mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The answer names its departure (rail-to-leg corner written out with Cut rather than a kit call, since the kit has no bed bolt) and the reading of 'no bigger' as the footprint; the code writes the joint out.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "# the mortises are the rails' tenons; the bolts' holes and counterbores go through the leg",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "the frame's footprint, 2070 x 1070mm, must not",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each rail-to-leg corner is a written-out knock-down joint: a stub tenon in a cut mortise plus a bed bolt with counterbore and nut pocket; no plain butt.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/platform_bed.py",
+            "faces(platform_bed.leg_head_left, type=cylinder)"
+          ],
+          "saw": "tags platform_bed.mortises_head_left.cut_by[side_bolt_head_left]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/platform_bed.py",
+            "bbox(platform_bed.left_rail.tenon_a)"
+          ],
+          "saw": "size (12mm, 12mm, 120mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/platform_bed.py",
+          "saw": "a stub tenon locates each rail",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "All solid pine; no plywood.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A bed has no box or drawer bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A bed has no fixed shelf; the slats rest on named ledgers.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A bed has no carcass back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No kit groove, dado or rebate; the build has no bad-joinery error.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/platform_bed.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A bed has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A bed has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf front rail; the bed's rails are structural, not a jar-retaining bar.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

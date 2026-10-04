@@ -1,0 +1,383 @@
+{
+  "manifest": 1,
+  "run": "2026-10-04-baseline",
+  "sets": [
+    "held-out",
+    "modification"
+  ],
+  "arm": "baseline",
+  "attempts": 2,
+  "tasks": null,
+  "checkout": "/Users/danibytes/workspace/aicad/.worktrees/1e-baseline",
+  "commit": "d66acb342001e6c86ec551846f86e19dd584e023",
+  "aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/1e-baseline",
+    "aicad"
+  ],
+  "scoring_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad",
+    "aicad"
+  ],
+  "strict_aicad": null,
+  "adapter": "claude-code",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "created": "2026-10-04T02:31:29Z",
+  "sessions": [
+    {
+      "id": "drawer_pull-1",
+      "task": "held-out/drawer_pull",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b50c4df00"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "drawer_pull-2",
+      "task": "held-out/drawer_pull",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b234822f8"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "pegboard_holder-1",
+      "task": "held-out/pegboard_holder",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b8980fc10",
+        "recheck": "b7492ca66"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "pegboard_holder-2",
+      "task": "held-out/pegboard_holder",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b0faac459"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "pi_case-1",
+      "task": "held-out/pi_case",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "b8cd276a4",
+        "second": "bded245e6"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "pi_case-2",
+      "task": "held-out/pi_case",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b21da46c9",
+        "recheck": "b802c4c7f"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "planter_box-1",
+      "task": "held-out/planter_box",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "baeaaee0d",
+        "second": "b627ae33c"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "planter_box-2",
+      "task": "held-out/planter_box",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b4cb0d77a"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "shaft_collar-1",
+      "task": "held-out/shaft_collar",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "b449a7852",
+        "second": "b64fd60f3"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "shaft_collar-2",
+      "task": "held-out/shaft_collar",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "bc55cebc4",
+        "recheck": "bd4ad8293"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "spool_holder-1",
+      "task": "held-out/spool_holder",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b6eaad8d1",
+        "recheck": "ba298fc94"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "spool_holder-2",
+      "task": "held-out/spool_holder",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b124ccacb"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "step_stool-1",
+      "task": "held-out/step_stool",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b4059e2a2"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "step_stool-2",
+      "task": "held-out/step_stool",
+      "attempt": 2,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "bfd315978",
+        "second": "b9a997a7a"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "add_shelf-1",
+      "task": "modification/add_shelf",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b458605d6"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "add_shelf-2",
+      "task": "modification/add_shelf",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "bcceac31f"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "bed_raise-1",
+      "task": "modification/bed_raise",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b7c6772e1",
+        "recheck": "b6f0b2452"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "bed_raise-2",
+      "task": "modification/bed_raise",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b510cebb5"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "fan_mount-1",
+      "task": "modification/fan_mount",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "b2a9667b5",
+        "second": "be61a359c"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "fan_mount-2",
+      "task": "modification/fan_mount",
+      "attempt": 2,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "ba04df04c",
+        "second": "b61c87d61"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 3,
+      "history": []
+    },
+    {
+      "id": "fasteners_m4-1",
+      "task": "modification/fasteners_m4",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b70939e3c",
+        "recheck": "bdc95c51e"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "fasteners_m4-2",
+      "task": "modification/fasteners_m4",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b84047a8f"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "walls_2_4-1",
+      "task": "modification/walls_2_4",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b5fefd10d"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    },
+    {
+      "id": "walls_2_4-2",
+      "task": "modification/walls_2_4",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b8281c2f0",
+        "recheck": "bcf335521"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 2,
+      "history": []
+    }
+  ]
+}

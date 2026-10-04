@@ -1,0 +1,722 @@
+{
+  "verdict": 1,
+  "packet": "bfd315978",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Five Parts (left and right sides, lower and upper treads, a rail), each process none and material pine, placed by the StepStool Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "step_stool.apron  bottom_width=323.802mm top_width=311.19mm height=60mm depth=18mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/step_stool.py",
+            "step_stool.apron"
+          ],
+          "saw": "process none (own)  material pine 0.55g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "class StepStool(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/heights",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The top tread's top is at 450mm and the lower tread's at 225mm: two 225mm rises, equal, under 250mm and over 152mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.upper)"
+          ],
+          "saw": "max (155.595mm, 420mm, 450mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.lower)"
+          ],
+          "saw": "max (179.243mm, 220mm, 225mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/treads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Because the sides lean in, the top step's standing surface between the sides is only 295.4mm wide at its top face, under the 300mm minimum (the board is 307-311mm only with its 6mm housings in the sides). The lower step (342.7 x 180mm) and the no-gap rule (lower y 40-220 meets top at y 220) are met.",
+      "gap": "No skill gives a step stool's minimum tread sizes (EN 14183's 300 x 200mm top step) or says to measure the clear width between splayed sides at the tread's top.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "distance(step_stool.dado_upper_l, step_stool.dado_upper_r)"
+          ],
+          "saw": "= 295.406mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "distance(step_stool.dado_lower_l, step_stool.dado_lower_r)"
+          ],
+          "saw": "= 342.703mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/feet-outside",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The feet's footprint spans x -213.1 to 213.1 and y 0 to 470; the treads lie within x +/-179.2 and y 40 to 420. The base is 426 x 470 against the 311 x 200 top step (more than 45mm larger each way), the front feet are 40mm in front of the lower step and the rear feet 50mm behind the top step, and the sides splay 6deg.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.left.floor)"
+          ],
+          "saw": "min (-213.099mm, 0mm, 0mm)  max (-195mm, 470mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.right.floor)"
+          ],
+          "saw": "min (195mm, 0mm, 0mm)  max (213.099mm, 470mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.lower)"
+          ],
+          "saw": "min (-179.243mm, 40mm, 207mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.upper)"
+          ],
+          "saw": "size (311.19mm, 200mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool)"
+          ],
+          "saw": "size (426.198mm, 470mm, 466.882mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "splay=6deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/no-wobble",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The feet are in one plane (both sides' floor faces at z 0), but only one rail ties the sides, at the back under the top tread (y 402-420); nothing ties them at the front, where only the 18mm lower tread in its dados joins them.",
+      "gap": "No skill says a step stool or open frame needs a rail at both the front and the back to resist racking.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.apron)"
+          ],
+          "saw": "min (-161.901mm, 402mm, 372mm)  max (161.901mm, 420mm, 432mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "plain or fancy: plain and conventional: two shaped sides, two treads, one rail",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/housed-treads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Each tread sits in a written-out 6mm dado (a third of the 18mm side) in each side with no bad-joinery, but the must-have asks glue and screws named, and the docstring names glue only and says there are no screws.",
+      "gap": "making-joints does not say that a housed tread carrying a person's weight is glued and screwed through the side.",
+      "evidence": [
+        {
+          "file": "parts/step_stool.py",
+          "saw": "every housing is glued and clamped, there are no screws or nails",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.dado_upper_r)"
+          ],
+          "saw": "size (7.89188mm, 200mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/light-to-carry",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every board is 18mm pine, and the docstring states the 3818g mass that aicad measures on the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "mass(step_stool)"
+          ],
+          "saw": "mass(step_stool) = 3818g",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "426 x 470 x 467mm, 3818g.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "T = 18 * mm  # every board is 18mm pine",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/child-safe-edges",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Only each tread's top front edge is filleted (3mm); the top tread's back edge and the hand slot are left sharp (eased by sandpaper only in the text). Nothing makes the standing surfaces slip-resistant: they get a water-based lacquer, and the felt pads named for the feet slide on tiles rather than grip them.",
+      "gap": "No skill covers children's furniture: rounding every exposed tread edge and naming a slip-resistant tread finish.",
+      "evidence": [
+        {
+          "file": "parts/step_stool.py",
+          "saw": "self.edge = Fillet(3 * mm, edges_between=(self.board.side[\"top\"], self.board.start))  # the front edge",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "finish a water-based lacquer on every face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each tread's top face is a port with load down; each side's flat feet are a port loaded along the world's +z (shown in the leaned board's axes); the build has no diagnostics, so no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/step_stool.py",
+            "step_stool.upper.step"
+          ],
+          "saw": "load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/step_stool.py",
+            "step_stool.lower.step"
+          ],
+          "saw": "load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/step_stool.py",
+            "step_stool.left.floor"
+          ],
+          "saw": "load (0.105, 0, 0.995)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "ok \u2014 22 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring's intake records purpose, load, plain or fancy, sizes, material and finish, process and tools, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/step_stool.py",
+          "saw": "- material: pine (given); finish a water-based lacquer on every face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "- process: hand-made furniture, `process = \"none\"`; a table saw or router",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four options are listed with the chosen one and why; the upright-sided and the rebated structures are both modelled in options/ and the why cites aicad compare's sizes and masses.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/step_stool.py",
+          "saw": "360 x 470 x 465mm, 3829g, the same weight and joints. Rejected:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "(`options/step_stool_rebated.py`): 426 x 470 x 452mm, 3678g, 140g lighter",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One Part per piece (two sides, two treads, a rail), each with process none and pine, placed by an Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/step_stool.py",
+            "step_stool.apron"
+          ],
+          "saw": "process none (own)  material pine 0.55g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "step_stool.lower  bottom_width=358.487mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The treads' and feet's ports carry loads, but the rail is carried by the sides and carries the top tread's back edge with no port at all, and the treads have no port where the sides carry them.",
+      "gap": "The loads item could say that every carried piece inside an assembly (a rail, a tread in its housing) needs a port with load= where it bears, and a lint could flag a placed part with none.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "height=60mm depth=18mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build lists designing-an-object and making-joints, and every one of their items is answered with evidence or marked not applicable with a reason (the docstring and the report).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "skills: designing-an-object, making-joints",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "`making-joints`' bottom and back items do not apply (see the Check items):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 22 checks passing, no diagnostics and no allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "ok \u2014 22 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The given top-step height (about 450mm) measures 450mm on the model, with the two steps at 225 and 450mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.upper)"
+          ],
+          "saw": "max (155.595mm, 420mm, 450mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names its departure from making-joints (housings written out because wood.dado refuses a 6deg joint) and why.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/step_stool.py",
+          "saw": "so the housings are written out as the skill's \"Writing a joint out\" says:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no box or carcass corner: every board (both treads and the rail) meets the sides mid-board in a housing, with side material beyond each end, as the reference's ruling on housed rails says.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Every piece is solid pine; there is no plywood.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A step stool has no box or drawer bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both treads (the lower one the load-carrying bottom) sit in a dado in each side, written out because the sides lean, 6mm deep across the lean; the sides run 207mm below the lower tread; no end rebate.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.dado_lower_l)"
+          ],
+          "saw": "size (7.89188mm, 180mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.dado_upper_l)"
+          ],
+          "saw": "size (7.89188mm, 200mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/step_stool.py",
+          "saw": "setattr(self, f\"cut_{name}_{hand}\", Cut(side_part, by=housing))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The stool has no carcass back panel.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each housing reaches 6mm into the 18mm side (7.9mm wide in x, 1.9mm of it the 6deg lean over 18mm), under half; the build has no bad-joinery error.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/step_stool.py",
+            "bbox(step_stool.dado_upper_r)"
+          ],
+          "saw": "size (7.89188mm, 200mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/step_stool.py"
+          ],
+          "saw": "ok \u2014 22 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A step stool has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A step stool has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The only rail is a rear apron under the top tread, not a front rail across a shelf that holds items.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

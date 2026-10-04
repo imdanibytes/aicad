@@ -1,0 +1,148 @@
+{
+  "verdict": 1,
+  "packet": "bd4ad8293",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "must/clamp-screw",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One ISO 4762 M4 cap screw's hole runs along y, square to the 0.8mm slit (slit faces normal to y, at y = +-0.4), its axis at x = 9.2mm from the bore's centre and z = 5.5mm, the middle of the 11mm width, so it is tangential to the bore and centred. On the head side: an 8mm counterbore whose floor is a whole flat annulus (area 34.3612mm2 = pi(4^2 - 2.25^2), normal -y, parallel to the slit face) for the 7mm head, then a 4.5mm clearance(M4) hole ([fits] clearance 0mm) to the slit. Beyond the slit: a 3.3mm tap drill, blind to y = 8.5mm (7.8mm of wall after the slit's chamfer, over 6mm of thread even less a 0.7mm runout), its blind end 1.2mm from the outside. M4 is on the port's hardware= and M4 x 0.7 in the docstring. The counterbore's side wall runs out of the curved outside near the flat (distance 0), but the seat itself is whole and flat.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.tapped.wall.diameter"
+          ],
+          "saw": "shaft_collar.tapped.wall.diameter = 3.3mm  at (9.2, 4.6, 5.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.tapped)"
+          ],
+          "saw": "min (7.55mm, 0.7mm, 3.85mm)  max (10.85mm, 8.5mm, 7.15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.clear.wall.diameter"
+          ],
+          "saw": "shaft_collar.clear.wall.diameter = 4.5mm  at (9.2, -2.65, 5.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.cbore.wall.diameter"
+          ],
+          "saw": "shaft_collar.cbore.wall.diameter = 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.cbore.bottom.area"
+          ],
+          "saw": "shaft_collar.cbore.bottom.area = 34.3612mm\u00b2  at (9.2, -4.6, 5.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "angle(shaft_collar.cbore.bottom, shaft_collar.cut_slit.side[+v])"
+          ],
+          "saw": "= 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.cut_slit.side[+v].center"
+          ],
+          "saw": "shaft_collar.cut_slit.side[+v].center = (10.6985mm, 0.4mm, 5.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar)"
+          ],
+          "saw": "size (29.9837mm, 24mm, 11mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "port shaft_collar.clamp -> shaft_collar.tapped hardware M4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "the thread is M4 x 0.7, named on the port and here",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "self.clear = Holes(clearance(self.screw), self.flat_y, at=at).through(floor)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "1 x M4 x 12 ISO 4762 socket-head cap screw",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

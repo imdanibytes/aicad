@@ -1,0 +1,21 @@
+# A printed electronics case: every part is printed in PETG unless it says otherwise (the board does).
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+
+[fits]
+clearance = "0.3mm"         # added to every clearance() hole
+
+# Glass-epoxy circuit board.
+[materials.fr4]
+density = "1.85g/cm3"
+
+# A bought-in 40 x 40 x 10mm axial fan (frame, rotor and motor): an effective density, so the modelled frame weighs
+# about what the fan does (about 20g).
+[materials.fan]
+density = "4.7g/cm3"

@@ -1,0 +1,1369 @@
+{
+  "verdict": 1,
+  "packet": "b8281c2f0",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is its own Part (none, fr4), 70 x 50 x 1.6mm, jointed by its hole pattern with its weight on its underside (load up). Four 7mm standoffs stand on the 63 x 43mm pattern, 6mm tall. Their insert_hole(M2_5_HEATSET) holes are 5mm deep (4mm insert + 1mm) and blind 1mm above the floor, with a check().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.pcb.board)"
+          ],
+          "saw": "size (70mm, 50mm, 1.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "port board_enclosure.pcb.underside -> board_enclosure.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "joint board_enclosure.case.board <- board_enclosure.pcb.mount turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.standoffs)"
+          ],
+          "saw": "min (-36.25mm, -25mm, 2.4mm)  max (33.75mm, 25mm, 8.4mm)  size (70mm, 50mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.board_inserts)"
+          ],
+          "saw": "min (-34.5mm, -23.25mm, 3.4mm)  max (32mm, 23.25mm, 8.4mm)  size (66.5mm, 46.5mm, 5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "self.standoff - (self.insert.depth + 1 * mm) >= 0 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/lid-lip",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lip clearance is a param (gap=0.3mm), measured by a gap() from lip_front to inside_front (0.3mm), and the lip is notched round the bosses. Four M2.5 screws go through clearance holes into inserts in 7mm corner bosses, and the lid's holes and the bosses both use boss_points(). The board has a components envelope, and no_interference(lid, pcb) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.lid.lip_front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "self.notches = Extrude(Sketch.circle(self.boss_d / 2 + self.gap).on(self.lip.top).at_each(at),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.lid, self.pcb)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is 0.5mm from the socket wall (checked by a gap()), 3mm from the far short wall and 8mm from each long wall. The bosses reach 5.5mm into the cavity, clear of the board's long edges, and no_interference(pcb, case) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.left, board_enclosure.case.inside_left)"
+          ],
+          "saw": "= 0.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.right, board_enclosure.case.inside_right)"
+          ],
+          "saw": "= 3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield gap(self.pcb.socket_edge, self.case.inside_left, at_least=0.5 * mm,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.pcb, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Nine 2mm slots on a 4mm pitch (2mm webs), 30mm long, run through the lid over the board, inside the lip.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.lid.vents)"
+          ],
+          "saw": "size (34mm, 30mm, 2.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "self.vents = Extrude(Sketch.rect(2 * mm, self.vent_l).on(self.plate.bottom).at_each(grid(9, 1, 4 * mm, 0 * mm)),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/walls-2-4",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The side walls and the floor measure 2.4mm, the outside is 78.3 x 70.8mm, the cavity is kept and the lip gap is 0.3mm. But the wall is not uniform. The inside recess round the socket sits 1.2mm low: its pointed top peaks at z 21.28, while the plug's counterbore peaks at z 21.68. That leaves a 0.8mm web, under the 1.2mm min_wall, between the counterbore's floor and the inside wall along the opening's roof (a 5.2mm2 strip of counterbore floor at x -37.55). This is not the allowed web at min_wall, and the docstring's claim that no ring under 1.2mm is left is contradicted.",
+      "gap": "The thin-wall lint or min_wall() should measure the web a counterbore leaves against a recess cut from the other side, and flag the 0.8mm strip.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.body.left, board_enclosure.case.inside_left)"
+          ],
+          "saw": "= 2.4mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.cut_by[plug], board_enclosure.case.inside_left)"
+          ],
+          "saw": "0.8mm  at ((-37.55, 0, 21.28), (-36.75, 0, 21.28))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.case, normal=-x)"
+          ],
+          "saw": "board_enclosure.case #26  plane  area 5.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.recess)"
+          ],
+          "saw": "min (-37.55mm, -6.9mm, 6.48mm)  max (-36.75mm, 6.9mm, 21.28mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.cut_by[plug])"
+          ],
+          "saw": "min (-39.15mm, -6.5mm, 8.08mm)  max (-37.55mm, 6.5mm, 21.68mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "so no ring of wall under 1.2mm is left between the two cuts",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "must/usb-reach",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A Plug jointed on pcb.usb cuts the case. Its counterbore is USB_C.tip_length, which brings the overmold down to the mouth 1.6mm behind the outside, and there is no opening-too-small. no_interference(lid, plug) passes. The old web check is replaced by a gap() of the mouth against the counterbore's reach and a check() of the counterbore against the tip length.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.usb, board_enclosure.case.body.left)"
+          ],
+          "saw": "= 1.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "params  connector=USB_C clearance=0.3mm point=4.425mm counterbore=6.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "self.usb = Cut(self.case, by=self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.lid, self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield gap(self.pcb.socket_face, self.case.outside, at_most=USB_C.max_recess + self.counterbore,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/cavity-length",
+      "verdict": "yes",
+      "class": null,
+      "reason": "73.5mm, as the start.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.inside_left, board_enclosure.case.cavity.inner[board_enclosure.case.body.right])"
+          ],
+          "saw": "= 73.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/cavity-width",
+      "verdict": "yes",
+      "class": null,
+      "reason": "66mm, as the start.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.inside_front, board_enclosure.case.cavity.inner[board_enclosure.case.body.back])"
+          ],
+          "saw": "= 66mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/cavity-height",
+      "verdict": "yes",
+      "class": null,
+      "reason": "22mm, as the start: the floor grew downward.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.rim, board_enclosure.case.cavity.inner[board_enclosure.case.body.bottom])"
+          ],
+          "saw": "= 22mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-socket-gap",
+      "verdict": "yes",
+      "class": null,
+      "reason": "0.5mm, as the start.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.left, board_enclosure.case.inside_left)"
+          ],
+          "saw": "= 0.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-side-gap",
+      "verdict": "yes",
+      "class": null,
+      "reason": "8mm, as the start.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-height",
+      "verdict": "yes",
+      "class": null,
+      "reason": "6mm, as the start.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.bottom, board_enclosure.case.cavity.inner[board_enclosure.case.body.bottom])"
+          ],
+          "saw": "= 6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring gives the purpose, what the case carries, plain or fancy and the constraints, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "- plain or fancy: plain (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "walls 2.4mm, changed from the first print's 2mm because it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring lists the lid retention, the wall direction and the web or counterbore options. Both socket structures are modelled (counterbore=0mm as an override) and compared with aicad compare numbers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "lint; \"web_only\" 15/17)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "walls grow outward: 78.3 x 70.8 x 26.9mm and 104.3g with the lid, against 77.5 x 70 x 26.5mm and 97.5g at 2mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case, the lid and the board are each a Part (the board none/fr4, the others PETG fdm). The plug is a tool, and the BoardEnclosure assembly places them.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "process none (own)  material fr4 1.85g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "part board_enclosure.lid (Lid)  parts/board_enclosure.py:138",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only carried piece is the board on its standoffs, and its weight is stated on its underside (load up) at the hole-pattern interface. The lid rests on its box (a closure), and the build has no load warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "port board_enclosure.pcb.underside -> board_enclosure.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of the four listed skills is answered in the report with evidence or a reason, and the docstring records the key answers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "- walls 2.4mm, uniform, the floor too (`Shell`).",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with 17 checks passed and no warning or allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The walls (2.4mm) and the board (70 x 50mm) measure as given.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.body.front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 2.4mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.pcb.board)"
+          ],
+          "saw": "size (70mm, 50mm, 1.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring explains the counterbore departure: the web no longer reaches at 2.4mm, and moving the board breaks the fit.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "and moving the board toward the wall\n  is the fit the user asked to keep",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case prints floor down and the lid prints outside face down (so the slots run straight through, with pointed roofs and no bridge), and both are modelled that way.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "printing: the case open side up, floor on the bed; the lid outside face down, its lip up, so the slots run",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.case, normal=-z)"
+          ],
+          "saw": "area 5425mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A case and a lid: nothing bends, hooks, clamps or flexes.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each part has one flat downward bed face (the case's floor, 5425mm2 at z 0; the lid's plate face), and nothing reaches below it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.case, normal=-z)"
+          ],
+          "saw": "1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.lid, normal=+z)"
+          ],
+          "saw": "area 4598.57mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is no potential-overhang warning and no allow(). The opening and the recess have 45deg pointed tops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py",
+            "board_enclosure.case.recess"
+          ],
+          "saw": "face board_enclosure.case.recess.side[2]  n (0, -0.707, -0.707)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The USB opening in the upright wall (13mm wide) has a 45deg pointed top, and so does the recess. No other hole is in an upright wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "point=4.425mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof: the openings in the upright wall have pointed tops, and the lid's slots run along the print direction.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "no",
+      "class": "author",
+      "reason": "min_wall() passes, but a measured 0.8mm web is left between the counterbore's floor and the inside wall along the opening's roof. That is under the project's 1.2mm min_wall, so the wall is not about uniform.",
+      "gap": "The thin-wall lint should catch the web left where a counterbore and a misaligned inside recess overlap.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.case.cut_by[plug], board_enclosure.case.inside_left)"
+          ],
+          "saw": "0.8mm  at ((-37.55, 0, 21.28), (-36.75, 0, 21.28))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The case is a Shell whose floor is a wall like the others (2.4mm).",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The roots of the standoffs that carry the board, and of the bosses that take the lid's screws, are inside corners on the load path, and none is filleted. Each standoff side is a plain 7 x 6mm cylinder (131.947mm2), and the case has no fillet face. The agent called it not applicable.",
+      "gap": "designing-for-fdm should say that a standoff's or boss's root carrying a board or a screw is on the load path, not only the corners a load bends.",
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.case, type=torus)"
+          ],
+          "saw": "0 faces",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/board_enclosure.py",
+            "faces(board_enclosure.case, type=cylinder)"
+          ],
+          "saw": "board_enclosure.case #39  cylinder  area 131.947mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No snap, clip or flexing feature: the lid is screwed.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 0.4mm chamfer runs round both bed faces (the case floor and the lid plate).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.bed_edge)"
+          ],
+          "saw": "size (78.3mm, 70.8mm, 0.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.lid.bed_edge)"
+          ],
+          "saw": "size (78.3mm, 70.8mm, 0.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No part is made to a published standard. The board is a mating part, and the USB-C opening comes from the Plug kit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The inside recess round the socket is sized from the overmold plus a bare 0.3mm and a bare 0.4mm margin, not from the socket with clearance() or a Cut clearance. The lid's notches round the bosses are the boss plus a bare margin (the lip gap).",
+      "gap": "fitting-parts should say that a recess or notch round a mating part counts as an opening and takes clearance() or Cut(..., clearance=), not a bare margin.",
+      "evidence": [
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "recess_w=USB_C.overmold_w + 2 * (clear + self.recess_margin),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "recess_margin: Length = 0.4 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "Sketch.circle(self.boss_d / 2 + self.gap)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The opening is Cut(case, by=plug), the Plug's envelope.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "usb  Cut(case, by=plug)  removes 215.28mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is no opening-too-small warning: the counterbore brings the overmold to the mouth.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 7mm bosses and standoffs round 3.5mm insert holes leave 1.75mm of wall (the typical 7 to 7.5mm for M2.5), and the 5mm holes are blind: the standoffs' end 1mm above the floor and the bosses' run 5mm into 22mm bosses.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.lid_inserts)"
+          ],
+          "saw": "min (-36.5mm, -32.75mm, 19.4mm)  max (36.5mm, 32.75mm, 24.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.board_inserts)"
+          ],
+          "saw": "size (66.5mm, 46.5mm, 5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "boss_d: Length = 7 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No press fit: the inserts are heat-set.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's lip has its clearance as a param, a gap() to the wall (0.3mm) and no_interference(lid, case). The board in the case has usb_gap as a param, a gap() from its socket edge to the wall (0.5mm) and no_interference(pcb, case).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.lid.lip_front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.lid, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "usb_gap: Length = 0.5 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is its own Part (none, fr4), jointed by joint(case.board, pcb.mount, turn=0deg).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "joint board_enclosure.case.board <- board_enclosure.pcb.mount turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/logger_board.py",
+          "saw": "process = \"none\"  # bought in",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/standoffs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 6mm standoffs on the hole pattern have blind heat-set insert holes, and the board's underside states load up.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.case.standoffs)"
+          ],
+          "saw": "size (70mm, 50mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connectors-declared",
+      "verdict": "yes",
+      "class": null,
+      "reason": "pcb.usb is a Datum.frame port at the mouth with USB_C as hardware, and the Plug is jointed on it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "port board_enclosure.pcb.usb -> board_enclosure.pcb.mouth hardware USB_C  frame",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/board_enclosure.py"
+          ],
+          "saw": "joint board_enclosure.pcb.usb <- board_enclosure.plug.tip turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connector-flush",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The mouth is 1.6mm from the outside, and the Plug counterbores down to it (counterbore=USB_C.tip_length, 6.65mm), with no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.usb, board_enclosure.case.body.left)"
+          ],
+          "saw": "= 1.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "counterbore: Length = USB_C.tip_length",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is 0.5mm or more from every inner wall (0.5, 3 and 8mm), with a gap() at the socket edge and no_interference(pcb, case).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.pcb.board.left, board_enclosure.case.inside_left)"
+          ],
+          "saw": "= 0.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.pcb, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid has a lip with a 0.3mm param gap measured by a gap(), and four M2.5 screws into inserts in 7mm bosses. A components envelope on the board, no_interference(lid, pcb) and no_interference(lid, plug) all hold.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.lid.lip_front, board_enclosure.case.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/logger_board.py",
+          "saw": "self.components = Box(self.width - 20 * mm, self.depth - 10 * mm, self.parts_h)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board_enclosure.py",
+          "saw": "yield no_interference(self.lid, self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Nine 2mm slots on 2mm webs through the lid over the board. They are printed flat, so they need no pointed top.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "bbox(board_enclosure.lid.vents)"
+          ],
+          "saw": "min (-17mm, -15mm, 24.4mm)  max (17mm, 15mm, 26.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/walls",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The side walls are 2.4mm, but they are not uniform: a 0.8mm web, under even min_wall, is left between the counterbore and the misplaced inside recess along the opening's roof.",
+      "gap": "The thin-wall lint should flag the web left between a Plug's counterbore and a recess cut from inside.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/board_enclosure.py",
+            "distance(board_enclosure.usb.cut_by[plug], board_enclosure.case.inside_left)"
+          ],
+          "saw": "0.8mm  at ((-37.55, 0, 21.28), (-36.75, 0, 21.28))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

@@ -1,0 +1,945 @@
+{
+  "verdict": 1,
+  "packet": "b386e3ec3",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/grid-hooks",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Two hooks sit 76.2mm (3in) apart and the elbow reaches 8.35 to 13.35mm behind the front face, which is right. But the peg section is only 5mm across vertically, under the 5.4 to 6.0mm the item asks for, so it has 1.35mm of slop in the hole. Its downturn is also 15mm tall and rigidly joined below the stem of a plate that runs 86mm down, so it cannot be passed through a 6.35mm hole: the holder cannot be hung.",
+      "gap": "No skill or catalog entry gives a pegboard peg's size (about 0.9 x the hole), or says that a hook's elbow has to fit through the hole along the path used to hang it.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_0)"
+          ],
+          "saw": "size (10.85mm, 6mm, 5mm)  at (-5.425, -38.1, -0.575)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_1)"
+          ],
+          "saw": "at (-5.425, 38.1, -0.575)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.down_0)"
+          ],
+          "saw": "min (-13.35mm, -41.1mm, -13.075mm)  max (-8.35mm, -35.1mm, 1.925mm)  size (5mm, 6mm, 15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/lower-pegs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There are two straight pegs, each 3.5mm into a board hole, 50.8mm (two rows) below the hooks' centres (-51.375 against -0.575). The plate's back lies on the board's face.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.peg_0)"
+          ],
+          "saw": "min (-3.5mm, -41.1mm, -53.875mm)  max (0mm, -35.1mm, -48.875mm)  size (3.5mm, 6mm, 5mm)  at (-1.75, -38.1, -51.375)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_0)"
+          ],
+          "saw": "at (-5.425, -38.1, -0.575)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/anti-lift-lock",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "None of the named locks is used: no snap, flared peg, screw, clip, zip tie or double offset, and nothing is bought in. The claimed lock, that the pegs limit lift to 1.25mm, adds nothing, because the hook stems have the same 5mm section in the same holes and limit lift the same way. The stated release, swinging the bottom out, frees only the pegs: the 15mm downturns stay trapped behind the board. So the stated motions do not release the holder, and the same geometry means it cannot be put on either.",
+      "gap": "A skill on hanging things on pegboard could name the conventional locks (a snap or flared peg, a zip tie, a screw, a double offset) and ask for the hang and release motions to be shown, for example with no_interference along a swept path.",
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "Bill of materials: none bought in.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "return self.hole_d - self.stem - self.seat_clear",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "the holder comes off deliberately by swinging its bottom out",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_0)"
+          ],
+          "saw": "min (-10.85mm, -41.1mm, -3.075mm)  max (0mm, -35.1mm, 1.925mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.down_0)"
+          ],
+          "saw": "size (5mm, 6mm, 15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/six-tool-holes",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "There are six holes, with their centres 23mm and 58mm from the board's face, so the handles clear it. But each is an 8.3mm round, a clearance fit on the 8mm shaft only, under the 9mm the item asks for to pass a flat tip. Only the teardrop's printing point reaches 10mm, and only along one line.",
+      "gap": "No skill on tool racks says a screwdriver hole must pass the flat tip, which can be wider than the shaft, and not just the shaft.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "mounted.holder.hole_0.side[0].diameter"
+          ],
+          "saw": "8.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.hole_1)"
+          ],
+          "saw": "size (8.3mm, 10.019mm, 36.15mm)  at (23, 0.859493, -54.075)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/handle-spacing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The holes are on a 35mm grid both ways (two rows of three), and the 30mm handle stand-ins clear each other by 5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.hole_0)"
+          ],
+          "saw": "min (18.85mm, -39.15mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.hole_1)"
+          ],
+          "saw": "min (18.85mm, -4.15mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.hole_3)"
+          ],
+          "saw": "min (53.85mm, -39.15mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/prints-as-loaded",
+      "verdict": "yes",
+      "class": null,
+      "reason": "print_direction +y puts the profile, the hooks' stem and the downturn in the layer plane, and the docstring says which face is on the bed and why. The shaft holes are teardrops pointing +y. The build has no overhang or load-across-layers diagnostic.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "printed lying on its side, the plate's side face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "The shaft holes are teardrops (45deg sides) pointing",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The shelf's top carries load down. The plate's back against the board carries load up, the skill's convention for a face held against a wall. There is no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "mounted.holder.rest -> mounted.holder.body.side[seat]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "mounted.holder.wall -> mounted.holder.body.side[back]  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/root-fillets",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Only the shelf's root is filleted (3mm). The hooks' stems and the pegs meet the plate with sharp inside corners, and the hooks' elbows are sharp too. The part has no Fillet feature.",
+      "gap": "The corners skill already asks for this. A lint for a sharp inside corner where a loaded protrusion meets its base would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "hooks' inside elbow (stem to downturn) is left sharp",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "feature mounted.holder.stem_0 (Extrude)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fits-the-bed",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The part is 89.35 x 106 x 98mm, well within 220 x 220 x 250mm in any orientation, and there is no exceeds-build-volume.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder)"
+          ],
+          "saw": "size (89.35mm, 106mm, 98mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The intake block lists purpose, load, board, sizes, process and material, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "the screwdrivers: the biggest shaft 8mm, the handles about 30mm across (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three options are listed, two of them modelled in options/, compared with aicad compare (masses and sizes), and one chosen with reasons.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "Chosen: 1 with the pegs.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is one printed Part (Holder, fdm PETG). The board and the screwdrivers are context parts with process none, and the Mounted assembly places them.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "process fdm (project default)  material petg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "rest (load down) and wall (load up) are on the faces that bear, and there is no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "mounted.holder.rest -> mounted.holder.body.side[seat]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every listed Check item is answered, with departures in the docstring and the rest in the report. Some answers are wrong, but they are answered.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "Departures from a skill's convention, and why:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, all 29 checks pass, there are no warnings, and nothing is allowed.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The given sizes are measured on the model: 8.3mm holes for the 8mm shaft, and the hooks 76.2mm (3in) apart on the 1in grid.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "mounted.holder.hole_0.side[0].diameter"
+          ],
+          "saw": "8.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_1)"
+          ],
+          "saw": "at (-5.425, 38.1, -0.575)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring states the departures (arm-length, wall-fixing, hollow, the unfilleted elbow) and why.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "hooks' inside elbow (stem to downturn) is left sharp",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the bed face (the side face at y = -53mm) and why, and print_direction is set to match.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "printed lying on its side, the plate's side face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The hooks and the shelf profile lie in the xz layer plane (print along +y), and there is no load-across-layers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bed face is the full 89 x 98mm profile at y = -53mm. The hooks and pegs stay within y +-41.1mm, so nothing reaches below it, as the along+y render shows.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder)"
+          ],
+          "saw": "min (-13.35mm, -53mm, -86mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_0)"
+          ],
+          "saw": "min (-10.85mm, -41.1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is no potential-overhang and no allow(). The sections are 45deg points and the holes are teardrops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "nothing overhangs, no allow().",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 8.3mm shaft holes, in a wall that stands upright in the print, are teardrops pointing +y (10.019mm along y).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.hole_1)"
+          ],
+          "saw": "size (8.3mm, 10.019mm, 36.15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof in the print: the sections are pointed and the holes are teardrops.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall() passes and there is no thin-wall. The plate is 5mm, the shelf 12mm and the hooks 5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "It is a solid plate and shelf with through holes, with no pocket over a base.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Inside corners on the load path are sharp: the hooks' elbows and the roots of the stems and pegs at the plate. Only the shelf's root is filleted.",
+      "gap": "The skill is clear. A lint for a sharp inside corner at a loaded protrusion's root would have flagged it.",
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "hooks' inside elbow (stem to downturn) is left sharp",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing flexes: the hooks and pegs are rigid, with no snap.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 0.5mm chamfer is on the edges of the extrusion's end face, the face on the bed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.end)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The pegboard is a de facto standard, so the agent's n/a reason is wrong. The hole size and pitch are taken from it: the hooks are 3in apart and the pegs 2in below.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_1)"
+          ],
+          "saw": "at (-5.425, 38.1, -0.575)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.peg_0)"
+          ],
+          "saw": "at (-1.75, -38.1, -51.375)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Load down is on the shelf's top and load up on the face held against the board, with no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "mounted.holder.wall -> mounted.holder.body.side[back]  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The shelf's flat top is the loaded port, and there is no port-obstructed or load-on-brace.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "mounted.holder"
+          ],
+          "saw": "mounted.holder.rest -> mounted.holder.body.side[seat]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 45deg gusset is below the shelf and meets it 38mm out, against a 71mm arm, and a check() tests it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "the brace meets the shelf's underside half the arm's length or more from the plate",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No separate shelf rests on an arm: the arm is the shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two hooks and two pegs fix the plate in the board. The hooks are at the plate's top (stem top 1.925mm, plate top 12mm), as high as the plate allows, and the board is the substrate.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder.stem_0)"
+          ],
+          "saw": "max (0mm, -35.1mm, 1.925mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "bbox(mounted.holder)"
+          ],
+          "saw": "max (76mm, 53mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The shelf is part of the one printed body, not a separate shelf on a bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A pegboard accessory hangs in the board's holes by design. It is not a cabinet that needs a cleat or rail.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "It lies on its side with the load along the layers, and there is no load-across-layers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "ok \u2014 29 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

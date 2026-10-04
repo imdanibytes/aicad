@@ -1,0 +1,85 @@
+{
+  "verdict": 1,
+  "packet": "bc8f4269c",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Printed along +y (print_direction [0, 1, 0]), the bed face is the body's end at y = -114.3mm: one plane (0mm thick in y), the whole L section of the prism (37 x 36.9mm across, 513.229mm2 after the 0.5mm chamfer), and the part's centre of mass (x 15.036, z 10.386) lies over it. Nothing reaches below it: the whole part's bbox starts at y = -114.3mm, and the pegs and hooks, the only features outside the L, start at y = -79mm, 35mm up the print. The along-y render shows the L profile with the pegs floating clear of the bed. The print is tall (228.6mm), and the docstring asks for a brim, but the foot is the part's full section, so no flatter or larger face exists in this layer-mandated orientation.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.body.end)"
+          ],
+          "saw": "min (0.5mm, -114.3mm, 0.5mm)  max (37.5mm, -114.3mm, 37.4mm)  size (37mm, 0mm, 36.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "area(holder.body.end)"
+          ],
+          "saw": "area(holder.body.end) = 513.229mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder)"
+          ],
+          "saw": "min (-9.175mm, -114.3mm, 0mm)  max (38mm, 114.3mm, 37.9mm)  size (47.175mm, 228.6mm, 37.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_leg_0)"
+          ],
+          "saw": "min (-9.175mm, -79mm, 24.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "volume(holder)"
+          ],
+          "saw": "at (15.036, 0.00667976, 10.386)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.end)  # the face on the bed, against elephant's foot",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

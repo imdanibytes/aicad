@@ -13,7 +13,7 @@ from pathlib import Path
 
 from evals import scoring
 from evals.model import RUNS, Manifest
-from evals.report import BARS
+from evals.report import BARS, read_acceptance
 from evals.tasks import load_set
 
 BAR = BARS / "m3a.json"
@@ -225,22 +225,29 @@ def test_every_verdict_file_has_evidence_that_carries_reran():
 
 # -- agreement --------------------------------------------------------------------------------------------
 
-def test_agreement_in_results_json_passes():
+def test_agreement_in_results_json_passes_or_was_accepted():
     ag = results()["agreement"]
     assert ag["double_scored"] >= 6, (
         f"agreement compares {ag['double_scored']} double-scored sessions, fewer than the 6 sampled")
+    accepted = read_acceptance(run_dir())
+    if accepted is not None:  # the user's recorded decision (accept-agreement): it must match the run as it stands
+        assert not ag["passes"] and accepted["failing"] == ag["failing"] and accepted["reason"].strip(), (
+            f"the recorded acceptance {accepted['failing']} no longer matches the failing items {ag['failing']}")
+        return
     assert ag["passes"], (
         f"the scorers' agreement does not pass: failing {ag['failing']}, overall {ag['overall']}, "
         f"kinds {ag['kinds']} (spec 8.3 needs 80% per item, per kind and overall: fix evals/briefs/scorer.md "
         f"and re-score the sample)")
 
 
-def test_agreement_recomputed_from_the_verdict_files_passes():
+def test_agreement_recomputed_from_the_verdict_files_passes_or_was_accepted():
     m = manifest()
     pairs = scoring.double_scored(m, run_dir())
     assert len(pairs) >= 6, f"only {len(pairs)} sessions have both a primary and a second verdict file, not 6"
     found = scoring.agreement(pairs)
-    assert found.passes, (f"agreement recomputed from the verdict files does not pass: failing {found.failing()}, "
+    accepted = read_acceptance(run_dir())
+    assert found.passes or (accepted is not None and accepted["failing"] == found.failing()), (
+        f"agreement recomputed from the verdict files does not pass: failing {found.failing()}, "
                           f"overall {found.overall}")
     ag = results()["agreement"]
     assert list(found.overall) == ag["overall"], (

@@ -750,6 +750,28 @@ def test_freeze_writes_the_bar_and_refuses_without_agreement(sandbox, tmp_path, 
     assert not (tmp_path / "bars" / "other.json").exists()
 
 
+def test_an_accepted_agreement_lets_worst_and_freeze_go_on_and_the_bar_records_it(sandbox, tmp_path, capsys):
+    assert cli.main(["accept-agreement", "--run", BASELINE, "--reason", "it passes"]) == 1  # nothing to accept
+    break_agreement(sandbox)
+    assert cli.main(["accept-agreement", "--run", BASELINE, "--reason", "  "]) == 1  # a reason is needed
+    assert cli.main(["accept-agreement", "--run", BASELINE, "--reason", "the user's call"]) == 0
+    capsys.readouterr()
+    assert cli.main(["worst", "--run", BASELINE]) == 0
+    assert cli.main(["freeze", "--run", BASELINE, "--as", "m3a"]) == 0
+    bar = json.loads((tmp_path / "bars" / "m3a.json").read_text())
+    assert bar["agreement"]["passes"] is False and bar["agreement"]["accepted"] == "the user's call"
+    assert bar["agreement"]["failing"]
+
+
+def test_an_acceptance_is_void_once_the_failing_items_change(sandbox, capsys):
+    break_agreement(sandbox)
+    assert cli.main(["accept-agreement", "--run", BASELINE, "--reason", "the user's call"]) == 0
+    edit_json(sandbox / BASELINE / report.ACCEPTANCE, lambda d: d.update(failing=["check/other/item"]))
+    capsys.readouterr()
+    assert cli.main(["worst", "--run", BASELINE]) == 1
+    assert "accept again" in capsys.readouterr().err
+
+
 def test_a_command_on_an_unknown_run_exits_1(sandbox, capsys):
     for command in ("metrics", "report", "worst"):
         assert cli.main([command, "--run", "nope"]) == 1
@@ -761,3 +783,10 @@ def test_the_parser_knows_the_new_commands():
     assert parser.parse_args(["worst", "--run", "r"]).n == 6
     assert parser.parse_args(["report", "--run", "r", "--against", "b"]).against == "b"
     assert parser.parse_args(["freeze", "--run", "r", "--as", "m3a"]).name == "m3a"
+
+
+def test_the_report_says_an_accepted_agreement_and_its_reason(sandbox, capsys):
+    break_agreement(sandbox)
+    assert cli.main(["accept-agreement", "--run", BASELINE, "--reason", "the user's call"]) == 0
+    text = report_text(results(BASELINE, sandbox))
+    assert "ACCEPTED by the user" in text and "The user's reason: the user's call" in text

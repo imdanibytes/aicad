@@ -344,7 +344,39 @@ def _agreement(manifest: Manifest, rd: Path) -> dict:
     found = scoring.agreement(pairs)
     return {"passes": found.passes, "failing": found.failing(), "overall": list(found.overall),
             "kinds": {k: list(v) for k, v in found.kinds.items()},
-            "items": {k: list(v) for k, v in found.items.items()}, "double_scored": len(pairs)}
+            "items": {k: list(v) for k, v in found.items.items()}, "double_scored": len(pairs),
+            "accepted": read_acceptance(rd)}
+
+
+ACCEPTANCE = "agreement-accepted.json"
+
+
+def read_acceptance(run_dir: Path) -> dict | None:
+    """The user's recorded acceptance of a failed agreement (`accept-agreement`), or None."""
+    path = Path(run_dir) / ACCEPTANCE
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise HarnessError(f"{path}: not JSON ({error})") from None
+
+
+def accept_agreement(results: dict, run_dir: Path, reason: str) -> Path:
+    """Record that the user accepts this run's failed agreement as it stands (its failing items and figures), with
+    their reason. The acceptance holds only while the failing items are the same: a re-score that changes them
+    voids it. Refused when the agreement passes or nothing was compared."""
+    ag = results["agreement"]
+    if ag["passes"]:
+        raise HarnessError(f"{results['run']}: the agreement passes; there is nothing to accept")
+    if not ag["double_scored"]:
+        raise HarnessError(f"{results['run']}: nothing was compared (no double-scored session is scored)")
+    if not reason.strip():
+        raise HarnessError("an acceptance needs the user's reason")
+    path = Path(run_dir) / ACCEPTANCE
+    write_text(path, json.dumps({"failing": ag["failing"], "overall": ag["overall"], "kinds": ag["kinds"],
+                                 "reason": reason.strip()}, indent=2) + "\n")
+    return path
 
 
 def results_for(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR) -> dict:
@@ -394,7 +426,17 @@ def _agreement_problem(results: dict) -> str | None:
         return None
     if not ag["double_scored"]:
         return "nothing was compared: no double-scored session is scored"
-    return f"short of 80% on {', '.join(ag['failing'])}"
+    accepted = ag.get("accepted")
+    if accepted and accepted.get("failing") == ag["failing"]:
+        return None
+    stale = " (an acceptance is recorded for other failing items: accept again)" if accepted else ""
+    return f"short of 80% on {', '.join(ag['failing'])}{stale}"
+
+
+def agreement_accepted(results: dict) -> bool:
+    """The agreement failed and the user accepted it as it stands."""
+    ag = results["agreement"]
+    return not ag["passes"] and bool(ag["double_scored"]) and _agreement_problem(results) is None
 
 
 def require_baseline_ready(results: dict, doing: str) -> None:
@@ -532,6 +574,11 @@ def _agreement_lines(results: dict) -> list[str]:
         return [f"Agreement: passes. {agreed} of {total} verdicts agree ({agreed / total:.0%}) over "
                 f"{_plural(ag['double_scored'], 'double-scored session')}; must-haves and keeps {must[0]} of "
                 f"{must[1]}, Check items {check[0]} of {check[1]}."]
+    if agreement_accepted(results):
+        agreed, total = ag["overall"]
+        return [f"Agreement: does not pass, ACCEPTED by the user. {agreed} of {total} verdicts agree "
+                f"({agreed / total:.0%}); short of 80% on {', '.join(ag['failing'])}.",
+                f"The user's reason: {ag['accepted']['reason']}"]
     if results["arm"] == "baseline":
         then = ("No arm may run from this baseline until the scorer brief is fixed and the sample re-scored "
                 "(spec §8.3: at least 80% per item, per kind and overall).")
@@ -684,8 +731,8 @@ def report_text(results: dict, against: dict | None = None, *, found: dict | Non
 
 def freeze(results: dict, name: str, bars: Path = BARS) -> Path:
     """Write `<bars>/<name>.json`, the bar M3a's breaking change must not regress (spec §7.4): the baseline's
-    tasks and scores. Only a finished baseline whose agreement passed can be frozen, and a frozen bar is not
-    overwritten."""
+    tasks and scores. Only a finished baseline whose agreement passed, or was accepted (`accept-agreement`), can
+    be frozen; an accepted bar records the failing items and the reason. A frozen bar is not overwritten."""
     if not _BAR_NAME.fullmatch(name or ""):
         raise HarnessError(f"{name!r}: a bar's name is lower-case letters, digits, '-' and '_' (it names a file)")
     if results["arm"] != "baseline":
@@ -699,5 +746,9 @@ def freeze(results: dict, name: str, bars: Path = BARS) -> Path:
            "tasks": {k: {"sessions": t["sessions"], "successes": t["successes"], "must_met": t["must_met"],
                          "must_total": t["must_total"]} for k, t in results["tasks"].items()},
            "headline": results["headline"]}
+    ag = results["agreement"]
+    if not ag["passes"]:
+        bar["agreement"] = {"passes": False, "failing": ag["failing"], "overall": ag["overall"],
+                            "accepted": ag["accepted"]["reason"]}
     write_text(path, json.dumps(bar, indent=2, allow_nan=False) + "\n")
     return path

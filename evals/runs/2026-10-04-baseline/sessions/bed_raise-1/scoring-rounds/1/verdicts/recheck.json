@@ -1,0 +1,38 @@
+{
+  "verdict": 1,
+  "packet": "bc54abd91",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build of parts/platform_bed.py is ok with all 36 checks passing; it prints no warning, error or deprecated diagnostic, and the part file holds no allow() call, so there is no warning to fix or allow. aicad test also passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/platform_bed.py"
+          ],
+          "saw": "ok \u2014 36 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/platform_bed.py ok \u2014 36 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

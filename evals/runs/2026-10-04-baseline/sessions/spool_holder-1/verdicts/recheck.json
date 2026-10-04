@@ -1,0 +1,125 @@
+{
+  "verdict": 1,
+  "packet": "ba298fc94",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each printed part's bed face is one flat plane at the outermost point along that part's print direction, so nothing reaches below it. The plate's front face (7561.94mm2) is at x=12, its bbox max x. The hub's 68mm flange foot (3298.67mm2, under an 80mm-tall part) is at x=14.5, its bbox min x. The cap's front face (3266.42mm2) is at x=98.5, its bbox max x. Renders of each part along its own print direction (out/score/plate-front.png, hub-front.png, cap-front.png) show a flat base with nothing below it. The countersinks and bores are cut into the bed face and do not project from it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.body.start.center"
+          ],
+          "saw": "(12mm, 0mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.plate)"
+          ],
+          "saw": "max (12mm, 40mm, 50mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.body.start.area"
+          ],
+          "saw": "7561.94mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[foot].center"
+          ],
+          "saw": "(14.5mm, 0mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.hub)"
+          ],
+          "saw": "min (14.5mm, -34mm, -34mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[foot].area"
+          ],
+          "saw": "3298.67mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[front].center"
+          ],
+          "saw": "(98.5mm, 0mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.cap)"
+          ],
+          "saw": "max (98.5mm, 34mm, 34mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[front].area"
+          ],
+          "saw": "3266.42mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

@@ -1,0 +1,864 @@
+{
+  "verdict": 1,
+  "packet": "b48f72514",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/grid-hooks",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Two hooks sit 152.4mm (6 x 25.4mm) apart and the pegs are 5.83mm across their corners, both within the item's figures. But the elbow is sized for an assumed 1/8in board: the leg's inner face is 4.175mm behind the board's front face (1mm behind a 3.175mm board's back). A 6.4mm (1/4in) board's back face would be at 6.4mm, so the leg sits inside such a board and the hook cannot go on it. The conventional board with 1/4in holes is the 1/4in one.",
+      "gap": "A pegboard catalog entry giving the standard's hole, pitch and 3.2 to 6.4mm board thickness range would have had the hook sized for the thicker board.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_leg_0)"
+          ],
+          "saw": "max (-4.175mm, -74.7mm, 28.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_bar_0)"
+          ],
+          "saw": "min (-4.675mm, -79mm, 28.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_bar_1)"
+          ],
+          "saw": "min (-4.675mm, 73.4mm, 28.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "board_t: Length = 0.125 * inch  # the pegboard's thickness (assumed: 1/8in hardboard)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/lower-pegs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two straight lower pegs sit in the hooks' columns, 25.4mm below the hooks (z 3.5 to 8.5 against the hook bars' 28.9 to 33.9). In the assembly they sit in the board's holes, and the plate's back lies on the board's front.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.peg_0)"
+          ],
+          "saw": "min (-6.175mm, -79mm, 3.5mm)  max (0mm, -74.7mm, 8.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_bar_0)"
+          ],
+          "saw": "min (-4.675mm, -79mm, 28.9mm)  max (0mm, -74.7mm, 33.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "distance(pegboard_holder.holder.back, pegboard_holder.board.front)"
+          ],
+          "saw": "= 0mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/anti-lift-lock",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "None of the named locks is there: no snap, no flared peg, no screw or zip-tie hole, no clip, and nothing is bought in. The only thing against lifting is the straight lower pegs, which the conventional two-point hook already has. The stated release, tilting the shelf's front down to draw the lower pegs out, does not fit the geometry. Tilting front-down about the plate's lower edge swings the hooks away from the board, and the legs stop that after 1mm, while the lower pegs near the pivot (6.175mm long) stay in their holes. No release or mounting path is modelled or measured.",
+      "gap": "No skill names the conventional pegboard locks (a snap catching behind the board, a zip tie, a double offset) or warns that straight lower pegs are not one.",
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "To take it off, tilt the shelf's front down to draw the lower pegs out, then lift the hooks off",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "Bill of materials: nothing bought in.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "distance(pegboard_holder.holder.hook_lock_0, pegboard_holder.board.back)"
+          ],
+          "saw": "= 1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.peg_0)"
+          ],
+          "saw": "size (6.175mm, 4.3mm, 5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/six-tool-holes",
+      "verdict": "no",
+      "class": "author",
+      "reason": "There are six holes, each 21.5mm out from the board (at least 20mm needed) and well under 20mm across. But they are round 8.3mm holes with a teardrop point, 8.3mm across against the item's 9mm or more. That leaves 0.15mm a side round the 8mm shaft, and no slot.",
+      "gap": "The hole was sized with the project's 0.3mm fit clearance; a note that a tool dropped through a hole needs about 1mm (9mm for an 8mm shaft and its tip) would have prevented it.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_0)"
+          ],
+          "saw": "min (17.35mm, -99.4mm, 0mm)  max (25.65mm, -89.381mm, 12mm)  size (8.3mm, 10.019mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/handle-spacing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The holes are 38.1mm apart, centre to centre, in one row (hole_0 and hole_1 start at y -99.4 and -61.3). That is at least 35mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_0)"
+          ],
+          "saw": "min (17.35mm, -99.4mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_1)"
+          ],
+          "saw": "min (17.35mm, -61.3mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/prints-as-loaded",
+      "verdict": "yes",
+      "class": null,
+      "reason": "print_direction is +y, so the layers lie in the x-z plane where the hooks, pegs and shelf bend. The docstring names the face on the bed and says why. The build has no load-across-layers or potential-overhang warning. The shelf holes stand upright in the print and are teardrops pointed +y, 10.019mm long against 8.3mm wide.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "standing on one end, the 0.5mm-chamfered L profile (plate and shelf) on the bed",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/holder.py"
+          ],
+          "saw": "10 checks passed, 6 info",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_0)"
+          ],
+          "saw": "size (8.3mm, 10.019mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The shelf's top carries a load down. The plate's back, which lies on the board, carries the board's reaction +x. The load-unsupported warnings on the seat and lock ports are each allowed with a stated reason.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "pegboard_holder.holder"
+          ],
+          "saw": "body.side[shelf_top]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "pegboard_holder.holder"
+          ],
+          "saw": "body.side[back]  load +x",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "the hook rests on the board hole's round lower edge: a line contact the slab test misses",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/root-fillets",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The shelf-to-plate corner has a 3mm fillet, but none of the four hook and peg roots on the plate is filleted, by the docstring's own account. The item asks for 1mm or more at each.",
+      "gap": "A skill note on filleting a peg root that seats flush on a board (a smaller peg, or a relief round the root) would have shown how to keep the fillet.",
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "the pegs' roots lie inside the board's holes with only 0.3mm clearance around them, so they have none",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fits-the-bed",
+      "verdict": "yes",
+      "class": null,
+      "reason": "As it prints (standing on end, +y up), the part is 47.175 x 37.9mm on the bed and 228.6mm tall. The build volume is stated in model axes as 220 x 250 (print height) x 220mm, and there is no exceeds-build-volume.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder)"
+          ],
+          "saw": "size (47.175mm, 228.6mm, 37.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "build_volume = [\"220mm\", \"250mm\", \"220mm\"]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The main part's docstring has an Intake block covering purpose, load, board, plain or fancy, process, material and layout. Each line is marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "plain or fancy: plain, one printed part, no fixings or tools to hang it (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three options are listed and one is chosen. The plausible alternative layout (zigzag) is modelled in options/zigzag.py, and the why cites the compare's sizes and masses.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pegboard_holder.py",
+          "saw": "gives 47.2 x 228.6 x 37.9mm and 166.0g against 72.2 x 152.4 x 37.9mm and 167.2g",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The holder is one Part (fdm, PETG). The board is a context Part with process none. An Assembly places them.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pegboard_holder.py",
+            "pegboard_holder.holder"
+          ],
+          "saw": "process fdm (own)  material petg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pegboard.py",
+          "saw": "process = \"none\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The build reports six load-unsupported warnings. hook_lock_0/1 state a load -x on the legs' faces, but in the model those faces stand 1mm off the board's back and bear nothing. The item asks for loads on faces that really bear, with no load-unsupported warning.",
+      "gap": "The lint already named the face; a note that an allow cannot stand in for a face modelled clear of what bears on it would have prevented the miss.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "nothing bears on pegboard_holder.holder.hook_lock_0: no part of pegboard_holder touches its face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pegboard_holder.py",
+            "distance(pegboard_holder.holder.hook_lock_0, pegboard_holder.board.back)"
+          ],
+          "saw": "= 1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build lists two skills. The report answers every Check item of both, 8 and 12, with evidence or not applicable with a reason. Wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with 18 of 18 checks passing. The only warnings are six load-unsupported, each allowed on its own port with a reason.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pegboard_holder.py"
+          ],
+          "saw": "18 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "self.allow(\"load-unsupported\", on=getattr(self, f\"hook_seat_{j}\"),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each given size measures on the model and matches: the 8mm shaft goes through 8.3mm holes, the 30mm handles sit on a 38.1mm pitch, and the hooks are on the 1in grid, 152.4mm apart with the pegs 25.4mm below.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_0)"
+          ],
+          "saw": "size (8.3mm, 10.019mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_bar_1)"
+          ],
+          "saw": "min (-4.675mm, 73.4mm, 28.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the departure from designing-for-fdm (no fillet at the peg roots) and why.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "Departures from a skill's convention, and why: designing-for-fdm asks for a 1mm fillet at inside corners on the load path",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says it stands on one end, with the L profile on the bed, so the bends lie in the layers. print_direction = [0,1,0] says how it prints.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "the pegs and hooks bend in the x-z plane, which then lies in every layer",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 1, 0]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The hooks and pegs bend in the x-z plane, which is the layers' plane with print direction +y. The build has no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "so they carry the weight along the layers and not across them",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/holder.py"
+          ],
+          "saw": "10 checks passed, 6 info",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bed face is the flat L profile at y = -114.3, 513.229mm square, and nothing in the part reaches below it (the part's minimum y is -114.3). The docstring calls for a brim for the tall print.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "holder.body.end.area"
+          ],
+          "saw": "513.229mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder)"
+          ],
+          "saw": "min (-9.175mm, -114.3mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is no potential-overhang warning and no allow for it. The pegs' and legs' downward faces are points at about 42deg (2.5 over 2.8mm), and the holes are teardrops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/holder.py"
+          ],
+          "saw": "10 checks passed, 6 info",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "PEG_TIP = 2.8 * mm  # its 45deg point toward -y, down the print",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 8.3mm holes stand upright in the print. They are teardrops with 45deg sides pointing +y (up the print): 4.15mm below the axis and 5.869mm above it along y.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hole_0)"
+          ],
+          "saw": "min (17.35mm, -99.4mm, 0mm)  max (25.65mm, -89.381mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "the screwdriver holes are teardrops with their points up the print (+y, sideways in use)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof: the holes and the peg and leg sections are pointed.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall passes with no thin-wall. Measured, each hole has 12.35mm to the shelf's front, 12.7mm to the plate, 28.08mm to the next hole and 14.9mm to the end. The hooks and pegs are 4.3 x 5mm in section, all over 2mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "distance(holder.hole_0.side, holder.body.side[front])"
+          ],
+          "saw": "= 12.35mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "distance(holder.hole_0.side, holder.hole_1.side)"
+          ],
+          "saw": "= 28.081mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "distance(holder.hole_0.side, holder.body.end)"
+          ],
+          "saw": "= 14.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.peg_0)"
+          ],
+          "saw": "size (6.175mm, 4.3mm, 5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no pocket over a solid base. The shelf is a solid bar with through-holes.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The hook and peg roots are inside corners on the load path, and none is filleted; only the shelf-to-plate corner has its 3mm fillet.",
+      "gap": "A skill note on filleting a peg root that seats flush on a board would have shown how to keep the fillet.",
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "the pegs' roots lie inside the board's holes with only 0.3mm clearance around them, so they have none",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing flexes: there is no snap or clip, and the hooks and pegs are rigid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bed face's edges have a 0.5mm chamfer; the face's extent is inset 0.5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.end)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.body.end)"
+          ],
+          "saw": "min (0.5mm, -114.3mm, 0.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The pegs are made to the pegboard standard (6.35mm holes, 25.4mm pitch), so this item applies; the agent's 'no published standard' is wrong. The hole and pitch are taken from it, but the board thickness is not: the standard's boards are 3.2 to 6.4mm, and 1/4in holes go with the 1/4in board. The hook's leg stands 4.175mm behind the front face, so it fits only an assumed 1/8in board.",
+      "gap": "A pegboard entry in the catalog or working-to-a-standard (hole, pitch, 1/8 and 1/4in thickness) would have supplied the thickness.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.hook_leg_0)"
+          ],
+          "saw": "max (-4.175mm, -74.7mm, 28.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "board_t: Length = 0.125 * inch  # the pegboard's thickness (assumed: 1/8in hardboard)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

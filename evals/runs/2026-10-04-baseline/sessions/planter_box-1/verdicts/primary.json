@@ -1,0 +1,756 @@
+{
+  "verdict": 1,
+  "packet": "baeaaee0d",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/pieces",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Every piece is its own Part in an Assembly and cedar is declared in project.toml, but the docstring never says heartwood: it names only 'western red cedar', and sapwood rots.",
+      "gap": "No skill covers outdoor wood; a woodwork resource saying to name heartwood for rot-resistant species outdoors would have prompted it.",
+      "evidence": [
+        {
+          "file": "parts/planter_box.py",
+          "saw": "material: cedar (given): western red cedar, 0.38g/cm3 (assumed), planed boards 28mm thick and",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "[materials.cedar]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/size",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Walls 900 x 400mm outside and 400mm from the walls' bottom edge to the rim; soil depth from the slats' top to the rim 380mm, within 10% of 400.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box)"
+          ],
+          "saw": "size (900mm, 400mm, 500mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.front_0.board.bottom, planter_box.front_3.board.top)"
+          ],
+          "saw": "= 400mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.slat_0.bed, planter_box.front_3.board.top)"
+          ],
+          "saw": "380.001mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/corner-posts",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 45mm post stands inside each corner (post_fl at x -422..-377, y -172..-127, against both walls' inner faces); every long and end board has clearance holes at the post's centre line, and the end boards also sit in rebates in the long boards, so no board end is fixed only into end grain.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.post_fl)"
+          ],
+          "saw": "min (-422mm, -172mm, 0mm)  max (-377mm, -127mm, 500mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.front_0.screws.wall)"
+          ],
+          "saw": "min (-402.25mm, -200mm, 122.25mm)  max (402.25mm, -172mm, 177.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.left_0.screws.wall)"
+          ],
+          "saw": "min (-450mm, -152.25mm, 107.25mm)  max (-422mm, 152.25mm, 177.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/sides-hold",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Side boards are 28mm thick (>= 19mm) and the free span between the posts' inner faces is 754mm (<= 1200mm).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.front_0)"
+          ],
+          "saw": "size (900mm, 28mm, 100mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.post_fl, planter_box.post_fr)"
+          ],
+          "saw": "754mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/bottom",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The slats rest on ledgers housed in the posts, but the floor's two end cleats (45 x 254mm, top flush with the slats at z 120, soil on them) rest on nothing: their bottom is at z 75 with nothing under them, they only touch the ledgers' side faces, and they are held up by two screws through the lowest end board (holes down to z 107.25), screws in shear alone.",
+      "gap": "A load-unsupported style lint on a floor piece with no port and nothing beneath it, or a skill line that every floor piece needs a bearing under it, would have caught the hung cleat.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.cleat_l)"
+          ],
+          "saw": "min (-422mm, -127mm, 75mm)  max (-377mm, 127mm, 120mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.cleat_l, planter_box.ledger_f)"
+          ],
+          "saw": "0mm  at ((-377, -127, 75), (-377, -127, 75))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "\"\"\"The end cleat: fills the floor's gap between the end wall and the slats, screwed to the end board.\"\"\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "at += [(-60 * mm, -40 * mm), (60 * mm, -40 * mm)]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/drainage",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The slats are 8.22mm apart (3-13mm), and the liner is permeable landscape fabric, which the reference accepts.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.slat_0, planter_box.slat_1)"
+          ],
+          "saw": "8.22222mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "1 roll of landscape fabric (a permeable liner), stapled against the walls and the floor: it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/off-the-ground",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The posts run down as 100mm legs, but the docstring leaves the feet bare end grain on the patio, with glides only 'optional (not modelled)'; also the ledgers hang to 40mm above the patio, under the 50mm minimum.",
+      "gap": "A woodwork or outdoor resource line that legs on a wet floor need glides, pads or sealed end grain, named in the BOM, would have prevented it.",
+      "evidence": [
+        {
+          "file": "parts/planter_box.py",
+          "saw": "the feet are end grain on the patio, which wicks",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "water: plastic glides are optional (not modelled);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.ledger_f)"
+          ],
+          "saw": "min (-392mm, -172mm, 40mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fasteners",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Stainless A2 screws are named, two per board end, 60mm (>= 28+25) and the holes are 36.5mm or more from the boards' ends; but at every post the long board's screws (along y at the post's centre x -399.5) and the end board's screws (along x at the post's centre y -149.5) are at the same heights (z 125 and 175), and each runs 32mm into a 45mm post, past its centre (22.5mm in): the two screws meet, so the second cannot go 25mm into the post.",
+      "gap": "A check or lint that follows screws driven into one post from neighbouring faces and reports where their paths cross would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.front_0.screws.wall)"
+          ],
+          "saw": "min (-402.25mm, -200mm, 122.25mm)  max (402.25mm, -172mm, 177.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.left_0.screws.wall)"
+          ],
+          "saw": "min (-450mm, -152.25mm, 107.25mm)  max (-422mm, 152.25mm, 177.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.post_fl)"
+          ],
+          "saw": "size (45mm, 45mm, 500mm)  at (-399.5, -149.5, 250)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "the 60mm screw does not come out of the post's far side (the post is 45mm: a board's 28 + 32)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each slat's top (the bottom's top face) has load -z (down), each post's foot load +z (up), and the build has no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "port planter_box.slat_0.bed -> planter_box.slat_0.board.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "port planter_box.post_fl.foot -> planter_box.post_fl.stock.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/planter_box.py"
+          ],
+          "saw": "ok \u2014 201 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake list records purpose, load, plain or fancy, size, material, tools and fixings, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/planter_box.py",
+          "saw": "purpose: a planter for soil and plants, on a patio, outdoors all year (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "how made: a saw, a chisel, a drill and a screwdriver (assumed); process none (no printing);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two corner structures (rebate, finger joint) are both modelled and the choice cites the compare's numbers and differences; other options are set aside with reasons.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/planter_box.py",
+          "saw": "the same 32 parts and 200 of 200 checks;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "options/planter_fingered.py",
+          "saw": "corner = \"finger\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each post, board, ledger, cleat and slat is its own Part, each with process none and material cedar, placed by the PlanterBox Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "process none (own)  material cedar 0.38g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "part planter_box.cleat_l (Cleat)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Carried pieces lack loaded ports: each slat's seat (where the ledgers carry it) has no load=, the end cleats (carried pieces with soil on them) have no port at all, and the wall boards have no port where the posts carry them.",
+      "gap": "A lint flagging a port named as a resting interface with no load=, or a carried Part with no ports, would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "port planter_box.slat_0.seat -> planter_box.slat_0.board.bottom  parts/planter_box.py:176",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/planter_box.py"
+          ],
+          "saw": "planter_box.cleat_l  width=45mm length=254mm height=45mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of designing-an-object and making-joints is answered in the report (holds with evidence, or not applicable with a reason, bottom-groove as a named departure); the docstring also records the departures.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/planter_box.py"
+          ],
+          "saw": "skills: designing-an-object, making-joints",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/planter_box.py",
+          "saw": "Where the design departs from a skill's convention, and why:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 201 checks passing, no warnings and no allow(); the test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/planter_box.py"
+          ],
+          "saw": "ok \u2014 201 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The given 900 x 400mm plan and the 400mm depth measure exactly on the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box)"
+          ],
+          "saw": "size (900mm, 400mm, 500mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.front_0.board.bottom, planter_box.front_3.board.top)"
+          ],
+          "saw": "= 400mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the departures from making-joints (no grooved bottom, the posts the corner-joint item does not name) and gives reasons.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/planter_box.py",
+          "saw": "`making-joints` bottom-groove: the floor is not in grooves in the four walls: it carries 175kg",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "yes",
+      "class": null,
+      "reason": "All 16 wall corners are wood.rebate kit joints with a reason; the rebate measures 14mm in the 28mm long board.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/planter_box.py"
+          ],
+          "saw": "rb_fl0  wood.rebate(front_0, left_0)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.front_0.cut_by[rb_fl0_meeting])"
+          ],
+          "saw": "size (28mm, 14mm, 100mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plywood: every piece is solid cedar.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The reference governs: a planter's bottom is slats on cleats that drain, not a bottom in grooves (its 'Near the examples' ruling).",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The slats rest on ledgers housed in dados in the posts, but the load-carrying floor also includes the two end cleats, which sit on no support: nothing under them, held only by two screws through the end board.",
+      "gap": "A lint flagging a floor piece with nothing beneath it would have caught the hung cleat.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.cleat_l)"
+          ],
+          "saw": "min (-422mm, -127mm, 75mm)  max (-377mm, 127mm, 120mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "distance(planter_box.cleat_l, planter_box.ledger_f)"
+          ],
+          "saw": "0mm  at ((-377, -127, 75), (-377, -127, 75))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "An open planter has no carcass back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No bad-joinery error; the rebate is 14 of 28mm (half) and the dado 15 of 45mm (a third).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/planter_box.py"
+          ],
+          "saw": "ok \u2014 201 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/planter_box.py",
+            "bbox(planter_box.post_fl.cut_by[dado_fl_meeting])"
+          ],
+          "saw": "size (15mm, 45mm, 60mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The planter has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The planter has no lid or hinge.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf or front rail.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

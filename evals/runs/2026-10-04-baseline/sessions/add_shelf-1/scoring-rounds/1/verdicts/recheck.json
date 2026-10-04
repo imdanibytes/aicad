@@ -1,0 +1,187 @@
+{
+  "verdict": 1,
+  "packet": "bad018ba8",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "must/carcass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each board is its own Part in an Assembly (two pine sides 18x250x900mm from z=0 to z=900, three pine shelves 576x244x18mm, a pine top 582x244x18mm, a 6mm plywood back); process none in project.toml; each shelf's top port is load -z (down), each side's foot port load +z (up); the build is ok with no load-unsupported or other warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/bookcase.py",
+            "bookcase.left.bbox"
+          ],
+          "saw": "min (-300mm, -125mm, 0mm)  max (-282mm, 125mm, 900mm)  size (18mm, 250mm, 900mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/bookcase.py",
+            "bookcase.right.bbox"
+          ],
+          "saw": "min (282mm, -125mm, 0mm)  max (300mm, 125mm, 900mm)  size (18mm, 250mm, 900mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/bookcase.py",
+            "bookcase.back.bbox"
+          ],
+          "saw": "size (582mm, 6mm, 840mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "port bookcase.shelves[2].books -> bookcase.shelves[2].board.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "port bookcase.left.foot -> bookcase.left.panel.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "process none (project default)  material plywood 0.6g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "process = \"none\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/bookcase.py"
+          ],
+          "saw": "ok \u2014 16 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One Part per physical board (left, right, shelves[0..2], top, back), each with process none and its own material (pine or plywood), placed by the Bookcase Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "part bookcase.shelves[1] (Shelf)  parts/bookcase.py:67",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "process none (project default)  material pine 0.55g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/bookcase.py"
+          ],
+          "saw": "part bookcase (Bookcase)  parts/bookcase.py:92\n  kind assembly",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/bookcase.py",
+          "saw": "class Bookcase(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 16 checks passing and no warning or diagnostic printed (none to allow); aicad test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/bookcase.py"
+          ],
+          "saw": "ok \u2014 16 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

@@ -208,7 +208,7 @@ def _metrics(args) -> int:
     rate = results["headline"]["rate"]
     print(f"wrote {path}: {results['scored']} scored, {results['failed']} failed, {results['unscored']} not yet "
           f"scored; headline {'n/a' if rate is None else f'{rate:.0%}'}; agreement "
-          f"{'passes' if results['agreement']['passes'] else 'DOES NOT PASS'}")
+          f"{'passes' if results['agreement']['passes'] else 'does not pass, accepted' if report.agreement_accepted(results) else 'DOES NOT PASS'}")
     return 0
 
 
@@ -235,6 +235,13 @@ def _worst(args) -> int:
     for key in chosen:
         print(key)
     print("plan --tasks " + ",".join(key.partition("/")[2] for key in chosen), file=sys.stderr)
+    return 0
+
+
+def _accept_agreement(args) -> int:
+    results, rd = _results(args.run)
+    path = report.accept_agreement(results, rd, args.reason)
+    print(f"wrote {path}: accepted the agreement short of 80% on {', '.join(results['agreement']['failing'])}")
     return 0
 
 
@@ -336,6 +343,12 @@ def build_parser() -> argparse.ArgumentParser:
     worst.add_argument("--run", required=True)
     worst.add_argument("--n", type=int, default=6)
     worst.set_defaults(handler=_worst)
+
+    accept = sub.add_parser("accept-agreement", help="record the user's acceptance of a failed agreement, with "
+                            "their reason (it lets worst and freeze go on while the failing items stay the same)")
+    accept.add_argument("--run", required=True)
+    accept.add_argument("--reason", required=True)
+    accept.set_defaults(handler=_accept_agreement)
 
     freeze = sub.add_parser("freeze", help="freeze the baseline's tasks and scores as a bar (evals/bars/NAME.json)")
     freeze.add_argument("--run", required=True)

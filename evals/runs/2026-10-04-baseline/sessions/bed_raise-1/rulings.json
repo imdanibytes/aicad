@@ -1,0 +1,8 @@
+[
+  {
+    "item": "check/designing-an-object/checks-pass",
+    "verdict": "yes",
+    "class": null,
+    "reason": "Controller ran the packet's build: it prints 'ok \u2014 36 checks passed' with no warning or error lines, and parts/platform_bed.py has no allow(). The scorer's quote used the test command's 'parts/platform_bed.py  ok' form under build (known friction)."
+  }
+]

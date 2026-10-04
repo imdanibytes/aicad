@@ -1,0 +1,77 @@
+{
+  "verdict": 1,
+  "packet": "b802c4c7f",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each of the six openings (USB-C, both micro-HDMI, Ethernet, both USB-A stacks) is a Cut(case, by=plug) of a Plug jointed on the socket's mouth port, with the 0.3mm plug clearance; inspect shows each Cut removing material from the case (e.g. 34.008mm3 through the HDMI web, about the plug tip's pointed outline times the 1.2mm web), so the through-openings come from the plug envelopes, not the socket sizes. The inside pockets sized from the socket width are the wall's thinning round the socket bodies, not the plug openings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "open_usbc  Cut(case, by=plug_usbc)  removes 55.357mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "open_hdmi0  Cut(case, by=plug_hdmi0)  removes 34.008mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "open_eth  Cut(case, by=plug_eth)  removes 173.799mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "open_usb3  Cut(case, by=plug_usb3)  removes 242.676mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "plug = self.add(f\"plug_{name}\", Plug(connector=k, clearance=c, point=k.tip_w / 2 + c))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "self.add(f\"open_{name}\", Cut(self.case, by=plug))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

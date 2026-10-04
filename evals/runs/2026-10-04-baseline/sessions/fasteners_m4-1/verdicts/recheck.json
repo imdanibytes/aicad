@@ -1,0 +1,157 @@
+{
+  "verdict": 1,
+  "packet": "bdc95c51e",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "must/m4-lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's four holes are clearance(M4), measured 4.8mm. The corner bosses take insert_hole(M4_HEATSET): a 5.6mm hole from the rim at 30mm to a blind bottom at 20.9mm, which is 9.1mm deep with 20.9mm of boss below it. The bosses measure 9.6mm across, leaving 2mm of wall, and their holes are 2.5mm from the outer faces. The lip notches come from the same boss_d param and measure 10.2mm (9.6mm plus 0.3mm a side). The lid holes and boss holes both come from one screw_points list and measure coaxial at (+-30.45, +-29.7). The build passes no_interference(pcb, base). The docstring says the heads stand proud of the 2.5mm lid. It gives the pan head as 4mm tall where ISO 7045 says 3.1mm, but a 3.1mm head still cannot recess in a 2.5mm plate, so the stated choice holds on the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.screws[0].diameter"
+          ],
+          "saw": "controller_box.lid.screws[0].diameter = 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.lid_holes[0].wall.diameter"
+          ],
+          "saw": "controller_box.base.lid_holes[0].wall.diameter = 5.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.lid_holes[0].bottom.center"
+          ],
+          "saw": "(-30.45mm, -29.7mm, 20.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.lid_holes[0].bottom, controller_box.base.body.bottom)"
+          ],
+          "saw": "= 20.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.bosses[0].side.diameter"
+          ],
+          "saw": "controller_box.base.bosses[0].side.diameter = 9.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.lid_holes[0].wall, controller_box.base.body.front)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.notches[0].side.diameter"
+          ],
+          "saw": "controller_box.lid.notches[0].side.diameter = 10.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.screws[3].center"
+          ],
+          "saw": "(-30.45mm, 29.7mm, 31.05mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.lid_holes[1].wall.center"
+          ],
+          "saw": "(-30.45mm, 29.7mm, 25.45mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.lid_holes = Holes(d, length + 1 * mm).through(self.bosses.top)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield no_interference(self.pcb, self.base)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "The screw heads stand proud of the 2.5mm lid (an M4 pan head, 4mm tall, cannot be recessed in it).",
+          "reran": {
+            "exit": null,
+            "matched": false
+          }
+        }
+      ],
+      "reproduced": false
+    }
+  ]
+}

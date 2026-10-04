@@ -1,0 +1,1004 @@
+{
+  "verdict": 1,
+  "packet": "b50c4df00",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/centres-128",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The two tap-drill holes sit at x=-64 and x=+64 on the 12mm bar's centre (z=6), 128.0mm apart and symmetric about the bar's middle, as a hole-pattern port with hardware M4.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[0].wall.center"
+          ],
+          "saw": "(-64mm, 4.75mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[1].wall.center"
+          ],
+          "saw": "(64mm, 4.75mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "port drawer_pull.fixings -> drawer_pull.tapped_holes hardware M4  pattern, 2 holes",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/length-160",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The pull is 160mm long, x from -80 to 80, so it runs 16mm past each hole centre (at x=-64 and 64) on both sides.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "bbox(drawer_pull)"
+          ],
+          "saw": "min (-80mm, 0mm, 0mm)  max (80mm, 38mm, 12mm)  size (160mm, 38mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[1].wall.center"
+          ],
+          "saw": "(64mm, 4.75mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/m4-blind-threads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each hole is a 3.3mm tap drill, 9mm deep from the foot face, ending 29mm short of the grip's outer face (blind), threaded 7mm (1.75D), drilled 2mm beyond the thread and under 13.2mm, the entry chamfered 0.5mm, M4 named on the port and in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[0].wall.diameter"
+          ],
+          "saw": "3.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[0].bottom.center"
+          ],
+          "saw": "(-64mm, 9mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.tapped_holes[0].bottom, drawer_pull.profile.side[top])"
+          ],
+          "saw": "29mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "thread: Length = 7 * mm  # tapped depth, 1.75 times the diameter",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.entry = Chamfer(0.5 * mm, edges_between=(feet[0], self.tapped_holes.wall))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "two 3.3mm tap drills (M4 less its 0.7mm pitch), 9mm deep, tapped to 7mm, each entry chamfered 0.5mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/screws-for-19mm",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names M4 x 25 screws (25 - 19 = 6mm engaged, under the 7mm thread) and the front's two 4.5mm clearance holes 128mm apart; a check() states both inequalities against the thread depth param.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "2 x M4 x 25mm ISO 4762 (socket head cap) or ISO 7380 button head screws",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "the drawer front needs two 4.5mm holes 128mm apart",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "1.5 * d <= engaged <= self.thread)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/finger-room",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The grip's underside is at y=26 and the feet's mounting faces at y=0 (26mm clear, measured nearest 26.39mm via the edge break); the grip's outer face is at y=38, a 38mm projection.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.grip.center"
+          ],
+          "saw": "(0mm, 26mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.grip, drawer_pull.front_l)"
+          ],
+          "saw": "26.3865mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.profile.side[top].center"
+          ],
+          "saw": "(0mm, 38mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/grip-comfort",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The grip is a 12 x 12mm square whose long edges where the fingers wrap carry only the 0.5mm chamfer (the underside face runs z 0.5 to 11.5): not rounded at least 1mm, and not round.",
+      "gap": "machining-parts' edges item stops at a 0.2 to 0.5mm break; no skill says a handle's grip edges want a 1mm-plus comfort radius.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "bbox(drawer_pull.grip)"
+          ],
+          "saw": "min (-54mm, 26mm, 0.5mm)  max (54mm, 26mm, 11.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "edge: Length = 0.5 * mm  # the edge break",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.edges_back = Chamfer(self.edge, edges_of=self.profile.start)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/machinable",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Stock named (12 x 40mm 6061 flat bar, 180mm long, a little over the 38 x 12 section), two setups with clamping and datum, stock checks; the four inside corners are 4mm (>= 1.3 x the 6mm cutter's 3mm radius and a third of the 12mm cut) in a check(); the measured wall round each tap drill is 4.35mm on every side; min_wall(0.8mm) in checks(); no thin-wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "Stock: 12 x 40mm 6061 flat bar, cut 180mm long",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "the datum for every depth; two toe clamps hold the end margins",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "stock: the projection fits the bar's 40mm with 1mm or more to machine",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "inside corners: 4mm round, 1.3 times the 6mm cutter's radius and a third of the 12mm cut (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.tapped_holes[0].wall, drawer_pull.profile.side[post_l_out])"
+          ],
+          "saw": "4.35mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.tapped_holes[1].wall, drawer_pull.profile.start)"
+          ],
+          "saw": "4.35mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/flat-feet",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both feet's mounting faces lie in the one plane y=0, facing -y, cut from one profile, each 106mm2 with 4.35mm of wall round its hole.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.front_l.center"
+          ],
+          "saw": "(-64mm, 0mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.front_r.center"
+          ],
+          "saw": "(64mm, 0mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.front_r.normal"
+          ],
+          "saw": "(0, -1, 0)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.tapped_holes[1].wall, drawer_pull.profile.side[post_r_in])"
+          ],
+          "saw": "4.35mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake block records purpose, load, plain or fancy and constraints, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "drawer front 19mm thick (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "assumed: 6061 aluminium; M4 machine screws",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three options listed; the two plausible structures (one-piece bridge, bar on studded posts) are both modelled and the why cites aicad compare's mass, size and part counts.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "the same 160 x 38 x 12mm envelope and about the same weight (82.1g against 81.0g), but 1 part against 3",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/drawer_pull_posts.py  ok \u2014 8 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A one-piece pull is one Part with process cnc and material aluminium_6061.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "process cnc (project default)  material aluminium_6061 2.7g/cm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The grip's underside carries the hand's pull (+y into the face), and the feet's faces carry the front's bearing (+y into the -y faces) at the hole-pattern interface; no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "port drawer_pull.grip -> drawer_pull.profile.side[under]  load +y",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "port drawer_pull.front_l -> drawer_pull.profile.side[foot_l]  load +y",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of the three listed skills is answered in the report, with checks in the part for the machining items; wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "tapped hole: drilled depth at most 4 times its diameter (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "the edge break is 0.2 to 0.5mm (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Build ok, 17 checks pass, no warnings, no allow(); both part files pass test.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "ok \u2014 17 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 2 parts passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The 160mm length and 128mm spacing are measured, but the user's 19mm drawer front is only a param: it is not modelled, so the screw's 6mm engagement through it is never measured on the model.",
+      "gap": "A note that a size the user gives of a mating part (the front the pull is screwed through) needs that part modelled in an Assembly to be measured.",
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "drawer_t: Length = 19 * mm  # the drawer front's thickness (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "bbox(drawer_pull)"
+          ],
+          "saw": "size (160mm, 38mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The answer names its departures (the pocket-depth rule read for a through profile, no heads item, the load stated with a caveat), and the check names say the reading.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "outline cut: 12mm deep, at most 4 times the narrowest notch's width (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only holes are the tapped ones, sized from the M4 screw less its ISO 261 pitch (machining-parts' own idiom for a tapped hole; aicad has no tap-drill helper), 3.3mm measured.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.tapped_holes = Holes(self.screw.d - self.pitch, self.thread + self.drill_extra).through(feet)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[1].wall.diameter"
+          ],
+          "saw": "3.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The pull has no connector opening.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plug to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No heat-set insert or self-tapping boss: the threads are tapped in solid aluminium feet.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing slides or drops into the pull.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/stock",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names 12 x 40mm 6061 flat bar, 180mm long, and checks keep the thickness, projection and length within it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "Stock: 12 x 40mm 6061 flat bar, cut 180mm long",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.projection + 1 * mm <= self.stock_w)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/setups",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two named setups: the profile cut from the top with the stock's underside as datum and toe clamps on the end margins, then the feet drilled with the part on its top edge in a vice; the profile is a 2.5D outline with no undercut.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "The bar lies flat on parallels, its underside (z=0, the stock's own face)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "The pull stands on the grip's top edge (y=38) on parallels, gripped by its two 12mm faces in a vice; datum that top edge",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/inside-corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The four vertical inside corners of the profile are 4mm fillets, against 1.3 x 3mm = 3.9mm and a third of the 12mm cut, in a check().",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.corner >= 1.3 * self.cutter / 2 and self.corner >= self.thick / 3)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "bbox(drawer_pull.grip)"
+          ],
+          "saw": "min (-54mm, 26mm, 0.5mm)  max (54mm, 26mm, 11.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/pocket-depth",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each tapped hole is 9mm deep against 4 x 3.3 = 13.2mm, in a check(); the open notches' 12mm cut against their 10mm width is checked too.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.thread + self.drill_extra <= 4 * (d - self.pitch))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[1].bottom.center"
+          ],
+          "saw": "(64mm, 9mm, 6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall(0.8mm) is in checks(), and the measured wall round each tap drill is 4.35mm to every outside face.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "distance(drawer_pull.tapped_holes[0].wall, drawer_pull.profile.side[post_l_in])"
+          ],
+          "saw": "4.35mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Tap drill 3.3mm (M4 less 0.7mm pitch), 7mm of thread (1.75D) in aluminium, the thread named on hardware= and in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "drawer_pull.tapped_holes[0].wall.diameter"
+          ],
+          "saw": "3.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/drawer_pull.py"
+          ],
+          "saw": "drawer_pull.tapped_holes hardware M4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "thread: Length = 7 * mm  # tapped depth, 1.75 times the diameter",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/heads",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The screw heads bear on the drawer's inside face, not on this part; the pull has only tapped holes.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/tolerances",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No fit is used, so every size is the shop default, and [fits] press and close are set to machined values.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "Fits and tolerances: none. Every size is the shop's default, about +-0.1mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "press = \"-0.015mm\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/edges",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The eight convex vertical corners and both flat faces' edges are chamfered 0.5mm, and both tapped holes' entries chamfered 0.5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.edges_front = Chamfer(self.edge, edges_of=self.profile.end)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "self.entry_r = Chamfer(0.5 * mm, edges_between=(feet[1], self.tapped_holes.wall))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/drawer_pull.py",
+            "bbox(drawer_pull.profile.side[top])"
+          ],
+          "saw": "min (-79.5mm, 38mm, 0.5mm)  max (79.5mm, 38mm, 11.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/turned",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A milled profile, not a round part.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/standard",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 128mm hole centres (a pull spacing many makers build to) and the M4 coarse pitch are named constants with their source on their line (the user, ISO 261).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "spacing: Length = 128 * mm  # the fixing holes, centre to centre (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/drawer_pull.py",
+          "saw": "pitch: Length = 0.7 * mm  # M4's coarse pitch (ISO 261)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

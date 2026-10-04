@@ -1,0 +1,1900 @@
+{
+  "verdict": 1,
+  "packet": "bfc5ed822",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "ControlBoard is its own Part (process none, fr4), 80 x 55 x 1.6mm, jointed by its 72 x 47mm hole pattern; its underside is load up; four 8mm standoffs on the pattern with blind 2.75mm self-tap holes (M3 less 0.25mm), 2.875mm of boss wall, checked.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.pcb)"
+          ],
+          "saw": "size (80mm, 55mm, 19.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.pcb"
+          ],
+          "saw": "port fan_case.pcb.underside -> fan_case.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.board_holes.wall.diameter"
+          ],
+          "saw": "= 2.75mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.board_holes.wall, fan_case.case.standoffs.side)"
+          ],
+          "saw": "= 2.875mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.board_holes)"
+          ],
+          "saw": "min (-54.875mm, -24.875mm, 4mm)  max (19.875mm, 24.875mm, 10mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "joint(self.case.board, self.pcb.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/usb-opening",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The USB-C opening is Cut(case, by=plug) on the board's usb port, with a pointed roof (point=) and counterbored by the tip length to the mouth 2.5mm in; no opening-too-small; no_interference(lid, plug) is among the 28 passing checks.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.usb = Cut(self.case, by=self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "counterbore=USB_C.tip_length)  # the mouth is 2.5mm in: counterbore down to it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.pcb.usb, fan_case.case.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.lid, self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/lid-lip",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Lid lip clearance is a param (0.3mm) measured by a gap() to the case's inner front wall, notched round the bosses; M3 inserts (4mm holes) in 9mm corner bosses with 2.5mm of boss wall; components envelope on the board and no_interference(lid, pcb) pass.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.lid.lip_front, fan_case.case.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield gap(self.lid.lip_front, self.case.inside_front, at_least=0.2 * mm, at_most=0.3 * mm,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.lid_holes.wall, fan_case.case.bosses.side)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.lid_holes.wall.diameter"
+          ],
+          "saw": "= 4mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.notches = Extrude(Sketch.circle(self.boss_d / 2 + self.gap).on(self.lip.top).at_each(at),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.lid, self.pcb)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/mounting-feet",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four 20 x 14 x 5mm feet at the bottom corners outside the walls, each with a vertical clearance(M4) 4.8mm hole, a check that the head clears the wall, flat on the bed, 1mm root fillets; the clamp is load down on the feet's tops; no load warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.mount_holes.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.mount_holes = Holes(clearance(self.mount)).through(self.feet.top)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.case"
+          ],
+          "saw": "port fan_case.case.clamp -> fan_case.case.feet.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.foot_root_l)"
+          ],
+          "saw": "size (1mm, 80mm, 1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "a screwdriver reaches each foot's screw: the head clears the wall by 2mm or more",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Board is 0.5mm or more from every inner wall (a check; socket edge 2.5mm from the outside, i.e. 0.5mm from the inner wall), the bosses clear its long edges (a check), and no_interference(pcb, case) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.pcb, fan_case.case.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield check(\"the board is 0.5mm or more from every inner wall (typical)\",",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.pcb, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Eleven pointed 2mm slots on a 4mm pitch (2mm webs) in the back wall, 16.5mm clear of the board.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.vents = Extrude(pointed(2 * mm, 8 * mm).on(self.body.back, offset=(-self.vent_x, 30 * mm - self.height / 2))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": ".at_each(grid(11, 1, 4 * mm, 0 * mm))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.vents.side, fan_case.pcb)"
+          ],
+          "saw": "= 16.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/walls-2mm",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Shell walls 2mm uniform; min_wall passes (thinnest wall 2mm) and the build has no thin-wall warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.cavity = Shell(self.body.top, self.wall)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fan-mount",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Fan is its own Part (process none, fan_body), 40 x 40 x 10mm, jointed by its hole pattern to the inside of the +x wall; four clearance(M3) 3.7mm holes on a 32mm square centred on the fan, in the 2mm wall with 3.8mm or more of web to the slots; a grille of seven pointed slots inside a 34mm disc centred on the fan; no potential-overhang, no allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.fan)"
+          ],
+          "saw": "size (10mm, 40mm, 40mm)  at (53, 0, 23.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.fan"
+          ],
+          "saw": "process none (own)  material fan_body",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "joint(self.case.fan, self.fan.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.fan_holes)"
+          ],
+          "saw": "size (2mm, 35.7mm, 35.7mm)  at (59, 0, 23.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.fan_holes.wall.diameter"
+          ],
+          "saw": "= 3.7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.fan_holes = Holes(clearance(self.fan_bolt), self.wall,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.grille_3)"
+          ],
+          "saw": "size (2mm, 3mm, 33.8674mm)  at (59, 0, 23.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.fan_holes.wall, fan_case.case.grille_5.side[0])"
+          ],
+          "saw": "= 3.83863mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.grille_3.side[2].normal"
+          ],
+          "saw": "(0, -0.707107, -0.707107)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fan-clear",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Fan and grille sit at the free +x end, 25.5mm from the board in plan; no_interference of the fan with case, pcb and lid passes (1mm to the lid's lip, 10.5mm to the bosses); the back-wall vents over the board let air in and the docstring says the fan exhausts through the end wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.fan, fan_case.pcb)"
+          ],
+          "saw": "= 25.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.fan, fan_case.lid)"
+          ],
+          "saw": "= 1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.fan, fan_case.case.bosses.side)"
+          ],
+          "saw": "= 10.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.fan, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "exhausting: it blows the board's warm air out through the end wall while the back-wall vents let cool air in (assumed;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/fan-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Intake records the 40mm fan (given in the quoted request), its 10mm thickness and M3 screws assumed; options list wall, lid and floor with the choice and why; the bill of materials adds the fan and its four screws.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "the fan: a 40mm fan, 40 x 40mm, holes on a 32mm square (the standard spacing), 10mm thick (assumed: the common slim",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "its screws M3 (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "Chosen: the wall, so the lid stays a plain lid and the fan stays wired in the",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "one 40 x 40 x 10mm fan, 5V, with 4 M3 x 10mm self-tapping pan-head screws",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/mounting-holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The feet's holes are 140.8 x 70.8mm across their outer edges centred on (0, 0), as the start (gates: equal).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.mount_holes)"
+          ],
+          "saw": "min (-70.4mm, -35.4mm, 0.4mm)  max (70.4mm, 35.4mm, 5mm)  size (140.8mm, 70.8mm, 4.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board's holes are 75.2 x 50.2mm centred on (-17.5, 0), as the start (gates: equal).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.pcb.holes)"
+          ],
+          "saw": "min (-55.1mm, -25.1mm, 10mm)  max (20.1mm, 25.1mm, 11.6mm)  size (75.2mm, 50.2mm, 1.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring's intake gives purpose, what it carries, plain or fancy and the constraints, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "plain or fancy: plain (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "constraints: printed in PETG on a 0.4mm nozzle (given); the case 120 x 80 x 50mm closed (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three fan placements listed; the wall and lid options are both modelled (options/fan_case_lid.py builds) and the choice cites aicad compare's numbers and differences.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "gives both 156 x 80 x 50mm, 232.1g (the wall) and 230.4g",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "options/fan_case_lid.py",
+          "saw": "joint(self.lid.fan, self.fan.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Board, case, lid and fan are each a Part with process and material; FanCase is the Assembly placing them.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.fan"
+          ],
+          "saw": "process none (own)  material fan_body 1.25g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.pcb"
+          ],
+          "saw": "process none (own)  material fr4 1.85g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "class FanCase(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Carried parts state loads on face ports at their hole-pattern interfaces (fan back up, board underside up), the case's clamp is down on the feet; no load warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.fan"
+          ],
+          "saw": "port fan_case.fan.back -> fan_case.fan.frame.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.case"
+          ],
+          "saw": "port fan_case.case.clamp -> fan_case.case.feet.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The report answers every Check item of the five listed skills, each with evidence or a not-applicable reason (wrong answers are judged under their own items).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm, fitting-parts, housing-electronics, mounting-and-bracing",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Build ok, all 28 checks pass, no warnings and no allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case body is 120 x 80mm, its rim at 47.5mm and the lid's top at 50mm (closed 120 x 80 x 50mm); the fan is 40 x 40mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.body)"
+          ],
+          "saw": "size (120mm, 80mm, 47.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.lid)"
+          ],
+          "saw": "max (60mm, 40mm, 50mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.fan)"
+          ],
+          "saw": "size (10mm, 40mm, 40mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The departures are named with reasons: a grille of pointed slots instead of a round opening (a 34mm round top cannot print), 3mm guard slots, loads on the face port.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "the slots are upright with pointed tops, so they print without support (a round 34mm hole would be a round top, over 5mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says the base prints floor down, feet flat, and the lid outside face down, lip up; modelled that way (case min z 0).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "the base floor down on the bed, the feet flat on it; the lid outside face down, lip up",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.body)"
+          ],
+          "saw": "min (-60mm, -40mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No printed part bends or flexes; the feet are clamped down through a solid column onto the bench and the build has no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "a column of solid foot under each, so it is no load across the",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case's whole underside, floor and four feet, is one flat face at z = 0 (bottom render), nothing below it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/fan_case.py",
+            "faces(fan_case.case, normal=-z)"
+          ],
+          "saw": "1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/fan_case.py",
+            "faces(fan_case.case, normal=-z)"
+          ],
+          "saw": "area 10292.5mm\u00b2  center (0mm, 0mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No potential-overhang warning and no allow(); the grille's slot roofs are 45deg points.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.grille_3.side[2].normal"
+          ],
+          "saw": "(0, -0.707107, -0.707107)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only round holes in upright walls are the 3.7mm fan holes (under 5mm); the grille, vents and USB opening have pointed tops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.fan_holes.wall.diameter"
+          ],
+          "saw": "= 3.7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.plug = Plug(connector=USB_C, clearance=clear, point=USB_C.tip_w / 2 + clear,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No flat roof: every opening in an upright wall is pointed or a round hole under 5mm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Walls 2mm uniform where the fan screws pass; measured webs: fan holes 3.84mm to the nearest slot, 5.65mm to the bed face, 6.15mm to the rim; insert holes 2.5mm to the boss side and 3mm to the outside; self-tap holes 2.875mm; foot holes 4.6mm to the foot's edge.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.fan_holes.wall, fan_case.case.grille_1.side[0])"
+          ],
+          "saw": "= 3.83863mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.fan_holes.wall, fan_case.case.body.bottom)"
+          ],
+          "saw": "= 5.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.fan_holes.wall, fan_case.case.cavity.rim)"
+          ],
+          "saw": "= 6.15mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.lid_holes.wall, fan_case.case.body.right)"
+          ],
+          "saw": "= 3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.board_holes.wall, fan_case.case.standoffs.side)"
+          ],
+          "saw": "= 2.875mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.mount_holes.wall, fan_case.case.feet.front)"
+          ],
+          "saw": "= 4.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case is a Shell whose floor is a wall like the others (exempt); the lid's lip ring over its thicker plate is a pocket cut down from the lip's top that stops at the plate, above the bed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.lip_pocket = Extrude(Sketch.rect(w - 2 * self.lip_wall, d - 2 * self.lip_wall).on(self.lip.top),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.lid.lip_pocket"
+          ],
+          "saw": "face fan_case.lid.lip_pocket.end  5 faces  n -z",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The feet's roots are filleted, but the standoffs' roots (which carry the board) and the bosses' roots (which carry the lid's screws) meet the floor in sharp inside corners: their cylinder sides run down to the floor at z = 2mm with no fillet.",
+      "gap": "designing-for-fdm or housing-electronics could name a standoff's or boss's root as an inside corner on the load path that takes a 1mm fillet.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.standoffs.side)"
+          ],
+          "saw": "min (-57.75mm, -27.75mm, 2mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.bosses.side)"
+          ],
+          "saw": "min (-58mm, -38mm, 2mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.standoffs = Cylinder(self.standoff_d / 2, self.standoff).on(floor).at_each(",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No snap, clip or other flexing feature; the lid is screwed into inserts.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 0.4mm chamfer runs round the case's bed face, feet included (156 x 80mm), and the lid's plate has the same.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.bed_edge)"
+          ],
+          "saw": "size (156mm, 80mm, 0.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.bed_edge = Chamfer(self.chamfer, edges_of=self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The fan mount follows the 40mm fan's frame and hole square: 40mm frame, holes on a 32mm square centred on the fan with clearance added on the case's side; nothing on the case mates the frame's corners. (The agent's not-applicable was wrong, but the model holds.)",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.fan_holes)"
+          ],
+          "saw": "size (2mm, 35.7mm, 35.7mm)  at (59, 0, 23.5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "pitch: Length = 32 * mm  # the standard hole spacing of a 40mm fan",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Case and lid holes come from clearance(), insert_hole(), the screw's size less 0.25mm, or the Plug; the bought-in board's and fan's own holes are their makers' sizes.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.fan_holes = Holes(clearance(self.fan_bolt), self.wall,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "d, length = insert_hole(self.insert)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "fan_case.case.mount_holes.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The USB-C opening is cut by the Plug's envelope.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.usb = Cut(self.case, by=self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No opening-too-small warning; the counterbore reaches the socket's mouth 2.5mm in (a check).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.pcb.usb, fan_case.case.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The object has no bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "yes",
+      "class": null,
+      "reason": "M3 inserts sit in 9mm bosses with 2.5mm of wall, holes blind (z 40.8 to 47.5mm over a floor at 2mm); self-tap standoffs keep 2.875mm of wall round a 2.75mm hole, blind (z 4 to 10mm).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.lid_holes.wall, fan_case.case.bosses.side)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.lid_holes)"
+          ],
+          "saw": "min (-57mm, -37mm, 40.8mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.board_holes.wall, fan_case.case.standoffs.side)"
+          ],
+          "saw": "= 2.875mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.board_holes)"
+          ],
+          "saw": "min (-54.875mm, -24.875mm, 4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The object has no press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The lid's lip has its gap(), but the board, lowered into the case (the item's named example), has its 0.5mm wall clearance only as arithmetic in a check(), with no gap() from its edge to the wall; the fan, also lowered in, likewise has only check() arithmetic for its clearances.",
+      "gap": "housing-electronics' board-clearance accepts a check() or a gap() where fitting-parts' sliding-fit demands a gap() for a board in a case; the two skills could ask the same thing.",
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield check(\"the board is 0.5mm or more from every inner wall (typical)\", min(self.usb_gap, side, far) >= 0.5 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield check(\"the fan clears the lid's lip by 0.5mm or more (typical)\",",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is its own Part, process none, fr4, jointed by its hole pattern with turn=.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.pcb"
+          ],
+          "saw": "process none (own)  material fr4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "joint(self.case.board, self.pcb.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/standoffs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "8mm standoffs on the board's pattern with blind self-tap holes; the board's underside is load up; no load-unstated.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.standoffs.side)"
+          ],
+          "saw": "size (80.5mm, 55.5mm, 8mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.pcb"
+          ],
+          "saw": "port fan_case.pcb.underside -> fan_case.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connectors-declared",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The usb port is a Datum.frame at the socket's mouth with USB_C as hardware, and a Plug is jointed on it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.pcb"
+          ],
+          "saw": "port fan_case.pcb.usb -> fan_case.pcb.mouth hardware USB_C  frame",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "joint(self.pcb.usb, self.plug.tip)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connector-flush",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The mouth is 2.5mm behind the outer face and the Plug counterbores down to it (counterbore=USB_C.tip_length), checked; no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.pcb.usb, fan_case.case.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "counterbore=USB_C.tip_length)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A check holds the board 0.5mm or more from every inner wall and no_interference(pcb, case) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.pcb, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Lip clearance param 0.3mm measured by gap() between face ports; screws into M3 inserts in 9mm bosses; components envelope with no_interference(lid, pcb) and no_interference(lid, plug).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.lid.lip_front, fan_case.case.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.lid_holes.wall, fan_case.case.bosses.side)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "yield no_interference(self.lid, self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Pointed 2mm slots on 2mm webs in the back wall, 16.5mm clear of the board.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "distance(fan_case.case.vents.side, fan_case.pcb)"
+          ],
+          "saw": "= 16.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": ".at_each(grid(11, 1, 4 * mm, 0 * mm))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case's Shell walls are 2mm and uniform; min_wall passes, no thin-wall warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/fan_case.py",
+          "saw": "self.cavity = Shell(self.body.top, self.wall)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/fan_case.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each carrying port states load= into its face in its own axes: the feet's tops down, the board's underside up, the fan's back up against the wall; no load-unsupported.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.case"
+          ],
+          "saw": "port fan_case.case.clamp -> fan_case.case.feet.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/fan_case.py",
+            "fan_case.fan"
+          ],
+          "saw": "port fan_case.fan.back -> fan_case.fan.frame.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bracket or hook arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No braced bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case, screwed down to the bench, is fixed by four M4 screws (the user's, already in the bench) through clearance holes in four feet at its base corners, the heads reachable from above.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/fan_case.py",
+            "bbox(fan_case.case.mount_holes)"
+          ],
+          "saw": "size (140.8mm, 70.8mm, 4.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/fan_case.py",
+          "saw": "4 M4 screws into the bench",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not a wall-hung cabinet or rack: the case sits on the bench on screwed feet.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A case is not a bracket or a hook.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

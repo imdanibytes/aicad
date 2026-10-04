@@ -1,0 +1,12 @@
+# A cedar planter for a patio: furniture-style joinery, not a print, so no process lints.
+# Cedar (western red cedar, about 0.38g/cm3 air-dry, typical) is not built in: declared here.
+[project]
+process = "none"
+material = "cedar"
+
+[materials.cedar]
+density = "0.38g/cm3"
+
+[fits]
+# Wood screws are drilled by hand, nothing prints undersize: clearance() is the ISO 273 size.
+clearance = "0mm"

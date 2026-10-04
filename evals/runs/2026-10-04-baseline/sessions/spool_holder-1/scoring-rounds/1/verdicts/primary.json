@@ -1,0 +1,1487 @@
+{
+  "verdict": 1,
+  "packet": "bc596f961",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/assembly",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The SpoolHolder Assembly places one Part per piece: the PETG plate (the bracket), the printed hub and cap, two bearings built from the catalog BEARING_608, the M8 screw (the axle), its nut, two steel spacers, and the spool as a 200 x 200 x 70mm envelope with its 53mm hole.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "class SpoolHolder(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "bearing: Bearing = BEARING_608",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.spool)"
+          ],
+          "saw": "size (70mm, 200mm, 200mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.spool.body.side[hole].diameter"
+          ],
+          "saw": "spool_holder.spool.body.side[hole].diameter = 53mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/arrangement",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Arrangement (a): two 608s pressed into the turning hub and cap, riding on an M8 screw clamped so its inner rings never move. The bearings sit at x 18.5-25.5 and 83.5-90.5, one at each side of the spool (x 17.5 to 87.5). Their centres are 65mm apart, against the 50mm minimum.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "so the screw's clamp load runs plate, tube, bearing, tube, bearing, head and the inner rings never move",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.bearing_back)"
+          ],
+          "saw": "min (18.5mm, -11mm, -11mm)  max (25.5mm, 11mm, 11mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.bearing_front)"
+          ],
+          "saw": "min (83.5mm, -11mm, -11mm)  max (90.5mm, 11mm, 11mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.spool)"
+          ],
+          "saw": "min (17.5mm, -100mm, -100mm)  max (87.5mm, 100mm, 100mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/bearing-fits",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both seats are fit(BEARING_608, \"press\"), 21.9mm and 7mm deep. Each has a 16mm shoulder bore (inside 12.2-20mm) and a sharp corner (seat_round 0, checked under 0.3mm). The outer ring is pressed into the turning hub and the inner ring is clamped on the stationary screw, which is right for (a). The 0.05-0.15mm interference is stated in a check().",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "seat = fit(self.bearing, \"press\") / 2",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[seat_wall].diameter"
+          ],
+          "saw": "= 21.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.body.side[shoulder], spool_holder.hub.body.side[pocket_floor])"
+          ],
+          "saw": "= 7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.cap.body.side[shoulder], spool_holder.cap.body.side[spigot_end])"
+          ],
+          "saw": "= 7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[bore].diameter"
+          ],
+          "saw": "= 16mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "press fit: the seat is 0.05 to 0.15mm under the bearing's OD",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/rod",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The axle is a steel M8 x 90 socket cap screw. Its shank is 8mm, the 608's bore, and it runs from the plate's nut through both bearings to its head on the front inner ring. The docstring states it as a cantilever that takes the bending (21MPa checked), and its inner rings clamped so they never turn: a dead axle.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.bolt.shank.side.diameter"
+          ],
+          "saw": "= 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "1 x M8 x 90 socket cap screw (ISO 4762, 8.8 steel)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the screw, not a printed arm, takes the bending: about 21MPa in the M8's root",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.bolt)"
+          ],
+          "saw": "min (0.5mm, -6.5mm, -6.5mm)  max (98.5mm, 6.5mm, 6.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/hub-fits-hole",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The sleeve the spool's hole sits on is 50mm, 3mm under the 53mm hole, against 52-53mm. The 1.5mm a side lets the spool hang off-centre. The 68mm flanges, 15mm larger than the hole, do pass.",
+      "gap": "A sizing rule saying a spigot that locates a hole is fit(hole, \"close\") from the user's size, not a bare radius, would have kept the sleeve within 1mm of 53mm.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[sleeve].diameter"
+          ],
+          "saw": "= 50mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.sleeve, spool_holder.spool.hole)"
+          ],
+          "saw": "= 1.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "sleeve_r: Length = 25 * mm  # 50mm across, in a 53mm bore",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/spool-clears",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The spool's axis is normal to the wall, so its 100mm radius lies parallel to the wall and the rim cannot reach it. The 110mm figure (radius plus clearance) is for an axis parallel to the wall. Measured: the spool's back cheek is 17.5mm from the wall face (x=0) and 5.5mm from the plate. no_interference(plate, spool) passes, and the flanges are 77mm apart for the 70mm spool.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.spool)"
+          ],
+          "saw": "min (17.5mm, -100mm, -100mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.plate)"
+          ],
+          "saw": "min (0mm, -40mm, -50mm)  max (12mm, 40mm, 50mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.spool, spool_holder.plate)"
+          ],
+          "saw": "= 5.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.flange_face, spool_holder.cap.mate)"
+          ],
+          "saw": "= 77mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "yield no_interference(self.plate, spool)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/nothing-rubs",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The measured clearances pass: hub to plate 2.5mm, hub to back spacer 1mm, hub to screw 4mm, cap to screw head 1.5mm, cap and hub to the middle spacer 3.95mm. But the bearings are named 'sealed' 608s, not shielded (2Z/ZZ) as the item asks, and contact seals drag. Also, the 14mm spacers and the 13mm screw head bear on faces larger than a 608's inner ring (about 12mm), so they may touch the shields.",
+      "gap": "fitting-parts' bearing guidance could say that a free-turning bearing is shielded (2Z/ZZ), not contact-sealed (2RS), and that a spacer bears on the inner ring only (under its land diameter).",
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "2 x 608 sealed bearings, 8 x 22 x 7mm;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub, spool_holder.spacer_back)"
+          ],
+          "saw": "= 1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.cap, spool_holder.bolt)"
+          ],
+          "saw": "= 1.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/retained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The spool sits between the hub's 68mm flange and the cap's 68mm flange, 77mm apart. The hub and cap are held on the axle by their pressed bearings, whose inner rings are clamped between the spacers and the screw head. The screw is captured by its nut in the plate's hex pocket, with its tip 0.1mm from the nut's back.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.flange_face, spool_holder.cap.mate)"
+          ],
+          "saw": "= 77mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[flange_edge].diameter"
+          ],
+          "saw": "= 68mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.bolt.tip, spool_holder.nut.back)"
+          ],
+          "saw": "= 0.1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "joint(self.plate.nut_seat, self.nut.seat)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/wall-fixing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The plate has four 4.8mm holes from clearance(WOOD4) for named 4 x 40mm countersunk wood screws. The top row is 10mm below the plate's top edge (7.6mm from the hole's edge). The docstring names studs, plugs in masonry, or cavity anchors in plasterboard.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.screws.wall.count"
+          ],
+          "saw": "= 4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.screws.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.plate.screws.wall, spool_holder.plate.body.side)"
+          ],
+          "saw": "= 7.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "4 x 4 x 40mm countersunk wood screws into studs, or with 6mm plugs in masonry; in plasterboard alone, 4 x M4 cavity anchors rated 10kg or more each",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/print-orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is no printed arm: the steel screw is the cantilever. The plate prints on its front face, so its bending (as a plate between the top screws and the wall) lies in the layers' plane. The docstring says which face is on the bed and why, print_direction is +z, and the build has no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the plate prints on its front face (the face the hub faces), the wall side up: every load runs along the plate's layers",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 0, 1]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "ok \u2014 46 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate carries the axle stack through its axle hole and front face, but the axle hole is a hole-pattern port with no load, and plate.front has no load=. So the rod's seat has no load=\"down\". The weight is stated only on the hub's sleeve and seats. The wall face does carry load +y (up).",
+      "gap": "designing-an-object already says to state a hole-pattern port's load on a face port at the same interface; a load-unstated lint for a hardware hole port carrying an assembly's part (the screw here) would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.front -> spool_holder.plate.body.start  parts/spool_holder.py:135",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.axle -> spool_holder.plate.axle_hole hardware M8  pattern, 1 hole",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.wall -> spool_holder.plate.body.end  load +y",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake marks purpose, load, plain or fancy, process and material, wall, tools and fixings each given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the spool: about 200mm across, 70mm wide, with a 53mm hole (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "plain or fancy: plain, functional (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The only option modelled and compared is the printed peg, which the user's own words rule out ('rather not print anything that wears out'). The plausible alternatives are the rollers (listed, not modelled) and the conventional pair of brackets carrying a rod parallel to the wall (not considered). Neither is modelled or compared.",
+      "gap": "designing-an-object could say that an option the user's words exclude does not count as one of the two plausible structures to model and compare.",
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "Rejected: the spool turns by dragging round printed plastic, which is the wear the user asked not to print",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "and a spool can walk off a pair of rollers. Not modelled;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "There is one Part per physical piece: three printed PETG parts, and bearings, screw, nut and spacers with process none and material steel. The Assembly places them. The M3 screws, inserts and wood screws are named in the bill of materials and modelled as their holes, as the skill allows.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "process none (own)  material steel 7.85g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "class SpoolHolder(Assembly):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate carries the axle on its hole-pattern port (axle), which takes no load=, and the face at that interface (plate.front, where the spacer stack bears) states no load. The item requires it there.",
+      "gap": "A lint flagging a hardware hole port that carries a jointed part with no loaded face port at the same interface would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.front -> spool_holder.plate.body.start  parts/spool_holder.py:135",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.axle -> spool_holder.plate.axle_hole hardware M8  pattern, 1 hole",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of the four listed skills is answered with evidence or marked not applicable with a reason. The wrong answers (walls, insert-boss, loads) are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm, fitting-parts, mounting-and-bracing",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "mounting-and-bracing is about a bracket's arm under a shelf; this holder has none",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 46 checks passing, no warnings, and no allow() in the project.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "ok \u2014 46 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The user's sizes are measured on the model's spool: 200 x 200 x 70mm and a 53mm hole.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.spool)"
+          ],
+          "saw": "size (70mm, 200mm, 200mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.spool.body.side[hole].diameter"
+          ],
+          "saw": "= 53mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring's Departures section names each deliberate departure with its reason: the plate printed flat, the 1mm flange root fillet, no removal notches, and the nut trap.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "Departures from a skill's convention, and why:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the fillet where the hub's sleeve meets its flange is 1mm, not mounting-and-bracing's 2mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names each part's bed face and why. print_direction is +z and each part is modelled that way up: the plate's bed face is its front, the hub's its foot, the cap's its front.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the hub prints standing on its back flange, its pocket open upward",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "print_direction = [0, 0, 1]",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Nothing hooks, clamps or flexes. The plate's bending lies in its layers' plane (it prints flat, with the steel screw as the arm), and the build has no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "nothing hooks or bends across the layers",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "ok \u2014 46 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each bed face is flat, large, and the part's extreme face along its print direction. The plate front (7562mm2) is at x=12, the plate's maximum. The hub foot (3299mm2) is at x=14.5, the hub's minimum. The cap front (3266mm2) is at x=98.5, the cap's maximum.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.body.start.area"
+          ],
+          "saw": "= 7561.94mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[foot].area"
+          ],
+          "saw": "= 3298.67mm\u00b2  at (14.5, 0, 0)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.hub)"
+          ],
+          "saw": "min (14.5mm, -34mm, -34mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[front].area"
+          ],
+          "saw": "= 3266.42mm\u00b2  at (98.5, 0, 0)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "bbox(spool_holder.cap)"
+          ],
+          "saw": "max (98.5mm, 34mm, 34mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No potential-overhang warning and no allow(). Every shoulder, floor and flange faces up the print, and the countersinks are 45deg.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "ok \u2014 46 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "no face faces down, so nothing overhangs",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Every hole and seat has its axis along the print direction. No part has a hole or round underside in a wall that stands upright in the print.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof: every pocket, seat and hole opens up the print or onto the bed.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The hub's heat-set insert holes (4mm, on a 21mm radius) come within 0.5mm of the pocket's relief chamfer at the hub's top face. That is under min_wall's 1.2mm and the 2mm an insert needs. min_wall() and the lint miss it.",
+      "gap": "The thin-wall lint could measure the wall between a hole and an adjacent chamfer or cut, which would have flagged the 0.5mm between the insert hole and the relief.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.inserts.wall, spool_holder.hub.body.side[relief])"
+          ],
+          "saw": "0.5mm  at ((94.5, -16.4545, -9.5), (94.5, -16.0215, -9.25))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "relief: Length = 1.5 * mm  # the pocket's top edge cut back",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The hub's hollow is a pocket cut down from the top in its revolved profile, stopping 11mm above the bed (a solid floor holding the seat). There is no Shell.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "floor = self.web + self.bearing.width  # the pocket's floor: level with the bearing's top",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.body.side[shoulder], spool_holder.hub.body.side[pocket_floor])"
+          ],
+          "saw": "= 7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The inside corners on the load path are filleted: hub pocket floor 2mm, hub flange root 1mm, cap spigot root 1.5mm, plate nut-pocket floor 1mm. The bearing seat corners are sharp, as the bearing-seat item requires.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "corner: Length = 2 * mm  # the pocket floor's inside fillet",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "root: Length = 1.5 * mm  # the spigot's root fillet",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "self.pocket_round = Fillet(1 * mm, edges_between=(self.nut_pocket.end, self.nut_pocket.side))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing flexes: there is no snap beam, clip or snap-in slot.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The plate, hub and cap each carry a 0.5mm chamfer round their bed face.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.start)  # the face on the bed: against elephant's foot",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.side[\"foot\"])",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.side[\"front\"])",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The hub and cap are made to the 608 bearing, a dimension set built by many makers. The seat takes its OD through fit(BEARING_608), its depth from the bearing's width, the shoulder within its abutment range, and a corner under its 0.3mm chamfer.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[seat_wall].diameter"
+          ],
+          "saw": "= 21.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the seat's inside corner round is under the 608's 0.3mm chamfer",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Several openings are bare numbers, not sized from their mating part. The hub's and cap's 16mm bores (the cap's passes the 13mm screw head and the hex key) are bare. So is the hub's 17mm pocket, with the cap spigot a bare 0.2mm under it rather than fit(). The 50mm sleeve in the 53mm hole is also bare.",
+      "gap": "A lint flagging a hole or bore whose diameter does not trace to clearance(), fit(), insert_hole() or a Plug would have caught the bare bores.",
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "bore_r: Length = 8 * mm  # the shoulder's bore: 16mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "spigot_r: Length = 16.8 * mm  # the hub's pocket (17mm) less 0.2mm a side",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.cap.body.side[bore].diameter"
+          ],
+          "saw": "= 16mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no connector, so no Plug opening.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plug to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both seats are fit(BEARING_608, \"press\") = 21.9mm and 7mm deep (the bearing's width). Each has a 16mm shoulder that stops the outer ring and clears the inner, and a sharp corner, checked under the 0.3mm chamfer.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.hub.body.side[seat_wall].diameter"
+          ],
+          "saw": "= 21.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.body.side[shoulder], spool_holder.hub.body.side[pocket_floor])"
+          ],
+          "saw": "= 7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the shoulder stops the outer ring and clears the inner ring (608: about 12.1mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "seat_round: Length = 0 * mm  # the seat's inside corner round: 0mm leaves it sharp",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The rim round each M3 insert keeps 2mm to the pocket wall and the sleeve below the top. At the top face, the relief chamfer leaves only 0.5mm to the insert hole, against the 2mm required. The check() computes 2mm from parameters and ignores the relief.",
+      "gap": "A lint measuring the wall round an insert_hole() to every face of its part, chamfers included, would have caught the 0.5mm.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.inserts.wall, spool_holder.hub.body.side[relief])"
+          ],
+          "saw": "0.5mm  at ((94.5, -16.4545, -9.5), (94.5, -16.0215, -9.25))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.hub.inserts.wall, spool_holder.hub.body.side[pocket_wall])"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each press fit's interference is stated in a check() in Hub and Cap, computed from the bearing's OD and the seat's fit.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "press = self.bearing.od - fit(self.bearing, \"press\")",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "press fit: the seat is 0.05 to 0.15mm under the bearing's OD",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The cap's spigot and the spool on the sleeve each have a gap() and no_interference. But the M8 nut drops into the plate's hex pocket with only no_interference(plate, nut). There is no gap() from the nut to the pocket wall and no clearance param.",
+      "gap": "fitting-parts could name a nut dropped into a trap among its examples of parts that drop in.",
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "yield no_interference(self.plate, self.nut)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "Sketch.polygon(6, across_flats=fit(self.bolt.nut_af, \"clearance\")).on(self.body.end)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.cap.spigot, spool_holder.hub.pocket_wall)"
+          ],
+          "saw": "= 0.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate carries the axle stack at its front face and axle hole, but plate.front states no load= and the axle hole is a pattern port. The bracket's carrying of the spool's weight is unstated. Its wall face (+y, up) and the hub's sleeve and seats are stated.",
+      "gap": "A lint flagging a part jointed onto an unloaded face port of another part would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.plate.front -> spool_holder.plate.body.start  parts/spool_holder.py:135",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/spool_holder.py"
+          ],
+          "saw": "port spool_holder.hub.sleeve -> spool_holder.hub.body.side[sleeve]  load -y",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no bracket arm or hook: the spool hangs on a turning hub on a steel axle, and the reference puts the rod's seat in a hole, not on a flat top face.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no brace or gusset: the plate is flat and the steel screw is the cantilever.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf, so no shelf bracket arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four fixings in the plate. The top row is 10mm below the plate's top, as high as the 8mm countersunk head and 1mm allow (checked). Studs or plugs are named, and cavity anchors for plasterboard.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "spool_holder.plate.screws.wall.count"
+          ],
+          "saw": "= 4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/spool_holder.py",
+            "distance(spool_holder.plate.screws.wall, spool_holder.plate.body.side)"
+          ],
+          "saw": "= 7.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "4 x M4 cavity anchors rated 10kg or more each",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf to fix.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "It is not a cabinet or rack: it is a small plate screwed to the wall.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The wall plate is the only printed bracket and has no printed arm (the steel screw is the arm). It prints flat, so its bending runs along the layers, and the build has no load-across-layers warning. The docstring names the departure from 'on its side' and its reason.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/spool_holder.py",
+          "saw": "the plate is printed flat, not on its side (the screw, not a printed arm, takes the bending",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/spool_holder.py"
+          ],
+          "saw": "ok \u2014 46 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

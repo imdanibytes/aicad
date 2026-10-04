@@ -1,0 +1,61 @@
+{
+  "verdict": 1,
+  "packet": "b7492ca66",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The bed face (body.end, the -y end) is flat and is the only -y face, with nothing below it (bbox min y = -114.3mm, the face's own y), but it is not large enough to hold the part down: an L-shaped 513mm2 foot of 37 x 36.9mm carries a part standing 228.6mm tall along the print direction (about 6:1), and the docstring itself says the face needs a brim and slow printing to hold; the zigzag option it rejected stands 152mm on a 63mm foot.",
+      "gap": "designing-for-fdm gives no measure of a bed face 'large enough to hold the part down' (a height-to-foot ratio, or a lint for a tall narrow print), so a 6:1 tower on a 513mm2 L foot passes unflagged.",
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/holder.py",
+            "faces(holder, normal=-y)"
+          ],
+          "saw": "holder #27  plane  area 513.229mm\u00b2  center (15.5991mm, -114.3mm, 9.75648mm)  normal (0, -1, 0)  tags holder.body.end",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder)"
+          ],
+          "saw": "size (47.175mm, 228.6mm, 37.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/holder.py",
+            "bbox(holder.body.end)"
+          ],
+          "saw": "size (37mm, 0mm, 36.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/holder.py",
+          "saw": "The cost is a tall print, 228.6mm on a 38 x 38mm foot: print it with a brim, slowly",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

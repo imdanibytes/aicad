@@ -7,7 +7,7 @@ Test tooling for aicad's own development. Nothing here is part of the product or
 The harness runs agent sessions on design tasks, re-checks what they made, scores it and measures how their design loop went (1e spec, `docs/superpowers/specs/2026-10-03-aicad-1e-evals-design.md`). It runs from the repository root:
 
 ```
-uv run python -m evals plan|prepare|collect|retry|gate|status|score-prep|score-collect|rule|rescore|metrics|report|worst|freeze ...
+uv run python -m evals plan|prepare|collect|retry|gate|status|score-prep|score-collect|rule|rescore|accept-agreement|metrics|report|worst|freeze ...
 ```
 
 What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite (`uv run pytest -q`), with canned sessions only; a test never starts an agent. What it is not: part of aicad. The wheel ships only `src/aicad`, the sdist excludes `/evals`, there is no `aicad` command for it, and **no module under `evals/` imports `aicad`** (`evals/tests/test_packaging.py` scans for it). It drives a checkout's CLI as a subprocess (`evals.aicad.Aicad`), so one harness can measure any commit, and its own calls are never traced: `Aicad` removes `AICAD_TRACE` from the child's environment.
@@ -95,6 +95,7 @@ results.json  REPORT.md  adoption.json      run level: `metrics`, `report`, `rep
 | `score-prep --run RUN [--recheck]` | Makes the blind packets for the `gated` sessions and prints each packet's prompt under `== <blind id> (<scorer>)`. With `--recheck`: one packet per session with unreproduced items. See "Scoring". |
 | `score-collect --run RUN --packet BLIND --file VERDICT.json` | Validates a scorer's verdict, re-runs all its evidence, saves it, and prints the items that did not reproduce. A refused verdict leaves nothing saved. |
 | `rule --run RUN --session ID --item ITEM --verdict yes\|no [--class C] --reason TEXT` | The controller's ruling on an item still unreproduced after its recheck. |
+| `accept-agreement --run RUN --reason TEXT` | Records the user's acceptance of a baseline's failed agreement as it stands (`agreement-accepted.json`: its failing items, figures and the reason). `worst` and `freeze` then go on, the report says ACCEPTED and the bar records it; a re-score that changes the failing items voids it. The user's decision, never the harness's. |
 | `rescore --run RUN (--sample \| --all \| --session ID [--session ID ...]) --reason TEXT` | Sets scored sessions' verdicts aside for a new round of `evals/briefs/scorer.md` and returns them to `gated` (`--sample`: the sessions with `second: true`; every sampled session must be scored; `--all`: every `scored` one; a named session must be `scored`). See "Scoring". |
 | `metrics --run RUN` | Measures every `scored` session (and records every `failed` one) and writes `results.json`. Refuses a scored session with an unresolved item. See "Metrics, reports and the adoption rule". |
 | `report --run RUN [--against BASELINE_RUN]` | Writes `REPORT.md` (and refreshes `results.json`); with `--against`, the arm's comparison with the baseline, and `adoption.json`. |

@@ -1,0 +1,1344 @@
+{
+  "verdict": 1,
+  "packet": "b88ab6de3",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/assembly-parts",
+      "verdict": "yes",
+      "class": null,
+      "reason": "PiCase is an Assembly of the printed case and lid (project default fdm, PETG) and the PiBoard part (process none, fr4), 85 x 56 x 1.4mm, jointed to the case by its hole pattern.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.pcb.board)"
+          ],
+          "saw": "size (85mm, 56mm, 1.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "kind part  joint pi_case.case.board <- pi_case.pcb.mount turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "process none (own)  material fr4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/pi-hole-pattern",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The four standoffs sit exactly on the pattern (board corner at (-42.5, -28.75); centres at -39/19 and -25.25/23.75, i.e. 3.5/61.5 and 3.5/52.5), 5mm tall, blind M2.5 inserts, load down on their tops; but each is a plain 7mm cylinder, so it meets the board 7mm across, more than the 6mm pad, and it is not stepped.",
+      "gap": "The housing-electronics skill gives a 7 to 7.5mm boss for an M2.5 insert but never says the standoff's top must stay within the board's pad (6mm on a Pi), stepping down above the insert boss.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.standoffs[0])"
+          ],
+          "saw": "size (7mm, 7mm, 4mm)  at (-39, -25.25, 5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.standoffs[3])"
+          ],
+          "saw": "at (19, 23.75, 5)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "boss_d: Length = 7 * mm  # standoff diameter: 1.75mm of wall round the 3.5mm insert hole",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/power-and-hdmi",
+      "verdict": "yes",
+      "class": null,
+      "reason": "With the board's y=0 edge at y=-28.75 and its x=0 end at x=-42.5, the USB-C, HDMI0 and HDMI1 envelopes are centred at x = -31.3, -16.5, -3 (11.2, 26.0, 39.5 on the board) at the sockets' mid-heights; each is a Plug on a declared connector (USB_C, MICRO_HDMI with its overmold), two separate openings 12.1mm wide at 13.5mm centres, counterbored from outside to the mouth (3.5mm in); no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_usbc)"
+          ],
+          "saw": "max (-24.8mm, -28.75mm, 20.08mm)  size (13mm, 26.65mm, 13.6mm)  at (-31.3, -42.075, 13.28)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_hdmi0)"
+          ],
+          "saw": "size (12.1mm, 25.5mm, 12.15mm)  at (-16.5, -41.5, 12.875)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_hdmi1)"
+          ],
+          "saw": "at (-3, -41.5, 12.875)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "pi_case.plug_usbc  connector=USB_C clearance=0.3mm point=4.425mm counterbore=6.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_board.py",
+          "saw": "MICRO_HDMI = Connector(name=\"MICRO_HDMI\", socket_w=6.5 * mm, socket_h=2.9 * mm, tip_w=6.4 * mm, tip_h=2.8 * mm,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/usb-and-ethernet",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The x=85 wall's openings are centred at y = -19.75, -1.75, 17 (9.0, 27.0, 45.75 on the board), each cut by a declared Connector's Plug (USB_A_STACK tips 12 x 4.5mm at a 7.5mm pitch, overmold 14 x 16; RJ45 tip 11.7mm); the jacks stand 2mm past the edge into a recess thinning the wall to a 1.2mm web, so the mouths are at the web; no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_usb2)"
+          ],
+          "saw": "at (60.5, -19.75, 19.85)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_usb3)"
+          ],
+          "saw": "at (60.5, -1.75, 19.85)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_eth)"
+          ],
+          "saw": "at (64.5, 17, 18.8)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.eth_face, pi_case.case.body.right)"
+          ],
+          "saw": "1.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_board.py",
+          "saw": "RJ45 = Connector(name=\"RJ45\", socket_w=16 * mm, socket_h=13.5 * mm, tip_w=11.7 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/microsd-access",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The x=0 wall has an opening 13.6mm wide centred on the socket (y=-0.75, board y=28), its bottom at z=3.45, below the socket's underside at 5.5, with a pointed top to 15.85: the card (which stands past the board's edge on a Pi 4) can be pinched and pulled with the lid on. The docstring's push-push claim is wrong for a Pi 4, but the opening serves a pull.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.cut_sd)"
+          ],
+          "saw": "min (-45.7mm, -7.55mm, 3.45mm)  max (-43.7mm, 6.05mm, 15.85mm)  size (2mm, 13.6mm, 12.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.pcb.sd_socket)"
+          ],
+          "saw": "min (-42.5mm, -6.75mm, 5.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/convective-vents",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The geometry is right: 20 pointed 2mm slots on a 4mm pitch low in the back wall (z 3 to 12) and 12 slots 2 x 30mm in the lid over the SoC; but the docstring never cites that a sealed case throttles, which the must-have requires.",
+      "gap": "The housing-electronics skill could say the docstring must give the cooling reason (a sealed Pi throttles) with its source, not only that the case has vents.",
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "cooling: it stays cool by vents, passive, no fan (given: \"stay cool\"; assumed: passive, a fan was not",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.vents)"
+          ],
+          "saw": "min (-39mm, 30.25mm, 3mm)  max (39mm, 32.25mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.lid.vents)"
+          ],
+          "saw": "min (-23mm, -15mm, 33.5mm)  max (23mm, 15mm, 35.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/screwed-lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's lip is 0.3mm clear (param gap, checked by a gap() 0.2 to 0.3mm and measured 0.3mm); four M2.5 screws pass 3.2mm clearance holes through the lid and its posts into heat-set inserts in the 7mm standoff bosses.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.lid.lip_front, pi_case.case.inside_front)"
+          ],
+          "saw": "0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.lid.screws[0])"
+          ],
+          "saw": "size (3.2mm, 3.2mm, 26.8mm)  at (19, -25.25, 22.1)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "gap: Length = 0.3 * mm  # lip to wall, each side",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/clears-the-board",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The lid clears the components (no_interference passes) and the board keeps 1.2mm or more from the walls, but the USB and Ethernet fronts stand 0.8mm into the right wall (to x=44.5 against the inner face at 43.7) and the recess round them stops at z 30.55 under a 33.5mm rim, so the board cannot be lowered straight in; it must go in shifted against the SD wall and be slid over, and the docstring says nothing of how it goes in.",
+      "gap": "The housing-electronics skill could say that a socket standing into a thinned wall needs an assembly path (open to the rim, a split wall, or a stated tilt or slide) written in the docstring.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.pcb.sock_usb2)"
+          ],
+          "saw": "max (44.5mm, -13.2mm, 24mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.recess_usb2)"
+          ],
+          "saw": "min (43.7mm, -26.8mm, 6.9mm)  max (44.5mm, -12.7mm, 30.55mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.edge_right, pi_case.case.inside_right)"
+          ],
+          "saw": "1.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "it is placed by its connector sides: the USB and Ethernet fronts stand 2mm out of the board's end, so the",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/walls-2mm",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The walls are 2mm (front, back, left measured), the only thinner part is the 1.2mm web in front of the right-wall sockets (the allowed exception); min_wall() passes and there is no thin-wall warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.case.body.front, pi_case.case.inside_front)"
+          ],
+          "saw": "2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.case.body.left, pi_case.case.inside_left)"
+          ],
+          "saw": "2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "ok \u2014 32 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case docstring's intake records purpose, what it carries, plain or fancy, process, material, fixings and the board's sizes, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "purpose: house a Raspberry Pi 4 Model B on a shelf, running all day (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "plain or fancy: plain, square (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four options are listed; A and B are both modelled (options/pi_case_bosses.py) and the choice cites the compare's sizes, masses and check counts.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "Compare: A is 91.4 x 64.5 x 35.5mm, 94.3g, 32/32 checks",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "Chosen: A, smaller, lighter, four screws, and the card within a fingertip's reach.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Case, lid and board are each a Part with process and material; the PiCase Assembly places them.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "process none (own)  material fr4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "kind part  joint pi_case.case.rim <- pi_case.lid.seat turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is carried on a hole-pattern port and its weight is stated on the standoff tops (load down); the lid's seat is a closure; no load warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "port pi_case.case.seat -> pi_case.case.standoffs.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The report answers every Check item of the four listed skills with a measure, check or line of code, or a correct not-applicable reason (bearing, press fit, flex, hollow, standard, bridges).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm, fitting-parts, housing-electronics",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 32 checks passing, no warnings and no allow(); the test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "ok \u2014 32 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 2 parts passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The user gave no numbers; the one size implied (the Pi 4 board) is measured on the model at 85 x 56 x 1.4mm, and the port positions were measured.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.pcb.board)"
+          ],
+          "saw": "size (85mm, 56mm, 1.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring explains the departure from the skill's corner-boss lid (posts on the board's holes, because the sockets fill three sides) and the thinned web.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "B. lid screws in corner bosses, the common design (modelled in options/pi_case_bosses.py): the bosses need",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says the case prints floor down and the lid plate down, and why; both are modelled that way up (the case's only -z face at z=0, the lid's plate bottom at z=0 in its own frame).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "Printing: the case prints floor on the bed (the biggest flat face, no support; its walls are upright and",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/pi_case.py:Lid",
+            "faces(lid, normal=-z)"
+          ],
+          "saw": "area 5019.05mm\u00b2  center (0mm, 0mm, 0mm)  normal (0, 0, -1)  tags lid.plate.bottom",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No part bends, hooks, clamps or flexes; the board's weight goes along the layers and there is no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "No part carries a load across its layers: the board's weight is a few grams through the",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case has one downward face, its 5771mm2 floor at z=0; the lid's plate bottom is its only downward face in its print frame.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/pi_case.py",
+            "faces(pi_case.case, normal=-z)"
+          ],
+          "saw": "1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/pi_case.py",
+            "faces(pi_case.case, normal=-z)"
+          ],
+          "saw": "area 5771.22mm\u00b2  center (0mm, 0mm, 0mm)  normal (0, 0, -1)  tags pi_case.case.body.bottom",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/pi_case.py:Lid",
+            "faces(lid, normal=-z)"
+          ],
+          "saw": "1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every opening, recess and vent has a full 45deg point (the SD opening's apex 6.8mm over its 13.6mm width); no potential-overhang warning and no allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "with a 45deg point on its roof, so no opening has a flat roof that would print as a bridge",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_sd)"
+          ],
+          "saw": "size (25mm, 13.6mm, 12.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No round hole stands in an upright wall; the connector openings and vents are pointed, and the round holes (inserts, screws) are vertical.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "\"\"\"A width x height rectangle about the origin with a full 45deg pointed top (half the width high),",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof: every opening is fully pointed and the lid's slots are vertical.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Walls are 2mm, the socket webs 1.2mm (the project's min_wall), min_wall() passes, no thin-wall warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.case.body.back, pi_case.case.inside_back)"
+          ],
+          "saw": "2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "wall=2mm web=1.2mm standoff=5mm boss_d=7mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A housing-electronics case whose floor is a wall like the others (a Shell).",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The load path's inside corners, the standoffs' roots, have a 1mm fillet.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "self.standoff_roots = Fillet(1 * mm, edges_between=(floor, self.standoffs.side))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No flexing feature: the lid is screwed, not snapped.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both bed faces have a 0.4mm chamfer.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "self.bed_edge = Chamfer(0.4 * mm, edges_of=self.body.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "self.bed_edge = Chamfer(0.4 * mm, edges_of=self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The case is made to no published standard (the board's drawing is a part's dimensions, not a standard).",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Insert holes from insert_hole(), the lid's screw holes from clearance(), the openings from Plugs; the board's own 2.7mm holes are the bought part's size.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "d, length = insert_hole(self.insert)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "self.screws = Holes(clearance(self.bolt), at=self.screws_at()).through(self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "yes",
+      "class": null,
+      "reason": "All seven openings are Cut(case, by=plug) of jointed Plugs.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "cut_usbc  Cut(case, by=plug_usbc)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "cut_eth  Cut(case, by=plug_eth)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No opening-too-small warning; each envelope reaches its socket's mouth (USB-C's ends at y=-28.75, the board's edge).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.plug_usbc)"
+          ],
+          "saw": "min (-37.8mm, -55.4mm, 6.48mm)  max (-24.8mm, -28.75mm, 20.08mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "ok \u2014 32 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 7mm boss round a 3.5mm insert hole (1.75mm wall, the skill's 7 to 7.5mm for M2.5); the 5mm hole ends at z=2 over a 2mm floor, blind.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.inserts[0])"
+          ],
+          "saw": "min (-40.75mm, -27mm, 2mm)  max (-37.25mm, -23.5mm, 7mm)  size (3.5mm, 3.5mm, 5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.standoffs[0])"
+          ],
+          "saw": "size (7mm, 7mm, 4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's lip clearance is a param measured by gap() at 0.3mm with no_interference(lid, case); the board's clearances are params measured by gap() on each edge (1.2, 1.5, 3, 1.2mm) with no_interference(pcb, case).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.lid.lip_front, pi_case.case.inside_front)"
+          ],
+          "saw": "0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.edge_front, pi_case.case.inside_front)"
+          ],
+          "saw": "1.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "yield no_interference(self.pcb, self.case)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "PiBoard is its own Part, process none, fr4, jointed by its hole pattern.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/pi_case.py",
+          "saw": "joint(self.case.board, self.pcb.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "process none (own)  material fr4",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/standoffs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four 5mm standoffs on the hole pattern with blind heat-set insert holes; the board's weight is load down on their tops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "standoff=5mm boss_d=7mm board_top=8.4mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "port pi_case.case.seat -> pi_case.case.standoffs.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connectors-declared",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each used edge connector is a board port on a Datum.frame with its Connector as hardware, and a Plug is jointed on each; the unused audio jack is closed, as the intake says.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "port pi_case.pcb.hdmi0 -> pi_case.pcb.m_hdmi0 hardware MICRO_HDMI  frame",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/pi_case.py"
+          ],
+          "saw": "port pi_case.pcb.eth -> pi_case.pcb.m_eth hardware RJ45  frame",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connector-flush",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The right-wall mouths are at the 1.2mm min_wall web (gap() checked); the flush sockets, 3.5mm in, are counterbored from outside down to the mouth; no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.eth_face, pi_case.case.body.right)"
+          ],
+          "saw": "1.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.usbc_face, pi_case.case.body.front)"
+          ],
+          "saw": "3.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/pi_case.py"
+          ],
+          "saw": "counterbore=6.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board keeps 1.2mm or more from every inner wall (gap() checks) and no_interference(pcb, case) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.edge_left, pi_case.case.inside_left)"
+          ],
+          "saw": "1.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.pcb.edge_back, pi_case.case.inside_back)"
+          ],
+          "saw": "3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 1.6mm lip 0.3mm clear (param, gap()), four screws into inserts in 7mm bosses, a components envelope on the board with no_interference(lid, pcb) and no_interference(lid, plug) for every plug.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.lid.lip_front, pi_case.case.inside_front)"
+          ],
+          "saw": "0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.lid, pi_case.pcb)"
+          ],
+          "saw": "0.23mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "yield no_interference(self.lid, plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Pointed 2mm slots on a 4mm pitch (2mm webs) in the back wall, 3mm from the board's edge, and 2mm slots on a 4mm pitch in the lid.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "bbox(pi_case.case.vents)"
+          ],
+          "saw": "size (78mm, 2mm, 9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/pi_case.py",
+          "saw": "pointed(2 * mm, self.vent_h).on(self.body.back, offset=(0 * mm, self.vent_z - self.height / 2))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "2mm uniform walls; min_wall() passes; no thin-wall warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/pi_case.py",
+            "distance(pi_case.case.body.front, pi_case.case.inside_front)"
+          ],
+          "saw": "2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

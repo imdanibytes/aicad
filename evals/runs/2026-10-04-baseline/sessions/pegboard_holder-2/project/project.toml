@@ -1,0 +1,21 @@
+# A printed pegboard screwdriver holder, modelled as it hangs on the board (z up,
+# x out of the board's front face) and printed lying on its side: [fdm]
+# print_direction says the layers stack along +y, across the holder, so the
+# profile (plate, shelf, brace) lies in every layer and the screwdrivers' weight
+# bends it along the layers.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"
+print_direction = [0, 1, 0]
+
+[fits]
+clearance = "0.3mm"
+
+[materials.hardboard]  # the pegboard: tempered hardboard
+density = "0.9g/cm3"

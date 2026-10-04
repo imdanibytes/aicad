@@ -1,0 +1,60 @@
+{
+  "verdict": 1,
+  "packet": "b46a5dd41",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "must/back-cut",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The collar is one piece (one ring, one M4 screw) and has no back-cut: its features are the revolved ring, the slit, the screw flat, the three Holes and three Chamfers, and the bore (body.side[6]) is still one unbroken cylinder of 363.299mm2, which is the full 12.01mm x 10mm bore less only the 0.8mm slit and its two 0.3mm chamfers. The top view render shows the ring at full thickness opposite the slit. Neither half rings nor a back-cut is present.",
+      "gap": "machining-parts' turned/collar guidance, or a collar example, could have said that a one-piece clamp collar takes a back-cut in the bore opposite the slit (or is made two-piece) so the screw closes the ring instead of bending it.",
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/shaft_collar.py",
+            "shaft_collar.body.side[6]"
+          ],
+          "saw": "shaft_collar.body.side[6]: 1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/shaft_collar.py",
+            "shaft_collar.body.side[6]"
+          ],
+          "saw": "cylinder  area 363.299mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "feature shaft_collar.cut_slit (Extrude)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "a one-piece split-ring clamp collar: a turned ring, a sawn slit, one M4 screw across it (chosen)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

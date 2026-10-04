@@ -1,0 +1,927 @@
+{
+  "verdict": 1,
+  "packet": "b406c8428",
+  "scorer": "second",
+  "items": [
+    {
+      "id": "must/clearance-bore",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bore measures 12.01mm, H7 on a 12mm h6 shaft stated with [fits] close = 0.01mm; the collar grips by a clamp, no set screw bears on the shaft.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.body.side[bore].diameter"
+          ],
+          "saw": "shaft_collar.body.side[bore].diameter = 12.01mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "bore: H7 on the 12mm shaft, 12.000 to 12.018mm (ISO 286-2, 10 to 18mm), the only fit",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "close = \"0.01mm\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "so a clamp, not a set screw, whose point digs a dimple",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/clamp-cut",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 1.5mm slit runs from the bore (x 5.96) out through the OD (x 13.68) over the whole 12mm width (0.3 to 11.7 between the 0.3mm chamfers).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "distance(shaft_collar.slit_cut.side[+v], shaft_collar.slit_cut.side[-v])"
+          ],
+          "saw": "= 1.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.slit_cut.side[+v])"
+          ],
+          "saw": "min (5.95798mm, 0.75mm, 0.3mm)  max (13.6799mm, 0.75mm, 11.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/back-cut",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "A one-piece collar with only the one slit: there is no back-cut in the bore opposite it (the iso and axial section show a plain bore), and it is not a two-piece collar.",
+      "gap": "machining-parts says a collar is turned but says nothing of a clamp collar's back-cut opposite its slit; a clamp-collar rule or example would have prompted it.",
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "1. a one-piece clamp collar: a bore, one slit sawn from the OD to the bore, one M4 screw across the slit (chosen).",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.body.side[bore].diameter"
+          ],
+          "saw": "12.01mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/clamp-screw",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One M4 socket cap screw (a low-head DIN 7984, a stated departure) crosses the slit at right angles along y, its axis at x=10.5mm and z=6 (mid-width); 4.5mm clearance hole from an 8mm counterbore with a flat floor, 3.3mm tap drill beyond the slit, 7mm of thread, M4 named on the port's hardware= and in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.clear_hole.wall)"
+          ],
+          "saw": "size (4.5mm, 5.55mm, 4.5mm)  at (10.5, -3.525, 6)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.tapped_hole.side)"
+          ],
+          "saw": "size (3.3mm, 9.59793mm, 3.3mm)  at (10.5, 6.04896, 6)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.cbore.side.diameter"
+          ],
+          "saw": "shaft_collar.cbore.side.diameter = 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "port shaft_collar.tapped -> shaft_collar.tap_plane hardware M4_LOW",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "tapped M4 x 0.7, 7mm deep from the slit's face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/collar-proportions",
+      "verdict": "yes",
+      "class": null,
+      "reason": "28mm across and 12mm wide, inside 25 to 31 and 8 to 14mm; min_wall(0.8mm) is in checks() and the build passes with no thin-wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar)"
+          ],
+          "saw": "size (27.9606mm, 28mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.body.side[od].diameter"
+          ],
+          "saw": "shaft_collar.body.side[od].diameter = 28mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "ok \u2014 15 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/square-faces",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The faces are flat in the model, but no check() or docstring line states their squareness to the bore; the docstring only says one end is faced and the other parted off.",
+      "gap": "No skill asks that a stop face's squareness to the bore be stated; machining-parts' turned-part rules could ask for it.",
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "end faced and chamfered, and the part parted off at 12mm with a chamfering parting blade",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/machined-from-stock",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Stock, setups, Revolve and a stock check are all there, but the bore mouths are chamfered 0.3mm, not about 0.5mm.",
+      "gap": "machining-parts' edges rule allows 0.2 to 0.5mm on a bore's mouth too; it could ask for about 0.5mm on a bore that slides over a shaft.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.mouth_top)"
+          ],
+          "saw": "size (12.522mm, 12.61mm, 0.3mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "bore_edge: Length = 0.3 * mm  # the bore's mouths and the cut edges",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/grip-stated",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The torque (2.5Nm for an 8.8 screw, which is the stainless figure applied to an alloy screw) is 'typical' with no named source, and the holding is a nut-factor estimate against an assumed 300N push, also unsourced.",
+      "gap": "No skill gives a clamp screw's seating torque and holding force with a source to cite (Ruland, Climax).",
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "TORQUE = 2.5  # N m, an M4 8.8 screw (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Purpose, load, grip, plain or fancy and constraints are each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "constraints: machined (CNC) in aluminium (given); 6061 (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three options listed, the clamp chosen with why; the set-screw collar is modelled and the aicad compare numbers and differences are cited.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "gives 15.01g (clamp) against 16.03g",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The collar is one cnc aluminium Part; an Assembly places it with the context shaft, pulley and screw.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "material = \"aluminium_6061\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/collar_on_shaft.py",
+          "saw": "self.collar = ShaftCollar().at(0 * mm, 0 * mm, 25 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The pulley's thrust is load down on the top face and the screw head's on the counterbore floor; no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "port shaft_collar.thrust -> shaft_collar.body.side[top]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "port shaft_collar.clamp_floor -> shaft_collar.cbore.end  load +y",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each Check item is answered with checks, measures or code, and the not-applicable ones (mounting-and-bracing's bracket items, bearing, insert, plug) have reasons right for a collar.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "mounting-and-bracing is listed because the thrust port carries a load, but a collar is no bracket: none of its items applies.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both builds are ok with every check passing and no warnings (one info, unused-port, in the assembly).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "ok \u2014 15 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/collar_on_shaft.py"
+          ],
+          "saw": "ok \u2014 21 checks passed, 1 info",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The given 12mm shaft is modelled at 12mm and the bore over it measures 12.01mm, 0.005mm clear on the radius.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/collar_on_shaft.py",
+            "collar_on_shaft.shaft.bar.side.diameter"
+          ],
+          "saw": "collar_on_shaft.shaft.bar.side.diameter = 12mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/collar_on_shaft.py",
+            "distance(collar_on_shaft.collar.bore, collar_on_shaft.shaft.surface)"
+          ],
+          "saw": "= 0.005mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the departures (low-head screw in the DIN 974-1 counterbore, the indexed mill setup) and why.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "Departures from a skill's convention, and why:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Bore from fit(), clearance hole from clearance(), tap drill from the screw's d less pitch, counterbore from the head's diameter.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "bore_d = fit(self.shaft, \"close\")",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "self.clear_hole = Holes(clearance(self.screw)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No connector or plug.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No plug to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No heat-set insert or self-tapping boss; the M4 is tapped in solid aluminium.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No press fit; the bore is a slide-on clearance fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The collar slides on the shaft: its clearance comes from the shaft param and [fits] close, a gap() measures it at 0.005mm, and no_interference is checked.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/collar_on_shaft.py",
+            "distance(collar_on_shaft.collar.bore, collar_on_shaft.shaft.surface)"
+          ],
+          "saw": "= 0.005mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/collar_on_shaft.py",
+          "saw": "yield no_interference(self.collar, self.shaft)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/stock",
+      "verdict": "yes",
+      "class": null,
+      "reason": "30mm 6061 round bar named; a check keeps the OD within it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "stock: a 30mm round bar, the OD 1mm a side under it, the width parted from it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/setups",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two setups named, a lathe (chucked by the OD, faced end as datum) and a mill on an expanding arbor (z=0 face as datum); no undercut.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "**2, mill**: the collar sits on an expanding",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/inside-corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The milled counterbore is round, its 4mm radius over 1.3 times a 3mm cutter radius and a third of its depth, in a passing check; the saw slit has no vertical inside corner.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "counterbore: round, the head plus 1mm across, its corner at least 1.3 times the 6mm end mill's",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/pocket-depth",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The counterbore and holes are each checked under 4 times their width or diameter.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "depths: the counterbore under 4 times its width, the clearance hole under 4 times its diameter,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall at the metal figure in checks(), passing.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "ISO 273 4.5mm clearance, 3.3mm tap drill, 7mm (1.75D) of thread, the thread named on hardware= and in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.clear_hole.wall)"
+          ],
+          "saw": "size (4.5mm, 5.55mm, 4.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.tapped_hole.side)"
+          ],
+          "saw": "size (3.3mm, 9.59793mm, 3.3mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "tapped M4 x 0.7, 7mm deep from the slit's face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/heads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "An 8mm DIN 974-1 counterbore with 3mm or more of aluminium under it, checked.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "shaft_collar.cbore.side.diameter"
+          ],
+          "saw": "shaft_collar.cbore.side.diameter = 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "3mm or more of aluminium under the counterbore, to the bore",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/tolerances",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Only the bore is a fit, H7, stated in a check; [fits] close and press are set to machined values.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "bore: H7 on the 12mm shaft, 12.000 to 12.018mm (ISO 286-2, 10 to 18mm), the only fit",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "press = \"-0.015mm\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/edges",
+      "verdict": "yes",
+      "class": null,
+      "reason": "OD edges 0.5mm, bore mouths and slit and counterbore edges 0.3mm, the tapped entry 0.5mm: all within the skill's 0.2 to 0.5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/shaft_collar.py",
+            "bbox(shaft_collar.mouth_top)"
+          ],
+          "saw": "size (12.522mm, 12.61mm, 0.3mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "self.tap_entry = Chamfer(0.5 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/turned",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The ring is a Revolve of its half-section, chamfered, with the screw holes cut after.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/shaft_collar.py",
+          "saw": "self.body = Revolve(section.on(self.axial))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/standard",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The collar is not made to a published standard.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The thrust face states load down where the pulley bears, and the counterbore floor +y where the head bears; no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/shaft_collar.py"
+          ],
+          "saw": "port shaft_collar.thrust -> shaft_collar.body.side[top]  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A collar has no arm or shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bracket or brace.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not a shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not wall-mounted; it clamps on a shaft.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not a wall-hung cabinet or rack.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Machined, not printed.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

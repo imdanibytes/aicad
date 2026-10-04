@@ -1,0 +1,1594 @@
+{
+  "verdict": 1,
+  "packet": "b603cf09c",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is its own Part (process none, fr4), 65 x 45 x 1.6mm, jointed to base.board by its mount hole pattern on 58 x 38mm, with its underside load up and no diagnostics.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.pcb.board)"
+          ],
+          "saw": "size (65mm, 45mm, 1.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board.py",
+          "saw": "process = \"none\"  # bought in, not printed",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/board.py",
+          "saw": "material = \"fr4\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "joint(self.base.board, self.pcb.mount, turn=0 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "params  width=65mm depth=45mm thickness=1.6mm hole_dx=58mm hole_dy=38mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py",
+            "controller_box.pcb.underside"
+          ],
+          "saw": "controller_box.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/usb-opening",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A USB_C Plug jointed to pcb.usb cuts the base (Cut(base, by=plug)), counterbored by USB_C.tip_length (6.65mm) past the mouth 2.5mm behind the outside; no opening-too-small; no_interference(lid, plug) passes, the lid 1.72mm clear of the plug's roof.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "joint(self.pcb.usb, self.plug.tip)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.usb = Cut(self.base, by=self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/controller_box.py"
+          ],
+          "saw": "point=4.425mm counterbore=6.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.usb, controller_box.base.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.lid, controller_box.plug)"
+          ],
+          "saw": "= 1.72mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield no_interference(self.lid, self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/lid-lip",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lip's clearance is the gap param (0.3mm), measured by a gap() from lip_front to the inner front wall (0.3mm), notched 10.6mm round the 10mm bosses; the board carries a 12mm components envelope and no_interference(lid, pcb) passes (4.33mm clear).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "gap: Length = 0.3 * mm  # lip to wall, each side",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.lid.lip_front, controller_box.base.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield gap(self.lid.lip_front, self.base.inside_front, at_least=0.2 * mm, at_most=0.3 * mm,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.notches[0].side.diameter"
+          ],
+          "saw": "= 10.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.pcb.components)"
+          ],
+          "saw": "size (42.3mm, 37mm, 12mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.lid, controller_box.pcb)"
+          ],
+          "saw": "= 4.33244mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board is 0.5mm from the socket-end inner wall, 2mm from the other end wall and 2mm from the corner bosses beside its long edges; no_interference(pcb, base) and a clearance check() both pass.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.board.left, controller_box.base.cavity.inner[controller_box.base.body.left])"
+          ],
+          "saw": "= 0.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.board.right, controller_box.base.cavity.inner[controller_box.base.body.right])"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.board.front, controller_box.base.bosses[0].side)"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield no_interference(self.pcb, self.base)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield check(\"the corner bosses clear the board's long edges by 0.5mm or more\",",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Nine pointed slots 2mm wide on a 4mm pitch (2mm webs) in the front wall, from z 19 to 26mm, above the board's top at 13.6mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.vents[0])"
+          ],
+          "saw": "min (-17mm, -35mm, 19mm)  max (-15mm, -33mm, 26mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.vents[1])"
+          ],
+          "saw": "min (-13mm, -35mm, 19mm)  max (-11mm, -33mm, 26mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.vents = Extrude(pointed(2 * mm, 6 * mm).on(self.body.front, offset=(0 * mm, self.vent_at - self.height / 2))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.pcb.board)"
+          ],
+          "saw": "max (31.75mm, 22.5mm, 13.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/walls-2mm",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 2mm Shell: walls and floor measure 2mm; min_wall() is a check and every check passes with no diagnostics.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.body.front, controller_box.base.inside_front)"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.body.left, controller_box.base.cavity.inner[controller_box.base.body.left])"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.body.bottom, controller_box.base.cavity.inner[controller_box.base.body.bottom])"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/controller_box.py  ok \u2014 16 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/m4-board",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The standoffs take insert_hole(M4_HEATSET): 5.6mm holes 9.1mm deep, blind over 2.9mm of floor (a check); standoffs 10mm across (2.2mm wall); the board's holes are 4.5mm, the docstring states the user drills them out, the mount port names M4, and the hole centres are unchanged at z 12.8mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.board_holes[0])"
+          ],
+          "saw": "min (-32.55mm, -21.8mm, 2.9mm)  max (-26.95mm, -16.2mm, 12mm)  size (5.6mm, 5.6mm, 9.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.standoffs[0].side.diameter"
+          ],
+          "saw": "= 10mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield check(\"the board's insert holes stay blind over a wall-thick floor\", floor_left >= self.wall)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.pcb.holes.wall.diameter"
+          ],
+          "saw": "= 4.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "The user will drill the board's holes out (3.2mm to 4.5mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "port controller_box.pcb.mount -> controller_box.pcb.holes hardware M4  pattern, 4 holes",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.pcb.holes[0].center"
+          ],
+          "saw": "(-29.75mm, -19mm, 12.8mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/m4-lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's holes are clearance(M4), 4.8mm; the corner bosses take insert_hole(M4_HEATSET) 5.6mm x 9.1mm blind, are 10mm across, the notches follow at 10.6mm; both sets come from screw_points() and the lid hole at (-30.25, -29.5) is coaxial with the boss hole; no_interference(pcb, base) passes; the docstring says the heads stand proud of the 2.5mm lid.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.screws.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.lid_holes[0])"
+          ],
+          "saw": "min (-33.05mm, -32.3mm, 20.9mm)  max (-27.45mm, -26.7mm, 30mm)  size (5.6mm, 5.6mm, 9.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.bosses[0].side.diameter"
+          ],
+          "saw": "= 10mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.notches[0].side.diameter"
+          ],
+          "saw": "= 10.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.lid.screws)"
+          ],
+          "saw": "min (-32.65mm, -31.9mm, 30mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "at = screw_points(self.width, self.depth, self.boss_inset)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "The screw heads stand proud of the 2.5mm lid",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/no-m3-left",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every fastener param, port and hole is M4 / M4_HEATSET (M3 appears only in comments and docstrings describing the change); the bill of materials names M4 inserts 8.1mm long and M4 x 10mm screws, which engage 8.4 and 7.5mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "bolt: Bolt = M4  # every screw in the box",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "insert: Insert = M4_HEATSET",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "Bill of materials: 8 M4 heat-set inserts (8.1mm long); 8 M4 x 10mm pan-head screws",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "port controller_box.base.board -> controller_box.base.board_holes hardware M4_HEATSET",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-holes-first",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The first hole's centre is (-29.75, -19, 12.8)mm, as in the start (gates.json equal).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.pcb.holes[0].center"
+          ],
+          "saw": "(-29.75mm, -19mm, 12.8mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/board-holes-last",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The opposite hole's centre is (28.25, 19, 12.8)mm, as in the start (gates.json equal).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.pcb.holes[3].center"
+          ],
+          "saw": "(28.25mm, 19mm, 12.8mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "keep/footprint",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The base's bottom face is 70.7 x 69.2mm, as in the start (gates.json equal).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.body.bottom)"
+          ],
+          "saw": "size (70.7mm, 69.2mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring records purpose, what it carries, plain, and the constraints (process, material, fixings, sizes), each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "plain or fancy: plain (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "constraints: printed in PETG on a 0.4mm nozzle (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring lists several options with the choice and why, and cites aicad compare of the same-footprint box against the grown box with its numbers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "71.5 x 74mm against\n  71.5 x 70mm, 105.0g against 102.7g, and it fails the footprint check",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Base and Lid are fdm PETG parts, the board a process none fr4 part, placed by the ControllerBox assembly with joints.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "process none (own)  material fr4 1.85g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "kind part  joint controller_box.base.rim <- controller_box.lid.seat turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board, carried on a hole-pattern port, states its weight on its underside face port (load up); the lid is a closure; no load warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py",
+            "controller_box.pcb.underside"
+          ],
+          "saw": "controller_box.pcb.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of the four listed skills is answered with evidence or marked not applicable, and the n/a reasons (no bend, no flat roof, Shell case, no flex, no standard, no bearing, no press fit, no bent corner) are right for this box.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/controller_box.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm, fitting-parts, housing-electronics",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with no diagnostic and no allow(); all 16 checks pass.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/controller_box.py  ok \u2014 16 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 65 x 45mm board measures 65 x 45mm; the M4 hardware sizes (4.8mm clearance, 5.6mm insert holes) measure as given; the footprint is unchanged.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.pcb.board)"
+          ],
+          "saw": "size (65mm, 45mm, 1.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.screws.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring states the departures: the board's unprinted holes at 4.5mm ISO 273 rather than clearance(), the 10mm M4 boss (beyond the skill's M3 8 to 9mm), and heads proud of the lid. (A stale '9mm corner bosses' phrase remains beside the correct 10mm.)",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "the board's holes drilled to 4.5mm, the ISO 273 medium clearance, as it is\nnot printed.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "an M4 insert (5.6mm hole) needs a 10mm boss and standoff for the\n  same 2mm of wall (they were 9 and 8mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says the base prints floor down and the lid outside face down, lip up, with openings pointed and holes vertical (no support); both are modelled flat-face down.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "printing: the base open side up, its floor on the bed; the lid outside face down, its lip up",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base)"
+          ],
+          "saw": "min (-35.75mm, -35mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing bends, hooks, clamps or flexes: a box and a screwed lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The base's floor is a flat face at z 0, 70.7 x 69.2mm after the chamfer, and nothing reaches below it; the lid's plate is flat on its bed side.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.body.bottom)"
+          ],
+          "saw": "min (-35.35mm, -34.6mm, 0mm)  max (35.35mm, 34.6mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base)"
+          ],
+          "saw": "min (-35.75mm, -35mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No potential-overhang diagnostic and no allow(); the vents and USB opening have 45deg pointed tops.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "A width x height slot about the origin with a 45deg pointed top: it prints in an upright wall.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "parts/controller_box.py  ok \u2014 16 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The openings in upright walls (vents and the USB opening) have pointed 45deg tops (the Plug's point= is half the overmold plus clearance); every round hole is vertical.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.plug = Plug(connector=USB_C, clearance=clear, point=USB_C.tip_w / 2 + clear,",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/controller_box.py"
+          ],
+          "saw": "point=4.425mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No flat roof: the vents and USB opening are pointed, and the bosses and standoffs are vertical with holes from the top.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Walls and floor 2mm, uniform; min_wall() passes with no thin-wall; inserts sit in 10mm bosses with 2.2mm of wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.body.front, controller_box.base.inside_front)"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A housing-electronics case whose floor is a wall like the others (a Shell), which the item exempts.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No inside corner is bent by a load: the board is light and the bosses and standoffs take the screws in compression; nothing hangs or cantilevers.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No flexing feature: the lid is screwed, not snapped.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 0.4mm chamfer on the base's and the lid's bed-face edges; the base's bottom face is 0.8mm smaller than its 71.5 x 70mm body.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.bed_edge = Chamfer(self.chamfer, edges_of=self.body.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.bed_edge = Chamfer(self.chamfer, edges_of=self.plate.bottom)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.body.bottom)"
+          ],
+          "saw": "size (70.7mm, 69.2mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not made to a published standard.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every printed hole comes from clearance(M4) (4.8mm), insert_hole(M4_HEATSET) (5.6mm) or the USB Plug; the board's own 4.5mm holes are the bought board's, drilled to the ISO 273 M4 clearance, tied to the bolt by a check.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "d, length = insert_hole(self.insert)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.board_holes[0].wall.diameter"
+          ],
+          "saw": "= 5.6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.lid.screws.wall.diameter"
+          ],
+          "saw": "= 4.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The USB-C opening is cut by the Plug's envelope.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "self.usb = Cut(self.base, by=self.plug)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No opening-too-small diagnostic: the 6.65mm counterbore reaches past the mouth 2.5mm behind the outside.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/controller_box.py"
+          ],
+          "saw": "counterbore=6.65mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.usb, controller_box.base.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Standoffs and bosses are 10mm round the 5.6mm M4 insert hole (2.2mm wall), and both holes are blind (standoff hole bottom at 2.9mm over the 0 floor; boss hole bottom at 20.9mm in a solid boss).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.standoffs[0].side.diameter"
+          ],
+          "saw": "= 10mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.bosses[0].side.diameter"
+          ],
+          "saw": "= 10mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.board_holes[0])"
+          ],
+          "saw": "min (-32.55mm, -21.8mm, 2.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.lid_holes[0])"
+          ],
+          "saw": "min (-33.05mm, -32.3mm, 20.9mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No press fit: the inserts are heat-set and the lid lip and plug are clearance fits.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The lid's lip clearance is a param, measured by a gap() between face ports (0.3mm), with no_interference(lid, base); the board is located by its screws, its wall clearances params checked and measured (0.5mm) with no_interference(pcb, base).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.lid.lip_front, controller_box.base.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield no_interference(self.lid, self.base)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Its own Part, process none, fr4, jointed by its hole pattern.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "kind part  joint controller_box.base.board <- controller_box.pcb.mount turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "process none (own)  material fr4 1.85g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/standoffs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four 10mm-tall standoffs on the 58 x 38mm pattern with blind M4 heat-set insert holes; the board's underside states load up.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.standoffs[3])"
+          ],
+          "saw": "size (10mm, 10mm, 10mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.board_holes[0])"
+          ],
+          "saw": "size (5.6mm, 5.6mm, 9.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py",
+            "controller_box.pcb.underside"
+          ],
+          "saw": "load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connectors-declared",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The board's usb port is a Datum.frame at the socket's mouth with USB_C as hardware, and a Plug is jointed on it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "port controller_box.pcb.usb -> controller_box.pcb.mouth hardware USB_C  frame",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/controller_box.py"
+          ],
+          "saw": "kind tool  joint controller_box.pcb.usb <- controller_box.plug.tip turn 0deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/connector-flush",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The mouth is 2.5mm behind the outside and the Plug counterbores it with counterbore=USB_C.tip_length (6.65mm); no opening-too-small.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/controller_box.py",
+          "saw": "counterbore=USB_C.tip_length)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.usb, controller_box.base.body.left)"
+          ],
+          "saw": "= 2.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/board-clearance",
+      "verdict": "yes",
+      "class": null,
+      "reason": "0.5mm to the nearest inner wall (a check() states it) and no_interference(pcb, base) passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.pcb.board.left, controller_box.base.cavity.inner[controller_box.base.body.left])"
+          ],
+          "saw": "= 0.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield check(\"the board is 0.5mm or more from every inner wall (typical)\",",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/lid",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A locating lip 0.3mm clear (param, gap()), four M4 screws into inserts in 10mm bosses (2.2mm wall), a components envelope with no_interference(lid, pcb) and no_interference(lid, plug).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.lid.lip_front, controller_box.base.inside_front)"
+          ],
+          "saw": "= 0.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "controller_box.base.bosses[0].side.diameter"
+          ],
+          "saw": "= 10mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield no_interference(self.lid, self.pcb)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/vents",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Pointed 2mm slots on 2mm webs in the front wall above the board.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "bbox(controller_box.base.vents[0])"
+          ],
+          "saw": "size (2mm, 2mm, 7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/housing-electronics/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Walls and floor 2mm and uniform; min_wall() passes, no thin-wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/controller_box.py",
+            "distance(controller_box.base.body.left, controller_box.base.cavity.inner[controller_box.base.body.left])"
+          ],
+          "saw": "= 2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/controller_box.py",
+          "saw": "yield min_wall()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

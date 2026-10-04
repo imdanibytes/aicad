@@ -1,0 +1,22 @@
+# A wall-mounted filament spool holder: three printed parts (PETG) and a
+# handful of bought-in steel parts. Every printed part is modelled as it
+# prints, its axis along +z and its flat face on the bed (z = 0), so the
+# project's print direction is the default, +z.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+# allowances: clearance() and fit(d, "clearance") add clearance, fit(d, "press") adds press
+# (a test coupon on your own printer settles both)
+[fits]
+clearance = "0.3mm"
+press = "-0.1mm"
+
+# The user's reel, as a context part: 1kg of filament and a 0.25kg reel (assumed), wound on a solid barrel, so the
+# model's 0.537 litres weigh 1.25kg.
+[materials.filament_reel]
+density = "2.33g/cm3"

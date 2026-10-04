@@ -1615,6 +1615,33 @@ This task is run by the controller. An implementer writes `evals/tests/test_base
 
 ---
 
+### Task 11a: The fresh set (Decision 37, 2026-10-04)
+
+**Why.** Parts of Tasks 8 and 10 were shaped by what the baseline's scorers found on the held-out and modification tasks (Decisions 35 and 36). The arms were to run on the baseline's six worst of those same tasks, so their gains would read optimistic. The user chose to write fresh tasks first. The arms and a fresh baseline run on them, and the adoption rule compares the two on the fresh tasks.
+
+**Files:**
+- Create: `evals/tasks/fresh/README.md` (the fence, as `held-out/README.md`, for this set); `evals/tasks/fresh/<id>/` (`task.toml`, `task.md`, `reference.md`, `conventions.md`) for the six tasks below; `evals/tasks/fresh/LEAK-CHECK.md`.
+- Modify: `evals/tasks.py` (`SETS` gains `"fresh"`); `evals/report.py` (`HEADLINE_SETS` gains `"fresh"`, counted once like held-out; `headline()` reports it as its own count; `worst_tasks` unchanged); `evals/tests/test_task_suite.py` (the fresh set: 6 tasks, at least one each of `fdm`, `cnc` and `none`, at least two assemblies, each `conventions.md` with at least 8 cited sources and a checklist, the user's voice, the words below word for word, `LEAK-CHECK.md` lists each `passes`); `evals/tests/test_arms_record.py` (below); `evals/README.md` (the set); the 1e spec (§1, §7).
+
+**The six** (none an M2, M2d or bed object, a held-out or modification object, an `examples/` project or a skill example). `task.md` is the bold title with process and material, the quoted words, then "Anything the user did not say, assume the conventional answer and mark it assumed in the docstring.":
+
+| id | process, material | the user's words |
+|---|---|---|
+| `battery_box` | fdm, PETG (an assembly: box, lid, the cells) | "I need a box to hold four AA batteries for a little project, wired in series so it gives about 6 volts. The lid should snap on so I can change the batteries without tools, with a hole for the two wires to come out. It'll be tucked inside something else, so nothing should rattle." |
+| `switch_plate` | fdm, PETG | "A cover plate for an ordinary single light switch in my house in the US, the standard toggle kind. Printed in white, screwed on with the two screws from the old plate. It should sit flat against the wall and not crack when I tighten it." |
+| `arca_plate` | cnc, aluminium 6061 | "A quick-release plate for my camera so it clicks into my tripod head, which takes the usual Arca-Swiss plates. It screws into the camera's tripod socket and mustn't twist on the camera when I tilt the lens up or down. Machined aluminium, about 90mm long, the length of the camera's base." |
+| `vesa_bracket` | cnc, aluminium 6061 (an assembly: the bracket and the monitor as context) | "I want to hang my 24-inch monitor under the shelf above my desk instead of using its stand. It has the usual VESA holes on the back, 100 by 100mm, and weighs about 4kg. The shelf is 18mm plywood. Machined aluminium is fine. It has to be safe hanging there every day." |
+| `tool_tote` | woodwork (`none`), pine | "A wooden tool carrier in pine, the open-top kind with a handle along the middle, about 500mm long, for carrying hand tools around the house. It'll get knocked about and carry maybe 10kg. I've got basic tools: a saw, a drill and some clamps." |
+| `sawhorse` | woodwork (`none`), pine | "A pair of sawhorses from ordinary 2x4 timber so I can cut sheets of plywood in the driveway. They need to be about 700mm high, take my weight leaning on a board across them, and not wobble or fold under me." |
+
+**Conventions and references** exactly as Task 5's held-out set: `conventions.md` researched with web search, every number sourced or `typical`, at least 8 cited sources; `reference.md` with 6 to 12 must-haves, each with `- Source:` and `Signals:` where a lint or check names it, `## Also expected`, `## Key measures`, `## Scoring` (strict), `## Copy risk`. The authors are fresh agents who have not seen the baseline's sessions, its scoring, the friction log from 146 on, or Decisions 35 and 36; the references are written from research and the user's words, not from what the baseline's agents got wrong.
+
+**The leak check** as Task 5's: a fresh reviewer compares each fresh task with `examples/` and every skill's example (the `reviewing-a-design` tray included) and the skills' text, at the combined arm's commit; `fresh/LEAK-CHECK.md` records it. A task that leaks is changed and re-checked.
+
+**Task 11's changes** (Decision 37): the tasks are the fresh set's six (not `worst`); a **fresh baseline** run (`--arm baseline`, from `.worktrees/1e-baseline` at B, `plan --set fresh --attempts 2`: 12 sessions) is the comparison for every arm; each arm runs `plan --set fresh --attempts 2`; the four arms and the fresh baseline interleave (one session of each in turn, at most 3 at once): 60 sessions. The fresh baseline is scored with the same frozen brief and sample rate; its agreement is reported, and below 80% is reported, not re-scored. `test_arms_record.py` finds the fresh baseline as the baseline-arm run on the fresh set, checks each arm's 12 sessions are on the fresh set's six tasks (not `worst_tasks`), and recomputes each `adoption.json` against the fresh baseline. `m3a` stays the held-out baseline's bar.
+
+---
+
 ### Task 11: The arms and the adoption decision (controller-run)
 
 This task is run by the controller. An implementer writes `evals/tests/test_arms_record.py`; the controller makes the checkouts, runs the sessions and scorers, applies the rule and records it.

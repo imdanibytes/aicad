@@ -1,0 +1,5 @@
+id = "switch_plate"
+set = "fresh"
+title = "A cover plate for a US single toggle switch"
+main = "parts/switch_plate.py"
+processes = ["fdm"]

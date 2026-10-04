@@ -1,9 +1,8 @@
 """The real task suite, `evals/tasks/` (1e Task 5): the dev set converted from the practice rounds, the held-out
 set and its leak check. It loads the real folders, not fixtures.
 
-The held-out tests skip, with a reason, while `evals/tasks/held-out/` holds no task, and enforce fully once it does;
-the `LEAK-CHECK.md` test skips until that file exists. No test imports `aicad`: the skill and diagnostic names are
-read from the source text."""
+The held-out set and `LEAK-CHECK.md` exist now, so a missing task or file fails (it no longer skips). No test
+imports `aicad`: the skill and diagnostic names are read from the source text."""
 import re
 from pathlib import Path
 
@@ -39,9 +38,7 @@ def dev():
 @pytest.fixture(scope="module")
 def held_out():
     found = _load("held-out")
-    if not found:
-        pytest.skip("evals/tasks/held-out/ has no task yet (Task 5 parts B and C write the seven); "
-                    "this test enforces fully once they exist")
+    assert found, "evals/tasks/held-out/ has no task (the seven held-out tasks are part of Task 5)"
     return found
 
 
@@ -137,8 +134,10 @@ def test_a_dev_task_keeps_its_practice_round_wording(dev):
     assert "1200mm tall, 800mm wide and 280mm deep" in by_id["m2-bookshelf"].task_text
     assert "60 × 80in foam mattress" in by_id["bed-slat_bed"].task_text
     assert "pine board, 200mm deep" in by_id["m2d-shelf_bracket"].task_text
-    # the re-run's task.md does not carry its conventional design: that is the reference's
-    assert not any("onventional design" in task.task_text for task in dev if task.id.startswith("m2-"))
+    # the re-run's agents saw each item's conventional design (the bookshelf and the enclosure are statements)
+    for task in dev:
+        if task.id.startswith("m2-") and task.id not in ("m2-bookshelf", "m2-enclosure"):
+            assert "- Conventional design: " in task.task_text, f"{task.key}: task.md lacks its conventional design"
 
 
 def test_the_named_lints_are_signals_of_the_must_haves_they_point_at(dev):
@@ -194,16 +193,66 @@ def test_each_held_out_task_has_conventions_with_sources_and_a_checklist(held_ou
             f"{task.key}: conventions.md has no checklist section"
 
 
+_HEADER = re.compile(r"\*\*[^*\n]+\*\*(\s*\([^)\n]*\))?")
+
+
+def _request(task) -> str:
+    """The user's quoted request: `task.md` without its closing sentence and without the optional header line
+    (`**Title** (process, material)`), the blockquote markers and the surrounding quotation marks removed."""
+    body = task.task_text.strip()
+    assert body.endswith(CLOSING), f"{task.key}: task.md does not end with the closing sentence"
+    lines = body[: -len(CLOSING)].strip().splitlines()
+    if lines and _HEADER.fullmatch(lines[0].strip()):
+        lines = lines[1:]
+    request = " ".join(re.sub(r"^\s*>\s?", "", line) for line in lines)
+    return " ".join(request.split()).strip("\"\u201c\u201d ")
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.replace("\u2019", "'").replace("\u201c", '"').replace("\u201d", '"').split())
+
+
 def test_each_held_out_task_is_in_the_users_voice(held_out):
     for task in held_out:
-        text = task.task_text
-        assert text.rstrip().endswith(CLOSING), f"{task.key}: task.md does not end with the closing sentence"
-        request = text.rstrip()[: -len(CLOSING)]
-        request = re.sub(r"^\s*>\s?", "", request, flags=re.MULTILINE)
+        request = _request(task)
         words = request.split()
         assert 0 < len(words) <= 120, f"{task.key}: the quoted request is {len(words)} words (at most 120)"
-        assert not _BULLET.search(text), f"{task.key}: task.md has a bullet list"
-        assert "conventional design" not in text.lower(), f"{task.key}: task.md names the conventional design"
+        assert not _BULLET.search(request), f"{task.key}: the request has a bullet list"
+        assert not _BULLET.search(task.task_text), f"{task.key}: task.md has a bullet list"
+        assert "conventional design" not in task.task_text.lower(), f"{task.key}: task.md names the conventional design"
+
+
+# the seven users' words, word for word, from `.superpowers/sdd/1e-task-5-brief.md` (Design, "The held-out set")
+USERS_WORDS = {
+    "pegboard_holder": "I've got a pegboard over my workbench, the usual kind with quarter-inch holes an inch apart. I'd like a printed holder for my six screwdrivers, handles up and shafts down through it. The biggest shaft is 8mm and the handles are about 30mm across. It mustn't come off the board when I pull a screwdriver out.",
+    "pi_case": "A case for my Raspberry Pi 4. I need to plug in the USB-C power, both micro-HDMI, the four USB ports and the network cable with the case shut, and get the microSD card out without opening it. It'll sit on a shelf running all day, so it has to stay cool. I'd like to open it with a screwdriver if I need to.",
+    "shaft_collar": "I need a clamp-on collar for a 12mm steel shaft on a small machine I'm building, to stop a pulley sliding along it. It has to grip hard, come off again, and not chew up the shaft. Machined aluminium.",
+    "drawer_pull": "Handles for my kitchen drawers: plain machined aluminium bars, about 160mm long, screwed on from inside the drawer at the usual 128mm spacing. The drawer fronts are 19mm thick. I want to get my fingers behind them easily.",
+    "step_stool": "A two-step stool in pine so my kids can reach the bathroom sink, with the top step about 450mm up. It mustn't tip or wobble when they stand on the edge of a step, and it should be light enough for them to move.",
+    "planter_box": "A raised planter for my patio, about 900 by 400mm and 400mm deep, in cedar, on short legs so it's off the ground. I'll fill it with soil, so it has to take the weight and not rot or burst. I'm not a woodworker.",
+    "spool_holder": "A wall-mounted holder for a 1kg filament spool next to my printer, so the spool turns freely as the printer pulls the filament. The spools are about 200mm across and 70mm wide with a 53mm hole. I'd rather not print anything that wears out.",
+}
+
+
+def test_the_held_out_set_is_the_seven_of_the_brief(held_out):
+    assert sorted(task.id for task in held_out) == sorted(USERS_WORDS)
+
+
+def test_each_held_out_request_is_the_briefs_words_word_for_word(held_out):
+    for task in held_out:
+        assert task.id in USERS_WORDS, f"{task.key}: not one of the brief's seven"
+        assert _plain(_request(task)) == _plain(USERS_WORDS[task.id]), \
+            f"{task.key}: the quoted request differs from the brief's table"
+
+
+def test_the_header_line_is_allowed_and_is_not_part_of_the_request():
+    class Fake:
+        key = "held-out/x"
+        task_text = f'**Raised planter** (woodwork, cedar)\n\n> "A raised planter. It is big."\n\n{CLOSING}\n'
+
+    assert _request(Fake) == "A raised planter. It is big."
+    Fake.task_text = f'A raised planter. It is big.\n\n{CLOSING}\n'
+    assert _request(Fake) == "A raised planter. It is big."
 
 
 def test_the_held_out_fence_is_written():
@@ -221,9 +270,7 @@ def _cells(line: str) -> list[str]:
 
 
 def test_the_leak_check_lists_every_held_out_task_once_and_each_passes():
-    if not LEAK_CHECK.is_file():
-        pytest.skip("evals/tasks/held-out/LEAK-CHECK.md does not exist yet (the controller records it after "
-                    "the held-out references are written)")
+    assert LEAK_CHECK.is_file(), "evals/tasks/held-out/LEAK-CHECK.md is missing"
     held = _load("held-out")
     assert held, "LEAK-CHECK.md exists but there are no held-out tasks"
     text = LEAK_CHECK.read_text(encoding="utf-8")

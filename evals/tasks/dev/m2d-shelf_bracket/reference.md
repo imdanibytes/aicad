@@ -5,7 +5,6 @@ One of the five tasks of the M2d proof loop, converted from `docs/superpowers/pr
 ## Must-haves
 
 ### arm-under-shelf: Arm under the shelf
-- A right-angle triangle below the shelf: a vertical wall leg screwed flat to the stud, a horizontal arm whose flat top face carries the shelf, and a brace or solid gusset web below the arm, from low on the wall leg up and out to the arm.
 - The shelf rests on the arm's flat top face; the brace or gusset is entirely below that face, never above the shelf or under it as the bearing surface.
 - Source: R §5 structure; R §5 mistakes: "bracket upside down"
 - Signals: code port-obstructed; code load-on-brace; skill mounting-and-bracing/arm-under-shelf

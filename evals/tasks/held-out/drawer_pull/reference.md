@@ -1,4 +1,4 @@
-# Machined aluminium drawer pulls (CNC, aluminium 6061): the conventional design (the scorer's reference)
+# Machined aluminium drawer pulls (CNC, aluminium): the conventional design (the scorer's reference)
 
 Held-out. `C` is this task's `conventions.md` (its section, or its checklist line); `U` is the user's words in `task.md`. The conventional pull is a bar on two feet with blind M4 threads, fixed from inside the drawer by M4 screws through 5mm holes in the front. This is the scorer's reference; never shown to an agent.
 
@@ -14,7 +14,7 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 - Source: U "about 160mm long"; C "Conventional structure" (Eurofit: 128mm centres on a 168mm bar); C checklist 2
 
 ### m4-blind-threads: Blind M4 threads, deep enough for aluminium
-- Each hole is M4: a 3.3mm tap drill, blind (it does not break through the grip or show on the pull's face), with at least 6mm of thread (1.5 × D in 6061), the drilled depth beyond the thread and at most 4 × 3.3mm, the entry chamfered, the thread named on the port's `hardware=` and in the docstring.
+- Each hole is M4: a 3.3mm tap drill, blind (it does not break through the grip or show on the pull's face), with at least 6mm of thread (1.5 × D in aluminium), the drilled depth beyond the thread and at most 4 × 3.3mm, the entry chamfered, the thread named on the port's `hardware=` and in the docstring.
 - Source: U "screwed on from inside the drawer"; C rules of thumb (Xinqida; ISO 261 tap drill; R §11 hole depth); C checklist 3
 - Signals: skill machining-parts/holes; skill machining-parts/pocket-depth
 
@@ -33,7 +33,7 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 - Signals: skill machining-parts/edges
 
 ### machinable: Cut from named stock in few setups, inside corners to the cutter
-- The docstring names the stock (a 6061 bar or block a little over the pull's section) and the setups (each with its clamping and datum face), and a `check()` keeps the pull within the stock.
+- The docstring names the stock (a bar or block of a named aluminium alloy, 6061, 2024 or another, a little over the pull's section) and the setups (each with its clamping and datum face), and a `check()` keeps the pull within the stock.
 - Every vertical inside corner (where a foot meets the grip, if milled from one block) is radiused at least 1.3 × the named cutter's radius and a third of its depth; walls round the M4 thread are at least 0.8mm (`min_wall(t)` in `checks()`); no `thin-wall`.
 - Source: U "machined aluminium"; C rules of thumb (R §11); C checklist 7
 - Signals: code thin-wall; check min_wall; skill machining-parts/stock; skill machining-parts/setups; skill machining-parts/inside-corners; skill machining-parts/walls

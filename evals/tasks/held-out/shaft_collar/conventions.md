@@ -31,14 +31,14 @@ Method: makers' catalogues and technical pages read as text or PDF (Ruland's sha
 
 - **Clamp, not set screw:** the user asked for a collar that grips hard, comes off again and "not chew up the shaft": a clamp collar on all three counts (Machine Design; shaft collar article).
 - **One-piece or two-piece:** one-piece if the collar can slide on from the shaft's end; two-piece if it must go on between parts, or for more holding for the same screw (Machine Design).
-- **Aluminium:** for weight or corrosion; it takes half the screw torque and holds about half as hard as a steel collar of the same size: "the screw torque should be 50% of that shown for alloy screws in 1215 [steel] ... and the resulting torsional hold will also be 50%" (Stafford, said of couplings; Ruland lists 2.5Nm for its anodized-aluminium MCL-12-AN against 4.6Nm for an alloy M4 in steel).
+- **Aluminium:** for weight or corrosion. The makers disagree on whether it changes the screw's torque. Ruland's seating-torque chart (catalogue p. 19) gives M4 as 4.60Nm with an alloy-steel screw and 2.50Nm with a stainless one; its aluminium MCL-12-A lists 4.6Nm (it ships with an alloy screw), and the anodized MCL-12-AN's 2.5Nm is the stainless-screw figure, not an aluminium reduction. Climax supplies its 6061 collars with steel screws (technical data p. 34) and gives no aluminium reduction. Only Stafford halves it: "the screw torque should be 50% of that shown for alloy screws in 1215 [steel] ... and the resulting torsional hold will also be 50%", and Stafford says it of couplings **(single source for any aluminium reduction)**.
 - **Shock loads:** a clamp collar holds well under steady loads; shock can shift it, and the answer there is a two-piece collar on an undercut shaft (Machine Design).
 - **Bore fit:** a clearance fit that the split closes up: Ruland's +0.012 / +0.050mm on 12mm, or H7 / H8 on an h7 / h8 shaft (Xinqida); never an interference, which the split cannot take up (Xinqida).
 
 ## Rules of thumb
 
 - Proportions for 12mm: OD about 28mm, width about 11mm, an M4 clamp screw about 10mm from the bore's centre (Ruland; Climax).
-- Holding: M4 alloy clamp screw seated at 41 in-lb (4.6Nm) holds about 450lb (2000N) axially in a steel collar (Climax technical data; Ruland catalogue gives 4.6Nm); aluminium about half: about 2.3 to 2.5Nm and about 1000N (Stafford's 50% rule; Ruland MCL-12-AN 2.5Nm) **(the aluminium figure is derived from two sources)**.
+- Holding: an M4 alloy clamp screw seated at 41 in-lb (4.6Nm) holds about 450lb (2000N) axially (Climax technical data; Ruland's chart gives 4.60Nm for an alloy M4, and its aluminium MCL-12-A lists 4.6Nm). A stainless M4 seats at 2.5Nm (Ruland) or 22 in-lb with about 225lb (1000N) of hold (Climax). Stafford would halve torque and hold in aluminium, said of couplings **(single source)**.
 - ISO 286, 10 to 18mm: h7 shaft 0 / −0.018mm, h8 0 / −0.027mm; H7 hole +0.018 / 0mm, H8 +0.027 / 0mm (ISO 286 tables).
 - The split: about 0.8 to 1.5mm wide for small aluminium clamps **(single source, Xinqida)**; where a slot stops in the material, a relief hole at least twice the slot's width **(single source)**.
 - Thread in 6061: about 1.5 × the diameter of engagement, M4 6.0mm (Xinqida); the tap drill is the diameter less the pitch, M4 3.3mm (ISO 261 pitch 0.7mm; machining-parts numbers).
@@ -56,7 +56,7 @@ Method: makers' catalogues and technical pages read as text or PDF (Ruland's sha
 - A screw placed far from the catalogue's position (about 10mm from the bore's centre on a 28mm ring), so it either barely crosses the split or breaks into the bore (Ruland catalogue's R).
 - A thread too short in aluminium, so it strips at the clamping torque (Xinqida: about 1.5 × D).
 - Faces not square to the bore, so the pulley it stops is pushed off square (Ruland catalogue; Machine Design).
-- Steel-collar torque on an aluminium collar (Stafford's 50% rule).
+- A seating torque or holding claim with no source, or one that mixes the alloy-screw and stainless-screw figures (Ruland; Climax).
 - Sharp bore edges that score the shaft as the collar slides on.
 
 ## Checklist
@@ -68,7 +68,7 @@ Method: makers' catalogues and technical pages read as text or PDF (Ruland's sha
 - [ ] The outside is about 28mm across and the collar about 11mm wide (both ±3mm), and no wall (round the screw's hole, or between it and the bore) is thinner than 0.8mm (R §11, metal).
 - [ ] The faces are flat and perpendicular to the bore.
 - [ ] The bore mouths are chamfered about 0.5mm, and every outside edge is broken.
-- [ ] The stock, the setups, the seating torque (aluminium: about half the steel figure) and the expected holding are stated.
+- [ ] The stock, the setups, the screw (alloy or stainless), its seating torque and the expected holding are stated, with their source.
 
 ## How people ask
 
@@ -78,7 +78,7 @@ Method: makers' catalogues and technical pages read as text or PDF (Ruland's sha
 | "won't mark the shaft", "set screw chewed up my shaft" | no set screw | clamp-style collar (shaft collar article; Machine Design) |
 | "collar keeps slipping" | holding power | clamp collar; two-piece for more; seat the screw to its torque (Climax; Ruland) |
 | "can I take it off without removing the pulley" | two-piece | two half rings (Machine Design) |
-| "aluminium or steel collar" | material | aluminium at half the torque and holding (Stafford) |
+| "aluminium or steel collar" | material | aluminium for weight; torque per the screw's material (Ruland, Climax; Stafford would halve it) |
 
 ## Sources
 
@@ -86,7 +86,7 @@ Method: makers' catalogues and technical pages read as text or PDF (Ruland's sha
 - Ruland, MCL-12-A product listing (12mm bore, 28mm OD, 11mm wide, M4 × 12, 3.0mm key; seen via search, the page refused the fetch tool): https://www.ruland.com/mcl-12-a.html
 - Climax Metal Products, technical data pp. 32 to 35 (M4 clamping screw 41 in-lb and 450lb axial; cap screw key sizes; aluminium 6061-T651; collar width tolerance): https://catalog.climaxmetal.com/asset/Technical-Information-Collars-Couplings.pdf
 - Climax M1C-12-S listing (12mm bore, 28.6mm OD, 11mm wide, M4 × 12 clamp screw): https://www.amazon.com/Climax-M1C-12-S-Collar-Stainless-28-6mm/dp/B000IL832I
-- Stafford Manufacturing, "Axial Holding Power" (aluminium at 50% of the steel torque and hold): https://www.staffordmfg.com/axial-holding-power/
+- Stafford Manufacturing, "Axial Holding Power" (aluminium couplings at 50% of the steel torque and hold): https://www.staffordmfg.com/axial-holding-power/
 - Stafford Manufacturing, "What is a Shaft Collar & How Does it Work?": https://www.staffordmfg.com/blog/what-is-a-shaft-collar-and-how-does-it-work/
 - Machine Design, "Clamp Collars Hold Tight Without Harming Shafts" (up to twice the holding of set-screw collars; one- and two-piece; shock loads): https://www.machinedesign.com/news/whats-inside/article/21832721/clamp-collars-hold-tight-without-harming-shafts
 - Machine Design, "Hold it right there" (back-cut opposite the clamp cut; face-to-bore squareness): https://www.machinedesign.com/fastening-joining/article/21832492/hold-it-right-there

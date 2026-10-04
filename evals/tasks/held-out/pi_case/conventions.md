@@ -26,7 +26,7 @@ Coordinates used below: the board seen from the top, components up, with the lon
 | Ethernet (RJ45) | right short edge, centre at y = 45.75mm; 13.5mm tall | mechanical drawing |
 | USB and Ethernet overhang | the jacks stand about 2mm past the 85mm edge **(read off the drawing's scale)** | mechanical drawing |
 | 40-pin GPIO header | along the top long edge, centre 3.5mm in from it and 32.5mm from the left edge; 8.5mm tall | mechanical drawing |
-| SoC (the main heat source) | centre about 25.75mm from the left and 32.5mm from the bottom; 2.4mm tall | mechanical drawing |
+| SoC (the main heat source) | centre 25.75mm right of the left holes' centreline (x = 3.5), so x ≈ 29.25mm from the left edge, and 32.5mm from the bottom edge; 2.4mm tall | mechanical drawing |
 | microSD socket | on the underside, at the left short edge (the edge opposite the USB and Ethernet), about central on that edge | Raspberry Pi forums t=250172; raspberryvi.org board description **(position along the edge: single source)** |
 | microSD card | 11 × 15 × 1.0mm (SD Association format) | https://en.wikipedia.org/wiki/SD_card |
 | Underside protrusions | the jacks' plastic locating tabs stand 2.5 to 2.6mm below the board; the overall height from them to the top of the Ethernet jack is about 18mm **(single source)** | Raspberry Pi forums, t=338111 |

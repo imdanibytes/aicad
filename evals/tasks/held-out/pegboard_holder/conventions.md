@@ -27,7 +27,7 @@ The user's board is "the usual kind with quarter-inch holes an inch apart": 6.35
 - **The holder stays on when a tool is pulled.** Gravity alone holds a plain hook (perforated hardboard: "support themselves with gravity alone"), so lifting the tool lifts the hook out with it, the commonest complaint (Wall Control: "the hook comes out with the tool"; Festool Owners Group thread; FOXNGEAR: hooks on friction alone fall out). The fixes the trade uses:
   - a locking clip or tab behind or on the board (FOXNGEAR; US patent 4,941,632, a retaining clip);
   - a screw through the accessory and the board (Talon hooks, 6-32 machine screws, Festool Owners Group thread);
-  - a double offset or two deliberate motions to engage (Wall Control);
+  - a double offset or two deliberate motions to engage and disengage (Wall Control; on a round-hole hardboard it works as long as a straight lift cannot release it, which the geometry must show);
   - for printed accessories, a flared "locking peg" that compresses through the hole and expands behind it (Snapmaker).
 
 ## Choices and decision rules

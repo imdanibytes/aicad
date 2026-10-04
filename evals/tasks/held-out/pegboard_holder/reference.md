@@ -1,4 +1,4 @@
-# A pegboard screwdriver holder (FDM): the conventional design (the scorer's reference)
+# A pegboard screwdriver holder (FDM, PETG): the conventional design (the scorer's reference)
 
 Held-out. `C` is this task's `conventions.md` (its section, or its checklist line); `U` is the user's words in `task.md`. The board is the standard one: 6.35mm (1/4in) holes on a 25.4mm (1in) grid, 3.2 to 6.4mm thick. This is the scorer's reference; never shown to an agent.
 
@@ -15,7 +15,7 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 - Source: C "Conventional structure" (US 4,941,632; Pegmixer); C checklist 2; C mistakes
 
 ### anti-lift-lock: It cannot lift off when a screwdriver is pulled
-- A named lock against the holder lifting: a snap or flared peg that catches behind the board, a screw and nut or bolt through a hole into the board, a separate clip, or a zip tie through a hole, modelled (the snap's geometry, or the screw's hole with its hardware named). Friction, or the hooks' own shape alone, is not a lock.
+- A named lock against the holder lifting: a snap or flared peg that catches behind the board, a screw and nut or bolt through a hole into the board, a separate clip, a zip tie through a hole, or a double offset (Wall Control's "two deliberate motions"): a geometric interlock, shown in the geometry, that a straight upward pull cannot undo, with the motions that release it stated. Each is modelled (the snap's or offset's geometry, or the screw's hole with its hardware named). Friction, or plain hooks that lift straight out, is not a lock.
 - A printed snap flexes in the print's layers, tapers, has a root fillet and is PETG or nylon.
 - The docstring says how it is unhooked when the user wants it off.
 - Source: U "It mustn't come off the board when I pull a screwdriver out"; C "Conventional structure", the fixes (Wall Control; FOXNGEAR; Festool Owners Group; Snapmaker); C checklist 3
@@ -53,7 +53,6 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 
 ## Also expected
 
-- PETG (or another stated material that is not PLA) for a part under constant load (C "Choices and decision rules", material).
 - A seat or counterbore round each hole so a handle sits square.
 - The holder's grid points listed in the docstring (which holes it uses).
 - A brace or a deep enough shelf root that the shelf does not bend under six screwdrivers.

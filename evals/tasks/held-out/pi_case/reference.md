@@ -11,7 +11,7 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 
 ### pi-hole-pattern: Standoffs on the Pi 4's 58 × 49mm pattern
 - Four standoffs whose centres are within 0.2mm of the M2.5 holes at (3.5, 3.5), (61.5, 3.5), (3.5, 52.5), (61.5, 52.5)mm: a 58 × 49mm rectangle 3.5mm in from the left edge and both long edges.
-- Each is at least 3mm tall (the jacks' tabs reach 2.5 to 2.6mm below the board), at most 6mm across (the pad), with an M2.5 heat-set insert or self-tapping hole, blind.
+- Each is at least 3mm tall (the jacks' tabs reach 2.5 to 2.6mm below the board), at most 6mm across where it meets the board (the pad; a stepped standoff with a wider insert boss below, 7 to 7.5mm for an M2.5 insert, passes), with an M2.5 heat-set insert or self-tapping hole, blind.
 - The board's weight is stated where it sits: its underside `load="up"` or the standoff tops `load="down"`; no `load-unstated`.
 - Source: C "The board" (mechanical drawing: holes, 6mm pads; forums t=338111: underside tabs); C checklist 1
 - Signals: code load-unstated; skill housing-electronics/standoffs; skill fitting-parts/insert-boss
@@ -35,7 +35,7 @@ Held-out. `C` is this task's `conventions.md` (its section, or its checklist lin
 - Source: U "get the microSD card out without opening it"; C "The board" (forums t=250172); C checklist 5; official case product page
 
 ### convective-vents: Vents that keep it cool on a shelf all day
-- Inlet vents low (the floor, raised on feet, or low on the walls) and outlet vents high (the lid, over the SoC near x = 25.75, y = 32.5mm), so air rises past the board; or a fan with its inlets. Vent slots about 2mm on 2mm webs, pointed where they stand in an upright wall; none over the board's connectors' openings counts as a vent.
+- Inlet vents low (the floor, raised on feet, or low on the walls) and outlet vents high (the lid, over the SoC near x = 29.25, y = 32.5mm), so air rises past the board; or a fan with its inlets. Vent slots about 2mm on 2mm webs, pointed where they stand in an upright wall; none over the board's connectors' openings counts as a vent.
 - The docstring says how it stays cool (convection or fan) and cites that a sealed case throttles.
 - Source: U "running all day, so it has to stay cool"; C "Choices and decision rules", cooling (Geerling; Rowan; datasheet §5.6; Bud Industries); C checklist 6
 - Signals: skill housing-electronics/vents; code potential-overhang

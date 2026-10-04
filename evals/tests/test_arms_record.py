@@ -2,8 +2,12 @@
 
 The record is four arm runs among `evals/runs/*/manifest.json` (found by their manifest's `"arm"`: `review`,
 `strict`, `reviewer`, `combined`), each with a `results.json` and an `adoption.json` (`report --against` writes
-it), the baseline run the bar `evals/bars/m3a.json` names, and `evals/ADOPTION.md` (the four decisions and the
-stacking). The run directories' names are never written here, so the test follows the record whatever its date.
+it), the fresh baseline, and `evals/ADOPTION.md` (the four decisions and the stacking). Decision 37 (Task 11a):
+the arms run on the fresh set (`evals/tasks/fresh/`), and the baseline they are judged against is the **fresh
+baseline**, the one run whose manifest has `"arm": "baseline"` and whose sets include `fresh` (planned from the
+baseline's checkout at B with `plan --set fresh --attempts 2`), not the held-out baseline the bar
+`evals/bars/m3a.json` names, which stays M3a's bar. The run directories' names are never written here, so the
+test follows the record whatever its date.
 What ships is decided by `evals.report.stack` over the singles and the combined arm; the checkout of `1e-evals`
 holds the module of each feature that ships and none of one that does not.
 
@@ -14,9 +18,10 @@ from functools import cache
 from pathlib import Path
 
 from evals.model import REPO, RUNS, Manifest
-from evals.report import BARS, Adoption, ArmStats, adopt, arm_stats, stack, worst_tasks
+from evals.report import BARS, Adoption, ArmStats, adopt, arm_stats, stack
+from evals.tasks import load_set
 
-BAR = BARS / "m3a.json"
+FRESH = "fresh"
 ADOPTION_MD = REPO / "evals" / "ADOPTION.md"
 SINGLES = ("review", "strict", "reviewer")
 ARMS = SINGLES + ("combined",)
@@ -41,37 +46,49 @@ def _json(path: Path, what: str):
         raise AssertionError(f"{what} at {path} is not JSON ({error})") from None
 
 
+def _manifests():
+    """`(run directory, manifest data)` for every `evals/runs/*/manifest.json` that is a JSON object."""
+    for path in sorted(RUNS.glob("*/manifest.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            yield path.parent, data
+
+
 @cache
 def baseline_name() -> str:
-    data = _json(BAR, "the M3a bar (`freeze --as m3a` writes it once the baseline is scored)")
-    _need(isinstance(data.get("run"), str) and data["run"], f"the bar {BAR} names no baseline run")
-    return data["run"]
+    """The fresh baseline (Decision 37): the one run whose manifest is of the baseline arm on the fresh set."""
+    found = [d.name for d, data in _manifests()
+             if data.get("arm") == "baseline" and FRESH in (data.get("sets") or [])]
+    _need(found, "there is no fresh baseline: no evals/runs/*/manifest.json has \"arm\": \"baseline\" and \"fresh\" "
+                 "in its sets (plan it with `plan --set fresh --attempts 2 --arm baseline --checkout "
+                 ".worktrees/1e-baseline`, run, collect, gate and score it: Task 11)")
+    _need(len(found) == 1, f"there are {len(found)} fresh baseline runs ({found}); exactly one is expected")
+    return found[0]
 
 
 @cache
 def baseline_results() -> dict:
     path = RUNS / baseline_name() / "results.json"
-    return _json(path, "the baseline's results.json (`metrics --run` writes it)")
+    return _json(path, "the fresh baseline's results.json (`metrics --run` writes it)")
 
 
 @cache
 def arm_dirs() -> dict[str, list[Path]]:
     """Every run directory whose manifest says `"arm": <name>`, for each of the four arms."""
     found: dict[str, list[Path]] = {name: [] for name in ARMS}
-    for path in sorted(RUNS.glob("*/manifest.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        if isinstance(data, dict) and data.get("arm") in found:
-            found[data["arm"]].append(path.parent)
+    for path, data in _manifests():
+        if data.get("arm") in found:
+            found[data["arm"]].append(path)
     return found
 
 
 def arm_dir(arm: str) -> Path:
     dirs = arm_dirs()[arm]
     _need(dirs, f"there is no run of the {arm!r} arm: no evals/runs/*/manifest.json has \"arm\": \"{arm}\" "
-                f"(plan it with `plan --set held-out,modification --tasks <the six worst> --attempts 2 --arm {arm} "
+                f"(plan it with `plan --set fresh --attempts 2 --arm {arm} "
                 f"--checkout .worktrees/1e-arm-{arm}`, run, collect, gate and score it: Task 11)")
     _need(len(dirs) == 1, f"the {arm!r} arm has {len(dirs)} runs ({[d.name for d in dirs]}); exactly one is expected")
     return dirs[0]
@@ -91,7 +108,8 @@ def arm_adoption(arm: str) -> dict:
 
 
 def expected_tasks() -> list[str]:
-    return sorted(worst_tasks(baseline_results()["sessions"], TASKS))
+    """The fresh set's six task keys (Decision 37), not the held-out baseline's worst."""
+    return sorted(task.key for task in load_set(FRESH))
 
 
 def recompute(arm: str) -> tuple[ArmStats, ArmStats, Adoption]:
@@ -125,9 +143,25 @@ def test_four_arm_runs_exist_one_for_each_arm():
         arm_dir(arm)
 
 
-def test_each_arm_run_has_12_scored_sessions_on_the_same_six_tasks_as_the_baselines_worst():
+def test_the_fresh_baseline_has_12_scored_sessions_on_the_fresh_set():
     want = expected_tasks()
-    _need(len(want) == TASKS, f"the baseline {baseline_name()} gives {len(want)} worst tasks, not {TASKS}: {want}")
+    _need(len(want) == TASKS, f"the fresh set has {len(want)} tasks, not {TASKS}: {want}")
+    m, r = Manifest.load(RUNS / baseline_name() / "manifest.json"), baseline_results()
+    assert m.sets == [FRESH], f"the fresh baseline {m.run} is planned on {m.sets}, not on the fresh set alone"
+    bar = json.loads((BARS / "m3a.json").read_text(encoding="utf-8"))  # M3a's bar: the held-out baseline at B
+    assert m.commit == bar["commit"], (f"the fresh baseline {m.run} ran at {m.commit}, not at the baseline's "
+                                       f"commit B {bar['commit']} (plan it with --checkout .worktrees/1e-baseline)")
+    assert m.attempts == ATTEMPTS, f"the fresh baseline plans {m.attempts} attempt(s) per task, not {ATTEMPTS}"
+    assert sorted({e.task for e in m.sessions}) == want, f"the fresh baseline's tasks differ from {want}"
+    assert len(m.sessions) == SESSIONS, f"the fresh baseline {m.run} has {len(m.sessions)} sessions, not {SESSIONS}"
+    assert r["unscored"] == 0 and r["scored"] + r["failed"] == SESSIONS, (
+        f"results.json of the fresh baseline counts {r['scored']} scored, {r['failed']} failed, {r['unscored']} "
+        f"unscored (run `metrics` again after the last scoring)")
+
+
+def test_each_arm_run_has_12_scored_sessions_on_the_fresh_sets_six_tasks():
+    want = expected_tasks()
+    _need(len(want) == TASKS, f"the fresh set has {len(want)} tasks, not {TASKS}: {want}")
     for arm in ARMS:
         m, r = arm_manifest(arm), arm_results(arm)
         assert len(m.sessions) == SESSIONS, f"the {arm} run {m.run} has {len(m.sessions)} sessions, not {SESSIONS}"
@@ -140,9 +174,8 @@ def test_each_arm_run_has_12_scored_sessions_on_the_same_six_tasks_as_the_baseli
             f"results.json is of run {r['run']!r} arm {r['arm']!r}, not of {m.run} ({arm})")
         assert m.attempts == ATTEMPTS, f"the {arm} run plans {m.attempts} attempt(s) per task, not {ATTEMPTS}"
         found = sorted({s["task"] for s in r["sessions"]})
-        assert found == want, (f"the {arm} run's tasks are not the baseline's worst {TASKS} (worst_tasks of "
-                               f"{baseline_name()}): missing {sorted(set(want) - set(found))}, extra "
-                               f"{sorted(set(found) - set(want))}")
+        assert found == want, (f"the {arm} run's tasks are not the fresh set's {TASKS}: missing "
+                               f"{sorted(set(want) - set(found))}, extra {sorted(set(found) - set(want))}")
         assert sorted({e.task for e in m.sessions}) == want, f"the {arm} manifest's tasks differ from {want}"
         for task in want:
             n = sum(1 for s in r["sessions"] if s["task"] == task)
@@ -158,7 +191,7 @@ def test_each_arm_run_has_an_adoption_json_for_the_baseline_and_its_tasks():
         assert a.get("adoption") == 1, f"the {arm} adoption.json is format {a.get('adoption')!r}, not 1"
         assert a["arm"] == arm_manifest(arm).run, f"the {arm} adoption.json is of run {a['arm']!r}, not {arm_manifest(arm).run!r}"
         assert a["baseline"] == baseline_name(), (
-            f"the {arm} adoption.json is against {a['baseline']!r}, not the bar's baseline {baseline_name()!r}")
+            f"the {arm} adoption.json is against {a['baseline']!r}, not the fresh baseline {baseline_name()!r}")
         assert sorted(a["tasks"]) == want, f"the {arm} adoption.json's tasks {a['tasks']} are not {want}"
 
 

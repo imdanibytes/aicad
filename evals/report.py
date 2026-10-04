@@ -31,7 +31,7 @@ RESULTS_FORMAT = 1
 BAR_FORMAT = 1
 ADOPTION_FORMAT = 1
 COUNTED = ("scored", FAILED)  # the states whose sessions are in every figure
-HEADLINE_SETS = ("held-out", "modification")
+HEADLINE_SETS = ("held-out", "modification", "fresh")  # fresh counts once, as held-out (Decision 37)
 MAX_TOKEN_RATIO = 1.5
 _EPS = 1e-9  # the rule's two thresholds are exact; floating point must not turn "exactly 1.5x" into a miss
 _BAR_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -123,8 +123,8 @@ def stack(combined: Adoption, singles: dict[str, Adoption], single_stats: dict[s
 # -- the worst tasks and the headline ---------------------------------------------------------------------
 
 def worst_tasks(sessions: list[dict], n: int = 6) -> list[str]:
-    """The `n` held-out or modification tasks that did worst (Decision 18): per task, the must-haves met over
-    the must-haves total, pooled over its attempts (a failed session meets none); ascending. Ties go to
+    """The `n` held-out, fresh or modification tasks that did worst (Decision 18): per task, the must-haves met
+    over the must-haves total, pooled over its attempts (a failed session meets none); ascending. Ties go to
     modification tasks, then to fewer successes, then to the task key."""
     pooled: dict[str, list] = {}
     for s in _counted(sessions):
@@ -143,17 +143,18 @@ def worst_tasks(sessions: list[dict], n: int = 6) -> list[str]:
 
 
 def headline(sessions: list[dict]) -> dict:
-    """The spec §1 headline: `(S_h + 2 S_m) / (N_h + 2 N_m)` over held-out (h) and modification (m) sessions,
-    a failed one counting as a session that did not succeed."""
+    """The spec §1 headline: `(S_h + S_f + 2 S_m) / (N_h + N_f + 2 N_m)` over held-out (h), fresh (f, Decision
+    37: counted once, as held-out) and modification (m) sessions, a failed one counting as a session that did
+    not succeed. Each set's count is reported on its own (`held_out`, `fresh`, `modification`)."""
     counts = {}
     for name in HEADLINE_SETS:
         mine = [s for s in _counted(sessions) if s["set"] == name]
         counts[name] = {"successes": sum(1 for s in mine if s["success"]), "sessions": len(mine)}
-    held, mod = counts["held-out"], counts["modification"]
-    numerator = held["successes"] + 2 * mod["successes"]
-    denominator = held["sessions"] + 2 * mod["sessions"]
+    held, fresh, mod = counts["held-out"], counts["fresh"], counts["modification"]
+    numerator = held["successes"] + fresh["successes"] + 2 * mod["successes"]
+    denominator = held["sessions"] + fresh["sessions"] + 2 * mod["sessions"]
     return {"rate": numerator / denominator if denominator else None, "numerator": numerator,
-            "denominator": denominator, "held_out": held, "modification": mod}
+            "denominator": denominator, "held_out": held, "fresh": fresh, "modification": mod}
 
 
 # -- noise (Decision 19) ----------------------------------------------------------------------------------
@@ -657,8 +658,15 @@ def report_text(results: dict, against: dict | None = None, *, found: dict | Non
 
     h = results["headline"]
     out += ["## Headline", ""]
+    fresh = h.get("fresh") or {"successes": 0, "sessions": 0}  # a results.json from before Decision 37 has none
     if h["rate"] is None:
-        out += ["No held-out or modification session is scored yet."]
+        out += ["No held-out, fresh or modification session is scored yet."]
+    elif fresh["sessions"]:
+        out += [f"Success rate on held-out, fresh and modification sessions, modification counted twice: "
+                f"**{h['rate']:.0%}** (({h['held_out']['successes']} + {fresh['successes']} + 2 x "
+                f"{h['modification']['successes']}) / ({h['held_out']['sessions']} + {fresh['sessions']} + 2 x "
+                f"{h['modification']['sessions']})). A session succeeds when its gates pass, every must-have and "
+                f"keep is met and every applicable Check item holds."]
     else:
         out += [f"Success rate on held-out and modification sessions, modification counted twice: "
                 f"**{h['rate']:.0%}** (({h['held_out']['successes']} + 2 x {h['modification']['successes']}) / "

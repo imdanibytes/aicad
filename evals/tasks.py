@@ -16,7 +16,7 @@ from pathlib import Path
 from evals.model import REPO
 
 TASKS_DIR = REPO / "evals" / "tasks"
-SETS = ("dev", "held-out", "modification")
+SETS = ("dev", "held-out", "modification", "fresh")  # fresh: Decision 37, a held-out set the arms run on
 PROCESSES = ("fdm", "sla", "sls", "cnc", "none")
 _TASK_ID = re.compile(r"[a-z0-9_]+(-[a-z0-9_]+)*")
 _HEADING = re.compile(r"### ([a-z0-9]+(?:-[a-z0-9]+)*): (\S.*)")

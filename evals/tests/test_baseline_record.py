@@ -270,7 +270,11 @@ def test_the_bars_tasks_equal_the_manifests():
             assert row.get(field) == mine[field], (
                 f"the bar's {key} {field} is {row.get(field)!r}, results.json's is {mine[field]!r}")
     assert data.get("commit") == m.commit, f"the bar's commit {data.get('commit')!r} is not the manifest's {m.commit!r}"
-    assert data.get("headline") == r["headline"], (
+    # the bar was frozen before Decision 37 added a `fresh` count; a results.json made since has it, at zero
+    mine = dict(r["headline"])
+    if "fresh" not in (data.get("headline") or {}) and mine.get("fresh") == {"successes": 0, "sessions": 0}:
+        del mine["fresh"]
+    assert data.get("headline") == mine, (
         f"the bar's headline {data.get('headline')} is not results.json's {r['headline']}")
 
 

@@ -14,7 +14,9 @@ What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite 
 
 ### A task folder
 
-`evals/tasks/<set>/<id>/`, with `<set>` one of `dev`, `held-out`, `modification`:
+`evals/tasks/<set>/<id>/`, with `<set>` one of `dev`, `held-out`, `modification`, `fresh`:
+
+**The sets.** `dev` is open, the place to tune against. `held-out` and `modification` are fenced (`held-out/README.md`) and are what the baseline and M3a's bar measure. `fresh` (Decision 37) is six more fenced tasks (`fresh/README.md`, its own `LEAK-CHECK.md`), written after Tasks 8 to 10 were shaped by the baseline's findings, so their arms are judged on tasks nobody tuned against: Task 11 runs a fresh baseline at B and each arm with `plan --set fresh --attempts 2`, and the adoption rule compares each arm with that fresh baseline (`m3a` stays the held-out bar). A fresh task loads as a held-out one does: no `start/`, key `fresh/<id>`.
 
 | File | What it is |
 |---|---|
@@ -196,7 +198,7 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 
 **What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
 
-**Per run.** The headline (spec §1) is `(S_h + 2 S_m) / (N_h + 2 N_m)` over held-out (h) and modification (m) sessions, failed ones counted as failures. Per task: sessions, successes, must-haves met and total pooled, mean iterations, mean regression rate, mean tokens, pooled check quality. The agreement is Task 3's, over the double-scored sessions that are scored. `REPORT.md` has the identity, headline, agreement, a table per task, the gates' failures, the misses with their classes, the attribution counts and the gaps named, calibration, and the noise.
+**Per run.** The headline (spec §1) is `(S_h + S_f + 2 S_m) / (N_h + N_f + 2 N_m)` over held-out (h), fresh (f, counted once, as held-out; Decision 37) and modification (m) sessions, failed ones counted as failures; each set's count is also given on its own (`held_out`, `fresh`, `modification`). Per task: sessions, successes, must-haves met and total pooled, mean iterations, mean regression rate, mean tokens, pooled check quality. The agreement is Task 3's, over the double-scored sessions that are scored. `REPORT.md` has the identity, headline, agreement, a table per task, the gates' failures, the misses with their classes, the attribution counts and the gaps named, calibration, and the noise.
 
 **Agreement before arms** (spec §8.3). `worst` and `freeze` refuse unless the baseline's scorer agreement passed (a run with nothing double-scored does not pass) and every baseline session is scored or failed; `report --against` puts a WARNING at the top of the arm's report, in `adoption.json` and on stderr when the baseline's agreement did not pass or the baseline has unscored sessions, and then the adoption is **provisional**: `adoption.json` has `"provisional": true` with its reason, `decision.ships` is false (`decision.computed_ships` keeps what the rule alone said), and the report says PROVISIONAL, so a reader of `ships` never sees a ship the baseline cannot back.
 
@@ -206,7 +208,7 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 
 Both thresholds are compared exactly (70 of 100 against 60 of 100 is 10 points; the shares may have different totals). A session with no recorded usage (a failed one with zero or unknown tokens) is left out of the token means and counted: an arm or baseline with none recorded cannot pass the cost test. `stack` (Decision 20): the winners are the singles that ship; if the combined arm also ships, all of them do; otherwise only the winner with the most successes, then the higher must-have share, then the lower token ratio.
 
-**The worst tasks** (Decision 18): per task, the must-haves met over the total, pooled over its attempts, ascending (a failed session meets none); ties go to modification tasks, then to fewer successes, then to the key. Dev tasks are never candidates.
+**The worst tasks** (Decision 18): per task, the must-haves met over the total, pooled over its attempts, ascending (a failed session meets none); ties go to modification tasks, then to fewer successes, then to the key. Dev tasks are never candidates. Since Decision 37 the arms do not run on the worst tasks but on the fresh set, so on a fresh baseline the worst six are the fresh set's six.
 
 **Noise** (Decision 19). Successes: Fisher's exact test, two-sided; inside the noise at p >= 0.05. Per-session must-have share and tokens: a 90% bootstrap interval of the difference (2000 resamples of sessions, seeded `"<arm run>:<baseline run>:<metric>"`); inside the noise when it holds 0. The report says for each difference which side it is on, and notes when the arm and baseline session counts differ or the arm's tasks are not the baseline's worst. A report with no baseline says how far the run alone could be off by chance, and compares nothing.
 

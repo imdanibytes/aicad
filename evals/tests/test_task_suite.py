@@ -1,8 +1,9 @@
 """The real task suite, `evals/tasks/` (1e Task 5): the dev set converted from the practice rounds, the held-out
 set and its leak check. It loads the real folders, not fixtures.
 
-The held-out set and `LEAK-CHECK.md` exist now, so a missing task or file fails (it no longer skips). No test
-imports `aicad`: the skill and diagnostic names are read from the source text."""
+The held-out set and `LEAK-CHECK.md` exist now, so a missing task or file fails (it no longer skips). The fresh
+set (1e Task 11a, Decision 37) is tested the same way, and fails until its six tasks and its leak check exist. No
+test imports `aicad`: the skill and diagnostic names are read from the source text."""
 import re
 from pathlib import Path
 
@@ -284,3 +285,111 @@ def test_the_leak_check_lists_every_held_out_task_once_and_each_passes():
     assert listed == {t.id for t in held}
     assert not [c for c in rows if c[2].lower() == "leaks"], "LEAK-CHECK.md has a leaks verdict"
     assert re.search(r"commit\b.*\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", text, re.IGNORECASE), "LEAK-CHECK.md names no commit"
+
+
+# -- the fresh set (1e Task 11a, Decision 37) --------------------------------------------------------------
+
+FRESH = TASKS_DIR / "fresh"
+FRESH_LEAK_CHECK = FRESH / "LEAK-CHECK.md"
+
+# the six users' words, word for word, from `.superpowers/sdd/task-11a-brief.md` ("The six")
+FRESH_WORDS = {
+    "battery_box": "I need a box to hold four AA batteries for a little project, wired in series so it gives about 6 volts. The lid should snap on so I can change the batteries without tools, with a hole for the two wires to come out. It'll be tucked inside something else, so nothing should rattle.",
+    "switch_plate": "A cover plate for an ordinary single light switch in my house in the US, the standard toggle kind. Printed in white, screwed on with the two screws from the old plate. It should sit flat against the wall and not crack when I tighten it.",
+    "arca_plate": "A quick-release plate for my camera so it clicks into my tripod head, which takes the usual Arca-Swiss plates. It screws into the camera's tripod socket and mustn't twist on the camera when I tilt the lens up or down. Machined aluminium, about 90mm long, the length of the camera's base.",
+    "vesa_bracket": "I want to hang my 24-inch monitor under the shelf above my desk instead of using its stand. It has the usual VESA holes on the back, 100 by 100mm, and weighs about 4kg. The shelf is 18mm plywood. Machined aluminium is fine. It has to be safe hanging there every day.",
+    "tool_tote": "A wooden tool carrier in pine, the open-top kind with a handle along the middle, about 500mm long, for carrying hand tools around the house. It'll get knocked about and carry maybe 10kg. I've got basic tools: a saw, a drill and some clamps.",
+    "sawhorse": "A pair of sawhorses from ordinary 2x4 timber so I can cut sheets of plywood in the driveway. They need to be about 700mm high, take my weight leaning on a board across them, and not wobble or fold under me.",
+}
+
+
+@pytest.fixture(scope="module")
+def fresh():
+    found = _load("fresh")
+    assert found, "evals/tasks/fresh/ has no task (the six fresh tasks are part of Task 11a)"
+    return found
+
+
+def test_the_fresh_set_is_the_six_of_the_brief(fresh):
+    assert sorted(task.id for task in fresh) == sorted(FRESH_WORDS)
+    assert all(task.key == f"fresh/{task.id}" and task.start is None for task in fresh)
+
+
+def test_the_fresh_set_spans_the_processes(fresh):
+    processes = {p for task in fresh for p in task.processes}
+    assert {"fdm", "cnc", "none"} <= processes, f"fresh processes: {sorted(processes)}"
+
+
+def test_at_least_two_fresh_tasks_are_assemblies(fresh):
+    assemblies = [task.id for task in fresh
+                  if any("Assembly" in must.title or "Assembly" in must.body for must in task.must_haves)]
+    assert len(assemblies) >= 2, f"fresh assemblies (the word Assembly in a must-have): {assemblies}"
+
+
+def test_every_fresh_must_have_has_a_source(fresh):
+    for task in fresh:
+        for must in task.must_haves:
+            assert must.sources and all(s.strip() for s in must.sources), \
+                f"{task.key}: must-have {must.id} has no source"
+
+
+def test_a_fresh_reference_has_six_to_twelve_must_haves_and_its_sections(fresh):
+    for task in fresh:
+        assert 6 <= len(task.must_haves) <= 12, f"{task.key}: {len(task.must_haves)} must-haves"
+        names = _section_names(task)
+        assert [n for n in names if n in _SECTIONS] == list(_SECTIONS), f"{task.key}: sections are {names}"
+        assert task.keeps == () and task.start is None
+
+
+def test_each_fresh_task_has_conventions_with_sources_and_a_checklist(fresh):
+    for task in fresh:
+        path = task.path / "conventions.md"
+        assert path.is_file(), f"{task.key}: no conventions.md"
+        text = path.read_text(encoding="utf-8")
+        cited = [line for line in text.splitlines() if "http" in line or _STANDARD.search(line)]
+        assert len(cited) >= 8, f"{task.key}: conventions.md cites {len(cited)} sources (lines with http or a standard); want 8"
+        assert re.search(r"^(#+\s*|\*\*)checklist", text, re.IGNORECASE | re.MULTILINE), \
+            f"{task.key}: conventions.md has no checklist section"
+
+
+def test_each_fresh_task_is_in_the_users_voice(fresh):
+    for task in fresh:
+        request = _request(task)
+        words = request.split()
+        assert 0 < len(words) <= 120, f"{task.key}: the quoted request is {len(words)} words (at most 120)"
+        assert not _BULLET.search(request), f"{task.key}: the request has a bullet list"
+        assert not _BULLET.search(task.task_text), f"{task.key}: task.md has a bullet list"
+        assert "conventional design" not in task.task_text.lower(), f"{task.key}: task.md names the conventional design"
+
+
+def test_each_fresh_request_is_the_briefs_words_word_for_word(fresh):
+    for task in fresh:
+        assert task.id in FRESH_WORDS, f"{task.key}: not one of the brief's six"
+        assert _plain(_request(task)) == _plain(FRESH_WORDS[task.id]), \
+            f"{task.key}: the quoted request differs from the brief's table"
+
+
+def test_the_fresh_fence_is_written():
+    readme = FRESH / "README.md"
+    assert readme.is_file(), "evals/tasks/fresh/README.md (the fence) is missing"
+    text = readme.read_text(encoding="utf-8")
+    for needle in ("Task 8, 9 or 10", "dev set", "baseline", "controller", "LEAK-CHECK.md"):
+        assert needle in text, f"the fence does not mention {needle!r}"
+
+
+def test_the_fresh_leak_check_lists_every_fresh_task_once_and_each_passes():
+    assert FRESH_LEAK_CHECK.is_file(), "evals/tasks/fresh/LEAK-CHECK.md is missing (the leak check of Task 11a)"
+    tasks = _load("fresh")
+    assert tasks, "fresh/LEAK-CHECK.md exists but there are no fresh tasks"
+    text = FRESH_LEAK_CHECK.read_text(encoding="utf-8")
+    rows = [_cells(line) for line in text.splitlines() if line.lstrip().startswith("|")]
+    rows = [cells for cells in rows if len(cells) >= 3 and not set(cells[0]) <= set("-: ")]
+    for task in tasks:
+        mine = [cells for cells in rows if cells[0] in (task.id, task.key)]
+        assert len(mine) == 1, f"fresh/LEAK-CHECK.md lists {task.id} {len(mine)} times (want exactly once)"
+        assert mine[0][2].lower() == "passes", f"fresh/LEAK-CHECK.md: {task.id} verdict is {mine[0][2]!r}, not passes"
+    listed = {cells[0].removeprefix("fresh/") for cells in rows} & {t.id for t in tasks}
+    assert listed == {t.id for t in tasks}
+    assert not [c for c in rows if c[2].lower() == "leaks"], "fresh/LEAK-CHECK.md has a leaks verdict"
+    assert re.search(r"commit\b.*\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", text, re.IGNORECASE), \
+        "fresh/LEAK-CHECK.md names no commit"

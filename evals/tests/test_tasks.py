@@ -83,7 +83,7 @@ def test_find_task_and_load_set():
 
 
 def test_the_real_task_directory_and_the_sets():
-    assert tasks.SETS == ("dev", "held-out", "modification")
+    assert tasks.SETS == ("dev", "held-out", "modification", "fresh")  # fresh: Decision 37 (Task 11a)
     assert tasks.TASKS_DIR.name == "tasks" and tasks.TASKS_DIR.parent.name == "evals"
 
 
@@ -182,6 +182,16 @@ def test_a_non_modification_task_with_a_start_is_refused(tmp_path):
         load_task(path)
     with pytest.raises(TaskError, match="start"):
         load_task(make_task(tmp_path, "dev", "thing", start=True))
+
+
+def test_a_fresh_task_loads_as_a_held_out_one_does(tmp_path):
+    path = make_task(tmp_path, "fresh", "thing")
+    task = load_task(path)
+    assert (task.set, task.key, task.start, task.keeps) == ("fresh", "fresh/thing", None, ())
+    assert [t.key for t in load_set("fresh", tmp_path)] == ["fresh/thing"]
+    assert find_task("fresh/thing", tmp_path).id == "thing"
+    with pytest.raises(TaskError, match="start"):
+        load_task(make_task(tmp_path / "a", "fresh", "thing", start=True))
 
 
 def test_a_modification_task_needs_a_start_with_its_main_and_a_keep(tmp_path):

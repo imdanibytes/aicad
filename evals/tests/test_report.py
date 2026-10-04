@@ -239,6 +239,38 @@ def test_the_headline_counts_modification_sessions_double():
     assert out["rate"] == pytest.approx(4 / 7)
     assert out["held_out"] == {"successes": 2, "sessions": 3}
     assert out["modification"] == {"successes": 1, "sessions": 2}
+    assert out["fresh"] == {"successes": 0, "sessions": 0}
+
+
+def test_the_headline_counts_fresh_sessions_once_and_on_their_own():
+    sessions = ([session("held-out/a", 1, 1, success=True), session("held-out/b", 0, 1)]          # 1 of 2
+                + [session("fresh/f", 1, 1, success=True)] * 2 + [session("fresh/g", 0, 1),
+                   session("fresh/g", 0, 1, state="failed")]                                      # 2 of 4
+                + [session("modification/m", 1, 1, success=True)])                               # 1 of 1
+    out = headline(sessions)
+    assert (out["numerator"], out["denominator"]) == (1 + 2 + 2 * 1, 2 + 4 + 2 * 1)
+    assert out["fresh"] == {"successes": 2, "sessions": 4}
+    assert out["held_out"] == {"successes": 1, "sessions": 2}
+    assert out["modification"] == {"successes": 1, "sessions": 1}
+    assert headline([session("fresh/f", 1, 1, success=True), session("fresh/g", 0, 1)])["rate"] == 0.5
+
+
+def test_fresh_sessions_leave_the_held_out_and_modification_figures_as_they_were():
+    before = [session("held-out/a", 1, 1, success=True), session("modification/m", 0, 1)]
+    out = headline(before)
+    assert (out["rate"], out["numerator"], out["denominator"]) == (pytest.approx(1 / 3), 1, 3)
+    with_fresh = headline(before + [session("fresh/f", 1, 1, success=True)])
+    assert (with_fresh["held_out"], with_fresh["modification"]) == (out["held_out"], out["modification"])
+
+
+def test_the_report_gives_the_fresh_count_in_the_headline_when_there_is_one():
+    r = results(BASELINE)
+    r["headline"] = headline(r["sessions"] + [dict(r["sessions"][0], task="fresh/f", set="fresh", success=True)])
+    h = r["headline"]
+    text = report_text(r)
+    assert "held-out, fresh and modification" in text
+    assert (f"({h['held_out']['successes']} + 1 + 2 x {h['modification']['successes']}) / "
+            f"({h['held_out']['sessions']} + 1 + 2 x {h['modification']['sessions']})") in text
 
 
 def test_a_failed_session_is_in_the_headline_as_a_failure():

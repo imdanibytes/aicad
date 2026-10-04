@@ -1,0 +1,6 @@
+id = "m2-knob"
+set = "dev"
+title = "Knob with a D-shaft bore"
+main = "parts/knob.py"
+processes = ["fdm"]
+origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

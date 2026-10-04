@@ -1,0 +1,6 @@
+id = "m2-picture_frame"
+set = "dev"
+title = "Picture frame, 5x7 in"
+main = "parts/picture_frame.py"
+processes = ["none"]
+origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

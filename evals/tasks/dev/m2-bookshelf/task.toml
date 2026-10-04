@@ -1,0 +1,6 @@
+id = "m2-bookshelf"
+set = "dev"
+title = "Bookshelf"
+main = "parts/bookshelf.py"
+processes = ["none"]
+origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

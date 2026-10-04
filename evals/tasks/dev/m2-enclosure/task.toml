@@ -1,0 +1,6 @@
+id = "m2-enclosure"
+set = "dev"
+title = "Electronics enclosure"
+main = "parts/enclosure.py"
+processes = ["fdm"]
+origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

@@ -1,0 +1,6 @@
+id = "m2-hex_organizer"
+set = "dev"
+title = "Hex-key and screwdriver organizer"
+main = "parts/hex_organizer.py"
+processes = ["fdm"]
+origin = "docs/superpowers/practice/m2d/rerun/TASKS.md"

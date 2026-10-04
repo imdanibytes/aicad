@@ -1,0 +1,6 @@
+id = "bed-slat_bed"
+set = "dev"
+title = "Slat bed frame with turned posts"
+main = "parts/slat_bed.py"
+processes = ["none"]
+origin = "docs/superpowers/practice/bed/TASKS.md"

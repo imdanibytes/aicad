@@ -1,0 +1,6 @@
+id = "m2d-shelf_bracket"
+set = "dev"
+title = "Shelf brackets (SLS, nylon)"
+main = "parts/shelf_bracket.py"
+processes = ["sls"]
+origin = "docs/superpowers/practice/m2d/TASKS.md"

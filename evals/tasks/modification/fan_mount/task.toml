@@ -1,0 +1,5 @@
+id = "fan_mount"
+set = "modification"
+title = "Add a 40mm fan mount to a screwed-down electronics case"
+main = "parts/fan_case.py"
+processes = ["fdm"]

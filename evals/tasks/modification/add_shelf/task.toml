@@ -1,0 +1,5 @@
+id = "add_shelf"
+set = "modification"
+title = "Add a shelf to a pine bookcase"
+main = "parts/bookcase.py"
+processes = ["none"]

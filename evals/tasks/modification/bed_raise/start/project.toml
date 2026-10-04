@@ -1,0 +1,7 @@
+# A bed made in a workshop, not printed: no printing lints. Every piece is pine.
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+clearance = "0mm"           # drilled holes in wood take no printing allowance

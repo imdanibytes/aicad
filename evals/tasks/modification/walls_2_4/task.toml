@@ -1,0 +1,5 @@
+id = "walls_2_4"
+set = "modification"
+title = "Make a board enclosure's walls 2.4mm"
+main = "parts/board_enclosure.py"
+processes = ["fdm"]

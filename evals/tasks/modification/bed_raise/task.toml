@@ -1,0 +1,5 @@
+id = "bed_raise"
+set = "modification"
+title = "Raise a pine platform bed by 50mm"
+main = "parts/platform_bed.py"
+processes = ["none"]

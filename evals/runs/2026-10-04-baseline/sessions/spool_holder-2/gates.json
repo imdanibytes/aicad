@@ -206,5 +206,10 @@
   },
   "passed": true,
   "keeps": {},
-  "strict": null
+  "strict": {
+    "checks": 34,
+    "tested": 34,
+    "never_fail": 27,
+    "rebuilds": 24
+  }
 }

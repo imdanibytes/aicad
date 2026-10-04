@@ -24,7 +24,13 @@
     "/Users/danibytes/workspace/aicad",
     "aicad"
   ],
-  "strict_aicad": null,
+  "strict_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/1e-arm-combined",
+    "aicad"
+  ],
   "adapter": "claude-code",
   "agent_model": "sonnet",
   "scorer_model": "opus",

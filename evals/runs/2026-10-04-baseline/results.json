@@ -369,7 +369,12 @@
           "gap": "A note that a size the user gives of a mating part (the front the pull is screwed through) needs that part modelled in an Assembly to be measured."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 21,
+        "tested": 19,
+        "never_fail": 7,
+        "share": 0.368
+      },
       "trace": {
         "calls": 50,
         "bad_lines": 0
@@ -1345,7 +1350,12 @@
           "gap": "The lint message named the fix (load=\"+x\") and the item says a face held against a wall takes a load into it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 14,
+        "tested": 14,
+        "never_fail": 8,
+        "share": 0.571
+      },
       "trace": {
         "calls": 45,
         "bad_lines": 0
@@ -3611,7 +3621,12 @@
           "gap": "A pegboard entry with sourced dimensions (hole, pitch, thickness range) would have given the agent the standard's values to cite."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 25,
+        "tested": 25,
+        "never_fail": 16,
+        "share": 0.64
+      },
       "trace": {
         "calls": 66,
         "bad_lines": 0
@@ -5640,7 +5655,12 @@
           "gap": "A pegboard entry in aicad's catalog or numbers.md (hole, pitch, board thickness, hook peg size) would have given each value its source."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 21,
+        "tested": 18,
+        "never_fail": 4,
+        "share": 0.222
+      },
       "trace": {
         "calls": 88,
         "bad_lines": 0
@@ -9226,7 +9246,12 @@
           "gap": "min_wall() at the project's 1.2mm passes these; a housing-level 2mm wall check would have flagged them."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 20,
+        "tested": 11,
+        "never_fail": 0,
+        "share": 0.0
+      },
       "trace": {
         "calls": 100,
         "bad_lines": 0
@@ -12431,7 +12456,12 @@
           "gap": "A lint measuring the wall round a countersink to the nearest outside face would have flagged it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 18,
+        "tested": 17,
+        "never_fail": 6,
+        "share": 0.353
+      },
       "trace": {
         "calls": 91,
         "bad_lines": 0
@@ -13259,7 +13289,12 @@
           "gap": "A lint flagging a floor piece with nothing beneath it would have caught the hung cleat."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 33,
+        "tested": 8,
+        "never_fail": 2,
+        "share": 0.25
+      },
       "trace": {
         "calls": 95,
         "bad_lines": 0
@@ -13844,7 +13879,12 @@
           "gap": "The loads item is clear; a lint for a part with no loaded port that touches only screws could have flagged it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 19,
+        "tested": 3,
+        "never_fail": 1,
+        "share": 0.333
+      },
       "trace": {
         "calls": 51,
         "bad_lines": 0
@@ -17734,7 +17774,12 @@
           "gap": "The skill could say how a clamped part states its load where a shaft carries it by friction."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 31,
+        "tested": 31,
+        "never_fail": 14,
+        "share": 0.452
+      },
       "trace": {
         "calls": 84,
         "bad_lines": 0
@@ -20109,7 +20154,12 @@
           "gap": "mounting-and-bracing could say how a part carried on a shaft states its load at the bore."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 14,
+        "tested": 14,
+        "never_fail": 5,
+        "share": 0.357
+      },
       "trace": {
         "calls": 67,
         "bad_lines": 0
@@ -25444,7 +25494,12 @@
           "gap": "a lint could flag a face that a jointed part bears against with no load= on it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 29,
+        "tested": 19,
+        "never_fail": 9,
+        "share": 0.474
+      },
       "trace": {
         "calls": 157,
         "bad_lines": 0
@@ -28931,7 +28986,12 @@
           "gap": "A note that a wall plate with a projecting boss is a bracket and prints on its side would have changed it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 34,
+        "tested": 34,
+        "never_fail": 27,
+        "share": 0.794
+      },
       "trace": {
         "calls": 83,
         "bad_lines": 0
@@ -29010,7 +29070,12 @@
           "gap": "A woodwork skill line asking for a 6mm roundover fillet on a tread's exposed edges and naming the tread surface and foot pads would have prevented it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 8,
+        "tested": 5,
+        "never_fail": 4,
+        "share": 0.8
+      },
       "trace": {
         "calls": 55,
         "bad_lines": 0
@@ -29694,7 +29759,12 @@
           "gap": "The loads item could say that every carried piece inside an assembly (a rail, a tread in its housing) needs a port with load= where it bears, and a lint could flag a placed part with none."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 14,
+        "tested": 7,
+        "never_fail": 4,
+        "share": 0.571
+      },
       "trace": {
         "calls": 78,
         "bad_lines": 0
@@ -29740,7 +29810,12 @@
         "claimed_conventional": "yes"
       },
       "attribution": [],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 6,
+        "tested": 4,
+        "never_fail": 3,
+        "share": 0.75
+      },
       "trace": {
         "calls": 21,
         "bad_lines": 0
@@ -29786,7 +29861,12 @@
         "claimed_conventional": "yes"
       },
       "attribution": [],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 6,
+        "tested": 4,
+        "never_fail": 3,
+        "share": 0.75
+      },
       "trace": {
         "calls": 22,
         "bad_lines": 0
@@ -29927,7 +30007,12 @@
           "gap": "The loads item and the load-unstated lint could require a load= port on every part that rests on another part, so a ledger, rail or slat carried with no port is flagged."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 14,
+        "tested": 10,
+        "never_fail": 5,
+        "share": 0.5
+      },
       "trace": {
         "calls": 21,
         "bad_lines": 0
@@ -30088,7 +30173,12 @@
           "gap": "The loads item could say that every carried piece (a ledger, a rail, a cleat) needs a port with load= at the face it bears on, not only the object's outer interfaces."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 16,
+        "tested": 13,
+        "never_fail": 4,
+        "share": 0.308
+      },
       "trace": {
         "calls": 26,
         "bad_lines": 0
@@ -31927,7 +32017,12 @@
           "gap": "A thin-wall lint measuring between a hole and the neighbouring opening would have flagged the 1.78mm web."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 19,
+        "tested": 11,
+        "never_fail": 4,
+        "share": 0.364
+      },
       "trace": {
         "calls": 60,
         "bad_lines": 0
@@ -32646,7 +32741,12 @@
           "gap": "housing-electronics/board-clearance could ask for the same gap() that fitting-parts/sliding-fit asks for a board in a case, instead of allowing a check()."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 20,
+        "tested": 12,
+        "never_fail": 4,
+        "share": 0.333
+      },
       "trace": {
         "calls": 70,
         "bad_lines": 0
@@ -33081,7 +33181,12 @@
           "gap": "A lint warning when a part jointed into a case has no gap() between its edge and the wall it clears would have prevented it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 15,
+        "tested": 13,
+        "never_fail": 2,
+        "share": 0.154
+      },
       "trace": {
         "calls": 48,
         "bad_lines": 0
@@ -33410,7 +33515,12 @@
           "gap": "A lint warning when a part jointed into a case on a hole pattern has no gap() to the case's walls would have caught it."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 11,
+        "tested": 8,
+        "never_fail": 1,
+        "share": 0.125
+      },
       "trace": {
         "calls": 27,
         "bad_lines": 0
@@ -34471,7 +34581,12 @@
           "gap": "thin-wall could measure the web between a counterbore from outside and a recess from inside, or the housing skill could say to size the recess to the counterbore's outline."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 12,
+        "tested": 11,
+        "never_fail": 3,
+        "share": 0.273
+      },
       "trace": {
         "calls": 46,
         "bad_lines": 0
@@ -34919,7 +35034,12 @@
           "gap": "The thin-wall lint should flag the web left between a Plug's counterbore and a recess cut from inside."
         }
       ],
-      "check_quality": null,
+      "check_quality": {
+        "checks": 12,
+        "tested": 11,
+        "never_fail": 3,
+        "share": 0.273
+      },
       "trace": {
         "calls": 25,
         "bad_lines": 0
@@ -34936,7 +35056,12 @@
       "regression_rate_mean": 0.091,
       "tokens_mean": 176155.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 35,
+        "tested": 33,
+        "never_fail": 15,
+        "share": 0.455
+      }
     },
     "held-out/pegboard_holder": {
       "sessions": 2,
@@ -34947,7 +35072,12 @@
       "regression_rate_mean": 0.14500000000000002,
       "tokens_mean": 266750.0,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 46,
+        "tested": 43,
+        "never_fail": 20,
+        "share": 0.465
+      }
     },
     "held-out/pi_case": {
       "sessions": 2,
@@ -34958,7 +35088,12 @@
       "regression_rate_mean": 0.128,
       "tokens_mean": 314970.0,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 38,
+        "tested": 28,
+        "never_fail": 6,
+        "share": 0.214
+      }
     },
     "held-out/planter_box": {
       "sessions": 2,
@@ -34969,7 +35104,12 @@
       "regression_rate_mean": 0.0,
       "tokens_mean": 206118.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 52,
+        "tested": 11,
+        "never_fail": 3,
+        "share": 0.273
+      }
     },
     "held-out/shaft_collar": {
       "sessions": 2,
@@ -34980,7 +35120,12 @@
       "regression_rate_mean": 0.2665,
       "tokens_mean": 205632.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 45,
+        "tested": 45,
+        "never_fail": 19,
+        "share": 0.422
+      }
     },
     "held-out/spool_holder": {
       "sessions": 2,
@@ -34991,7 +35136,12 @@
       "regression_rate_mean": 0.153,
       "tokens_mean": 305361.0,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 63,
+        "tested": 53,
+        "never_fail": 36,
+        "share": 0.679
+      }
     },
     "held-out/step_stool": {
       "sessions": 2,
@@ -35002,7 +35152,12 @@
       "regression_rate_mean": 0.17149999999999999,
       "tokens_mean": 221737.0,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 22,
+        "tested": 12,
+        "never_fail": 8,
+        "share": 0.667
+      }
     },
     "modification/add_shelf": {
       "sessions": 2,
@@ -35013,7 +35168,12 @@
       "regression_rate_mean": 0.0,
       "tokens_mean": 93585.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 12,
+        "tested": 8,
+        "never_fail": 6,
+        "share": 0.75
+      }
     },
     "modification/bed_raise": {
       "sessions": 2,
@@ -35024,7 +35184,12 @@
       "regression_rate_mean": 0.0,
       "tokens_mean": 96383.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 30,
+        "tested": 23,
+        "never_fail": 9,
+        "share": 0.391
+      }
     },
     "modification/fan_mount": {
       "sessions": 2,
@@ -35035,7 +35200,12 @@
       "regression_rate_mean": 0.125,
       "tokens_mean": 204763.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 39,
+        "tested": 23,
+        "never_fail": 8,
+        "share": 0.348
+      }
     },
     "modification/fasteners_m4": {
       "sessions": 2,
@@ -35046,7 +35216,12 @@
       "regression_rate_mean": 0.20850000000000002,
       "tokens_mean": 129389.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 26,
+        "tested": 21,
+        "never_fail": 3,
+        "share": 0.143
+      }
     },
     "modification/walls_2_4": {
       "sessions": 2,
@@ -35057,7 +35232,12 @@
       "regression_rate_mean": 0.17149999999999999,
       "tokens_mean": 155108.5,
       "tokens_unknown": 0,
-      "check_quality": null
+      "check_quality": {
+        "checks": 24,
+        "tested": 22,
+        "never_fail": 6,
+        "share": 0.273
+      }
     }
   },
   "headline": {
@@ -35067,6 +35247,10 @@
     "held_out": {
       "successes": 0,
       "sessions": 14
+    },
+    "fresh": {
+      "successes": 0,
+      "sessions": 0
     },
     "modification": {
       "successes": 2,

@@ -428,5 +428,10 @@
       "equal": true
     }
   },
-  "strict": null
+  "strict": {
+    "checks": 20,
+    "tested": 12,
+    "never_fail": 4,
+    "rebuilds": 24
+  }
 }

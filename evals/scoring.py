@@ -388,14 +388,17 @@ def rescore(manifest: Manifest, run_dir: Path, sessions: list[str], reason: str)
         if entry.state != "scored":
             raise HarnessError(f"session {entry.id} is {entry.state}: only a scored session can be rescored "
                                f"(a gated one is still being scored)")
+        sdir = session_dir(run_dir, entry.id)
+        dest = sdir / "scoring-rounds" / str(entry.scoring_round)
+        for name in ("verdicts", "rulings.json"):
+            if (sdir / name).exists() and (dest / name).exists():
+                raise HarnessError(f"{dest / name}: already there (round {entry.scoring_round} of {entry.id} "
+                                   f"was set aside before)")
     for entry in entries:
         sdir = session_dir(run_dir, entry.id)
         dest = sdir / "scoring-rounds" / str(entry.scoring_round)
         for source in (sdir / "verdicts", sdir / "rulings.json"):
             if source.exists():
-                if (dest / source.name).exists():
-                    raise HarnessError(f"{dest / source.name}: already there (round {entry.scoring_round} of "
-                                       f"{entry.id} was set aside before)")
                 dest.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(source), str(dest / source.name))
         _write_json(dest / "round.json", {"round": entry.scoring_round, "reason": reason.strip(),

@@ -93,6 +93,21 @@ def test_a_retry_keeps_the_first_attempt_and_plans_the_session_again(runs, check
     assert (dest / "project" / "parts" / "plate.py").exists()  # the first attempt is untouched
 
 
+def test_a_retry_keeps_the_rounds_a_rescore_set_aside(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    fail(manifest, rd, calls=0)
+    sdir = session_dir(rd, "plate-1")
+    kept = sdir / "scoring-rounds" / "0"
+    (kept / "verdicts").mkdir(parents=True)
+    (kept / "verdicts" / "primary.json").write_text("{}")
+    (kept / "round.json").write_text('{"round": 0}')
+    dest = runner.retry(manifest, rd, "plate-1", cause="no-aicad-call", reason="the agent died on its first message")
+    assert not (sdir / "scoring-rounds").exists()
+    assert (dest / "scoring-rounds" / "0" / "verdicts" / "primary.json").read_text() == "{}"
+    assert (dest / "scoring-rounds" / "0" / "round.json").is_file()
+    assert "scoring-rounds" in manifest.entry("plate-1").history[0]["archived"]
+
+
 def test_a_session_is_retried_at_most_once_and_a_second_failure_stands(runs, checkout, task_root):
     manifest, rd = prepared_run(runs, checkout, task_root)
     fail(manifest, rd, calls=3)

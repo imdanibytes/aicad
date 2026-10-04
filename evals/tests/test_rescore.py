@@ -6,9 +6,9 @@ from dataclasses import asdict
 import pytest
 
 from evals import __main__ as cli
-from evals import model, scoring, tasks
+from evals import model, report, scoring, tasks
 from evals.model import HarnessError, Manifest, blind_root, session_dir
-from evals.scoring import blind_id, rescore, rule, score_collect, score_prep
+from evals.scoring import awaiting_rulings, blind_id, final_items, rescore, rule, score_collect, score_prep
 
 from .conftest import TASK_ROOT
 from .test_scoring import (WRONG_MEASURE, bid, canned_run, collect_verdict, items_of, other, save, verdict_for)
@@ -100,6 +100,33 @@ def test_a_rescore_sets_the_verdicts_and_rulings_aside_and_returns_the_session_t
     assert not (session_dir(rd, sampled) / "scoring-rounds").exists()
 
 
+def test_a_recheck_and_a_ruling_in_round_one(scored, tmp_path):
+    manifest, rd = scored
+    plain = other(manifest, sampled_of(manifest))
+    rescore(manifest, rd, [plain], REASON)
+    bad = {"must/size": {"evidence": [WRONG_MEASURE]}}
+    score_prep(manifest, rd, task_root=TASK_ROOT)
+    assert collect_verdict(manifest, rd, tmp_path, plain, "primary", name="r1-primary.json",
+                           override=bad) == ["must/size"]
+    entry = manifest.entry(plain)
+    assert entry.state == "gated" and entry.scoring_round == 1
+    assert bid(manifest, plain, "primary") == blind_id(manifest.run, plain, "primary", 0, 1)  # the `:r1` id
+    rechecks = score_prep(manifest, rd, recheck=True, task_root=TASK_ROOT)
+    assert [h.split()[1] for h, _ in rechecks] == ["(recheck)"]
+    assert bid(manifest, plain, "recheck") == blind_id(manifest.run, plain, "recheck", 0, 1)
+    assert bid(manifest, plain, "recheck") != blind_id(manifest.run, plain, "recheck")  # not the round-0 id
+    assert rechecks[0][0].split()[0] == bid(manifest, plain, "recheck")
+    assert items_of(rd, bid(manifest, plain, "recheck")) == ["must/size"]
+    assert collect_verdict(manifest, rd, tmp_path, plain, "recheck", name="r1-recheck.json",
+                           override=bad) == ["must/size"]
+    assert entry.state == "gated" and awaiting_rulings(rd, entry) == ["must/size"]
+    assert rule(manifest, rd, plain, "must/size", "no", "the plate is 5mm thick, by hand", cls="author") is True
+    assert entry.state == "scored"
+    assert (final_items(rd, entry)["must/size"]["source"]) == "ruling"
+    assert Manifest.load(rd / "manifest.json").entry(plain).state == "scored"
+    assert (session_dir(rd, plain) / "scoring-rounds" / "0" / "verdicts" / "primary.json").is_file()  # round 0 kept
+
+
 def test_a_session_without_rulings_is_set_aside_without_one(scored):
     manifest, rd = scored
     plain = other(manifest, sampled_of(manifest))
@@ -180,6 +207,38 @@ def test_a_refusal_changes_nothing_for_the_other_sessions(scored):
         rescore(manifest, rd, ["plate-1", "plate-2"], REASON)  # checked before anything is moved
     assert (session_dir(rd, "plate-1") / "verdicts").is_dir() and manifest.entry("plate-1").state == "scored"
     assert manifest.entry("plate-1").scoring_round == 0
+
+
+def test_a_collision_on_a_later_session_changes_nothing_for_the_earlier_ones(scored):
+    manifest, rd = scored
+    first, second = [e.id for e in manifest.sessions]
+    taken = session_dir(rd, second) / "scoring-rounds" / "0" / "verdicts"
+    taken.mkdir(parents=True)
+    (taken / "old.json").write_text("a round set aside before")
+    before = [asdict(e) for e in manifest.sessions]
+    saved = (rd / "manifest.json").read_text()
+    names = sorted(p.name for p in (session_dir(rd, first) / "verdicts").iterdir())
+    with pytest.raises(HarnessError, match=f"{second}.*already there"):
+        rescore(manifest, rd, [first, second], REASON)  # checked before anything is moved
+    assert sorted(p.name for p in (session_dir(rd, first) / "verdicts").iterdir()) == names
+    assert not (session_dir(rd, first) / "scoring-rounds").exists()
+    assert (session_dir(rd, second) / "verdicts").is_dir()
+    assert [p.name for p in taken.iterdir()] == ["old.json"]
+    assert [asdict(e) for e in manifest.sessions] == before and (rd / "manifest.json").read_text() == saved
+
+
+def test_a_collision_on_the_rulings_changes_nothing_either(scored):
+    manifest, rd = scored
+    plain = other(manifest, sampled_of(manifest))
+    sdir = session_dir(rd, plain)
+    (sdir / "rulings.json").write_text("[]")
+    kept = sdir / "scoring-rounds" / "0"
+    kept.mkdir(parents=True)
+    (kept / "rulings.json").write_text("[1]")  # `verdicts/` itself is free to move: still nothing moves
+    with pytest.raises(HarnessError, match="rulings.json: already there"):
+        rescore(manifest, rd, [plain], REASON)
+    assert (sdir / "verdicts").is_dir() and (sdir / "rulings.json").read_text() == "[]"
+    assert not (kept / "verdicts").exists() and manifest.entry(plain).state == "scored"
 
 
 def test_a_rescore_needs_a_reason(scored):
@@ -279,3 +338,9 @@ def test_metrics_and_agreement_read_only_the_current_verdicts(sandbox, scored, t
     assert [t for t, *_ in scoring.double_scored(manifest, rd)] == [manifest.entry(sampled).task]
     rescore(manifest, rd, [sampled], REASON)
     assert scoring.double_scored(manifest, rd) == []  # the set-aside round is not read
+    full = '{"tokens": 1, "tool_uses": 1, "wall_ms": 1}\n'  # the canned usage is short of what metrics needs
+    (session_dir(rd, other(manifest, sampled)) / "usage.json").write_text(full)
+    now = report.results_for(manifest, rd, task_root=TASK_ROOT)  # what `metrics` writes
+    assert (now["scored"], now["unscored"], now["unscored_sessions"]) == (1, 1, [sampled])
+    assert [r["session"] for r in now["sessions"]] == [other(manifest, sampled)]
+    assert now["agreement"]["double_scored"] == 0

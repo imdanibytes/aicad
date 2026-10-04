@@ -251,7 +251,7 @@ RETRY_CAUSES = {"api-error": "the agent service failed (an API error, a rate lim
 # diagnostic's code, shows an aicad-caused failure, which is never re-rolled by a retry.
 AICAD_FAILURES = ("kernel-crash", "kernel-timeout", "worker-exit")
 _ATTEMPT_FILES = ("project", "report.md", "usage.json", "trace.jsonl", "gates.json", "gates", "verdicts",
-                  "rulings.json")
+                  "rulings.json", "scoring-rounds")
 
 
 def archive(manifest: Manifest, run_dir: Path, entry: SessionEntry, *, kind: str, files, move: bool,

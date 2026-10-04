@@ -1,0 +1,5 @@
+id = "planter_box"
+set = "held-out"
+title = "A raised cedar planter on legs"
+main = "parts/planter_box.py"
+processes = ["none"]

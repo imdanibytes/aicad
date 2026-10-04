@@ -3,10 +3,13 @@ checkout, and never takes from the agent's report. `gates.json` (`"gates": 1`):
 
     {"gates": 1, "build": {"passed", "errors", "deprecated", "checks", "failed_checks", "skills"},
      "test": {"passed"}, "export": {"passed", "files"}, "determinism": {"passed", "findings"},
-     "passed": all four, "keeps": {"<id>": {"before", "after", "equal"}}, "strict": null}
+     "passed": all four, "keeps": {"<id>": {"before", "after", "equal"}},
+     "strict": null | {"checks", "tested", "never_fail", "rebuilds", "note"?}}
 
 `keeps` (modification tasks) measures each "must not change" expression on the task's `start/` and on the
-session's project; `strict` is filled by Task 9."""
+session's project. `strict` is check quality (1e spec §5; Decision 9): `aicad test --strict` run with a
+strict-capable checkout (`manifest.strict_aicad`, set by `gate --strict-aicad DIR`), null without one; `gate
+--strict-only` fills it alone for sessions already gated (`run_strict`)."""
 import json
 import shutil
 import tempfile
@@ -87,6 +90,51 @@ def gate_project(project: Path, main: str, aicad: Aicad, out_dir: Path) -> dict:
             "passed": all(g["passed"] for g in (build, test, export, determinism)), "keeps": {}, "strict": None}
 
 
+# -- check quality ----------------------------------------------------------------------------------------
+
+STRICT_STATUSES = ("never-fails", "fails-sometimes")  # a check a rebuild that built held; the rest are untested
+
+
+STRICT_REBUILDS = 24  # the rebuild cap per part file, passed explicitly so the backstop's sum holds
+
+
+def strict_backstop(project: Path) -> float:
+    """The whole call's time limit: (the rebuild cap + 1 for the build under test) × the per-build `--timeout`
+    × the part files (at least one). The CLI restarts its clock per build, so a run it would finish is never
+    killed; this only catches a CLI that stops answering."""
+    parts = project / "parts"
+    files = sum(1 for f in parts.glob("*.py") if f.name != "__init__.py") if parts.is_dir() else 0
+    return (STRICT_REBUILDS + 1) * float(_TIMEOUT[1]) * max(1, files)
+
+
+def strict_measure(project: Path, aicad: Aicad) -> dict:
+    """`aicad test <project> --strict` summed over its part entries: `checks` (the checks that passed in the build
+    under test, the kit's guards left out), `tested` (never-fails or fails-sometimes), `never_fail` and
+    `rebuilds`. A call with no test reply (a checkout without `--strict` refuses it) counts nothing and says why in
+    `note`. The call's backstop is `strict_backstop`, not the default 1800s, which a large project's rebuilds
+    exceed."""
+    reply, done = aicad.call(["test", str(project), "--strict", "--strict-rebuilds", str(STRICT_REBUILDS), "--json",
+                              *_TIMEOUT], timeout=strict_backstop(project))
+    out = {"checks": 0, "tested": 0, "never_fail": 0, "rebuilds": 0}
+    parts = (reply or {}).get("parts")
+    if not isinstance(parts, list):
+        return {**out, "note": _note(reply, done)}
+    for part in parts:
+        strict = part.get("strict") if isinstance(part, dict) else None
+        if not isinstance(strict, dict):  # a part that did not build is not rebuilt
+            continue
+        statuses = [c.get("status") for c in strict.get("checks", [])]
+        out["checks"] += len(statuses)
+        out["tested"] += sum(s in STRICT_STATUSES for s in statuses)
+        out["never_fail"] += statuses.count("never-fails")
+        out["rebuilds"] += strict.get("rebuilds", 0)
+    return out
+
+
+def _strict_aicad(manifest: Manifest) -> Aicad | None:
+    return Aicad(list(manifest.strict_aicad)) if manifest.strict_aicad else None
+
+
 # -- keeps ------------------------------------------------------------------------------------------------
 
 def values_equal(a, b, tol: float = 0.01) -> bool:
@@ -150,6 +198,9 @@ def gate_session(manifest: Manifest, run_dir: Path, entry: SessionEntry, *, task
     result = gate_project(sdir / "project", task.main, aicad, sdir / "gates" / "export")
     if task.keeps:
         result["keeps"] = measure_keeps(task, sdir / "project", aicad)
+    strict = _strict_aicad(manifest)
+    if strict is not None:
+        result["strict"] = strict_measure(sdir / "project", strict)
     (sdir / "gates.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     return result
 
@@ -188,5 +239,34 @@ def run_gates(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR,
         gate_session(manifest, run_dir, entry, task_root=task_root)
         entry.state = "gated"
         manifest.save_session(run_dir / "manifest.json", entry)
+        done.append(entry.id)
+    return done
+
+
+def run_strict(manifest: Manifest, run_dir: Path, *, session: str | None = None) -> list[str]:
+    """Fill `strict` alone in the `gates.json` of every session already gated (or `session`), with the manifest's
+    strict-capable checkout; return the ids measured. The rest of `gates.json` and the session's state are left as
+    they were (check quality changes no gate or verdict). A failed session has no project to measure."""
+    strict = _strict_aicad(manifest)
+    if strict is None:
+        raise HarnessError(f"{manifest.run} has no strict-capable checkout: set one with gate --strict-aicad DIR")
+    gated = STATES.index("gated")
+    if session is not None:
+        entry = manifest.entry(session)
+        if entry.state == FAILED or STATES.index(entry.state) < gated:
+            raise HarnessError(f"session {session} is {entry.state}: only a gated session's check quality is "
+                               f"measured alone (gate it first)")
+        targets = [entry]
+    else:
+        targets = [e for e in manifest.sessions if e.state != FAILED and STATES.index(e.state) >= gated]
+    done = []
+    for entry in targets:
+        path = session_dir(run_dir, entry.id) / "gates.json"
+        try:
+            result = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise HarnessError(f"{path}: cannot read the gates of {entry.id} ({error})") from None
+        result["strict"] = strict_measure(session_dir(run_dir, entry.id) / "project", strict)
+        path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         done.append(entry.id)
     return done

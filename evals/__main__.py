@@ -96,6 +96,13 @@ def _retry(args) -> int:
 
 def _gate(args) -> int:
     manifest, rd = _load(args.run)
+    if args.strict_aicad is not None:  # check quality's checkout, for this gating and every later one
+        manifest.strict_aicad = ["uv", "run", "--project", str(Path(args.strict_aicad).resolve()), "aicad"]
+        manifest.save(rd / "manifest.json")
+    if args.strict_only:
+        for session in gates.run_strict(manifest, rd, session=args.session):
+            print(_strict_line(rd, session))
+        return 0
     gated = gates.run_gates(manifest, rd, task_root=tasks.TASKS_DIR, session=args.session, force=args.force)
     for session in gated:
         print(_gate_line(rd, session))
@@ -112,6 +119,13 @@ def _gate_line(rd: Path, session: str) -> str:
     if keeps:
         parts += " keeps=" + ",".join(f"{k}:{v['equal']}" for k, v in keeps.items())
     return f"gated {session}: {'passed' if result['passed'] else 'FAILED'} ({parts})"
+
+
+def _strict_line(rd: Path, session: str) -> str:
+    strict = json.loads((model.session_dir(rd, session) / "gates.json").read_text(encoding="utf-8"))["strict"]
+    line = (f"strict {session}: {strict['never_fail']} of {strict['tested']} tested checks never fail "
+            f"({strict['checks']} checks, {strict['rebuilds']} rebuilds)")
+    return line + (f"; {strict['note']}" if strict.get("note") else "")
 
 
 def _score_prep(args) -> int:
@@ -298,6 +312,11 @@ def build_parser() -> argparse.ArgumentParser:
     gate.add_argument("--run", required=True)
     gate.add_argument("--session")
     gate.add_argument("--force", action="store_true", help="redo one session's gates (with --session)")
+    gate.add_argument("--strict-aicad", metavar="DIR",
+                      help="a strict-capable checkout: check quality (aicad test --strict) is measured with it, now "
+                           "and at every later gating (it is stored in the manifest)")
+    gate.add_argument("--strict-only", action="store_true",
+                      help="measure check quality alone for sessions already gated, leaving their gates as they are")
     gate.set_defaults(handler=_gate)
 
     score_prep = sub.add_parser("score-prep", help="make the blind packets for the sessions to be scored")

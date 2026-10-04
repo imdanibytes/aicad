@@ -40,6 +40,7 @@ Three sets:
 - **dev.** The existing practice tasks, with their references converted: the M2 twelve, the M2d five, and the slat bed. Used freely while tuning. Never the headline score.
 - **held-out.** About 7 new objects, chosen to span the processes (fdm, cnc, woodwork, an assembly). Each has researched conventions, written the way `docs/superpowers/research/*-conventions.md` are. They are never shown while tuning skills, examples or briefs.
   - **The leak check:** a reviewer confirms that no `examples/` project and no skill example answers any held-out task, so a pass cannot come from copying.
+  - **The seven** *(1e decision, 2026-10-03, Task 5)*: `pegboard_holder` (fdm), `pi_case` (fdm, an assembly), `shaft_collar` (cnc), `drawer_pull` (cnc), `step_stool` (woodwork), `planter_box` (woodwork), `spool_holder` (an assembly of printed brackets, a rod and two 608s). Their researched conventions live with them, in `evals/tasks/held-out/<id>/conventions.md`, inside the fence, not in `docs/`. The leak check's record is `evals/tasks/held-out/LEAK-CHECK.md`: a fresh reviewer found every task `passes` (2026-10-04, `examples/` and the skills at a11998a).
 - **modification.** About 5 edits of passing projects, of the §8.5 kind:
   - switch every fastener from M3 to M4;
   - make the walls 2.4mm and keep the board fit;

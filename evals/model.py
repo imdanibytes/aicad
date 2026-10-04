@@ -49,6 +49,7 @@ class SessionEntry:
     blind: dict[str, str] = field(default_factory=dict)  # scorer name -> the session's blind id (Task 3)
     failure: str | None = None  # why the session failed (state `failed`), else None
     gating: int = 0  # how many times the session's gates have been run: blind ids are versioned by it
+    scoring_round: int = 0  # how many times its verdicts were set aside for a re-score (`rescore`): so are blind ids
     # what was kept when the session was run again or its collection redone (`runner.archive`): one record per
     # `sessions/<id>/attempts/<n>/`, oldest first, so a re-run never costs the first attempt's evidence
     history: list[dict] = field(default_factory=list)
@@ -127,6 +128,7 @@ class Manifest:
                             if other.id == held.id:
                                 held.state, held.second, held.blind = other.state, other.second, other.blind
                                 held.failure, held.gating = other.failure, other.gating
+                                held.scoring_round = other.scoring_round
                                 held.history = other.history
             disk._write(path)
 

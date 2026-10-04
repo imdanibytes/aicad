@@ -11,6 +11,7 @@ On disk, per session: `sessions/<id>/verdicts/<scorer>.json` (the processed verd
 entry, `reproduced` on each item) and `sessions/<id>/rulings.json` (a list of the controller's rulings); per
 the packets live outside every run, in `evals/blind/<blind id>/` (`model.blind_root`, gitignored), so their paths
 name neither the run nor the arm."""
+import datetime
 import hashlib
 import json
 import math
@@ -33,11 +34,13 @@ MIN_PAIRS = 3  # an item needs this many double-scored pairs to be held to MIN_R
 _COPY_SKIP_TOP = {"out", ".aicad"}
 
 
-def blind_id(run: str, session: str, scorer: str, gating: int = 0) -> str:
+def blind_id(run: str, session: str, scorer: str, gating: int = 0, scoring_round: int = 0) -> str:
     """The name a scorer sees instead of the session: stable, different for each scorer of one session, and
     for each gating of it (`gating` > 0 is part of the hash), so a verdict on a packet made for an earlier
-    gating can never be collected against the project as it was gated since."""
-    key = f"{run}:{session}:{scorer}" + (f":{gating}" if gating else "")
+    gating can never be collected against the project as it was gated since; and for each scoring round
+    (`scoring_round` > 0, after `rescore`), so a packet of an earlier round is never collected into the new one."""
+    key = (f"{run}:{session}:{scorer}" + (f":{gating}" if gating else "")
+           + (f":r{scoring_round}" if scoring_round else ""))
     return "b" + hashlib.sha256(key.encode()).hexdigest()[:8]
 
 
@@ -146,7 +149,7 @@ def make_packet(manifest: Manifest, run_dir: Path, entry: SessionEntry, task: Ta
         raise HarnessError(f"unknown scorer {scorer!r} (scorers: {', '.join(SCORERS)})")
     run_dir = Path(run_dir)
     sdir = session_dir(run_dir, entry.id)
-    bid = blind_id(manifest.run, entry.id, scorer, entry.gating)
+    bid = blind_id(manifest.run, entry.id, scorer, entry.gating, entry.scoring_round)
     root = blind_root(run_dir)
     final = root / bid
     tmp = root / f".{bid}.tmp"
@@ -225,7 +228,7 @@ def score_prep(manifest: Manifest, run_dir: Path, *, recheck: bool = False, task
             jobs = [(s, None) for s in ("primary", "second") if (s == "primary" or entry.second)
                     and _verdict(run_dir, entry, s) is None]
         for scorer, wanted in jobs:
-            bid = blind_id(manifest.run, entry.id, scorer, entry.gating)
+            bid = blind_id(manifest.run, entry.id, scorer, entry.gating, entry.scoring_round)
             packet = blind_root(run_dir) / bid
             if not packet.is_dir() or entry.blind.get(scorer) != bid:
                 items = expected_items(task, _gates(run_dir, entry)["build"]["skills"])
@@ -244,6 +247,15 @@ def find_packet(manifest: Manifest, packet: str) -> tuple[SessionEntry, str]:
         for scorer, bid in entry.blind.items():
             if bid == packet:
                 return entry, scorer
+    for entry in manifest.sessions:  # a packet of a round that `rescore` set aside
+        for scorer in SCORERS:
+            for gating in range(entry.gating + 1):
+                for earlier in range(entry.scoring_round):
+                    if blind_id(manifest.run, entry.id, scorer, gating, earlier) == packet:
+                        raise HarnessError(
+                            f"{manifest.run}: no packet {packet!r}: it was made for round {earlier} of {entry.id}'s "
+                            f"scoring, which is now in round {entry.scoring_round} (`rescore` set that round's "
+                            f"verdicts aside; score-prep makes the current packets)")
     raise HarnessError(f"{manifest.run}: no packet {packet!r} (score-prep makes them; the manifest keeps their "
                        f"blind ids)")
 
@@ -357,6 +369,43 @@ def rule(manifest: Manifest, run_dir: Path, session: str, item: str, verdict: st
                     "reason": reason.strip()})
     _write_json(session_dir(run_dir, session) / "rulings.json", rulings)
     return _advance(manifest, run_dir, entry)
+
+
+def rescore(manifest: Manifest, run_dir: Path, sessions: list[str], reason: str) -> list[str]:
+    """Start the scoring of each named `scored` session over, for a new round of the scorer brief (spec §8.3): its
+    `verdicts/` and `rulings.json` move to `scoring-rounds/<r>/` (`r` the round being set aside, with a
+    `round.json` holding the reason and the time), `scoring_round` goes up by one (so the session's blind ids
+    are new), its blind ids are cleared and it is `gated` again; `second` stays, so the sample stays. Every
+    session is checked before any is touched. Old packets stay in `evals/blind/`; nothing can collect them.
+    Returns the session ids."""
+    run_dir = Path(run_dir)
+    if not reason or not reason.strip():
+        raise HarnessError("a rescore needs its --reason")
+    if not sessions:
+        raise HarnessError(f"{manifest.run}: no sessions to rescore (only a scored session is set aside)")
+    entries = [manifest.entry(s) for s in dict.fromkeys(sessions)]
+    for entry in entries:
+        if entry.state != "scored":
+            raise HarnessError(f"session {entry.id} is {entry.state}: only a scored session can be rescored "
+                               f"(a gated one is still being scored)")
+    for entry in entries:
+        sdir = session_dir(run_dir, entry.id)
+        dest = sdir / "scoring-rounds" / str(entry.scoring_round)
+        for source in (sdir / "verdicts", sdir / "rulings.json"):
+            if source.exists():
+                if (dest / source.name).exists():
+                    raise HarnessError(f"{dest / source.name}: already there (round {entry.scoring_round} of "
+                                       f"{entry.id} was set aside before)")
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(source), str(dest / source.name))
+        _write_json(dest / "round.json", {"round": entry.scoring_round, "reason": reason.strip(),
+                                          "set_aside": datetime.datetime.now(datetime.timezone.utc)
+                                          .strftime("%Y-%m-%dT%H:%M:%SZ")})
+        entry.scoring_round += 1
+        entry.blind = {}
+        entry.state = "gated"
+        manifest.save_session(run_dir / "manifest.json", entry)
+    return [e.id for e in entries]
 
 
 def final_items(run_dir: Path, entry: SessionEntry) -> dict[str, dict]:

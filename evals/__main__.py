@@ -1,6 +1,6 @@
 """`uv run python -m evals <command>`: plan, prepare, collect, retry, gate, status, score-prep, score-collect,
-rule, metrics, report, worst, freeze. Every command prints a short report and exits 1 on a HarnessError (a TaskError, a
-VerdictError) with its message on stderr."""
+rule, rescore, metrics, report, worst, freeze. Every command prints a short report and exits 1 on a HarnessError
+(a TaskError, a VerdictError) with its message on stderr."""
 import argparse
 import datetime
 import json
@@ -153,6 +153,23 @@ def _rule(args) -> int:
     return 0
 
 
+def _rescore(args) -> int:
+    manifest, rd = _load(args.run)
+    chosen = [bool(args.sample), bool(args.all), bool(args.session)]
+    if sum(chosen) != 1:
+        raise HarnessError("rescore needs exactly one of --sample, --all, --session ID")
+    if args.sample:
+        ids = [e.id for e in manifest.sessions if e.second]
+    elif args.all:
+        ids = [e.id for e in manifest.sessions if e.state == "scored"]
+    else:
+        ids = args.session
+    rounds = {e.id: e.scoring_round for e in manifest.sessions}
+    for session in scoring.rescore(manifest, rd, ids, args.reason):
+        print(f"set aside round {rounds[session]} of {session}: now gated")
+    return 0
+
+
 def _status(args) -> int:
     manifest, rd = _load(args.run)
     print(f"run {manifest.run} ({manifest.arm}, checkout {manifest.checkout} at {manifest.commit[:10]})")
@@ -296,6 +313,15 @@ def build_parser() -> argparse.ArgumentParser:
     rule.add_argument("--class", dest="cls", help="for a no: language, guidance or author")
     rule.add_argument("--reason", required=True)
     rule.set_defaults(handler=_rule)
+
+    rescore = sub.add_parser("rescore", help="set scored sessions' verdicts aside to score them again (a new round of "
+                                             "the scorer brief)")
+    rescore.add_argument("--run", required=True)
+    rescore.add_argument("--sample", action="store_true", help="the sessions in the second scorer's sample")
+    rescore.add_argument("--all", action="store_true", help="every scored session")
+    rescore.add_argument("--session", action="append", metavar="ID", help="this session (repeatable)")
+    rescore.add_argument("--reason", required=True, help="why the round is redone (recorded)")
+    rescore.set_defaults(handler=_rescore)
 
     metrics = sub.add_parser("metrics", help="measure every scored session and write results.json")
     metrics.add_argument("--run", required=True)

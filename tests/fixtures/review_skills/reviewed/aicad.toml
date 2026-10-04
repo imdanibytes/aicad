@@ -1,0 +1,18 @@
+[match]
+always = true
+
+[review.walls]
+absent = ["thin-wall"]
+checks = ["min_wall"]
+decides = true
+
+[review.reach]
+absent = ["opening-too-small"]
+decides = true
+look = "the plug's tip at its seat: aicad render FILE --section xz"
+
+[review.heavy-enough]
+measure = "mass({root})"
+at_least = "1g"
+at_most = "1000g"
+decides = true

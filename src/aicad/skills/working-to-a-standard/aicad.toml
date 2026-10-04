@@ -2,3 +2,7 @@
 # The skills a standard part's build does list (designing-for-fdm,
 # machining-parts) and designing-an-object point here; read it by name.
 [match]
+
+# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
+[review.thin-feature]
+absent = ["thin-wall"]

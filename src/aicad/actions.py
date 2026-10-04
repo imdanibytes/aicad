@@ -27,6 +27,7 @@ flat)`:
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
+| `review` | | `{"items": [ItemReview.to_dict()], "counts", "skipped"}` (`_review`, 1e Task 8) |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
@@ -346,6 +347,84 @@ def _export(result, params) -> dict:
     return export(result, params["format"], part=params["part"], out_dir=params["out_dir"])
 
 
+def _review(result, params) -> dict:
+    """`aicad review` (1e Task 8): every Check item of every skill the build
+    lists, judged from its machine form (`aicad.review`). The forms' measures
+    are measured on this build, and the webs (`_webs`) found only when a
+    form asks. `skipped` names a listed skill that does not load."""
+    from aicad import skills as _skills
+    from aicad.review import build_errors, counts, measure_requests, review, webs_request
+
+    data = result.to_dict()
+    listed, skipped = [], []
+    for entry in data["skills"]:
+        try:
+            listed.append(_skills.skill(entry["name"]))
+        except _skills.SkillError:
+            skipped.append(entry["name"])
+    measured, webs = {}, None
+    if result.built is not None:
+        from aicad.kernel.measure_expr import measure
+
+        measured = {expr: _plain(measure(result, expr)) for expr in measure_requests(listed, data["tree"])}
+        limit = webs_request(listed)
+        if limit is not None and not build_errors(data):  # a build with an error is not reviewed
+            try:
+                webs = _webs(result, limit)
+            except Exception as err:  # measuring only: its item needs judgement, the review goes on
+                webs = {"error": str(err) or type(err).__name__}
+    items = review(data, listed, measured, webs)
+    return {"items": [i.to_dict() for i in items], "counts": counts(items), "skipped": skipped}
+
+
+def _webs(result, limit: float) -> dict:
+    """The webs under `limit` mm of every made part's body (a part whose
+    process is not `none`, not a `Tool`), as modelled, each with its faces
+    named by their most specific tag (as `aicad query` lists them; a
+    pattern's instance by its index, `inserts[2].wall`, as `aicad measure`
+    takes it), each face's number where other faces of its part carry that
+    name too (two holes of one `Holes`, which no path tells apart: the
+    number `aicad query` shows), and its point in world coordinates:
+    `{"limit", "min_wall", "found": [{"part", "thickness", "faces",
+    "numbers", "at"}]}` (1e Decision 35)."""
+    from collections import Counter
+
+    from aicad.kernel.faces import FaceKey, faces_of
+    from aicad.kernel.lint import webs
+    from aicad.process import process_of
+    from aicad.profile import Profile
+    from aicad.refs.tags import most_specific
+
+    profile = result.profile or Profile()
+    found = []
+
+    def walk(node):
+        yield node
+        for child in node.children.values():
+            yield from walk(child)
+
+    for node in walk(result.built):
+        made = process_of(node.part, profile, strict=False).value != "none"
+        if node.local_body is None or node.part.kind == "tool" or not made:
+            continue
+        shape, table, path = node.local_body.shape, node.local_body.table.faces, node.part.path
+        found_webs = webs(shape, limit)
+        if not found_webs:
+            continue
+        keys = [FaceKey(face) for face in faces_of(shape)]
+        number = {key: i for i, key in enumerate(keys)}  # as aicad query numbers them
+        carried = Counter(tag for key in keys for tag in set(table.get(key, ())))
+        for thickness, a, b, at in found_webs:
+            tags = [most_specific(table.get(FaceKey(face), ())) for face in (a, b)]
+            found.append({"part": path, "thickness": thickness,
+                          "faces": [str(t) if t is not None else f"a face of {path}" for t in tags],
+                          "numbers": [number.get(FaceKey(face)) if t is None or carried[t] > 1 else None
+                                      for face, t in zip((a, b), tags)],
+                          "at": [float(c) for c in node.to_world(at)]})
+    found.sort(key=lambda w: w["thickness"])
+    return {"limit": limit, "min_wall": profile.min_wall.value, "found": found}
+
+
 def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
@@ -611,6 +690,7 @@ ACTIONS: dict[str, Action] = {
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
     }, needs_build=True),
+    "review": Action(_review, dict(BUILD_PARAMS), needs_build=True),  # 1e Task 8
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
     "compare": Action(_compare, {
         "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",

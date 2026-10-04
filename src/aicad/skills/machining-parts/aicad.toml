@@ -1,2 +1,9 @@
 [match]
 processes = ["cnc"]
+
+# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
+[review.walls]
+absent = ["thin-wall"]
+checks = ["min_wall"]
+webs = "2mm"
+look = "measure each hole's, insert's and boss's wall: aicad measure FILE \"distance(<part>.<holes>.wall, <part>.<boss or wall>.side)\", and to the nearest other cut; a screw, insert or clamp load through it needs 2mm"

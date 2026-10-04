@@ -7,6 +7,8 @@
     aicad query   TARGET SELECTOR [--render]  the matching faces
     aicad render  TARGET [--views iso,top]    PNGs written to <root>/out/
     aicad export  TARGET --format stl|3mf|step
+    aicad review  TARGET                      every Check item of every listed skill: holds, fails or
+                                              needs-judgement, with its evidence or what to look at
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
@@ -94,8 +96,8 @@ from aicad import trace
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
 from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
-                           legend_text, measure_text, part_path, query_text, render_file, short_tree, skills_lines,
-                           test_dir, test_text, write_png)
+                           legend_text, measure_text, part_path, query_text, render_file, review_text, short_tree,
+                           skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
@@ -340,6 +342,18 @@ def cmd_export(args) -> int:
     return _finish(args, result, out, root, lines)
 
 
+def cmd_review(args) -> int:
+    """`aicad review` (1e Task 8): the build, then every Check item of every
+    listed skill judged (`aicad.review`). Exits 0 when the build is ok,
+    whatever the items say; 1 when it is not, or the action errs."""
+    built = _build(args, "review")
+    if isinstance(built, int):
+        return built
+    result, out, root, _ = built
+    lines = error_text(out["error"]) if "error" in out else review_text(out)
+    return _finish(args, result, out, root, lines)
+
+
 def cmd_catalog(args) -> int:
     out = run(ACTIONS["catalog"], {"query": args.query, "root": args.root}, None)
     _attach(args, out=out)
@@ -570,6 +584,9 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
 
+    add("review", cmd_review, "build, then judge every Check item of every listed skill: holds (with its evidence), "
+        "fails (with the evidence against), or needs-judgement (with what to look at)", [builds, limit])
+
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
               "checks and lints, and what differs; an option that runs out of --timeout ends the whole comparison",
@@ -622,7 +639,8 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
-BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare}
+BUILDING = {cmd_build, cmd_inspect, cmd_measure, cmd_query, cmd_render, cmd_export, cmd_test, cmd_compare,
+            cmd_review}
 
 
 def _compare_override_hint(argv: list[str]) -> str | None:

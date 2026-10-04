@@ -1,9 +1,11 @@
 """The aicad MCP server (spec §6): `aicad mcp serve --stdio`.
 
 Each worker action is an MCP tool: `build`, `test`, `inspect`, `measure`,
-`query`, `render`, `export`, `catalog` and `compare` (M2d Task 7: `options`,
+`query`, `render`, `export`, `catalog`, `compare` (M2d Task 7: `options`,
 a list of `{"name", "file", "overrides"}`, two or more, plus `root`, `out`
-and `debug`). Their parameters mirror the CLI:
+and `debug`) and `review` (1e Task 8: every Check item of every listed
+skill, holds, fails or needs-judgement; read-only). Their parameters mirror
+the CLI:
 the building tools take `file`, `overrides`, `root` and `debug` plus the
 action's own. A relative `file` (or `out`) is relative to `root` when given,
 else to the server's working directory; the project root is found from
@@ -101,7 +103,8 @@ from aicad.reference import features_text, frames_text
 from aicad.compare import sheet_text as compare_sheet_text
 from aicad.replies import (build_status, build_summary, catalog_text, compare_files, error_text, export_text,
                            inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
-                           render_file, section_error, short_tree, skills_lines, test_dir, test_text, write_png)
+                           render_file, review_text, section_error, short_tree, skills_lines, test_dir, test_text,
+                           write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -530,6 +533,21 @@ class AicadTools:
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
+    async def review(self, file: File, overrides: Overrides = None, root: Root = None,
+                     debug: Debug = False) -> CallToolResult:
+        """Build a part file, then judge every Check item of every skill its build lists. Call it before you
+        finish, and answer every item it does not report as holds.
+
+        Returns a header (`review: 2 hold, 1 fails, 11 need judgement (14 items from 2 skills)`), then each
+        skill's items under its name, a line each: `holds  <item>: <evidence>` (a lint that is absent, a check
+        that passes, a measure within its bounds), `fails  <item>: <evidence against>` (fix it, then review
+        again) or `needs-judgement  <item>: <evidence found>` with `look: <what to look at>` under it (render,
+        measure or inspect what it says, then give the evidence or say what is missing). Structured: `{"items":
+        [{"id", "skill", "item", "text", "status", "evidence", "look"}], "counts": {"holds", "fails",
+        "needs-judgement"}, "skipped": [skills that did not load]}`. A failed build's items need judgement."""
+        params = self._params(file, overrides, root, debug)
+        return await self._building("review", file, root, params, lambda out, project: review_text(out))
+
     async def catalog(self, query: Annotated[str, Field(description="e.g. M3, 608, heatset")],
                       root: Annotated[str | None, Field(description="the project whose profile sets the fits "
                                                                     "(default: the server's working directory)")]
@@ -650,7 +668,7 @@ def _request_error(code: str | None, result: dict, params: dict, *, out_given: b
     return False
 
 
-TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare")
+TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "catalog", "compare", "review")
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)

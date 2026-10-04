@@ -28,6 +28,24 @@ new key must not hide its skill from an older core) and kept in
 no registered lint or a `hardware` value that is neither a catalog kind
 nor a catalog item's name (a typo never matches).
 
+**Review forms** (1e Task 8, Decision 25): `aicad.toml` may also hold one
+`[review.<Check item id>]` table per item, its machine form for `aicad
+review` (`aicad.review`), with the keys of `ReviewForm`, each optional:
+`absent` (diagnostic codes whose absence is evidence), `checks` (check-name
+prefixes: a matching check must exist and pass), `clean` (the build is ok,
+every check passes, no warning is unallowed), `measure` (an expression in
+which `{root}` stands for the root part's path) with `at_least` and/or
+`at_most` (`2mm`, `45deg`, `120g`), `webs` (a bound on the thinnest
+material between two faces of a part, Decision 35), `unloaded` (every
+placed part states a load), `decides` (all conditions hold: the item
+holds) and `look` (what to look at when it needs judgement). A value of
+the wrong type is a fault, as in `[match]`. The readers ignore an unknown
+key and a table for an id the skill does not have, keeping them in
+`Skill.extra` (`colour in [review.reach]`, `[review.nope]: not a Check
+item`); the strict check refuses them, a code `aicad.diagnostics` does not
+know, a malformed bound, a bound without `measure`, a placeholder other
+than `{root}`, and a table with no condition that decides.
+
 **Where skills come from** (`skill_dirs()`), in this order; on a duplicate
 name the first directory wins: `SKILL_DIRS` (the package's own directory;
 tests replace it), the `aicad.skills` entry points of the installed
@@ -163,6 +181,48 @@ _INTS = ("min_parts",)
 
 
 @dataclass(frozen=True)
+class ReviewForm:
+    """A Check item's machine form, its `aicad.toml` `[review.<item>]` table
+    (1e Task 8): what `aicad review` judges the item by."""
+
+    item: str
+    absent: tuple[str, ...] = ()
+    checks: tuple[str, ...] = ()
+    clean: bool = False
+    measure: str | None = None
+    at_least: str | None = None
+    at_most: str | None = None
+    decides: bool = False
+    look: str | None = None
+    # 1e Decision 35: the thinnest web between faces, and the placed parts with no loaded port
+    webs: str | None = None
+    unloaded: bool = False
+
+    @property
+    def conditions(self) -> bool:
+        """Whether the form checks anything (a `look` alone does not)."""
+        return bool(self.absent or self.checks or self.clean or self.measure is not None or self.webs is not None
+                    or self.unloaded)
+
+
+REVIEW_KEYS = tuple(f.name for f in fields(ReviewForm) if f.name != "item")
+_REVIEW_LISTS = ("absent", "checks")
+_REVIEW_BOOLS = ("clean", "decides", "unloaded")
+_BOUND = re.compile(r"(\d+(?:\.\d+)?)(mm|deg|g)")
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+ROOT_PLACEHOLDER = "{root}"
+
+
+def parse_bound(text: str) -> tuple[float, str] | None:
+    """A form's bound (`at_least`, `at_most`, `webs`) as its number and
+    unit, `"2mm"` -> `(2.0, "mm")`; None when it is not a number and one of
+    `mm`, `deg`, `g` (`"2"`, `"2 mm"`), which the strict check refuses and
+    `aicad review` leaves to judgement."""
+    found = _BOUND.fullmatch(text) if isinstance(text, str) else None
+    return (float(found[1]), found[2]) if found else None
+
+
+@dataclass(frozen=True)
 class Skill:
     name: str
     description: str
@@ -171,6 +231,7 @@ class Skill:
     match: Match
     path: Path  # the folder
     extra: tuple[str, ...] = ()  # unknown `aicad.toml` entries: readers ignore them, the strict check refuses
+    review: tuple[ReviewForm, ...] = ()  # the `[review.<id>]` forms, in Check-item order (1e Task 8)
 
     @property
     def uri(self) -> str:
@@ -297,22 +358,28 @@ def _checks(body: str, name: str, fault) -> tuple[CheckItem, ...]:
     return tuple(items)
 
 
-def _match(folder: Path, fault) -> tuple[Match, tuple[str, ...]]:
-    """The `Match` of `aicad.toml` and its unknown entries (`colours in
-    [match]`, or another table or key by name), which the `Match` drops."""
+def _toml(folder: Path, fault) -> dict:
+    """`aicad.toml`, read and parsed."""
     path = folder / MATCH_FILE
     if path.is_dir():
         raise fault(f"{MATCH_FILE} is not a file")
     if not path.is_file():
         raise fault(f"has no {MATCH_FILE}")
     try:
-        data = tomllib.loads(_text(path))
+        return tomllib.loads(_text(path))
     except tomllib.TOMLDecodeError as err:
         raise fault(f"{MATCH_FILE} is not valid TOML: {err}") from None
+
+
+def _match(data: dict, fault) -> tuple[Match, tuple[str, ...]]:
+    """The `Match` of `aicad.toml`'s `data` and its unknown entries
+    (`colours in [match]`, or another table or key by name), which the
+    `Match` drops. A `review` table is not one (`_review_forms`)."""
     if not isinstance(data.get("match"), dict):
         raise fault(f"{MATCH_FILE} must hold a [match] table")
     table = data["match"]
-    extra = tuple([f"{k} in [match]" for k in table if k not in MATCH_KEYS] + [k for k in data if k != "match"])
+    extra = tuple([f"{k} in [match]" for k in table if k not in MATCH_KEYS] +
+                  [k for k in data if k not in ("match", "review")])
     values = {}
     for key, value in table.items():
         if key not in MATCH_KEYS:
@@ -330,6 +397,45 @@ def _match(folder: Path, fault) -> tuple[Match, tuple[str, ...]]:
                 raise fault(f"{MATCH_FILE}: {key} must be a list of non-empty strings, got {value!r}")
             values[key] = tuple(value)
     return Match(**values), extra
+
+
+def _review_forms(data: dict, checks: tuple[CheckItem, ...], fault) -> tuple[tuple[ReviewForm, ...], tuple[str, ...]]:
+    """The `[review.<id>]` forms of `aicad.toml`'s `data`, in the order of
+    the Check items `checks`, and their unknown entries (`colour in
+    [review.reach]`, `[review.nope]: not a Check item`), which the forms
+    drop. A value of the wrong type is a fault."""
+    tables = data.get("review", {})
+    if not isinstance(tables, dict):
+        raise fault(f"{MATCH_FILE}: review must be [review.<Check item id>] tables, got {tables!r}")
+    ids = [c.id for c in checks]
+    extra = [f"[review.{k}]: not a Check item" for k in tables if k not in ids]
+    forms = []
+    for item in ids:
+        if item not in tables:
+            continue
+        table = tables[item]
+        where = f"[review.{item}]"
+        if not isinstance(table, dict):
+            raise fault(f"{MATCH_FILE}: {where} must be a table, got {table!r}")
+        extra += [f"{k} in {where}" for k in table if k not in REVIEW_KEYS]
+        values = {}
+        for key, value in table.items():
+            if key not in REVIEW_KEYS:
+                continue
+            if key in _REVIEW_LISTS:
+                if not (isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)):
+                    raise fault(f"{MATCH_FILE}: {key} in {where} must be a list of non-empty strings, got {value!r}")
+                values[key] = tuple(value)
+            elif key in _REVIEW_BOOLS:
+                if not isinstance(value, bool):
+                    raise fault(f"{MATCH_FILE}: {key} in {where} must be true or false, got {value!r}")
+                values[key] = value
+            else:
+                if not (isinstance(value, str) and value.strip()):
+                    raise fault(f"{MATCH_FILE}: {key} in {where} must be a non-empty string, got {value!r}")
+                values[key] = value
+        forms.append(ReviewForm(item, **values))
+    return tuple(forms), tuple(extra)
 
 
 def _parse(folder: Path, text: str) -> tuple[Skill, list[str]]:
@@ -357,9 +463,11 @@ def _parse(folder: Path, text: str) -> tuple[Skill, list[str]]:
         raise fault(f"description is {len(description)} characters (at most {DESCRIPTION_MAX})")
     body = "\n".join(text.split("\n")[end + 1:])
     checks = _checks(body, name, fault)
-    match, match_extra = _match(folder, fault)
+    data = _toml(folder, fault)
+    match, match_extra = _match(data, fault)
+    forms, review_extra = _review_forms(data, checks, fault)
     extra = [k for k in meta if k not in KEYS and k not in ALLOWED_KEYS]
-    return Skill(name, description, body, checks, match, folder, match_extra), extra
+    return Skill(name, description, body, checks, match, folder, match_extra + review_extra, forms), extra
 
 
 def _read(folder: Path) -> tuple[Skill, list[str]]:
@@ -378,7 +486,7 @@ def _unknown_keys(folder: Path, extra) -> SkillError:
 
 def _unknown_match(folder: Path, extra) -> SkillError:
     return SkillError(f"{MATCH_FILE} has unknown {', '.join(extra)} (keys of [match]: {', '.join(MATCH_KEYS)}; "
-                      "no other table)", path=str(folder))
+                      f"of [review.<Check item id>]: {', '.join(REVIEW_KEYS)}; no other table)", path=str(folder))
 
 
 def read_skill(folder: str | os.PathLike) -> Skill:
@@ -391,6 +499,7 @@ def read_skill(folder: str | os.PathLike) -> Skill:
     if found.extra:
         raise _unknown_match(folder, found.extra)
     _check_match_values(folder, found.match)
+    _check_review_values(folder, found.review)
     return found
 
 
@@ -413,6 +522,36 @@ def _check_match_values(folder: Path, match: Match) -> None:
     if unknown:
         raise SkillError(f"{MATCH_FILE} [match] hardware names {', '.join(unknown)}, neither a hardware kind "
                          f"({', '.join(kinds)}) nor a catalog item ({', '.join(names)})", path=str(folder))
+
+
+def _check_review_values(folder: Path, forms: tuple[ReviewForm, ...]) -> None:
+    """The strict check of the `[review.<id>]` forms' values (1e Task 8):
+    each `absent` code one `aicad.diagnostics` knows; each bound (`at_least`,
+    `at_most`, `webs`) a number and a unit (`2mm`, `45deg`, `120g`), and
+    `at_least` or `at_most` only with a `measure`; `{root}` the measure's
+    only placeholder; and a form that decides checks something."""
+    from aicad.diagnostics import ADVISORY, ALLOWABLE, STOPPING  # pure, as this module
+
+    def refuse(form: ReviewForm, message: str) -> SkillError:
+        return SkillError(f"{MATCH_FILE} [review.{form.item}]: {message}", path=str(folder))
+
+    known = set(ALLOWABLE) | STOPPING | ADVISORY
+    for form in forms:
+        unknown = [code for code in form.absent if code not in known]
+        if unknown:
+            raise refuse(form, f"absent names {', '.join(unknown)}, not a diagnostic code")
+        for key in ("at_least", "at_most", "webs"):
+            value = getattr(form, key)
+            if value is not None and parse_bound(value) is None:
+                raise refuse(form, f"{key} = {value!r} is not a number and a unit (2mm, 45deg, 120g)")
+        if form.measure is None and (form.at_least is not None or form.at_most is not None):
+            raise refuse(form, "at_least or at_most without a measure")
+        others = [p for p in _PLACEHOLDER.findall(form.measure or "") if p != ROOT_PLACEHOLDER]
+        if others:
+            raise refuse(form, f"measure has {', '.join(others)}: {ROOT_PLACEHOLDER} is the only placeholder")
+        if form.decides and not form.conditions:
+            raise refuse(form, "decides = true with no condition (absent, checks, clean, measure, webs or "
+                         "unloaded): a look alone cannot hold")
 
 
 # --- loading ----------------------------------------------------------------------------------------
@@ -510,6 +649,7 @@ def load_skills(*, strict: bool = False) -> dict[str, Skill]:
         if entry.skill.extra:
             raise _unknown_match(entry.path, entry.skill.extra)
         _check_match_values(entry.path, entry.skill.match)
+        _check_review_values(entry.path, entry.skill.review)
         if entry.skill.name in found:
             raise _duplicate(entry.skill.name, found[entry.skill.name].path, entry.path)
         found[entry.skill.name] = entry.skill

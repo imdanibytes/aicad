@@ -2,3 +2,17 @@
 materials = ["fr4"]
 hardware = ["connector"]
 lints = ["opening-too-small"]
+
+# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
+[review.connector-flush]
+absent = ["opening-too-small"]
+checks = ["gap"]
+
+[review.board-clearance]
+checks = ["no_interference"]
+
+[review.walls]
+absent = ["thin-wall"]
+checks = ["min_wall"]
+webs = "2mm"
+look = "measure each hole's, insert's and boss's wall: aicad measure FILE \"distance(<part>.<holes>.wall, <part>.<boss or wall>.side)\", and to the nearest other cut; a screw, insert or clamp load through it needs 2mm; min_wall's expected value is 2mm or more"

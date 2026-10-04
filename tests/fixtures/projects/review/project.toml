@@ -1,0 +1,6 @@
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+min_wall = "1.2mm"

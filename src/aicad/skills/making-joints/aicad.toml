@@ -3,3 +3,8 @@ processes = ["none", "cnc"]
 materials = ["pine", "oak", "plywood", "birch_plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
 kits = ["wood"]
 min_parts = 2
+
+# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
+[review.depth-limit]
+absent = ["bad-joinery"]
+decides = true

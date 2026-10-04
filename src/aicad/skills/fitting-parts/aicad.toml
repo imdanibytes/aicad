@@ -2,3 +2,15 @@
 hardware = ["bolt", "insert", "bearing", "connector"]
 approach_tools = true
 lints = ["opening-too-small"]
+
+# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
+[review.from-mating-part]
+look = "every hole, opening, recess, notch, spigot and counterbore round a mating part is the part's size through clearance() or fit(), never the part's size plus a bare number"
+
+[review.reach]
+absent = ["opening-too-small"]
+decides = true
+
+[review.sliding-fit]
+checks = ["gap", "no_interference"]
+look = "a board lowered into a case is a sliding fit: a gap() between a face port on its edge and the wall, not only a check() on params"

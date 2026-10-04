@@ -105,6 +105,7 @@ from aicad.replies import (build_status, build_summary, catalog_text, compare_fi
                            inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
                            render_file, review_text, section_error, short_tree, skills_lines, test_dir, test_text,
                            write_png)
+from aicad.strict import DEFAULT_REBUILDS
 
 log = logging.getLogger("aicad.mcp")
 
@@ -561,12 +562,21 @@ class AicadTools:
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
             determinism: Annotated[bool, Field(description="also check each part builds the same twice")] = False,
-            debug: Debug = False) -> CallToolResult:
+            debug: Debug = False,
+            strict: Annotated[bool, Field(
+                description="also rebuild each part with each length and angle param 10% smaller and larger and "
+                            "warn check-never-fails for a check that passed every time")] = False,
+            strict_rebuilds: Annotated[int, Field(ge=1, description="with strict, the most rebuilds per part file")]
+            = DEFAULT_REBUILDS) -> CallToolResult:
         """Build every parts/*.py main part of a project, as CI does.
 
         Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, `skipped (no
-        part)` for a helper module), then the total. Structured: `{"root", "ok", "parts", "skipped"}`."""
-        params = {"dir": str(test_dir(dir)), "debug": debug, "determinism": determinism}
+        part)` for a helper module), then the total. With `strict`, each file's line is followed by `strict: <k>
+        of <n> checks never fail (<r> rebuilds)` and a `check-never-fails` warning for each check that passed
+        under every rebuild: it cannot fail as written. Structured: `{"root", "ok", "parts", "skipped"}`, each
+        part's `strict` with `strict`."""
+        params = {"dir": str(test_dir(dir)), "debug": debug, "determinism": determinism, "strict": strict,
+                  "strict_rebuilds": strict_rebuilds}
         return await self._plain("test", params, test_text)
 
     async def compare(self, options: Annotated[list[CompareOption], Field(

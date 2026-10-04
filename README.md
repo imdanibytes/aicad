@@ -498,6 +498,7 @@ uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o en
                                                         # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
+uv run aicad test    examples/enclosure --strict        # also: checks that pass under ±10% of every length and angle param
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
 uv run aicad skill   designing-an-object                # a skill

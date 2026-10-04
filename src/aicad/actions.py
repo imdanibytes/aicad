@@ -29,7 +29,7 @@ flat)`:
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `review` | | `{"items": [ItemReview.to_dict()], "counts", "skipped"}` (`_review`, 1e Task 8) |
 | `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
-| `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
+| `test` | `dir`, `debug?`, `determinism?`, `strict?`, `strict_rebuilds?` (24) | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
 
@@ -49,6 +49,7 @@ from typing import Callable, NamedTuple
 from aicad.client import WorkerError
 from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
+from aicad.strict import DEFAULT_REBUILDS, _built, check_strict
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -468,7 +469,8 @@ def _catalog(params, cache) -> dict:
 
 
 def _test(params, cache) -> dict:
-    return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"])
+    return run_tests(params["dir"], cache=cache, debug=params["debug"], determinism=params["determinism"],
+                     strict=params["strict"], strict_rebuilds=params["strict_rebuilds"])
 
 
 def use_cache_of(cache, root: Path) -> None:
@@ -622,19 +624,23 @@ def _ping(params, cache) -> dict:
 on_test_file: ContextVar[Callable[[str], None] | None] = ContextVar("on_test_file", default=None)
 
 
-def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False) -> dict:
+def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, determinism: bool = False,
+              strict: bool = False, strict_rebuilds: int = DEFAULT_REBUILDS) -> dict:
     """Build the main part of every `parts/*.py` under `directory` (the
     project root; `__init__.py` left out), in name order:
 
     `{"root", "ok", "parts": [{"target", "file", "ok", "result", "text",
-    "determinism"?}], "skipped": [target]}`. A file that defines no part
+    "determinism"?, "strict"?}], "skipped": [target]}`. A file that defines no part
     (a helper module: its only diagnostic is `no-part`) is skipped; any
     other loading error, `ambiguous-part` included, is that file's failed
     result. `ok` is True when every part built with no unsuppressed error
     and no failed check. With `determinism`, each part that built is
     checked with `aicad.determinism.check_determinism` too and
-    `determinism` lists what it found (a finding fails the part).
-    A `directory` without a `parts/` directory is a `bad-target` error."""
+    `determinism` lists what it found (a finding fails the part). With
+    `strict` (1e Task 9), each part that built with no unallowed error is
+    rebuilt under ±10% of its params, at most `strict_rebuilds` times
+    (`aicad.strict.check_strict`), and `strict` judges its checks; its
+    `check-never-fails` warnings never change `ok`. A `directory` without a `parts/` directory is a `bad-target` error."""
     from aicad.project import build_file
 
     directory = Path(directory).resolve()
@@ -659,6 +665,8 @@ def run_tests(directory: str | os.PathLike, *, cache=None, debug: bool = False, 
             found = check_determinism(target, root=directory)
             entry["determinism"] = [d.to_dict() for d in found]
             entry["ok"] = entry["ok"] and not any(d.level == ERROR for d in found)
+        if strict and _built(result):  # geometry, and no error it did not allow
+            entry["strict"] = check_strict(target, root=directory, result=result, cache=cache, limit=strict_rebuilds)
         entries.append(entry)
     return {"root": str(directory), "ok": all(e["ok"] for e in entries), "parts": entries, "skipped": skipped}
 
@@ -669,7 +677,9 @@ SIZE = Param(_size, "must be [width, height] in whole pixels", default=[800, 600
 
 ACTIONS: dict[str, Action] = {
     "build": Action(_build, dict(BUILD_PARAMS), needs_build=True),
-    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL}, needs_build=False),
+    "test": Action(_test, {"dir": REQUIRED_STRING, "debug": BOOL, "determinism": BOOL, "strict": BOOL,  # 1e Task 9
+                           "strict_rebuilds": Param(lambda v: _int(v) and v >= 1, "must be a whole number, at least 1",
+                                                    default=DEFAULT_REBUILDS)}, needs_build=False),
     "inspect": Action(_inspect, {**BUILD_PARAMS, "path": STRING_OR_NULL}, needs_build=True),
     "measure": Action(_measure, {**BUILD_PARAMS, "expr": Param(
         lambda v: _string(v) or (isinstance(v, list) and bool(v) and all(isinstance(e, str) for e in v)),

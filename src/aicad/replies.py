@@ -495,7 +495,12 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
 def test_text(out: dict) -> list[str]:
     """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a
     failed one indented under it, `skipped (no part)` for a helper module),
-    in name order, then the total."""
+    in name order, then the total. A file tested with `--strict` (1e Task 9)
+    follows with `  strict: <k> of <n> checks never fail (<r> rebuilds; not
+    perturbed: <keys>; not judged: <m> kit guards)` and its
+    `check-never-fails` warnings; or `  strict: no checks`, `  strict: no
+    passing checks`, or `  strict: no checks to judge (not judged: <m> kit
+    guards)`."""
     root = out["root"]
     entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
     lines = []
@@ -513,6 +518,8 @@ def test_text(out: dict) -> list[str]:
             lines += [f"  {row}" for row in rows]
             lines += [f"  {_display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
                       f"{d['message']}" for d in findings or []]
+        if "strict" in entry:
+            lines += _strict_lines(entry["strict"], bool(entry["result"]["checks"]), root)
     parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
     skipped = f", {len(out['skipped'])} skipped" if out["skipped"] else ""
     if failed:
@@ -522,6 +529,24 @@ def test_text(out: dict) -> list[str]:
     return lines
 
 test_text.__test__ = False  # not a pytest test
+
+
+def _strict_lines(strict: dict, has_checks: bool, root) -> list[str]:
+    """A file's `strict:` line, then its `check-never-fails` warnings, each as a text-form row."""
+    guards = f"not judged: {_count(strict.get('not_judged', 0), 'kit guard')}" if strict.get("not_judged") else ""
+    if not has_checks:
+        return ["  strict: no checks"]
+    if not strict["checks"]:
+        return [f"  strict: no checks to judge ({guards})" if guards else "  strict: no passing checks"]
+    never = sum(c["status"] == "never-fails" for c in strict["checks"])
+    notes = [_count(strict["rebuilds"], "rebuild")]
+    if strict["not_perturbed"]:
+        notes.append(f"not perturbed: {', '.join(strict['not_perturbed'])}")
+    if guards:
+        notes.append(guards)
+    lines = [f"  strict: {never} of {len(strict['checks'])} checks never fail ({'; '.join(notes)})"]
+    return lines + [f"  {_display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  {d['message']}"
+                    for d in strict["diagnostics"]]
 
 
 # --- the build block ----------------------------------------------------------------------------------

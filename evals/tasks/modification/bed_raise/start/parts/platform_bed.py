@@ -10,7 +10,7 @@ Intake:
 
 Options considered:
 - the rail-to-leg joint: bed bolts, hook plates, or bolts into cross-dowels: bed bolts, the traditional joint, the
-  tightest and strongest (research §1), and what the user asked for; a stub tenon locates each rail;
+  tightest and strongest (research §1), and what the user asked for; a stub tenon locates each rail and goes in dry (no glue: the bed comes apart);
 - the slats' support: ledgers glued and screwed to the side rails, a rebate in the rails, or angle iron: ledgers,
   the plain workshop answer in pine;
 - a centre rail with a leg: not needed: a single is 930mm inside, narrower than a US full (about 1400mm inside),

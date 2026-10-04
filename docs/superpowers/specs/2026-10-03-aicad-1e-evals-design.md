@@ -49,6 +49,7 @@ Three sets:
   - raise a bed by 50mm.
   
   §8.5 weights these higher: they test parametric stability. Their references add "what must not change", for example the mounting holes' positions, measured before and after.
+  - **The five** *(1e decision, 2026-10-03, Task 6)*: `fasteners_m4` (a PETG controller box: every M3 fastener to M4; keeps the board's hole centres and the footprint), `walls_2_4` (a PETG enclosure: 2.4mm walls; keeps the cavity and the board's position and clearance), `fan_mount` (a PETG case: a 40mm fan mount; keeps both hole patterns), `add_shelf` (a pine bookcase: a third housed shelf; keeps the outer size, the back's rebates and the housings), `bed_raise` (a pine single bed on bed bolts: 50mm higher; keeps the footprint, the mattress fit and the slats). Each `start/` is a fresh project written for its task; a fresh scorer checked that every start meets its reference's must-haves not marked `(the change)` (`evals/tasks/modification/START-CHECK.md`, 27 of 27, 2026-10-04).
 
 **The headline** is the success rate on held-out plus modification sessions, with modification counted double.
 

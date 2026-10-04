@@ -50,7 +50,7 @@ Modification. The session starts from `start/`, a box that builds, passes `aicad
 - The lid's four holes are `clearance(M4)` (4.8mm with the project's 0.3mm allowance), not M3's.
 - The corner bosses take M4 heat-set inserts (`insert_hole(M4_HEATSET)`), about 1mm deeper than the insert and blind, and are grown to about 2mm of wall round them: about 9.6 to 10mm across or more (typical; 1.8mm of wall accepted). The lid's lip notches follow the bosses' new size.
 - The bosses' and the lid's holes come from one list of screw positions (or a `check()` or measure shows them coaxial), and the grown bosses still clear the board (`no_interference(pcb, base)`).
-- The M4 heads (7mm across, 4mm tall) stand proud of the lid, or the lid is thickened and counterbored for them; the docstring says which.
+- The M4 heads (the size of the head the design uses: a socket cap ISO 4762 7mm across and 4mm tall, a pan head ISO 7045 8mm across and 3.1mm tall) stand proud of the lid, or the lid is thickened and counterbored for them; the docstring says which.
 - Source: U "the lid is held down by four M3 screws into inserts ... Switch every fastener from M3 to M4"; HE lid; HE resources/decisions.md, "Lids" (bosses, one list of screw positions, screw heads on a thin lid); FP insert-boss; FP from-mating-part
 - Signals: skill fitting-parts/insert-boss; skill fitting-parts/from-mating-part; skill housing-electronics/lid
 

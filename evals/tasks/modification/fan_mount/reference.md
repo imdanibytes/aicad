@@ -53,7 +53,7 @@ In the start the board fills the -x end of the case (its socket edge 0.5mm from 
 
 ### fan-clear: The fan and its opening clear the board, and the air has a path (the change)
 - The fan's opening is clear of the board in plan (not in front of or over the board, its components or its socket), and the fan's body clears every part: `no_interference(fan, pcb)`, `no_interference(fan, case)` and `no_interference(fan, lid)` pass (and the lid's lip, the bosses, the feet and the plug's envelope are not cut into).
-- The air goes in at one end and out at the other: the fan at the free end and the existing vents (or new ones) on the far side, and the docstring says which way the fan blows.
+- The air goes in at one end and out at the other: the fan at the free end and the existing vents (the start's are in the back wall, over the board; they count) or new ones away from the fan, and the docstring says which way the fan blows.
 - Source: U "the board gets hot in there"; HE vents; HE resources/decisions.md, "Vents"; designing-an-object explained
 - Signals: check no_interference; skill housing-electronics/vents
 

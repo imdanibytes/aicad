@@ -1,0 +1,1 @@
+Before you finish, run `{{aicad}} review {{main}} --root {{project}}`. In your report's Check items, answer every item it reports as fails or needs-judgement: fix what fails, then run it again; for each needs-judgement item, look where it says and give the evidence or say what is missing.

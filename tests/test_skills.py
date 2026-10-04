@@ -19,7 +19,7 @@ from aicad.cli import main
 
 ROOT = Path(__file__).parents[1]
 NAMES = ["designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics", "machining-parts",
-         "making-joints", "mounting-and-bracing", "working-to-a-standard"]
+         "making-joints", "mounting-and-bracing", "reviewing-a-design", "working-to-a-standard"]
 # M2d Task 9: read by name only (nothing in a model says it follows a standard); the skills that point to it
 INDEX_ONLY = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
 WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
@@ -42,6 +42,8 @@ CHECK_IDS = {
                         "edges", "turned", "standard"],
     "working-to-a-standard": ["named", "constants", "every-dimension", "type", "mating-side", "pattern", "measured",
                               "thin-feature"],
+    # 1e Task 10
+    "reviewing-a-design": ["intake", "views", "sizes", "evidence", "break-checks", "objections"],
 }
 
 MATCHES = {
@@ -58,6 +60,8 @@ MATCHES = {
     "designing-for-fdm": skills.Match(processes=("fdm",)),
     "machining-parts": skills.Match(processes=("cnc",)),
     "working-to-a-standard": skills.Match(),
+    # 1e Task 10
+    "reviewing-a-design": skills.Match(assemblies=True, checked=True),
 }
 
 # a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in

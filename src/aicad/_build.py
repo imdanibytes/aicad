@@ -115,7 +115,8 @@ class BuildResult:
                         if self.profile is not None else None),
             "guides": list(self.guides) if self.guides is not None else matching(self.tree),
             "skills": (list(self.skills) if self.skills is not None else
-                       [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics])]),
+                       [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics],
+                                                              checked=[c.path for c in self.checks])]),
         }
 
     def __str__(self) -> str:
@@ -269,11 +270,12 @@ def _with_guides(result: BuildResult) -> BuildResult:
     never raises) and add a `bad-guide` warning for each guide file or
     directory that could not be read: its path, and the fault. A broken
     guide never breaks a build reply. Likewise `result.skills`, from the
-    tree and the build's diagnostic codes (`aicad.skills.pointers`), with a
+    tree, the build's diagnostic codes and its check results' paths
+    (`aicad.skills.pointers`; the paths since 1e Task 10), with a
     `bad-skill` warning for each skill that does not load (M2d)."""
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
-    found, skill_problems = _skills.pointers(result.tree, codes)
+    found, skill_problems = _skills.pointers(result.tree, codes, checked=[c.path for c in result.checks])
     result.skills = [m.to_dict() for m in found]
     result.diagnostics += [Diagnostic(WARNING, "bad-guide", err.path or "guides", err.message) for err in problems]
     result.diagnostics += [Diagnostic(WARNING, "bad-skill", err.path or "skills", err.message)

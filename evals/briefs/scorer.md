@@ -94,6 +94,8 @@ An item whose evidence does not reproduce is marked unreproduced and rechecked b
 
 Your final message is **exactly one JSON document and nothing else** (no prose before or after, no code fence):
 
+Before you return it, check that it parses: write it to `verdict.json` in the directory that holds this file and run `python3 -m json.tool verdict.json`. A verdict that does not parse is refused, and the round trip costs everyone time.
+
 ```json
 {"verdict": 1, "packet": "{{packet}}", "scorer": "{{scorer}}",
  "items": [

@@ -604,3 +604,34 @@ def test_python_dash_m_evals_is_the_entry_point():
     assert done.returncode == 0
     for command in ("plan", "prepare", "collect", "gate", "status"):
         assert command in done.stdout
+
+
+def test_the_handback_text_is_the_last_handback_message(tmp_path):
+    from evals.adapters.claude_code import handback_text, main
+    transcript = tmp_path / "agent.output"
+    lines = [
+        {"type": "user", "message": {"role": "user", "content": "go"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "working"},
+            {"type": "tool_use", "name": "SubagentHandback", "input": {"message": "first, refused"}}]}},
+        "not json",
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": "SubagentHandback", "input": {"message": "the resent verdict"}}]}},
+    ]
+    transcript.write_text("\n".join(l if isinstance(l, str) else json.dumps(l) for l in lines))
+    assert handback_text(transcript) == "the resent verdict"
+    out = tmp_path / "report.md"
+    assert main([str(transcript), str(out)]) == 0
+    assert out.read_text() == "the resent verdict"
+    empty = tmp_path / "empty.output"
+    empty.write_text(json.dumps({"type": "user", "message": {"content": "x"}}))
+    with pytest.raises(ValueError):
+        handback_text(empty)
+    assert main([str(empty), str(out)]) == 1
+
+
+def test_the_scorer_brief_asks_for_json_that_parses():
+    text = (Path(__file__).parent.parent / "briefs" / "scorer.md").read_text(encoding="utf-8")
+    assert "python3 -m json.tool" in text

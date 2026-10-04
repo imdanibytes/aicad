@@ -1,0 +1,5 @@
+id = "drawer_pull"
+set = "held-out"
+title = "Machined aluminium drawer pulls"
+main = "parts/drawer_pull.py"
+processes = ["cnc"]

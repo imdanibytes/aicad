@@ -1,0 +1,5 @@
+id = "pegboard_holder"
+set = "held-out"
+title = "A pegboard screwdriver holder"
+main = "parts/pegboard_holder.py"
+processes = ["fdm"]

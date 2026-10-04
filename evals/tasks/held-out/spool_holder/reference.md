@@ -12,7 +12,7 @@
 - Signals: skill designing-an-object/pieces
 
 ### arrangement: The bearings take all the turning, one at each side of the spool
-- The docstring names the arrangement: (a) a bearing in a hub in each side of the spool's hole, riding on a rod that does not turn; or (b) the rod turning in two bearings seated in the brackets, the spool fixed to the rod. Rollers under the rims (four bearings) are a known third arrangement (C "Conventional structure"), accepted when argued, with this item's spacing read as the rollers' axes being on both sides of the spool's centre.
+- The docstring names the arrangement: (a) a bearing in a hub in each side of the spool's hole, riding on a rod that does not turn; or (b) the rod turning in two bearings seated in the brackets, the spool fixed to the rod. Rollers under the rims (C "Conventional structure", (c)) are not accepted here: they need four bearings, they run on the rims, which on cardboard spools can tear (C, source 30), and the hub, retention and rubbing items below are written for (a) and (b).
 - The two bearings are on the spool's axis, one at or beyond each side of the spool (their centres at least the spool's width less 20mm apart: 50mm for a 70mm spool).
 - Source: U "so the spool turns freely"; U "I'd rather not print anything that wears out"; C Checklist 2; C "Conventional structure"; C "Choices and decision rules", arrangement
 

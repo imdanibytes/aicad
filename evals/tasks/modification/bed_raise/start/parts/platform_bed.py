@@ -10,7 +10,8 @@ Intake:
 
 Options considered:
 - the rail-to-leg joint: bed bolts, hook plates, or bolts into cross-dowels: bed bolts, the traditional joint, the
-  tightest and strongest (research §1), and what the user asked for; a stub tenon locates each rail and goes in dry (no glue: the bed comes apart);
+  tightest and strongest (research §1), and what the user asked for; a stub tenon locates each rail and goes in
+  dry (no glue: the bed comes apart);
 - the slats' support: ledgers glued and screwed to the side rails, a rebate in the rails, or angle iron: ledgers,
   the plain workshop answer in pine;
 - a centre rail with a leg: not needed: a single is 930mm inside, narrower than a US full (about 1400mm inside),
@@ -23,8 +24,8 @@ The slat bed convention (`docs/superpowers/research/2026-10-03-slat-bed-conventi
 - each rail held by a 3/8in (9.5mm) bed bolt, 6in long: a 7/16in (11.1mm) hole through the leg from its outer
   face, counterbored 1in across and 3/4in deep for the head, on 4in (102mm) into the rail's end, and a 1in nut
   pocket in the rail's inside face, 2-1/4in (57mm) from the shoulder, 27mm deep (to just past the bolt's axis,
-  11mm short of the rail's outer face); the two bolts at each leg are 50mm apart in height, so they pass, the side rail's below its ledger so its nut
-  pocket is clear of it;
+  11mm short of the rail's outer face); the two bolts at each leg are 50mm apart in height, so they pass, the side
+  rail's below its ledger so its nut pocket is clear of it;
 - the inside is the mattress plus 30mm each way (25 to 90mm in total): 930 x 1930mm;
 - a 38mm square ledger along each side rail's inside face, the full length, glued and screwed (4.5mm screws at
   250mm centres); its top 49mm below the rail's top: a slat's 19mm plus a 30mm recess that keeps the mattress

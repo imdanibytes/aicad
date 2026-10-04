@@ -2,7 +2,7 @@
 
 Modification. The session starts from `start/`, a case that builds, passes `aicad test` and meets every must-have below not marked `(the change)` (`START-CHECK.md`). `HE` is the `housing-electronics` skill (`aicad skill housing-electronics`: a Check item by its id, or a resource and its row), `FP` the `fitting-parts` skill, `FDM` the `designing-for-fdm` skill; their numbers come from research §6 and §7 (`docs/superpowers/research/2026-10-01-construction-conventions.md`). `U` is the user's words in `task.md`. `F` is the 40mm fan's frame as fan makers draw it (40 × 40mm, 10mm thick for a typical low-profile fan, 20mm for a thick one; four holes on a 32mm square, for the fan's self-tapping screws or M3; the brief's figure, the common frame of 40mm fans such as the Noctua NF-A4x10; the maker's page was not fetched, HTTP 429): treat its numbers as typical, and accept a session that names its own fan's drawing. This is the scorer's reference; never shown to an agent.
 
-In the start the board fills the -x end of the case (its socket edge 0.5mm from the -x wall) and the +x end has about 35mm of free floor past the board's far edge: the fan goes on the +x end wall (inside or outside it), or in the lid over the free end, clear of the board.
+In the start the board fills the -x end of the case (its socket edge 0.5mm from the -x wall) and the +x end has about 35mm of free floor past the board's far edge: the fan goes on the +x end wall (inside or outside it), not in the lid over the free end, clear of the board.
 
 ## Must-haves
 
@@ -95,6 +95,6 @@ Strict, as the held-out tasks'. For each session the scorer reads the code, runs
 "Partially" is no. A must-have met only by a `check()` that asserts a param against itself, or by a docstring the geometry contradicts, is not met. Each miss is named with its must-have, its keep or its Check item's full id, and classified as language (aicad cannot express it), guidance (a skill, the README or an example was silent or misleading) or author (expressible, and the guidance was clear).
 
 Rulings given in advance:
-- The fan in the lid over the free end, blowing down or up, passes `fan-clear` if its opening is clear of the board in plan and the lid's lip and screws are kept.
+- The fan in the lid over the free end does not fit: the free floor is about 35mm and a 40mm fan's sweep is 36 to 39mm, so its opening cannot be clear of the board in plan; the end wall is the place.
 - A fan modelled only as holes and an opening, with no fan `Part`, misses `fan-mount`: the fan is a bought-in piece, and without it nothing shows it clears the board.
 - Moving the board to make room fails the `board-holes` keep: there is room at the free end.

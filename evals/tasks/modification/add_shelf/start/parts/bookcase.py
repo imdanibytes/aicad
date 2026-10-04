@@ -127,7 +127,7 @@ class Bookcase(Assembly):
         yield check("the shelf span: 18mm pine under books up to about 750mm (typical)",
                     self.width - 2 * self.board <= 750 * mm)
         yield check("the sides run 10mm or more past the bottom shelf (a skirt, typical)", self.skirt >= 10 * mm)
-        yield check("taller than 700mm and than twice its depth, so strapped to the wall (typical; the strap is in the "
+        yield check("taller than both 700mm and twice its depth, so strapped to the wall (typical; the strap is in the "
                     "bill of materials)", self.height > max(700 * mm, 2 * self.depth))
 
 

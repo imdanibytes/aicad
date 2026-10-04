@@ -1,6 +1,6 @@
 # Start check: modification tasks
 
-Date: 2026-10-04. Scorer: a fresh agent (opus) that modelled none of the starts. Commit: b8459e8.
+Date: 2026-10-04. Scorer: a fresh agent (opus) that modelled none of the starts. Commit: b8459e8. After the check the controller made text-only edits to two starts (the bed's docstring: its tenons go in dry; the bookcase's anchor check renamed to say what it tests) and added slat-size keeps to `bed_raise`, verified to measure on `start/` (0e2c8cd and after).
 
 Every `start/` was built (`uv run aicad build parts/<main>.py --root evals/tasks/modification/<id>/start --json`),
 tested (`uv run aicad test evals/tasks/modification/<id>/start`) and measured from the repo root. All five build `ok`

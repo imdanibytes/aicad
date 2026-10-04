@@ -76,6 +76,18 @@ The start: four 70mm pine legs 330mm tall, their tops flush with four 150 × 38m
 - Measure: `distance(platform_bed.slats[0], platform_bed.slats[12])`
 - Source: U "I don't want to change the slats I've already bought"
 
+### slat-thickness: A slat's thickness (the slats already bought)
+- Measure: `distance(platform_bed.slats[0].board.top, platform_bed.slats[0].board.bottom)`
+- Source: U "I don't want to change the slats I've already bought"
+
+### slat-width: A slat's width
+- Measure: `distance(platform_bed.slats[0].board.left, platform_bed.slats[0].board.right)`
+- Source: U "I don't want to change the slats I've already bought"
+
+### slat-length: A slat's length
+- Measure: `distance(platform_bed.slats[0].board.front, platform_bed.slats[0].board.back)`
+- Source: U "I don't want to change the slats I've already bought"
+
 ## Also expected
 
 - The legs' height is one param of the assembly and every height follows from it, as the start has it, so the change is that one number and the docstring's figures.

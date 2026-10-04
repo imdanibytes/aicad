@@ -1,0 +1,418 @@
+{
+  "results": 1,
+  "run": "2026-10-04-pilot",
+  "arm": "pilot",
+  "commit": "ec546e6a0592f88e9f2367c7440f7420aba72ddc",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "sets": [
+    "dev"
+  ],
+  "sessions": [
+    {
+      "session": "m2-wall_hook-1",
+      "task": "dev/m2-wall_hook",
+      "set": "dev",
+      "attempt": 1,
+      "state": "scored",
+      "gates": {
+        "build": true,
+        "test": true,
+        "export": true,
+        "determinism": true,
+        "passed": true
+      },
+      "success": false,
+      "must_haves": {
+        "met": 3,
+        "total": 3,
+        "fraction": 1.0
+      },
+      "check_items": {
+        "held": 20,
+        "applicable": 21,
+        "fraction": 0.952
+      },
+      "iterations": 4,
+      "regressions": 0,
+      "edits": 3,
+      "regression_rate": 0.0,
+      "cost": {
+        "tokens": 146012,
+        "tool_uses": 23,
+        "wall_ms": 277582
+      },
+      "calibration": {
+        "claimed_holds": 21,
+        "agreed": 20,
+        "precision": 0.952,
+        "claimed_conventional": "yes"
+      },
+      "attribution": [
+        {
+          "item": "check/mounting-and-bracing/wall-fixing",
+          "class": "guidance",
+          "signal": "acted",
+          "pointers": [
+            {
+              "call": 15,
+              "command": "build",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 16,
+              "command": "build",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 17,
+              "command": "inspect",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 18,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 19,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 20,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 21,
+              "command": "build",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 22,
+              "command": "build",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 24,
+              "command": "build",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 25,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 26,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 27,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 28,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 29,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 30,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 31,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 32,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 33,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 34,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 35,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 36,
+              "command": "test",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 37,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 38,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 39,
+              "command": "render",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 40,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 41,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 42,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 43,
+              "command": "measure",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            },
+            {
+              "call": 44,
+              "command": "inspect",
+              "signal": "skill mounting-and-bracing/wall-fixing"
+            }
+          ],
+          "skill_read": true,
+          "gap": "wall-fixing and its decisions note are written for a bracket whose leg lies below the arm. Saying how the 15mm rule applies to a hook whose plate rises above the arm (which screw it constrains, and how high the top one goes) would have kept the agent from inventing a reading."
+        }
+      ],
+      "check_quality": null,
+      "trace": {
+        "calls": 44,
+        "bad_lines": 0
+      }
+    }
+  ],
+  "tasks": {
+    "dev/m2-wall_hook": {
+      "sessions": 1,
+      "successes": 0,
+      "must_met": 3,
+      "must_total": 3,
+      "iterations_mean": 4.0,
+      "regression_rate_mean": 0.0,
+      "tokens_mean": 146012.0,
+      "tokens_unknown": 0,
+      "check_quality": null
+    }
+  },
+  "headline": {
+    "rate": null,
+    "numerator": 0,
+    "denominator": 0,
+    "held_out": {
+      "successes": 0,
+      "sessions": 0
+    },
+    "modification": {
+      "successes": 0,
+      "sessions": 0
+    }
+  },
+  "agreement": {
+    "passes": true,
+    "failing": [],
+    "overall": [
+      37,
+      38
+    ],
+    "kinds": {
+      "must": [
+        3,
+        3
+      ],
+      "check": [
+        34,
+        35
+      ]
+    },
+    "items": {
+      "check/designing-an-object/checks-pass": [
+        1,
+        1
+      ],
+      "check/designing-an-object/explained": [
+        1,
+        1
+      ],
+      "check/designing-an-object/intake": [
+        1,
+        1
+      ],
+      "check/designing-an-object/loads": [
+        1,
+        1
+      ],
+      "check/designing-an-object/measured": [
+        1,
+        1
+      ],
+      "check/designing-an-object/options": [
+        1,
+        1
+      ],
+      "check/designing-an-object/pieces": [
+        1,
+        1
+      ],
+      "check/designing-an-object/skills-answered": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/bed-chamfer": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/bed-face": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/bridges": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/corners": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/flex": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/hollow": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/layers": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/orientation": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/overhangs": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/round-tops": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/standard": [
+        1,
+        1
+      ],
+      "check/designing-for-fdm/walls": [
+        1,
+        1
+      ],
+      "check/fitting-parts/bearing-seat": [
+        1,
+        1
+      ],
+      "check/fitting-parts/from-mating-part": [
+        1,
+        1
+      ],
+      "check/fitting-parts/insert-boss": [
+        1,
+        1
+      ],
+      "check/fitting-parts/plug-envelope": [
+        1,
+        1
+      ],
+      "check/fitting-parts/press-stated": [
+        1,
+        1
+      ],
+      "check/fitting-parts/reach": [
+        1,
+        1
+      ],
+      "check/fitting-parts/sliding-fit": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/arm-length": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/arm-under-shelf": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/brace-below": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/hanging": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/load-stated": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/print-orientation": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/shelf-fixing": [
+        1,
+        1
+      ],
+      "check/mounting-and-bracing/wall-fixing": [
+        0,
+        1
+      ],
+      "dev/m2-wall_hook:must/back-plate-holes": [
+        1,
+        1
+      ],
+      "dev/m2-wall_hook:must/curved-arm-lip": [
+        1,
+        1
+      ],
+      "dev/m2-wall_hook:must/printed-on-side": [
+        1,
+        1
+      ]
+    },
+    "double_scored": 1
+  },
+  "scored": 1,
+  "failed": 0,
+  "unscored": 0,
+  "unscored_sessions": [],
+  "reruns": []
+}

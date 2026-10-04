@@ -1,0 +1,49 @@
+{
+  "manifest": 1,
+  "run": "2026-10-04-pilot",
+  "sets": [
+    "dev"
+  ],
+  "arm": "pilot",
+  "attempts": 1,
+  "tasks": [
+    "m2-wall_hook"
+  ],
+  "checkout": "/Users/danibytes/workspace/aicad/.worktrees/1e-pilot",
+  "commit": "ec546e6a0592f88e9f2367c7440f7420aba72ddc",
+  "aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/1e-pilot",
+    "aicad"
+  ],
+  "scoring_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad",
+    "aicad"
+  ],
+  "strict_aicad": null,
+  "adapter": "claude-code",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "created": "2026-10-04T02:15:42Z",
+  "sessions": [
+    {
+      "id": "m2-wall_hook-1",
+      "task": "dev/m2-wall_hook",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "bbaf9b5c6",
+        "second": "b34a5466a"
+      },
+      "failure": null,
+      "gating": 1,
+      "history": []
+    }
+  ]
+}

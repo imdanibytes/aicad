@@ -28,6 +28,8 @@ Your packet is the directory that holds this file. Below, `<packet>` means that 
 4. Run its tests: `<packet>/bin/aicad test <packet>/project`.
 5. Render it into `<packet>/project/out/score/`: iso and front views, and a section through each joint, opening or seat that matters. Look at the images.
 6. Measure every number the reference names, on the model, with `<packet>/bin/aicad measure <main part> "<expression>" --root <packet>/project`. Use `inspect` and `query` to see what a part holds.
+7. Follow every fastener and every hole from end to end: the seat of its head (whole, flat, not running out of a curved or angled face), its clearance through each part, its thread or insert, and its far end (the exit's edge, and nothing else in its path: two screws driven into one post from neighbouring faces at the same height meet). Wherever two features come near each other (a counterbore and a recess cut from the other side, a relief chamfer beside an insert, a hole beside a curved face), measure the wall left between them: `min_wall()` and the `thin-wall` lint do not always see it.
+8. Follow the object through its life: how each part is made (each feature reached in a named setup, or printed the way the docstring says), how it goes together and is installed (each part can reach its place along a real path: a board lowered into its case, a hook passed through its hole), how it is used, and how it comes apart. What an item asks about these must be shown on the model or measured, not argued in the docstring.
 
 Run aicad **only** as `<packet>/bin/aicad <command> ... --root <packet>/project` (when you run `test` yourself, the project directory is its argument, as in step 4; in your evidence it is not, see below). Never `uv run aicad`.
 
@@ -39,9 +41,18 @@ For each item of `items.json`, give one verdict:
 - **no**: it does not hold, or you cannot show that it does;
 - **n/a**: only for a `check/` item the object really does not need (a bed has no lid). `must/` and `keep/` items are yes or no.
 
+**Whether a Check item applies.** Judge each item by its own words, read for what its rule is about, not only the example it names:
+- An item applies when the object has the thing its rule checks, whatever the item's example: a bed frame's rail-to-leg corners are the corners of a carcass; a case screwed down to a bench is fixed as a wall-mounted part is; a standoff's root that carries a board or a screw is an inside corner on the load path; a de facto standard with fixed sizes (a fan's hole pattern, pegboard's hole and pitch, Gridfinity) is a standard. When an item applies, its verdict is yes or no, never n/a.
+- An example the item names is always covered: if it names "a board in a case", a board in a case must meet it in the way the item says (a `gap()` where it asks for a `gap()`), even when another skill's item asks for less. Each item is judged on its own text.
+- n/a only when nothing in the object is what the item checks; say what the object lacks.
+- Where the agent marked an item not applicable for a wrong reason, judge the item yourself on the model (yes or no). `check/designing-an-object/skills-answered` asks only that every item was answered (with evidence, or not applicable with a reason): a wrong answer is judged under its own item, not again under skills-answered.
+- An option the user's own words rule out is not one of the plausible structures `check/designing-an-object/options` asks to model and compare.
+- A modification still answers to every applicable Check item in the features it rebuilds or resizes; keeping the start's form is no excuse there. Features it leaves untouched are judged as they are.
+
 Be strict:
 - "Partially" is **no**.
-- A must-have met only by a `check()` that compares a parameter with itself, or by a docstring claim the geometry contradicts, is not met.
+- A must-have met only by a `check()` that compares a parameter with itself, or by a docstring claim the geometry contradicts, is not met. Nor is one that rests on a stated fact that is wrong (a socket's release, a part's size from memory that its datasheet contradicts) unless the model shows it holds anyway.
+- A departure the docstring names (a different screw, a different joint) is judged against the reference and the item: naming it does not make it right.
 - An `allow()` must be narrow (`on=` a feature) and justified by the skill's own rules.
 - A Check item the agent marked not applicable is not applicable only if the reason is right for this object. Check it.
 - Do not lower the bar because the report is confident, or because the project is large.

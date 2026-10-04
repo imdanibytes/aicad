@@ -38,11 +38,10 @@
 - Source: C Checklist 7; C "Choices and decision rules", joinery for pine
 - Signals: skill making-joints/shelf-housed; skill making-joints/depth-limit; code bad-joinery
 
-### light-to-carry: Light, with a hand hold
-- A hand hold is cut through the top tread or the sides: a slot about 25–40mm high and at least 100mm long (builders join two 25–40mm holes; NIOSH's adult optimum is 38 × 115mm; the 100mm floor is the reference's reading for a child's hand).
+### light-to-carry: Light enough for children to move
 - The boards are about 19mm thick (1in nominal pine, 18–25mm), not heavier stock.
 - The docstring states the stool's mass, measured on the model (`aicad measure`).
-- Source: U "it should be light enough for them to move"; C Checklist 8; C "Rules of thumb", weight and hand hold
+- Source: U "it should be light enough for them to move"; C Checklist 8; C "Rules of thumb", weight and boards
 
 ### child-safe-edges: Rounded edges and a non-slip surface
 - The treads' exposed edges are rounded over (a fillet, typical 6mm: a 1/4in roundover; at least 3mm).
@@ -58,6 +57,7 @@
 
 ## Also expected
 
+- A hand hold cut through the top tread or the sides: a slot about 25–40mm high and about 100mm long or more (builders join two 25–40mm holes; NIOSH's adult optimum is 38 × 115mm) (C "Rules of thumb", hand hold).
 - The splay angle and the base's extent recorded in the docstring with the EN 14183 rule they meet (C "Rules of thumb").
 - Rails or supports under each tread's front and back edges, not only at the ends (C "Conventional structure").
 - The grain of each tread running across the stool, side to side (C "Conventional structure"; a tread is a shelf between the sides).
@@ -71,7 +71,7 @@
 - The feet's extent in x and y, against each tread's extent; the rear feet's distance behind the top step's rear edge.
 - The splay angle of the sides.
 - The dado depth against the side's thickness.
-- The hand hold's length and height; the board thickness; the mass.
+- The board thickness; the mass; the hand hold's length and height, if there is one.
 - The lowest points of the four feet.
 
 ## Scoring

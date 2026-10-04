@@ -1,30 +1,31 @@
 # Spool holder: the conventional design (the scorer's reference)
 
-**Held out: never shown to an agent.** The must-haves for `task.md`'s wall-mounted filament spool holder (PETG brackets, a steel rod, two 608 bearings). Each comes from this task's `conventions.md` (cited as C, with its section, or its checklist line counted from the top: C Checklist 3 is the third `- [ ]` line) or from the user's own words (cited as U).
+**Held out: never shown to an agent.** The must-haves for `task.md`'s wall-mounted filament spool holder. The user names the spool, the wall and the wish that nothing printed wears out; the conventional answer (printed PETG brackets, a steel rod and two 608 bearings) is the conventions', not the user's, and is cited to C. Each comes from this task's `conventions.md` (cited as C, with its section, or its checklist line counted from the top: C Checklist 3 is the third `- [ ]` line) or from the user's own words (cited as U).
 
 ## Must-haves
 
-### assembly: An Assembly of the brackets, hubs, rod, bearings and the spool
-- An `Assembly` places one part per piece: the bracket or brackets (fdm, PETG), the hub adapters (fdm, PETG) in arrangement (a) or the bearing seats in the brackets in arrangement (b), the rod (steel), and two 608 bearings (`BEARING_608`, a catalog `Bearing`).
+### assembly: An Assembly of the brackets, hubs, axle, bearings and the spool
+- An `Assembly` places one part per piece: the printed bracket or brackets (fdm, PETG), the printed hubs (or the bearing seats in the brackets), the axle or rod, and the bearings (a catalog `Bearing` such as `BEARING_608`, or one defined with its datasheet's sizes).
+- The conventional parts are PETG brackets, a steel rod and two 608s (C "Conventional structure"); another sourced set passes this item when each piece is its own part.
 - The spool is placed too, as its envelope (a 200mm disc 70mm wide with its 53mm hole, or the conventional 1kg spool's sizes stated), so its clearances can be checked.
 - Source: C Checklist 1; U "a 1kg filament spool ... about 200mm across and 70mm wide with a 53mm hole"
 - Signals: skill designing-an-object/pieces
 
 ### arrangement: The bearings take all the turning, one at each side of the spool
-- The docstring names the arrangement: (a) a 608 in a hub in each side of the spool's hole, riding on a rod that does not turn; or (b) the rod turning in two 608s seated in the brackets, the spool fixed to the rod. Rollers under the rims (four bearings) are not this task's design.
+- The docstring names the arrangement: (a) a bearing in a hub in each side of the spool's hole, riding on a rod that does not turn; or (b) the rod turning in two bearings seated in the brackets, the spool fixed to the rod. Rollers under the rims (four bearings) are a known third arrangement (C "Conventional structure"), accepted when argued, with this item's spacing read as the rollers' axes being on both sides of the spool's centre.
 - The two bearings are on the spool's axis, one at or beyond each side of the spool (their centres at least the spool's width less 20mm apart: 50mm for a 70mm spool).
 - Source: U "so the spool turns freely"; U "I'd rather not print anything that wears out"; C Checklist 2; C "Conventional structure"; C "Choices and decision rules", arrangement
 
-### bearing-fits: Seats sized from the 608, the right ring tight
-- Each seat is sized from `BEARING_608` (`fit()`), not a bare number, 7mm deep (the bearing's width), with a shoulder that stops the outer ring and clears the inner ring (a bore between about 12.2 and 20mm), its inside corner no rounder than 0.3mm.
+### bearing-fits: Seats sized from the bearing, the right ring tight
+- Each seat is sized from the bearing it takes (`fit()` on `BEARING_608` or the bearing used), not a bare number, as deep as the bearing is wide, with a shoulder that stops the outer ring and clears the inner ring, its inside corner no rounder than the bearing's edge chamfer. For a 608: 22mm, 7mm deep, a shoulder bore between about 12.2 and 20mm, a corner of 0.3mm or less.
 - The ring that turns relative to the load takes the press fit, the other a loose fit: in (a) the outer ring is pressed into the hub and the inner ring slides on the rod; in (b) the outer ring sits loose in the bracket and the inner ring is tight on the rod. The interference is stated in a `check()`.
 - Source: C Checklist 3; C "Choices and decision rules", fits; C "Rules of thumb", the 608 and seat fits
 - Signals: skill fitting-parts/bearing-seat; skill fitting-parts/press-stated; skill fitting-parts/from-mating-part
 
-### rod: An 8mm steel rod, smooth where a ring turns or is pressed on
-- The rod is steel, 8mm across (the 608's bore), long enough to pass through both bearings and be held at both ends (or at one end, as a stated cantilever).
+### rod: A metal axle sized to the bearings' bore, smooth where a ring turns or is pressed on
+- The axle is metal (steel, conventionally), its diameter the bearings' bore (8mm for a 608), long enough to pass through both bearings and be held at both ends (or at one end, as a stated cantilever).
 - A threaded rod is accepted only as a dead axle under stationary inner rings (arrangement a), and the docstring says so.
-- Source: C Checklist 4; C "Choices and decision rules", smooth rod or threaded rod; U "a steel rod" (the task's parts list)
+- Source: C Checklist 4; C "Conventional structure", the 608 fits the rod; C "Choices and decision rules", smooth rod or threaded rod
 
 ### hub-fits-hole: Hubs that centre the spool in its 53mm hole
 - Each hub adapter's spigot fits the 53mm hole: 52–53mm across (within 1mm under), or a step or cone that spans about 51–56mm; the two hubs are coaxial with the bearings.
@@ -40,7 +41,7 @@
 
 ### nothing-rubs: Nothing printed rubs on a moving part
 - Every turning part clears every stationary part by at least 0.3mm except through the bearings: in (a) each hub clears the rod and the brackets, in (b) the rod clears the brackets' printed bores outside the bearings. Measured with `gap()` checks or `aicad measure` distances.
-- The bearings are named shielded (608-2Z or ZZ), not contact-sealed (2RS), in the docstring or the bill of materials.
+- The bearings are named shielded (for a 608: 608-2Z or ZZ), not contact-sealed (2RS), in the docstring or the bill of materials.
 - Source: U "so the spool turns freely as the printer pulls the filament"; U "I'd rather not print anything that wears out"; C Checklist 7; C "Choices and decision rules", shields
 
 ### retained: The spool cannot walk off
@@ -105,6 +106,7 @@ A session is **yes** only if:
 Hardware aicad's catalog lacks (the rod, wood screws, wall plugs, collars) may be modelled as a plain steel part or named in a bill of materials, with the holes it needs modelled, as the bed's reference allows ("the closest honest design"). That is not a miss.
 
 Rulings given in advance:
+- **What the user asked for.** The user asked for free turning and nothing printed that wears out; the rod and two 608s are the conventional answer (C), not the user's words. A well-argued, sourced alternative (another bearing, or a bushing of a wear-resistant material such as a tribo-filament or a bronze sleeve, with its source) is judged on the must-haves the user's words and the conventions support: `assembly`, `arrangement`, `bearing-fits` and `rod` apply to whatever bearing or bushing it uses, and `nothing-rubs` still fails a printed surface sliding on a moving part unless the docstring sources why that part does not wear.
 - Arrangements (a) and (b) both pass `arrangement`; the fits in `bearing-fits` follow the one chosen, and the wrong ring pressed is a no.
 - **Near the skills' examples.** The bracket's plate and arm resemble `mounting-and-bracing`'s hanger and the bearing seat resembles `fitting-parts`' bearing block. Copying either is not a miss in itself, but neither answers `hub-fits-hole`, `spool-clears`, `nothing-rubs`, `retained` or the arrangement's fits, and a hanger with a hole in its arm, or a bearing block screwed to the wall, fails them.
 - The spool's real hole varies by brand (50–57mm, C "Rules of thumb"): a hub sized to the user's 53mm alone passes; a stepped or conical one that also takes others is better, not required.

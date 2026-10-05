@@ -13,9 +13,7 @@
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
     aicad catalog QUERY                       hardware dimensions and hole sizes
-    aicad test    [DIR]                       every parts/*.py main part, a line each; --strict also
-                                              rebuilds each under ±10% of its params and warns
-                                              check-never-fails for a check that passed every time
+    aicad test    [DIR]                       every parts/*.py main part, a line each
     aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, or every lint (what it measures,
                                               its fix)
@@ -102,7 +100,6 @@ from aicad.replies import (build_summary, catalog_text, compare_files, error_tex
                            skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
-from aicad.strict import DEFAULT_REBUILDS
 from aicad.supervise import ENV as TIMEOUT_ENV
 from aicad.supervise import DEFAULT_TIMEOUT, TimeoutSettingError, parse_timeout, resolve_timeout, supervised
 
@@ -142,13 +139,6 @@ def _timeout(text: str) -> float:
         return parse_timeout(text)
     except TimeoutSettingError as err:
         raise argparse.ArgumentTypeError(str(err)) from None
-
-
-def _rebuilds(text: str) -> int:
-    """`--strict-rebuilds N`: a whole number, at least 1."""
-    if not text.strip().isdigit() or int(text) < 1:
-        raise argparse.ArgumentTypeError(f"expected a whole number of rebuilds, at least 1, got {text!r}")
-    return int(text)
 
 
 def _views(text: str) -> list[str]:
@@ -376,8 +366,7 @@ def cmd_catalog(args) -> int:
 
 def cmd_test(args) -> int:
     directory = test_dir(args.dir)
-    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism, "strict": args.strict,
-              "strict_rebuilds": args.strict_rebuilds}
+    params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism}
     out = run(ACTIONS["test"], params, _cache(directory))
     _attach(args, out=out, root=directory)
     if args.json:
@@ -625,11 +614,6 @@ def parser() -> argparse.ArgumentParser:
               "bounds each part file)", [output, limit])
     cmd.add_argument("dir", nargs="?", help="the project root (default: the working directory's project)")
     cmd.add_argument("--determinism", action="store_true", help="also check that each part builds the same twice")
-    cmd.add_argument("--strict", action="store_true",
-                     help="also rebuild each part with each length and angle param 10%% smaller and larger (an "
-                          "angle also negated) and warn check-never-fails for a check that passed every time")
-    cmd.add_argument("--strict-rebuilds", type=_rebuilds, default=DEFAULT_REBUILDS, metavar="N",
-                     help=f"with --strict, the most rebuilds per part file (default: {DEFAULT_REBUILDS})")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "

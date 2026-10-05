@@ -1,7 +1,7 @@
 """Check quality (1e spec §5; Decision 9): `aicad test --strict` run by the harness with a strict-capable
 checkout (`manifest.strict_aicad`), summed into `gates.json`'s `strict`; `gate --strict-aicad DIR` sets that
-checkout and `gate --strict-only` fills `strict` alone for sessions already gated. The aicad command is the test's
-own interpreter; the project is written here (Task 9's plate: a good check, a constant one, one with margin)."""
+checkout and `gate --strict-only` fills `strict` alone for sessions already gated. The aicad command is the strict
+arm's checkout (`STRICT_AICAD`); the project is written here (Task 9's plate: a good check, a constant one, one with margin)."""
 import json
 from pathlib import Path
 
@@ -12,8 +12,18 @@ from evals import gates, model, runner, tasks
 from evals.aicad import Aicad, Completed
 from evals.model import HarnessError, Manifest, session_dir
 
-from .conftest import AICAD_COMMAND
 from .test_gates import collected_run
+
+# `test --strict` left this checkout with Task 9's revert (it did not ship, evals/ADOPTION.md): the measure runs
+# with the strict arm's checkout, as the runs' manifests do (`gate --strict-aicad`)
+STRICT_CHECKOUT = model.REPO / ".worktrees" / "1e-arm-strict"
+STRICT_AICAD = ["uv", "run", "--project", str(STRICT_CHECKOUT), "aicad"]
+
+
+def strict_aicad() -> list[str]:
+    if not (STRICT_CHECKOUT / "src" / "aicad" / "strict.py").is_file():
+        pytest.skip(f"no strict-capable checkout at {STRICT_CHECKOUT} (git worktree add it at 5d29f89 or later)")
+    return list(STRICT_AICAD)
 
 PART = '''"""A plate with a good check, a constant one and one with margin."""
 from aicad import Box, Length, Part, check, mm
@@ -42,7 +52,7 @@ def plate_project(root: Path) -> Path:
 
 def test_strict_measure_sums_the_checks_over_the_parts(tmp_path):
     project = plate_project(tmp_path / "project")
-    assert gates.strict_measure(project, Aicad(list(AICAD_COMMAND))) == {
+    assert gates.strict_measure(project, Aicad(strict_aicad())) == {
         "checks": 3, "tested": 3, "never_fail": 2, "rebuilds": 4}
 
 
@@ -106,7 +116,7 @@ def gated_session(runs, checkout, task_root) -> tuple[Manifest, Path, Path]:
 
 def test_gate_strict_only_fills_strict_and_leaves_the_rest(sandbox, checkout, task_root, capsys):
     manifest, rd, sdir = gated_session(sandbox, checkout, task_root)
-    manifest.strict_aicad = list(AICAD_COMMAND)
+    manifest.strict_aicad = strict_aicad()
     manifest.save(rd / "manifest.json")
     assert cli.main(["gate", "--run", manifest.run, "--strict-only"]) == 0
     out = capsys.readouterr().out
@@ -163,6 +173,6 @@ def test_gate_session_fills_strict_when_the_manifest_has_a_strict_checkout(sandb
 
 def test_strict_only_refuses_a_session_not_yet_gated(sandbox, checkout, task_root):
     manifest, rd, _ = gated_session(sandbox, checkout, task_root)
-    manifest.strict_aicad = list(AICAD_COMMAND)
+    manifest.strict_aicad = ["strict-aicad"]  # refused before any call
     with pytest.raises(HarnessError, match="prepared"):
         gates.run_strict(manifest, rd, session="plate-1")

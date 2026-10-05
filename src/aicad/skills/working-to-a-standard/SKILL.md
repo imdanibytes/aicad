@@ -1,6 +1,6 @@
 ---
 name: working-to-a-standard
-description: Use when a part is made to, or must mate with, a published standard, whatever its process: a Gridfinity bin or baseplate, a pipe flange (EN 1092-1, ASME B16.5), a D-shaft or keyway, a NEMA motor face, a DIN rail, a thread, a bearing: every dimension the standard fixes from its document, as named constants with their source, corner radii and clearances included. No build lists it (nothing in a model says it follows a standard): read it by name.
+description: Use when a part is made to, or must mate with, a published standard, whatever its process: a Gridfinity bin or baseplate, a pipe flange (EN 1092-1, ASME B16.5), a D-shaft or keyway, a NEMA motor face, a DIN rail, a thread, a bearing: every dimension the standard fixes from its document, as named constants with their source, corner radii and clearances included. A build lists it when a part follows a spec card (follows()) or a part file names a standard that has one (card-available); otherwise read it by name.
 ---
 
 # Working to a standard
@@ -23,6 +23,27 @@ circle a millimetre off: each one builds, and none of them fits.
 - [ ] pattern: A hole pattern from a standard is placed as it says (a flange's bolt holes straddling the centre lines, their count a multiple of 4; a motor's screw square centred on its pilot), and one hole's centre is measured on the model.
 - [ ] measured: Each dimension that mates is measured on the built model (aicad measure) and equals the standard's value plus the stated allowance.
 - [ ] thin-feature: A feature the standard makes thinner than the project's min_wall (a Gridfinity stacking lip's top) is checked on its own, min_wall(t, on=feature), and allowed narrowly, not by lowering min_wall for the project. Not applicable without one.
+
+## Cards first
+
+aicad has spec cards for common standards: a card holds each value with
+its source, helpers that make the holes and hardware, rules the build
+checks and conventions to answer.
+
+1. **Look for a card.** `aicad card` lists them with their keywords
+   (`aicad catalog QUERY` names one too); `aicad card NAME` shows its
+   specs, values, roles, rules and conventions (MCP: `aicad://cards`,
+   `aicad://cards/NAME`). A build whose part file names a card's standard
+   says so: the `card-available` hint.
+2. **Follow it.** Take the values and helpers from the spec, never typed
+   in, and bind its roles in `build()`:
+   `self.follows(spec, pad=self.web.front, holes=self.vesa_holes)`. The
+   build then checks the card's rules (a failed one is a failed check,
+   `follows-rule`) and lists its conventions under `cards:`: answer each,
+   as you answer this skill's Check items.
+3. **No card for your standard?** Use the method below: the values from
+   `resources/numbers.md`, the standard's document or the user, as named
+   constants with their sources.
 
 ## Decide first
 
@@ -74,7 +95,7 @@ More in `resources/sounds-like.md`.
 
 ## Known limits
 
-- No standards tables in aicad's catalog (flanges, D-shafts, Gridfinity are Later, spec §10): type the values in from `resources/numbers.md` or the user, with their source.
+- A standard with no card (`aicad card` lists those there are; flanges and D-shafts have none) has no table in aicad: type the values in from `resources/numbers.md` or the user, with their source.
 - No threads and no tolerance model: name a thread, state a fit.
 
 ## Resources

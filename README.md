@@ -482,7 +482,7 @@ check mounting-and-bracing (load across wall_bracket.wall; load across wall_brac
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 
-The skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit; carcasses, frames and tables), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs), `housing-electronics` (a board in a printed case), `designing-for-fdm` (every printed part: orientation, overhangs, round and pointed tops, walls), `machining-parts` (every CNC part: stock, setups, corners, holes, fits) and `working-to-a-standard` (a part made to a published standard; no build can tell, so none lists it: read it by name). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
+The skills are `designing-an-object` (the workflow, every build), `making-joints` (wood joints with the kit; carcasses, frames and tables), `mounting-and-bracing` (loads, brackets, hooks, hanging), `fitting-parts` (holes from the mating part: screws, inserts, bearings, plugs), `housing-electronics` (a board in a printed case), `designing-for-fdm` (every printed part: orientation, overhangs, round and pointed tops, walls), `machining-parts` (every CNC part: stock, setups, corners, holes, fits) and `working-to-a-standard` (a part made to a published standard: listed when a part follows a spec card or names one, otherwise read it by name). The M2c design guides still work, unchanged, but are deprecated: their content has moved into these skills, and they are removed in M3. `aicad guide` lists them and `aicad guide woodwork-casework` prints one; over MCP they are `aicad://guides` and `aicad://guides/<name>`.
 
 ## The CLI
 
@@ -496,6 +496,7 @@ uv run aicad export  parts/enclosure.py --format stl --part lid      # refused w
 uv run aicad compare parts/enclosure.py --option "thick parts/enclosure.py -o enclosure.wall=3mm"
                                                         # options side by side: renders, numbers, differences
 uv run aicad catalog nut                                # hardware dimensions and hole sizes
+uv run aicad card                                       # the spec cards (VESA, NEMA, ...); aicad card NAME shows one
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
@@ -503,6 +504,8 @@ uv run aicad skill   designing-an-object                # a skill
 ```
 
 The commands that build also take `-o KEY=VALUE` (a what-if override such as `-o enclosure.wall=3mm`, with no file edits; a length takes `mm`, `cm` or `in` as in `-o slat_t=1.5in`, an angle `deg`), `--root DIR`, `--debug`, `--timeout SECONDS` and `--json`. A build the kernel has not finished in 120s (`--timeout`, or `AICAD_TIMEOUT`; 0 for no limit) is stopped with a `kernel-timeout` error, so an OpenCascade hang never spins on. Images and exports go to `<root>/out/`, or to `--out DIR`.
+
+A part made to a standard starts from its spec card when aicad has one. `aicad card` lists the cards with their keywords (`aicad catalog QUERY` names them too), and `aicad card NAME` shows one: each spec's values with their sources, the roles a part binds, the rules the build checks and the conventions to answer (`--json` for the data). Follow a spec in `build()`, `self.follows(spec, pad=self.web.front, holes=self.vesa_holes)`, and every build checks its rules (a failed rule is a failed check) and ends, after the skills, with a `cards:` block listing its conventions as Check items. A part file that names a card's standard in its docstring or comments without following it gets the info `card-available`, naming the card and the `follows()` line to add.
 
 ## Use with Claude Code
 
@@ -532,7 +535,7 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
 
 ## This repository
 

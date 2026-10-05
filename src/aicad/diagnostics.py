@@ -103,9 +103,11 @@ STOPPING = frozenset({
 # it, since M3 removes the spelling; and the warning `bad-guide` (a design
 # guide file or directory that could not be read, which the build skipped:
 # `aicad.guides`, M2c); and `bad-skill` (a skill folder or directory that
-# could not be read, which the build skipped: `aicad.skills`, M2d).
+# could not be read, which the build skipped: `aicad.skills`, M2d); and the
+# info `card-available` (a part file names a spec card's keyword and the build
+# follows no spec of that card: `aicad._build`, M2e).
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
-                      "bad-skill"})
+                      "bad-skill", "card-available"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

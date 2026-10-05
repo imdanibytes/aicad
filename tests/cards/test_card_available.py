@@ -1,0 +1,102 @@
+"""The `card-available` hint (M2e Task 4): a part file whose docstring, comments or string constants name a card's
+keyword, in a build that follows no spec of that card, gets one info diagnostic naming the card and the `follows()`
+line to add; it lists `working-to-a-standard`. Code identifiers, keywords shorter than 3 characters and a card's
+`WEAK_KEYWORDS` alone never fire it. It is advisory: `allow("card-available")` is refused."""
+import json
+from pathlib import Path
+
+from aicad.cli import main
+from aicad.diagnostics import ADVISORY, INFO
+
+HEAD = '''"""A pad
+made to the TOY 100 pattern."""
+from aicad import Box, Holes, Part, mm
+from aicad.cards import toy
+
+SPEC = toy.Plate(100)
+'''
+
+BODY = '''
+
+class Pad(Part):
+    def build(self):
+        self.base = Box(110 * mm, 110 * mm, 5 * mm)
+        p = SPEC.pitch / 2
+        self.holes = Holes(4 * mm, at=[(-p, -p), (p, -p), (p, p), (-p, p)]).through(self.base.top)
+'''
+
+FOLLOWS = "        self.follows(SPEC, pad=self.base.top, holes=self.holes)\n"
+MESSAGE = ("parts/pad.py:2 names TOY 100: aicad has the card 'toy' (aicad card toy); follow it with "
+           "self.follows(toy.Plate(...), ...) so the build checks it")
+
+
+def built(tmp_path: Path, text: str, capsys) -> dict:
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True, exist_ok=True)
+    (root / "project.toml").write_text("")
+    (root / "parts" / "pad.py").write_text(text)
+    main(["build", "parts/pad.py", "--root", str(root), "--json"])
+    return json.loads(capsys.readouterr().out)
+
+
+def hints(reply: dict) -> list[dict]:
+    return [d for d in reply["diagnostics"] if d["code"] == "card-available"]
+
+
+def test_a_docstring_naming_the_card_without_follows_gets_one_hint(toy, tmp_path, capsys):
+    reply = built(tmp_path, HEAD + BODY + "# a TOY plate, the TOY 100 one\n", capsys)
+    [hint] = hints(reply)
+    assert hint["level"] == INFO and hint["path"] == "pad"
+    assert hint["source"] == f"{(tmp_path / 'proj' / 'parts' / 'pad.py').resolve()}:2"
+    assert hint["message"] == MESSAGE
+    assert reply["ok"] is True
+    skills = {s["name"]: s["why"] for s in reply["skills"]}
+    assert skills["working-to-a-standard"] == ["lint card-available"]
+    assert reply["cards"] == []
+
+
+def test_the_text_form_shows_the_hint(toy, tmp_path, capsys):
+    root = tmp_path / "proj"
+    built(tmp_path, HEAD + BODY, capsys)
+    main(["build", "parts/pad.py", "--root", str(root)])
+    out = capsys.readouterr().out
+    assert f"parts/pad.py:2  pad  info  card-available  {MESSAGE}" in out
+
+
+def test_following_the_card_silences_it(toy, tmp_path, capsys):
+    reply = built(tmp_path, HEAD + BODY + FOLLOWS, capsys)
+    assert hints(reply) == []
+    assert [c["name"] for c in reply["cards"]] == ["toy"]
+    skills = {s["name"]: s["why"] for s in reply["skills"]}
+    assert skills["working-to-a-standard"] == ["follows toy T 100 on pad"]
+
+
+def test_a_comment_or_string_constant_names_it_too(toy, tmp_path, capsys):
+    text = '"""A pad."""\nfrom aicad import Box, Holes, Part, mm\nfrom aicad.cards import toy\n\nSPEC = toy.Plate(100)\n'
+    reply = built(tmp_path, text + "NOTE = 'see the toy drawing'\n" + BODY, capsys)
+    [hint] = hints(reply)
+    assert hint["source"].endswith("pad.py:6") and " names toy: " in hint["message"]
+    reply = built(tmp_path, text + BODY + "        # the Toy pattern\n", capsys)
+    [hint] = hints(reply)
+    assert " names Toy: " in hint["message"] and hint["source"].endswith(f":{len((text + BODY).splitlines()) + 1}")
+
+
+def test_an_identifier_never_fires_it(toy, tmp_path, capsys):
+    text = '"""A pad."""\nfrom aicad import Box, Holes, Part, mm\nfrom aicad.cards import toy\n\nSPEC = toy.Plate(100)\n'
+    reply = built(tmp_path, text + "toy_width = 3 * mm\nTOY = 1\n" + BODY, capsys)
+    assert hints(reply) == []
+    assert "working-to-a-standard" not in [s["name"] for s in reply["skills"]]
+
+
+def test_short_and_weak_keywords_alone_never_fire_it(toy, tmp_path, capsys):
+    text = '"""A TP plate: a plate with holes."""\nfrom aicad import Box, Holes, Part, mm\n' \
+           'from aicad.cards import toy\n\nSPEC = toy.Plate(100)\n'
+    assert hints(built(tmp_path, text + BODY, capsys)) == []
+
+
+def test_it_is_advisory_and_cannot_be_allowed(toy, tmp_path, capsys):
+    assert "card-available" in ADVISORY
+    allow = '        self.allow("card-available", reason="the hint is noise here")\n'
+    reply = built(tmp_path, HEAD + BODY + allow, capsys)
+    [refused] = [d for d in reply["diagnostics"] if d["code"] == "cannot-allow"]
+    assert refused["level"] == "error" and "card-available" in refused["message"]

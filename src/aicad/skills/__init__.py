@@ -70,7 +70,11 @@ recorded only, counts every load and every loaded part's fixings)
 and `min_parts` (the processes/materials rule needs that many matching
 part nodes, or every part node when the tree has fewer: 2 for something
 to join, so one bought-in pine board on metal brackets lists nothing,
-while a bookshelf modelled as one pine Part still does).
+while a bookshelf modelled as one pine Part still does). M2e Task 4 adds
+`follows` (a node's `follows()` of a spec card, the tree's `follows`:
+`follows vesa MIS-D 100 on bracket`); and `lints` may also name the hint
+`card-available` (`HINTS`), which is no lint but a diagnostic code all the
+same.
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
 import os
@@ -155,10 +159,13 @@ class Match:
     approach_tools: bool = False  # a tool with an approach (a plug that leaves its seat), not any tool
     wall_loads: bool = False  # a load across its face or its part's fixings (a part hung on a wall), not any load
     min_parts: int = 1  # the processes/materials rule needs this many matching parts (or all, when fewer)
+    follows: bool = False  # M2e Task 4: a part follows a spec card (`follows()`)
 
 
 MATCH_KEYS = tuple(f.name for f in fields(Match))
-_BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads")
+_BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads", "follows")
+# The diagnostic codes `lints` may name beyond the registered lints: build hints that are no lint (M2e)
+HINTS = ("card-available",)
 _INTS = ("min_parts",)
 
 
@@ -397,16 +404,16 @@ def read_skill(folder: str | os.PathLike) -> Skill:
 def _check_match_values(folder: Path, match: Match) -> None:
     """The strict check of `[match]`'s values (final review C8): a typo
     never matches, so each `lints` value must be a registered lint
-    (`aicad.lints.LINTS`) and each `hardware` value a hardware kind or item
-    name of the catalog (`bolt`, `M3`)."""
+    (`aicad.lints.LINTS`) or a hint (`HINTS`) and each `hardware` value a
+    hardware kind or item name of the catalog (`bolt`, `M3`)."""
     from aicad.catalog import Bearing, Bolt, Connector, Insert  # pure, as this module
     from aicad.catalog.data import ITEMS
     from aicad.lints import LINTS
 
-    unknown = [code for code in match.lints if code not in LINTS]
+    unknown = [code for code in match.lints if code not in LINTS and code not in HINTS]
     if unknown:
         raise SkillError(f"{MATCH_FILE} [match] lints names {', '.join(unknown)}, not a lint (lints: "
-                         f"{', '.join(LINTS)})", path=str(folder))
+                         f"{', '.join([*LINTS, *HINTS])})", path=str(folder))
     kinds = list(dict.fromkeys([cls.kind for cls in (Bolt, Insert, Bearing, Connector)] + [i.kind for i in ITEMS]))
     names = [item.name for item in ITEMS]
     unknown = [h for h in match.hardware if h not in kinds and h not in names]
@@ -566,6 +573,8 @@ def matches_text(match: Match) -> str:
         parts.append("a port with a load")
     if match.wall_loads:
         parts.append("a load across its face (hung on a wall)")
+    if match.follows:
+        parts.append("a part that follows a spec card")
     if match.lints:
         parts.append(f"lint {_list(match.lints)}")
     return "; ".join(parts) or "nothing: read it by name"
@@ -688,11 +697,14 @@ class _Facts:
     approach_tools: tuple = ()  # paths of tools with an approach
     wall_loads: tuple = ()  # loaded port paths whose load runs across the face, and hardware hole patterns of a
     # loaded part whose load runs across their holes (or unknown: a recorded tree)
+    follows: tuple = ()  # (spec, part path) of each follows() (M2e)
 
 
 def _facts(tree, codes) -> _Facts:
-    kinds, kits, hardware, tools, loads, approach_tools, wall_loads = [], [], [], [], [], [], []
+    kinds, kits, hardware, tools, loads, approach_tools, wall_loads, follows = [], [], [], [], [], [], [], []
     for node in _nodes(tree):
+        for record in _list_of_dicts(node.get("follows")):  # M2e Task 4
+            follows.append((str(record.get("spec")), str(node.get("path"))))
         kind = node.get("kind")
         if kind == "part":
             kinds.append((_value(node, "process"), _value(node, "material")))
@@ -722,7 +734,8 @@ def _facts(tree, codes) -> _Facts:
                 # its arm's load is stated; a recorded tree cannot tell: counted
                 wall_loads.append(path)
     return _Facts(tuple(kinds), tuple(kits), tuple(hardware), tuple(tools), tuple(loads),
-                  tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads))
+                  tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads),
+                  tuple(follows))
 
 
 def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
@@ -764,6 +777,9 @@ def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
     if match.wall_loads:
         for path in facts.wall_loads:
             add(f"load across {path}")
+    if match.follows:
+        for spec, path in facts.follows:
+            add(f"follows {spec} on {path}")
     for code in facts.codes:
         if code in match.lints:
             add(f"lint {code}")

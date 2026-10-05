@@ -16,7 +16,9 @@ Every reply is a `CallToolResult`:
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
   ends with the build's text form. The `build` tool's text ends with the
   skills block (`replies.skills_lines`: the skills the build points to and
-  their Check items, M2d), as `aicad build`'s does; no other tool's does.
+  their Check items, M2d), then the cards block (`replies.cards_lines`:
+  the cards it follows and their conventions as Check items, M2e), as
+  `aicad build`'s does; no other tool's does.
 - **structured content**: the CLI's `--json` payload. For a building tool
   it carries `build: {"ok", "errors", "warnings", "failed_checks"}` next
   to the action's output, so an action that worked on a failed build never
@@ -65,7 +67,12 @@ not-found resource error whose message lists what there is; a skill that
 does not load is a resource error naming its folder. Deprecated (spec §3.7,
 removed in M3): `aicad://guides`, the guide index (`aicad guide`,
 `text/plain`), and the template `aicad://guides/{name}` one guide (`aicad
-guide NAME`, `text/markdown`), from `aicad.guides`. The prompts `design`
+guide NAME`, `text/markdown`), from `aicad.guides`. The spec cards (M2e,
+`aicad.cards`, pure): `aicad://cards` is the index (`aicad card`,
+`text/plain`) and the template `aicad://cards/{name}` one card (`aicad card
+NAME`, `text/markdown`), the same text (`replies.card_index_text`,
+`card_text`); a name no card has is a not-found resource error naming the
+close matches, a card module that does not load a resource error. The prompts `design`
 (`object`, and optionally `process` and `material`: read and follow the
 `designing-an-object` skill) and `review-structure` (`file`: review it
 against the Check items of the skills its build lists) are `aicad.prompts`.
@@ -99,9 +106,11 @@ from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.compare import sheet_text as compare_sheet_text
-from aicad.replies import (build_status, build_summary, catalog_text, compare_files, error_text, export_text,
-                           inspect_text, legend_text, measure_text, parse_section, part_path, query_text,
-                           render_file, section_error, short_tree, skills_lines, test_dir, test_text, write_png)
+from aicad.cards import CardError
+from aicad.replies import (build_status, build_summary, card_index_text, card_text, cards_lines, catalog_text,
+                           compare_files, error_text, export_text, inspect_text, legend_text, measure_text,
+                           parse_section, part_path, query_text, render_file, section_error, short_tree,
+                           skills_lines, test_dir, test_text, write_png)
 
 log = logging.getLogger("aicad.mcp")
 
@@ -123,6 +132,8 @@ build two or more options side by side (the numbers and differences an options d
 tool's structured reply carries `build.ok`: an action can succeed on a failed build, so read it. isError is set only
 for a request that was wrong (a bad param, file, override, expression, selector, path or view) or an aicad-internal
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
+For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
+its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -381,8 +392,10 @@ class AicadTools:
         (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
         Check items (`[ ] intake: ...`): read each skill and answer each item. Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
-        `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, and `guides`, deprecated)
-        plus the `build` counts. No images: use `render`."""
+        `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
+        follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
+        each card's conventions to answer too, and `guides`, deprecated) plus the `build` counts. No images: use
+        `render`."""
         params = self._params(file, overrides, root, debug)
         try:
             _validate("build", params)
@@ -395,6 +408,7 @@ class AicadTools:
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
         lines += skills_lines(result.get("skills", []))
+        lines += cards_lines(result.get("cards", []))
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
 
@@ -537,7 +551,8 @@ class AicadTools:
         """Hardware dimensions and hole sizes: bolts (with clearance holes per fit), nuts, heat-set inserts,
         bearings (with housing fits). Use it before sizing a hole or pocket.
 
-        Returns a line per item. Structured: `{"query", "items": [...]}`, dimensions as `{"value", "unit"}`."""
+        Returns a line per item, then the spec cards the query names (`cards: vesa (aicad card vesa)`). Structured:
+        `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}`, dimensions as `{"value", "unit"}`."""
         return await self._plain("catalog", {"query": query, "root": root}, catalog_text)
 
     async def test(self, dir: Annotated[str | None, Field(
@@ -660,6 +675,8 @@ SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
 SKILL_TEMPLATE = "aicad://skills/{name}"  # `aicad skill NAME`
 SKILL_RESOURCE_TEMPLATE = "aicad://skills/{name}/resources/{file}"  # `aicad skill NAME FILE`
 SKILL_EXAMPLE_TEMPLATE = "aicad://skills/{name}/example"  # `aicad skill NAME --example`
+CARDS_URI = "aicad://cards"  # `aicad card`: the index (M2e)
+CARD_TEMPLATE = "aicad://cards/{name}"  # `aicad card NAME`
 WRITING_TOOLS = frozenset({"render", "export", "compare"})
 
 
@@ -720,6 +737,39 @@ def _skill_example(name: str) -> str:
     return _skill_resource(example_text, trace.skill_target(name, example=True), name)
 
 
+class CardResourceError(CardError, ResourceError):
+    """A card module that does not load, as the SDK's anticipated resource error."""
+
+
+class UnknownCardResourceError(CardResourceError, ResourceNotFoundError):
+    """`aicad://cards/<name>` of a name no card has; its message names the close matches."""
+
+
+def _card_resource(read, target: str, *args) -> str:
+    """`read(*args)`, as a resource, traced as a card read of `target` (`aicad.trace`)."""
+    call = trace.start("mcp", "card", target)
+    try:
+        text = read(*args)
+    except CardError as err:
+        if call is not None:
+            call.finish(2 if err.code == "unknown-card" else 1)
+        cls = UnknownCardResourceError if err.code == "unknown-card" else CardResourceError
+        raise cls(err.message, path=err.path, code=err.code) from err
+    if call is not None:
+        call.finish(0)
+    return text
+
+
+def _cards_index() -> str:
+    return _card_resource(card_index_text, "")
+
+
+def _card(name: str) -> str:
+    from aicad.cards import get_card
+
+    return _card_resource(lambda: card_text(get_card(name)), name)
+
+
 def create_server(tools: AicadTools | None = None) -> MCPServer:
     """An `MCPServer` serving `tools` (default: a new `AicadTools`)."""
     tools = tools if tools is not None else AicadTools()
@@ -751,6 +801,12 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(SKILL_EXAMPLE_TEMPLATE, name="skill-example", mime_type="text/plain",
                     description="a skill's example aicad project, each file under a '# file: <path>' line (aicad "
                                 "skill NAME --example)")(_skill_example)
+    server.resource(CARDS_URI, name="cards", mime_type="text/plain",
+                    description="the spec cards (VESA, NEMA, ...): each one's name, title and keywords (the text "
+                                "of aicad card)")(_cards_index)
+    server.resource(CARD_TEMPLATE, name="card", mime_type="text/markdown",
+                    description="one spec card: its specs, their values with sources, roles, rules and "
+                                "conventions, and the follows() line (aicad card NAME)")(_card)
     server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
                     description="the design guides: name, title, processes, materials and summary of each (the "
                                 "text of aicad guide). Deprecated: use aicad://skills")(index_text)

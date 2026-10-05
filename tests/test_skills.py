@@ -20,8 +20,9 @@ from aicad.cli import main
 ROOT = Path(__file__).parents[1]
 NAMES = ["designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics", "machining-parts",
          "making-joints", "mounting-and-bracing", "working-to-a-standard"]
-# M2d Task 9: read by name only (nothing in a model says it follows a standard); the skills that point to it
-INDEX_ONLY = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
+# M2d Task 9: read by name for a standard with no card; the skills that point to it. M2e Task 4: also listed when a
+# part follows a spec card or names one (card-available), which its example (a NEMA 17 plate) does not yet
+POINTED_TO = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
 WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
 
 CHECK_IDS = {
@@ -57,7 +58,7 @@ MATCHES = {
     # M2d Task 9
     "designing-for-fdm": skills.Match(processes=("fdm",)),
     "machining-parts": skills.Match(processes=("cnc",)),
-    "working-to-a-standard": skills.Match(),
+    "working-to-a-standard": skills.Match(follows=True, lints=("card-available",)),  # M2e Task 4
 }
 
 # a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in
@@ -171,18 +172,17 @@ def test_each_examples_build_lists_its_own_skill(built, name):
     assert code == 0
     listed = [s["name"] for s in reply["skills"]]
     assert "designing-an-object" in listed
-    if name in INDEX_ONLY:  # no build lists it: the skills it does list point to it
-        assert name not in listed and set(INDEX_ONLY[name]) & set(listed), listed
+    if name in POINTED_TO:  # its example follows no card yet: the skills it does list point to it
+        assert set(POINTED_TO[name]) & set(listed), listed
     else:
         assert name in listed, listed
 
 
-@pytest.mark.parametrize("name", sorted(INDEX_ONLY))
-def test_an_index_only_skill_matches_nothing_and_is_pointed_to(name):
+@pytest.mark.parametrize("name", sorted(POINTED_TO))
+def test_a_skill_read_by_name_is_pointed_to(name):
     found = skills.check_skills()
-    assert found[name].match == skills.Match()
     assert "read it by name" in found[name].description
-    for pointer in INDEX_ONLY[name]:
+    for pointer in POINTED_TO[name]:
         assert f"`{name}`" in (found[pointer].path / "SKILL.md").read_text(encoding="utf-8"), pointer
 
 

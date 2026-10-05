@@ -29,7 +29,9 @@ propagate instead of becoming `user-code-error`.
 This is the orchestration layer, so unlike `aicad.core` it may import the
 kernel. It is `aicad._build` so that `aicad.build` is only the function."""
 import os
+import re
 import sysconfig
+import tokenize
 import traceback
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -37,7 +39,8 @@ from functools import lru_cache
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
-from aicad.diagnostics import ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, format_result, sort_diagnostics
+from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, _display_source, format_result,
+                               sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
 from aicad.guides import matching, pointers
@@ -74,7 +77,10 @@ class BuildResult:
     to, as `"skills"` entries (`aicad.skills.SkillMatch.to_dict`), set the
     same way with a `bad-skill` warning for each skill that does not load;
     None for a result made by hand, whose `to_dict()` matches its tree and
-    diagnostic codes then."""
+    diagnostic codes then. `cards` (M2e) is the spec cards the build
+    follows, as `"cards"` entries (`card_entries`); None for a result made
+    by hand, whose `to_dict()` reads them from its evaluated part (`[]`
+    without one)."""
 
     built: Built | None = field(repr=False)
     diagnostics: list[Diagnostic] = field(default_factory=list)
@@ -85,6 +91,7 @@ class BuildResult:
     profile: Profile | None = field(default=None, repr=False)
     guides: list[str] | None = field(default=None, repr=False)
     skills: list[dict] | None = field(default=None, repr=False)
+    cards: list[dict] | None = field(default=None, repr=False)
 
     @property
     def ok(self) -> bool:
@@ -94,7 +101,8 @@ class BuildResult:
 
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
-        "checks", "cache", "tree", "profile", "guides", "skills"}`. Diagnostics errors first (as in the text form),
+        "checks", "cache", "tree", "profile", "guides", "skills", "cards"}`.
+        Diagnostics errors first (as in the text form),
         every check result (passed ones too), sources as recorded (absolute
         paths), `cache` the hits and misses, or None for a build without
         a cache, and `profile` the project defaults a part falls back to,
@@ -103,7 +111,10 @@ class BuildResult:
         (`aicad.guides.matching`, M2c; deprecated, kept until the next
         schema), and `skills` the skills the build points to, sorted by
         name: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`
-        (`aicad.skills.matching`, M2d)."""
+        (`aicad.skills.matching`, M2d), and `cards` the spec cards the build
+        follows, sorted by name: `[{"name", "specs", "why", "checks": [{"id",
+        "text", "source"}]}]`, `checks` the followed specs' conventions, each
+        once (M2e Task 4)."""
         return {
             "schema": SCHEMA,
             "ok": self.ok,
@@ -117,6 +128,8 @@ class BuildResult:
             "guides": list(self.guides) if self.guides is not None else matching(self.tree),
             "skills": (list(self.skills) if self.skills is not None else
                        [m.to_dict() for m in _skills.matching(self.tree, [d.code for d in self.diagnostics])]),
+            "cards": (list(self.cards) if self.cards is not None else
+                      card_entries(_followed(self.built.part)) if self.built is not None else []),
         }
 
     def __str__(self) -> str:
@@ -227,7 +240,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         _uncacheable(stats)
         # what recording registered before the error (`Part._partial`)
         return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
-                                        tree=part_tree(part, profile), profile=profile))
+                                        tree=part_tree(part, profile), profile=profile), part)
 
     # Lints and checks fail separately: an error in one keeps the other.
     diagnostics: list[Diagnostic] = []
@@ -255,7 +268,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
                                     tree=part_tree(part, profile, evaluated_placements(built),
                                                    removed_volumes(built), meeting_records(built),
                                                    _load_angles(built)),
-                                    profile=profile))
+                                    profile=profile), part)
 
 
 def _load_angles(built) -> dict | None:
@@ -269,13 +282,19 @@ def _load_angles(built) -> dict | None:
         return None
 
 
-def _with_guides(result: BuildResult) -> BuildResult:
+def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     """Set `result.guides` from its tree (`aicad.guides.pointers`, which
     never raises) and add a `bad-guide` warning for each guide file or
     directory that could not be read: its path, and the fault. A broken
     guide never breaks a build reply. Likewise `result.skills`, from the
     tree and the build's diagnostic codes (`aicad.skills.pointers`), with a
-    `bad-skill` warning for each skill that does not load (M2d)."""
+    `bad-skill` warning for each skill that does not load (M2d). And
+    `result.cards`, the cards `part`'s tree follows, and, for a build that
+    evaluated, the `card-available` hints, before the skills read the codes
+    (M2e Task 4)."""
+    result.cards = card_entries(_followed(part))
+    if result.built is not None:
+        result.diagnostics += _card_hints(result.tree)
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
     found, skill_problems = _skills.pointers(result.tree, codes)
@@ -284,6 +303,147 @@ def _with_guides(result: BuildResult) -> BuildResult:
     result.diagnostics += [Diagnostic(WARNING, "bad-skill", err.path or "skills", err.message)
                            for err in skill_problems]
     return result
+
+
+# --- spec cards (M2e Task 4) -------------------------------------------------------------------
+
+
+def _followed(part: Part) -> list[tuple[str, object]]:
+    """`(part path, Follows)` for every `follows()` of the recorded parts, in
+    tree order (as the tree lists them: a part whose `build()` failed has
+    none, its partial children theirs)."""
+    out = [(part.path, f) for f in part.__dict__.get("_follows", ())] if part.__dict__.get("_recorded") else []
+    partial = part.__dict__.get("_partial")
+    children = part.__dict__.get("_children", {}) if part._recorded or partial is None else partial[1]
+    for child in children.values():
+        out += _followed(child)
+    return out
+
+
+def card_entries(followed: list[tuple[str, object]]) -> list[dict]:
+    """The reply's `"cards"`: a card per followed card, sorted by name,
+    `{"name", "specs": [str(spec)], "why": ["follows on <path>"], "checks":
+    [{"id", "text", "source"}]}`, `checks` its followed specs' conventions,
+    each id once."""
+    cards: dict[str, dict] = {}
+    for path, follows in followed:
+        spec = follows.spec
+        entry = cards.setdefault(spec.card, {"name": spec.card, "specs": [], "why": [], "checks": []})
+        for key, value in (("specs", str(spec)), ("why", f"follows on {path}")):
+            if value not in entry[key]:
+                entry[key].append(value)
+        seen = {c["id"] for c in entry["checks"]}
+        entry["checks"] += [{"id": c.id, "text": c.text, "source": str(c.source)} for c in spec.conventions
+                            if c.id not in seen]
+    return [cards[name] for name in sorted(cards)]
+
+
+def _card_hints(tree: dict | None) -> list[Diagnostic]:
+    """The `card-available` hints (`_card_available`), or none when they
+    cannot be read: a hint never breaks a build."""
+    try:
+        return _card_available(tree)
+    except Exception:  # builtin-ok: the hint is advice, never a fault of the build
+        return []
+
+
+def _card_available(tree: dict | None) -> list[Diagnostic]:
+    """An info `card-available` per card whose keyword the build's part
+    files name, in a docstring, comment or string constant (`tokenize`: code
+    identifiers never match), as a whole word and in any case, when no
+    node's `follows` names that card. The files are those the tree's
+    sources name (the root part's module, the project modules its parts and
+    features come from), the user's only. Keywords shorter than 3
+    characters and a card module's `WEAK_KEYWORDS` (generic words) do not
+    count. Its path is the root part, its source the first place a keyword
+    appears. It reads only the files' text, never the model."""
+    import importlib
+
+    from aicad.cards import card_index
+    from aicad.profile import find_root
+    from aicad.replies import spec_call
+
+    cards = card_index()
+    if tree is None or not cards:
+        return []
+    followed = {f.get("card") for node in _tree_nodes(tree) for f in node.get("follows", ())}
+    segments = [s for file in _source_files(tree) for s in _text_segments(file)]
+    out = []
+    for card in cards:
+        if card.name in followed:
+            continue
+        module = importlib.import_module(card.module)
+        weak = {w.lower() for w in getattr(module, "WEAK_KEYWORDS", ())}
+        found = _first_keyword([k for k in card.keywords if len(k) >= 3 and k.lower() not in weak], segments)
+        if found is None:
+            continue
+        file, line, named = found
+        source = f"{file}:{line}"
+        out.append(Diagnostic(
+            INFO, "card-available", tree["path"],
+            f"{_display_source(source, find_root(file))} names {named}: aicad has the card '{card.name}' (aicad card "
+            f"{card.name}); follow it with self.follows({spec_call(card)}, ...) so the build checks it",
+            source=source,
+        ))
+    return out
+
+
+def _tree_nodes(node: dict):
+    yield node
+    for child in node.get("children", ()):
+        yield from _tree_nodes(child)
+
+
+def _source_files(tree: dict) -> list[str]:
+    """The user's files the tree's sources name (any `"source": "file:LINE"`
+    in it, the root part's first), each once."""
+    files: dict[str, None] = {}
+
+    def walk(value) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == "source" and isinstance(item, str):
+                    file, sep, line = item.rpartition(":")
+                    if sep and line.isdigit() and _kind(file) == "user" and os.path.isfile(file):
+                        files.setdefault(file)
+                else:
+                    walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+
+    walk(tree)
+    return list(files)
+
+
+# the tokens whose text is prose: docstrings and other strings, comments, and the text of f- and t-strings
+_PROSE = {tokenize.STRING, tokenize.COMMENT} | {getattr(tokenize, name) for name in (
+    "FSTRING_MIDDLE", "TSTRING_MIDDLE") if hasattr(tokenize, name)}
+
+
+def _text_segments(file: str) -> list[tuple[str, int, str]]:
+    """`(file, line, text)` of each string or comment token of `file`, in order; none when it does not read."""
+    try:
+        with tokenize.open(file) as stream:
+            return [(file, token.start[0], token.string) for token in tokenize.generate_tokens(stream.readline)
+                    if token.type in _PROSE]
+    except (OSError, SyntaxError, UnicodeDecodeError, tokenize.TokenError):
+        return []
+
+
+def _first_keyword(keywords: list[str], segments) -> tuple[str, int, str] | None:
+    """`(file, line, the words as written)` of the first place any of
+    `keywords` appears as a whole word (any case; a space in a keyword
+    matches any run of whitespace), the longest keyword at a place; None
+    when none does."""
+    patterns = [re.compile(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in k.split()) + r"(?!\w)", re.IGNORECASE)
+                for k in keywords if k.split()]
+    for file, line, text in segments:
+        hits = [m for m in (p.search(text) for p in patterns) if m is not None]
+        if hits:
+            first = min(hits, key=lambda m: (m.start(), -len(m.group())))
+            return file, line + text.count("\n", 0, first.start()), " ".join(first.group().split())
+    return None
 
 
 def _deprecations(part: Part) -> list[Diagnostic]:

@@ -10,8 +10,13 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
   "failed_checks"}`), and `build_status`, the one-line status the MCP text
   starts with when the build is not ok; `skills_lines`, the block the
   build's text ends with: the skills it points to and their Check items
-  (M2d); `guides_line`, the line it ended with when it pointed to design
-  guides (M2c, deprecated: no longer printed);
+  (M2d); `cards_lines`, the block after it: the cards the build follows
+  and their conventions as Check items (M2e); `guides_line`, the line it
+  ended with when it pointed to design guides (M2c, deprecated: no longer
+  printed);
+- the spec cards (M2e): `card_index_text` and `card_text`, the text of
+  `aicad card [NAME]` and of `aicad://cards[/NAME]`, and `card_data`, the
+  card as data (`--json`);
 - `compare_files`, the lines naming what `compare` wrote;
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
@@ -427,8 +432,12 @@ CUSTOM_HARDWARE = [
 
 
 def catalog_text(out: dict) -> list[str]:
+    """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card; no item
+    and no card: how to declare your own bolt or insert."""
+    cards = ["cards: " + ", ".join(f"{c['name']} (aicad card {c['name']})" for c in out["cards"])] \
+        if out.get("cards") else []
     if not out["items"]:
-        return [f"no catalog item matches {out['query']!r}", *CUSTOM_HARDWARE]
+        return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
     lines = []
     for item in out["items"]:
         flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
@@ -449,7 +458,169 @@ def catalog_text(out: dict) -> list[str]:
                      "a part read its own project's: run aicad catalog in that project, or give --root")
     if any(item["kind"] in ("bolt", "insert") for item in out["items"]):
         lines += CUSTOM_HARDWARE
-    return lines
+    return lines + cards
+
+
+# --- spec cards (M2e Task 4) --------------------------------------------------------------------------
+
+
+def card_entry(card) -> dict:
+    """A card's index entry: `{"name", "title", "keywords", "summary"}`."""
+    return {"name": card.name, "title": card.title, "keywords": list(card.keywords), "summary": card.summary}
+
+
+def card_index_text() -> str:
+    """The cards' index (`aicad card`, `aicad://cards`): a line per card, its name, title and keywords, sorted by
+    name; no trailing newline. Raises a `CardError` for a card module that does not load."""
+    from aicad.cards import card_index
+
+    cards = card_index()
+    lines = ["aicad cards: aicad card NAME prints one (MCP: aicad://cards/NAME)", ""]
+    lines += [f"{c.name}  {c.title}  keywords: {', '.join(c.keywords)}" for c in cards] or ["no cards yet"]
+    return "\n".join(lines)
+
+
+def _spec_class(constructor):
+    """The `Spec` class a spec constructor makes: itself when it is one, else its return annotation; None when
+    neither says."""
+    import typing
+
+    from aicad.cards import Spec
+
+    if isinstance(constructor, type):
+        return constructor if issubclass(constructor, Spec) else None
+    try:
+        made = typing.get_type_hints(constructor).get("return")
+    except Exception:  # builtin-ok: an annotation that does not resolve says nothing
+        made = None
+    return made if isinstance(made, type) and issubclass(made, Spec) else None
+
+
+def _signature(name: str, constructor) -> str:
+    import inspect
+
+    try:
+        signature = inspect.signature(constructor)
+    except (TypeError, ValueError):
+        return f"{name}(...)"
+    text = str(signature)
+    made = _spec_class(constructor)
+    if made is not None and " -> " in text:  # the class by its name, not its dotted path
+        text = text.rpartition(" -> ")[0] + f" -> {made.__name__}"
+    return f"{name}{text}"
+
+
+def _value_entry(name: str, value) -> dict:
+    from aicad.errors import _plain
+
+    return {"name": name, "value": _plain(value), "source": str(value.source), "kind": value.source.kind,
+            "typical": value.typical, "tolerance": [_plain(t) for t in value.tolerance] if value.tolerance else None}
+
+
+def _grouped(names, module, examples) -> list[tuple[str, object, list]]:
+    """`(name, constructor, examples)` for each spec constructor: an example goes to the first constructor whose
+    spec class it is an instance of; the rest go to the first constructor whose class is not known (annotate a
+    constructor's return so its examples sort under it)."""
+    constructors = [(name, getattr(module, name, None)) for name in names]
+    classes = [_spec_class(c) if c is not None else None for _, c in constructors]
+    groups = [[] for _ in constructors]
+    for example in examples:
+        owner = next((i for i, made in enumerate(classes) if made is not None and isinstance(example, made)),
+                     next((i for i, made in enumerate(classes) if made is None), None))
+        if owner is not None:
+            groups[owner].append(example)
+    return [(name, c, group) for (name, c), group in zip(constructors, groups)]
+
+
+def spec_call(card) -> str:
+    """How a part file names the card's first example spec, for a `follows()` line: `<module>.<constructor>(...)`
+    (`vesa.MIS_D(...)`), the constructor its first `EXAMPLES` entry sorts under (an `EXAMPLES` dict: its first
+    key), else the card's first spec constructor."""
+    import importlib
+
+    module = importlib.import_module(card.module)
+    short = card.module.rpartition(".")[2]
+    examples = getattr(module, "EXAMPLES", ())
+    if isinstance(examples, dict):
+        return f"{short}.{next(iter(examples), card.specs[0] if card.specs else '')}"
+    first = next(iter(examples), None)
+    for name, _, group in _grouped(card.specs, module, examples):
+        if any(e is first for e in group):
+            return f"{short}.{name}(...)"
+    return f"{short}.{card.specs[0]}(...)"
+
+
+def card_data(card) -> dict:
+    """A card as data (`aicad card NAME --json`): its index entry and `module`, then `specs`, one per spec
+    constructor: `{"name", "signature", "doc", "follow", "examples": [{"spec", "values": [{"name", "value",
+    "source", "kind", "typical", "tolerance"}]}], "roles": [{"name", "kind", "doc", "optional"}], "rules": [{"id",
+    "text", "source", "needs"}], "conventions": [{"id", "text", "source"}]}`. The roles, rules and conventions are
+    those of its examples' spec classes (and its annotated one), each once."""
+    import importlib
+
+    module = importlib.import_module(card.module)
+    short = card.module.rpartition(".")[2]
+    specs = []
+    for name, constructor, examples in _grouped(card.specs, module, getattr(module, "EXAMPLES", ())):
+        classes = list(dict.fromkeys([type(e) for e in examples] + [c for c in [_spec_class(constructor)] if c]))
+        roles, rules, conventions = {}, {}, {}
+        for cls in classes:  # each once, the first class's wins
+            for r in cls.roles:
+                roles.setdefault(r.name, r)
+            for r in cls.rules:
+                rules.setdefault(r.id, r)
+            for c in cls.conventions:
+                conventions.setdefault(c.id, c)
+        bound = ", ".join(f"{r.name}=<{r.kind}{', optional' if r.optional else ''}>" for r in roles.values())
+        doc = (getattr(constructor, "__doc__", None) or "").strip().split("\n")[0]
+        specs.append({
+            "name": name, "signature": _signature(name, constructor) if constructor else f"{name}(...)", "doc": doc,
+            "follow": f"self.follows({short}.{name}(...)" + (f", {bound})" if bound else ")"),
+            "examples": [{"spec": str(e), "values": [_value_entry(k, v) for k, v in e.values().items()]}
+                         for e in examples],
+            "roles": [{"name": r.name, "kind": r.kind, "doc": r.doc, "optional": r.optional} for r in roles.values()],
+            "rules": [{"id": r.id, "text": r.text, "source": str(r.source), "needs": list(r.needs)}
+                      for r in rules.values()],
+            "conventions": [{"id": c.id, "text": c.text, "source": str(c.source)} for c in conventions.values()],
+        })
+    return {**card_entry(card), "module": card.module, "specs": specs}
+
+
+def _value_text(value: dict) -> str:
+    text = f"{value['name']} = {fmt(value['value'])}"
+    if value["tolerance"]:
+        text += f" (tolerance {' to '.join(fmt(t) for t in value['tolerance'])})"
+    if value["typical"]:
+        text += " typical"
+    return f"{text}  ({value['source']})"
+
+
+def card_text(card) -> str:
+    """A card (`aicad card NAME`, `aicad://cards/NAME`): its title, summary, keywords and module, then each spec
+    constructor's signature, how to follow it, its examples' values with their sources, its roles, rules and
+    conventions; no trailing newline."""
+    data = card_data(card)
+    short = data["module"].rpartition(".")[2]
+    lines = [f"{data['name']}: {data['title']}", data["summary"], f"keywords: {', '.join(data['keywords'])}",
+             f"module: {data['module']} (from aicad.cards import {short})"]
+    for spec in data["specs"]:
+        lines += ["", f"spec {spec['signature']}"]
+        lines += [f"  {spec['doc']}"] if spec["doc"] else []
+        lines.append(f"  follow: {spec['follow']}")
+        for example in spec["examples"]:
+            lines.append(f"  example {example['spec']}")
+            lines += [f"    {_value_text(v)}" for v in example["values"]]
+        if spec["roles"]:
+            lines.append("  roles:")
+            lines += [f"    {r['name']}  {r['kind']}  {r['doc']}" + (" (optional)" if r["optional"] else "")
+                      for r in spec["roles"]]
+        if spec["rules"]:
+            lines.append("  rules:")
+            lines += [f"    {r['id']}: {r['text']}  ({r['source']})" for r in spec["rules"]]
+        if spec["conventions"]:
+            lines.append("  conventions:")
+            lines += [f"    {c['id']}: {c['text']}  ({c['source']})" for c in spec["conventions"]]
+    return "\n".join(lines)
 
 
 def legend_text(legend: list[str]) -> list[str]:
@@ -570,6 +741,23 @@ def skills_lines(skills: list[dict]) -> list[str]:
     for s in skills:
         lines.append(f"check {s['name']} ({'; '.join(s['why'])}):")
         lines += [f"  [ ] {c['id']}: {c['text']}" for c in s["checks"]]
+    return lines
+
+
+def cards_lines(cards: list[dict]) -> list[str]:
+    """The block after the skills block (M2e Task 4), from a build reply's `"cards"`: a line naming the cards the
+    build follows and how to read one, then each card's conventions as Check items, with their sources, under a line
+    naming its specs and why; `[]` when the build follows none.
+
+        cards: vesa (aicad card NAME, aicad://cards/NAME)
+        check vesa MIS-D 100 (follows on bracket):
+          [ ] pad-only: The bracket touches the display only on the pad. (VESA FDMI, the mounting pad)"""
+    if not cards:
+        return []
+    lines = [f"cards: {', '.join(c['name'] for c in cards)} (aicad card NAME, aicad://cards/NAME)"]
+    for c in cards:
+        lines.append(f"check {', '.join(c['specs'])} ({'; '.join(c['why'])}):")
+        lines += [f"  [ ] {item['id']}: {item['text']} ({item['source']})" for item in c["checks"]]
     return lines
 
 

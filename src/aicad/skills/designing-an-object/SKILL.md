@@ -9,7 +9,8 @@ The workflow for every design. Other skills say how one kind of thing is
 conventionally made; this one says how to get from a request to a model a
 maker would recognise, and how to show it holds. Read it first, then the
 skills your build lists, and `working-to-a-standard` for a part made to a
-published standard (no build can tell, so none lists it).
+published standard (a build lists it once a part follows a spec card or
+names one; otherwise read it by name).
 
 ## Check
 

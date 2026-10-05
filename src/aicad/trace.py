@@ -22,9 +22,10 @@ ENV = "AICAD_TRACE"
 FORMAT = 1
 RECORD_KEYS = ("trace", "time", "surface", "command", "target", "root", "overrides", "ok", "exit", "error",
                "diagnostics", "checks", "skills", "source_hash", "duration_ms")
-# what is traced: the commands (and MCP tools) that build, catalog lookups and skill reads
+# what is traced: the commands (and MCP tools) that build, catalog lookups, skill reads and card reads (M2e: the
+# target is the card's name, `""` for the index)
 TRACED = frozenset({"build", "inspect", "measure", "query", "render", "export", "compare", "catalog", "test",
-                    "skill"})
+                    "skill", "card"})
 BUILDING = frozenset({"build", "inspect", "measure", "query", "render", "export"})
 
 
@@ -103,7 +104,7 @@ def exit_code(command: str, result: dict | None, out: dict | None) -> int:
         return 0 if out.get("ok") else 1
     if command == "compare":
         return 0 if error is None else (2 if error.get("code") == "bad-request" else 1)
-    if command in ("catalog", "skill"):
+    if command in ("catalog", "skill", "card"):
         return 1 if error else 0
     built = bool(result and result.get("ok"))
     if command == "build":

@@ -27,7 +27,8 @@ flat)`:
 | `query` | `selector`, `render?`, `view?`, `size?` | `aicad.kernel.query.query`, `png` base64 |
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
-| `catalog` | `query`, `root?` | `{"query", "items": [...]}` |
+| `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
+| `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}`, or `{"card": ...}` (`replies.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
@@ -384,8 +385,23 @@ def _catalog(params, cache) -> dict:
     fits = {"from": str(toml) if toml.is_file() else "defaults",
             **{mode: _plain(value) for mode, value in profile.fits.items()},
             "custom": profile.fits != Profile().fits}
+    from aicad.cards import find_cards
+
+    # M2e Task 4: the spec cards whose name, title or keywords match, so a lookup by a standard's name finds its card
+    cards = [{"name": c.name, "title": c.title} for c in find_cards(params["query"])]
     return {"query": params["query"], "items": [catalog_item(item, profile) for item in lookup(params["query"])],
-            "fits": fits}
+            "fits": fits, "cards": cards}
+
+
+def _card(params, cache) -> dict:
+    """`aicad card` (M2e Task 4): `{"cards": [entry]}`, the index (`replies.card_entry`), or with `name`,
+    `{"card": ...}` (`replies.card_data`). A name no card has is `unknown-card`, naming the close matches."""
+    from aicad.cards import card_index, get_card
+    from aicad.replies import card_data, card_entry
+
+    if params["name"] is None:
+        return {"cards": [card_entry(c) for c in card_index()]}
+    return {"card": card_data(get_card(params["name"]))}
 
 
 def _test(params, cache) -> dict:
@@ -612,6 +628,7 @@ ACTIONS: dict[str, Action] = {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
+    "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),
     "compare": Action(_compare, {
         "options": Param(lambda v: isinstance(v, list), "list (of {\"name\", \"file\", \"overrides\"})",
                          required=True),

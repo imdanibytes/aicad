@@ -10,7 +10,9 @@
     aicad compare FILE [FILE ...] [--option "NAME FILE [-o K=V ...]"]
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
-    aicad catalog QUERY                       hardware dimensions and hole sizes
+    aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
+    aicad card    [NAME]                      the spec cards' index, or a card: its specs, values with
+                                              sources, roles, rules and conventions (M2e)
     aicad test    [DIR]                       every parts/*.py main part, a line each
     aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, or every lint (what it measures,
@@ -43,7 +45,10 @@ temporary directory; their absolute paths are printed.
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
 aicad://skills/NAME)`, then each matched skill's Check items under a line
 saying why it applies (`"skills"` in the JSON). No other command prints
-it; `aicad test --json` carries `"skills"` in each part's reply. The M2c
+it; `aicad test --json` carries `"skills"` in each part's reply. After it
+comes the cards block (`replies.cards_lines`, M2e): `cards: <name>, ...
+(aicad card NAME, aicad://cards/NAME)`, then each followed card's
+conventions as Check items (`"cards"` in the JSON). The M2c
 `guides:` line is no longer printed (`"guides"` stays in the JSON,
 deprecated), and `aicad guide` notes its deprecation on stderr.
 
@@ -73,10 +78,12 @@ unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unli
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
 <message>`), or the build hit its time limit, or `aicad guide` or `aicad
-skill` meets a guide or skill that does not load; 2 for a usage error
+skill` meets a guide or skill that does not load, or `aicad card` a card
+module that does not; 2 for a usage error
 (argparse's own, a bad `--timeout` or `AICAD_TIMEOUT`, a missing `mcp`
-extra, `aicad guide` of a name no guide has, or `aicad skill` of a skill,
-resource or example that does not exist). A build that crashes natively (a signal) prints a
+extra, `aicad guide` of a name no guide has, `aicad skill` of a skill,
+resource or example that does not exist, or `aicad card` of a name no card
+has: `unknown-card`, naming the close matches). A build that crashes natively (a signal) prints a
 `kernel-crash` error, as the MCP server reports its worker's crash, and
 exits with the crash's own status: 128 + the signal's number, or on macOS
 (where the crash is made quiet) the signal's number itself, 11 for SIGSEGV.
@@ -93,9 +100,9 @@ from pathlib import Path
 from aicad import trace
 from aicad.actions import ACTIONS, run, validate
 from aicad.client import WorkerError
-from aicad.replies import (build_summary, catalog_text, compare_files, error_text, export_text, inspect_text,
-                           legend_text, measure_text, part_path, query_text, render_file, short_tree, skills_lines,
-                           test_dir, test_text, write_png)
+from aicad.replies import (build_summary, card_index_text, card_text, cards_lines, catalog_text, compare_files,
+                           error_text, export_text, inspect_text, legend_text, measure_text, part_path, query_text,
+                           render_file, short_tree, skills_lines, test_dir, test_text, write_png)
 from aicad.replies import parse_section as _parse_section
 from aicad.replies import section_error
 from aicad.supervise import ENV as TIMEOUT_ENV
@@ -221,6 +228,8 @@ def _trace_call(args):
             target = args.query
         elif command == "skill":
             target = trace.skill_target(args.name, args.file, args.example)
+        elif command == "card":
+            target = args.name or ""
         else:
             target = getattr(args, "target", "")
         return trace.start("cli", command, target, dict(getattr(args, "override", None) or ()))
@@ -260,7 +269,9 @@ def cmd_build(args) -> int:
     else:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root))
-        _print(skills_lines(result.to_dict()["skills"]))
+        reply = result.to_dict()
+        _print(skills_lines(reply["skills"]))
+        _print(cards_lines(reply["cards"]))
     return 0 if result.ok else 1
 
 
@@ -352,6 +363,26 @@ def cmd_catalog(args) -> int:
     else:
         _print(error_text(out["error"]) if "error" in out else catalog_text(out))
     return 1 if "error" in out else 0
+
+
+def cmd_card(args) -> int:
+    """The spec cards (M2e Task 4): the index, or the card NAME; `--json`
+    their data. A name no card has is bad usage (2), its message naming the
+    close matches; a card module that does not load is 1."""
+    out = run(ACTIONS["card"], {"name": args.name}, None)
+    _attach(args, out=out)
+    error = out.get("error")
+    if args.json:
+        _print_json(out)
+    elif error is not None:
+        print(f"aicad card: {error['message']}", file=sys.stderr)
+    else:
+        from aicad.cards import get_card
+
+        print(card_text(get_card(args.name)) if args.name else card_index_text())
+    if error is not None:
+        return 2 if error["code"] == "unknown-card" else 1
+    return 0
 
 
 def cmd_test(args) -> int:
@@ -596,6 +627,11 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("catalog", cmd_catalog, "hardware dimensions and hole sizes, e.g. M3, 608", [output])
     cmd.add_argument("query")
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
+
+    cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "
+              "values and their sources, roles, rules and conventions; follow one with self.follows(spec, ...)",
+              [output])
+    cmd.add_argument("name", nargs="?", help="a card's name (aicad card lists them)")
 
     cmd = add("test", cmd_test, "build every parts/*.py main part (CI: exits 1 on any failure; --timeout "
               "bounds each part file)", [output, limit])

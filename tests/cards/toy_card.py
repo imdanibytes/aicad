@@ -1,0 +1,56 @@
+"""A toy card module for the card tests (M2e Task 4), shaped as a real card module: `register_card`, `Source`
+constants, a spec with roles, a rule and conventions, a spec constructor, `EXAMPLES` and `WEAK_KEYWORDS`.
+
+Loaded as `aicad.cards.toy` by the `toy` fixture (`tests/cards/conftest.py`), never imported by its own name."""
+from dataclasses import dataclass
+from typing import ClassVar
+
+from aicad.cards import Card, Convention, Role, Source, Sourced, Spec, at_most, register_card, rule, sourced
+from aicad.core.units import mm
+
+TOY_PAD = Source("Toy standard", "table 1, the pad", "standard")
+TOY_PATTERN = Source("Toy standard", "figure 2, the pattern", "standard")
+TOY_MAKER = Source("Toyco plate drawing", "sheet 1", "maker", url="https://example.com/toy.pdf")
+
+register_card(Card(
+    name="toy",
+    title="Toy plates",
+    summary="A toy standard for aicad's tests: a square hole pattern on a pad.",
+    keywords=("TOY", "TOY 100", "TP", "plate"),
+    specs=("Plate",),
+    module="aicad.cards.toy",
+))
+
+WEAK_KEYWORDS = ("plate",)  # a generic word: it only counts next to a strong keyword
+
+
+@rule("pad-size", "the pad is at most its limit wide", source=TOY_PAD, needs=("pad",))
+def pad_size(m, spec):
+    return at_most(m.extent("pad")[0], spec.pad_max)
+
+
+@dataclass(frozen=True)
+class PlateSpec(Spec):
+    card: ClassVar[str] = "toy"
+    roles: ClassVar[tuple[Role, ...]] = (
+        Role("pad", "face", "the face the pattern sits on"),
+        Role("holes", "pattern", "the four mounting holes"),
+        Role("body", "part", "the part as a whole", optional=True),
+    )
+    rules: ClassVar[tuple] = (pad_size,)
+    conventions: ClassVar[tuple[Convention, ...]] = (
+        Convention("stops", "a stop at each end of the pad", TOY_MAKER),
+        Convention("face-down", "the pad prints face down", TOY_MAKER),
+    )
+
+    pitch: Sourced = sourced(100 * mm, TOY_PATTERN)
+    pad_max: Sourced = sourced(115 * mm, TOY_PAD)
+
+
+def Plate(size: int = 100) -> PlateSpec:
+    """The TOY plate of `size` (75 or 100): its pattern pitch and pad limit."""
+    return PlateSpec(f"T {size}", pitch=sourced(size * mm, TOY_PATTERN),
+                     pad_max=sourced((size + 15) * mm, TOY_PAD))
+
+
+EXAMPLES = (Plate(100), Plate(75))

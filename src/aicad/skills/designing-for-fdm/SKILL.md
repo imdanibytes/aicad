@@ -92,4 +92,4 @@ More in `resources/sounds-like.md`.
 - `resources/numbers.md`: the rules of thumb, with sources.
 - `resources/sounds-like.md`: a user's words about a print, and the rule they point to.
 - `example/`: a phone stand printed on its side, with a teardrop cable hole.
-- `working-to-a-standard` (read it by name): a part made to a published standard.
+- `working-to-a-standard` (listed once a part follows a spec card or names one; otherwise read it by name): a part made to a published standard.

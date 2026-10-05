@@ -12,7 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
-from aicad.core.part import Joint, Part, Port, _example, moved_child
+from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child
 from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
@@ -201,6 +201,13 @@ def _node_code(node, counts: dict) -> str:
     return node.code(counts)
 
 
+def follows_record(follows: Follows) -> dict:
+    """The §4.3 record of a `follows()` (M2e Task 2): `{"card", "spec", "roles", "source"}`, `roles` mapping each
+    bound role to the path of what it is bound to."""
+    return {"card": follows.spec.card, "spec": str(follows.spec),
+            "roles": {role: str(value) for role, value in follows.roles.items()}, "source": follows.source}
+
+
 def part_tree(part: Part, profile: Profile | None = None, placements: dict | None = None,
               removed: dict | None = None, meetings: dict | None = None, load_angles: dict | None = None) -> dict:
     """`{path, class, source, params, process, material, ports, features,
@@ -280,6 +287,9 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     instance = part.__dict__.get("_pattern")
     if instance is not None:
         out["pattern"], out["index"] = instance[0].path, instance[1]
+    follows = part.__dict__.get("_follows") if part.__dict__.get("_recorded") else None
+    if follows:  # M2e Task 2: only when the part follows a spec, so earlier replies are unchanged
+        out["follows"] = [follows_record(f) for f in follows]
     if incomplete:
         out["incomplete"] = True
     return out

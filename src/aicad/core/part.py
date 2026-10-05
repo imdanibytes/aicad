@@ -2,12 +2,14 @@
 annotated class attributes; features and child parts are registered by
 assigning them to `self.<name>` inside `build()`, in timeline order."""
 import dataclasses
+import difflib
 import inspect
 import re
 import sys
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
@@ -19,6 +21,9 @@ from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, v
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
 from aicad.errors import UnknownRoleError, caller_source
 from aicad.profile import active_profile, recording_reads
+
+if TYPE_CHECKING:
+    from aicad.cards import Role, Spec
 
 
 class ParamError(ModelError):
@@ -354,6 +359,7 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
+        object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         # The kit calls (`aicad.kits`) an Assembly's build() assigned, as
         # `aicad.core.boolean.KitCall`s, in order (M2d Task 2).
@@ -785,6 +791,7 @@ class Part(Node):
         object.__setattr__(self, "_allows", {})
         object.__setattr__(self, "_allow_sources", {})
         object.__setattr__(self, "_scoped_allows", [])
+        object.__setattr__(self, "_follows", [])
         object.__setattr__(self, "_recorded", False)
         object.__setattr__(self, "_data_deps", [])
         object.__setattr__(self, "_deprecations", [])
@@ -1214,6 +1221,91 @@ class Part(Node):
             path=self.path, code="bad-allow", source=source,
         )
 
+    def follows(self, spec: "Spec", **roles: object) -> "Follows":
+        """Inside `build()`: state that this part follows the spec card `spec` (M2e), binding the card's roles to
+        this part's things: `self.follows(vesa.mis_d(100), mount=self.holes, plate=self.back)`. A role takes what
+        its kind says: `face` a face ref or a face port, `pattern` a `Holes` feature (or one hole of it) or a
+        hole-pattern port, `feature` a feature or one pattern instance, `part` a part (this one, or an
+        assembly's child). A part binds only its own features, faces and ports; an assembly binds its own ports,
+        a direct child's ports, or the child itself. Every required role must be bound; `follows()` may be
+        called again for another spec. The build then checks the card's rules against what is bound (M2e).
+        Anything wrong is `bad-follows`, at this line."""
+        from aicad.cards import Spec  # cards imports core.units, never this module, but import lazily all the same
+
+        source = caller_source()
+
+        def bad(message: str) -> ModelError:
+            return ModelError(message, path=self.path, code="bad-follows", source=source)
+
+        if _recording.get() is not self:
+            raise bad("follows() can only be called inside build(), on the part being built (self.follows(spec, "
+                      "role=...)); a part states what it follows as it is recorded")
+        if not isinstance(spec, Spec):
+            raise bad(f"follows() takes a Spec, a card's spec such as vesa.mis_d(100), as its first argument, got "
+                      f"{_what(spec)}; the cards are listed by `aicad card`")
+        by_name = {role.name: role for role in spec.roles}
+        for name, value in roles.items():
+            role = by_name.get(name)
+            if role is None:
+                close = difflib.get_close_matches(name, list(by_name), n=3, cutoff=0.5)
+                hint = f"; did you mean {', '.join(repr(c) for c in close)}?" if close else ""
+                raise bad(f"{spec} has no role '{name}'{hint} (roles: {', '.join(by_name) or 'none'})")
+            self._check_follows_binding(spec, role, value, bad)
+        missing = [role for role in spec.roles if not role.optional and role.name not in roles]
+        if missing:
+            listed = "; ".join(f"'{r.name}' ({r.doc})" for r in missing)
+            raise bad(f"{spec}: required role(s) not bound: {listed}; bind them, as in self.follows(spec, "
+                      f"{missing[0].name}=...)")
+        ordered = {role.name: roles[role.name] for role in spec.roles if role.name in roles}
+        record = Follows(spec, ordered, source)
+        self._follows.append(record)
+        return record
+
+    def _check_follows_binding(self, spec: "Spec", role: "Role", value: object, bad: Callable) -> None:
+        """`value` for `role` of `spec`: the right kind of thing, and this part's to bind: `bad-follows` otherwise."""
+        from aicad.core.features import Holes  # features imports this module
+
+        name, kind = role.name, role.kind
+        if kind == "face":
+            ok = isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face")
+            wants = "a face (self.base.top) or a face port"
+        elif kind == "pattern":
+            ok = (isinstance(value, Holes) or (isinstance(value, FeatureInstance) and isinstance(value.feature, Holes))
+                  or (isinstance(value, Port) and value.kind == "pattern"))
+            wants = "a Holes feature (or one hole of the pattern, self.holes[1]) or a hole-pattern port"
+        elif kind == "feature":
+            ok = isinstance(value, (Feature, FeatureInstance))
+            wants = "a feature (self.rib) or one instance of a feature pattern"
+        else:
+            ok = isinstance(value, Part)
+            wants = "a part: this one, or a child of this assembly"
+        if not ok:
+            raise bad(f"{spec}: role '{name}' ({role.doc}) is a {kind} role and takes {wants}, got {_what(value)}")
+        if isinstance(value, Part):
+            if value is self or value._owner is self:
+                return
+            raise bad(f"{spec}: role '{name}' got {_what(value)} ({value.path}), which is neither {self.path} nor "
+                      f"one of its children; a part role takes this part or a direct child")
+        owner = value.owner if isinstance(value, Port) else _allow_owner(value)
+        if owner is None:
+            raise bad(f"{spec}: role '{name}' got {_what(value)}, which no part owns yet; assign it to self.<name> "
+                      f"first")
+        if owner is self:
+            return
+        if isinstance(value, Port) and isinstance(self, Assembly) and owner._owner is self:
+            return  # an assembly binds its direct children's ports
+        ports = ", ".join(owner.ports) or "none"
+        what = (f"; bind one of its ports ({ports}), or the child itself for a part role" if
+                isinstance(self, Assembly) and owner._owner is self else
+                f"; a part binds only its own features, faces and ports: call follows() in the build() of the part "
+                f"that owns it ({owner.path})")
+        raise bad(f"{spec}: role '{name}' got {_what(value)}, which belongs to {owner.path}, not {self.path}{what}")
+
+    @property
+    def follows_records(self) -> list["Follows"]:
+        """Every `follows()` made in this part's `build()`, in order."""
+        return list(self.record()._follows)
+
     @property
     def scoped_allows(self) -> list["ScopedAllow"]:
         """Every `allow(..., on=...)` made in this part's `build()`, in order."""
@@ -1364,6 +1456,16 @@ def moved_child(part: "Part", port: Port) -> "Part | None":
             return None
         port = port.via
     return port.owner
+
+
+@dataclass(frozen=True)
+class Follows:
+    """One `follows(spec, **roles)` (M2e Task 2): the spec and what each of its roles is bound to (in the card's
+    order), and the line of the call."""
+
+    spec: "Spec"
+    roles: dict[str, object]
+    source: str | None = None
 
 
 @dataclass(frozen=True, eq=False)

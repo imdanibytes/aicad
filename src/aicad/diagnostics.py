@@ -65,6 +65,9 @@ STOPPING = frozenset({
     "not-a-child", "bad-feature-args", "needs-body", "missing-build", "bad-allow",
     "unassigned-feature", "timeline-order", "unsupported-feature", "foreign-reference", "bad-check-args",
     "not-a-check", "unsupported-check",
+    # `follows()` (M2e): outside build(), a spec that is not one, an unknown role, a value of the wrong kind or
+    # of another part, or a required role left unbound
+    "bad-follows",
     # bad arguments to `aicad.kernel.render.render` (a view, size, section or highlight)
     "bad-render-args",
     # a dotted path that names no part, feature, face or port (`aicad.paths.resolve`)

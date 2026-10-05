@@ -113,8 +113,8 @@ _WHY["kind"] = ("it is the node's kind, \"part\" or \"assembly\"", "variant")
 # ...): `self.params = ...` would shadow one and crash the build with a bare
 # TypeError (M2d Task 8 fix round 1), so no feature, child, attribute or
 # param may take them. A subclass still overrides `build` and `checks`.
-PART_METHODS = frozenset({"add", "allow", "build", "checks", "inputs_changed", "params", "port", "record",
-                          "recorded_under"})
+PART_METHODS = frozenset({"add", "allow", "build", "checks", "follows", "inputs_changed", "params", "port",
+                          "record", "recorded_under"})
 for _name in PART_METHODS:
     _WHY[_name] = (f"it is a method of every part, {_name}(), which aicad calls", f"my_{_name}")
 # `Assembly.cuts` (spec M2d §1) lists the assembly's `Cut`s; a `Part` may

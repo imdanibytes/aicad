@@ -481,6 +481,34 @@ def test_a_save_keeps_what_another_command_saved_meanwhile(runs, checkout, task_
     assert gating.entry("plate-2").state == "ran"  # and the holder sees it now
 
 
+def test_a_save_refuses_a_session_another_command_changed_meanwhile(runs, checkout, task_root):
+    """A `collect --force` made during a long `gate` of the same session (it resets the state and appends a
+    history record) is never written over: the gate's save of that session is refused, not applied."""
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    path = rd / "manifest.json"
+    runner.collect(manifest, rd, "plate-1", report="r", tokens=1, tool_uses=1, wall_ms=1)
+    gating = Manifest.load(path)  # what a long `gate` holds: plate-1 ran
+    other = Manifest.load(path)  # a `collect --force` of the same session, in another process meanwhile
+    runner.collect(other, rd, "plate-1", report="r2", tokens=2, tool_uses=1, wall_ms=1, force=True)
+    entry = gating.entry("plate-1")
+    entry.state, entry.gating = "gated", entry.gating + 1
+    with pytest.raises(HarnessError, match="plate-1.*changed"):
+        gating.save_session(path, entry)
+    disk = Manifest.load(path).entry("plate-1")
+    assert (disk.state, len(disk.history), disk.gating) == ("ran", 1, 0)
+
+
+def test_a_command_saves_its_own_session_again_and_again(runs, checkout, task_root):
+    manifest, rd = prepared_run(runs, checkout, task_root)
+    path = rd / "manifest.json"
+    held = Manifest.load(path)
+    runner.collect(held, rd, "plate-1", report="r", tokens=1, tool_uses=1, wall_ms=1)
+    runner.collect(held, rd, "plate-1", report="r2", tokens=1, tool_uses=1, wall_ms=1, force=True)
+    held.entry("plate-1").state = "gated"
+    held.save_session(path, held.entry("plate-1"))
+    assert Manifest.load(path).entry("plate-1").state == "gated"
+
+
 def test_concurrent_saves_from_threads_lose_nothing(runs, checkout, task_root):
     import threading
     manifest, rd = prepared_run(runs, checkout, task_root)

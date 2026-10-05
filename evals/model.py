@@ -34,6 +34,11 @@ def _locked(directory: Path):
         os.close(fd)
 
 
+def _mark(entry: "SessionEntry") -> tuple[str, int]:
+    """What another command's change to a session shows as: its state and how many history records it has."""
+    return entry.state, len(entry.history)
+
+
 class HarnessError(Exception):
     """A refusal of the harness: bad arguments, a run that is not in the state a command needs, a missing file.
     The command line prints its message and exits 1."""
@@ -88,9 +93,17 @@ class Manifest:
         data = {k: v for k, v in data.items() if k != "manifest"}
         try:
             sessions = [SessionEntry(**s) for s in data.pop("sessions")]
-            return Manifest(**data, sessions=sessions)
+            manifest = Manifest(**data, sessions=sessions)
         except (TypeError, KeyError) as error:
             raise HarnessError(f"{path}: the manifest is malformed ({error})") from None
+        manifest._seen_all()
+        return manifest
+
+    def _seen_all(self) -> None:
+        """Remember each session as this copy last read or wrote it (its state and its history's length), so
+        `save_session` can tell when another command changed it meanwhile. A plain attribute, not a field: it
+        is never written to the file."""
+        self._seen = {e.id: _mark(e) for e in self.sessions}
 
     def save(self, path: Path) -> None:
         """Write the whole manifest, atomically: a crash leaves the old file or the new, never half. For a new
@@ -99,6 +112,7 @@ class Manifest:
         path.parent.mkdir(parents=True, exist_ok=True)
         with _locked(path.parent):
             self._write(path)
+        self._seen_all()
 
     def _write(self, path: Path) -> None:
         body = {"manifest": MANIFEST_FORMAT, **asdict(self)}
@@ -121,16 +135,26 @@ class Manifest:
                 setattr(self, name, value)
             disk._write(path)
         self.sessions = [SessionEntry(**asdict(e)) for e in disk.sessions]
+        self._seen_all()
 
     def save_session(self, path: Path, entry: SessionEntry) -> None:
         """Save one session's change without reverting anyone else's: under a lock, reload the manifest from
         disk, put `entry` into it, write it back, and bring the other sessions in memory up to date. A `collect`
-        run during a long `gate` is kept, though `gate` holds an older copy."""
+        run during a long `gate` is kept, though `gate` holds an older copy. If another command changed this very
+        session meanwhile (a `collect --force` during its `gate`: a new state or a history record), the save is
+        refused, so neither change is lost silently."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        seen = getattr(self, "_seen", {})
         with _locked(path.parent):
             disk = Manifest.load(path) if path.exists() else self
             if disk is not self:
+                theirs = next((o for o in disk.sessions if o.id == entry.id), None)
+                if theirs is not None and entry.id in seen and _mark(theirs) != seen[entry.id]:
+                    raise HarnessError(
+                        f"session {entry.id} changed on disk since this command read it (state "
+                        f"{seen[entry.id][0]} -> {theirs.state}, {len(theirs.history)} history record(s)): "
+                        f"another command acted on it meanwhile; nothing was saved, run this one again")
                 mine = SessionEntry(**asdict(entry))
                 for i, other in enumerate(disk.sessions):
                     if other.id == entry.id:
@@ -147,6 +171,7 @@ class Manifest:
                                 held.scoring_round = other.scoring_round
                                 held.history = other.history
             disk._write(path)
+        self._seen = {**seen, **{h.id: _mark(h) for h in self.sessions}, entry.id: _mark(entry)}
 
     def entry(self, id: str) -> SessionEntry:
         for entry in self.sessions:

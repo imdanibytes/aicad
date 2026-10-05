@@ -178,7 +178,8 @@ def test_each_examples_build_lists_its_own_skill(built, name):
         # plate) neither follows a card nor gets a card-available hint, and its build does not list the skill. The
         # nema_motor card task must make that example follow the card (self.follows(nema_motor...)) and flip this
         # assertion to `name in listed` (then drop it from POINTED_TO's special case).
-        assert name not in listed, f"{name} is now listed by its own example: flip this tripwire ({listed})"
+        assert name not in listed, (f"{name} is now listed by its own example ({listed}): if by follows, "
+                                    "flip this tripwire; if by a card-available hint, check which card fired")
     else:
         assert name in listed, listed
 

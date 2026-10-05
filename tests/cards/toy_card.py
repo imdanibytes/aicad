@@ -1,5 +1,6 @@
 """A toy card module for the card tests (M2e Task 4), shaped as a real card module: `register_card`, `Source`
-constants, a spec with roles, a rule and conventions, a spec constructor, `EXAMPLES` and `WEAK_KEYWORDS`.
+constants, two specs (one with roles, a rule and conventions), a return-annotated spec constructor for each,
+`EXAMPLES` (interleaved, so each must sort under its own constructor) and `WEAK_KEYWORDS`.
 
 Loaded as `aicad.cards.toy` by the `toy` fixture (`tests/cards/conftest.py`), never imported by its own name."""
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ register_card(Card(
     title="Toy plates",
     summary="A toy standard for aicad's tests: a square hole pattern on a pad.",
     keywords=("TOY", "TOY 100", "TP", "plate"),
-    specs=("Plate",),
+    specs=("Plate", "Rail"),
     module="aicad.cards.toy",
 ))
 
@@ -53,4 +54,20 @@ def Plate(size: int = 100) -> PlateSpec:
                      pad_max=sourced((size + 15) * mm, TOY_PAD))
 
 
-EXAMPLES = (Plate(100), Plate(75))
+@dataclass(frozen=True)
+class RailSpec(Spec):
+    card: ClassVar[str] = "toy"
+    roles: ClassVar[tuple[Role, ...]] = (Role("rail", "part", "the rail the plates hang on"),)
+    conventions: ClassVar[tuple[Convention, ...]] = (
+        Convention("deburr", "the rail's cut ends are deburred", TOY_MAKER),
+    )
+
+    length: Sourced = sourced(200 * mm, TOY_MAKER)
+
+
+def Rail(length: int = 200) -> RailSpec:
+    """The TOY rail of `length`."""
+    return RailSpec(f"R {length}", length=sourced(length * mm, TOY_MAKER))
+
+
+EXAMPLES = (Plate(100), Rail(200), Plate(75))

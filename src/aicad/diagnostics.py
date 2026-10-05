@@ -187,7 +187,7 @@ def sort_diagnostics(diagnostics) -> list[Diagnostic]:
     return sorted(diagnostics, key=lambda d: LEVELS.index(d.level))
 
 
-def _display_source(source: str | None, root: str | os.PathLike | None = None) -> str:
+def display_source(source: str | None, root: str | os.PathLike | None = None) -> str:
     """`file.py:LINE` with the file relative to `root` (default: the working
     directory) when it lies under it; otherwise as given. `-` when there is
     no source."""
@@ -255,11 +255,11 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
             message += f" [allowed: {d.suppressed_reason}]"
         if n > 1:
             message += f" (×{n})"
-        return (_display_source(d.source, root), d.path, d.level, d.code, message)
+        return (display_source(d.source, root), d.path, d.level, d.code, message)
 
     # (row, detail) pairs: the detail is printed under its row, unaligned
     rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
-    rows += [((_display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), None) for c in failed]
+    rows += [((display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), None) for c in failed]
     rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 

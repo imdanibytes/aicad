@@ -174,6 +174,11 @@ def test_each_examples_build_lists_its_own_skill(built, name):
     assert "designing-an-object" in listed
     if name in POINTED_TO:  # its example follows no card yet: the skills it does list point to it
         assert set(POINTED_TO[name]) & set(listed), listed
+        # Tripwire (M2e Task 4): today no card exists, so working-to-a-standard's own example (motor_plate, a NEMA 17
+        # plate) neither follows a card nor gets a card-available hint, and its build does not list the skill. The
+        # nema_motor card task must make that example follow the card (self.follows(nema_motor...)) and flip this
+        # assertion to `name in listed` (then drop it from POINTED_TO's special case).
+        assert name not in listed, f"{name} is now listed by its own example: flip this tripwire ({listed})"
     else:
         assert name in listed, listed
 

@@ -28,7 +28,7 @@ flat)`:
 | `render` | `part?` (full, or relative to the root), `views?`, `size?`, `highlight?`, `labels?`, `section?` | `{"views": [{"view", "width", "height", "png", "markers", "legend"}]}` |
 | `export` | `format`, `part?`, `out_dir?` | `aicad.kernel.export.export`: `{"format", "files", ...}` |
 | `catalog` | `query`, `root?` | `{"query", "items": [...], "fits", "cards": [{"name", "title"}]}` |
-| `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}`, or `{"card": ...}` (`replies.card_data`) |
+| `card` | `name?` | `{"cards": [{"name", "title", "keywords", "summary"}]}`, or `{"card": ...}` (`aicad.cards.card_data`) |
 | `test` | `dir`, `debug?`, `determinism?` | `run_tests()` |
 | `compare` | `options` (`[{"name"?, "file", "overrides"?}]`, two or more), `root?`, `out?`, `debug?` | `{"options": [row], "differences", "sheet", "png"}` (`_compare`) |
 | `ping` | | `{"pong", "pid"}`, flat in the reply |
@@ -394,10 +394,9 @@ def _catalog(params, cache) -> dict:
 
 
 def _card(params, cache) -> dict:
-    """`aicad card` (M2e Task 4): `{"cards": [entry]}`, the index (`replies.card_entry`), or with `name`,
-    `{"card": ...}` (`replies.card_data`). A name no card has is `unknown-card`, naming the close matches."""
-    from aicad.cards import card_index, get_card
-    from aicad.replies import card_data, card_entry
+    """`aicad card` (M2e Task 4): `{"cards": [entry]}`, the index (`aicad.cards.card_entry`), or with `name`,
+    `{"card": ...}` (`aicad.cards.card_data`). A name no card has is `unknown-card`, naming the close matches."""
+    from aicad.cards import card_data, card_entry, card_index, get_card
 
     if params["name"] is None:
         return {"cards": [card_entry(c) for c in card_index()]}

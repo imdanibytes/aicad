@@ -34,7 +34,17 @@ spec Plate(size: int = 100) -> PlateSpec
     pad-size: the pad is at most its limit wide  (Toy standard, table 1, the pad)
   conventions:
     stops: a stop at each end of the pad  (Toyco plate drawing, sheet 1)
-    face-down: the pad prints face down  (Toyco plate drawing, sheet 1)"""
+    face-down: the pad prints face down  (Toyco plate drawing, sheet 1)
+
+spec Rail(length: int = 200) -> RailSpec
+  The TOY rail of `length`.
+  follow: self.follows(toy.Rail(...), rail=<part>)
+  example toy R 200
+    length = 200mm  (Toyco plate drawing, sheet 1)
+  roles:
+    rail  part  the rail the plates hang on
+  conventions:
+    deburr: the rail's cut ends are deburred  (Toyco plate drawing, sheet 1)"""
 
 
 def cli(capsys, *argv) -> tuple[int, str, str]:
@@ -67,7 +77,7 @@ def test_aicad_card_json_is_structured(toy, capsys):
     card = json.loads(out)["card"]
     assert (card["name"], card["module"], card["keywords"]) == ("toy", "aicad.cards.toy",
                                                                  ["TOY", "TOY 100", "TP", "plate"])
-    [spec] = card["specs"]
+    spec, rail = card["specs"]
     assert spec["name"] == "Plate" and spec["signature"] == "Plate(size: int = 100) -> PlateSpec"
     assert [e["spec"] for e in spec["examples"]] == ["toy T 100", "toy T 75"]
     assert spec["examples"][0]["values"][1] == {
@@ -78,6 +88,115 @@ def test_aicad_card_json_is_structured(toy, capsys):
                               "source": "Toy standard, table 1, the pad", "needs": ["pad"]}]
     assert [c["id"] for c in spec["conventions"]] == ["stops", "face-down"]
     assert spec["conventions"][0]["source"] == "Toyco plate drawing, sheet 1"
+    assert rail == {
+        "name": "Rail", "signature": "Rail(length: int = 200) -> RailSpec", "doc": "The TOY rail of `length`.",
+        "follow": "self.follows(toy.Rail(...), rail=<part>)",
+        "examples": [{"spec": "toy R 200", "values": [{
+            "name": "length", "value": {"value": 200.0, "unit": "mm"}, "source": "Toyco plate drawing, sheet 1",
+            "kind": "maker", "typical": False, "tolerance": None}]}],
+        "roles": [{"name": "rail", "kind": "part", "doc": "the rail the plates hang on", "optional": False}],
+        "rules": [],
+        "conventions": [{"id": "deburr", "text": "the rail's cut ends are deburred",
+                         "source": "Toyco plate drawing, sheet 1"}],
+    }
+
+
+# --- examples sort under the constructor that makes them, or the card is refused ----------------------------------
+
+
+def test_each_example_sorts_under_its_own_constructor(toy):
+    from aicad.cards import get_card, spec_groups
+
+    # EXAMPLES interleaves them: (Plate(100), Rail(200), Plate(75))
+    groups = [(name, made.__name__, [str(e) for e in examples]) for name, _, made, examples in
+              spec_groups(get_card("toy"))]
+    assert groups == [("Plate", "PlateSpec", ["toy T 100", "toy T 75"]), ("Rail", "RailSpec", ["toy R 200"])]
+
+
+def test_the_toy_card_passes_the_sources_meta_test(toy):
+    from tests.test_cards_sources import check_constructors
+
+    check_constructors("toy", toy)
+
+
+def test_spec_call_names_the_constructor_of_the_first_example(toy, monkeypatch):
+    from aicad.cards import get_card, spec_call
+
+    assert spec_call(get_card("toy")) == "toy.Plate(...)"
+    monkeypatch.setattr(toy, "EXAMPLES", (toy.Rail(300), toy.Plate(100)))
+    assert spec_call(get_card("toy")) == "toy.Rail(...)"
+    monkeypatch.setattr(toy, "EXAMPLES", ())  # no example: the first constructor
+    assert spec_call(get_card("toy")) == "toy.Plate(...)"
+
+
+def bad_card(capsys, *names: str) -> str:
+    """The `bad-card` message `aicad card toy` gives (exit 1), checked the same from `card_data` and `spec_call`."""
+    from aicad.cards import CardError, card_data, get_card, spec_call
+
+    for describe in (card_data, spec_call):
+        with pytest.raises(CardError) as info:
+            describe(get_card("toy"))
+        assert info.value.code == "bad-card"
+        for name in ("'toy'", *names):
+            assert name in str(info.value), (describe.__name__, name)
+    code, out, err = cli(capsys, "card", "toy")
+    assert code == 1 and out == "" and "'toy'" in err
+    return str(info.value)
+
+
+def test_an_unannotated_constructor_is_a_bad_card(toy, monkeypatch, capsys):
+    def Rail(length: int = 200):  # no return annotation: which Spec it makes is unknown
+        return toy.RailSpec(f"R {length}", length=toy.sourced(length * toy.mm, toy.TOY_MAKER))
+
+    monkeypatch.setattr(toy, "Rail", Rail)
+    assert "annotate its return" in bad_card(capsys, "'Rail'")
+
+
+def test_a_constructor_the_module_does_not_define_is_a_bad_card(toy, monkeypatch, capsys):
+    monkeypatch.delattr(toy, "Rail")
+    bad_card(capsys, "'Rail'")
+
+
+def test_an_example_no_constructor_makes_is_a_bad_card(toy, monkeypatch, capsys):
+    from dataclasses import dataclass
+    from typing import ClassVar
+
+    @dataclass(frozen=True)
+    class Stray(toy.Spec):
+        card: ClassVar[str] = "toy"
+
+    monkeypatch.setattr(toy, "EXAMPLES", (*toy.EXAMPLES, Stray("S 1")))
+    assert "Stray" in bad_card(capsys, "toy S 1")
+
+
+def test_an_example_two_constructors_make_alike_is_a_bad_card(toy, monkeypatch, capsys):
+    def Rail(length: int = 200) -> toy.PlateSpec:  # the same class as Plate: its examples cannot be told apart
+        return toy.Plate(length)
+
+    monkeypatch.setattr(toy, "Rail", Rail)
+    monkeypatch.setattr(toy, "EXAMPLES", (toy.Plate(100),))
+    assert "Plate and Rail" in bad_card(capsys, "toy T 100")
+
+
+def test_a_subclass_example_sorts_under_the_most_derived_constructor(toy, monkeypatch):
+    from dataclasses import dataclass, replace
+
+    from aicad.cards import CARDS, get_card, spec_groups
+
+    @dataclass(frozen=True)
+    class LongRail(toy.RailSpec):
+        pass
+
+    def Long(length: int = 900) -> LongRail:
+        """A long TOY rail."""
+        return LongRail(f"L {length}", length=toy.sourced(length * toy.mm, toy.TOY_MAKER))
+
+    monkeypatch.setattr(toy, "Long", Long, raising=False)
+    monkeypatch.setattr(toy, "EXAMPLES", (toy.Rail(200), Long(900)))
+    # (set by hand: the toy fixture clears the registry after the test)
+    CARDS["toy"] = replace(get_card("toy"), specs=("Plate", "Rail", "Long"))
+    groups = {name: [str(e) for e in examples] for name, _, _, examples in spec_groups(get_card("toy"))}
+    assert groups == {"Plate": [], "Rail": ["toy R 200"], "Long": ["toy L 900"]}
 
 
 def test_an_unknown_card_exits_2_naming_close_matches(toy, capsys):

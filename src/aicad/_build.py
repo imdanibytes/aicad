@@ -39,7 +39,7 @@ from functools import lru_cache
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError, Ref
 from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
-from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, _display_source, format_result,
+from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
                                sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
@@ -339,52 +339,71 @@ def card_entries(followed: list[tuple[str, object]]) -> list[dict]:
 
 
 def _card_hints(tree: dict | None) -> list[Diagnostic]:
-    """The `card-available` hints (`_card_available`), or none when they
-    cannot be read: a hint never breaks a build."""
+    """The `card-available` hints: an info per card whose keyword the
+    build's part files name, in a docstring, comment or string constant
+    (`tokenize`: code identifiers never match), as a whole word and in any
+    case, when no node's `follows` names that card (`_card_available`), by
+    card name. The files are those the tree's sources name (the root part's
+    module, the project modules its parts and features come from), the
+    user's only. It reads only the files' text, never the model. A hint
+    never breaks a build: a card module that does not load, or a card that
+    cannot be described (`bad-card`), loses only its own hint."""
+    import importlib.util
+
+    from aicad.cards import _core as cards_core
+
+    present = []
+    for name in cards_core.CARD_MODULES:  # read when called: the tests extend it
+        try:
+            if importlib.util.find_spec(f"aicad.cards.{name}") is not None:  # written yet
+                present.append(name)
+        except Exception:  # builtin-ok: one card's fault loses only its own hint
+            continue
+    if tree is None or not present:
+        return []
     try:
-        return _card_available(tree)
+        followed = {f.get("card") for node in _tree_nodes(tree) for f in node.get("follows", ())}
+        segments = [s for file in _source_files(tree) for s in _text_segments(file)]
     except Exception:  # builtin-ok: the hint is advice, never a fault of the build
         return []
+    hints = []
+    for name in present:
+        try:
+            hints += _card_available(name, tree, followed, segments)
+        except Exception:  # builtin-ok: one card's fault loses only its own hint
+            continue
+    return [hint for _, hint in sorted(hints, key=lambda pair: pair[0])]
 
 
-def _card_available(tree: dict | None) -> list[Diagnostic]:
-    """An info `card-available` per card whose keyword the build's part
-    files name, in a docstring, comment or string constant (`tokenize`: code
-    identifiers never match), as a whole word and in any case, when no
-    node's `follows` names that card. The files are those the tree's
-    sources name (the root part's module, the project modules its parts and
-    features come from), the user's only. Keywords shorter than 3
-    characters and a card module's `WEAK_KEYWORDS` (generic words) do not
-    count. Its path is the root part, its source the first place a keyword
-    appears. It reads only the files' text, never the model."""
+def _card_available(module_name: str, tree: dict, followed: set, segments) -> list[tuple[str, Diagnostic]]:
+    """`(card name, hint)` for each card the card module `module_name`
+    registers, not followed, whose keyword
+    `segments` name: its path the root part, its source the first place a
+    keyword appears. Keywords shorter than 3 characters and the module's
+    `WEAK_KEYWORDS` (generic words) do not count."""
     import importlib
 
-    from aicad.cards import card_index
+    from aicad.cards import CARDS, spec_call
     from aicad.profile import find_root
-    from aicad.replies import spec_call
 
-    cards = card_index()
-    if tree is None or not cards:
-        return []
-    followed = {f.get("card") for node in _tree_nodes(tree) for f in node.get("follows", ())}
-    segments = [s for file in _source_files(tree) for s in _text_segments(file)]
+    dotted = f"aicad.cards.{module_name}"
+    module = importlib.import_module(dotted)
+    weak = {w.lower() for w in getattr(module, "WEAK_KEYWORDS", ())}
     out = []
-    for card in cards:
+    for card in sorted((c for c in CARDS.values() if c.module == dotted), key=lambda c: c.name):
         if card.name in followed:
             continue
-        module = importlib.import_module(card.module)
-        weak = {w.lower() for w in getattr(module, "WEAK_KEYWORDS", ())}
         found = _first_keyword([k for k in card.keywords if len(k) >= 3 and k.lower() not in weak], segments)
         if found is None:
             continue
         file, line, named = found
         source = f"{file}:{line}"
-        out.append(Diagnostic(
+        out.append((card.name, Diagnostic(
             INFO, "card-available", tree["path"],
-            f"{_display_source(source, find_root(file))} names {named}: aicad has the card '{card.name}' (aicad card "
+            f"{display_source(source, find_root(file))} names {named}: aicad has the card '{card.name}' (aicad card "
             f"{card.name}); follow it with self.follows({spec_call(card)}, ...) so the build checks it",
             source=source,
-        ))
+        )))
     return out
 
 

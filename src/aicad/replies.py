@@ -11,8 +11,7 @@ the MCP server (`aicad.mcp_server`), so both say the same thing (spec §6):
   starts with when the build is not ok; `skills_lines`, the block the
   build's text ends with: the skills it points to and their Check items
   (M2d); `guides_line`, the line it ended with when it pointed to design
-  guides (M2c, deprecated: no longer printed); `review_text`, `aicad
-  review`'s (1e Task 8);
+  guides (M2c, deprecated: no longer printed);
 - `compare_files`, the lines naming what `compare` wrote;
 - where files go: `part_path` names PNGs, `write_png` writes one,
   `test_dir` picks the project `aicad test` runs, `parse_section` reads
@@ -571,42 +570,6 @@ def skills_lines(skills: list[dict]) -> list[str]:
     for s in skills:
         lines.append(f"check {s['name']} ({'; '.join(s['why'])}):")
         lines += [f"  [ ] {c['id']}: {c['text']}" for c in s["checks"]]
-    return lines
-
-
-# (status, its word for a count of 1, its word for any other count) in `review_text`'s header
-_REVIEW_COUNTS = (("holds", "holds", "hold"), ("fails", "fails", "fail"),
-                  ("needs-judgement", "needs judgement", "need judgement"))
-
-
-def review_text(out: dict) -> list[str]:
-    """`aicad review`'s text (1e Task 8), from the action's output: a header
-    with the counts, then each skill's items under its name, a line each
-    (`  <status>  <item>: <evidence>; ...`, or the item's `look` when there
-    is no evidence), with any other `look` on an indented line under it; a
-    last line naming the listed skills that did not load.
-
-        review: 2 hold, 1 fails, 11 need judgement (14 items from 2 skills)
-        designing-an-object:
-          holds  checks-pass: the build is ok; 3 of 3 checks pass; no unallowed warning
-          needs-judgement  intake: no machine form: answer it from the model: ...
-        fitting-parts:
-          needs-judgement  sliding-fit: check gap(lid.lip, case.wall) passes
-            look: no_interference between the two parts, and the clearance as a param"""
-    items, n = out["items"], out["counts"]
-    said = ", ".join(f"{n[key]} {one if n[key] == 1 else many}" for key, one, many in _REVIEW_COUNTS)
-    skills = list(dict.fromkeys(i["skill"] for i in items))
-    lines = [f"review: {said} ({_count(len(items), 'item')} from {_count(len(skills), 'skill')})"]
-    for name in skills:
-        lines.append(f"{name}:")
-        for item in (i for i in items if i["skill"] == name):
-            evidence, look = item["evidence"], item["look"]
-            if not evidence:
-                evidence, look = look[:1], look[1:]
-            lines.append(f"  {item['status']}  {item['item']}: {'; '.join(evidence)}".rstrip())
-            lines += [f"    look: {text}" for text in look]
-    if out.get("skipped"):
-        lines.append(f"skipped: {', '.join(out['skipped'])} (did not load: aicad skill NAME says why)")
     return lines
 
 

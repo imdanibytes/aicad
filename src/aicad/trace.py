@@ -24,8 +24,8 @@ RECORD_KEYS = ("trace", "time", "surface", "command", "target", "root", "overrid
                "diagnostics", "checks", "skills", "source_hash", "duration_ms")
 # what is traced: the commands (and MCP tools) that build, catalog lookups and skill reads
 TRACED = frozenset({"build", "inspect", "measure", "query", "render", "export", "compare", "catalog", "test",
-                    "skill", "review"})
-BUILDING = frozenset({"build", "inspect", "measure", "query", "render", "export", "review"})
+                    "skill"})
+BUILDING = frozenset({"build", "inspect", "measure", "query", "render", "export"})
 
 
 def enabled() -> bool:

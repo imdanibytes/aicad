@@ -20,10 +20,6 @@ shell). Without a tagged face (`exceeds-build-volume`) it is the part's
 class. An `unused-port` diagnostic points at the port itself (`part.port`
 and the line of its `self.port(...)` call).
 
-`webs(shape, limit)` (1e Decision 35) is no lint and the build never calls
-it: `aicad review` measures the thinnest material between faces with it,
-round holes and bosses where `thin_walls` sees only flat faces.
-
 There is no `fragile-reference` lint yet: it flags query selectors used
 where a tagged reference exists, and query selectors don't exist yet.
 
@@ -42,27 +38,22 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakePrism
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
 from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.ElSLib import ElSLib
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
-from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
-from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as AncestorMap
-from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
 from OCP.collections import List_TopoDS_Shape
-from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_VERTEX
-from OCP.TopExp import TopExp, TopExp_Explorer
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED, TopAbs_SHELL
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
@@ -304,119 +295,6 @@ def _thin_wall(shape, part: Part, name, source, profile: Profile) -> list[Diagno
             flags=_flags_of(source, face_a, face_b),
         ))
     return diags
-
-
-# --- webs (aicad review, 1e Decision 35) ---------------------------------------------------
-
-_WEB_ALIGN = math.cos(math.radians(10.0))  # a web's segment runs within 10deg of a face's normal
-_WEB_SOLUTIONS = 8  # the nearest-point pairs of a face pair tried, at most (then their mean)
-_WEB_SAMPLES = (0.25, 0.5, 0.75)  # where along its segment a web must lie inside the solid
-_WEB_ZERO = 1e-4  # mm: faces this close meet (a breakout, adjacent geometry): no web
-_WEB_PARALLEL = 1e-6  # mm: nearest-point segments this close to one vector are one segment moved (parallel faces)
-
-
-def _face_normal_at(face, point: Vec) -> Vec | None:
-    """`face`'s unit outward normal at the point of its surface nearest
-    `point`, or None where the surface has none."""
-    projection = GeomAPI_ProjectPointOnSurf(gp_Pnt(*point), BRep_Tool.Surface_s(face))
-    if projection.NbPoints() == 0:
-        return None
-    u, v = projection.LowerDistanceParameters()
-    props = BRepLProp_SLProps(BRepAdaptor_Surface(face), u, v, 1, 1e-9)
-    if not props.IsNormalDefined():
-        return None
-    n, sign = props.Normal(), -1.0 if face.Orientation() == TopAbs_REVERSED else 1.0
-    return (sign * n.X(), sign * n.Y(), sign * n.Z())
-
-
-def _neighbours(shape, faces: ShapeMap) -> list[set]:
-    """For each face of `faces` (by index from 0), the indices of the faces
-    it shares an edge or a vertex with, itself included."""
-    ancestors = AncestorMap()
-    TopExp.MapShapesAndAncestors_s(shape, TopAbs_VERTEX, TopAbs_FACE, ancestors)
-    near = [{i} for i in range(faces.Extent())]
-    for i in range(1, ancestors.Extent() + 1):
-        around = [faces.FindIndex(f) - 1 for f in ancestors.FindFromIndex(i)]
-        for a in around:
-            near[a].update(around)
-    return near
-
-
-def _web_at(shape, face_a, face_b, dist) -> Vec | None:
-    """Where the material between two faces at their nearest is a web: the
-    midpoint of a nearest-point segment (one of `dist`'s solutions, or their
-    mean) that runs within `_WEB_ALIGN` of a face's normal (a corner seen
-    across a round, both at 45deg, is no web) and lies inside the solid at
-    `_WEB_SAMPLES`; None when no segment does.
-
-    The mean is tried only when every solution is the same segment moved
-    along the faces (parallel faces: two planes, or two holes side by side,
-    whose solutions lie on their edges, so on a boundary, while the mean
-    lies between them). Solutions spread round an axis (a blind hole's
-    floor rim against a boss's root) have a mean on the axis, on no nearest
-    segment: it is never tried."""
-    pairs = []
-    for i in range(1, min(dist.NbSolution(), _WEB_SOLUTIONS) + 1):
-        p, q = dist.PointOnShape1(i), dist.PointOnShape2(i)
-        pairs.append(((p.X(), p.Y(), p.Z()), (q.X(), q.Y(), q.Z())))
-    spans = [tuple(b - a for a, b in zip(p, q)) for p, q in pairs]
-    if len(pairs) > 1 and all(math.dist(span, spans[0]) <= _WEB_PARALLEL for span in spans):
-        pairs.append(tuple(tuple(sum(pair[k][c] for pair in pairs) / len(pairs) for c in range(3)) for k in (0, 1)))
-    for p, q in pairs:
-        span = tuple(b - a for a, b in zip(p, q))
-        length = math.sqrt(_dot(span, span))
-        if length <= _EPS:
-            continue
-        e = tuple(c / length for c in span)
-        normals = [n for n in (_face_normal_at(face_a, p), _face_normal_at(face_b, q)) if n is not None]
-        if not any(abs(_dot(e, n)) >= _WEB_ALIGN for n in normals):
-            continue
-        points = [tuple(a + (b - a) * t for a, b in zip(p, q)) for t in _WEB_SAMPLES]
-        if all(BRepClass3d_SolidClassifier(shape, gp_Pnt(*pt), _EPS).State() == TopAbs_IN for pt in points):
-            return points[1]
-    return None
-
-
-def webs(shape, limit: float) -> list[tuple[float, object, object, Vec]]:
-    """`[(thickness_mm, face_a, face_b, midpoint)]`, thinnest first: every
-    web of `shape` thinner than `limit` mm, the material between two faces
-    that share no edge or vertex where the segment between their nearest
-    points lies inside the solid. Not a lint: `aicad review` measures it
-    (`aicad.review`, 1e Decision 35), the build never does.
-
-    It sees what `thin_walls` cannot: the wall round a hole, an insert or a
-    boss (curved faces), and a web behind a holed face (a counterbore
-    against an inside recess, where the one point `thin_walls` tests lies
-    in the hole). Faces sharing an edge or only a vertex are skipped, and so
-    is a pair that meets (`_WEB_ZERO`: a breakout is adjacent geometry, out
-    of scope). A segment must run within 10deg of one face's normal, so the
-    two faces of a rounded edge are a corner, not a web. One web seen from
-    several face pairs at one point is listed once.
-
-    Cost: each pair is first kept only when the faces' tight boxes, grown by
-    `limit`, overlap; only those reach `BRepExtrema_DistShapeShape`."""
-    faces = ShapeMap()
-    TopExp.MapShapes_s(shape, TopAbs_FACE, faces)
-    count = faces.Extent()
-    near = _neighbours(shape, faces)
-    found = [TopoDS.Face(faces.FindKey(i)) for i in range(1, count + 1)]
-    boxes = [_tight_bounds(face) for face in found]
-    out, seen = [], set()
-    for i in range(count):
-        a = boxes[i]
-        for j in range(i + 1, count):
-            b = boxes[j]
-            if j in near[i] or any(a[k] - limit > b[k + 3] or b[k] - limit > a[k + 3] for k in range(3)):
-                continue
-            dist = BRepExtrema_DistShapeShape(found[i], found[j])
-            if not dist.IsDone() or not _WEB_ZERO < dist.Value() < limit - _EPS:
-                continue
-            at = _web_at(shape, found[i], found[j], dist)
-            key = (round(dist.Value(), 4), *(round(c, 2) for c in at)) if at is not None else None
-            if at is not None and key not in seen:
-                seen.add(key)
-                out.append((dist.Value(), found[i], found[j], at))
-    return sorted(out, key=lambda w: w[0])
 
 
 # --- potential-overhang ------------------------------------------------------------

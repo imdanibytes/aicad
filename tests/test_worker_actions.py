@@ -78,9 +78,9 @@ def test_the_registry_names_every_action():
     from aicad.actions import ACTIONS
 
     assert set(ACTIONS) == {"build", "test", "inspect", "measure", "query", "render", "export", "catalog", "ping",
-                            "compare", "review"}  # compare: M2d Task 7; review: 1e Task 8
+                            "compare"}  # compare: M2d Task 7
     assert {name for name, a in ACTIONS.items() if a.needs_build} == {
-        "build", "inspect", "measure", "query", "render", "export", "review"}
+        "build", "inspect", "measure", "query", "render", "export"}
 
 
 def test_build_keeps_its_reply_shape(worker, enclosure):

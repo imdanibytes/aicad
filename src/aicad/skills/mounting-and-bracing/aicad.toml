@@ -1,14 +1,3 @@
 [match]
 wall_loads = true
 lints = ["port-obstructed", "load-on-brace", "load-across-layers"]
-
-# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
-[review.load-stated]
-absent = ["load-unsupported"]
-unloaded = true
-
-[review.arm-under-shelf]
-absent = ["port-obstructed", "load-on-brace"]
-
-[review.print-orientation]
-absent = ["load-across-layers"]

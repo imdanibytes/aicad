@@ -1,15 +1,2 @@
 [match]
 always = true
-
-# aicad review's machine forms (`[review.<Check item id>]`): an item without one needs judgement.
-[review.loads]
-absent = ["load-unsupported", "load-unstated"]
-unloaded = true
-look = "list every piece that carries or is carried (a ledger, a rail, a cleat, a slat's seat, a bore on a shaft): each needs a port with load= where it bears; inspect shows each port's load: every interface that carries or is carried states one"
-
-[review.checks-pass]
-clean = true
-decides = true
-
-[review.explained]
-look = "every screw: its length is at most what it clamps plus the blind hole's depth; every measured web under 2mm and every unfilleted root is a departure to name"

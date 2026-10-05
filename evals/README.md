@@ -63,7 +63,7 @@ origin = "evals/tests/fixtures"   # optional; dev tasks: the practice round they
 
 ### A run
 
-`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`):
+`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`, `web`):
 
 ```
 manifest.json                      what was meant to run, and each session's state
@@ -85,6 +85,8 @@ results.json  REPORT.md  adoption.json      run level: `metrics`, `report`, `rep
 
 **Which aicad runs what.** The gates use the session's checkout (what the agent had). Scoring uses this repository's (`scoring_aicad`), so the arm's path never reaches a scorer. Check quality uses a strict-capable checkout, applied to every arm (Task 9).
 
+**A strict-capable checkout.** `aicad test --strict` did not ship (`evals/ADOPTION.md`): its product commit, 5d29f89, is reverted on `1e-evals`, so this repository's own `aicad` refuses `--strict`. Check quality therefore runs from an arm's worktree that still has it: `.worktrees/1e-arm-strict` (branch `1e-arm-strict`: B plus Task 9's product commit) or `.worktrees/1e-arm-combined`. To make one afresh: `git worktree add .worktrees/1e-arm-strict 1e-arm-strict` (or `git worktree add --detach .worktrees/1e-arm-strict 5d29f89`), `uv sync` in it, then `gate --run RUN --strict-aicad .worktrees/1e-arm-strict`. `evals/tests/test_gates_strict.py` runs its real `--strict` tests against that worktree and skips them when it is missing. A gate run with a checkout that refuses the flag fills `strict` with zeros and a `note`; `metrics` reads that as a failed measurement (`check_quality.failed`), never as a project with no checks, and `REPORT.md` names it under Gates.
+
 ### The commands
 
 | Command | What it does |
@@ -100,7 +102,7 @@ results.json  REPORT.md  adoption.json      run level: `metrics`, `report`, `rep
 | `accept-agreement --run RUN --reason TEXT` | Records the user's acceptance of a baseline's failed agreement as it stands (`agreement-accepted.json`: its failing items, figures and the reason). `worst` and `freeze` then go on, the report says ACCEPTED and the bar records it; a re-score that changes the failing items voids it. The user's decision, never the harness's. |
 | `rescore --run RUN (--sample \| --all \| --session ID [--session ID ...]) --reason TEXT` | Sets scored sessions' verdicts aside for a new round of `evals/briefs/scorer.md` and returns them to `gated` (`--sample`: the sessions with `second: true`; every sampled session must be scored; `--all`: every `scored` one; a named session must be `scored`). See "Scoring". |
 | `metrics --run RUN` | Measures every `scored` session (and records every `failed` one) and writes `results.json`. Refuses a scored session with an unresolved item. See "Metrics, reports and the adoption rule". |
-| `report --run RUN [--against BASELINE_RUN]` | Writes `REPORT.md` (and refreshes `results.json`); with `--against`, the arm's comparison with the baseline, and `adoption.json`. |
+| `report --run RUN [--against BASELINE_RUN]` | Writes `REPORT.md` (and refreshes `results.json`); with `--against`, the arm's comparison with the baseline, and `adoption.json`. Refuses an `--against` run that is not of the `baseline` arm. |
 | `worst --run RUN [--n 6]` | Prints the baseline's worst tasks, one key a line, for the arms to run on (the matching `plan --tasks` list goes to stderr). Refuses a run that is not the baseline, and unless the scorer agreement passed and every session is scored or failed. |
 | `freeze --run RUN --as NAME` | Writes the baseline's tasks and scores as the bar, `evals/bars/NAME.json`. Same refusals as `worst`; never overwrites. |
 | `status --run RUN` | The count in each state, the sessions still to do, the failed ones, and any kept attempts. |
@@ -109,7 +111,7 @@ Every command exits 1 on a refusal, with the message on stderr.
 
 ### The brief
 
-`evals/briefs/base.md` is the practice agents' brief: who they are (an outsider who knows aicad only from its public documentation), where their project and report go, the public sources they may use and the places they may not read (`src/`, `tests/`, `docs/`, `evals/`, `.superpowers/`, other sessions, the git history), the CLI table for the MCP resources, the project and how to run every command through their own `bin/aicad`, what "done" means, the process rules, the workflow, and the report format. It holds placeholders (`{{session}}`, `{{project}}`, `{{task}}`, `{{aicad}}`, `{{checkout}}`, `{{quiet}}`, `{{main}}`) filled by `prepare`; one left over is an error. An arm adds a `## Before you finish` section from `evals/briefs/arms/<arm>.md` (`combined` joins `review`, `strict`, `reviewer` in that order); the baseline and the pilot add nothing.
+`evals/briefs/base.md` is the practice agents' brief: who they are (an outsider who knows aicad only from its public documentation), where their project and report go, the public sources they may use and the places they may not read (`src/`, `tests/`, `docs/`, `evals/`, `.superpowers/`, other sessions, the git history), the CLI table for the MCP resources, the project and how to run every command through their own `bin/aicad`, what "done" means, the process rules, the workflow, and the report format. It holds placeholders (`{{session}}`, `{{project}}`, `{{task}}`, `{{aicad}}`, `{{checkout}}`, `{{quiet}}`, `{{main}}`, `{{web}}`) filled by `prepare`; one left over is an error. An arm adds a `## Before you finish` section from `evals/briefs/arms/<arm>.md` (`combined` joins `review`, `strict`, `reviewer` in that order); the baseline and the pilot add nothing. The `web` arm is a condition, not a feature: it adds no `Before you finish` section but one more source, `evals/briefs/arms/web.md` (WebSearch and WebFetch for standards, datasheets and conventions, each value's page cited beside it), at `{{web}}`, the end of the list of sources; `{{web}}` is empty for every other arm, so their briefs are unchanged. Its runs are judged with `report --against` like an arm's, and nothing ships from them.
 
 ### The gates
 
@@ -193,7 +195,7 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 | `cost` | `usage.json`: tokens, tool uses, wall time. |
 | `calibration` | The report's `## Check items` lines: of the items the agent marked holds that the scorer judged yes or no, `claimed_holds`, `agreed` and `precision`; and `claimed_conventional` (`yes`, `partially`, `no`). |
 | `attribution` | For each final item that is no: `class`, `gap`, and `signal`: `none` (nothing in the trace pointed at it: a feedback gap), `ignored` (something pointed at it and it was not fixed) or `acted` (an edit came after the first pointing call and no code, check or warning signal still points in the final stateful call), the `pointers` (calls), and `skill_read`. |
-| `check_quality` | From `gates.json`'s `strict` (Task 9): `checks`, `tested`, `never_fail`, `share`; null until measured. |
+| `check_quality` | From `gates.json`'s `strict` (Task 9): `checks`, `tested`, `never_fail`, `share`; null until measured. A measurement that got no test reply also has `failed`, its note; a task's pooled figure leaves it out and counts it in `failed`. |
 | `trace` | The calls read and the lines that were not records (`evals.trace.read_trace`). |
 
 **What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
@@ -232,6 +234,14 @@ For the sessions and for the controller:
 - kill only your own PIDs, never `pkill -f` or `killall`;
 - one full suite at a time, never while sessions run; `gate` builds, so it runs between batches, not beside three agents;
 - a session uses public sources only (never `reference.md`), writes only its own directory, and returns its report as text, which the harness saves.
+
+### The 1e record, and a later milestone's runs
+
+`evals/runs/` is a committed record: each run's manifest, sessions, traces, verdicts, `results.json`, `REPORT.md` and `adoption.json` (the STEP exports and the scorers' packets are not committed). 1e left two records that tests in the normal suite read:
+- **M3a's bar**, `evals/bars/m3a.json`: the held-out and modification baseline (`2026-10-04-baseline`, at B, d66acb3), read by `evals/tests/test_baseline_record.py`. A later milestone that must not regress the baseline (M3a's breaking change) runs the held-out and modification sets with `plan --set held-out,modification --attempts 2` from its own checkout and compares with `report --against 2026-10-04-baseline`.
+- **The arms' record**, `evals/arms-1e.json`: the fresh baseline and the four arm runs of Task 11 (`2026-10-05-*`), read by `evals/tests/test_arms_record.py`, with the decisions in `evals/ADOPTION.md` and what the runs found in `evals/findings/2026-10-05/FINDINGS.md`.
+
+Both tests read only the runs their record names, so a later run of any arm, a second fresh baseline, or a new milestone's runs never break them. The fresh set is no longer clean (FINDINGS' caveats): a change built from those findings is measured on a new held-out set, written and leak-checked the way 11a wrote `fresh/`, against its own fresh baseline. A milestone's eval task is a task folder in `evals/tasks/held-out/` or `modification/`, with its research and its row in `held-out/LEAK-CHECK.md` (a modification task: in `modification/START-CHECK.md`).
 
 ## The trace
 

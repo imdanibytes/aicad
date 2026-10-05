@@ -18,4 +18,8 @@ The baseline's scorer agreement fell short of 80% on one check item, checks-pass
 
 **Stacking.** With no single arm shipping and the combined arm not shipping, nothing stacks. The three product commits are reverted on `1e-evals`. Their harness commits stay, because the record and the runs depend on them: the arm briefs, and the check-quality measurement that runs `test --strict` from the combined arm's checkout. `test --strict`'s never-fail finding is the basis of one of the findings' opportunities. It can be restored by reverting its revert if that work goes ahead.
 
+**The web arm, a condition, not a feature.** After the five runs were scored, `2026-10-05-web` (harness commit 9d3c1d4) ran the baseline's checkout, skills and tasks with one more source in the brief: WebSearch and WebFetch, each value's page cited beside it. It changes nothing in aicad, so there is nothing to ship or revert; its `adoption.json` is computed by the same rule against the same fresh baseline, for the record: successes 0 → 0, must-haves 35% → 36%, tokens ×1.13, every difference inside the noise. It does not ship, and would not be a shippable feature if it did. The scorers can tell a web-arm project by the URLs it cites, so its scoring was not blind to the condition (FINDINGS, "Things to read these numbers with").
+
+**The record.** `evals/arms-1e.json` names the five runs above (the fresh baseline and the four arms), and `evals/tests/test_arms_record.py` reads only those, so a later run of any arm does not change this record.
+
 What the runs found, and the opportunities they point to, are in `evals/findings/2026-10-05/FINDINGS.md`.

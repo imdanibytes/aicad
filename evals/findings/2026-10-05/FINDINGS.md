@@ -176,6 +176,7 @@ Every difference is inside the noise. Must-have scorer agreement is 24/26.
 ## Things to read these numbers with
 
 - **The web arm ran on the same fresh tasks as the other five runs.** That's sound because it changes nothing in aicad, so nothing in it was shaped by these tasks. The five main runs are the no-web measure of what aicad itself supplies.
+- **The web arm's scoring was not blind to its condition.** Its brief asks agents to cite each value's page beside it, so a scorer can tell a web-arm project from a no-web one by the URLs in its code and report. The scorers were never told the arm, and the reference and evidence rules were the same, but the web-versus-baseline comparison should be read with that in mind. This is a known limitation of the harness (1e spec, Decision 38), not fixed in code.
 - **The fresh set is no longer clean.** Anything built from these gaps should be measured on a new held-out set, the way 11a made the fresh set after the baseline shaped Tasks 8–10.
 - **The baseline's scorer agreement falls short of 80%** on one check item: checks-pass, 2 of 3 double-scored sessions. The user accepted it on 2026-10-05; it changes no conclusion.
   - Three arms also fall short on a few check items: strict on 1, reviewer on 4, combined on 6.

@@ -166,3 +166,19 @@ def test_cards_is_a_lazy_export_of_aicad_and_a_card_module_loads_by_attribute():
     assert aicad.cards.CARD_MODULES[0] == "vesa" and "cards" in aicad.__all__
     with pytest.raises(AttributeError):
         aicad.cards.not_a_card
+
+
+def test_comparisons_refuse_mismatched_dimensions():
+    for call in (lambda: at_most(3 * deg, 115 * mm), lambda: at_least(3 * deg, 4 * mm),
+                 lambda: within(3 * mm, 1 * deg, 5 * mm), lambda: equal(3 * mm, 3 * deg, 1 * mm),
+                 lambda: equal(3 * mm, 3 * mm, 1 * deg)):
+        with pytest.raises(UnitError):
+            call()
+
+
+def test_a_card_module_is_not_an_attribute_before_it_exists(monkeypatch):
+    import aicad.cards
+
+    monkeypatch.setattr(aicad.cards, "CARD_MODULES", (*aicad.cards.CARD_MODULES, "absent_card"))
+    assert not hasattr(aicad.cards, "absent_card")  # listed but not written yet: AttributeError, not ImportError
+    assert not hasattr(aicad.cards, "not_a_card")

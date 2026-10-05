@@ -8,6 +8,7 @@ the kernel side implements."""
 import difflib
 import importlib
 import importlib.util
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields
 from typing import ClassVar, Protocol
 
@@ -110,7 +111,7 @@ class Rule:
     text: str
     source: Source
     needs: tuple[str, ...]
-    fn: object
+    fn: Callable[["Measure", "Spec"], Outcome]
 
 
 def rule(id: str, text: str, *, source: Source, needs: tuple[str, ...]):
@@ -174,54 +175,74 @@ def register_card(card: Card) -> Card:
     return card
 
 
-def _load() -> None:
+def loaded_modules() -> Iterator[tuple[str, object]]:
+    """Each module of `CARD_MODULES` that exists, imported: `(name, module)`."""
     for name in CARD_MODULES:
         if importlib.util.find_spec(f"aicad.cards.{name}") is not None:
-            importlib.import_module(f"aicad.cards.{name}")
+            yield name, importlib.import_module(f"aicad.cards.{name}")
 
 
 def card_index() -> list[Card]:
     """Every card, sorted by name: imports each module of `CARD_MODULES` that exists."""
-    _load()
+    for _ in loaded_modules():
+        pass
     return sorted(CARDS.values(), key=lambda c: c.name)
 
 
 def find_cards(query: str) -> list[Card]:
     """The cards whose name, title or a keyword contains `query` (case-insensitive)."""
     q = query.lower()
-    return [c for c in card_index() if q in c.name.lower() or q in c.title.lower() or any(q in k.lower() for k in c.keywords)]
+    return [c for c in card_index()
+            if q in c.name.lower() or q in c.title.lower() or any(q in k.lower() for k in c.keywords)]
+
+
+def _did_you_mean(name: str) -> str:
+    """Close matches over card names and keywords alike (`vsea` is a typo of the VESA card's keyword), each
+    keyword shown with the card that has it: `; did you mean vesa (toycard)?`."""
+    owner = {k.lower(): c.name for c in CARDS.values() for k in c.keywords}
+    owner.update({c.name.lower(): c.name for c in CARDS.values()})  # a name wins over a keyword
+    close = difflib.get_close_matches(name.lower(), list(owner), n=3, cutoff=0.6)
+    if not close:
+        return ""
+    shown = dict.fromkeys(w if w == owner[w] else f"{w} ({owner[w]})" for w in close)
+    return f"; did you mean {', '.join(shown)}?"
 
 
 def get_card(name: str) -> Card:
-    _load()
+    card_index()
     if name in CARDS:
         return CARDS[name]
-    words = {c.name.lower(): c.name for c in CARDS.values()}
-    keywords = {k.lower(): c.name for c in CARDS.values() for k in c.keywords}
-    # names and keywords alike: `vsea` is a typo of the VESA card's keyword, whatever the card is called
-    owner = {**{k.lower(): c.name for c in CARDS.values() for k in c.keywords}, **{c.name.lower(): c.name for c in CARDS.values()}}
-    close = difflib.get_close_matches(name.lower(), list(owner), n=3, cutoff=0.6)
-    hint = f"; did you mean {', '.join(dict.fromkeys(f'{w} ({owner[w]})' if w != owner[w] else w for w in close))}?" if close else ""
     known = f" The cards are: {', '.join(sorted(CARDS))}." if CARDS else ""
-    raise CardError(f"no card named {name!r}{hint}.{known}", code="unknown-card")
+    raise CardError(f"no card named {name!r}{_did_you_mean(name)}.{known}", code="unknown-card")
 
 
 # --- the comparisons: each returns an Outcome whose `expected` is the limit's text ---------------------------------
 
 
+def _same_dim(op: str, *quantities: Quantity) -> None:
+    """Refuse to compare quantities of different dimensions, as `Quantity` comparisons do."""
+    first = quantities[0]
+    for other in quantities[1:]:
+        first._same(other, op)
+
+
 def at_most(measured: Quantity, limit: Quantity) -> Outcome:
+    _same_dim("compare", measured, limit)
     return Outcome(measured.value <= limit.value + _EPS, measured, f"<= {limit}")
 
 
 def at_least(measured: Quantity, limit: Quantity) -> Outcome:
+    _same_dim("compare", measured, limit)
     return Outcome(measured.value >= limit.value - _EPS, measured, f">= {limit}")
 
 
 def within(measured: Quantity, lo: Quantity, hi: Quantity) -> Outcome:
+    _same_dim("compare", measured, lo, hi)
     return Outcome(lo.value - _EPS <= measured.value <= hi.value + _EPS, measured, f"{lo} to {hi}")
 
 
 def equal(measured: Quantity, expected: Quantity, tol: Quantity) -> Outcome:
+    _same_dim("compare", measured, expected, tol)
     return Outcome(abs(measured.value - expected.value) <= tol.value + _EPS, measured, f"{expected} +/- {tol}")
 
 

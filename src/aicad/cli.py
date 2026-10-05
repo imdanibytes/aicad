@@ -183,7 +183,11 @@ def _build(args, name: str, **extra):
     result = build_file(target, overrides=params["overrides"], root=root, cache=_cache(root), debug=args.debug)
     out = run(action, result, params)
     if getattr(args, "trace", None) is not None:  # `to_dict()` only when traced
-        _attach(args, result=result.to_dict(), out=out, root=root)
+        try:
+            reply = result.to_dict()
+        except Exception:  # builtin-ok: the trace is never an error of the command (1e spec §2)
+            reply = None
+        _attach(args, result=reply, out=out, root=root)
     return result, out, root, params
 
 

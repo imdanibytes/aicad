@@ -304,3 +304,20 @@ def test_a_trace_side_failure_is_not_an_error(project, tmp_path, monkeypatch):
     monkeypatch.setenv(trace.ENV, str(tmp_path / "trace.jsonl"))
     monkeypatch.setattr(cli, "test_dir", boom)
     assert cli._trace_call(cli.parser().parse_args(["test", "."])) is None
+
+
+def test_a_failing_to_dict_for_the_trace_is_not_an_error(project, tmp_path, monkeypatch, capsys):
+    """Only a traced build calls `to_dict()` for `measure` and `inspect` in text mode,
+    so if it raised, the trace would make the command fail (1e spec §2)."""
+    from aicad._build import BuildResult
+
+    assert main(["measure", "parts/plate.py", "plate.volume"]) == 0
+    untraced = capsys.readouterr().out
+
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(BuildResult, "to_dict", boom)
+    monkeypatch.setenv(trace.ENV, str(tmp_path / "trace.jsonl"))
+    assert main(["measure", "parts/plate.py", "plate.volume"]) == 0
+    assert capsys.readouterr().out == untraced

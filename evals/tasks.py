@@ -6,8 +6,8 @@ modification task, `start/` (a project that builds and passes its own tests).
 in the task) are each followed by bullets, one of them `- Source: ...` (required) and optionally
 `- Signals: <kind> <value>; ...` (kinds `code`, `check`, `skill`); for a modification task `## Must not change`,
 whose headings each carry a `- Measure:` bullet (one aicad measure expression in backticks, valid on
-`start/`) and `- Source:`; then free sections, which the scorer reads and the parser ignores. A must-have `x` is scored as
-`must/x`, a keep `x` as `keep/x`."""
+`start/`) and `- Source:`; then free sections, which the scorer reads and the parser ignores. A must-have `x` is
+scored as `must/x`, a keep `x` as `keep/x`."""
 import re
 import tomllib
 from dataclasses import dataclass

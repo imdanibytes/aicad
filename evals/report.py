@@ -219,7 +219,8 @@ def noise_for(arm_sessions: list[dict], base_sessions: list[dict], *, arm_run: s
         if name == "tokens":  # a failed session with no recorded usage has no tokens to compare
             arm_rows = [s for s in arm_sessions if _tokens_known(s)]
             base_rows = [s for s in base_sessions if _tokens_known(s)]
-        unknown = {"arm_unknown": len(arm_sessions) - len(arm_rows), "base_unknown": len(base_sessions) - len(base_rows)}
+        unknown = {"arm_unknown": len(arm_sessions) - len(arm_rows),
+                   "base_unknown": len(base_sessions) - len(base_rows)}
         if not arm_rows or not base_rows:
             out[name] = {"arm": None, "base": None, "difference": None, "interval": None, "inside": None, **unknown}
             continue
@@ -291,8 +292,8 @@ def _failed_record(entry: SessionEntry, rd: Path, task_root: Path) -> dict:
             "gates": None, "success": False,
             "must_haves": {"met": 0, "total": len(task.must_haves) + len(task.keeps), "fraction": 0.0},
             "check_items": None, "iterations": None, "regressions": None, "edits": None, "regression_rate": None,
-            "cost": metrics.cost(entry, usage, allow_null=True), "calibration": None, "attribution": [], "check_quality": None,
-            "trace": None}
+            "cost": metrics.cost(entry, usage, allow_null=True), "calibration": None, "attribution": [],
+            "check_quality": None, "trace": None}
 
 
 def _scored_record(entry: SessionEntry, rd: Path, task_root: Path, table: dict) -> dict:
@@ -320,13 +321,17 @@ def _task_rows(sessions: list[dict]) -> dict[str, dict]:
     out = {}
     for key in dict.fromkeys(s["task"] for s in sessions):
         mine = [s for s in sessions if s["task"] == key]
-        quality = [s["check_quality"] for s in mine if s["check_quality"]]
+        measured = [s["check_quality"] for s in mine if s["check_quality"]]
+        quality = [q for q in measured if not q.get("failed")]  # a failed measurement counts no checks
+        failed = len(measured) - len(quality)
         pooled = None
-        if quality:
+        if measured:
             tested = sum(q["tested"] for q in quality)
             never = sum(q["never_fail"] for q in quality)
             pooled = {"checks": sum(q["checks"] for q in quality), "tested": tested, "never_fail": never,
                       "share": round(never / tested, 3) if tested else None}
+            if failed:
+                pooled["failed"] = failed
         out[key] = {"sessions": len(mine), "successes": sum(1 for s in mine if s["success"]),
                     "must_met": sum(s["must_haves"]["met"] for s in mine),
                     "must_total": sum(s["must_haves"]["total"] for s in mine),
@@ -477,7 +482,11 @@ def arm_task_note(arm_tasks: set[str], base_sessions: list[dict]) -> str | None:
 
 def compare(results: dict, against: dict) -> dict:
     """An arm run's results against the baseline's, on the arm's own tasks: the tasks, both `ArmStats`, the
-    `Adoption`, the noise for each difference, and the `warnings` and `notes` the report must say."""
+    `Adoption`, the noise for each difference, and the `warnings` and `notes` the report must say. `against`
+    must be a run of the baseline arm, as `select_worst` and `freeze` require."""
+    if against["arm"] != "baseline":
+        raise HarnessError(f"{results['run']} against {against['run']}: {against['run']} is not a baseline run "
+                           f"(its arm is {against['arm']!r}); an arm is judged against the baseline (spec §7)")
     arm_sessions = _counted(results["sessions"])
     tasks = {s["task"] for s in arm_sessions}
     base_sessions = [s for s in _counted(against["sessions"]) if s["task"] in tasks]
@@ -564,7 +573,13 @@ def _plural(n: int, word: str) -> str:
 
 
 def _quality_cell(q: dict | None) -> str:
-    return "n/a" if q is None else f"{q['never_fail']}/{q['tested']} never fail ({_pct(q['share'])})"
+    if q is None:
+        return "n/a"
+    failed = q.get("failed", 0)
+    if failed and not q["checks"] and not q["tested"]:
+        return f"measurement failed ({failed})"
+    cell = f"{q['never_fail']}/{q['tested']} never fail ({_pct(q['share'])})"
+    return cell + (f"; {_plural(failed, 'measurement')} failed" if failed else "")
 
 
 def _agreement_lines(results: dict) -> list[str]:
@@ -687,6 +702,8 @@ def report_text(results: dict, against: dict | None = None, *, found: dict | Non
               for s in scored if not s["gates"]["passed"]]
     out += [f"- {session}: {', '.join(names) or 'a gate'} failed" for session, names in broken] or [
         "No gate failed in a scored session."]
+    out += [f"- {s['session']}: the check-quality measurement failed: {s['check_quality']['failed']}"
+            for s in scored if (s["check_quality"] or {}).get("failed")]
 
     misses = [(s["session"], row) for s in scored for row in s["attribution"]]
     by_class = {c: sum(1 for _, r in misses if r["class"] == c) for c in CLASSES}

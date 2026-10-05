@@ -313,7 +313,8 @@ def retry(manifest: Manifest, run_dir: Path, session: str, *, cause: str, reason
     if not reason or not reason.strip():
         raise HarnessError("a re-run needs its --reason: what happened, in words")
     if any(h.get("kind") == "retry" for h in entry.history):
-        raise HarnessError(f"session {session} has already been retried once ({next(h for h in entry.history if h.get('kind') == 'retry').get('cause')}): a "
+        cause = next(h for h in entry.history if h.get("kind") == "retry").get("cause")
+        raise HarnessError(f"session {session} has already been retried once ({cause}): a "
                            f"session is run again at most once, so a second failure stands")
     trace = session_dir(run_dir, session) / "trace.jsonl"
     log = read_trace(trace)

@@ -253,7 +253,8 @@ def test_a_check_item_is_pointed_at_by_its_skill_and_by_its_table_entry(plate):
 
 
 def test_a_check_item_with_no_table_entry_is_pointed_at_by_its_skill_alone(plate):
-    assert signals_for("check/making-joints/corner-joint", plate, TABLE) == [Signal("skill", "making-joints/corner-joint")]
+    assert signals_for("check/making-joints/corner-joint", plate, TABLE) == [
+        Signal("skill", "making-joints/corner-joint")]
 
 
 def test_a_must_have_is_pointed_at_by_its_reference_signals(plate, wider):
@@ -314,7 +315,8 @@ def test_an_allowed_diagnostic_does_not_point(plate):
 
 
 def test_a_must_have_whose_signals_match_nothing_is_none_with_the_gap(plate):
-    records = [rec(digest=A, passed=["P: size"], diags=[("potential-overhang", "warning")], skills=["designing-an-object"])]
+    records = [rec(digest=A, passed=["P: size"], diags=[("potential-overhang", "warning")],
+                   skills=["designing-an-object"])]
     [row] = attribution({"must/four-holes": no("language", "aicad has no hole pattern helper")}, records, plate, TABLE)
     assert row == {"item": "must/four-holes", "class": "language", "signal": "none", "pointers": [],
                    "skill_read": False, "gap": "aicad has no hole pattern helper"}
@@ -352,7 +354,8 @@ def test_a_skill_only_signal_is_acted_once_an_edit_follows(plate):
     item = {"check/making-joints/corner-joint": no()}
     pointing = rec(digest=A, skills=["making-joints"])
     assert attribution(item, [pointing, rec(digest=B, skills=["making-joints"])], plate, TABLE)[0]["signal"] == "acted"
-    assert attribution(item, [pointing, rec(digest=A, skills=["making-joints"])], plate, TABLE)[0]["signal"] == "ignored"
+    found = attribution(item, [pointing, rec(digest=A, skills=["making-joints"])], plate, TABLE)
+    assert found[0]["signal"] == "ignored"
 
 
 def test_skill_read_is_true_when_a_skill_record_reads_the_skill_or_a_resource_or_its_example(plate):
@@ -382,7 +385,8 @@ def test_only_the_items_judged_no_are_attributed_in_the_order_given(plate):
 
 def test_check_quality_from_a_strict_block():
     gates = {"strict": {"checks": 12, "tested": 11, "never_fail": 3, "rebuilds": 40}}
-    assert check_quality(gates) == {"checks": 12, "tested": 11, "never_fail": 3, "share": pytest.approx(3 / 11, abs=1e-3)}
+    assert check_quality(gates) == {"checks": 12, "tested": 11, "never_fail": 3,
+                                    "share": pytest.approx(3 / 11, abs=1e-3)}
 
 
 def test_check_quality_is_null_without_a_strict_measurement():
@@ -393,6 +397,12 @@ def test_check_quality_is_null_without_a_strict_measurement():
 def test_check_quality_with_nothing_tested_has_no_share():
     gates = {"strict": {"checks": 2, "tested": 0, "never_fail": 0, "rebuilds": 0}}
     assert check_quality(gates)["share"] is None
+
+
+def test_a_failed_strict_measurement_says_it_failed_and_is_not_no_checks():
+    note = "no test reply: aicad: error: unrecognized arguments: --strict"
+    gates = {"strict": {"checks": 0, "tested": 0, "never_fail": 0, "rebuilds": 0, "note": note}}
+    assert check_quality(gates) == {"checks": 0, "tested": 0, "never_fail": 0, "share": None, "failed": note}
 
 
 def test_a_malformed_strict_block_is_refused():
@@ -490,7 +500,8 @@ def test_a_failing_gate_is_an_unsuccessful_session_whatever_the_verdicts_say():
 
 def test_one_applicable_check_item_that_is_no_stops_success_even_with_every_must_have_met():
     args = canned("2026-01-01-baseline", "plate-1")
-    args["final"] = {**args["final"], "check/designing-an-object/loads": {"verdict": "no", "class": "guidance", "gap": "x"}}
+    args["final"] = {**args["final"],
+                     "check/designing-an-object/loads": {"verdict": "no", "class": "guidance", "gap": "x"}}
     out = session_metrics(**args)
     assert out["must_haves"]["met"] == out["must_haves"]["total"] == 3
     assert out["success"] is False  # Decision 31

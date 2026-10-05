@@ -226,7 +226,8 @@ def test_each_arm_run_has_an_adoption_json_for_the_baseline_and_its_tasks():
     for arm in ARMS:
         a = arm_adoption(arm)
         assert a.get("adoption") == 1, f"the {arm} adoption.json is format {a.get('adoption')!r}, not 1"
-        assert a["arm"] == arm_manifest(arm).run, f"the {arm} adoption.json is of run {a['arm']!r}, not {arm_manifest(arm).run!r}"
+        run = arm_manifest(arm).run
+        assert a["arm"] == run, f"the {arm} adoption.json is of run {a['arm']!r}, not {run!r}"
         assert a["baseline"] == baseline_name(), (
             f"the {arm} adoption.json is against {a['baseline']!r}, not the fresh baseline {baseline_name()!r}")
         assert sorted(a["tasks"]) == want, f"the {arm} adoption.json's tasks {a['tasks']} are not {want}"
@@ -262,7 +263,8 @@ def _as_dict(stats: ArmStats) -> dict:
 
 def test_no_decision_rests_on_a_provisional_baseline():
     provisional = {arm: arm_adoption(arm)["provisional_reason"] for arm in ARMS if arm_adoption(arm)["provisional"]}
-    assert not provisional, f"adoption records that are provisional (the baseline is not final or trusted): {provisional}"
+    assert not provisional, (f"adoption records that are provisional (the baseline is not final or trusted): "
+                             f"{provisional}")
 
 
 # -- ADOPTION.md ------------------------------------------------------------------------------------------

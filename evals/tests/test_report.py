@@ -488,7 +488,8 @@ def test_a_scored_session_with_no_usage_is_refused(runs_copy):
 def test_a_session_with_no_trace_has_nothing_to_count(runs_copy):
     (runs_copy / BASELINE / "sessions" / "plate-1" / "trace.jsonl").unlink()
     out = {s["session"]: s for s in results(BASELINE, runs_copy)["sessions"]}["plate-1"]
-    assert (out["iterations"], out["edits"], out["regression_rate"], out["trace"]) == (0, 0, None, {"calls": 0, "bad_lines": 0})
+    assert (out["iterations"], out["edits"], out["regression_rate"], out["trace"]) == (
+        0, 0, None, {"calls": 0, "bad_lines": 0})
 
 
 def test_the_keys_decide_the_state_not_the_files(runs_copy):
@@ -575,7 +576,8 @@ def test_the_report_shows_the_agreement_result():
 
 def test_the_task_table_has_a_row_per_task_with_its_numbers():
     text = report_text(results(BASELINE))
-    assert "| Task | Sessions | Successes | Must-haves | Iterations | Regression rate | Tokens | Check quality |" in text
+    header = "| Task | Sessions | Successes | Must-haves | Iterations | Regression rate | Tokens | Check quality |"
+    assert header in text
     assert "| held-out/plate | 2 | 1 | 4/6 (67%) | 2.0 | 50% | 110000 | n/a |" in text
     assert "| modification/plate_wider | 2 | 1 | 4/8 (50%) | 2.0 | 0% | 57500 | n/a |" in text
 
@@ -589,6 +591,33 @@ def test_the_misses_name_their_classes_and_the_gaps_are_named():
     attribution = text.split("## Attribution")[1].split("## Calibration")[0]
     assert "none 1, ignored 2, acted 1" in attribution
     assert "A size given in words cannot be stated as a check." in attribution  # the `none`'s gap
+
+
+def test_a_failed_check_quality_measurement_is_counted_apart_and_named_in_the_report(runs_copy):
+    note = "no test reply: aicad: error: unrecognized arguments: --strict"
+    edit_json(runs_copy / BASELINE / "sessions" / "plate-1" / "gates.json",
+              lambda d: d.update(strict={"checks": 0, "tested": 0, "never_fail": 0, "rebuilds": 0, "note": note}))
+    edit_json(runs_copy / BASELINE / "sessions" / "plate-2" / "gates.json",
+              lambda d: d.update(strict={"checks": 3, "tested": 2, "never_fail": 1, "rebuilds": 6}))
+    res = results(BASELINE, runs_copy)
+    assert res["tasks"][PLATE]["check_quality"] == {"checks": 3, "tested": 2, "never_fail": 1, "share": 0.5,
+                                                    "failed": 1}
+    text = report_text(res)
+    assert "1/2 never fail (50%); 1 measurement failed" in text
+    gates = text.split("## Gates")[1].split("##")[0]
+    assert f"plate-1: the check-quality measurement failed: {note}" in gates
+
+
+def test_a_task_whose_every_check_quality_measurement_failed_reads_failed_not_zero(runs_copy):
+    for sid in ("plate-1", "plate-2"):
+        edit_json(runs_copy / BASELINE / "sessions" / sid / "gates.json",
+                  lambda d: d.update(strict={"checks": 0, "tested": 0, "never_fail": 0, "rebuilds": 0,
+                                             "note": "timed out"}))
+    res = results(BASELINE, runs_copy)
+    assert res["tasks"][PLATE]["check_quality"] == {"checks": 0, "tested": 0, "never_fail": 0, "share": None,
+                                                    "failed": 2}
+    row = next(ln for ln in report_text(res).splitlines() if ln.startswith(f"| {PLATE}"))
+    assert "measurement failed (2)" in row and "0/0" not in row
 
 
 def test_the_report_gives_calibration_and_gate_failures(runs_copy):
@@ -756,6 +785,14 @@ def test_report_against_flags_a_baseline_whose_agreement_failed(sandbox, capsys)
     data = json.loads((sandbox / REVIEW / "adoption.json").read_text())
     assert data["agreement"]["baseline"] is False
     assert "WARNING: the baseline's scorer agreement did not pass" in (sandbox / REVIEW / "REPORT.md").read_text()
+
+
+def test_report_against_refuses_a_run_that_is_not_of_the_baseline_arm(sandbox, capsys):
+    with pytest.raises(HarnessError, match="baseline"):
+        report.compare(results(BASELINE, sandbox), results(REVIEW, sandbox))
+    assert cli.main(["report", "--run", BASELINE, "--against", REVIEW]) == 1
+    assert "not a baseline" in capsys.readouterr().err
+    assert not (sandbox / BASELINE / "adoption.json").exists()
 
 
 def test_worst_prints_the_task_keys_one_a_line(sandbox, capsys):

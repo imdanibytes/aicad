@@ -106,6 +106,22 @@ class Manifest:
         tmp.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, path)
 
+    def save_fields(self, path: Path, **fields) -> None:
+        """Change run-level fields (`strict_aicad`, ...) without reverting any session: under the lock, reload
+        the manifest from disk, set `fields` on it and write it back; this copy takes the disk's sessions and
+        the fields. A session is saved with `save_session`, never here."""
+        unknown = sorted(set(fields) - {f for f in self.__dataclass_fields__ if f != "sessions"})
+        if unknown:
+            raise HarnessError(f"save_fields sets run-level fields only, not {unknown} (sessions: save_session)")
+        path = Path(path)
+        with _locked(path.parent):
+            disk = Manifest.load(path)
+            for name, value in fields.items():
+                setattr(disk, name, value)
+                setattr(self, name, value)
+            disk._write(path)
+        self.sessions = [SessionEntry(**asdict(e)) for e in disk.sessions]
+
     def save_session(self, path: Path, entry: SessionEntry) -> None:
         """Save one session's change without reverting anyone else's: under a lock, reload the manifest from
         disk, put `entry` into it, write it back, and bring the other sessions in memory up to date. A `collect`

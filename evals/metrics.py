@@ -13,6 +13,8 @@ from evals.tasks import Signal, Task
 
 SIGNALS = Path(__file__).resolve().parent / "signals.toml"
 _SIGNAL_KEYS = {"codes": list, "checks": list, "warnings": bool}
+# "review" stays though `aicad review` did not ship (evals/ADOPTION.md): the review arm's committed traces
+# hold `review` records, and their metrics must read them as before
 STATEFUL = frozenset({"build", "test", "inspect", "measure", "query", "render", "export", "review"})
 _GATES = ("build", "test", "export", "determinism")
 _USAGE = ("tokens", "tool_uses", "wall_ms")
@@ -222,7 +224,9 @@ def attribution(final: dict[str, dict], records: list[dict], task: Task, table: 
 def check_quality(gates: dict) -> dict | None:
     """From `gates.json`'s `strict` block (`aicad test --strict`, summed over the project's parts): `checks`,
     `tested`, `never_fail` and `share` (never_fail over tested; null with none tested). Null until a strict
-    measurement exists."""
+    measurement exists. A measurement that failed (`strict_measure` got no test reply and left a `note`: a
+    checkout without `--strict`, a timeout) also carries `failed`, the note, so it never reads as a project
+    with no checks."""
     strict = gates.get("strict")
     if strict is None:
         return None
@@ -231,8 +235,11 @@ def check_quality(gates: dict) -> dict | None:
         raise HarnessError(f"gates.json: the strict block needs whole numbers checks, tested and never_fail; "
                            f"got {strict!r}")
     checks, tested, never_fail = numbers
-    return {"checks": checks, "tested": tested, "never_fail": never_fail,
-            "share": round(never_fail / tested, 3) if tested else None}
+    out = {"checks": checks, "tested": tested, "never_fail": never_fail,
+           "share": round(never_fail / tested, 3) if tested else None}
+    if strict.get("note"):
+        out["failed"] = str(strict["note"])
+    return out
 
 
 # -- a session --------------------------------------------------------------------------------------------

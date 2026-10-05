@@ -97,8 +97,8 @@ def _retry(args) -> int:
 def _gate(args) -> int:
     manifest, rd = _load(args.run)
     if args.strict_aicad is not None:  # check quality's checkout, for this gating and every later one
-        manifest.strict_aicad = ["uv", "run", "--project", str(Path(args.strict_aicad).resolve()), "aicad"]
-        manifest.save(rd / "manifest.json")
+        command = ["uv", "run", "--project", str(Path(args.strict_aicad).resolve()), "aicad"]
+        manifest.save_fields(rd / "manifest.json", strict_aicad=command)
     if args.strict_only:
         for session in gates.run_strict(manifest, rd, session=args.session):
             print(_strict_line(rd, session))
@@ -201,8 +201,9 @@ def _status(args) -> int:
     if reruns:
         print("kept attempts (attempts/<n>/ under each session):")
         for entry in reruns:
-            print(f"  {entry.id}: " + ", ".join(f"{h['attempt']} {h['kind']}" + (f" ({h['cause']})" if h["cause"] else "")
-                                               for h in entry.history))
+            kept = (f"{h['attempt']} {h['kind']}" + (f" ({h['cause']})" if h["cause"] else "")
+                    for h in entry.history)
+            print(f"  {entry.id}: " + ", ".join(kept))
     failures = [e for e in manifest.sessions if e.state == FAILED]
     if failures:
         print("failed sessions (unsuccessful; no later step acts on them):")
@@ -216,13 +217,19 @@ def _results(run: str) -> tuple[dict, Path]:
     return report.results_for(manifest, rd, task_root=tasks.TASKS_DIR), rd
 
 
+def _agreement_word(results: dict) -> str:
+    if results["agreement"]["passes"]:
+        return "passes"
+    return "does not pass, accepted" if report.agreement_accepted(results) else "DOES NOT PASS"
+
+
 def _metrics(args) -> int:
     results, rd = _results(args.run)
     path = report.write_results(rd, results)
     rate = results["headline"]["rate"]
     print(f"wrote {path}: {results['scored']} scored, {results['failed']} failed, {results['unscored']} not yet "
           f"scored; headline {'n/a' if rate is None else f'{rate:.0%}'}; agreement "
-          f"{'passes' if results['agreement']['passes'] else 'does not pass, accepted' if report.agreement_accepted(results) else 'DOES NOT PASS'}")
+          f"{_agreement_word(results)}")
     return 0
 
 

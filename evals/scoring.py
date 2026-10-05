@@ -142,9 +142,10 @@ def _prompt(scorer: str, packet_id: str) -> str:
 
 def make_packet(manifest: Manifest, run_dir: Path, entry: SessionEntry, task: Task, scorer: str,
                 items: dict[str, str]) -> Path:
-    """Build `evals/blind/<blind id>/` (outside the run) for one scorer of one session and record the blind id in the manifest. Nothing
-    in it names the run, the arm or the session (the agent's report and the gates are scrubbed of paths and
-    ids; the project is the artefact and is copied as it is). Returns the packet's directory."""
+    """Build `evals/blind/<blind id>/` (outside the run) for one scorer of one session and record the blind id in
+    the manifest. Nothing in it names the run, the arm or the session (the agent's report and the gates are
+    scrubbed of paths and ids; the project is the artefact and is copied as it is). Returns the packet's
+    directory."""
     if scorer not in SCORERS:
         raise HarnessError(f"unknown scorer {scorer!r} (scorers: {', '.join(SCORERS)})")
     run_dir = Path(run_dir)

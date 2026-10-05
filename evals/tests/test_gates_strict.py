@@ -1,7 +1,8 @@
 """Check quality (1e spec §5; Decision 9): `aicad test --strict` run by the harness with a strict-capable
 checkout (`manifest.strict_aicad`), summed into `gates.json`'s `strict`; `gate --strict-aicad DIR` sets that
 checkout and `gate --strict-only` fills `strict` alone for sessions already gated. The aicad command is the strict
-arm's checkout (`STRICT_AICAD`); the project is written here (Task 9's plate: a good check, a constant one, one with margin)."""
+arm's checkout (`STRICT_AICAD`); the project is written here (Task 9's plate: a good check, a constant one, one
+with margin)."""
 import json
 from pathlib import Path
 
@@ -176,3 +177,39 @@ def test_strict_only_refuses_a_session_not_yet_gated(sandbox, checkout, task_roo
     manifest.strict_aicad = ["strict-aicad"]  # refused before any call
     with pytest.raises(HarnessError, match="prepared"):
         gates.run_strict(manifest, rd, session="plate-1")
+
+
+def test_gate_strict_aicad_keeps_a_collect_made_after_it_loaded_the_manifest(sandbox, checkout, task_root,
+                                                                              tmp_path, monkeypatch):
+    """`gate --strict-aicad` stores the command by reloading the manifest under the lock, as every other write
+    does, so a `collect` saved between its load and its save is not reverted."""
+    manifest, rd = collected_run(sandbox, checkout, task_root)
+    strict = tmp_path / "strict-checkout"
+    strict.mkdir()
+    real_load = cli._load
+
+    def load_then_collect_elsewhere(run):
+        held = real_load(run)
+        other = Manifest.load(rd / "manifest.json")  # a `collect` in another process, meanwhile
+        runner.collect(other, rd, "plate-1", failed="crashed")
+        return held
+
+    monkeypatch.setattr(cli, "_load", load_then_collect_elsewhere)
+    monkeypatch.setattr(gates, "gate_session", lambda *a, **k: pytest.fail("nothing is ran, so nothing is gated"))
+    cli.main(["gate", "--run", manifest.run, "--strict-aicad", str(strict)])
+    disk = Manifest.load(rd / "manifest.json")
+    assert disk.strict_aicad == ["uv", "run", "--project", str(strict.resolve()), "aicad"]
+    assert (disk.entry("plate-1").state, disk.entry("plate-1").failure) == ("failed", "crashed")
+
+
+def test_save_fields_sets_run_fields_and_keeps_the_sessions_on_disk(sandbox, checkout, task_root):
+    manifest, rd = collected_run(sandbox, checkout, task_root)
+    path = rd / "manifest.json"
+    held = Manifest.load(path)
+    runner.collect(Manifest.load(path), rd, "plate-1", failed="crashed")
+    held.save_fields(path, strict_aicad=["strict-aicad"])
+    disk = Manifest.load(path)
+    assert disk.strict_aicad == ["strict-aicad"] and disk.entry("plate-1").state == "failed"
+    assert held.strict_aicad == ["strict-aicad"] and held.entry("plate-1").state == "failed"  # brought up to date
+    with pytest.raises(HarnessError, match="sessions"):
+        held.save_fields(path, sessions=[])

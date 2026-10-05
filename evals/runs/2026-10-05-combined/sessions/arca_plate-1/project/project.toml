@@ -1,0 +1,14 @@
+# A machined aluminium camera plate: every part is milled, so the fits are
+# the machined ones (machining-parts, "Tolerances and fits").
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# clearance: a drilled hole comes out at its size, so clearance() is ISO 273's
+#   hole with no printing allowance;
+# close: H7 (0 to +21um up to 18mm, +10um is inside it at 3mm): the dowel's hole.
+# press: unused (no bearing or press seat in this plate), set to the machined N7 value.
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"

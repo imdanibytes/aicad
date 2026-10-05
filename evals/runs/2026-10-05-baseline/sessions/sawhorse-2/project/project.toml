@@ -1,0 +1,8 @@
+# Carpentry, not a print: no process lints, and nothing prints undersize, so a drilled hole is
+# the screw's ISO 273 clearance with no printer allowance. Every board is pine timber.
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+clearance = "0mm"

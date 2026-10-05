@@ -1,0 +1,701 @@
+{
+  "verdict": 1,
+  "packet": "be966e56e",
+  "scorer": "second",
+  "items": [
+    {
+      "id": "must/height-700",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both beams' tops are at 700mm and every foot's lowest point is at 0mm, so both horses stand 700mm high, inside 685 to 715mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.beam)"
+          ],
+          "saw": "max (-431mm, 450mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.b.beam)"
+          ],
+          "saw": "max (469mm, 450mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a)"
+          ],
+          "saw": "min (-810.323mm, -479.028mm, 0mm)  max (-89.6771mm, 479.028mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.b)"
+          ],
+          "saw": "min (89.6771mm, -479.028mm, 0mm)  max (810.323mm, 479.028mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/actual-2x4",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The pieces are 38 x 89mm and the beam stands on edge, but the beam's bending is checked against a 7 MPa bending stress the code calls typical and 'C16-like', and the docstring says the strength values are 'mine, labelled typical'. No table or grade value is cited as the source, and the stress itself is never stated for the chosen design.",
+      "gap": "A woodwork skill or resource could give sourced softwood design values (for example SPF No. 2 Fb or a C16 design value with its table) for the agent to cite.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.beam)"
+          ],
+          "saw": "size (38mm, 900mm, 89mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "FB_PINE = 7.0  # design bending stress of sawn softwood, MPa (typical, C16-like)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "aicad has no strength\n  check and the skills give no timber strength, so they are mine, labelled typical.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/splayed-legs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The legs' outer faces lean 15deg from vertical across the horse (normal 0.966, 0, 0.259) and 8deg along it. Each foot is a flat horizontal face of 3535.71mm2 at z=0, so all four feet lie in one plane, and they stand 720.6mm across against the 400mm cap.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/sawhorse.py",
+            "faces(pair.a.leg_fr)"
+          ],
+          "saw": "normal (0.965926, 0, 0.258819)  tags pair.a.leg_fr.stock.side[+u]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/sawhorse.py",
+            "faces(pair.a.leg_fr)"
+          ],
+          "saw": "area 3535.71mm\u00b2  center (-109.347mm, -434.09mm, 0mm)  normal (0, 0, -1)  tags pair.a.leg_fr.stock.start",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.leg_fl)"
+          ],
+          "saw": "min (-810.323mm, -479.028mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.leg_br)"
+          ],
+          "saw": "min (-289.34mm, 305.063mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a)"
+          ],
+          "saw": "size (720.646mm, 958.055mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/top-bears",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The beam stands in a 12.67mm dado in each cap, and each leg's top is housed 12.67mm up into the cap's underside (the leg ends at 598.33mm, the cap's underside is at 585.67mm), so the load goes through wood bearing. The screws are named with gauge and length and the glue is named. Pilot holes are modelled. Each screw reaches about 7 diameters into the piece that holds its point: 34.67mm into the beam and 54.67mm into the leg.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.cap_f.cut_by[d_f_meeting])"
+          ],
+          "saw": "size (38mm, 89mm, 12.6667mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.cap_f)"
+          ],
+          "saw": "min (-650mm, -394.5mm, 585.667mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.leg_fl)"
+          ],
+          "saw": "max (-610.66mm, -305.063mm, 598.333mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.beam.cut_by[bs_f0])"
+          ],
+          "saw": "size (5.5mm, 5.5mm, 34.6667mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.leg_fr.cut_by[ls_fr0])"
+          ],
+          "saw": "size (5.5mm, 5.5mm, 54.6667mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "20 x 5mm exterior wood screws, countersunk heads: 8 x 5 x 80mm cap to leg",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "exterior (D3) PVA wood glue, about 100ml, on every housing and the dado",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/braced",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each leg pair is tied across by a cap at the top and by a 2x4 rung at 250mm, housed in both legs. The ends are tied lengthwise by the beam and by the legs' 8deg lean along the horse. The horse is fixed, with no hinge.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.rung_f)"
+          ],
+          "saw": "min (-716.662mm, -443.455mm, 231mm)  max (-183.338mm, -354.455mm, 269mm)  size (533.324mm, 89mm, 38mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/sawhorse.py",
+            "faces(pair.a.leg_fr)"
+          ],
+          "saw": "normal (0, 0.990268, -0.139173)  tags pair.a.leg_fr.stock.side[+v]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "so a fixed frame, not hinged: four legs splayed 15deg across and 8deg along, each\n  end tied by a rung",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/load-stated",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The docstring states a 100kg person (assumed) with a 1.5 factor, all on one horse, and has a load= down on the beam's top. But it leaves out the plywood sheet's weight, and it never works out or states the side push that would tip a loaded horse. A stance rule of 0.8 x height stands in for the tipping calculation.",
+      "gap": "designing-an-object's loads guidance could ask for the carried object's own weight and a tipping force (base half-width over height times the load) for any free-standing object people lean on.",
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "taken as a 100kg person and a load factor\n  of 1.5 for leaning and shifting, all of it on one horse, at the middle of its beam (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "yield check(\"the feet stand at least 0.8 x the beam's height apart, across and along (rule of thumb)\",",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "pair.a.beam"
+          ],
+          "saw": "port pair.a.beam.work -> pair.a.beam.board.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/pair-and-cuts",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The beam, caps, legs and rungs are each a pine Part with process none. A Sawhorse Assembly places them, and a Pair places two identical horses. The docstring gives a per-horse cut list from 2.4m lengths of 2x4 ('make two'). There is no plywood.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "Bill of materials, per horse (make two):\n- 3 x 2.4m lengths of 38 x 89mm (2x4) pine, planed (about 5.3m cut: 900 + 2 x 400 + 4 x 625 + 2 x 533);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "self.a = Sawhorse().at(-self.spacing / 2, 0 * mm, 0 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "pair.a.cap_f"
+          ],
+          "saw": "process none (own)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring records the purpose, the load, the height, the timber, the structure, the finish, the tools, the fixings and the process, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "height: about 700mm, the top of the beam (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "plain or fancy: plain, the conventional trestle; hand tools and a circular saw, no machinery (assumed);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring lists options A to D, the one chosen and why. A and B are both modelled (options/sawhorse_flat.py), and the comparison cites aicad compare's numbers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "B. flat: the beam laid flat on the four leg tops, no caps. 7 pieces, 7.67kg, but the bending check fails",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "options/sawhorse_flat.py",
+          "saw": "Option B, for `aicad compare`: the beam laid flat on the four leg tops, no caps.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each beam, cap, leg and rung is its own Part with process none and pine. Assemblies place them. Screws are Tools that cut holes, not pieces.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "pair.a.beam"
+          ],
+          "saw": "process none (own)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "pair.a.leg_fl"
+          ],
+          "saw": "process none (own)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "Only the beam's top (load down) and the four feet (load up) have ports. The caps carry the beam in their dados, and the legs carry the caps, yet no cap has a port. The beam has no port where it is carried, and the rungs have none either. So carried pieces have no port and no load= at their interfaces.",
+      "gap": "designing-an-object could say that inside an assembly each piece that carries another (a cap under a beam, a leg under a cap) needs a face port with load= at that interface, not only the object's outer ports.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "pair.a.cap_f"
+          ],
+          "saw": "part pair.a.cap_f (Cap)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "pair.a.cap_f  length=400mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "pair.a.rung_f  length=533.324mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every Check item of both skills the gated build listed is answered in the docstring and the report: with evidence, or not applicable with a reason. Wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "Departures from the skills' conventions:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 39 checks passing and no warnings, and there is no allow(). aicad test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "ok \u2014 39 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The one size the user gave, about 700mm high, measures 700mm to the beam's top from feet at 0mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a)"
+          ],
+          "saw": "size (720.646mm, 958.055mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the departures and why: written-out housings, sheared-loft legs and its own timber values.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "The leg and rung housings are written out (`Cut`) and checked by hand (the rungs' depth);\n  the beam in the cap is the kit's dado.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no box or carcass corner. The reference judges its leg-to-top joint under top-bears.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Every piece is pine 2x4. There is no plywood.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no box or drawer bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no shelf or carcass bottom. The reference lists this item as not applicable.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no carcass back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build has no bad-joinery error. The beam's dado in the 38mm cap is 12.67mm, a third of the cap. The leg pockets are also 12.67mm deep. The rung housings are checked at 17.8mm at most, under half the leg.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(pair.a.cap_f.cut_by[d_f_meeting])"
+          ],
+          "saw": "size (38mm, 89mm, 12.6667mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "ok \u2014 39 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no lid and no hinge.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf with a front rail. The rungs are leg braces, not rails in front of stored items.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

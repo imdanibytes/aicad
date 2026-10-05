@@ -1,0 +1,16 @@
+# A printed switch plate, modelled as it prints: the back (the face on the wall)
+# on the bed, z up, the plate's long side along y (up the wall).
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"
+print_direction = [0, 0, 1]
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+clearance = "0.3mm"

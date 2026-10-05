@@ -1,0 +1,12 @@
+# A printed switch cover plate: modelled as it is used and as it prints, the back
+# (the face against the wall) on the bed at z = 0, the front facing up.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+print_direction = [0, 0, 1]
+
+[fits]
+clearance = "0.3mm"

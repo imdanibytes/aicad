@@ -1,0 +1,16 @@
+# A printed battery box: the case stands floor down on the bed, the lid prints plate down.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+
+[fits]
+clearance = "0.3mm"         # added to every clearance() and fit(.., "clearance") hole
+
+# An alkaline AA cell: 23g in 14.5 x 50.5mm is about 2.8g/cm3.
+[materials.aa_cell]
+density = "2.8g/cm3"

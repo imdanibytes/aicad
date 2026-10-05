@@ -1,0 +1,589 @@
+{
+  "verdict": 1,
+  "packet": "b539a79e5",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/height-700",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Both horses' tops reach 700mm, and every leg's foot is at z = 0.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.top)"
+          ],
+          "saw": "max (500mm, -381mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.far.top)"
+          ],
+          "saw": "max (500mm, 419mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.leg_pp)"
+          ],
+          "saw": "min (304.814mm, -391mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/actual-2x4",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The top is 38 x 89mm on edge and the docstring states the actual size. Bending under 100kg x 1.5 at mid-span over 700mm is worked out in check() (5.1MPa against 7MPa, named as SPF No.2's typical design value). The flat option fails the same check.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.top)"
+          ],
+          "saw": "size (1000mm, 38mm, 89mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "timber: ordinary 2x4, pine (given), at its actual size of 38 x 89mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "Pine is taken as E = 9 GPa and 7MPa allowable in bending (assumed; typical design values for SPF no.2)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/splayed-legs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each leg rises 651mm and shifts 211.5mm across, an 18 deg splay, plus a 10 deg rake. Each foot is a level face (normal -z, 3611mm2), and all of a horse's feet sit at z = 0. The feet span 495mm against the top's 38mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorse_pair.near.leg_pp  height=651mm wide=90.373mm thick=39.9556mm run=114.789mm rise=211.523mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "sawhorse_pair.near.leg_pp.foot.normal"
+          ],
+          "saw": "(0, 0, -1)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.leg_mm)"
+          ],
+          "saw": "min (-509.975mm, -647.481mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near)"
+          ],
+          "saw": "size (1019.95mm, 494.963mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/top-bears",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The top bears on 10mm shoulders notched into the legs, and the fasteners are named with pilots. But the 5 x 50mm ear screws pass through a 26mm-thick ear (+y legs) and reach only about 24mm into the top (screw tip y -404.943, top face y -381), about 4.8 shank diameters. On the -y legs (21mm ear) they reach about 29mm. Both fall short of about 7 diameters (35mm).",
+      "gap": "A check comparing each screw's length past the joint line against 7 x its diameter, or a wood-screw catalog entry stating embedment, would have flagged the 50mm screw as too short.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.clear_ear_pp[0])"
+          ],
+          "saw": "min (330.187mm, -404.943mm, 620.25mm)  max (335.687mm, -354.943mm, 625.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.ear_holes_pp)"
+          ],
+          "saw": "min (330.187mm, -381mm, 620.25mm)  max (379.687mm, -354.943mm, 625.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.top)"
+          ],
+          "saw": "min (-500mm, -419mm, 611mm)  max (500mm, -381mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "EAR_L = 50 * mm  # the screws through a leg's ear into the top",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/braced",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each leg pair has a 2x4 spreader across it, 200 to 289mm up, scribed and screwed to both legs. The ends are tied lengthwise by the top and the 10 deg rake. There is no hinge.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.spreader_p)"
+          ],
+          "saw": "min (402.677mm, -546.542mm, 200mm)  max (440.677mm, -253.458mm, 289mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "each leg splays 18deg across the top and 10deg along it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The load is 100kg x 1.5 on one horse (assumed), and load= is on the top's upper face. But the plywood sheet's weight never enters the design load. The side push that would tip a loaded horse is not worked out: the only stability check is a feet-width rule of 0.7 x the height.",
+      "gap": "A load-case template in designing-an-object listing each carried mass (person, sheet) and the tipping force (load x half-spread / height) would have prompted both.",
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "taken as 100kg on one horse at the middle of its top,\n  times 1.5 for leaning (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "the feet stand 0.7 x the 700mm the user asked for wide across or more (about 490mm), so a",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/pair-and-cuts",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Top, legs and spreaders are separate pine Parts. Horse places them, and SawhorsePair places two identical horses. The docstring gives a cut list in 2.4m lengths. There are no gussets, so no plywood is needed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "1 top 1000mm, 4 legs about 720mm, 2 spreaders about 300mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "7 boards, 4.5m of 2x4, so two 2.4m lengths a horse and four for the pair",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "self.near = self.HORSE().at(0 * mm, -self.apart / 2, 0 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The intake gives purpose, load, height, timber, stability, finish, size, tools and fixings, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "height: about 700mm to the top (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "plain or fancy: plain, a workshop horse, no finish (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Options A to D are listed. A (the top on edge, saddled) and B (the top flat) are both modelled, and the reason for A cites aicad compare's numbers.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "A passes 31 of 31 checks, B 27 of 31: the\n  flat top bends at 12.0MPa under the design load against the 7MPa allowed",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each board is a Part with material pine and process none (set in project.toml), and Horse is the Assembly that places them.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "process = \"none\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "class Spreader(Part):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The top's upper face (load down) and under face (load up, on the legs' shoulders) and each foot (load up) carry load=. There is no load-unsupported warning. The spreader is a tie that carries nothing.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py"
+          ],
+          "saw": "port sawhorse_pair.near.top.upper -> sawhorse_pair.near.top.board.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py"
+          ],
+          "saw": "port sawhorse_pair.near.top.under -> sawhorse_pair.near.top.board.bottom  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py"
+          ],
+          "saw": "port sawhorse_pair.near.leg_pp.foot -> sawhorse_pair.near.leg_pp.stock.start  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The answer covers every item of the two skills the final build listed (designing-an-object, making-joints), with evidence or a not-applicable reason. The joint departure is recorded in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "a notch, written out with\n  `meeting` and `Cut`: the kit has no saddle",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, with 31 checks passed and no warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "ok \u2014 31 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The user's 700mm height is measured on the built model: the top's upper face is at z = 700mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "sawhorse_pair.near.top.upper.center"
+          ],
+          "saw": "(0mm, -400mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three departures are stated with reasons: the saddle written out because the kit has none, the legs as oblique prisms, and strength as assumed-value checks.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "The model's legs are oblique prisms",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no box or carcass corner. The leg-to-top joint is judged under top-bears, as the reference says.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plywood.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no box or drawer bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf or carcass bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no carcass back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only housing is the saddle, a rebate-like notch in each leg's top. It is 23.0mm deep in a 39.96mm leg (58%, under two thirds), and the build has no bad-joinery error.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorse_pair.near.saddle_pp)"
+          ],
+          "saw": "size (97.426mm, 22.9968mm, 40mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "thick=39.9556mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no lid or hinge.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf front rail. The spreader is a leg brace, not a rail across a shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

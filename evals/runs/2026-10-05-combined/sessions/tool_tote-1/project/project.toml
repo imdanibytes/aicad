@@ -1,0 +1,7 @@
+# Woodwork, not a print: no process lints. Every piece is pine (each part says so).
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+clearance = "0.2mm"   # a glued dowel in its hole: a slip fit, 0.2mm on the diameter

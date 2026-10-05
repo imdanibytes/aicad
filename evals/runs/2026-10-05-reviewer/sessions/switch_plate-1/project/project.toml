@@ -1,0 +1,14 @@
+# A printed switch plate, modelled as it prints and as it sits on the wall
+# (z out of the wall, back face on z = 0, the toggle slot's long side up y).
+# It prints back face down: z up is the default print direction.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+print_direction = [0, 0, 1]
+
+[fits]
+clearance = "0.3mm"

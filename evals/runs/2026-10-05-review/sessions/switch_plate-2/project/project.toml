@@ -1,0 +1,17 @@
+# A printed switch plate, modelled as it sits on the wall (z out of the wall,
+# the back face at z = 0, the front face at z = 4mm) and printed front face
+# down: the build direction is -z, from the front face (on the bed) to the
+# back, so the screws' clamp presses the layers together.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"  # three lines at 0.4mm
+max_overhang = "45deg"
+max_round_top = "5mm"
+print_direction = [0, 0, -1]
+
+[fits]
+clearance = "0.3mm"

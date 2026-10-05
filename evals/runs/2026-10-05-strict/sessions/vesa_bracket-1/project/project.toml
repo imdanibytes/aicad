@@ -1,0 +1,19 @@
+# A machined 6061 aluminium VESA bracket, milled from a block in two setups,
+# hung under an 18mm plywood shelf, carrying a 24-inch monitor (about 4kg).
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# A machined part's fits, not the printer's (machining-parts): a drilled hole
+# comes out at its size, so clearance() is ISO 273's hole with no allowance.
+# No press or close fit is used in this project; they are set to the machined
+# bands (M7/N7 and H7) so nothing here is a printer's.
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"
+
+# The monitor as a stand-in block: a 24-inch panel, 540 x 50 x 325mm
+# (8.775 litres) weighing 4kg (given), so its density is 4000g / 8775cm3.
+[materials.monitor_24in]
+density = "0.456g/cm3"

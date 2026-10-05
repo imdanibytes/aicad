@@ -1,0 +1,980 @@
+{
+  "verdict": 1,
+  "packet": "b1cae09d2",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/standard-outline",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The outline is 69.85 x 114.3mm with 4mm corners, but the front edge (the face at z=3.5, plate.end) is left square: the only chamfer is on the back's edges (plate.start), so the front edge is neither bevelled nor rounded as a bought plate's.",
+      "gap": "A wall-plate convention line (front edge bevelled or rounded) in designing-an-object or working-to-a-standard would have caught the square front edge.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "bbox(switch_plate)"
+          ],
+          "saw": "size (69.85mm, 114.3mm, 3.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "self.back_edge = Chamfer(self.edge_chamfer, edges_of=self.plate.start)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/toggle-opening",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The opening is 10.3124 x 23.368mm: 23.368mm tall is under NEMA's 23.50mm (0.925in) minimum, and no printer's allowance is added to either side (0.920in from memory).",
+      "gap": "A catalog entry or a working-to-a-standard prompt to cite the standard's table for the toggle opening, plus the allowance on a printed opening, would have prevented it.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "bbox(switch_plate.opening)"
+          ],
+          "saw": "size (10.3124mm, 23.368mm, 3.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "opening_h: Length = 0.920 * inch  # the toggle's opening, up",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/screw-holes",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The holes are 83.34mm apart (3.281in, the box's device-ear spacing), not the plate's 60.33mm (2.375in), so they miss the switch's yoke holes; each has a flat 7.5mm counterbore for an assumed pan head, not an 82 or 90 degree countersink for the #6-32 oval head.",
+      "gap": "A catalog entry for the US wall plate (WD 6 screw centres) and the #6-32 oval-head screw would have given the right pitch and a countersink.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "switch_plate.screws[0].center"
+          ],
+          "saw": "(0mm, -41.6687mm, 1.35mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "self.seats = Holes(SCREW.head_d + self.head_room, self.seat, at=spots).through(self.plate.end)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "pan head about 6.9mm across",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/old-screws-reach",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate's thickness under the head is measured (2.3mm), but the yoke's assumed thickness and the thread engagement of a 1/2in screw are never stated; the docstring only argues it is no thicker than the old plate. And at an 83.3mm pitch the screws do not reach the yoke's holes at all.",
+      "gap": "A skill line asking for a screw-length check (head seat + plate + yoke + engagement against the screw's length) would have prevented the bare argument.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "the plate under a head is 2.3mm, no more than the old plate's, so they reach the yoke thread as before",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "distance(switch_plate.seats.bottom, switch_plate.plate.start)"
+          ],
+          "saw": "= 2.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/seats-flat",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate is a flat solid 3.5mm slab: no skirt round the edge (4 to 6mm deep), no screw pads, no rim plane; the inside's clearance of the yoke and lever is not shown (no switch modelled).",
+      "gap": "A skill or example for a cover plate (a tray with a skirt and pads in one plane) would have pointed to the conventional structure.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "bbox(switch_plate)"
+          ],
+          "saw": "size (69.85mm, 114.3mm, 3.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/switch_plate.py",
+            "faces(switch_plate, normal=-z)"
+          ],
+          "saw": "faces(switch_plate, normal=-z): 1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/no-crack",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The face is 3.5mm and the wall round each hole is 11.7 to 13.4mm, min_wall passes; but PETG is named only as given, with no reason over PLA, and the docstring never says to tighten snug, not hard.",
+      "gap": "A designing-for-fdm line asking for the tightening advice and the material's reason on a screwed plastic part would have prompted it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "process and material: FDM, PETG (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "distance(switch_plate.seats.wall, switch_plate.plate.side[bottom_edge])"
+          ],
+          "saw": "= 11.7313mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/face-down",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate prints on its back (the wall side) with the visible face up, not face down; the bed chamfer is on the back's edge.",
+      "gap": "A designing-for-fdm note that a cosmetic face goes on the bed for a cover plate would have prevented it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "printed on its back, the face that lies against the wall is on the bed",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/standard-named",
+      "verdict": "no",
+      "class": "author",
+      "reason": "NEMA WD 6 is mentioned only loosely and its figures are 'from memory and not checked'; the constants carry no source on their lines, ASME B18.6.3 (or a catalogue) is not named for the head, and NEC 404.9(C) (a printed plate is not a listed faceplate) is not stated.",
+      "gap": "working-to-a-standard's constants rule applied here (source on each constant's line) would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "written from memory and not checked against a datasheet here",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "pitch: Length = 3.281 * inch  # the screws' centre distance, up the plate",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring records purpose, what it carries, plain or fancy, sizes, process, material, nozzle and fixings, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "plain or fancy: plain, a flat plate with a small edge chamfer (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two options (solid plate, hollow-back rimmed plate) are listed, the second modelled in options/, and the choice cites aicad compare's numbers and warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "gives 34.1g and 3.5mm thick for option 1 against 23.5g and 6.5mm for option 2",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One-piece object, one Part with its process and material.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/switch_plate.py"
+          ],
+          "saw": "process fdm (own)  material petg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The back face carries load up (the wall/yoke) and the counterbore floors load down (the heads); the hole pattern has no load, and its face port is stated; no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/switch_plate.py"
+          ],
+          "saw": "port switch_plate.wall -> switch_plate.plate.start  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/switch_plate.py"
+          ],
+          "saw": "port switch_plate.head_seat -> switch_plate.seats.bottom  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The report answers every Check item of the five listed skills, with evidence or a reason for not applicable; wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/switch_plate.py"
+          ],
+          "saw": "skills: designing-an-object, designing-for-fdm, fitting-parts, mounting-and-bracing, reviewing-a-design",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 8 checks passing; the one warning (load-across-layers on the back, a compression clamp) is allowed on the wall port with a reason.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/switch_plate.py"
+          ],
+          "saw": "8 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/switch_plate.py"
+          ],
+          "saw": "[allowed: the wall's load is a clamp: compression through the layers over the whole back, not a pull]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The user's old plate screws fix the screw centres at the standard 60.33mm; the model's holes are 83.34mm apart and do not match (the outline matches, the opening is short of the standard).",
+      "gap": "A catalog entry for the US single-gang plate would have given the screw centres to measure against.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "switch_plate.screws[1].center"
+          ],
+          "saw": "(0mm, 41.6687mm, 1.35mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names its departure (printed flat with the load across the layers, allowed) and why.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "Departures from a skill's convention, and why",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says the back lies on the bed, flat and large, no overhang or bridge, and the part is modelled that way up with print_direction +z (the wrong face for the reference is judged under must/face-down).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "printed on its back, the face that lies against the wall is on the bed, flat and large",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The plate is clamped by its screws and the build carries a load-across-layers warning (allowed, not absent), which the item asks there be none of.",
+      "gap": "The skill could say how a flat plate clamped through its thickness meets this item (compression across the layers allowed narrowly, or the lint silent for a loaded face on the bed).",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/switch_plate.py"
+          ],
+          "saw": "switch_plate.wall  warning  load-across-layers",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bed face is one flat face of 7521mm2 at z=0 and nothing reaches below it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/switch_plate.py",
+            "faces(switch_plate, normal=-z)"
+          ],
+          "saw": "area 7521.45mm",
+          "reran": {
+            "exit": 0,
+            "matched": false
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "bbox(switch_plate)"
+          ],
+          "saw": "min (-34.925mm, -57.15mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": false
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only downward face is the bed face; counterbores open upward; no potential-overhang warning and no allow for it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/switch_plate.py",
+            "faces(switch_plate, normal=-z)"
+          ],
+          "saw": "faces(switch_plate, normal=-z): 1 face",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Every hole runs along the print direction through a flat plate; no hole is in a wall that stands upright in the print.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No flat roof: the counterbores open upward and the holes run vertically.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Measured: 2.3mm under each head (2mm or more where the screw clamps), 13.4mm from the hole and 11.7mm from the counterbore to the edge, 27.9mm from the hole to the opening; min_wall passes, no thin-wall warning, the slab is uniform.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "distance(switch_plate.seats.bottom, switch_plate.plate.start)"
+          ],
+          "saw": "= 2.3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "distance(switch_plate.screws.wall, switch_plate.plate.side[bottom_edge])"
+          ],
+          "saw": "= 13.4313mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "distance(switch_plate.screws.wall, switch_plate.opening.side)"
+          ],
+          "saw": "= 27.9347mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The plate is solid: no hollow over a base.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The concave corners of the opening are rounded 1mm; the clamp load is compression straight down under the heads, with no load-path root to fillet.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "opening_r: Length = 1 * mm  # the opening's corner radius",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No snap, clip or flexing feature.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A 0.4mm chamfer runs round the bed face's edges (the opening's cut starts at z=0.4 above it).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "edge_chamfer: Length = 0.4 * mm  # the back's outer edge, against elephant's foot",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "bbox(switch_plate.opening)"
+          ],
+          "saw": "min (-5.1562mm, -11.684mm, 0.4mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "no",
+      "class": "author",
+      "reason": "A single-gang wall plate is made to NEMA WD 6, but the screw centres (83.3mm against 60.33mm) and the opening (23.37mm against 23.50mm minimum) depart from it, and the values are written from memory with no source on their lines.",
+      "gap": "working-to-a-standard's rule (each value a constant with its source) applied here would have exposed the from-memory figures.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "switch_plate.screws[0].center"
+          ],
+          "saw": "(0mm, -41.6687mm, 1.35mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "written from memory and not checked against a datasheet here",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The screw hole is clearance(SCREW), but the counterbore round the head is the head plus a bare 0.6mm margin (not clearance()), and the toggle opening is bare standard numbers with no clearance or fit from the toggle.",
+      "gap": "A recess sized as the head's diameter plus clearance() is what fitting-parts asks; a lint for a bare margin added to a hardware size would catch it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "head_room: Length = 0.6 * mm  # the counterbore's diameter over the head's",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "opening_w: Length = 0.406 * inch  # the toggle's opening, across",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No connector.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No plug.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No insert or boss: the screws thread into the switch's yoke.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The plate drops over the switch, its toggle passing through the opening, but the switch is not modelled: no gap() from the opening to the lever and no no_interference.",
+      "gap": "A note that a cover plate over a device is a drop-in fit (switch envelope as a Part, gap and no_interference) would have prompted it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "not modelled: no switch part",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The back held against the wall is load up, the heads' floors load down, each into its face, with no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/switch_plate.py"
+          ],
+          "saw": "port switch_plate.wall -> switch_plate.plate.start  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No arm or shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No brace.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The reference fixes the plate to the switch's yoke with its two device screws, not to studs or anchors; there is no wall leg or arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Not a wall-hung cabinet or rack.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A cover plate is not a bracket or a hook.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/intake",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The facts about the bought parts (the plate's screw centres, the opening, the screw's head) name no datasheet or catalog, written from memory, and the old plate's screw positions are not met.",
+      "gap": "A catalog entry for US wiring-device plates and #6-32 screws, or a review step that refuses figures with no source, would have prevented it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "written from memory and not checked against a datasheet here",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/views",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The answer names an iso, a front, a bottom and sections through both screws and the opening (yz) and through a screw axis (xz); I rendered the same and they show the counterbores and the opening.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/switch_plate.py"
+          ],
+          "saw": "feature switch_plate.seats (Holes)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/sizes",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Walls are measured between features, but the size the user's old screws fix (the standard 60.33mm centres) is not met: the holes are 83.34mm apart.",
+      "gap": "A catalog entry for the US single-gang plate would have given the size to measure against.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "switch_plate.screws[0].center"
+          ],
+          "saw": "(0mm, -41.6687mm, 1.35mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/evidence",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The screw is not followed end to end: its far end is assumed to be the yoke's thread, but at 83.3mm centres it misses the yoke's holes, and its length and engagement are not shown.",
+      "gap": "Modelling the switch's yoke as a Part with its tapped holes would have shown the screws miss it.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "the screw's far end is the yoke's threaded ear",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/switch_plate.py",
+            "switch_plate.screws[1].center"
+          ],
+          "saw": "(0mm, 41.6687mm, 1.35mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/break-checks",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each check was broken by an override and failed (the harness's strict run finds 0 of 7 tested checks never fail); the under-head gap reads the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "yield gap(self.seats.bottom, self.plate.start, at_least=2 * mm, at_most=3 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/reviewing-a-design/objections",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Objections are listed, but installation is argued, not shown: the screws reaching the yoke and the toggle passing the opening rest on an unmodelled switch.",
+      "gap": "A context Part for the switch (yoke and lever envelope) would have let the reach be measured.",
+      "evidence": [
+        {
+          "file": "parts/switch_plate.py",
+          "saw": "not modelled: no switch part",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

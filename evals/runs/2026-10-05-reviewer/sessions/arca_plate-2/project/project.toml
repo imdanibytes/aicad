@@ -1,0 +1,13 @@
+# An Arca-Swiss camera plate, machined from 12mm aluminium flat bar, with a
+# bought-in steel dowel pin (the pin's own process and material are on its Part).
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# A machined part's fits: a drilled hole comes out at its size, so clearance()
+# is the standard clearance with no printing allowance; press is the dowel's
+# fit in its reamed hole (-15um: N7 for a 3mm pin); close (H7) is unused.
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"

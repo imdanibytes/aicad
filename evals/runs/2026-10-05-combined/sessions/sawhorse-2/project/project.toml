@@ -1,0 +1,12 @@
+# Woodwork, not a print: no process lints. Every part is pine (2x4 timber).
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+# Holes for bolts and screws are the ISO 273 sizes as they are: a drill, not a printer.
+clearance = "0mm"
+
+[materials.concrete]
+# the driveway: a context slab, not made
+density = "2.4g/cm3"

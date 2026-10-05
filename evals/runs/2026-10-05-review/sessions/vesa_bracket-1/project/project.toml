@@ -1,0 +1,17 @@
+# A machined aluminium VESA bracket: milled from a bar, hung under an 18mm
+# plywood shelf, carrying a 24-inch monitor on a 100 x 100mm VESA pattern.
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# A machined part's allowance: a drilled hole comes out at its size, so
+# clearance() is ISO 273's hole with no printing allowance. No fit in this
+# bracket is tighter than the shop's default (about +-0.1mm), so press and
+# close stay unused.
+[fits]
+clearance = "0mm"
+
+# Context parts in parts/mounted.py (not made): a stand-in for the monitor's
+# mass, 4kg over a 540 x 320 x 50mm block (4000g / 8640cm3).
+[materials.monitor]
+density = "0.463g/cm3"

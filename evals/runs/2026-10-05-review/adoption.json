@@ -1,0 +1,82 @@
+{
+  "adoption": 1,
+  "arm": "2026-10-05-review",
+  "baseline": "2026-10-05-baseline",
+  "tasks": [
+    "fresh/arca_plate",
+    "fresh/battery_box",
+    "fresh/sawhorse",
+    "fresh/switch_plate",
+    "fresh/tool_tote",
+    "fresh/vesa_bracket"
+  ],
+  "arm_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 31,
+    "must_total": 100,
+    "tokens_mean": 219083.58333333334,
+    "tokens_unknown": 0
+  },
+  "base_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 35,
+    "must_total": 100,
+    "tokens_mean": 204424.16666666666,
+    "tokens_unknown": 0
+  },
+  "decision": {
+    "ships": false,
+    "success_gain": 0,
+    "must_gain": -0.03999999999999998,
+    "token_ratio": 1.0717107810964948,
+    "quality": false,
+    "cost": true,
+    "why": "successes 0 -> 0 of 12 (+0); must-haves 35% -> 31% (-4 points); tokens x1.07",
+    "computed_ships": false
+  },
+  "provisional": false,
+  "provisional_reason": null,
+  "noise": {
+    "successes": {
+      "arm": 0,
+      "arm_sessions": 12,
+      "base": 0,
+      "base_sessions": 12,
+      "difference": 0,
+      "p": 1.0,
+      "inside": true
+    },
+    "must_haves": {
+      "arm": 0.3189484126984127,
+      "base": 0.3647486772486772,
+      "difference": -0.045800264550264536,
+      "interval": [
+        -0.20304232804232805,
+        0.10962301587301582
+      ],
+      "inside": true,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    },
+    "tokens": {
+      "arm": 219083.58333333334,
+      "base": 204424.16666666666,
+      "difference": 14659.416666666686,
+      "interval": [
+        -15550.833333333343,
+        45016.41666666666
+      ],
+      "inside": true,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    }
+  },
+  "agreement": {
+    "baseline": false,
+    "arm": true
+  },
+  "warnings": [],
+  "notes": []
+}

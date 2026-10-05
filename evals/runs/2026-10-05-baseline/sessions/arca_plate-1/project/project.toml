@@ -1,0 +1,12 @@
+# An Arca-Swiss camera plate, CNC milled from 6061 aluminium flat bar.
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+# A machined part's fits, not a printer's (machining-parts): a drilled hole
+# comes out at its size, so clearance() adds nothing; close is H7 (0 to +12um
+# at 3 to 6mm, so 0.01mm is inside it), the dowel pin's hole.
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"

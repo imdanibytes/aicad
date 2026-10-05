@@ -1,0 +1,910 @@
+{
+  "verdict": 1,
+  "packet": "bef396162",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/tote-form",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Open top, two shaped ends 260mm tall above 150mm sides, a bottom and a handle along the middle between the ends; overall length 500mm on the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote)"
+          ],
+          "saw": "size (500mm, 200mm, 260mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.end_l)"
+          ],
+          "saw": "size (18mm, 182mm, 260mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.front)"
+          ],
+          "saw": "size (500mm, 18mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/pieces-assembly",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Each piece is its own Part (process none, pine) placed by an Assembly, but the cut list gives only finished sizes: it names no standard board stock (no 1x6/1x8 or PAR width) and gives no reason for the thicknesses (a 174mm-wide 9mm solid pine bottom is not a standard board); its 'all assumed' reason covers only the width and side height.",
+      "gap": "The designing-an-object skill could require the cut list to name the stock board each piece is cut from.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "18mm\n  pine for the sides and ends, 9mm pine for the bottom (all assumed; the width and the sides suit a 450mm hand saw\n  lying lengthwise, a drill and clamps)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "1 x bottom, 475.6 x 174 x 9mm, the grain along its length",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/ends-grain-up",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring says the end's grain runs up; the hole's top is at 231.1mm and the end's top at 260mm, 28.9mm of wood above it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "the grain runs up it, along the handle's pull",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.end_l.hole)"
+          ],
+          "saw": "max (-232mm, 16.1mm, 231.1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.end_l)"
+          ],
+          "saw": "max (-232mm, 91mm, 260mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/handle",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The 32mm dowel runs end to end through both ends and its bending is worked out in a check(), but it is pine, not a named hardwood for 10kg, and it is only glued: no screw or dowel pin through the end into the handle.",
+      "gap": "A woodwork skill item on handles could ask for a hardwood dowel and a pin at each end.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "1 x handle, a 32mm pine dowel, 500mm, glued in the ends' holes",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "hardwood (beech) would be stronger, pine is what was asked for",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/hand-room",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The handle's underside is at z=199mm and the sides' top at 150mm: a 49mm gap, against about 75mm or more; the check uses a 40mm 'typical' threshold.",
+      "gap": "No skill gives the knuckle room under a carrying handle (75mm or more).",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.handle)"
+          ],
+          "saw": "min (-250mm, -16mm, 199mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.front)"
+          ],
+          "saw": "max (250mm, -82mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "hand room: the handle's underside is 40mm or more above the sides' top (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Each corner is a wood.rebate, glued and screwed: two named 4x40 screws per corner, each with a 4.5mm clearance hole, a countersink chamfer and a 3mm pilot in the end's edge, 9mm from the side's end; 40mm through a 9mm lip leaves 31mm in the end (7 x 4 = 28mm).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "r_fl  wood.rebate(front, end_l)  reason: rebated corner: the end sits in a step across the side's inner edge, glued and screwed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "tool_tote.front.screw_holes.wall.diameter"
+          ],
+          "saw": "4.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "tool_tote.end_l.pilot_r.wall.diameter"
+          ],
+          "saw": "3mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.r_fl_front)"
+          ],
+          "saw": "size (18mm, 9mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "8 x 4 x 40mm countersunk wood screws, two through each side's lip into the end's edge at each corner",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/bottom-carried",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bottom sits in grooves in all four walls (wood bearing on the groove's lower lip), the sides reach the ends through glued rebates and screws in shear, and the docstring traces the load from the bottom to the ends to the handle.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.g_f_front)"
+          ],
+          "saw": "min (-232mm, -88mm, 6mm)  max (232mm, -82mm, 17mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.bottom)"
+          ],
+          "saw": "min (-237.8mm, -87mm, 7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "the hand lifts the\n  handle, the handle pulls the ends up, the ends carry the sides and the bottom by their glued rebates, screws and\n  the bottom's grooves.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The load is 10kg with a jolt factor of 2, merely 'assumed', with no reason given for taking 2 rather than about 3 for a tote that gets knocked about; the ports carry load= (bottom.tools down, handle.grip up).",
+      "gap": "A skill could give the dynamic factor for a carried, knocked-about load (about 3) and ask for a reason when a lower one is taken.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "I take a jolt factor of 2 when it is\n  lifted or set down (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "LOAD_KG, JOLT = 10, 2",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/hand-tools-only",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The bottom sits in a 6mm-deep groove run along all four walls, and the docstring never says how that groove (or the 32mm handle holes) is made with a saw and drill; it assumes a chisel and mallet the user did not list, without saying they must be bought or borrowed.",
+      "gap": "The designing-an-object skill could ask that each joint and hole name the user's tool that makes it.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "plus a chisel,\n  a mallet and a square for the joints, which any such kit has (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "g_f  wood.groove(front, bottom, clearance=1mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.g_f_front)"
+          ],
+          "saw": "size (464mm, 6mm, 11mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake block records purpose, load, plain or fancy and constraints, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "purpose: carry hand tools around the house (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "constraints: about 500mm long (given); pine (given); made with a saw, a drill and clamps (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The only modelled alternative is finger-jointed corners, which the docstring itself says need a table saw and jig the user lacks, so the user's tools rule it out; the plausible alternatives (a glued and screwed butt corner, a bottom on cleats or screwed through the walls instead of the groove) are not modelled or compared.",
+      "gap": "The skill could say the compared option must be buildable with the user's stated tools.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "It carries the same\n   load, but needs a table saw and jig (the user's tools are a saw, a drill and clamps), so it is not chosen",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "a bottom nailed under the walls: rejected, a 10kg load pulls the nails",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Six Parts (two sides, two ends, handle, bottom), each with process none and material pine, placed by the ToolTote Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "part tool_tote.bottom (Bottom)  parts/tool_tote.py:141",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "part tool_tote.handle (Handle)  parts/tool_tote.py:129\n    kind part  placed at (-250, 0, 215)mm turn 0deg\n    process none (own)  material pine",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Only handle.grip (up) and bottom.tools (down) carry loads; the bottom, a carried piece, has no loaded port where it bears on the grooves (its edge ports carry no load), and the ends, carried by the handle, have socket ports with no load.",
+      "gap": "A lint could flag a part touching another with no loaded port at the bearing face.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "port tool_tote.end_l.socket -> tool_tote.end_l.hole.side  parts/tool_tote.py:114",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "self.port(\"edge_f\", self.board.front)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The report answers every Check item of the four skills the build lists, with evidence or not applicable with a reason; wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/tool_tote.py"
+          ],
+          "saw": "skills: designing-an-object, fitting-parts, making-joints, mounting-and-bracing",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with 28 checks passing and no warnings; the test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/tool_tote.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only size the user gave, about 500mm long, measures 500mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote)"
+          ],
+          "saw": "size (500mm, 200mm, 260mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring has a Departures section (the bottom's float, mounting-and-bracing's scope) and names the pine handle and the assumed chisel.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "Departures from a skill's convention: `making-joints` says a bottom wider than 300mm floats with room to expand",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The handle hole is fit() and the screw holes clearance(), but the countersink for the 8mm screw head is a bare 1.5mm chamfer on the 4.5mm hole (7.5mm across, smaller than the head), and the pilot is a bare 0.75 x d, not clearance(), fit() or insert_hole().",
+      "gap": "aicad could offer a countersink sized from the Bolt's head_d and a pilot-hole helper for wood screws.",
+      "evidence": [
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "self.sink = Chamfer(1.5 * mm, edges_between=(self.board.front, self.screw_holes.wall))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "head_d=8 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "pilot, depth = 0.75 * SCREW.d",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no connector or Plug.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plug to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no insert or boss; the screws go into solid pine end edges.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no press fit; the dowel is a glued clearance fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bottom's room (play) is a param, measured by gap() from its edges to the groove faces, and the handle in its holes has gap() checks; no_interference runs between every pair of parts.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "distance(tool_tote.bottom.edge_f, tool_tote.g_f_front.faces)"
+          ],
+          "saw": "= 1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "distance(tool_tote.handle.grip, tool_tote.end_l.socket)"
+          ],
+          "saw": "= 0.1mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "yield gap(self.bottom.edge_f, self.g_f_front.faces, at_least=0.5 * mm, at_most=1.5 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "yes",
+      "class": null,
+      "reason": "All four corners are wood.rebate with a reason; there is no plain butt.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "r_br  wood.rebate(back, end_r)  reason: rebated corner",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Every board is solid pine; there is no plywood.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The reference makes a tote's bottom a structural piece fixed to the ends and sides, not a drawer bottom in a groove, so the grooved-bottom convention does not govern this object (the groove the agent cut is judged under hand-tools-only).",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "An open tote has no fixed shelf; the reference rules this item not applicable.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The tote is not a carcass and has no back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The grooves are 6mm of 18mm (a third) and the rebates 9mm of 18mm (half); the build has no bad-joinery.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.g_f_front)"
+          ],
+          "saw": "size (464mm, 6mm, 11mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/tool_tote.py",
+            "bbox(tool_tote.r_fl_front)"
+          ],
+          "saw": "size (18mm, 9mm, 150mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/tool_tote.py"
+          ],
+          "saw": "ok \u2014 28 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The tote is open-topped; there is no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The tote is open-topped; there is no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf or front rail.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The handle's grip (up) and the bottom's top (down) carry loads, but the bottom where it bears on its grooves and the ends' sockets where the handle carries them have no loaded port (the socket and edge ports carry no load).",
+      "gap": "A lint could flag a part touching another with no loaded port at the bearing face.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/tool_tote.py"
+          ],
+          "saw": "port tool_tote.end_r.socket -> tool_tote.end_r.hole.side  parts/tool_tote.py:114",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/tool_tote.py",
+          "saw": "self.port(\"edge_b\", self.board.back)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The tote is not a bracket or hook and has no arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no braced bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The tote is hand-carried and free-standing, not wall-mounted.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing is wall-hung; there is no cleat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing is printed, and the tote is not a bracket or hook.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

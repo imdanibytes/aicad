@@ -1,0 +1,794 @@
+{
+  "verdict": 1,
+  "packet": "bd2f85242",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/cells-assembly",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Case and Lid are fdm/PETG Parts, four AaCell Parts (process none) at 14.5 x 50.5mm are placed by the BatteryBox Assembly, no_interference is checked for each cell against the case and the lid, and the contacts are listed in the docstring's bill of materials.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.cell_0)"
+          ],
+          "saw": "size (50.5mm, 14.5mm, 14.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.cell_0"
+          ],
+          "saw": "process none (own)  material aa_cell",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "yield no_interference(cell, self.lid, name=f\"cell {i + 1} clears the lid\")",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "4 x flat contact plates (the + ends) and 4 x spring contacts (the - ends), nickel-plated steel",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/cell-bays",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The troughs are 14.8mm and cradle each cell below its axis, but the bay pitch is 16mm (cells at y -24 and -8) with no contact chosen to match and no reason given, and the bay length is a bare 3.5mm 'typical' rather than set by a named contact's drawing.",
+      "gap": "A from-mating-part rule that a battery bay's pitch and length come from the named contact's drawing would have prompted choosing the contacts first.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.cell_0)",
+            "bbox(battery_box.cell_1)"
+          ],
+          "saw": "at (0, -24, 9.25)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.cell_1)"
+          ],
+          "saw": "at (0, -8, 9.25)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "the contact bay takes a 0.5mm plate and a spring compressed to 3mm (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/series-contacts",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The contacts are generic plates, springs and link strips with no maker or part number, there is no contact panel or rib of the drawing's thickness for them to clip onto (they are 'pressed into' bare 3.5mm bays), and the docstring does not give the NiMH 4.8V figure.",
+      "gap": "A worked example of a holder built round a named Keystone contact's drawing would have shown the panel and the part number.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "4 x flat contact plates (the + ends) and 4 x spring contacts (the - ends), nickel-plated steel, pressed into the 3.5mm bays at the ends of the cells",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.cell_0.pos_end, battery_box.case.bay_b)"
+          ],
+          "saw": "3.5mm  at ((25.25, -21.25, 9.25), (28.75, -21.25, 9.25))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/spring-preload",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The only length check compares the bay param with its own value (bay >= 3.5mm); nothing computes from the 49.5 and 50.5mm cell lengths and a spring's travel that every cell stays pressed, and no contact force is stated.",
+      "gap": "A check() template for a spring's preload across a part's length tolerance would have shown what to compute.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "self.bay >= 3.5 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.cell_0.neg_end, battery_box.case.bay_a)"
+          ],
+          "saw": "3.5mm  at ((-25.25, -16.75, 9.25), (-28.75, -16.75, 9.25))",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/reversal-ribs",
+      "verdict": "no",
+      "class": "author",
+      "reason": "There are no reversal ribs round any positive contact (the cell's button faces the bare end wall 3.5mm away) and no + or - marks at the bays' ends.",
+      "gap": "A battery-holder convention (reversal ribs, polarity marks) in a skill would have surfaced it.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "The tub: four troughs side by side in one pocket from the top, a ledge for the lid, a groove for its snaps.",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.cell_0.pos_end, battery_box.case.bay_b)"
+          ],
+          "saw": "3.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/snap-lid",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The lid is a flat 2mm plate in a rim pocket with no locating lip inside the walls; the snap tongues are in-plane, tapered and filleted, but the strain check is against PLA's 0.5%, not PETG's allowance stated with its source.",
+      "gap": "designing-for-fdm flex could give PETG's strain allowance with its source and ask for it in the check.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.lid)"
+          ],
+          "saw": "size (59.4mm, 65.9mm, 2mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "under 0.5% (PLA's lower typical allowance; PETG takes more)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/nothing-rattles",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The lid stands 0.2mm over the cells and the troughs cradle them, but the box has no screw ears, holes or named fixing for what it is tucked into, and the springs' hold along x is unmodelled and unchecked.",
+      "gap": "A loads or intake prompt asking how an object tucked inside another is fixed there would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "no mounting ears (assumed: it is held by what it is tucked in)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.cell_0.side, battery_box.lid.seat)"
+          ],
+          "saw": "0.2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/wire-exit",
+      "verdict": "no",
+      "class": "author",
+      "reason": "One 3.9mm hole through the end wall is sized from two 22AWG wires, but its edges are neither chamfered nor rounded, and the strain relief is only a knot with no room for it shown.",
+      "gap": "from-mating-part could ask for a chamfered or rounded wire exit and a modelled strain-relief feature.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "battery_box.case.wire_hole.wall.diameter"
+          ],
+          "saw": "3.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "a knot inside is the strain relief",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/printable-box",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Print orientation is stated, but the ridges between the cells are 1.2mm, under the 2mm the reference asks, and the docstring never says the box is not sealed so the cells can vent.",
+      "gap": "A housing rule asking for 2mm walls and a vent note for battery boxes would have prevented it.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "ridge: Length = 1.2 * mm  # between two troughs, at the cells' axes: the project's min_wall",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake block records purpose, what it carries, how plain, and constraints, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "purpose: hold four AA cells wired in series, for about 6V (1.5V x 4), tucked inside another project (given);",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The only modelled and compared alternative is a friction lid, which the user's words ('The lid should snap on') rule out; plausible structures such as the 2 x 2 layout were neither listed nor modelled.",
+      "gap": "The options item could say that an option the user's words rule out does not count as the modelled alternative.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "2. the same box with a plain drop-in lid, no tongues and no groove, held by friction alone",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "asked for a lid that snaps;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Case, Lid and four AaCell are each a Part with process and material, placed by the BatteryBox Assembly; the bought contacts are listed in the BoM.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.lid"
+          ],
+          "saw": "process fdm (own)  material petg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.cell_0"
+          ],
+          "saw": "process none (own)  material aa_cell",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The cells are carried by the case's troughs, but no port on the cells or the troughs states load=; the docstring claims the box carries no load.",
+      "gap": "designing-an-object loads could name parts held in a holder (cells in a box) as carried pieces that need load=.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.cell_0"
+          ],
+          "saw": "port battery_box.cell_0.side -> battery_box.cell_0.body.side",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "the box carries no load, so there is no load= on any port",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every item of the two skills the final build listed is answered with evidence or a reason; wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "designing-for-fdm `layers`: there is no bend to put in the layers' plane except the snap's",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, all 38 checks pass, and there are no warnings and no allow().",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/battery_box.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The user gave four AA cells; four cells at 14.5 x 50.5mm are measured in the model.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.cell_3)"
+          ],
+          "saw": "size (50.5mm, 14.5mm, 14.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring has a departures section (the detent in place of a hook, no load=, no lid-on-bosses) with reasons.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "the snap's flanks are 45deg, so it is a detent rather than a hook",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/orientation",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring gives each part's bed face and why, and both are modelled in that pose (case floor at z 0).",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "the box: its flat floor on the bed, open side up; the lid: its flat outside face on the bed, so the tongues",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.case)"
+          ],
+          "saw": "min (-32.35mm, -35mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/layers",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only flexing feature, the snap tongues, lies in the lid's plate (the bed plane), and the build has no load-across-layers warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "The tongues flex in the bed's plane, so they bend along the layers",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/battery_box.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The case floor is a flat 64.7 x 70mm face at z 0; the lid's outside face is flat with the barbs flush to it (barb max z equals lid max z 18.7mm in the flipped assembly pose), confirmed in the lid's bottom render.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.case)"
+          ],
+          "saw": "size (64.7mm, 70mm, 18.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.lid.barb_right)"
+          ],
+          "saw": "max (-3mm, 32.95mm, 18.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/overhangs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No potential-overhang warning and no allow(); the grooves and barbs have 45deg flanks and the troughs face up.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/battery_box.py"
+          ],
+          "saw": "ok \u2014 38 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "flanks are 45deg, so no flat roof and no allow()",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/round-tops",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The only hole in an upright wall, the wire hole, is 3.9mm, under the 5mm max_round_top.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "battery_box.case.wire_hole.wall.diameter"
+          ],
+          "saw": "3.9mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bridges",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no flat roof: the grooves have 45deg flanks and the wire hole is round and small.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall() passes with no thin-wall warning; measured between features, the wall behind the snap groove is 1.8mm and the wire hole sits 7.45mm above the bed; the ridges are 1.2mm, at min_wall; no screw, insert or clamp goes through a wall.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.case.groove_right.side, battery_box.case.body.side[+v])"
+          ],
+          "saw": "1.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "distance(battery_box.case.wire_hole.wall, battery_box.case.body.start)"
+          ],
+          "saw": "7.45mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/hollow",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The holder's cell pocket is one cut from the top that stops 2mm above the bed, over a solid base, not a Shell.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "bbox(battery_box.case.cells)"
+          ],
+          "saw": "min (-28.75mm, -31.4mm, 2mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "self.cells = Extrude(prof.on(self.row), Li, cut=True)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The stressed inside corner, the snap tongue's root, has a 1mm radius (slot_w 2mm); the cells rest on round trough bottoms.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.lid"
+          ],
+          "saw": "slot_w=2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/flex",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The PETG snap tongues flex in the bed's plane, taper 1.6 to 1.3mm, and have a 1mm root radius (at least half of 1.6mm).",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.lid"
+          ],
+          "saw": "root_t=1.6mm tip_t=1.3mm slot_w=2mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/battery_box.py",
+            "battery_box.lid"
+          ],
+          "saw": "material petg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/bed-chamfer",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The lid's 0.4mm chamfer is applied before the slot and scallop cuts, so only the outline is chamfered; the tongue slots' bed edges (a 1mm tip gap where elephant's foot can bridge the tongue) are bare, and the docstring does not say why.",
+      "gap": "A feature-failed message naming the edge that broke the chamfer would have led to chamfering the slots after the cuts.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "self.bed_edge = Chamfer(0.4 * mm, edges_of=self.plate.bottom)  # elephant's foot, round the outline",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The box is made to fit the AA cell (IEC 60086), a published standard, but the agent marked it not applicable; the constants do not each name their source (CELL_L, BUTTON_D, BUTTON_H have none) and the standard's minimum length is not used.",
+      "gap": "designing-for-fdm standard could name a cell size (AA, IEC 60086) as a published standard a holder is made to.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "CELL_L = 50.5 * mm  # over the button",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

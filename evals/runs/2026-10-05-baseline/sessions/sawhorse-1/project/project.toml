@@ -1,0 +1,8 @@
+# Joinery, not a print: no process lints. Every board is pine and says so.
+[project]
+process = "none"
+material = "pine"
+
+# a woodworker's holes are drilled to the screw, not to a printer's allowance
+[fits]
+clearance = "0mm"

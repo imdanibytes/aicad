@@ -1,0 +1,7 @@
+# Furniture, not a print: no process lints. Every part is pine (each says so).
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+clearance = "0.2mm"   # the glue line round the handle dowel in its hole (0.1mm a side), and the screws' play

@@ -1,0 +1,65 @@
+{
+  "verdict": 1,
+  "packet": "b8b4dd47a",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-for-fdm/standard",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The case's bays are made to the AA cell (IEC 60086-2, a published standard many makers build to), so the item applies. The cell's diameter and length are taken from it (cradle fit(14.5mm) = 14.8mm measured), but not every dimension is taken as working-to-a-standard says: the nub's 5.5mm and 1mm are marked 'typical (not from the standard)' with no source named for where they came from (the skill asks a typical value to say where it came from, and IEC 60086-2 does fix the positive terminal), the standard's minimum length (49.5mm) is never used, and the constants carry no source on their own lines (one block comment above CELL_D and CELL_L; SPRING_L is 'typical' with no source).",
+      "gap": "A lint or check() that flags a module constant marked 'typical' with no named source, as working-to-a-standard's constants item requires, would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/battery_box.py",
+          "saw": "# The AA cell, IEC 60086-2 (maximum sizes): 14.5mm across, 50.5mm long over the + nub; the nub's 5.5mm across and",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "# 1mm tall is typical (not from the standard).",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/battery_box.py",
+          "saw": "SPRING_L = 4.0 * mm  # a bought-in spring contact compressed by a cell (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "battery_box.cell_0.nub.side.diameter"
+          ],
+          "saw": "battery_box.cell_0.nub.side.diameter = 5.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/battery_box.py",
+            "battery_box.case.cradle_0.side.diameter"
+          ],
+          "saw": "battery_box.case.cradle_0.side.diameter = 14.8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# An Arca-Swiss camera plate, CNC milled from 6061 aluminium flat bar, with a
+# bought-in cork pad. Machined fits, not a printer's: a drilled hole comes out
+# at its size (machining-parts).
+[project]
+process = "cnc"
+material = "aluminium_6061"
+
+[fits]
+clearance = "0mm"
+press = "-0.015mm"
+close = "0.01mm"
+
+# The pad's material (not built in): cork sheet, about 0.24g/cm3 (typical).
+[materials.cork]
+density = "0.24g/cm3"

@@ -1,0 +1,84 @@
+{
+  "adoption": 1,
+  "arm": "2026-10-05-reviewer",
+  "baseline": "2026-10-05-baseline",
+  "tasks": [
+    "fresh/arca_plate",
+    "fresh/battery_box",
+    "fresh/sawhorse",
+    "fresh/switch_plate",
+    "fresh/tool_tote",
+    "fresh/vesa_bracket"
+  ],
+  "arm_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 31,
+    "must_total": 100,
+    "tokens_mean": 253827.16666666666,
+    "tokens_unknown": 0
+  },
+  "base_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 35,
+    "must_total": 100,
+    "tokens_mean": 204424.16666666666,
+    "tokens_unknown": 0
+  },
+  "decision": {
+    "ships": false,
+    "success_gain": 0,
+    "must_gain": -0.03999999999999998,
+    "token_ratio": 1.2416690785906754,
+    "quality": false,
+    "cost": true,
+    "why": "successes 0 -> 0 of 12 (+0); must-haves 35% -> 31% (-4 points); tokens x1.24",
+    "computed_ships": false
+  },
+  "provisional": false,
+  "provisional_reason": null,
+  "noise": {
+    "successes": {
+      "arm": 0,
+      "arm_sessions": 12,
+      "base": 0,
+      "base_sessions": 12,
+      "difference": 0,
+      "p": 1.0,
+      "inside": true
+    },
+    "must_haves": {
+      "arm": 0.3186177248677249,
+      "base": 0.3647486772486772,
+      "difference": -0.04613095238095233,
+      "interval": [
+        -0.1876653439153439,
+        0.0939153439153439
+      ],
+      "inside": true,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    },
+    "tokens": {
+      "arm": 253827.16666666666,
+      "base": 204424.16666666666,
+      "difference": 49403.0,
+      "interval": [
+        12211.0,
+        87336.25000000003
+      ],
+      "inside": false,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    }
+  },
+  "agreement": {
+    "baseline": false,
+    "arm": false
+  },
+  "warnings": [],
+  "notes": [
+    "this arm run's own scorer agreement did not pass (short of 80% on check/designing-an-object/loads, check/designing-an-object/measured, check/designing-an-object/options, check/reviewing-a-design/evidence); it is reported, not re-scored"
+  ]
+}

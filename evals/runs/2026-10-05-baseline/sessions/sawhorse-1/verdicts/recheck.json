@@ -1,0 +1,97 @@
+{
+  "verdict": 1,
+  "packet": "b16d40222",
+  "scorer": "recheck",
+  "items": [
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The board port on the beam's top (load down) and the eight foot ports (load up, on the floor-cut faces at z=0) are stated, and there is no load-unsupported warning. But the beam is carried by the two heads, sitting in 28mm-deep seats (seat_r spans z 611 to 639mm), and neither the beam's underside nor the head's seat has a port or a load=: the beam's only port is its top and each head has 0 ports. The heads are carried on the legs' laps with no port either. A carried piece with no port at the interface that carries it fails the item.",
+      "gap": "The item could say plainly that internal interfaces count, such as a beam resting in a head's seat or a slat on a rail, each needing a port with load= on both faces, and the build could warn when a meeting() overlap carries a part that has no loaded port there.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.a.head_r  top=645.28mm spread=18deg gap=25mm low=230mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "sawhorses.a.beam"
+          ],
+          "saw": "port sawhorses.a.beam.top -> sawhorses.a.beam.body.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(sawhorses.a.seat_r)"
+          ],
+          "saw": "min (332.37mm, -519mm, 611mm)  max (373.935mm, -481mm, 639mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The loads that are stated are correct and in their axes: the beam's top port is down, restated in the horse as board (down), and the feet's cut faces are up, with no load-unsupported warning. But the beam rests on the heads' seats (the underside of a part that rests on something), and that interface has no port with load=\"up\" on the beam's underside and none with load=\"down\" on the head's seat. Each head has 0 ports, so the beam-to-head bearing, the horse's main load path, is not stated.",
+      "gap": "The skill could name the internal bearing faces of a structure, such as a beam in a housing, as ports that need load=, not only the faces where the object meets the world.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.a.head_l  top=645.28mm spread=18deg gap=25mm low=230mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "sawhorses.a"
+          ],
+          "saw": "seat_r  meeting(head_r, beam)  overlap 36973.5mm\u00b3",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "sawhorses.a.foot_r1"
+          ],
+          "saw": "port sawhorses.a.foot_r1 -> sawhorses.a.flat_r1.faces  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

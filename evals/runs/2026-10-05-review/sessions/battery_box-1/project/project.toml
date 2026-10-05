@@ -1,0 +1,18 @@
+# A printed battery box: every part is PETG on a 0.4mm FDM printer unless it says otherwise (the cells do).
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+max_round_top = "5mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+clearance = "0.3mm"
+
+# An AA cell: about 23g in about 8.3cm3.
+[materials.aa_cell]
+density = "2.8g/cm3"

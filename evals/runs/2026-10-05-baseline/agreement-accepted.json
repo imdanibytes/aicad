@@ -1,0 +1,20 @@
+{
+  "failing": [
+    "check/designing-an-object/checks-pass"
+  ],
+  "overall": [
+    90,
+    95
+  ],
+  "kinds": {
+    "must": [
+      23,
+      24
+    ],
+    "check": [
+      67,
+      71
+    ]
+  },
+  "reason": "Accepted by the user on 2026-10-05: the one failing item, check/designing-an-object/checks-pass, matched in 2 of 3 double-scored sessions (one disagreement); must-haves matched 23 of 24 and checks 67 of 71. No arm comes near the adoption bar, so the acceptance changes no conclusion."
+}

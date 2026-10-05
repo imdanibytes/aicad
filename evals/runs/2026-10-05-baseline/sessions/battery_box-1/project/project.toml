@@ -1,0 +1,19 @@
+# A printed battery box for four AA cells in series. Case printed floor down,
+# lid printed plate down: the layers stack along z, the snap beams flex in xy.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"
+max_overhang = "45deg"
+max_round_top = "5mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+clearance = "0.3mm"
+
+# An alkaline AA cell: 23g in 8.3cm3.
+[materials.alkaline_cell]
+density = "2.8g/cm3"

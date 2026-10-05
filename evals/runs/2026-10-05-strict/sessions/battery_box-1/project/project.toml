@@ -1,0 +1,17 @@
+# A printed battery box for four AA cells: PETG on a 0.4mm printer, both parts
+# modelled in the pose they print in (box open side up, lid plate down).
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three lines at 0.4mm
+max_overhang = "45deg"
+max_round_top = "5mm"
+
+[fits]
+clearance = "0.3mm"
+
+[materials.alkaline_aa]     # an AA alkaline cell: about 23g in 8.3cm3 (assumed)
+density = "2.76g/cm3"

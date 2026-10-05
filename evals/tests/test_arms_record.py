@@ -1,13 +1,14 @@
 """The arms' record (1e Task 11), written before the runs and failing until the record exists.
 
-The record is four arm runs among `evals/runs/*/manifest.json` (found by their manifest's `"arm"`: `review`,
-`strict`, `reviewer`, `combined`), each with a `results.json` and an `adoption.json` (`report --against` writes
-it), the fresh baseline, and `evals/ADOPTION.md` (the four decisions and the stacking). Decision 37 (Task 11a):
-the arms run on the fresh set (`evals/tasks/fresh/`), and the baseline they are judged against is the **fresh
-baseline**, the one run whose manifest has `"arm": "baseline"` and whose sets include `fresh` (planned from the
-baseline's checkout at B with `plan --set fresh --attempts 2`), not the held-out baseline the bar
-`evals/bars/m3a.json` names, which stays M3a's bar. The run directories' names are never written here, so the
-test follows the record whatever its date.
+The record is pinned by `evals/arms-1e.json`: it names the fresh baseline's run directory and each of the four arm
+runs (`review`, `strict`, `reviewer`, `combined`), the way `test_baseline_record.py` pins the held-out baseline
+through `evals/bars/m3a.json`. Each named run's manifest must say the arm it is named for (and the baseline's must
+be on the fresh set), and each arm run has a `results.json` and an `adoption.json` (`report --against` writes it);
+`evals/ADOPTION.md` holds the four decisions and the stacking. Any other run under `evals/runs/` (a later run of
+an arm, a second fresh baseline, a later milestone's runs) is ignored, so a new experiment never breaks this
+record. Decision 37 (Task 11a): the arms run on the fresh set (`evals/tasks/fresh/`), and the baseline they are
+judged against is the **fresh baseline**, not the held-out baseline the bar `evals/bars/m3a.json` names, which
+stays M3a's bar.
 What ships is decided by `evals.report.stack` over the singles and the combined arm; the checkout of `1e-evals`
 holds the module of each feature that ships and none of one that does not.
 
@@ -16,6 +17,8 @@ import json
 import re
 from functools import cache
 from pathlib import Path
+
+import pytest
 
 from evals.model import REPO, RUNS, Manifest
 from evals.report import BARS, Adoption, ArmStats, adopt, arm_stats, stack
@@ -46,27 +49,48 @@ def _json(path: Path, what: str):
         raise AssertionError(f"{what} at {path} is not JSON ({error})") from None
 
 
-def _manifests():
-    """`(run directory, manifest data)` for every `evals/runs/*/manifest.json` that is a JSON object."""
-    for path in sorted(RUNS.glob("*/manifest.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
-            continue
-        if isinstance(data, dict):
-            yield path.parent, data
+RECORD = REPO / "evals" / "arms-1e.json"
+
+
+def _manifest_data(run_dir: Path) -> dict:
+    data = _json(run_dir / "manifest.json", f"the manifest of run {run_dir.name}")
+    _need(isinstance(data, dict), f"the manifest of run {run_dir.name} is not a JSON object")
+    return data
+
+
+def pinned_runs(record: dict, runs: Path) -> dict[str, Path]:
+    """`{"baseline": dir, <arm>: dir, ...}`: the run directories `record` names (the format of
+    `evals/arms-1e.json`), each checked against its manifest's `"arm"` (and the baseline's sets). Runs the
+    record does not name are never read, so a later run of any arm cannot change the result."""
+    _need(record.get("record") == 1, f"the arms record is format {record.get('record')!r}, not 1")
+    names = {"baseline": record.get("baseline"), **(record.get("arms") or {})}
+    _need(set(names) == {"baseline", *ARMS},
+          f"the arms record names {sorted(names)}, not the baseline and the four arms {list(ARMS)}")
+    found = {}
+    for arm, name in names.items():
+        _need(isinstance(name, str) and name and "/" not in name,
+              f"the arms record names no run directory for {arm!r} ({name!r})")
+        path = runs / name
+        _need(path.is_dir(), f"the {arm} run the arms record names, {name!r}, is missing: no directory {path}")
+        data = _manifest_data(path)
+        _need(data.get("arm") == arm,
+              f"the run {name} the arms record names for {arm!r} is of the arm {data.get('arm')!r}")
+        if arm == "baseline":
+            _need(FRESH in (data.get("sets") or []),
+                  f"the baseline run {name} the arms record names is not on the fresh set: {data.get('sets')}")
+        found[arm] = path
+    return found
+
+
+@cache
+def record_runs() -> dict[str, Path]:
+    return pinned_runs(_json(RECORD, "the arms record (evals/arms-1e.json: the five runs of Task 11)"), RUNS)
 
 
 @cache
 def baseline_name() -> str:
-    """The fresh baseline (Decision 37): the one run whose manifest is of the baseline arm on the fresh set."""
-    found = [d.name for d, data in _manifests()
-             if data.get("arm") == "baseline" and FRESH in (data.get("sets") or [])]
-    _need(found, "there is no fresh baseline: no evals/runs/*/manifest.json has \"arm\": \"baseline\" and \"fresh\" "
-                 "in its sets (plan it with `plan --set fresh --attempts 2 --arm baseline --checkout "
-                 ".worktrees/1e-baseline`, run, collect, gate and score it: Task 11)")
-    _need(len(found) == 1, f"there are {len(found)} fresh baseline runs ({found}); exactly one is expected")
-    return found[0]
+    """The fresh baseline (Decision 37), as the arms record names it."""
+    return record_runs()["baseline"].name
 
 
 @cache
@@ -75,23 +99,8 @@ def baseline_results() -> dict:
     return _json(path, "the fresh baseline's results.json (`metrics --run` writes it)")
 
 
-@cache
-def arm_dirs() -> dict[str, list[Path]]:
-    """Every run directory whose manifest says `"arm": <name>`, for each of the four arms."""
-    found: dict[str, list[Path]] = {name: [] for name in ARMS}
-    for path, data in _manifests():
-        if data.get("arm") in found:
-            found[data["arm"]].append(path)
-    return found
-
-
 def arm_dir(arm: str) -> Path:
-    dirs = arm_dirs()[arm]
-    _need(dirs, f"there is no run of the {arm!r} arm: no evals/runs/*/manifest.json has \"arm\": \"{arm}\" "
-                f"(plan it with `plan --set fresh --attempts 2 --arm {arm} "
-                f"--checkout .worktrees/1e-arm-{arm}`, run, collect, gate and score it: Task 11)")
-    _need(len(dirs) == 1, f"the {arm!r} arm has {len(dirs)} runs ({[d.name for d in dirs]}); exactly one is expected")
-    return dirs[0]
+    return record_runs()[arm]
 
 
 def arm_manifest(arm: str) -> Manifest:
@@ -141,6 +150,34 @@ def shipping() -> list[str]:
 def test_four_arm_runs_exist_one_for_each_arm():
     for arm in ARMS:
         arm_dir(arm)
+
+
+def _fake_run(runs: Path, name: str, arm: str, sets: list[str]) -> None:
+    (runs / name).mkdir(parents=True)
+    (runs / name / "manifest.json").write_text(json.dumps({"arm": arm, "sets": sets}), encoding="utf-8")
+
+
+def test_a_later_run_of_an_arm_or_a_second_fresh_baseline_leaves_the_record_as_it_is(tmp_path):
+    record = {"record": 1, "baseline": "1e-baseline", "arms": {arm: f"1e-{arm}" for arm in ARMS}}
+    _fake_run(tmp_path, "1e-baseline", "baseline", [FRESH])
+    for arm in ARMS:
+        _fake_run(tmp_path, f"1e-{arm}", arm, [FRESH])
+    want = {"baseline": tmp_path / "1e-baseline", **{arm: tmp_path / f"1e-{arm}" for arm in ARMS}}
+    assert pinned_runs(record, tmp_path) == want
+    _fake_run(tmp_path, "later-baseline", "baseline", [FRESH])
+    for arm in ARMS:
+        _fake_run(tmp_path, f"later-{arm}", arm, [FRESH])
+    _fake_run(tmp_path, "later-web", "web", [FRESH])
+    assert pinned_runs(record, tmp_path) == want
+
+
+def test_the_record_refuses_a_run_named_for_the_wrong_arm(tmp_path):
+    record = {"record": 1, "baseline": "1e-baseline", "arms": {arm: f"1e-{arm}" for arm in ARMS}}
+    _fake_run(tmp_path, "1e-baseline", "baseline", [FRESH])
+    for arm in ARMS:
+        _fake_run(tmp_path, f"1e-{arm}", "review" if arm == "strict" else arm, [FRESH])
+    with pytest.raises(AssertionError, match="strict"):
+        pinned_runs(record, tmp_path)
 
 
 def test_the_fresh_baseline_has_12_scored_sessions_on_the_fresh_set():

@@ -1286,7 +1286,7 @@ class Part(Node):
                 return
             raise bad(f"{spec}: role '{name}' got {_what(value)} ({value.path}), which is neither {self.path} nor "
                       f"one of its children; a part role takes this part or a direct child")
-        owner = value.owner if isinstance(value, Port) else _allow_owner(value)
+        owner = _allow_owner(value)
         if owner is None:
             raise bad(f"{spec}: role '{name}' got {_what(value)}, which no part owns yet; assign it to self.<name> "
                       f"first")
@@ -1458,7 +1458,7 @@ def moved_child(part: "Part", port: Port) -> "Part | None":
     return port.owner
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Follows:
     """One `follows(spec, **roles)` (M2e Task 2): the spec and what each of its roles is bound to (in the card's
     order), and the line of the call."""

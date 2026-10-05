@@ -185,7 +185,7 @@ def test_a_wrong_kind_is_bad_follows_naming_the_kind():
         self.follows(TOY, pad=self.holes, holes=self.holes)  # marker: wrong kind
 
     d = only_error(plate(bind))
-    assert d.code == "bad-follows" and "pad" in d.message and "face" in d.message
+    assert d.code == "bad-follows" and "role 'pad'" in d.message and "face" in d.message
     assert d.source == f"{HERE}:{line_of('marker: wrong kind')}"
 
 
@@ -314,3 +314,61 @@ def test_a_part_role_may_be_the_part_itself():
 def test_bad_follows_is_a_stopping_code_the_spec_lists():
     from aicad.diagnostics import STOPPING
     assert "bad-follows" in STOPPING
+
+
+def test_a_follows_record_is_hashable_with_identity_semantics():
+    [a] = Plate().follows_records
+    [b] = Plate().follows_records
+    assert hash(a) == hash(a) and {a: 1}[a] == 1
+    assert a != b and len({a, b}) == 2
+
+
+def test_a_parent_cannot_call_follows_on_its_child():
+    class Outer(Assembly):
+        def build(self):
+            self.mount = Mount()
+            self.mount.follows(TOY, pad=self.mount.top, holes=self.mount.pattern)  # marker: parent calls child
+
+    err = refusal(Outer())
+    assert err.code == "bad-follows" and "build()" in err.message
+    assert err.source == f"{HERE}:{line_of('marker: parent calls child')}"
+
+
+class Bay(Assembly):
+    def build(self):
+        self.mount = Mount()
+        self.port("pattern", self.mount.pattern)
+
+
+class Cabinet(Assembly):
+    def build(self):
+        self.bay = Bay()
+        self.follows(TOY, pad=self.bay.mount.top, holes=self.bay.pattern)  # marker: grandchild port
+
+
+def test_an_assembly_may_not_bind_a_grandchilds_port():
+    d = only_error(Cabinet())
+    assert d.code == "bad-follows" and "cabinet.bay.mount.top" in d.message
+    assert d.source == f"{HERE}:{line_of('marker: grandchild port')}"
+
+
+def test_an_assembly_may_not_bind_a_childs_feature():
+    class Shelf(Assembly):
+        def build(self):
+            self.mount = Mount()
+            self.follows(TOY, pad=self.mount.top, holes=self.mount.pattern, rib=self.mount.holes)  # marker: child feature
+
+    d = only_error(Shelf())
+    assert d.code == "bad-follows" and "shelf.mount" in d.message and "role 'rib'" in d.message
+    assert d.source == f"{HERE}:{line_of('marker: child feature')}"
+
+
+def test_a_plain_part_is_refused_a_stranger_part_for_a_part_role():
+    other = Plate()
+
+    def bind(self):
+        self.follows(TOY, pad=self.base.top, holes=self.holes, stem=other)  # marker: stranger part
+
+    d = only_error(plate(bind))
+    assert d.code == "bad-follows" and "role 'stem'" in d.message
+    assert d.source == f"{HERE}:{line_of('marker: stranger part')}"

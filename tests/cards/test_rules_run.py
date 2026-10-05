@@ -10,7 +10,7 @@ from typing import ClassVar
 
 import pytest
 
-from aicad import Assembly, Box, Holes, Length, Part, build, check, mm
+from aicad import Assembly, Box, Chamfer, Fillet, Holes, Length, Part, build, check, deg, mm
 from aicad.cards import CardError, Outcome, Role, Source, Sourced, Spec, at_most, equal, rule
 from aicad.cli import main
 from aicad.core.units import Quantity
@@ -196,6 +196,48 @@ def test_a_rule_that_raises_fails_with_its_code_and_the_others_still_run():
     assert refusal.message == "this card cannot read the pad"
     assert all(c.source == f"{HERE}:{line_of('marker: broken follows')}" for c in checks)
     assert size.passed and size.code == "follows-rule"
+
+
+@rule("buggy", "the card has a bug", source=S_PAD, needs=("pad",))
+def buggy(m, spec):
+    return at_most(m.extent("pad")[0] * int("sixty"), spec.pad_max)
+
+
+@dataclass(frozen=True)
+class Buggy(Toy):
+    card: ClassVar[str] = "buggycard"
+    rules: ClassVar[tuple] = (buggy, pad_size)
+
+
+def test_a_card_rule_that_raises_a_python_error_fails_that_rule_only_as_bad_card():
+    class Checked(Plate):
+        def bind(self):
+            self.follows(Buggy("B 2"), pad=self.base.top, holes=self.holes)  # marker: buggy follows
+
+        def checks(self):
+            yield check("always", True)
+
+    result = build(Checked())
+    bug, size = [c for c in result.checks if c.name.startswith("buggycard")]
+    assert not bug.passed and bug.code == "bad-card" and bug.name == "buggycard B 2: the card has a bug"
+    assert bug.message == ("the card has a bug: the card's rule raised ValueError: invalid literal for int() "
+                           "with base 10: 'sixty' (Toy standard, table 1, the pad)")
+    assert bug.source == f"{HERE}:{line_of('marker: buggy follows')}"
+    assert size.passed and size.code == "follows-rule"
+    assert [c.name for c in result.checks if c.name == "always"] == ["always"]
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+
+
+def test_an_exception_raised_while_measuring_is_not_blamed_on_the_card(monkeypatch):
+    import aicad.kernel.cards
+
+    def broken(*_):
+        raise RuntimeError("measuring bug")
+
+    result = build(plate())
+    monkeypatch.setattr(aicad.kernel.cards, "_in_plane_extent", broken)  # called from KernelMeasure.extent
+    with pytest.raises(RuntimeError, match="measuring bug"):
+        run_follows(result.built, result.profile)
 
 
 def test_a_fault_in_running_the_rules_keeps_the_other_checks(monkeypatch):
@@ -403,6 +445,94 @@ def test_extent_normal_center_bbox_and_area():
     assert m.area("pad").dim == "area"
     assert m.area("pad").value == pytest.approx(70 * 50 - 4 * math.pi * 1.5 ** 2)
     assert m.bound("body") and m.path("pad") == "plate.base.top"
+
+
+class Long(Part):
+    def build(self):
+        self.base = Box(100 * mm, 10 * mm, 5 * mm)
+        self.port("top", self.base.top)
+
+
+class Square(Part):
+    def build(self):
+        self.base = Box(50 * mm, 50 * mm, 5 * mm)
+        self.port("top", self.base.top)
+
+
+class RoundedPlate(Part):
+    """A 60 x 40 x 5mm plate whose four upright corners are rounded r=5mm: its top's outline has arcs."""
+
+    def build(self):
+        b = self.base = Box(60 * mm, 40 * mm, 5 * mm)
+        self.r1 = Fillet(5 * mm, edges_between=(b.front, b.right))
+        self.r2 = Fillet(5 * mm, edges_between=(b.right, b.back))
+        self.r3 = Fillet(5 * mm, edges_between=(b.back, b.left))
+        self.r4 = Fillet(5 * mm, edges_between=(b.left, b.front))
+        self.port("top", self.base.top)
+
+
+class Turned(Assembly):
+    def build(self):
+        self.long = Long().at(0 * mm, 0 * mm, turn=30 * deg)
+        self.square = Square().at(200 * mm, 0 * mm, turn=45 * deg)
+        self.rounded = RoundedPlate().at(0 * mm, 200 * mm, turn=30 * deg)
+        self.follows(Pair("P"), a=self.long.ports["top"], b=self.square.ports["top"])
+        self.follows(Pair("P"), a=self.rounded.ports["top"], b=self.square.ports["top"])
+
+
+def lengths(sizes) -> list[float]:
+    assert all(q.dim == "length" for q in sizes)
+    return [q.value for q in sizes]
+
+
+def test_extent_is_in_the_faces_own_plane_on_a_part_turned_in_an_assembly():
+    m = measure_of(Turned())
+    assert lengths(m.extent("a")) == pytest.approx([100, 10], abs=1e-9)  # an axis-aligned box reads (91.6, 58.7)
+    assert lengths(m.extent("b")) == pytest.approx([50, 50], abs=1e-9)  # and (70.7, 70.7)
+    rounded = measure_of(Turned(), 1)
+    assert lengths(rounded.extent("a")) == pytest.approx([60, 40], abs=1e-9)  # arcs in the outline
+
+
+def test_extent_of_a_sloped_face_is_in_its_plane():
+    class Sloped(Part):
+        def build(self):
+            self.base = Box(100 * mm, 50 * mm, 20 * mm)
+            self.bevel = Chamfer(10 * mm, edges_between=(self.base.top, self.base.front))
+            self.follows(Pair("P"), a=self.bevel.faces, b=self.base.top)
+
+    m = measure_of(Sloped())
+    assert lengths(m.extent("a")) == pytest.approx([100, 10 * math.sqrt(2)], abs=1e-9)
+    assert lengths(m.bbox("a")["size"]) == pytest.approx([100, 10, 10])  # the box, by contrast
+
+
+def test_extent_of_faces_not_in_one_plane_is_not_measurable():
+    class Sides(Part):
+        def build(self):
+            self.base = Box(50 * mm, 50 * mm, 5 * mm)
+            self.follows(Pair("P"), a=self.base.side, b=self.base.top)
+
+    with pytest.raises(CardError) as info:
+        measure_of(Sides()).extent("a")
+    assert info.value.code == "not-measurable"
+    assert "sides.base.side has faces with different normals" in info.value.message
+    assert info.value.message.endswith("so it is not one plane and has no extent in its plane")
+
+
+def test_parallel_faces_in_different_planes_are_not_one_plane():
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+
+    from aicad.kernel.cards import _one_plane
+
+    def square_at(x, z):
+        return BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(x, 0, z), gp_Dir(0, 0, 1)), -10, 10, -10, 10).Face()
+
+    assert _one_plane([square_at(0, 5), square_at(50, 5)], "pads") == pytest.approx((0, 0, 1))
+    with pytest.raises(CardError) as info:
+        _one_plane([square_at(0, 5), square_at(50, 8)], "pads")
+    assert info.value.code == "not-measurable"
+    assert info.value.message == ("pads has parallel faces in different planes (5mm, 8mm along (0, 0, 1)), so it "
+                                  "has no extent in one plane")
 
 
 def test_extent_of_a_face_that_is_not_planar_is_not_measurable():

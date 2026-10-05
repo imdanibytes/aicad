@@ -81,7 +81,7 @@ self.follows(spec, pad=self.web.front, holes=self.vesa_holes)
   - an unknown role, a wrong kind or a reference that is not this part's: `bad-follows`;
   - a required role left unbound: `bad-follows`, naming the role.
 
-  Optional roles may be left out, and their rules are skipped with an info line.
+  Optional roles may be left out, and their rules are skipped with no result.
 - **Where it can be called.** An assembly may follow a spec across its children, for a rule that spans parts. Example: a VESA bracket and its monitor, where the screws reach the monitor's threads. The roles then name the children's references, which the assembly's encapsulation rules already allow through ports.
 
 ## 3. Rules, and how they are checked
@@ -89,13 +89,15 @@ self.follows(spec, pad=self.web.front, holes=self.vesa_holes)
 A rule is a small function in its card module. It receives the bound roles through a measuring interface and returns a pass or fail result with the measured and expected values:
 
 ```python
-@rule("pad-size", "the pad is no larger than 115 x 115mm", source=FDMI_PAD)
+from aicad.cards import at_most, rule
+
+@rule("pad-size", "the pad is no larger than 115 x 115mm", source=FDMI_PAD, needs=("pad",))
 def pad_size(m, spec):
-    w, h = m.extent(m.role("pad"))          # the face's extent in its own plane
-    return m.at_most(max(w, h), spec.pad_max)
+    w, _ = m.extent("pad")                  # the face's two in-plane extents, larger first
+    return at_most(w, spec.pad_max)         # an Outcome: ok, measured w, expected "<= 115mm"
 ```
 
-- **The interface `m`** is kernel-side, so card modules import only its protocol. It wraps the evaluated `Built` and offers the measure engine's operations on roles: extent, bounding box, area, normal, centre, diameter, distance, angle, hole centres of a pattern, and point-in-face. The operations return quantities, and it adds the comparisons `at_most`, `at_least`, `within` and `equal`. It reuses `kernel/measure_expr.py`'s evaluator. Rules never touch OCP.
+- **The interface `m`** is kernel-side, so card modules import only its protocol. It wraps the evaluated `Built` and offers the measure engine's operations on roles, each taking a role name (`m.extent("pad")`, `m.distance("a", "b")`): extent (the face set's two in-plane extents, larger first), bounding box, area, normal, centre, diameter, distance, angle, hole centres of a pattern, and point-in-face. The operations return quantities. The comparisons are plain functions of `aicad.cards`, not of `m`: `at_most(measured, limit)`, `at_least(measured, limit)`, `within(measured, lo, hi)` and `equal(measured, expected, tol)`, each returning an `Outcome` whose `expected` is the limit's text. It reuses `kernel/measure_expr.py`'s evaluator. Rules never touch OCP.
 - **When rules run.** After evaluation, alongside `run_checks()` (`_build.py`). Each rule gives a `CheckResult`:
   - code `follows-rule`;
   - name `"<card> <spec>: <rule sentence>"`;

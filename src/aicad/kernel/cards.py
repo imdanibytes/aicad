@@ -11,12 +11,16 @@ A rule's result is a `CheckResult` named `"<card> <label>: <rule sentence>"`, on
 `follows()`, sourced at that call, with code `follows-rule` whether it passed or failed. A failed rule's message is
 `<rule sentence>: measured <m>, expected <e> (<rule source>)`. A rule whose optional role is unbound is skipped. A rule
 that raises an `AicadError` (`not-measurable`, say) fails with that error's code and message, and the other rules
-still run; any other exception goes to `on_error`, as `run_checks` does."""
+still run. Any other exception raised in the card's rule (a card is data-like code, and its bug is not the build's)
+fails that rule with `bad-card`: `<rule sentence>: the card's rule raised <type>: <text> (<rule source>)`. One raised
+in measuring (`aicad.kernel`, an aicad bug) goes to `on_error`, as `run_checks` does."""
+import math
+import os
 from contextlib import contextmanager
 
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
 from OCP.Standard import Standard_Failure
 from OCP.gp import gp_Pnt
 
@@ -29,13 +33,17 @@ from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import centroid
+from aicad.kernel.faces import centroid, edges_of
+from aicad.kernel.lint import _basis, _tight_bounds, _to_local
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
-from aicad.kernel.measure_expr import _Evaluator, _planes, _surface_text, _surface_type
+from aicad.kernel.measure_expr import (
+    AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,
+)
 from aicad.measure_parse import PathExpr, parse
 from aicad.profile import Profile
 
 CODE = "follows-rule"
+_KERNEL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "")  # aicad.kernel's directory
 ON_FACE = 1e-6  # mm: a point this close to a face set is inside it
 _DIM = {unit: dim for dim, unit in _UNIT.items()}
 
@@ -101,7 +109,9 @@ class KernelMeasure:
     # measurements
 
     def extent(self, role: str) -> tuple[Quantity, Quantity]:
-        """A planar face set's two largest box sizes, larger first."""
+        """A planar face set's two in-plane extents, larger first: the sides of the smallest-area rectangle in the
+        faces' one plane that holds their outline (`_in_plane_extent`), however the face is turned or tilted. Faces
+        that are not planar, or not all in one plane, are `not-measurable`."""
         path = self.path(role)
         with _measuring(path):
             target = self._target(path)
@@ -109,8 +119,9 @@ class KernelMeasure:
                     _surface_type(f) == GeomAbs_Plane for f in target.faces):
                 raise not_measurable(f"{path} is {_surface_text(target)}, not a planar face set, so it has no "
                                      f"extent in its plane")
-        sizes = sorted(self.bbox(role)["size"], key=lambda q: q.value, reverse=True)
-        return sizes[0], sizes[1]
+            n = _one_plane(target.faces, path)
+            sizes = _in_plane_extent(target.faces, target.shape, n)
+        return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
 
     def bbox(self, role: str) -> dict:
         path = self.path(role)
@@ -208,6 +219,91 @@ def _pierce(axis: tuple[tuple, tuple], origin: tuple, n: tuple, name: str) -> tu
     return tuple(q + t * c for q, c in zip(p, d))
 
 
+# --- a planar face set's extent in its own plane -------------------------------------------------------------------
+
+_ARC_SAMPLES = 64  # points along each curved edge, for choosing the rectangle's direction only
+
+
+def _one_plane(faces: list, path: str) -> tuple:
+    """The normal of the one plane every face of `faces` (all planar) lies in: one outward normal (`_planes`), and
+    each face's offset along it agreeing within `ON_FACE`. Otherwise `not-measurable`."""
+    try:
+        n = _planes(faces, path)
+    except AmbiguousMeasure as err:
+        raise not_measurable(f"{err}, so it is not one plane and has no extent in its plane") from err
+    offsets = [_dot(_plane_point(f), n) for f in faces]
+    if max(offsets) - min(offsets) > ON_FACE:
+        shown = ", ".join(f"{o:g}mm" for o in sorted({round(o, 6) for o in offsets}))
+        raise not_measurable(f"{path} has parallel faces in different planes ({shown} along {_vector_text(n)}), "
+                             f"so it has no extent in one plane")
+    return n
+
+
+def _plane_point(face) -> tuple:
+    p = BRepAdaptor_Surface(face).Plane().Location()
+    return p.X(), p.Y(), p.Z()
+
+
+def _outline(faces: list) -> list[tuple]:
+    """Points on every edge of `faces`: a straight edge's two ends, a curved edge's `_ARC_SAMPLES + 1` points."""
+    points = []
+    for face in faces:
+        for edge in edges_of(face):
+            curve = BRepAdaptor_Curve(edge)
+            t0, t1 = curve.FirstParameter(), curve.LastParameter()
+            count = 1 if curve.GetType() == GeomAbs_Line else _ARC_SAMPLES
+            for i in range(count + 1):
+                p = curve.Value(t0 + (t1 - t0) * i / count)
+                points.append((p.X(), p.Y(), p.Z()))
+    return points
+
+
+def _hull(points: list[tuple]) -> list[tuple]:
+    """The convex hull of 2D `points`, counter-clockwise (Andrew's monotone chain)."""
+    points = sorted(set(points))
+    if len(points) < 3:
+        return points
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower, upper = [], []
+    for p in points:
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(points):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    return lower[:-1] + upper[:-1]
+
+
+def _in_plane_extent(faces: list, shape, n: tuple) -> tuple[float, float]:
+    """The two sides (mm), larger first, of the smallest-area rectangle in the plane with normal `n` that holds
+    `faces`. The direction comes from the outline's convex hull in the plane's (u, v): the smallest rectangle has
+    a side along a hull edge (rotating calipers), and the first smallest wins a tie, so it is deterministic. The
+    sides are then the exact tight bounds of `shape` in that rectangle's frame, so a sampled arc never shortens
+    them."""
+    u, v = _basis(n)
+    hull = _hull([(_dot(p, u), _dot(p, v)) for p in _outline(faces)])
+    best, direction = None, (1.0, 0.0)
+    for a, b in zip(hull, hull[1:] + hull[:1]):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < ON_FACE:
+            continue
+        ex = ((b[0] - a[0]) / length, (b[1] - a[1]) / length)
+        s = [p[0] * ex[0] + p[1] * ex[1] for p in hull]
+        t = [p[1] * ex[0] - p[0] * ex[1] for p in hull]
+        area = (max(s) - min(s)) * (max(t) - min(t))
+        if best is None or area < best - 1e-9 * max(1.0, best):
+            best, direction = area, ex
+    x = tuple(direction[0] * cu + direction[1] * cv for cu, cv in zip(u, v))
+    lo_hi = _tight_bounds(shape, _to_local(n, x))
+    sides = sorted((lo_hi[3] - lo_hi[0], lo_hi[4] - lo_hi[1]), reverse=True)
+    return sides[0], sides[1]
+
+
 # --- running the rules -------------------------------------------------------------------------------------------
 
 
@@ -228,6 +324,17 @@ def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors
     return results
 
 
+def _from_the_kernel(err: Exception) -> bool:
+    """Whether `err` passed through `aicad.kernel` below `_run_rule` (it was raised while measuring, an aicad bug)
+    rather than only through the card's rule and what the rule itself called."""
+    tb = err.__traceback__.tb_next if err.__traceback__ is not None else None  # past `_run_rule`'s own frame
+    while tb is not None:
+        if os.path.realpath(tb.tb_frame.f_code.co_filename).startswith(_KERNEL):
+            return True
+        tb = tb.tb_next
+    return False
+
+
 def _run_rule(path: str, record: Follows, rule, measure: KernelMeasure, on_error: OnError) -> CheckResult:
     spec: Spec = record.spec
     name = f"{spec}: {rule.text}"
@@ -238,7 +345,16 @@ def _run_rule(path: str, record: Follows, rule, measure: KernelMeasure, on_error
                             code="bad-card")
     except AicadError as err:
         return CheckResult(name, path, FAIL, _own_message(err, path), source=record.source, code=err.code)
-    except (Exception, SystemExit) as err:  # a card's own bug, or a user's spec: for `on_error` to judge
+    except Exception as err:
+        if not _from_the_kernel(err):  # the card's own bug: this rule fails, the others still run
+            message = f"{rule.text}: the card's rule raised {type(err).__name__}: {err} ({rule.source})"
+            return CheckResult(name, path, FAIL, message, source=record.source, code="bad-card")
+        handled = on_error(err)  # a bug in measuring (aicad's own): for `on_error` to judge
+        if handled is None:
+            raise
+        message, _, *code = handled
+        return CheckResult(name, path, FAIL, message, source=record.source, code=code[0] if code else None)
+    except SystemExit as err:
         handled = on_error(err)
         if handled is None:
             raise

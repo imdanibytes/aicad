@@ -90,6 +90,8 @@ STOPPING = frozenset({
     "bad-joinery",
     # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none
     "bad-card", "unknown-card",
+    # a card rule's check (`aicad.kernel.cards.run_follows`, M2e): a failed one fails the build, as a failed check()
+    "follows-rule",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

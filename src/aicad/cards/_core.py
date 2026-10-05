@@ -260,7 +260,8 @@ class Measure(Protocol):
 
     def normal(self, role: str) -> tuple[float, float, float]: ...
 
-    def center(self, role: str) -> tuple[Quantity, Quantity, Quantity]: ...
+    def center(self, role: str) -> tuple[Quantity, Quantity, Quantity]:
+        """The area centroid of the face set as cut: holes and other cut-outs shift it off the outline's middle."""
 
     def diameter(self, role: str) -> Quantity: ...
 
@@ -271,7 +272,10 @@ class Measure(Protocol):
 
     def angle(self, a: str, b: str) -> Quantity: ...
 
-    def inside(self, face_role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool: ...
+    def inside(self, face_role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool:
+        """Whether `point` lies on the face set as cut. A hole's centre is in the hole, so it is never on the face
+        the hole pierces: for "the pattern lies within the pad", compare the points against the pad's `extent` or
+        outline, not `inside` on the hole centres."""
 
     def bound(self, role: str) -> bool:
         """Whether an optional role was bound."""

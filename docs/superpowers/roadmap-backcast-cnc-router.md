@@ -227,7 +227,7 @@ Status is taken from the code at `f8f7e87` and from spec §10:
 | Guides, `design`/`review-structure` prompts, `aicad://reference/frames` | planned | M2c |
 | A tree summary and paging for large assemblies (`inspect depth=`, counts, `--filter`) | missing | M3 |
 | `bom`, `drawing`, `cam`, `analyze`/`simulate`, `sweep`: new tools, or `export` formats | missing | M4–M9 |
-| An eval harness, generation and modification tasks, regression-rate metric | planned | 1e |
+| An eval harness, generation and modification tasks, regression-rate metric | present (`evals/`; 1e done 2026-10-05) | 1e |
 | A **claim ledger**: the design report, each claim tied to a check id | missing | M5 (introduced), M10 (flagship) |
 | Per-milestone evals and the flagship rubric | missing | each milestone; M10 |
 
@@ -838,7 +838,7 @@ Also:
 - Keep a `THIRD_PARTY.md` listing every engine, its licence, and how it is invoked (imported vs executed).
 
 **Evals as the spine.**
-- Every milestone ships its eval task, in 1e's harness.
+- Every milestone ships its eval task, in 1e's harness: a task folder in `evals/tasks/held-out/` or `modification/`, with its research and its leak-check or start-check row (`evals/README.md`).
 - Regression rate across milestones is tracked, so a new layer never breaks layer 1 competence.
 - The flagship rubric is written at M5, when the claim ledger exists, and refined at each milestone, so the target is visible early.
 
@@ -905,7 +905,8 @@ The maintainer approved the direction above (2026-09-29) and asked for smaller s
 | **M2d** AI-facing surface (done 2026-10-03, with criteria 1 and 5 not met; spec §10) | part-to-part booleans and the wood kit, load direction and measurable lints, knowledge as skills, `aicad compare`, the discoverability sweep (spec `2026-10-01-aicad-m2d-ai-facing-surface-design.md`) | the three systematic practice misses **match in every attempt** of the skill-testing rounds | M2c | M | new (2026-10-01) |
 | **G1** Gears I: involute gears | smooth curves in `Sketch.path` (core); `aicad.kits.mech`: spur and internal (ring) gears, rack and pinion, `mesh()` placement and mesh checks, a planetary set as an assembly helper; process-aware defaults (minimum module on FDM vs resin) | a **printed planetary gearbox** (sun, three planets, ring, carrier) that turns by hand | M2d | M | new (2026-10-01) |
 | **G2** Gears II: worm, bevel, pulleys | helical sweeps (core, from spec §10 "Later"); worm and worm wheel, bevel gears, helical spur gears, GT2 and timing pulleys shared with M7b | a **printed worm drive and a rack-and-pinion slide** | G1 (soft: M6b for turning joints) | M | new (2026-10-01) |
-| **M3a** Process profiles | `sla` process, per-process fits, resin lints, coupon projects; deprecations removed | a **resin fit coupon** printed and measured | 1e | M | new |
+| **M1f** The findings' next round (2026-10-05; to be designed) | spec cards with sourced values and measurable rules, a `follows()` declaration the build checks; then the cross-task lints and skill changes of `evals/findings/2026-10-05/FINDINGS.md` | must-haves met up on a **new fresh set** against a fresh baseline, in 1e's harness | 1e | M | new (1e findings) |
+| **M3a** Process profiles | `sla` process, per-process fits, resin lints, coupon projects; deprecations removed | a **resin fit coupon** printed and measured | 1e (its bar `evals/bars/m3a.json`) | M | new |
 | **M3b** Calibration loop | measure → `[fits]` loop, `aicad calibrate`, calibration guide | the **enclosure example printed** after calibration; lid and board fit | M3a | S | new |
 | **M4a** Flat output and laser | 2D outline export (DXF/SVG), `laser` process, kerf, measured sheet thickness | a **kerf and fit coupon** cut, or an audited DXF | M3a | M | from M6 |
 | **M4b** Laser joinery and nesting | finger and tab/slot joints, living hinges, nesting on a sheet | a **laser-cut plywood box** | M4a | M | new |

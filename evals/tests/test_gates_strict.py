@@ -1,4 +1,4 @@
-"""Check quality (1e spec §5; Decision 9): `aicad test --strict` run by the harness with a strict-capable
+"""Check quality (1e spec §5; Decisions 9 and 38): `aicad test --strict` run by the harness with a strict-capable
 checkout (`manifest.strict_aicad`), summed into `gates.json`'s `strict`; `gate --strict-aicad DIR` sets that
 checkout and `gate --strict-only` fills `strict` alone for sessions already gated. The aicad command is the strict
 arm's checkout (`STRICT_AICAD`); the project is written here (Task 9's plate: a good check, a constant one, one

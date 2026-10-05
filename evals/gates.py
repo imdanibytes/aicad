@@ -7,7 +7,7 @@ checkout, and never takes from the agent's report. `gates.json` (`"gates": 1`):
      "strict": null | {"checks", "tested", "never_fail", "rebuilds", "note"?}}
 
 `keeps` (modification tasks) measures each "must not change" expression on the task's `start/` and on the
-session's project. `strict` is check quality (1e spec §5; Decision 9): `aicad test --strict` run with a
+session's project. `strict` is check quality (1e spec §5; Decisions 9 and 38): `aicad test --strict` run with a
 strict-capable checkout (`manifest.strict_aicad`, set by `gate --strict-aicad DIR`), null without one; `gate
 --strict-only` fills it alone for sessions already gated (`run_strict`)."""
 import json

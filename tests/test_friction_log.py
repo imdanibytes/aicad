@@ -56,5 +56,15 @@ def test_each_item_is_fixed_or_deferred_with_a_reason(number):
         assert len(status.split()) >= 8, f"{number}: a deferral gives its reason: {status[:80]}"
 
 
+# milestones already done: a deferral to one has no live home (1e's close-out re-targeted its own)
+DONE = re.compile(r"^Deferred\s+to\s+(?:M1e|1e)\b", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("number", sorted(n for n in ITEMS if n >= FIRST))
+def test_no_deferral_targets_a_milestone_already_done(number):
+    status = _status(number)
+    assert not DONE.match(status), f"{number}: deferred to a milestone that is done: {status[:80]}"
+
+
 def test_no_item_is_left_open():
     assert [n for n in ITEMS if n >= FIRST and _status(n).lower().startswith("open")] == []

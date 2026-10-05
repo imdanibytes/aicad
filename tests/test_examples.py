@@ -40,8 +40,7 @@ def test_wall_bracket_builds_through_the_cli(capsys):
     code, out = run(capsys, "build", BRACKET)
     assert code == 0, out
     # M2d: the skills block replaces the guides line
-    assert ends(out.splitlines(), [*EVERY_BUILD, FDM, ("fitting-parts", "hardware insert on wall_bracket.shelf"),
-                                   ("reviewing-a-design", "checks() in wall_bracket")]) == [
+    assert ends(out.splitlines(), [*EVERY_BUILD, FDM, ("fitting-parts", "hardware insert on wall_bracket.shelf")]) == [
         "wall_bracket  width=40mm depth=30mm height=50mm wall=4mm floor=8mm screw=M4 insert=M3_HEATSET  2 ports",
         "ok — 2 checks passed",
     ]
@@ -206,8 +205,7 @@ def test_the_bookshelf_builds_clean_through_the_cli(capsys, bookshelf):
     code, out = run(capsys, "build", "parts/bookshelf.py", "--root", str(bookshelf))
     assert code == 0, out
     # no warnings: 1.6m tall, yet no build-volume lint
-    lines = ends(out.splitlines(), [*EVERY_BUILD, ("making-joints", "process none; material pine"),
-                                    ("reviewing-a-design", "checks() in bookshelf")])  # M2d; 1e Task 10
+    lines = ends(out.splitlines(), [*EVERY_BUILD, ("making-joints", "process none; material pine")])  # M2d
     assert lines[-1] == "ok — 1 check passed"
 
 

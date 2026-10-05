@@ -130,11 +130,9 @@ def _ends(lines: list[str], block: list[str]) -> list[str]:
 
 # The skills each practice file's build lists, and why (M2d Task 5: written out, from Task 4's note).
 SKILLS = {
-    "parts/picture_frame.py": [*EVERY_BUILD, ("making-joints", "process none; material oak"),
-                               ("reviewing-a-design", "assembly picture_frame; checks() in picture_frame")],
+    "parts/picture_frame.py": [*EVERY_BUILD, ("making-joints", "process none; material oak")],
     "parts/board.py": [*EVERY_BUILD, ("housing-electronics", "material fr4")],
-    "parts/fails.py": [*EVERY_BUILD, ("making-joints", "process none; material oak"),
-                       ("reviewing-a-design", "assembly shelf")],  # 1e Task 10: a failed build has no checks
+    "parts/fails.py": [*EVERY_BUILD, ("making-joints", "process none; material oak")],
 }
 
 

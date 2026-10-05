@@ -216,7 +216,7 @@ kit  0 ports
   kit.veneer  0 ports
 parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
-skills: designing-an-object, designing-for-fdm, machining-parts, reviewing-a-design (aicad skill NAME, aicad://skills/NAME)
+skills: designing-an-object, designing-for-fdm, machining-parts (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.
   [ ] options: The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences).
@@ -251,13 +251,6 @@ check machining-parts (process cnc):
   [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), every one (a turned part's rim, its raised face's edge, its bore's mouths), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
   [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, straddling the centre lines: Holes(at=polar(n, r, start=180deg/n)). Not applicable to a milled part.
   [ ] standard: A part made to a published standard (a pipe flange, a shaft, a motor's face) takes every dimension from it, as working-to-a-standard says. Not applicable otherwise.
-check reviewing-a-design (assembly kit):
-  [ ] intake: The intake (the docstring) was re-read against the user's words: every size, purpose and constraint they gave is in the model, or the departure is stated; the alternative compared is one the user's words leave open, and each fact about a bought part (a size, a layout, a behaviour) names its datasheet or catalog.
-  [ ] views: The views a stranger would need were rendered and looked at (iso, front, and a section through each joint or opening that matters), and each is named in the answer.
-  [ ] sizes: Each size the user gave is measured on the built model (aicad measure), with the command and its result in the answer; a wall is measured between features (each hole's, insert's and boss's wall to the nearest outside face and the nearest other cut), not taken from min_wall().
-  [ ] evidence: For every Check item of every listed skill the evidence was found (a check() by name, a measure, a render, a line of code), or what is missing is said; every fastener is followed end to end (its head's seat, its clearance, its thread or insert, its length, its far end), and a check that compares params with params counts as no evidence about the model.
-  [ ] break-checks: Each check() was tried against a broken model: a param that should fail it was overridden (aicad build FILE -o key=value) and the check failed; a check that cannot fail is rewritten, or its margin justified.
-  [ ] objections: The objections a reviewer would raise are listed in the answer, and each is answered or fixed; the object's life is walked (made, put together and installed, used, taken apart), and each reach or removal is shown on the model, not argued.
 $ aicad inspect parts/kit.py
 part kit (Kit)  parts/kit.py:19
   kind assembly

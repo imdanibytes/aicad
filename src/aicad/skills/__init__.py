@@ -21,8 +21,7 @@ Check item's full id is `<skill>/<id>`.
 
 `aicad.toml` holds one `[match]` table with exactly the keys of `Match`,
 each optional (false or empty by default): `always`, `processes`,
-`materials`, `kits`, `hardware`, `tools`, `loads`, `lints`, and the
-narrower and later keys below. Unknown
+`materials`, `kits`, `hardware`, `tools`, `loads` and `lints`. Unknown
 `[match]` keys and other tables are ignored by the readers (a newer add-on's
 new key must not hide its skill from an older core) and kept in
 `Skill.extra`; the strict check refuses them, and a `lints` value that is
@@ -89,13 +88,7 @@ recorded only, counts every load and every loaded part's fixings)
 and `min_parts` (the processes/materials rule needs that many matching
 part nodes, or every part node when the tree has fewer: 2 for something
 to join, so one bought-in pine board on metal brackets lists nothing,
-while a bookshelf modelled as one pine Part still does). 1e Task 10
-(Decision 28) adds `assemblies` (a node of kind `"assembly"`: `assembly
-<path>`, the first in tree order) and `checked` (the build declared a
-check, a check result of any status, the failure of a raising `checks()`
-included: `checks() in <path>`, the first in tree order), from the paths
-`matching(tree, codes, checked)` is given; a recorded-only tree (a failed
-build) has no check results, so only `assemblies` can match there.
+while a bookshelf modelled as one pine Part still does).
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
 import os
@@ -180,13 +173,10 @@ class Match:
     approach_tools: bool = False  # a tool with an approach (a plug that leaves its seat), not any tool
     wall_loads: bool = False  # a load across its face or its part's fixings (a part hung on a wall), not any load
     min_parts: int = 1  # the processes/materials rule needs this many matching parts (or all, when fewer)
-    # 1e Task 10 (Decision 28): the reviewing skill's rules
-    assemblies: bool = False  # the tree has an assembly
-    checked: bool = False  # the build declared a check (a check result of any status)
 
 
 MATCH_KEYS = tuple(f.name for f in fields(Match))
-_BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads", "assemblies", "checked")
+_BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads")
 _INTS = ("min_parts",)
 
 
@@ -718,10 +708,6 @@ def matches_text(match: Match) -> str:
         parts.append("a load across its face (hung on a wall)")
     if match.lints:
         parts.append(f"lint {_list(match.lints)}")
-    if match.assemblies:
-        parts.append("an assembly")
-    if match.checked:
-        parts.append("a part with checks()")
     return "; ".join(parts) or "nothing: read it by name"
 
 
@@ -842,18 +828,12 @@ class _Facts:
     approach_tools: tuple = ()  # paths of tools with an approach
     wall_loads: tuple = ()  # loaded port paths whose load runs across the face, and hardware hole patterns of a
     # loaded part whose load runs across their holes (or unknown: a recorded tree)
-    assemblies: tuple = ()  # assembly paths (1e Task 10)
-    checked: tuple = ()  # the paths of the parts whose checks() declared a check, tree order first (1e Task 10)
 
 
-def _facts(tree, codes, checked=()) -> _Facts:
-    kinds, kits, hardware, tools, loads, approach_tools, wall_loads, assemblies = [], [], [], [], [], [], [], []
-    paths = []
+def _facts(tree, codes) -> _Facts:
+    kinds, kits, hardware, tools, loads, approach_tools, wall_loads = [], [], [], [], [], [], []
     for node in _nodes(tree):
         kind = node.get("kind")
-        paths.append(str(node.get("path")))
-        if kind == "assembly":
-            assemblies.append(str(node.get("path")))
         if kind == "part":
             kinds.append((_value(node, "process"), _value(node, "material")))
         elif kind == "tool":
@@ -881,12 +861,8 @@ def _facts(tree, codes, checked=()) -> _Facts:
                 # fix round 1: a loaded part hung from its fixings (its load across their holes), though only
                 # its arm's load is stated; a recorded tree cannot tell: counted
                 wall_loads.append(path)
-    given = [str(p) for p in checked or ()]
-    # tree order first; a path the tree lacks (a hand-made result's) after, as given
-    ordered = [p for p in paths if p in given] + [p for p in given if p not in paths]
     return _Facts(tuple(kinds), tuple(kits), tuple(hardware), tuple(tools), tuple(loads),
-                  tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads),
-                  tuple(assemblies), tuple(dict.fromkeys(ordered)))
+                  tuple(c for c in codes or () if isinstance(c, str)), tuple(approach_tools), tuple(wall_loads))
 
 
 def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
@@ -931,18 +907,14 @@ def _why(match: Match, facts: _Facts) -> tuple[str, ...]:
     for code in facts.codes:
         if code in match.lints:
             add(f"lint {code}")
-    if match.assemblies and facts.assemblies:
-        add(f"assembly {facts.assemblies[0]}")
-    if match.checked and facts.checked:
-        add(f"checks() in {facts.checked[0]}")
     return tuple(why)
 
 
-def pointers(tree: dict | None, codes, checked=()) -> tuple[list[SkillMatch], list[SkillError]]:
-    """`matching(tree, codes, checked)` and the problems met on the way
-    (never raises; a build reports each as a `bad-skill` warning)."""
+def pointers(tree: dict | None, codes) -> tuple[list[SkillMatch], list[SkillError]]:
+    """`matching(tree, codes)` and the problems met on the way (never
+    raises; a build reports each as a `bad-skill` warning)."""
     loaded, problems = _lenient()
-    facts = _facts(tree, codes, checked)
+    facts = _facts(tree, codes)
     found = []
     for s in loaded.values():
         why = _why(s.match, facts)
@@ -951,11 +923,10 @@ def pointers(tree: dict | None, codes, checked=()) -> tuple[list[SkillMatch], li
     return found, problems
 
 
-def matching(tree: dict | None, codes, checked=()) -> list[SkillMatch]:
+def matching(tree: dict | None, codes) -> list[SkillMatch]:
     """The skills a build points to, sorted by name, each with why: `tree`
-    a `part_tree` (partial, or None for a build that loaded nothing),
-    `codes` the build's diagnostic codes and `checked` the paths of its
-    check results (`CheckResult.path`, one per check, any status; 1e Task
-    10), as the module docstring's rules read them. A skill that does not
-    load is skipped (`pointers` returns the problems too)."""
-    return pointers(tree, codes, checked)[0]
+    a `part_tree` (partial, or None for a build that loaded nothing) and
+    `codes` the build's diagnostic codes (the module docstring's rules). A
+    skill that does not load is skipped (`pointers` returns the problems
+    too)."""
+    return pointers(tree, codes)[0]

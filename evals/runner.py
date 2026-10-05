@@ -128,6 +128,17 @@ def _arm_text(arm: str) -> str:
     return "\n\n".join(parts)
 
 
+def _web_text(arm: str) -> str:
+    """What the `web` arm adds to the end of the brief's sources (the public web); empty for every other arm."""
+    if arm != "web":
+        return ""
+    path = BRIEFS / "arms" / "web.md"
+    if not path.is_file():
+        raise HarnessError(f"arm {arm}: no instruction file {path} (a run of this arm cannot be prepared "
+                           f"until it exists)")
+    return "\n" + path.read_text(encoding="utf-8").strip()
+
+
 def write_wrapper(path: Path, aicad: list[str], trace_file: Path) -> None:
     """`bin/aicad`: the session's aicad (its arm's checkout), every call traced to `trace_file`
     (Claude Code cannot set a subagent's environment, so the session calls this instead)."""
@@ -164,6 +175,7 @@ def prepare(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, s
     except OSError:
         raise HarnessError(f"{BRIEFS / 'base.md'}: the base brief is missing") from None
     arm = _arm_text(manifest.arm)  # before anything is made: a missing arm file refuses the whole step
+    web = _web_text(manifest.arm)
     text = base.rstrip("\n") + "\n"
     if arm:
         text += f"\n## Before you finish\n\n{arm}\n"
@@ -187,8 +199,8 @@ def prepare(manifest: Manifest, run_dir: Path, *, task_root: Path = TASKS_DIR, s
             project.mkdir()
         write_wrapper(sdir / "bin" / "aicad", manifest.aicad, sdir / "trace.jsonl")
         (sdir / "trace.jsonl").write_text("", encoding="utf-8")  # empty: a session that never calls aicad leaves it so
-        brief = render_brief(text, {
-            "session": entry.id, "project": str(project), "task": str(sdir / "task.md"),
+        brief = render_brief(text, {  # `web` first: its text may hold the other placeholders
+            "web": web, "session": entry.id, "project": str(project), "task": str(sdir / "task.md"),
             "aicad": str(sdir / "bin" / "aicad"), "checkout": checkout, "main": task.main,
             "quiet": f"uv run --project {checkout} python {checkout}/tools/quiet.py"})
         (sdir / "brief.md").write_text(brief, encoding="utf-8")

@@ -55,7 +55,7 @@ def briefs(tmp_path, monkeypatch) -> Path:
 
 def test_the_constants():
     assert STATES == ("planned", "prepared", "ran", "gated", "scored")
-    assert ARMS == ("pilot", "baseline", "review", "strict", "reviewer", "combined")
+    assert ARMS == ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web")
     assert model.RUNS == REPO / "evals" / "runs"
     assert (REPO / "evals" / "__init__.py").is_file()
 
@@ -298,6 +298,31 @@ def test_the_pilot_and_the_baseline_add_nothing(runs, checkout, task_root, brief
         assert "Before you finish" not in (session_dir(rd, "plate-1") / "brief.md").read_text()
 
 
+def test_the_web_arm_adds_the_web_to_the_sources(runs, checkout, task_root, briefs):
+    manifest = plan_both(runs, checkout, task_root, arm="web", attempts=1)
+    rd = run_dir(manifest.run, runs)
+    with pytest.raises(HarnessError, match="web.md"):  # no instruction file: refused before anything is made
+        runner.prepare(manifest, rd, task_root=task_root)
+    assert not (rd / "sessions").exists()
+    (briefs / "arms" / "web.md").write_text("- WEB, then {{aicad}}.\n")
+    runner.prepare(manifest, rd, task_root=task_root)
+    sdir = session_dir(rd, "plate-1")
+    brief = (sdir / "brief.md").read_text()
+    sources = brief.split("## Sources\n", 1)[1].split("You may **not**", 1)[0]
+    assert sources.endswith(f"and this brief.\n- WEB, then {sdir / 'bin' / 'aicad'}.\n\n")
+    assert "{{" not in brief and "Before you finish" not in brief
+
+
+def test_no_other_arm_mentions_the_web(runs, checkout, task_root, briefs):
+    (briefs / "arms" / "web.md").write_text("- WEB\n")
+    for arm in ("pilot", "baseline"):
+        manifest = plan_both(runs, checkout, task_root, arm=arm, attempts=1)
+        rd = run_dir(manifest.run, runs)
+        runner.prepare(manifest, rd, task_root=task_root)
+        brief = (session_dir(rd, "plate-1") / "brief.md").read_text()
+        assert "WEB" not in brief and "and this brief.\n\nYou may **not**" in brief
+
+
 def test_render_brief():
     assert runner.render_brief("a {{x}} b {{x}} {{y}}", {"x": "1", "y": "2", "z": "3"}) == "a 1 b 1 2"
     with pytest.raises(HarnessError, match="left"):
@@ -307,7 +332,7 @@ def test_render_brief():
 def test_the_base_brief_uses_only_the_placeholders_it_documents():
     text = (runner.BRIEFS / "base.md").read_text()
     names = set(re.findall(r"\{\{(\w+)\}\}", text))
-    assert names == {"session", "project", "task", "aicad", "checkout", "quiet", "main"}
+    assert names == {"session", "project", "task", "aicad", "checkout", "quiet", "main", "web"}
     values = {name: f"<{name}>" for name in names}
     filled = runner.render_brief(text, values)
     headings, fenced = [], False

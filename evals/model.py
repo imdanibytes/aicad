@@ -19,7 +19,7 @@ STATES = ("planned", "prepared", "ran", "gated", "scored")
 # and its cause is in the manifest (`SessionEntry.failure`) and its `usage.json`.
 FAILED = "failed"
 ALL_STATES = STATES + (FAILED,)
-ARMS = ("pilot", "baseline", "review", "strict", "reviewer", "combined")
+ARMS = ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web")
 MANIFEST_FORMAT = 1
 
 

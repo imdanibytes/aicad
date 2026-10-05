@@ -22,7 +22,7 @@ You may read and run only these:
 - `{{aicad}} skill` (the index of the skills), `{{aicad}} skill NAME` (a skill), `{{aicad}} skill NAME resources/FILE` (one of its resources) and `{{aicad}} skill NAME --example` (its example project);
 - `{{aicad}} help features`, `{{aicad}} help frames` and `{{aicad}} help lints`;
 - `{{aicad}} catalog QUERY` (hardware dimensions and hole sizes);
-- `{{task}}` and this brief.
+- `{{task}}` and this brief.{{web}}
 
 You may **not** read `src/`, `tests/`, `docs/`, `evals/` (other than your own session directory), or `.superpowers/` under `{{checkout}}` or under the repository you were started in; any other project, session or practice attempt; the git history (`git log`, `git show`, `git blame`, ...); or the installed `aicad` package's source (no `inspect.getsource`, no opening files under `.venv`). If the public sources do not tell you something, that is a finding: write it in your report as friction.
 

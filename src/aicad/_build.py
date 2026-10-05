@@ -45,6 +45,7 @@ from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
+from aicad.kernel.cards import run_follows
 from aicad.process import check_parts
 from aicad.profile import Profile, using
 from aicad.tree import evaluated_placements, part_tree
@@ -240,6 +241,10 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     try:
         checks = run_checks(built, profile, on_error=_check_error)
+    except Exception as err:
+        diagnostics.append(_diagnostic_or_raise(err, part, debug))
+    try:  # the card rules (M2e): a fault here never loses the checks above
+        checks += run_follows(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     # a port a `gap` check measures from is used, as a jointed one is

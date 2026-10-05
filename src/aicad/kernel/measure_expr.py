@@ -360,20 +360,21 @@ class _Evaluator:
             return _Target(name, None, faces, _compound(faces))
         raise AicadError(f"resolve() gave {found!r}")  # an aicad bug: code "error", re-raised
 
-    def _hole_target(self, name: str, hole: Hole, column: int | None) -> _Target:
+    def _hole_target(self, name: str, hole: Hole, column: int | None, index: int | None = None) -> _Target:
         """One hole of a `Holes` drilled at several offsets on one face
         (M2d Task 8): its wall and floor faces, the ones of the feature's
         faces lying in the box of that hole's own tool (`Built.tools`, one
         per hole in `at` order). A hole whose tool overlaps another's (the
         two merged into one opening) is `not-measurable`, naming them
-        (fix round 1)."""
+        (fix round 1). `index` (M2e Task 3) picks the instance of a `Holes`
+        pattern, whose holes are `hole.number` within that instance."""
         feature = hole.feature
         owner = self.built.owner_of(Ref(feature, "wall"))
-        boxes = owner.tools.get((feature, None)) or ()
+        boxes = owner.tools.get((feature, index)) or ()
         if hole.number >= len(boxes) or owner.body is None:
             raise NotMeasurable(f"{name} was not drilled", column=column)
-        merged = [f"{feature.path}[{j}]" for j, other in enumerate(boxes)
-                  if j != hole.number and _tools_overlap(boxes[hole.number], other)]
+        merged = [f"{feature.path}[{j}]" if index is None else f"{feature.path}[{index}] hole {j}"
+                  for j, other in enumerate(boxes) if j != hole.number and _tools_overlap(boxes[hole.number], other)]
         if merged:  # fix round 1: the two share their faces, so neither's alone can be told apart
             raise NotMeasurable(
                 f"{name} merged with {', '.join(merged)} (the holes overlap): one hole of them cannot be measured; "
@@ -385,7 +386,7 @@ class _Evaluator:
         tol = 1e-6 * max(1.0, max(abs(c) for c in box))
         faces = []
         for key, tags in owner.body.table.faces.items():
-            if not any(t.feature is feature for t in tags):
+            if not any(t.feature is feature and (index is None or t.index == index) for t in tags):
                 continue
             lo_hi = face_bounds(key.face)
             if all(box[i] - tol <= lo_hi[i] and lo_hi[i + 3] <= box[i + 3] + tol for i in range(3)):

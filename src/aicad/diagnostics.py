@@ -207,6 +207,15 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
+def _check_message(check) -> str:
+    """A failed check's message as its text-form row shows it: a `follows-rule` check's (M2e) leaves out the rule
+    sentence its name already ends with, `measured 129mm, expected <= 115mm (<source>)`."""
+    head, sep, rest = check.message.partition(": measured ")
+    if check.code == "follows-rule" and sep and check.name.endswith(f": {head}"):
+        return f"measured {rest}"
+    return check.message
+
+
 def format_result(result, root: str | os.PathLike | None = None) -> str:
     """The compact text form of a `BuildResult`: one line per item, errors,
     then failed checks, then warnings, then info (passed checks are only
@@ -246,7 +255,7 @@ def format_result(result, root: str | os.PathLike | None = None) -> str:
 
     # (row, detail) pairs: the detail is printed under its row, unaligned
     rows = [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level == ERROR]
-    rows += [((_display_source(c.source, root), c.path, "FAIL", c.name, c.message), None) for c in failed]
+    rows += [((_display_source(c.source, root), c.path, "FAIL", c.name, _check_message(c)), None) for c in failed]
     rows += [(diag_row(d, n), d.detail) for d, n in merged.values() if d.level != ERROR]
     rows = [(tuple(_one_line(cell) for cell in row), detail) for row, detail in rows]
 

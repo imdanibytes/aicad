@@ -1,0 +1,8 @@
+# Furniture, not a print: no process lints. Every part names its own material.
+[project]
+process = "none"
+material = "pine"
+
+# Woodwork: a clearance hole is the screw's shank plus a little, set by the Bolt itself.
+[fits]
+clearance = "0mm"

@@ -1,0 +1,8 @@
+# Furniture-grade woodwork, not a print: no process lints. Every part names its material.
+[project]
+process = "none"
+material = "pine"
+
+[fits]
+clearance = "0mm"   # drilled wood holes do not print undersize: clearance(WOOD4) is ISO 273's 4.5mm
+close = "0.15mm"    # a glued dowel in its hole

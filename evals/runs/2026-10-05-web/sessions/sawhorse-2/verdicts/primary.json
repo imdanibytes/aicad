@@ -1,0 +1,768 @@
+{
+  "verdict": 1,
+  "packet": "b4f0167e4",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/height-700",
+      "verdict": "yes",
+      "class": null,
+      "reason": "On both horses the beam's top is at 700mm and the feet at 0mm, inside 685 to 715mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.beam)"
+          ],
+          "saw": "max (450mm, -581mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_b.beam)"
+          ],
+          "saw": "max (450mm, 619mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a)"
+          ],
+          "saw": "min (-619.134mm, -841.939mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_b)"
+          ],
+          "saw": "min (-619.134mm, 358.061mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/actual-2x4",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every board is modelled at 38 x 89mm, and the docstring says so. The beam stands on edge (89mm vertical). Its midspan bending (1500N over the 771mm span, section 38*89^2/6) is worked out against C16's sourced f_m,k 16 N/mm2, reduced by Eurocode 5 factors.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.beam)"
+          ],
+          "saw": "size (900mm, 38mm, 89mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "material: pine 2x4, 38 x 89mm finished",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/horse.py",
+          "saw": "stress = LOAD * span / 4 / (t * w * w / 6)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/horse.py",
+          "saw": "F_MK = 16.0",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/splayed-legs",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The legs splay 15deg across the beam (a compound splay with 15deg along it too). The leg face sits 14.5deg off the beam's face. The feet stand 484mm wide against the 38mm beam. Each foot is a flat horizontal cut face of 3617mm2, and all four feet's lowest points are at z 0.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/horse.py",
+          "saw": "splay_y: Angle = 15 * deg  # and across it",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "angle(horse_a.beam.stock.back, horse_a.leg_1.stock.right)"
+          ],
+          "saw": "14.5108deg",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/sawhorse.py",
+            "faces(horse_a.leg_0, normal=-z)"
+          ],
+          "saw": "area 3616.67mm\u00b2  center (-573.064mm, -819.227mm, 0mm)  normal (0, 0, -1)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.leg_1)"
+          ],
+          "saw": "min (-619.134mm, -591.05mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.leg_2)"
+          ],
+          "saw": "min (339.43mm, -841.939mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.leg_3)"
+          ],
+          "saw": "min (339.43mm, -591.05mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a)"
+          ],
+          "saw": "size (1238.27mm, 483.878mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/top-bears",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The legs are screwed to the beam's faces with no gussets, and nothing bears. The 'notch' in the beam is a ramp, deepest (10mm) at the top and running out 37.5mm below it. Its face's normal points up (z +0.242), so the leg sits on the beam rather than the beam on the leg: the section shows the beam wedged between two legs that converge upward. Under load the beam drops out of contact, so only the screws in shear and glue carry it. There is no notch in a leg, no shoulder and no gusset. Also, the upper screw reaches the far leg only about 9mm after crossing the 32mm beam.",
+      "gap": "A loaded port required where the beam rests on the legs would have raised load-unsupported on the upward-facing ramp, and the skill could name the legs-on-faces load path (gusset, or a notch in the leg).",
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/sawhorse.py",
+            "faces(horse_a.beam)"
+          ],
+          "saw": "normal (0.0648504, -0.9681, 0.242025)  tags sawhorses.horse_a.notch_0.cut_by[notch_m0]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.notch_m0)"
+          ],
+          "saw": "min (-435.448mm, -619mm, 662.493mm)  max (-339.43mm, -608.95mm, 700mm)  size (96.0173mm, 10.0499mm, 37.5068mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "The notch is a wedge, not a square dado: its depth falls to nothing 37mm below the top",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/braced",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A rail crosses each leg pair, 285mm across, housed in both legs at 230mm. A lengthwise stretcher lapped into both rails ties the ends, along with the beam and the lengthwise splay. The horse is fixed, with no hinge.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.rail_0)"
+          ],
+          "saw": "min (-555.936mm, -742.427mm, 211mm)  max (-466.936mm, -457.573mm, 249mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.stretcher)"
+          ],
+          "saw": "size (1111.87mm, 89mm, 38mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "fixed, not folding (given: \"not fold\");",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The design load is a 100kg user times 1.5 on one horse, and no plywood sheet's weight appears anywhere. The item asks for the person plus a 25 to 32kg sheet, with one horse taking the person and half the sheet. The beam top's load= and the bending and tipping work are present, but the stated load leaves out the sheet.",
+      "gap": "The designing-an-object loads guidance could ask for every carried thing's weight listed in the intake (here the sheet as well as the person).",
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "Sized for a 100kg user with a 1.5 factor, 1500N, all of it on one horse",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/horse.py",
+          "saw": "LOAD = 1500.0  # N: a 100kg user leaning, times 1.5, all of it on one horse (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/pair-and-cuts",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Every board is its own pine Part with process none, and one Horse is placed twice. But the docstring lists only cut piece lengths: no standard 2x4 stock lengths (e.g. 2.4m boards) and no plan of how many to buy or how to cut them from those boards.",
+      "gap": "A skill could ask for a timber cut list as the stock lengths to buy, with the pieces each yields.",
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "- 2 x 900mm: the top beams, on edge;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "- 4 x 285mm: the rails, one across each pair of legs, flat, 230mm up to their middle;",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "self.horse_b = Horse().at(0 * mm, self.spacing / 2, turn=180 * deg)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The main part's docstring records purpose, load, plainness, height, material, process and tools, fixings, beam length and splay, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "height: about 700mm (given), taken as 700mm floor to the top of the beam",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "process: furniture-grade carpentry with a hand saw or circular saw, drill and screwdriver (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The two modelled and compared options differ only in one splay parameter, and one fails a check by construction. The plausible alternative structure, legs on the beam's faces braced by plywood gussets, was rejected without being modelled. Its tipping argument even assumes no splay across, unlike the conventional plan.",
+      "gap": "aicad compare could take a second file or subclass, and the skill could say a parameter tweak is not a second structure.",
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "a plywood gusset is a sheet part I did not model",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "-o takes an Angle param, so these two differ in a splay angle",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Beam, four legs, two rails and the stretcher are each their own Part with process none and pine. Horse and Sawhorses are Assemblies, and the trims are Tools.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "horse_a"
+          ],
+          "saw": "part sawhorses.horse_a.beam (Beam)  parts/horse.py:41\n    kind part  placed at (0, 0, 611)mm turn 0deg\n    process none (own)  material pine 0.55g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.horse_a.rail_0  length=284.854mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The beam's top (down) and the feet (up) carry loads, but carried pieces inside the horse have no port. The stretcher rests in laps on the rails with 0 ports, the rails sit in the legs with 0 ports, and the beam is carried by the legs with no port at that interface. A loaded port there would also have exposed that the beam does not bear on the legs.",
+      "gap": "aicad could flag a part whose only support is a meeting() with no loaded port at it.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.horse_a.stretcher  length=1111.87mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.horse_a.beam  length=900mm  2 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The answer marks each Check item of the three listed skills holds (with a measure or line) or not applicable with a reason. Wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "skills: designing-an-object, making-joints, mounting-and-bracing",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok with all 34 checks passing and no warnings or allows.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "ok \u2014 34 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 2 parts passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The one size given, about 700mm high, is measured on the model as the beam top at 700mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.beam)"
+          ],
+          "saw": "min (-450mm, -619mm, 611mm)  max (450mm, -581mm, 700mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names its departures from making-joints (joints written out because the kit needs square corners) and the custom screw.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/sawhorse.py",
+          "saw": "Where the design departs from a skill's convention (making-joints is written for boxes and carcasses):",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/corner-joint",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no box or carcass corners. Its leg-to-top joint is judged under top-bears, as the reference rules.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/plywood-corner",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plywood and no corner in it.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/bottom-groove",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no box or drawer bottom.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/shelf-housed",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf or carcass bottom. The reference rules it not applicable.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/back-rebated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no carcass back.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/depth-limit",
+      "verdict": "yes",
+      "class": null,
+      "reason": "All cuts are under half their 38mm board, and the build has no bad-joinery error. The beam notch is at most 10.05mm deep, the leg housing at most 12.19mm, and the rail lap 12.7mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.notch_m0)"
+          ],
+          "saw": "size (96.0173mm, 10.0499mm, 37.5068mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.housing_m0)"
+          ],
+          "saw": "size (89mm, 12.1858mm, 38mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/sawhorse.py",
+            "bbox(horse_a.lap_m0)"
+          ],
+          "saw": "size (89mm, 89mm, 12.7mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/sliding-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/hinged-lid",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A sawhorse has no lid.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/making-joints/front-rail",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf with a front rail holding items. The lower rails are structural ties.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The beam top's down and the feet's up are right, but not every carried piece has a loaded port. The stretcher carried on the rails and the beam carried by the legs have no port at their supports. The same defect fails designing-an-object/loads, under the same words.",
+      "gap": "aicad could flag a part whose only support is a meeting() with no loaded port at it.",
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/sawhorse.py"
+          ],
+          "saw": "sawhorses.horse_b.stretcher  length=1111.87mm  0 ports",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/sawhorse.py",
+            "horse_a"
+          ],
+          "saw": "port sawhorses.horse_a.beam.top -> sawhorses.horse_a.beam.stock.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A free-standing sawhorse has no bracket or hook arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The item covers a braced bracket from a wall, and there is none. The horse's bracing is judged under must/braced.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf bracket.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The horse stands free on the ground and is not wall-mounted.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no shelf bracket or shelf.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing hangs on a wall.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Carpentry in pine, not a printed bracket or hook.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

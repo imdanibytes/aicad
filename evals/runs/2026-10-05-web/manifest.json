@@ -1,0 +1,210 @@
+{
+  "manifest": 1,
+  "run": "2026-10-05-web",
+  "sets": [
+    "fresh"
+  ],
+  "arm": "web",
+  "attempts": 2,
+  "tasks": null,
+  "checkout": "/Users/danibytes/workspace/aicad/.worktrees/1e-baseline",
+  "commit": "d66acb342001e6c86ec551846f86e19dd584e023",
+  "aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/1e-baseline",
+    "aicad"
+  ],
+  "scoring_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad",
+    "aicad"
+  ],
+  "strict_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/1e-arm-combined",
+    "aicad"
+  ],
+  "adapter": "claude-code",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "created": "2026-10-05T08:26:42Z",
+  "sessions": [
+    {
+      "id": "arca_plate-1",
+      "task": "fresh/arca_plate",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "bb3387307"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "arca_plate-2",
+      "task": "fresh/arca_plate",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b35929611"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "battery_box-1",
+      "task": "fresh/battery_box",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b054da9ce"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "battery_box-2",
+      "task": "fresh/battery_box",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b928f43af"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "sawhorse-1",
+      "task": "fresh/sawhorse",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b92c76837"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "sawhorse-2",
+      "task": "fresh/sawhorse",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b4f0167e4"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "switch_plate-1",
+      "task": "fresh/switch_plate",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b2c9c0f59"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "switch_plate-2",
+      "task": "fresh/switch_plate",
+      "attempt": 2,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b855daf29"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "tool_tote-1",
+      "task": "fresh/tool_tote",
+      "attempt": 1,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "b54ac20c9",
+        "second": "b81482405"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "tool_tote-2",
+      "task": "fresh/tool_tote",
+      "attempt": 2,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "bfa33e78d",
+        "second": "bf0da1174"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "vesa_bracket-1",
+      "task": "fresh/vesa_bracket",
+      "attempt": 1,
+      "state": "scored",
+      "second": false,
+      "blind": {
+        "primary": "b94debb31"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "vesa_bracket-2",
+      "task": "fresh/vesa_bracket",
+      "attempt": 2,
+      "state": "scored",
+      "second": true,
+      "blind": {
+        "primary": "b6293f948",
+        "second": "b9194cc87"
+      },
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    }
+  ]
+}

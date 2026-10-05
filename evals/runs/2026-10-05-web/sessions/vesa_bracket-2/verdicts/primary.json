@@ -1,0 +1,947 @@
+{
+  "verdict": 1,
+  "packet": "b6293f948",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/vesa-pad",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The holes are 5mm on a 100mm square, but the face that bears on the monitor is the whole front of the plate, 116 x 235.5mm (27240mm2). That is far over the 115 x 115mm pad, so the bracket touches the monitor's back well outside its 117 x 117mm flat area, and its corners are chamfered, not rounded.",
+      "gap": "A working-to-a-standard note that a VESA bracket's bearing pad is at most 115 x 115mm with rounded corners, and anything beyond it must step back off the monitor, would have caught it.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.block.front)"
+          ],
+          "saw": "size (116mm, 0mm, 235.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "area(vesa_shelf_mount.bracket.block.front)"
+          ],
+          "saw": "27239.5mm\u00b2",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.vesa_holes)"
+          ],
+          "saw": "size (105mm, 5.5mm, 105mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/m4-screws",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The screws are M4 x 16 through a 6mm plate. The rule asks for the plate's thickness plus 7 to 8mm, so 13 to 14mm. With the washer, 9.2mm of thread goes into the monitor, not about 7.4mm. Nothing on the model shows a driver reaching the heads.",
+      "gap": "A machining-parts or standard note giving the VESA screw length as the pad's thickness plus 7.4mm, with a spot face to bring a thick plate down to about 2.6mm at the holes, would have prevented it.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "4 x M4 x 16 ISO 4762 socket-head cap screws",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.bracket.block.front, vesa_shelf_mount.bracket.pocket.end)"
+          ],
+          "saw": "= 6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/shelf-fixing",
+      "verdict": "no",
+      "class": "author",
+      "reason": "There are four 5mm wood screws, 12mm into the plywood. Their two rows are only 12mm apart, against about 60mm, because the flange is 50mm deep. The withdrawal is checked against 3 x the weight times APA's factor of 5, not against the about 4 x design load.",
+      "gap": "A mounting-and-bracing number for how far apart under-shelf fixings must be, against the moment of the hung load, would have flagged the 12mm row spacing.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.wood_holes)"
+          ],
+          "saw": "size (65.5mm, 17.5mm, 7.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "TEST_FACTOR = 3",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/load-margin",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The design load is 3 x the monitor's weight, sourced to a retailer's strength test. The rule asks for about 4 x (16kg), from Dell's rating or IEC 62368-1. The screw tension and the corner stress are both worked out from the 3 x figure.",
+      "gap": "A skill naming the 4 x design load for a hung display (IEC 62368-1 8.7) would have set the factor.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "taken as the weight carried at 3 times by the whole joint",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "TEST_FACTOR = 3",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/stiff-corner",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two 8mm cheeks behind the plate, away from the monitor, stand 40mm down the plate and run the full depth under the flange. Their inside corners are R15, and the plate-to-flange inside corner is a 6mm fillet.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.bracket.pocket.side[cheek_l], vesa_shelf_mount.bracket.block.right)"
+          ],
+          "saw": "= 8mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "query",
+            "parts/vesa_bracket.py",
+            "faces(vesa_shelf_mount.bracket)"
+          ],
+          "saw": "cylinder  area 669.159mm\u00b2  center (0mm, -16.8197mm, 226.32mm)  tags vesa_shelf_mount.bracket.corner.face[vesa_shelf_mount.bracket.pocket.end, vesa_shelf_mount.bracket.pocket.side[under]]",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/monitor-assembly",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Assembly places the bracket, a 4kg process-none monitor (538.64 x 314.23 x 50.03mm, holes 100 x 100mm centred on its back) jointed by its hole pattern, and an 18mm plywood shelf on the flange. no_interference holds for each pair. A gap() of 15 to 30mm holds, and 20.885mm is measured to the shelf. The drop is the param vesa_top.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.shelf.underside, vesa_shelf_mount.monitor.top)"
+          ],
+          "saw": "= 20.885mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "mass(vesa_shelf_mount.monitor)"
+          ],
+          "saw": "= 4000.08g",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "yield no_interference(self.monitor, self.bracket)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/install-order",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The docstring never states the order for putting it up: bracket to shelf, then the monitor offered up and its M4 screws driven from behind. It only says the monitor comes off by four screws. No section or measure shows a driver reaching the M4 heads or the wood-screw heads. The driver check compares params only.",
+      "gap": "A designing-an-object step asking for the assembly order, with a measured driver path to each fastener, would have prompted it.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "must it come apart: the bracket stays on the shelf, the monitor comes off by four M4 screws (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/machined-from-stock",
+      "verdict": "no",
+      "class": "language",
+      "reason": "The stock, the two setups and the stock check are there. But not every outside edge is broken: the VESA holes' mouths on the monitor face and some cheek edges are left sharp, because aicad refused those chamfers.",
+      "gap": "aicad could keep a hole-pattern port valid after its face's hole mouths are chamfered, and break all outside edges in one feature.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "VESA holes' mouths on the monitor face are left to the drawing's general note",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring records purpose, load, safety, shelf, monitor, process, tools, plainness and coming apart, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "purpose: hang a 24-inch monitor under the shelf above the desk, instead of its stand (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "It lists three options: the plain L, the L with cheeks, and a plate with a hook or cleat. The plain L and the braced L are both modelled, and the choice cites aicad compare's masses and check counts.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "the bracket is 647g with the cheeks and 558g plain",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The bracket (cnc, aluminium_6061), the monitor (none) and the shelf (none, plywood) are each one Part, placed by the VesaShelfMount Assembly.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "process none (own)  material plywood 0.6g/cm\u00b3 (own)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every carried interface has a loaded face port. The flange top is down, the shelf's underside up, and the VESA face down with the monitor's back up, which is the skill's wall-face convention. The hole-pattern ports carry no load, and there is no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "port vesa_shelf_mount.bracket.shelf -> vesa_shelf_mount.bracket.block.top  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "inspect",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "port vesa_shelf_mount.monitor.back -> vesa_shelf_mount.monitor.body.back  load +z (up)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every item of the four listed skills is answered, with evidence or with a reason for not applying. The wrong not-applicable answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "So the `arm-under-shelf`, `arm-length`, `hanging` and `print-orientation` items do not apply",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, every check passes, there are no warnings, and the test passes.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "ok \u2014 23 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "test"
+          ],
+          "saw": "ok \u2014 1 part passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Measured on the model: the 100 x 100mm pattern (a 105mm bbox of 5mm holes), the 4kg monitor and the 18mm shelf.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.vesa_holes)"
+          ],
+          "saw": "size (105mm, 5.5mm, 105mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "mass(vesa_shelf_mount.monitor)"
+          ],
+          "saw": "= 4000.08g",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.shelf)"
+          ],
+          "saw": "size (600mm, 300mm, 18mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring has a section on its departures and why: mounting-and-bracing items, pan heads instead of countersinks, the 5mm VESA holes, and the unbroken edges.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "Where this departs from a skill's convention, and why:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every hole comes from clearance() of a named Bolt: the VESA 5mm bracket hole and ISO 273 5.5mm for the 5mm wood screw. The monitor's tap drill is the M4 diameter less its pitch.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "self.vesa_holes = Holes(clearance(VESA_M4)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "vesa_shelf_mount.bracket.wood_holes.wall.diameter"
+          ],
+          "saw": "= 5.5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no connector or Plug: the object has no connector opening.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There are no plugs to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no heat-set insert or self-tapping boss.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "Nothing slides or drops in: the monitor is screwed face to face to the plate.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/stock",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The stock is named as a 50mm 6061-T651 plate cut 127 x 250mm, and a check() keeps the 117 x 50 x 236.5mm part within it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "stock: a block of 6061-T651 plate, 50mm thick, cut 127 x 250mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "self.depth == 50 * mm and self.width + 10 * mm <= 127 * mm and self.height <= 250 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/setups",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The modelled 0.5mm chamfers on the VESA face's four edges cannot be reached in either named setup. In setup 2 that face lies on the parallels and the outline is profiled down to it, and in setup 1 the vice jaws grip it. That needs a third setup or a back-chamfer cutter, and neither is named.",
+      "gap": "A machining-parts lint or note that every feature, edge breaks included, must face the spindle in a named setup would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "The block lies on its front face (the datum) on parallels",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "self.edge_front = Chamfer(self.edge_break, edges_of=self.block.front)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/inside-corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The pocket's vertical inside corners are R15, against a 6mm cutter radius and a 44mm depth, checked in a check(). The floor corners are the ball end's R6.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "self.pocket_corner >= 1.3 * self.cutter / 2 and self.pocket_corner >= (self.depth - self.plate) / 3)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "pocket_corner: Length = 15 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/pocket-depth",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The pocket is 44mm deep against a 101mm width, and the drilled holes are under 4 diameters deep. Each is in a check().",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "(self.depth - self.plate) <= 4 * (self.width - 2 * self.cheek_t))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "self.hole_depth <= 4 * clearance(WOOD5) and self.plate <= 4 * clearance(VESA_M4))",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall(0.8mm) is in checks(). The measured thinnest walls are 6mm, from a VESA hole to the bottom and to the side, and 9.25mm from a wood-screw hole to the rear face.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.bracket.vesa_holes.wall, vesa_shelf_mount.bracket.block.bottom)"
+          ],
+          "saw": "= 6mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.bracket.wood_holes.wall, vesa_shelf_mount.bracket.block.back)"
+          ],
+          "saw": "= 9.25mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The holes are standard sizes: 5mm VESA and ISO 273 5.5mm. The bracket has no tapped hole. The monitor's M4 is its tap drill, named hardware=M4.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "vesa_shelf_mount.bracket.vesa_holes.wall.diameter"
+          ],
+          "saw": "= 5mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "TAP_DRILL_M4 = M4.d - 0.7 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/heads",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No head must sit flush or below: the M4 caps sit on washers on the plate's back, and the pan heads sit on the flange's underside.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/tolerances",
+      "verdict": "yes",
+      "class": null,
+      "reason": "No fit is used and nothing is tighter than the shop's default. The project's [fits] are set to machined values.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "project.toml",
+          "saw": "press = \"-0.015mm\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "tolerances: none tighter than the shop's default (about +-0.1mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/edges",
+      "verdict": "no",
+      "class": "language",
+      "reason": "Not every outside edge is broken. The VESA holes' mouths on the monitor face, the wood-screw holes' exits under the flange and the cheeks' bottom edges are left sharp.",
+      "gap": "aicad could keep a hole-pattern port valid after chamfering its face's hole mouths, and offer one edge break over all outside edges.",
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "VESA holes' mouths on the monitor face are left to the drawing's general note",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/turned",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A milled bracket, not a round part.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/standard",
+      "verdict": "no",
+      "class": "author",
+      "reason": "It is made to VESA MIS-D 100. The pattern is right, but the mounting face is 116 x 235.5mm: wider than the 115mm pad and running 120mm up the monitor's back, outside the standard's interface. The width is taken as the display's 117mm clearance area, not the bracket's pad.",
+      "gap": "A working-to-a-standard note on VESA, separating the display's flat area from the bracket's pad, would have set the outline.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.block.front)"
+          ],
+          "saw": "size (116mm, 0mm, 235.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "width: Length = 117 * mm  # the VESA clearance area: 100 + 2 x 8.5mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/load-stated",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The face ports state their loads in the part's axes, and the assembly restates them on forwarding ports. There is no load-unsupported warning.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "port vesa_shelf_mount.hung_from_shelf -> vesa_shelf_mount.bracket.block.top via vesa_shelf_mount.bracket.shelf  load -z (down)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-under-shelf",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No arm carries anything on its top face: the flange hangs from the shelf, and the monitor hangs on the vertical plate.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/brace-below",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The cheeks are below the flange and meet it along its whole 44mm, from the plate to the rear edge. This is checked in a check().",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/vesa_bracket.py",
+          "saw": "the cheeks are below the flange and meet it along more than half its depth (brace-below, typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.pocket.side[cheek_l])"
+          ],
+          "saw": "max (50.5mm, 24.5mm, 213.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/arm-length",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No shelf rests on an arm.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/wall-fixing",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The agent's not-applicable is wrong: the shelf fixings answer this item. The nearest fixing row is centred 20mm behind the drop's back face, more than 15mm. The rows are 12mm apart on a 50mm flange, and the screws are not moved as close as their heads' clearance allows.",
+      "gap": "mounting-and-bracing could say that a plate fixed under a shelf follows wall-fixing, with the fixing nearest the load's lever as close as its head allows.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "bbox(vesa_shelf_mount.bracket.wood_holes)"
+          ],
+          "saw": "min (-32.75mm, -1.75mm, 228.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/vesa_bracket.py",
+            "distance(vesa_shelf_mount.bracket.wood_holes.wall, vesa_shelf_mount.bracket.pocket.end)"
+          ],
+          "saw": "= 18.2637mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/shelf-fixing",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Four 5.5mm holes go up through the flange for wood screws into the shelf, named on the port.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/vesa_bracket.py"
+          ],
+          "saw": "port vesa_shelf_mount.bracket.fixings -> vesa_shelf_mount.bracket.wood_holes hardware WOOD5  pattern, 4 holes",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/hanging",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "It is not a wall-hung cabinet or rack.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/mounting-and-bracing/print-orientation",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "It is machined, not printed.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    }
+  ]
+}

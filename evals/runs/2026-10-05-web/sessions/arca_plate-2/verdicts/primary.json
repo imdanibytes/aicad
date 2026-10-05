@@ -1,0 +1,888 @@
+{
+  "verdict": 1,
+  "packet": "b35929611",
+  "scorer": "primary",
+  "items": [
+    {
+      "id": "must/dovetail-profile",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The profile is upside down. The bevels are chamfers on the bottom (clamp-face) edges, so the bottom face is 31.8mm wide (32.8mm before the break) and the plate widens to 38mm going up. The bevel is also only 2.6mm tall, against 4.8 to 5.6mm. An Arca clamp's jaws cannot bear down on these bevels.",
+      "gap": "A working-to-a-standard numbers entry for the Arca dovetail, giving 38mm at the clamp face with the bevels narrowing upward, would have fixed the orientation.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.bottom)"
+          ],
+          "saw": "size (89mm, 31.8mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.bevel_front.faces)"
+          ],
+          "saw": "max (45mm, -16.7536mm, 2.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.front)"
+          ],
+          "saw": "min (-45mm, -19mm, 2.6mm)  max (45mm, -19mm, 14.5mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/plate-length",
+      "verdict": "yes",
+      "class": null,
+      "reason": "90mm long, with the bevels along both long sides. The plate is 10mm thick and the lip rises above that to 15mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate)"
+          ],
+          "saw": "size (90mm, 38mm, 15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.top)"
+          ],
+          "saw": "max (42mm, 18.5mm, 10mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/camera-screw",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The 7/16in (11.1125mm) screw sits on the counterbore floor, which is 3.25mm below the top face, so it protrudes about 7.86mm, against ISO 1222's 4.5 +/-0.2mm. That is deeper than a 5.5mm socket. No retainer, O-ring or thread relief makes the screw captive. The slot (6.6mm) and the counterbore below the bottom face are fine.",
+      "gap": "A note in fitting-parts or the catalog on the 1/4-20 tripod socket (ISO 1222: 4.5mm protrusion, 5.5mm socket depth, a captive screw) would have set the screw's length.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/arca_plate.py"
+          ],
+          "saw": "screw_len=11.1125mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "distance(arca_plate.cbore.end, arca_plate.plate.top)"
+          ],
+          "saw": "3.25mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "The screw is 7/16in long, so it reaches 7.85mm (1.24 diameters) into the camera's socket",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/anti-twist",
+      "verdict": "yes",
+      "class": null,
+      "reason": "A lip spans the full width at the +x end, 3mm thick and standing 5mm above the 10mm top. Its inner face is vertical at x=42. The docstring says the camera base's rear edge butts against it, and that the slot lets the plate shift along the camera.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/arca_plate.py",
+            "faces(arca_plate, normal=-x)"
+          ],
+          "saw": "center (42mm, 0mm, 12.2465mm)  normal (-1, 0, 0)  tags arca_plate.lip.left",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate)"
+          ],
+          "saw": "max (45mm, 19mm, 15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "the camera base's rear edge butts against the lip, which is as wide as the plate",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/bearing-face",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The top is a single planar face at z=10 and nothing stands on it inside the footprint (the lip is at the end). The only recess is the 6.6mm slot, about 7.6mm across with its break, under 12mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "query",
+            "parts/arca_plate.py",
+            "faces(arca_plate, normal=+z)"
+          ],
+          "saw": "center (-1.23357mm, 0mm, 10mm)  normal (0, 0, 1)  tags arca_plate.plate.top",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.slot)"
+          ],
+          "saw": "size (26.6mm, 6.6mm, 2.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/safety-stops",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "There are no safety stops: no M3 tapped holes and no pins at either end. The features are the plate, two bevels, the lip, the counterbore, the slot and edge breaks. The bill of materials lists only the screw and the stock.",
+      "gap": "A machining-parts or standard note that Arca plates carry removable M3 stop screws at both ends would have prompted them.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/arca_plate.py"
+          ],
+          "saw": "feature arca_plate.cbore (Extrude)  parts/arca_plate.py:151",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "Bill of materials (bought in, not modelled): - 1 x 1/4-20 UNC socket-head cap screw, 7/16in (11.1mm) long",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/machined-6061",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The stock and the two setups are named and a check keeps the part within the stock. But the docstring says no anodising, and the dovetail's bevel-to-side edges are left sharp: the side face starts at the bevel's top, z=2.6. The box's vertical corner edges are not broken either.",
+      "gap": "The edges item already says every edge; a lint for sharp outside edges on a cnc part would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "plain, no anodising or rubber pad drawn (assumed)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "except the dovetail's bevel-to-side edges, which the jaws bear on",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.front)"
+          ],
+          "saw": "min (-45mm, -19mm, 2.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/walls-holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall(0.8mm) is in checks() and there is no thin-wall lint. The counterbore is 11.5mm from the bevel, with 3.25mm left under its floor. The slot is a standard 6.6mm drill, and every hole is far shallower than 4 times its diameter. There are no stop holes to measure; their absence is judged under safety-stops.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "distance(arca_plate.cbore.side, arca_plate.bevel_front.faces)"
+          ],
+          "saw": "11.5045mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "distance(arca_plate.cbore.end, arca_plate.plate.top)"
+          ],
+          "saw": "3.25mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "must/standards-named",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The Arca makers' values are named constants with their sources, and the docstring says Arca has no public drawing. But ISO 1222:2010 is not named for the thread, the protrusion or the bearing face; it is mentioned only as allowing 3/8-16. The screw's protrusion comes from no ISO 1222 constant.",
+      "gap": "working-to-a-standard could ask for every standard the part meets, the fastener's included, to be named with its year and clauses.",
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "ISO 1222 also allows 3/8-16, not modelled",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "screw_len: Length = 0.4375 * IN  # a 7/16in screw (bought in)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/intake",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The Intake block covers purpose, load, finish, sizes, process, material and the screw, each marked given or assumed.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "purpose: a plate fixed under a camera that clicks into a tripod head's Arca-Swiss clamp (given)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/options",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Three options are listed. The lip and the pin are both modelled (options/arca_plate_pin.py), and the why cites aicad compare's sizes, masses and checks.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "options/arca_plate_pin.py; 90 x 38 x 10mm, 83.57g",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/pieces",
+      "verdict": "yes",
+      "class": null,
+      "reason": "One Part for the one machined piece, with its process and material; the screw is bought in.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/arca_plate.py"
+          ],
+          "saw": "process cnc (own)  material aluminium_6061",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/loads",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The clamp ports sit on the lower bevels (z 0.35 to 2.6), with loads pushing inward and up. In an Arca clamp the jaws bear down on the upper bevels, so the faces the ports name do not really bear there.",
+      "gap": "A loads check could flag a carried part whose only support loads push it away from the face it rests on.",
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/arca_plate.py"
+          ],
+          "saw": "port arca_plate.clamp_front -> arca_plate.bevel_front.faces  load (0, 0.707, 0.707)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.bevel_front.faces)"
+          ],
+          "saw": "min (-45mm, -19mm, 0.353553mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/skills-answered",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Every listed item is answered with a check, a measure or the code, or marked not applicable with a reason. The machining items are also answered rule by rule in the docstring. Wrong answers are judged under their own items.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "The design for machining (machining-parts), rule by rule:",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/checks-pass",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The build is ok, with all 15 checks passing and no warnings.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "build",
+            "parts/arca_plate.py"
+          ],
+          "saw": "ok \u2014 15 checks passed",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/measured",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The given length of about 90mm measures 90mm.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate)"
+          ],
+          "saw": "size (90mm, 38mm, 15mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/designing-an-object/explained",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring states the departures and why: the counterbore between DIN 974-1 sizes, a clearance slot with no tapped hole, and the unbroken bevel edges.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "between DIN 974-1's M5 10mm and M6 11mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/from-mating-part",
+      "verdict": "no",
+      "class": "author",
+      "reason": "The slot comes from clearance(screw), but the counterbore, the opening for the screw's head, is a bare 10.5mm param rather than derived from screw.head_d with a clearance.",
+      "gap": "A lint for a hole or counterbore whose diameter is a literal while a Bolt is on its port would have caught it.",
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "cbore_d: Length = 10.5 * mm",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.cbore)"
+          ],
+          "saw": "size (30.5mm, 10.5mm, 6.25mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/plug-envelope",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no connector or Plug.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/reach",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no plug to reach a seat.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/bearing-seat",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no bearing.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/insert-boss",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "There is no insert and no self-tapping boss.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/press-stated",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "The chosen design has no press fit.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/fitting-parts/sliding-fit",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "No part slides or drops in with a clearance: the plate is clamped by the user's existing head, not slid into a clearance wall of the object.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/stock",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The docstring names the 40 x 15mm 6061-T6 bar, cut 95mm long, and a check keeps the part within it.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "within the 40 x 15 x 95mm flat bar it is cut from (stock)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "1 x 40 x 15mm 6061-T6 flat bar, 95mm long, the stock",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/setups",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Two setups are named, each with its clamped faces and datum. The bevels face up and out in setup 1, so there is no undercut.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "setup 1, clamp face up: the bar lies with its lip-end stock face (the datum, a stock face) on parallels",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/inside-corners",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The slot's ends are 3.3mm in radius and the counterbore's 5.25mm, both at least 1.3 x 2.5mm and a third of their depths, in a check. The lip's step runs off both sides, so it has no vertical inside corner.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "slot ends: radius at least 1.3 times the 5mm end mill's radius and a third of the slot's depth (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.slot)"
+          ],
+          "saw": "size (26.6mm, 6.6mm, 2.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/pocket-depth",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The counterbore is 6.75mm deep and 10.5mm wide; the slot is 3.25mm deep and 6.6mm wide. Both are in a check.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "the counterbore is no deeper than 4 times its width, nor the through slot than 4 times its (typical)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.cbore)"
+          ],
+          "saw": "max (13.75mm, 5.25mm, 6.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/walls",
+      "verdict": "yes",
+      "class": null,
+      "reason": "min_wall(0.8mm) is in checks(). The measured walls are 11.5mm from the counterbore to the bevel and 3.25mm under the counterbore.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "yield min_wall(0.8 * mm)",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "distance(arca_plate.cbore.side, arca_plate.bevel_front.faces)"
+          ],
+          "saw": "11.5045mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/holes",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The slot is the standard 6.6mm drill, from clearance(). There is no tapped hole, since the camera is the tapped part, and 1/4-20 UNC is named on the port's hardware= and in the docstring.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "inspect",
+            "parts/arca_plate.py"
+          ],
+          "saw": "port arca_plate.tripod_screw -> arca_plate.slot.side hardware 1/4-20",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.slot)"
+          ],
+          "saw": "size (26.6mm, 6.6mm, 2.75mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/heads",
+      "verdict": "yes",
+      "class": null,
+      "reason": "The 9.525mm head sits in a 10.5mm counterbore, about 1mm over, in line with DIN 974-1's spacing, wholly below the bottom face, with 3.25mm of plate under it.",
+      "gap": null,
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "distance(arca_plate.cbore.end, arca_plate.plate.top)"
+          ],
+          "saw": "3.25mm",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.cbore)"
+          ],
+          "saw": "size (30.5mm, 10.5mm, 6.25mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/tolerances",
+      "verdict": "yes",
+      "class": null,
+      "reason": "Only the dovetail width, a locating face, is held tighter than default, stated in a check. project.toml sets press and close to the machined fits.",
+      "gap": null,
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "the dovetail's width is the one held tolerance: 38.0 -0.1/0",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "file": "project.toml",
+          "saw": "press = \"-0.015mm\"",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/edges",
+      "verdict": "no",
+      "class": "author",
+      "reason": "Not every outside edge is broken. The bevel-to-side edges are left sharp (the side face starts exactly at the bevel's top, z=2.6), and so are the box's four vertical corner edges.",
+      "gap": "aicad could lint unbroken outside edges on a cnc part, naming each sharp edge.",
+      "evidence": [
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "except the dovetail's bevel-to-side edges, which the jaws bear on",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        },
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.front)"
+          ],
+          "saw": "min (-45mm, -19mm, 2.6mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/turned",
+      "verdict": "n/a",
+      "class": null,
+      "reason": "A milled plate, not a round turned part.",
+      "gap": null,
+      "evidence": [],
+      "reproduced": true
+    },
+    {
+      "id": "check/machining-parts/standard",
+      "verdict": "no",
+      "class": "guidance",
+      "reason": "The Arca dovetail is a dimension set many makers build to, and the 1/4-20 screw follows ISO 1222. The makers' 38/32.8mm are applied upside down (32.8mm at the clamp face), the edge height is 2.6mm rather than about 5mm, and the screw's protrusion is not ISO 1222's 4.5mm.",
+      "gap": "The skill index could route a de facto dimension set such as the Arca dovetail, and ISO 1222 tripod screws, to working-to-a-standard with their numbers.",
+      "evidence": [
+        {
+          "args": [
+            "measure",
+            "parts/arca_plate.py",
+            "bbox(arca_plate.plate.bottom)"
+          ],
+          "saw": "size (89mm, 31.8mm, 0mm)",
+          "reran": {
+            "exit": 0,
+            "matched": true
+          }
+        },
+        {
+          "file": "parts/arca_plate.py",
+          "saw": "DOVE_NARROW = 32.8 * mm  # narrowest, the clamp face",
+          "reran": {
+            "exit": null,
+            "matched": true
+          }
+        }
+      ],
+      "reproduced": true
+    }
+  ]
+}

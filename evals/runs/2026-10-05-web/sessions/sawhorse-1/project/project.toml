@@ -1,0 +1,8 @@
+# Furniture-grade carpentry, not a print: no process lints.
+# Every part is pine (2x4 construction timber, "ordinary 2x4"); each part names it too.
+[project]
+process = "none"
+material = "pine"
+
+[materials.concrete]   # the driveway, a context part (not made)
+density = "2.4g/cm3"

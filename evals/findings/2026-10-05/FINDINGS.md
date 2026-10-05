@@ -18,7 +18,7 @@ The per-run reports are `evals/runs/2026-10-05-*/REPORT.md`.
    - Must-have misses are mostly missing reference data and object conventions.
    - Check-item misses are mostly things a build-time lint or tool could flag.
    - Language gaps are rare, 6 of 648.
-4. **The agents could not look anything up.** The eval brief limits agents to aicad's own docs, skills and catalog, so there is no web search. Every standard missing from the skills (VESA FDMI, NEMA WD 6, ISO 1222) was recalled from memory, often wrongly. In real use an agent could search. So part of this gap is the eval's, but it also shows exactly what aicad's catalog and standards tables should hold.
+4. **Web access does not close the gap.** These runs gave agents only aicad's own docs, skills and catalog. A follow-up web arm let them search for standards, datasheets and plans. It met 36/100 must-haves against the no-web baseline's 35/100. The web found some numbers that every no-web agent had recalled wrongly, such as the 2.375in switch-plate screw centres and the Arca widths. But the must-haves still failed on the conventions and details around those numbers. Key sources were paywalled or blocked, and free summaries disagreed or were wrong. See "Does web access close the gap?" below.
 
 ## The arms against the baseline
 
@@ -133,9 +133,49 @@ The catalog holds screws, inserts, a 608 bearing and USB-C. working-to-a-standar
 - **Slots can't carry hardware** (3 misses). `port()` refuses a slot, so agents gave up the camera plate's sliding screw slot.
 - **Chamfers after fillets fail.** Some edge-break misses were the kernel failing a chamfer after a fillet. That is an OpenCascade issue to catalog.
 
+## Does web access close the gap?
+
+The web arm ran once all five arm runs were scored, as `2026-10-05-web` (harness commit 9d3c1d4). It used the baseline's checkout, skills, tasks and scorer. The only difference is one extra source in the brief: WebSearch and WebFetch for standards, datasheets and conventions, with each value's page cited beside it. aicad's own source stayed off limits.
+
+| | Successes | Must-haves met | Tokens per session | Self-score confirmed |
+|---|---|---|---|---|
+| baseline (no web) | 0/12 | 35/100 | 204k | 84% |
+| web | 0/12 | 36/100 | 231k (×1.13) | 82% |
+
+Per task, must-haves met with web against without:
+
+| Task | Web | No web |
+|---|---|---|
+| tool_tote | 11/18 | 9/18 |
+| sawhorse | 8/14 | 11/14 |
+| arca_plate | 7/18 | 3/18 |
+| vesa_bracket | 4/16 | 4/16 |
+| battery_box | 3/18 | 2/18 |
+| switch_plate | 3/16 | 6/16 |
+
+Every difference is inside the noise. Must-have scorer agreement is 24/26.
+
+### What the web fixed
+
+- **Single numbers that every no-web agent recalled wrongly.** Both switch plates found the 2.375in toggle-plate screw centres, where all 10 no-web plates used 3.281in. Both camera plates found the Arca 38mm and 32.8mm widths. One found the ISO 1222 anti-twist pin's 14mm offset, and one used an end lip. That is the only time a never-met must-have, anti-twist, was met.
+- **Sourced engineering values.** Agents found NDS and EN 338 timber strengths, APA wood-screw withdrawal, a sawhorse tipping calculation, tote handle ergonomics (25mm over the hole, a 30–45mm grip, 75mm+ hand room), and saw-and-drill tote plans with a screwed base instead of grooves.
+
+### What it did not fix
+
+- **The must-have still failed around the number it found.** Both switch plates had the right spacing but failed screw-holes: one used a counterbore instead of the oval head's countersink, and the other a 4.01mm hole from a web table (#6-32 wants about 3.7mm). Both camera plates had the right widths but **put the dovetail upside down**, because no source said which face is the wide one.
+- **The sources aren't there.** VESA FDMI, NEMA WD 6 and ISO 1222 are paywalled. Their free summaries confuse the VESA bracket pad (at most 115mm) with the monitor's 117mm flat area, so both web brackets used 116–129mm-wide pads. No agent found battery-contact or spring dimensions: RS, Printables and others returned 403. Search snippets offered wrong switch-plate spacings (3.281in, 3-5/32in) alongside the right one.
+- **Conventions are not looked up.** Agents search for the numbers they know they need. They don't search for what a conventional design has that they didn't think of. No web session added battery reversal ribs, Arca safety stops, a switch-plate skirt, a pinned hardwood handle, a VESA install order, or the plywood sheet's weight in a sawhorse load.
+- **New errors appear.** Opposed sawhorse leg screws collided. A sawhorse beam rested on a ramp instead of bearing on the legs. A tote bottom hung on screws in withdrawal. A battery string was wired without alternating the cells.
+
+### What this means for the opportunities
+
+- **The reference data should be built into aicad, not left to search.** A card for each common standard can hold what search could not reliably supply: the paywalled values, which face is which, the hole form, and the bought part's drawing. The user's proposal fits here (2026-10-05): spec "cards", plus a way to declare that a feature follows a card, e.g. `self.follows(vesa.MIS_D(100), pad=..., holes=...)`. aicad would then check the card's rules on every build: the pad no wider than 115mm, holes on the square, a dovetail wider at the clamp face, the screw-hole form. Each failure would cite its source. Every wrong number above is a rule such a card would have caught.
+- **Conventions need a prompt, not a lookup.** The cross-task skill changes above still apply with web access: intake questions, the conventional structure as a modelled option, a load case that lists every carried mass, and mating parts as context. So do the lints.
+- **For objects with no card,** web research works as a fallback for numbers, with a source on every constant, but it can't be relied on for correctness. The lints and `follows()`-style checks are what catch its errors.
+
 ## Things to read these numbers with
 
-- **No web access.** That makes the knowledge gap larger than it would be in real use. It is also a clean measure of what aicad itself supplies.
+- **The web arm ran on the same fresh tasks as the other five runs.** That's sound because it changes nothing in aicad, so nothing in it was shaped by these tasks. The five main runs are the no-web measure of what aicad itself supplies.
 - **The fresh set is no longer clean.** Anything built from these gaps should be measured on a new held-out set, the way 11a made the fresh set after the baseline shaped Tasks 8–10.
 - **The baseline's scorer agreement falls short of 80%** on one check item: checks-pass, 2 of 3 double-scored sessions. The user accepted it on 2026-10-05; it changes no conclusion.
   - Three arms also fall short on a few check items: strict on 1, reviewer on 4, combined on 6.
@@ -158,5 +198,5 @@ The catalog holds screws, inserts, a 608 bearing and USB-C. working-to-a-standar
    - options-include-the-convention
    - mating parts as context
    - the tool-list fix in making-joints
-3. **Reference data:** grow the catalog and standards tables. Wall plates, VESA, cells and contacts, camera plates, wood screws and timber are the ones these tasks needed. More useful still is a sourced-numbers convention, and possibly a web research step for standards aicad doesn't hold.
+3. **Reference data, as cards aicad checks:** spec cards with sourced values and measurable rules, and a `follows()` declaration that binds a feature to a card so the build checks it. Wall plates, VESA, cells and contacts, camera plates, wood screws and timber are the cards these tasks needed. The web arm shows search alone doesn't replace them. This needs a design pass (brainstorm, then spec) before any code.
 4. **Measure it** on a new set of fresh tasks, with the same harness, against a fresh baseline.

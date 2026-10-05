@@ -1,0 +1,84 @@
+{
+  "adoption": 1,
+  "arm": "2026-10-05-web",
+  "baseline": "2026-10-05-baseline",
+  "tasks": [
+    "fresh/arca_plate",
+    "fresh/battery_box",
+    "fresh/sawhorse",
+    "fresh/switch_plate",
+    "fresh/tool_tote",
+    "fresh/vesa_bracket"
+  ],
+  "arm_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 36,
+    "must_total": 100,
+    "tokens_mean": 231226.0,
+    "tokens_unknown": 0
+  },
+  "base_stats": {
+    "sessions": 12,
+    "successes": 0,
+    "must_met": 35,
+    "must_total": 100,
+    "tokens_mean": 204424.16666666666,
+    "tokens_unknown": 0
+  },
+  "decision": {
+    "ships": false,
+    "success_gain": 0,
+    "must_gain": 0.010000000000000009,
+    "token_ratio": 1.1311089279235578,
+    "quality": false,
+    "cost": true,
+    "why": "successes 0 -> 0 of 12 (+0); must-haves 35% -> 36% (+1 points); tokens x1.13",
+    "computed_ships": false
+  },
+  "provisional": false,
+  "provisional_reason": null,
+  "noise": {
+    "successes": {
+      "arm": 0,
+      "arm_sessions": 12,
+      "base": 0,
+      "base_sessions": 12,
+      "difference": 0,
+      "p": 1.0,
+      "inside": true
+    },
+    "must_haves": {
+      "arm": 0.36259920634920634,
+      "base": 0.3647486772486772,
+      "difference": -0.0021494708994708733,
+      "interval": [
+        -0.14914021164021166,
+        0.13707010582010581
+      ],
+      "inside": true,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    },
+    "tokens": {
+      "arm": 231226.0,
+      "base": 204424.16666666666,
+      "difference": 26801.833333333343,
+      "interval": [
+        -5804.666666666657,
+        59246.41666666666
+      ],
+      "inside": true,
+      "arm_unknown": 0,
+      "base_unknown": 0
+    }
+  },
+  "agreement": {
+    "baseline": false,
+    "arm": false
+  },
+  "warnings": [],
+  "notes": [
+    "this arm run's own scorer agreement did not pass (short of 80% on check/designing-an-object/loads, check/designing-an-object/options, check/mounting-and-bracing/load-stated, check/mounting-and-bracing/wall-fixing); it is reported, not re-scored"
+  ]
+}

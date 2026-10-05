@@ -1,0 +1,21 @@
+# A snap-lid box for four AA cells in series, printed in PETG (nothing in it moves except the lid).
+# The bought-in parts (cells, springs, contact strips) say process = "none" and their own material.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+nozzle = "0.4mm"
+min_wall = "1.2mm"          # three perimeters at 0.4mm
+max_overhang = "45deg"
+max_round_top = "5mm"
+build_volume = ["220mm", "220mm", "250mm"]
+
+[fits]
+clearance = "0.3mm"         # added to every clearance() / fit(d, "clearance") hole
+
+[materials.alkaline_cell]   # an AA cell: about 23g in 8.3cm3
+density = "2.8g/cm3"
+
+[materials.nickel_steel]    # nickel-plated spring steel, for the springs and contact strips
+density = "7.85g/cm3"

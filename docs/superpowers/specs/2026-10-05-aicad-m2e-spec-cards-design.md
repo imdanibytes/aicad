@@ -1,6 +1,6 @@
 # M2e: spec cards and `follows()` — design
 
-Status: proposed (2026-10-05, branch `m2e`). This replaces the full brainstorm with the discussion the user and Claude had on 2026-10-05 after 1e's findings. The user proposed the cards ("those compact computer cards from before the internet … a bunch of tables for different specs") and the declaration ("some imperative way of saying this feature should follow this spec, so the aicad software can ensure it does based on the cards"). The decisions below are Claude's, and the open questions at the end are the user's to settle before the plan.
+Status: approved (2026-10-05, branch `m2e`). This replaces the full brainstorm with the discussion the user and Claude had on 2026-10-05 after 1e's findings. The user proposed the cards ("those compact computer cards from before the internet … a bunch of tables for different specs") and the declaration ("some imperative way of saying this feature should follow this spec, so the aicad software can ensure it does based on the cards"). The decisions below are Claude's. The user approved them, with the three questions settled as "Settled with the user" records (2026-10-05).
 
 ## Why
 
@@ -139,7 +139,7 @@ The existing tables in `working-to-a-standard/resources/numbers.md` move to card
 
 ## 6. What M2e does not include
 
-These are in FINDINGS but are not cards. They follow in a later milestone (open question 1):
+These are in FINDINGS but are not cards. They follow in M2f (Decision 7):
 
 - The cross-task lints:
   - load-unstated on carried parts;
@@ -178,8 +178,6 @@ M2e is measured with 1e's harness, on a new held-out set.
 5. **`card-available` is info, not a warning.** Naming a standard without following its card is not a mistake in itself; the hint only shortens the path to the card.
 6. **The cards go beyond the 1e tasks.** Writing cards only for the six fresh tasks would fit the eval, not the users. The list in section 5 is ranked by the findings and widened to common maker standards, and new tasks measure it.
 
-## Open questions for the user
-
-1. **Scope:** M2e is cards and `follows()` only, with the lints and skill text as a following milestone (M2f), as section 6 has it. Or should M2e take all of FINDINGS' next round, as the roadmap row says? Claude recommends the split: the cards are a large, self-contained design, and measuring them alone shows what they buy.
-2. **The first card list:** is section 5's list right, or should it start smaller (VESA, NEMA WD 6, ISO 1222/Arca, cells, wood screws) and grow?
-3. **Assemblies:** should `follows()` on an assembly, for rules across parts, be in M2e or wait? Claude recommends keeping it in. The VESA screw reach and the battery bay lengths are both cross-part rules.
+7. **M2e is cards and `follows()` only.** The lints and skill text of FINDINGS' next round are M2f (settled with the user, 2026-10-05). The cards are a large, self-contained design, and measuring them alone shows what they buy.
+8. **The first cards are section 5's full list** (settled with the user, 2026-10-05): `vesa`, `nema_wd6`, `iso_1222`, `arca`, `cells` with catalog contacts, `wood_screws`, `timber`, and `nema_motor` and `gridfinity` moved from `working-to-a-standard`'s tables.
+9. **`follows()` works on assemblies too,** for rules across parts, such as the VESA screw reach and the battery bay length from contact to contact (settled with the user, 2026-10-05).

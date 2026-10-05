@@ -473,6 +473,8 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `joint-cycle` (error): joints that place each other in a loop (`joint cycle: a -> b -> a`), or joints, `.on()` placements, assembly datums and cuts that do (`placement cycle: ...`, a cut named `box.side cut by box.front`). Named `mate-cycle` before M2
 - `cut-cycle` (error): an assembly's cuts that cut each other in a loop, each using the other's body after its own cut (`cut cycle: box.side cut by box.front -> box.front cut by box.side`), naming every step in order *(M2 decision, 2026-10-02, M2d Task 1)*
 - `bad-joinery` (error): a meeting's rule refused it: a kit's joint a woodworker would not cut (§3.1, §6), at the kit call's line, path the kit call's, with the fix (`box.fl: front and left only touch: a finger joint needs the boards to overlap at the corner by each other's thickness; lengthen front by 9mm`) *(M2 decision, 2026-10-02, M2d Task 2)*
+- `bad-card` (error): a spec card (`aicad.cards`) is malformed: a `Sourced` value with no `Source`, a source or role of an unknown kind, or a card registered twice *(M2e Task 1)*
+- `unknown-card` (error): a card name that matches none; the message names the close matches by name or keyword (`vsea` -> `vesa`) *(M2e Task 1)*
 - `assembly-feature` (error): an `Assembly` recorded a body feature (§3.1); the message says to put it in a `Part`
 - `frozen-feature` (error): a feature changed (`.on()`, `.through()`, an attribute) after its part was recorded
 - `frozen-part` (error): a param or public attribute set on a recorded part from outside its own `build()` (§5.3)

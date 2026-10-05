@@ -69,7 +69,7 @@ def test_code_sets_are_disjoint_and_kebab_case():
 
 # --- layering -------------------------------------------------------------------------------------
 
-PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "aicad.catalog", "aicad.core",
+PURE = ("aicad.errors", "aicad.diagnostics", "aicad.checks", "aicad.profile", "aicad.catalog", "aicad.cards", "aicad.core",
         "aicad.refs", "aicad.client", "aicad.tree", "aicad.paths", "aicad.measure_parse", "aicad.replies",
         "aicad.mcp_server", "aicad.reference", "aicad.guides", "aicad.prompts", "aicad.kits", "aicad.lints",
         "aicad._dirs", "aicad.skills", "aicad.compare", "aicad.trace")

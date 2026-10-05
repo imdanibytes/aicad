@@ -85,6 +85,8 @@ STOPPING = frozenset({
     "cut-cycle",
     # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
     "bad-joinery",
+    # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none
+    "bad-card", "unknown-card",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

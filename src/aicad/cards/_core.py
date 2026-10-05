@@ -1,0 +1,258 @@
+"""The card machinery: sourced values, specs, roles, rules, conventions and the registry (M2e spec section 1 and 3).
+
+A card is one standard or convention family, a module in `aicad.cards`. It defines spec constructors (functions that
+return a frozen `Spec`), registers a `Card` describing itself, and gives its rules as `Rule`s over a `Measure`.
+
+Pure Python: never imports OCP or `aicad.kernel`. A rule reaches geometry only through the `Measure` protocol, which
+the kernel side implements."""
+import difflib
+import importlib
+import importlib.util
+from dataclasses import dataclass, field, fields
+from typing import ClassVar, Protocol
+
+from aicad.core.units import Quantity
+from aicad.errors import AicadError
+
+SOURCE_KINDS = ("standard", "maker", "public", "typical")
+ROLE_KINDS = ("face", "pattern", "feature", "part")
+# the card modules, each imported by `card_index()` when it exists
+CARD_MODULES = ("vesa", "nema_wd6", "iso_1222", "arca", "cells", "wood_screws", "timber", "nema_motor", "gridfinity")
+_EPS = 1e-9  # a value exactly on a limit passes, whatever float rounding did to it
+
+
+class CardError(AicadError):
+    """A malformed card (`bad-card`), a card that does not exist (`unknown-card`), or a value a rule cannot
+    measure (`not-measurable`)."""
+
+    code = "bad-card"
+
+
+@dataclass(frozen=True)
+class Source:
+    """Where a card value, rule or convention comes from. `title` names the publication, `where` the section,
+    table or figure, `kind` is one of `SOURCE_KINDS`: `standard`, `maker` (a manufacturer's published drawing or
+    datasheet), `public` (a public summary, only where no standard or maker source is open) or `typical`
+    (common practice, `note` names the sources it is drawn from). `str()` reads `<title>, <where>`."""
+
+    title: str
+    where: str
+    kind: str
+    url: str | None = None
+    note: str | None = None
+
+    def __post_init__(self):
+        if self.kind not in SOURCE_KINDS:
+            raise CardError(f"source kind {self.kind!r} of {self.title!r} is not one of {', '.join(SOURCE_KINDS)}",
+                            code="bad-card")
+
+    def __str__(self) -> str:
+        return f"{self.title}, {self.where}"
+
+
+@dataclass(frozen=True)
+class Sourced(Quantity):
+    """A quantity with the source it was taken from: equal to, and computing as, its plain quantity."""
+
+    source: Source = field(default=None, compare=False, kw_only=True)
+    tolerance: tuple[Quantity, Quantity] | None = field(default=None, compare=False, kw_only=True)
+    typical: bool = field(default=False, compare=False, kw_only=True)
+
+    def __post_init__(self):
+        if not isinstance(self.source, Source):
+            raise CardError(f"{self} has no Source: every card value names where it comes from", code="bad-card")
+
+    def __eq__(self, other):
+        # the generated __eq__ also demands the same class; a Sourced equals the plain quantity it carries
+        if not isinstance(other, Quantity):
+            return NotImplemented
+        return self.value == other.value and self.dim == other.dim
+
+    __hash__ = Quantity.__hash__
+
+
+def sourced(q: Quantity, source: Source, tolerance: tuple[Quantity, Quantity] | None = None,
+            typical: bool = False) -> Sourced:
+    """`q` as a `Sourced` value: `sourced(100 * mm, FDMI)`."""
+    return Sourced(q.value, q.dim, source=source, tolerance=tolerance, typical=typical)
+
+
+@dataclass(frozen=True)
+class Role:
+    """A feature or face a spec constrains. `kind` is one of `ROLE_KINDS`; an `optional` role may stay unbound."""
+
+    name: str
+    kind: str
+    doc: str
+    optional: bool = False
+
+    def __post_init__(self):
+        if self.kind not in ROLE_KINDS:
+            raise CardError(f"role {self.name!r} has kind {self.kind!r}, not one of {', '.join(ROLE_KINDS)}",
+                            code="bad-card")
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What a rule found: whether it holds, the value measured and what was expected (text, e.g. `<= 115mm`)."""
+
+    ok: bool
+    measured: object
+    expected: object
+
+
+@dataclass(frozen=True)
+class Rule:
+    """A measurable predicate over a spec's bound roles: `fn(m: Measure, spec) -> Outcome`. `needs` names the
+    roles it reads; the rule is skipped when one of them is unbound."""
+
+    id: str
+    text: str
+    source: Source
+    needs: tuple[str, ...]
+    fn: object
+
+
+def rule(id: str, text: str, *, source: Source, needs: tuple[str, ...]):
+    """Declare a rule: decorates `fn(m, spec) -> Outcome`, and the name becomes the `Rule`."""
+
+    def wrap(fn):
+        return Rule(id, text, source, tuple(needs), fn)
+
+    return wrap
+
+
+@dataclass(frozen=True)
+class Convention:
+    """A short Check item the agent must answer, for what aicad cannot measure (yet)."""
+
+    id: str
+    text: str
+    source: Source
+
+
+@dataclass(frozen=True)
+class Spec:
+    """The base of every spec: a frozen dataclass whose `Sourced` fields are its values. A subclass sets the class
+    attributes `card`, `roles`, `rules` and `conventions`. `label` names the instance (`MIS-D 100`)."""
+
+    card: ClassVar[str]
+    roles: ClassVar[tuple[Role, ...]] = ()
+    rules: ClassVar[tuple[Rule, ...]] = ()
+    conventions: ClassVar[tuple[Convention, ...]] = ()
+
+    label: str
+
+    def values(self) -> dict[str, Sourced]:
+        """The instance's `Sourced` fields by name."""
+        return {f.name: getattr(self, f.name) for f in fields(self) if isinstance(getattr(self, f.name), Sourced)}
+
+    def __str__(self) -> str:
+        return f"{self.card} {self.label}"
+
+
+@dataclass(frozen=True)
+class Card:
+    """What a card module says about itself, for `aicad card` and discovery. `specs` names the module's spec
+    constructors; `module` is the dotted module that defines them."""
+
+    name: str
+    title: str
+    summary: str
+    keywords: tuple[str, ...]
+    specs: tuple[str, ...]
+    module: str
+
+
+CARDS: dict[str, Card] = {}
+
+
+def register_card(card: Card) -> Card:
+    if card.name in CARDS:
+        raise CardError(f"card {card.name!r} is registered twice", code="bad-card")
+    CARDS[card.name] = card
+    return card
+
+
+def _load() -> None:
+    for name in CARD_MODULES:
+        if importlib.util.find_spec(f"aicad.cards.{name}") is not None:
+            importlib.import_module(f"aicad.cards.{name}")
+
+
+def card_index() -> list[Card]:
+    """Every card, sorted by name: imports each module of `CARD_MODULES` that exists."""
+    _load()
+    return sorted(CARDS.values(), key=lambda c: c.name)
+
+
+def find_cards(query: str) -> list[Card]:
+    """The cards whose name, title or a keyword contains `query` (case-insensitive)."""
+    q = query.lower()
+    return [c for c in card_index() if q in c.name.lower() or q in c.title.lower() or any(q in k.lower() for k in c.keywords)]
+
+
+def get_card(name: str) -> Card:
+    _load()
+    if name in CARDS:
+        return CARDS[name]
+    words = {c.name.lower(): c.name for c in CARDS.values()}
+    keywords = {k.lower(): c.name for c in CARDS.values() for k in c.keywords}
+    # names and keywords alike: `vsea` is a typo of the VESA card's keyword, whatever the card is called
+    owner = {**{k.lower(): c.name for c in CARDS.values() for k in c.keywords}, **{c.name.lower(): c.name for c in CARDS.values()}}
+    close = difflib.get_close_matches(name.lower(), list(owner), n=3, cutoff=0.6)
+    hint = f"; did you mean {', '.join(dict.fromkeys(f'{w} ({owner[w]})' if w != owner[w] else w for w in close))}?" if close else ""
+    known = f" The cards are: {', '.join(sorted(CARDS))}." if CARDS else ""
+    raise CardError(f"no card named {name!r}{hint}.{known}", code="unknown-card")
+
+
+# --- the comparisons: each returns an Outcome whose `expected` is the limit's text ---------------------------------
+
+
+def at_most(measured: Quantity, limit: Quantity) -> Outcome:
+    return Outcome(measured.value <= limit.value + _EPS, measured, f"<= {limit}")
+
+
+def at_least(measured: Quantity, limit: Quantity) -> Outcome:
+    return Outcome(measured.value >= limit.value - _EPS, measured, f">= {limit}")
+
+
+def within(measured: Quantity, lo: Quantity, hi: Quantity) -> Outcome:
+    return Outcome(lo.value - _EPS <= measured.value <= hi.value + _EPS, measured, f"{lo} to {hi}")
+
+
+def equal(measured: Quantity, expected: Quantity, tol: Quantity) -> Outcome:
+    return Outcome(abs(measured.value - expected.value) <= tol.value + _EPS, measured, f"{expected} +/- {tol}")
+
+
+class Measure(Protocol):
+    """What a rule measures with. Every method takes a role name and returns world-space values, as placed. It
+    raises `CardError("not-measurable")` with a plain message when a value cannot be measured."""
+
+    def extent(self, role: str) -> tuple[Quantity, Quantity]:
+        """A planar face set's two in-plane extents, larger first."""
+
+    def bbox(self, role: str) -> dict:
+        """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""
+
+    def area(self, role: str) -> Quantity: ...
+
+    def normal(self, role: str) -> tuple[float, float, float]: ...
+
+    def center(self, role: str) -> tuple[Quantity, Quantity, Quantity]: ...
+
+    def diameter(self, role: str) -> Quantity: ...
+
+    def points(self, role: str) -> list[tuple[Quantity, Quantity, Quantity]]:
+        """A pattern's hole centres on the face they pierce."""
+
+    def distance(self, a: str, b: str) -> Quantity: ...
+
+    def angle(self, a: str, b: str) -> Quantity: ...
+
+    def inside(self, face_role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool: ...
+
+    def bound(self, role: str) -> bool:
+        """Whether an optional role was bound."""
+
+    def path(self, role: str) -> str: ...

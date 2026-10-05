@@ -31,12 +31,15 @@ _LAZY = {
 __all__ = [
     "Angle", "Assembly", "BEARING_608", "Bearing", "Bolt", "Box", "BuildResult", "Built", "Chamfer", "CheckResult", "Connector", "Cut", "Cylinder",
     "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "Length", "Loft", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "Part",
-    "Pose", "Revolve", "Shell", "Sketch", "Split", "Tool", "USB_C", "build", "check", "clearance", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
+    "Pose", "Revolve", "Shell", "Sketch", "Split", "Tool", "USB_C", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
     "insert_hole", "joint", "lookup", "mate", "max_overhang", "meeting", "min_wall", "mm", "no_interference", "polar", "read_project_file",
 ]
 
 
 def __getattr__(name: str):
+    if name == "cards":  # the subpackage itself: `aicad.cards.vesa`
+        value = globals()["cards"] = import_module("aicad.cards")
+        return value
     module = _LAZY.get(name)
     if module is None:
         from aicad.errors import UnknownRoleError  # also an AttributeError, so hasattr() works

@@ -32,8 +32,9 @@ stdout, one JSON object per line, each flushed at once. Every reply carries
   only), "source": src}}` come first: stage `record` once as each part
   starts its `build()`, `evaluate` before each part's body and before each
   feature, `lint` once (the root), `checks` before each part's `checks()`,
-  `cards` before each part's `follows()` card rules (M2e); then, for an action other than `build`, `{"stage": "act", "action":
-  name, "part": <root path>, "source": null}`. The reply is `{"schema": 1,
+  `cards` before each part's `follows()` card rules (M2e); then, for an
+  action other than `build`, `{"stage": "act", "action": name, "part":
+  <root path>, "source": null}`. The reply is `{"schema": 1,
   "id": n, "result": BuildResult.to_dict(), "text": format_result(result,
   root=root), "cache": {"dir", "entries", "memory_bytes"}, "action":
   <output>}`, with no `action` for `build`. A relative target is relative

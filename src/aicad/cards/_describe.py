@@ -6,8 +6,8 @@ examples, roles, rules and conventions (`card_data`, what `aicad card NAME --jso
 A spec's helpers (`spec_helpers`, M2e card gaps A1) are the public members of its spec classes that are not `Sourced`
 fields (those are its values): its methods (each with its signature and its docstring's first sentence), its
 properties (one giving a `Sourced` value as `pitch: Sourced (= width)`, naming the field it is another name for, M2e
-final review), and its other fields and class attributes (each with its type). `Spec`'s own members (`values()`, `label`, `card`, `roles`,
-`rules`, `conventions`), the dataclass machinery and anything starting with `_` are left out.
+final review), and its other fields and class attributes (each with its type). `Spec`'s own members (`values()`,
+`label`, `card`, `roles`, `rules`, `conventions`), the dataclass machinery and anything starting with `_` are left out.
 
 Each spec constructor says which `Spec` class it makes: it is one, or its return annotation names one (`def
 MIS_D(...) -> MisD`). Each `EXAMPLES` entry sorts under the one constructor whose class it is an instance of, the most

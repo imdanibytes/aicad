@@ -1,6 +1,7 @@
 """Spec cards: tables of sourced values, rules and conventions for common standards (M2e). `from aicad.cards import
-vesa` imports a card module on first use; `card_index()` lists them all (`broken_modules()` those that do not import); `card_data(card)` describes one (`aicad card
-NAME --json`) and `spec_call(card)` names its first example spec for a `follows()` line (`aicad.cards._describe`).
+vesa` imports a card module on first use; `card_index()` lists them all (`broken_modules()` those that do not
+import); `card_data(card)` describes one (`aicad card NAME --json`) and `spec_call(card)` names its first example spec
+for a `follows()` line (`aicad.cards._describe`).
 
 Pure Python: never imports OCP or `aicad.kernel`, the rule `aicad.catalog` follows."""
 from importlib import import_module

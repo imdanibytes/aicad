@@ -122,8 +122,10 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
         {"name": "corners", "signature": "corners(inset: float = 0.0) -> list[tuple[Quantity, Quantity]]",
          "doc": "The four holes' centres about the pad's middle, for `Holes(at=)`."},
         {"name": "count", "signature": "count: int", "doc": "How many holes the pattern has."},
-        {"name": "half_pitch", "signature": "half_pitch: Sourced", "doc": "Half the pitch, a Sourced value of its own."},
-        {"name": "limit", "signature": "limit: Sourced (= pad_max)", "doc": "The pad's limit, `pad_max` by another name."},
+        {"name": "half_pitch", "signature": "half_pitch: Sourced",
+         "doc": "Half the pitch, a Sourced value of its own."},
+        {"name": "limit", "signature": "limit: Sourced (= pad_max)",
+         "doc": "The pad's limit, `pad_max` by another name."},
     ]
     assert spec["conventions"][0]["source"] == "Toyco plate drawing, sheet 1"
     assert rail == {

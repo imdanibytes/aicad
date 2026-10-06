@@ -319,6 +319,110 @@ def test_lopsided_holes_along_the_edges_leave_the_mis_f_corners_alone():
     assert rules_of(result)["pattern"].measured == "14 holes on 1000mm x 1000mm, the worst 0mm from its place"
 
 
+# --- a tapped side: the display's interface, and an adapter that follows both ------------------------------------
+
+D100T = vesa.MIS_D(100, holes="tapped")
+TAPPED_RULES = ["pattern", "tapped", "flat-face", "thread"]
+
+
+class TappedPlate(Part):
+    """A plate whose holes are tapped, the mount's screws threading into it, as a display's back is: the display's
+    least flat area (`flat_outline()`), `t` thick, the tap drill through it."""
+
+    spec = D100T
+    t = 8 * mm
+    hole_d = None
+    outline = None
+    places = None
+
+    def build(self):
+        self.plate = Extrude(self.outline or self.spec.flat_outline(), self.t)
+        self.taps = Holes(self.hole_d or self.spec.hole, at=self.places or self.spec.pattern()).through(self.plate.end)
+        self.follows(self.spec, pad=self.plate.end, holes=self.taps)
+
+
+def tapped(**attrs):
+    return build(type("T", (TappedPlate,), attrs)())
+
+
+@pytest.mark.parametrize("spec", [D100T, vesa.MIS_D(75, holes="tapped"), vesa.MIS_E(200, 100, holes="tapped")],
+                         ids=str)
+def test_a_tapped_plate_made_from_the_card_passes_every_rule(spec):
+    result = tapped(spec=spec)
+    checks = rules_of(result)
+    assert list(checks) == TAPPED_RULES
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert result.ok
+    assert checks["tapped"].measured == 3.3 * mm and checks["thread"].measured == 8 * mm
+
+
+class Adapter(Part):
+    """A 75-to-100 adapter (the pilot's vesa_adapter): a 75 monitor on its front, a 100 arm on its back. The plate is
+    the 100 side's flat area, 8mm thick so the arm's screws thread 8mm; the 75 side is a 90mm pad standing 2mm off
+    its front, its clearance holes counterbored from the back to leave the standard's 2.6mm, so the 75 screws' heads
+    sit below the face the arm bears on."""
+
+    def build(self):
+        d75, d100 = vesa.MIS_D(75), vesa.MIS_D(100, holes="tapped")
+        self.plate = Extrude(d100.flat_outline(), 8 * mm)
+        self.pad = Extrude(d75.pad_outline().on(self.plate.start), 2 * mm)
+        self.heads = Holes(8 * mm, 10 * mm - d75.plate, at=d75.pattern()).through(self.plate.end)
+        self.screws = Holes(d75.hole, at=d75.pattern()).through(self.pad.end)
+        self.taps = Holes(d100.hole, at=d100.pattern()).through(self.plate.end)
+        self.follows(d75, pad=self.pad.end, holes=self.screws, screw_seat=self.heads.bottom)  # the bracket side
+        self.follows(d100, pad=self.plate.end, holes=self.taps)  # the display's side, for the arm
+
+
+def test_an_adapter_follows_both_patterns_and_passes():
+    result = build(Adapter())
+    checks = {c.name: c for c in result.checks if c.name.startswith("vesa ")}
+    d75 = [c for n, c in checks.items() if n.startswith("vesa MIS-D 75: ")]
+    d100 = [c for n, c in checks.items() if n.startswith("vesa MIS-D 100 tapped: ")]
+    assert len(d75) == 5 and len(d100) == 4
+    assert all(c.passed for c in checks.values()), {n: c.message for n, c in checks.items() if not c.passed}
+    assert result.ok
+
+
+def test_the_cards_summary_says_how_an_adapter_follows_both():
+    summary = get_card("vesa").summary
+    assert 'MIS_D(100, holes="tapped")' in summary and "the clearance side as the bracket" in summary
+
+
+@pytest.mark.parametrize("attrs, rule, measured", [
+    ({"hole_d": 4.8 * mm}, "tapped", "4.8mm: a clearance hole, nothing for the screw to thread: the bracket side "
+                                     "follows MIS_D(100)"),
+    ({"hole_d": 3 * mm}, "tapped", "3mm: under the thread's minor diameter, the tap binds"),
+    ({"t": 6 * mm}, "thread", 6 * mm),
+    ({"places": [(u * 1.016, v * 1.016) for u, v in D100T.pattern()]}, "pattern",
+     "4 holes on 101.6mm x 101.6mm, the worst 1.13mm from its place"),
+])
+def test_each_tapped_rule_broken_alone(attrs, rule, measured):
+    check = assert_fails_alone(tapped(**attrs), rule)
+    assert check.measured == measured
+
+
+def test_a_face_short_of_the_flat_area_fails_flat_face():
+    check = assert_fails_alone(tapped(outline=rounded(110 * mm, 110 * mm, 7 * mm)), "flat-face")
+    assert check.measured.startswith("110mm x 110mm, short of the pattern plus 8.5mm beside the holes at (")
+    assert check.expected == "at least 117mm x 117mm flat (the pattern plus 8.5mm all round), corners R <= 7mm"
+    check = assert_fails_alone(tapped(outline=rounded(117 * mm, 117 * mm, 12 * mm)), "flat-face")
+    assert check.measured.startswith("117mm x 117mm, a corner rounder than R7 by the hole at (")
+
+
+def test_tapped_values():
+    assert (D100T.hole, D100T.hole_min, D100T.hole_max, D100T.thread_min) == (3.3 * mm, 3.242 * mm, 3.6 * mm, 8 * mm)
+    assert D100T.hole.source is vesa.FULLER_TAP and D100T.hole_min.source is vesa.OPTIMAS
+    assert str(D100T) == "vesa MIS-D 100 tapped" and isinstance(D100T, vesa.MisD) and D100T.holes == "tapped"
+    assert vesa.MIS_D(100, holes="clearance") == D100 and D100.holes == "clearance"
+    assert str(vesa.MIS_E(100, 200, holes="tapped")) == "vesa MIS-E 100 x 200 tapped"
+    flat = D100T.flat_outline()
+    assert flat is not None
+    for call in (lambda: vesa.MIS_D(100, holes="threaded"), lambda: vesa.MIS_F(200, 200, holes="tapped")):
+        with pytest.raises(CardError) as info:
+            call()
+        assert info.value.code == "unknown-spec"
+
+
 # --- the helpers give the research note's values ------------------------------------------------------------------
 
 
@@ -357,6 +461,13 @@ def test_the_rule_and_convention_text_is_the_specs_values():
     for spec in vesa.EXAMPLES:
         text = {r.id: r.text for r in type(spec).rules}
         assert f"each within {spec.position_tol} of its place" in text["pattern"], spec
+        if spec.holes == "tapped":
+            assert f"from its thread's least minor diameter, {spec.hole_min}, to the tap drill, {spec.hole}, plus" \
+                   in text["tapped"]
+            assert (f"at least the pattern plus {spec.flat_margin} all round, its corners rounded at most "
+                    f"{spec.flat_corner}") in text["flat-face"]
+            assert f"threaded at least {spec.thread_min} deep" in text["thread"]
+            continue
         if isinstance(spec, vesa.MisF):
             assert f"every {spec.step} along the edges" in text["pattern"]
             assert f"at most {spec.hole_max - vesa.ALLOWANCE} ({spec.screw} and twice the {spec.position_tol} " \
@@ -437,8 +548,9 @@ def test_a_build_that_asks_for_a_missing_size_reports_unknown_spec():
 def test_aicad_card_vesa_shows_the_specs_values_rules_and_conventions(capsys):
     assert main(["card", "vesa"]) == 0
     out = capsys.readouterr().out
-    for line in ("spec MIS_D(pitch: int = 100) -> MisD", "spec MIS_E(w: int = 200, h: int = 100) -> MisE",
-                 "spec MIS_F(w: int = 200, h: int = 200) -> MisF",
+    for line in ('spec MIS_D(pitch: int = 100, holes: str = \'clearance\') -> MisD',
+                 'spec MIS_E(w: int = 200, h: int = 100, holes: str = \'clearance\') -> MisE',
+                 "spec MIS_F(w: int = 200, h: int = 200, holes: str = 'clearance') -> MisF",
                  "  follow: self.follows(vesa.MIS_D(...), pad=<face>, holes=<pattern>, screw_seat=<face, optional>)",
                  "  follow: self.follows(vesa.MIS_F(...), holes=<pattern>)",
                  "  example vesa MIS-D 100", "  example vesa MIS-D 75",
@@ -454,7 +566,9 @@ def test_aicad_card_vesa_shows_the_specs_values_rules_and_conventions(capsys):
     assert main(["card", "vesa", "--json"]) == 0
     card = json.loads(capsys.readouterr().out)["card"]
     assert [s["name"] for s in card["specs"]] == ["MIS_D", "MIS_E", "MIS_F"]
-    assert [e["spec"] for e in card["specs"][0]["examples"]] == ["vesa MIS-D 100", "vesa MIS-D 75"]
+    assert [e["spec"] for e in card["specs"][0]["examples"]] == ["vesa MIS-D 100", "vesa MIS-D 75",
+                                                                 "vesa MIS-D 100 tapped"]
+    assert [r["id"] for r in card["specs"][0]["rules"]] == RULES + ["tapped", "flat-face", "thread"]
     assert [r["id"] for r in card["specs"][2]["rules"]] == ["pattern", "hole"]
 
 

@@ -87,7 +87,7 @@ neither has the value, mark it typical and say so. Rules in
 
 | the user says | they mean |
 |---|---|
-| "it won't sit in my baseplate", "doesn't fit the grid" | Gridfinity: the radii, steps and gaps from its specification |
+| "it won't sit in my baseplate", "doesn't fit the grid" | the `gridfinity` card: the radii, steps and gaps of the foot and the socket |
 | "a DN25 flange", "a 1 inch flange" | the flange table for that size and class, and a named type |
 | "the knob spins on the shaft" | the D-shaft's flat from its maker, and a press fit |
 

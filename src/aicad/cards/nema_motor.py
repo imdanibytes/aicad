@@ -46,15 +46,15 @@ register_card(Card(
     summary="A stepper's mounting face and the plate that carries it: the pilot boss (22.0mm on NEMA 17, 38.1mm on "
             "NEMA 23) and the plate's hole for it, the screws' square (31.0mm, M3 or #4-40; 47.14mm, M5 or #10) "
             "centred on the pilot; the pilot recess's depth, the screws' length and the flange seating flat.",
-    keywords=("NEMA 17", "NEMA17", "NEMA 23", "NEMA23", "stepper", "stepper motor", "ICS 16", "NEMA", "motor mount",
+    keywords=("NEMA 17", "NEMA17", "NEMA 23", "NEMA23", "ICS 16", "stepper", "stepper motor", "NEMA", "motor mount",
               "motor plate"),
     specs=("face",),
     module="aicad.cards.nema_motor",
 ))
 
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own ("NEMA" is also the wall plate
-# card's, nema_wd6; a motor mount may be any motor's)
-WEAK_KEYWORDS = ("NEMA", "motor mount", "motor plate")
+# card's, nema_wd6; a stepper may be no NEMA frame, a 28BYJ-48; a motor mount may be any motor's)
+WEAK_KEYWORDS = ("NEMA", "stepper", "stepper motor", "motor mount", "motor plate")
 
 # --- sources (docs/superpowers/research/cards/nema_motor.md, read 2026-10-06) --------------------------------------
 
@@ -79,6 +79,8 @@ SQUARE_TOL = Source("the makers' tolerance on the screws' square", "Trinamic QSH
 CENTRE_PLAY = Source("aicad, from ISO 273's fine clearance for M3", "(3.2mm - 3mm) / 2: the play each way a close "
                      "clearance hole leaves the screw", "typical",
                      note="the pilot places the motor, so its screws' holes must be centred on it within that play")
+M5_TYPICAL = Source("the bolt a NEMA 23 flange's 5.0 to 5.2mm through holes take", "M5 (5mm), or #10 (4.83mm)",
+                    "typical", note="no maker drawing read names the bolt; the holes are a clearance for either")
 E_PLATE = Source("aicad working-to-a-standard, the motor plate example", "the plate thicker than the boss is tall",
                  "typical", note="a printed plate's pilot as a recess or through hole; nothing proud under the flange")
 
@@ -104,10 +106,6 @@ _ROUND = 1e-3  # mm: a pilot whose two spans across differ by more is not round
 
 
 # --- text from the values ------------------------------------------------------------------------------------------
-
-def _range(lo: Quantity, hi: Quantity) -> str:
-    return f"{lo.value:g} to {hi}"
-
 
 def _allowance() -> Quantity:
     """The build's own clearance allowance (`[fits] clearance`), as `fit(d, "clearance")` adds it."""
@@ -189,9 +187,10 @@ SCREWS_17 = Convention("screws", f"The screws are named: {M3} on a metric motor 
                        "#4-40 UNC on an inch one, from the plate side into the motor's tapped holes, as long as the "
                        f"plate is thick at the holes plus at most {TAPPED_17} (the threads' depth), so they clamp "
                        "before they bottom out.", NOVANTA_17)
-SCREWS_23 = Convention("flange-bolts", f"The bolts are named: {M5} (or #10 on an inch build) through the flange's "
-                       f"{FLANGE_HOLE_23} holes, into a tapped plate or through the plate's clearance holes to nuts, "
-                       "each reachable with a driver with the motor in place.", NOVANTA_23)
+SCREWS_23 = Convention("flange-bolts", f"The bolts are named: {M5} typically (or #10 on an inch build; no maker "
+                       f"drawing names the bolt) through the flange's {FLANGE_HOLE_23} holes, into a tapped plate or "
+                       "through the plate's clearance holes to nuts, each reachable with a driver with the motor in "
+                       "place.", M5_TYPICAL)
 
 
 # --- the spec ------------------------------------------------------------------------------------------------------

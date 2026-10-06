@@ -5,7 +5,8 @@ as the community's drawings dimension them). Two spec constructors, each its own
   `units_z` height units of 7mm from the bottom of its feet to the top of its wall, the 4.4mm stacking lip above
   (`lip=False`: a bin with none); one foot per unit with the standard's stepped, rounded profile;
 - `baseplate(units_x, units_y)`: a baseplate exactly `units_x` x `units_y` units of 42mm, one socket per unit that
-  takes a bin's foot.
+  takes a bin's foot: the foot's profile 0.25mm larger, 4.65mm deep, then straight down 0.35mm more, so a foot
+  bottoms 5mm below the top (a floor, if any, at least that deep).
 
     from aicad.cards import gridfinity
     spec = gridfinity.bin(2, 1, 3, lip=False)
@@ -19,7 +20,9 @@ as the community's drawings dimension them). Two spec constructors, each its own
 
 A bin with a stacking lip (the default) cuts it with `spec.lip_profile()`, a ruled `Loft(..., cut=True)` round the
 top of its wall. `footprint` is the face the part stands on: a foot's bottom for a bin (every foot's bottom lies in
-its plane), the underside for a baseplate. The rest is measured on the part's whole body.
+its plane), the underside for a baseplate. It is the only role: there is no `feet` role (the M2e plan's), because a
+bin of several units has one ruled loft per unit (a `Loft` takes no `.at_each()`), so no one feature binds every
+foot; the feet, like a baseplate's sockets, are probed in the part's whole body instead.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
 `docs/superpowers/research/cards/gridfinity.md`. Gridfinity has no standards body: its values come from the
@@ -27,12 +30,14 @@ community's dimensioned drawings of Zack Freedman's original models (Stu142's Gr
 Design Reference) and the reference generator (gridfinity-rebuilt-openscad), where Decision 4 settles their
 differences.
 
-How the rules measure: the outline is the whole body seen square to the footprint (`Measure.silhouette`), the height
-its span along the footprint's normal (`Measure.body_span`). The feet and the sockets are probed in the body
-(`Measure.in_body`), unit by unit on the 42mm grid in the footprint's own axes (`Measure.extent_axes`): at three
+How the rules measure: the outline is the whole body seen square to the footprint (`Measure.silhouette`), the height its
+span along the footprint's normal (`Measure.body_span`): the wall's units of 7mm, and a stacking lip, if any, from
+gridfinity-rebuilt's filleted 3.55mm to the sharp profile's 4.4mm above them. The feet and the sockets are probed in the
+body (`Measure.in_body`), unit by unit on the 42mm grid in the footprint's own axes (`Measure.extent_axes`): at three
 levels of the profile, material must be just inside each foot's profile and none just outside it (for a socket, the
-other way round), on its four sides and its four rounded corners, so a foot of the wrong size, a square corner or
-one foot under several units each fail.
+other way round), on its four sides and its four rounded corners, so a foot of the wrong size, a square corner or one
+foot under several units each fail (a socket's seat is probed on its sides too). A corner's radius passes within about 0.34mm of the profile's (a probe 0.1mm off the
+arc, along each axis, is 0.1 / (1 - 1/sqrt(2)) of radius).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -78,10 +83,15 @@ WILLTREE8 = Source("willtree8, Gridfinity Design Reference v5 (gridfinity.xyz's 
                    url="https://gridfinity.xyz/assets/img/spec_draft_willtree8.jpg")
 GRID_PLAY = Source("the 0.25mm offset between a foot and its socket", "willtree8's Enlarged Baseplate and Enlarged "
                    "Stacking Lip; Stu142's 41.5mm bin in a 42mm socket", "typical",
-                   note="a bin within this of its size keeps more than half the play each side")
-HEIGHT_PLAY = Source("the bins' stacking", "half the 0.5mm the grid leaves between bins", "typical",
-                     note="generators round the lip's tip differently (Stu142: the rounded lip is close to, not the "
-                          "same as, Zack's); a bin within this of its height still stacks level")
+                   note="a bin within this of its size keeps more than half the play each side; the same "
+                        "modelling tolerance holds a bin's height")
+_REBUILT = "https://github.com/kennetek/gridfinity-rebuilt-openscad"
+REBUILT_PLATE = Source("gridfinity-rebuilt-openscad", "src/core/gridfinity-baseplate.scad: BASEPLATE_HEIGHT = 5, the "
+                       "socket's profile plus its clearance height, 'as required by spec'", "maker", url=_REBUILT,
+                       note="willtree8's '~5mm' and the unofficial specification's 5mm baseplate agree")
+REBUILT_LIP = Source("gridfinity-rebuilt-openscad", "src/core/wall.scad: stacking_lip_height(), the lip's top "
+                     "filleted 0.6mm (standard.scad: STACKING_LIP_FILLET_RADIUS)", "maker", url=_REBUILT,
+                     note="the sharp lip's 45deg tip filleted 0.6mm stands 3.55mm above the wall")
 
 def _sum(*lengths: Quantity) -> Quantity:
     """The lengths added, rounded to 1e-9mm (0.7 + 1.9 is 2.6, not 2.5999999999999996)."""
@@ -93,7 +103,8 @@ def _sum(*lengths: Quantity) -> Quantity:
 GRID = sourced(42 * mm, STU_BIN_WIDTH)            # the grid's pitch; willtree8 42x42mm; gridfinity-rebuilt 42
 GAP = sourced(0.5 * mm, STU_BIN_WIDTH)            # a bin is units x 42 less this overall; willtree8 "0.5mm tolerance"
 HEIGHT_UNIT = sourced(7 * mm, STU_BIN_HEIGHT)     # one height unit; willtree8 1u = 7mm
-LIP_H = sourced(4.4 * mm, STU_BIN_HEIGHT)         # the stacking lip above the units; willtree8 "+~4.4"
+LIP_H = sourced(4.4 * mm, STU_BIN_HEIGHT)         # the sharp stacking lip above the units; willtree8 "+~4.4"
+LIP_MIN = sourced(3.55 * mm, REBUILT_LIP)         # the lowest a lip stands: gridfinity-rebuilt's, its tip filleted
 FOOT_LOW = sourced(0.8 * mm, STU_FOOT)            # the foot from its bottom: 0.8mm at 45deg...
 FOOT_MID = sourced(1.8 * mm, STU_FOOT)            # ...1.8mm upright...
 FOOT_TOP = sourced(2.15 * mm, STU_FOOT)           # ...2.15mm at 45deg, out to the bin's outline
@@ -116,13 +127,14 @@ PLATE_CORNER = sourced(4 * mm, STU_PLATE_RADIUS)  # the baseplate's outline and 
 SOCKET_TOP = sourced(2.15 * mm, STU_PLATE_PROFILE)  # the socket from the top: 2.15mm at 45deg...
 SOCKET_MID = sourced(1.8 * mm, STU_PLATE_PROFILE)   # ...1.8mm upright...
 SOCKET_LOW = sourced(0.7 * mm, STU_PLATE_PROFILE)   # ...0.7mm at 45deg
-SOCKET_H = sourced(_sum(SOCKET_TOP, SOCKET_MID, SOCKET_LOW), STU_PLATE_WIDTH)  # 4.65mm; willtree8 "~5mm"
+SOCKET_H = sourced(_sum(SOCKET_TOP, SOCKET_MID, SOCKET_LOW), STU_PLATE_PROFILE)  # 4.65mm, the profile
+SEAT = sourced(0.35 * mm, REBUILT_PLATE)          # straight down below the profile: the 4.75mm foot, 0.25mm in, seats
+SOCKET_DEPTH = sourced(_sum(SOCKET_H, SEAT), REBUILT_PLATE)  # 5mm: where a foot's bottom lies; willtree8 "~5mm"
 SOCKET_INSET = sourced(_sum(SOCKET_TOP, SOCKET_LOW), STU_PLATE_PROFILE)       # 2.85mm: its bottom 36.3mm
 SOCKET_CORNER_MID = sourced(1.85 * mm, STU_PLATE_RADIUS)  # the socket's upright's corners
 SOCKET_CORNER_LOW = sourced(1.15 * mm, STU_PLATE_RADIUS)  # its bottom's corners
 PLATE_SCREW_HOLE = sourced(3.5 * mm, STU_PLATE_RADIUS)    # a baseplate's screw hole
 GRID_TOL = sourced(0.1 * mm, GRID_PLAY, typical=True)     # an outline, and each probe of a profile, within this
-HEIGHT_TOL = sourced(0.25 * mm, HEIGHT_PLAY, typical=True)  # a bin's height within this
 
 _LEVELS = (0.5, 0.5, 0.5)  # where in each of the profile's three segments its sides are probed (the middle)
 _CORNER_SEGMENTS = (0, 2)  # the segments whose corners are probed: the bottom and the top 45deg steps
@@ -150,20 +162,25 @@ def _foot_inset(h: float) -> float:
 
 
 def _socket_inset(d: float) -> float:
-    """How far (mm) inside a baseplate unit's edge its socket's wall lies, `d` below the plate's top (its first and
-    last 45deg steps carried on above the top and below the socket's depth)."""
+    """How far (mm) inside a baseplate unit's edge its socket's wall lies, `d` below the plate's top: the profile (its
+    top 45deg step carried on above the top), then straight down (the seat, and on past an open underside)."""
     top, mid = SOCKET_TOP.value, SOCKET_MID.value
     if d <= top:
         return d
     if d <= top + mid:
         return top
-    return top + (d - top - mid)
+    return top + (min(d, SOCKET_H.value) - top - mid)
 
 
 # --- text from the values ----------------------------------------------------------------------------------------
 
-def _by(w: Quantity, h: Quantity) -> str:
-    return f"{w.value:g} x {h}"
+def _range(lo: Quantity, hi: Quantity) -> str:
+    """`3.55 to 4.4mm`: a band, its unit once."""
+    return f"{lo.value:g} to {hi}"
+
+
+def _point_text(p) -> str:
+    return f"({', '.join(f'{c.value + 0.0:.1f}' for c in p)})mm"
 
 
 # --- the frame a rule measures in --------------------------------------------------------------------------------
@@ -229,7 +246,7 @@ def _probe(m, frame: _Frame, spec, half: float, inset_at, levels, solid_inside: 
                 probes += [((x + sx * (e - tol), y + sy * (e - tol)), (x + sx * (e + tol), y + sy * (e + tol)),
                             f"({'+-'[sx < 0]}u, {'+-'[sy < 0]}v) corner") for sx in (1, -1) for sy in (1, -1)]
             for inner, outer, where in probes:
-                at = f"unit ({i}, {j}), its {where} {mm_text(depth)} {what}"
+                at = f"unit ({i}, {j}) at {_point_text(frame.point(x, y, 0.0))}, its {where} {mm_text(depth)} {what}"
                 if m.in_body("footprint", frame.point(*inner, h)) != solid_inside:
                     hint = f" (a corner rounder than the profile's R{r:g})" if "corner" in where else ""
                     return (f"{at}: {'no material' if solid_inside else 'material'} just inside the profile, "
@@ -291,21 +308,32 @@ def feet(m, spec):
     return Outcome(True, f"{spec.units_x * spec.units_y} feet, each on its profile", want)
 
 
-@rule("height", f"the bin stands its units of {HEIGHT_UNIT} from the bottom of its feet to the top of its wall, plus "
-      f"{LIP_H} for a stacking lip, within {HEIGHT_TOL}", source=STU_BIN_HEIGHT, needs=("footprint",))
+@rule("height", f"the bin stands its units of {HEIGHT_UNIT} from the bottom of its feet to the top of its wall, and "
+      f"a stacking lip, if any, {_range(LIP_MIN, LIP_H)} above that (filleted to sharp), within {GRID_TOL}",
+      source=STU_BIN_HEIGHT, needs=("footprint",))
 def height_rule(m, spec):
+    """The body's height along the footprint's normal: the wall's units of 7mm (which every source agrees on), and the
+    lip on top of them, from gridfinity-rebuilt's filleted lip (`lip_min`) to the sharp one (`lip_h`)."""
     up = scale(m.normal("footprint"), -1.0)
     lo, hi = (q.value for q in m.body_span("footprint", up))
-    tall = hi - lo
-    lip = f" + the {spec.lip_h} lip" if spec.lip else ", no lip"
-    want = f"{mm_text(spec.total.value)} ({spec.units_z} x {spec.height_unit}{lip}), within {spec.height_tol}"
-    ok = abs(tall - spec.total.value) <= spec.height_tol.value + 1e-9
+    tall, tol = hi - lo, spec.grid_tol.value
+    wall, lips = spec.height.value, (spec.lip_min.value, spec.lip_h.value)
+
+    def fits(t: float, lip: bool) -> bool:
+        lo_t, hi_t = (wall + lips[0], wall + lips[1]) if lip else (wall, wall)
+        return lo_t - tol - 1e-9 <= t <= hi_t + tol + 1e-9
+
+    if spec.lip:
+        want = (f"{mm_text(wall + lips[0])} to {mm_text(wall + lips[1])} ({spec.units_z} x {spec.height_unit} and a "
+                f"{_range(spec.lip_min, spec.lip_h)} lip), within {spec.grid_tol}")
+    else:
+        want = f"{mm_text(wall)} ({spec.units_z} x {spec.height_unit}, no lip), within {spec.grid_tol}"
+    ok = fits(tall, spec.lip)
     measured = Quantity(round(tall, 6) + 0.0, "length")
     if not ok:
-        other = spec.height.value if spec.lip else spec.height.value + spec.lip_h.value
-        if abs(tall - other) <= spec.height_tol.value + 1e-9:
+        if fits(tall, not spec.lip):
             measured = f"{measured}: {'no' if spec.lip else 'a'} stacking lip (follow bin(..., lip={not spec.lip}))"
-        elif abs(tall - (spec.height.value + spec.foot_h.value)) <= spec.height_tol.value + 1e-9:
+        elif fits(tall - spec.foot_h.value, spec.lip):
             measured = f"{measured}: the feet added under {spec.units_z} units (the units count from the feet's bottom)"
     return Outcome(ok, measured, want)
 
@@ -322,38 +350,46 @@ def grid_plate(m, spec):
 
 
 @rule("sockets", f"one socket in each unit on the {GRID} grid, its wall from the top: {SOCKET_TOP} at 45deg, "
-      f"{SOCKET_MID} upright and {SOCKET_LOW} at 45deg ({SOCKET_H} deep), its corners rounded {PLATE_CORNER} at the "
-      f"top, {SOCKET_CORNER_MID} on the upright and {SOCKET_CORNER_LOW} at the bottom, within {GRID_TOL}; a floor, "
-      "if any, at that depth", source=STU_PLATE_PROFILE, needs=("footprint",))
+      f"{SOCKET_MID} upright and {SOCKET_LOW} at 45deg ({SOCKET_H}), then straight down {SEAT} more, so a foot "
+      f"bottoms {SOCKET_DEPTH} down; its corners rounded {PLATE_CORNER} at the top, {SOCKET_CORNER_MID} on the "
+      f"upright and {SOCKET_CORNER_LOW} at the bottom, within {GRID_TOL}; a floor, if any, at least {SOCKET_DEPTH} "
+      "down", source=STU_PLATE_PROFILE, needs=("footprint",))
 def sockets(m, spec):
+    """The plate at least `socket_depth` thick; each socket's profile probed at the middle of its three segments and
+    of the seat below them; a floor, if any, no higher than `socket_depth` below the top (a floor at the profile's
+    `socket_h` holds the bins up by the seat), probed at each unit."""
+    need = spec.socket_depth.value
     want = (f"{spec.units_x * spec.units_y} sockets, each from {mm_text(spec.grid.value)} with R{spec.corner.value:g} "
             f"corners at the top to {mm_text(spec.grid.value - 2 * spec.socket_inset.value)} with "
-            f"R{spec.corner_low.value:g} {spec.socket_h} down, on the {spec.grid} grid")
+            f"R{spec.corner_low.value:g} {spec.socket_h} down, straight on to {spec.socket_depth}, on the "
+            f"{spec.grid} grid")
     frame = _frame(m, spec)
-    tol, depth = spec.grid_tol.value, spec.socket_h.value
+    tol = spec.grid_tol.value
     if frame.lo < frame.base - 1e-3:
         return Outcome(False, f"the footprint is not the baseplate's bottom: the body reaches "
                        f"{mm_text(frame.base - frame.lo)} below it (bind its underside)", want)
     tall = frame.hi - frame.base
-    if tall < depth - tol - 1e-9:
-        return Outcome(False, f"{mm_text(tall)} thick: thinner than the sockets are deep", want)
-    top, mid, low = spec.socket_top.value, spec.socket_mid.value, spec.socket_low.value
-    levels = [(tall - d, k, d) for k, d in enumerate((t * seg + start for start, seg, t in
-                                                      ((0.0, top, _LEVELS[0]), (top, mid, _LEVELS[1]),
-                                                       (top + mid, low, _LEVELS[2]))))]
+    if tall < need - tol - 1e-9:
+        return Outcome(False, f"{mm_text(tall)} thick: thinner than a foot's {spec.socket_depth} down (the "
+                       f"{spec.socket_h} profile and the {spec.seat} seat): the feet stand out below it", want)
+    top, mid, low, seat = (spec.socket_top.value, spec.socket_mid.value, spec.socket_low.value, spec.seat.value)
+    segments = ((0.0, top), (top, mid), (top + mid, low), (top + mid + low, seat))
+    levels = [(tall - d, k, d) for k, d in enumerate(start + length * _LEVELS[min(k, 2)]
+                                                     for k, (start, length) in enumerate(segments))]
+    floored = 0
+    for (i, j), (x, y) in _units(spec):  # the floor first: one too high is the cause, whatever the seat probes find
+        if tall > need + tol and m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - need + tol)):
+            centre = _point_text(frame.point(x, y, 0.0))
+            return Outcome(False, f"unit ({i}, {j}) at {centre}: its floor stands above {spec.socket_depth} down, "
+                           f"holding the bins up (a floor at the profile's {spec.socket_h} leaves no seat)", want)
+        floored += m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - need - tol))
     fault = _probe(m, frame, spec, spec.grid.value / 2, _socket_inset, levels, False, "down the socket")
     if fault:
         return Outcome(False, fault, want)
-    if tall > depth + tol + 1e-9:  # a floor: at the sockets' depth
-        for (i, j), (x, y) in _units(spec):
-            if m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - depth + tol)):
-                return Outcome(False, f"unit ({i}, {j}): its floor stands above {spec.socket_h} down", want)
-            if not m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - depth - tol)):
-                return Outcome(False, f"unit ({i}, {j}): no floor at {spec.socket_h} down: the socket goes deeper",
-                               want)
-        return Outcome(True, f"{spec.units_x * spec.units_y} sockets, each on its profile, on a floor "
-                       f"{mm_text(tall - depth)} thick", want)
-    return Outcome(True, f"{spec.units_x * spec.units_y} sockets, each on its profile, open below", want)
+    n = spec.units_x * spec.units_y
+    if floored == n:
+        return Outcome(True, f"{n} sockets, each on its profile, on a floor {mm_text(tall - need)} thick", want)
+    return Outcome(True, f"{n} sockets, each on its profile, open below {spec.socket_depth}", want)
 
 
 # --- conventions -------------------------------------------------------------------------------------------------
@@ -415,7 +451,8 @@ class _Grid(Spec):
 @dataclass(frozen=True)
 class GridfinityBin(_Grid):
     """A Gridfinity bin: `units_x` x `units_y` x `units_z`, its outline `width` x `depth` (the units less `gap`),
-    `height` from the bottom of its feet to the top of its wall, `total` with the stacking lip (`lip_h`) when `lip`;
+    `height` from the bottom of its feet to the top of its wall, `total` with the sharp lip (`lip_h`; a filleted one
+    stands at least `lip_min`) when `lip`;
     one foot per unit, `foot_low` at 45deg, `foot_mid` upright, `foot_top` at 45deg (`foot_h`), its corners `corner_low`
     to `corner`. `foot_profile()` gives a foot's sections for a ruled `Loft`."""
 
@@ -433,7 +470,7 @@ class GridfinityBin(_Grid):
     height: Sourced
     lip_h: Sourced
     total: Sourced
-    height_tol: Sourced
+    lip_min: Sourced
     foot_low: Sourced
     foot_mid: Sourced
     foot_top: Sourced
@@ -475,8 +512,9 @@ class GridfinityBin(_Grid):
 @dataclass(frozen=True)
 class GridfinityBaseplate(_Grid):
     """A Gridfinity baseplate: `units_x` x `units_y` units of `grid` exactly, `corner` corners; one socket per unit,
-    from the top `socket_top` at 45deg, `socket_mid` upright and `socket_low` at 45deg (`socket_h` deep), its
-    corners `corner` to `corner_low`. `socket_profile()` gives a socket's sections for a ruled `Loft` cut."""
+    from the top `socket_top` at 45deg, `socket_mid` upright and `socket_low` at 45deg (`socket_h` deep), then
+    straight down the `seat` to `socket_depth`, where a foot's bottom lies; its corners `corner` to `corner_low`.
+    `socket_profile()` gives a socket's sections for a ruled `Loft` cut."""
 
     roles: ClassVar[tuple[Role, ...]] = (
         Role("footprint", "face", "the baseplate's underside, the face it lies on"),
@@ -488,6 +526,8 @@ class GridfinityBaseplate(_Grid):
     socket_mid: Sourced
     socket_low: Sourced
     socket_h: Sourced
+    seat: Sourced
+    socket_depth: Sourced
     socket_inset: Sourced
     corner_mid: Sourced
     corner_low: Sourced
@@ -496,17 +536,19 @@ class GridfinityBaseplate(_Grid):
     def socket_profile(self, floor: Quantity = 0 * mm) -> list[tuple[Quantity, Sketch]]:
         """One socket's cut, bottom up: `(height above the plate's underside, its rounded section about the unit's
         middle)`, for a ruled `Loft(..., cut=True)` on `Datum.offsets` levels (`offset=` each of `unit_centres()`),
-        the plate `floor` + `socket_h` thick. The cut runs a little past the plate's top (and past its underside when
-        there is no floor), so no edge of it lies on the plate's faces."""
+        the plate `floor` + `socket_depth` thick: the profile, `socket_h` deep, then straight down the `seat` to the
+        floor. The cut runs a little past the plate's top (and past its underside when there is no floor), so no edge
+        of it lies on the plate's faces."""
         f = plain(floor).value
-        top, mid, deep = self.socket_top.value, self.socket_mid.value, self.socket_h.value
-        depths = [deep + _EXTEND] if f <= 0 else []  # deepest first: bottom up, past an open underside
-        depths += [deep, top + mid, top, -_EXTEND]  # where the wall turns, and past the top
+        top, mid, profile, need = (self.socket_top.value, self.socket_mid.value, self.socket_h.value,
+                                   self.socket_depth.value)
+        depths = [need + (_EXTEND if f <= 0 else 0.0)]  # the seat's bottom: on the floor, or past an open underside
+        depths += [profile, top + mid, top, -_EXTEND]  # where the wall turns, and past the top
         out = []
         for d in depths:
-            inset = _socket_inset(d)  # its 45deg steps carried on past the faces
+            inset = _socket_inset(d)
             size = self.grid.value - 2 * inset
-            out.append((Quantity(round(f + deep - d, 9), "length"),
+            out.append((Quantity(round(f + need - d, 9), "length"),
                         _rounded(size * mm, size * mm, (self.corner.value - inset) * mm)))
         return out
 
@@ -544,7 +586,7 @@ def bin(units_x: int = 1, units_y: int = 1, units_z: int = 3, lip: bool = True) 
     total = sourced(_sum(tall, LIP_H), STU_BIN_HEIGHT) if lip else tall
     return GridfinityBin(f"bin {ux} x {uy} x {uz}u" + ("" if lip else ", no lip"), **_common(ux, uy), width=width,
                          depth=depth, corner=CORNER, units_z=uz, lip=lip, gap=GAP, height_unit=HEIGHT_UNIT,
-                         height=tall, lip_h=LIP_H, total=total, height_tol=HEIGHT_TOL, foot_low=FOOT_LOW,
+                         height=tall, lip_h=LIP_H, total=total, lip_min=LIP_MIN, foot_low=FOOT_LOW,
                          foot_mid=FOOT_MID, foot_top=FOOT_TOP, foot_h=FOOT_H, foot_inset=FOOT_INSET,
                          corner_mid=CORNER_MID, corner_low=CORNER_LOW, lip_top=LIP_TOP, lip_mid=LIP_MID,
                          lip_low=LIP_LOW, lip_inset=LIP_INSET)
@@ -558,7 +600,8 @@ def baseplate(units_x: int = 1, units_y: int = 1) -> GridfinityBaseplate:
                         "each at least 1, e.g. baseplate(3, 2)", code="unknown-spec")
     return GridfinityBaseplate(f"baseplate {ux} x {uy}", **_common(ux, uy), width=sourced(ux * GRID, STU_PLATE_WIDTH),
                                depth=sourced(uy * GRID, STU_PLATE_WIDTH), corner=PLATE_CORNER, socket_top=SOCKET_TOP,
-                               socket_mid=SOCKET_MID, socket_low=SOCKET_LOW, socket_h=SOCKET_H,
+                               socket_mid=SOCKET_MID, socket_low=SOCKET_LOW, socket_h=SOCKET_H, seat=SEAT,
+                               socket_depth=SOCKET_DEPTH,
                                socket_inset=SOCKET_INSET, corner_mid=SOCKET_CORNER_MID,
                                corner_low=SOCKET_CORNER_LOW, screw_hole=PLATE_SCREW_HOLE)
 

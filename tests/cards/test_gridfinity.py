@@ -25,7 +25,8 @@ class Bin(Part):
     a pocket down to 7mm above the feet's bottom and the stacking lip cut round its top. `drawn` is the spec the model
     is drawn from (by default the one it follows); `square` draws the feet's sections square-cornered; `one_foot`
     draws one foot under the whole bin; `outline_size` replaces the body's outline; `extra` stands the body that much
-    taller; `magnets` adds the magnets' pockets; `on_top` binds the pocket's floor as the footprint."""
+    taller; `magnets` adds the magnets' pockets; `on_top` binds the pocket's floor as the footprint; `trim` takes that
+    much off the lip's top (a filleted lip's height)."""
 
     spec = gridfinity.bin(1, 1, 3)
     drawn = None
@@ -35,6 +36,7 @@ class Bin(Part):
     extra = 0 * mm
     magnets = False
     on_top = False
+    trim = 0 * mm
 
     def sections(self, spec):
         """The feet's sections: the card's, or drawn square-cornered, or one foot as wide as the bin."""
@@ -55,7 +57,7 @@ class Bin(Part):
         profile = self.sections(spec)
         self.levels = Datum.offsets(self.origin, [h for h, _ in profile] + [spec.height + self.extra])
         outline = spec.outline() if self.outline_size is None else rounded(*self.outline_size, spec.corner)
-        self.body = Extrude(outline.on(self.levels[3]), spec.total - spec.foot_h + self.extra)
+        self.body = Extrude(outline.on(self.levels[3]), spec.total - spec.foot_h + self.extra - self.trim)
         centres = [(0 * mm, 0 * mm)] if self.one_foot else spec.unit_centres()
         for k, c in enumerate(centres):
             setattr(self, f"foot_{k}", Loft([s.on(self.levels[i], offset=c) for i, (_, s) in enumerate(profile)],
@@ -79,28 +81,28 @@ def made(cls=Bin, **attrs):
 
 class Plate(Part):
     """A baseplate made from the card: its outline `floor` + the sockets' depth thick, one ruled loft cut per unit.
-    `square` cuts square-cornered sockets; `size` replaces the outline; `shallower` lifts the sockets' bottom, `deeper`
-    carries them straight on down into the floor."""
+    `square` cuts square-cornered sockets; `size` replaces the outline; `seatless` draws the plate without the 0.35mm
+    seat (the profile's 4.65mm alone: the floor, or the underside, that much higher); `deeper` carries the sockets
+    straight on down into the floor."""
 
     spec = gridfinity.baseplate(2, 2)
     floor = 0 * mm
     square = False
     size = None
-    shallower = 0 * mm
+    seatless = False
     deeper = 0 * mm
     magnets = False
 
     def build(self):
         spec = self.spec
         outline = spec.outline() if self.size is None else rounded(*self.size, spec.corner)
-        self.plate = Extrude(outline, spec.socket_h + self.floor)
+        self.plate = Extrude(outline, (spec.socket_h if self.seatless else spec.socket_depth) + self.floor)
         profile = spec.socket_profile(self.floor)
         if self.square:
-            insets = [2.85, 2.15, 2.15, -0.5] if self.floor > 0 * mm else [3.35, 2.85, 2.15, 2.15, -0.5]
             profile = [(h, Sketch.rect(spec.grid - 2 * i * mm, spec.grid - 2 * i * mm))
-                       for (h, _), i in zip(profile, insets)]
-        if self.shallower > 0 * mm:  # the socket's bottom lifted: its lowest section moved up, the floor thicker
-            profile = [(h + self.shallower if k == 0 else h, s) for k, (h, s) in enumerate(profile)]
+                       for (h, _), i in zip(profile, [2.85, 2.85, 2.15, 2.15, -0.5])]
+        if self.seatless:  # the 4.65mm profile alone: every section the seat lower, the seat's own dropped on a floor
+            profile = [(h - spec.seat, s) for h, s in (profile[1:] if self.floor > 0 * mm else profile)]
         if self.deeper > 0 * mm:  # the socket carried on straight down below its depth, into the floor
             profile = [(profile[0][0] - self.deeper, profile[0][1])] + profile
         self.levels = Datum.offsets(self.origin, [h for h, _ in profile])
@@ -137,7 +139,7 @@ def test_a_baseplate_made_from_the_card_passes_every_rule(spec, floor):
     assert list(checks) == PLATE_RULES
     assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
     assert checks["grid"].measured == f"{max(spec.width, spec.depth)} x {min(spec.width, spec.depth)}"
-    below = "open below" if floor == 0 * mm else "on a floor 2.4mm thick"
+    below = "open below 5mm" if floor == 0 * mm else "on a floor 2.4mm thick"
     assert checks["sockets"].measured == f"{spec.units_x * spec.units_y} sockets, each on its profile, {below}"
 
 
@@ -193,7 +195,8 @@ def test_square_cornered_feet_fail_feet():
 
 def test_one_foot_under_two_units_fails_feet():
     check = assert_fails_alone(made(spec=gridfinity.bin(2, 1, 3), one_foot=True), "feet")
-    assert check.measured.startswith("unit (1, 1), its +u side")
+    # unit (1, 1) is the first along the footprint's axes, whose signs are the face's own: its world centre says where
+    assert check.measured.startswith("unit (1, 1) at (21.0, 0.0, 0.0)mm, its +u side")
     assert "material just outside the profile" in check.measured
 
 
@@ -206,7 +209,13 @@ def test_a_footprint_that_is_not_the_bins_bottom_fails_feet():
 def test_a_bin_without_its_lip_fails_height_naming_it():
     check = assert_fails_alone(made(drawn=gridfinity.bin(1, 1, 3, lip=False)), "height")
     assert check.measured == "21mm: no stacking lip (follow bin(..., lip=False))"
-    assert check.expected == "25.4mm (3 x 7mm + the 4.4mm lip), within 0.25mm"
+    assert check.expected == "24.55mm to 25.4mm (3 x 7mm and a 3.55 to 4.4mm lip), within 0.1mm"
+
+
+def test_a_rebuilt_style_lip_passes_height():
+    # gridfinity-rebuilt fillets the lip's tip 0.6mm: its top stands 3.55mm above the wall, 0.85mm under the sharp one
+    result = made(trim=0.85 * mm)
+    assert failed(result) == [] and rules_of(result)["height"].measured == 24.55 * mm
 
 
 def test_feet_added_under_the_units_fail_height():
@@ -225,12 +234,21 @@ def test_square_cornered_sockets_fail_sockets():
     assert "corner" in check.measured and "sharper than the profile's R" in check.measured
 
 
-def test_a_shallow_or_a_deep_socket_fails_sockets():
-    check = assert_fails_alone(made(Plate, floor=2 * mm, shallower=0.6 * mm), "sockets")
-    assert check.measured == ("unit (1, 1), its +u side 4.3mm down the socket: material just inside the profile, "
-                              "18.5mm from the unit's middle")
-    check = assert_fails_alone(made(Plate, floor=2 * mm, deeper=0.6 * mm), "sockets")
-    assert check.measured == "unit (1, 1): no floor at 4.65mm down: the socket goes deeper"
+def test_a_rebuilt_style_5mm_open_plate_passes_and_a_4_65mm_plate_fails():
+    result = made(Plate, spec=gridfinity.baseplate(1, 1))  # gridfinity-rebuilt's BASEPLATE_HEIGHT, 5mm, open below
+    assert failed(result) == []
+    assert rules_of(result)["sockets"].measured == "1 sockets, each on its profile, open below 5mm"
+    check = assert_fails_alone(made(Plate, spec=gridfinity.baseplate(1, 1), seatless=True), "sockets")
+    assert check.measured == ("4.65mm thick: thinner than a foot's 5mm down (the 4.65mm profile and the 0.35mm seat): "
+                              "the feet stand out below it")
+
+
+def test_a_floor_at_the_profiles_depth_fails_sockets_and_a_deeper_one_passes():
+    check = assert_fails_alone(made(Plate, floor=2 * mm, seatless=True), "sockets")
+    assert check.measured == ("unit (1, 1) at (21.0, -21.0, 0.0)mm: its floor stands above 5mm down, holding the bins "
+                              "up (a floor at the profile's 4.65mm leaves no seat)")
+    result = made(Plate, floor=2 * mm, deeper=0.6 * mm)
+    assert failed(result) == [] and rules_of(result)["sockets"].measured.endswith("open below 5mm")
 
 
 def test_a_baseplate_thinner_than_its_sockets_fails_sockets():
@@ -240,7 +258,7 @@ def test_a_baseplate_thinner_than_its_sockets_fails_sockets():
             self.follows(self.spec, footprint=self.plate.start)
 
     check = assert_fails_alone(build(Thin()), "sockets")
-    assert check.measured == "4mm thick: thinner than the sockets are deep"
+    assert check.measured.startswith("4mm thick: thinner than a foot's 5mm down")
 
 
 # --- the helpers give the research note's values ------------------------------------------------------------------
@@ -261,6 +279,8 @@ def test_the_values():
     assert (b.magnet_hole, b.magnet_depth, b.magnet_square) == (6.5 * mm, 2.4 * mm, 26 * mm)
     assert gridfinity.bin(1, 1, 3).total == 25.4 * mm and gridfinity.bin(1, 1, 3, lip=False).total == 21 * mm
     p = gridfinity.baseplate(3, 2)
+    assert (p.seat, p.socket_depth, b.lip_min) == (0.35 * mm, 5 * mm, 3.55 * mm)
+    assert p.seat.source.kind == "maker" and b.lip_min.source.kind == "maker"
     assert (p.width, p.depth, p.corner, p.socket_h, p.socket_inset) == (126 * mm, 84 * mm, 4 * mm, 4.65 * mm,
                                                                          2.85 * mm)
     assert (p.socket_top, p.socket_mid, p.socket_low, p.corner_mid, p.corner_low, p.screw_hole) == (
@@ -269,7 +289,7 @@ def test_the_values():
     assert (p.corner - p.socket_inset).value == pytest.approx(p.corner_low.value)
     assert str(b) == "gridfinity bin 2 x 1 x 6u" and str(p) == "gridfinity baseplate 3 x 2"
     assert str(gridfinity.bin(2, 2, 3, lip=False)) == "gridfinity bin 2 x 2 x 3u, no lip"
-    assert b.grid_tol.typical and b.height_tol.typical and b.grid.source.kind == "maker"
+    assert b.grid_tol.typical and b.grid.source.kind == "maker"
 
 
 def test_the_helpers():
@@ -279,8 +299,8 @@ def test_the_helpers():
     assert [h.value for h, _ in b.lip_profile()] == pytest.approx([21, 21.7, 23.5, 25.9])
     assert len(b.magnet_points()) == 8 and (b.magnet_points()[0][0].value, b.magnet_points()[0][1].value) == (-34, -13)
     p = gridfinity.baseplate(1, 1)
-    assert [h.value for h, _ in p.socket_profile()] == pytest.approx([-0.5, 0, 0.7, 2.5, 5.15])
-    assert [h.value for h, _ in p.socket_profile(2 * mm)] == pytest.approx([2, 2.7, 4.5, 7.15])
+    assert [h.value for h, _ in p.socket_profile()] == pytest.approx([-0.5, 0.35, 1.05, 2.85, 5.5])
+    assert [h.value for h, _ in p.socket_profile(2 * mm)] == pytest.approx([2, 2.35, 3.05, 4.85, 7.5])
 
 
 def test_the_rule_and_convention_text_is_the_specs_values():
@@ -292,14 +312,16 @@ def test_the_rule_and_convention_text_is_the_specs_values():
             assert (f"{spec.foot_low} at 45deg, {spec.foot_mid} upright and {spec.foot_top} at 45deg ({spec.foot_h} "
                     f"tall), its corners rounded {spec.corner_low} at the bottom, {spec.corner_mid} on the upright "
                     f"and {spec.corner} at the top") in text["feet"]
-            assert f"its units of {spec.height_unit}" in text["height"] and f"plus {spec.lip_h}" in text["height"]
+            assert f"its units of {spec.height_unit}" in text["height"]
+            assert f"{spec.lip_min.value:g} to {spec.lip_h} above that" in text["height"]
             lip = next(c.text for c in spec.conventions if c.id == "stacking-lip")
             assert f"{spec.lip_top} at 45deg, {spec.lip_mid} upright and {spec.lip_low} at 45deg ({spec.lip_h} tall, " \
                    f"{spec.lip_inset} in)" in lip
         else:
             assert (f"{spec.socket_top} at 45deg, {spec.socket_mid} upright and {spec.socket_low} at 45deg "
-                    f"({spec.socket_h} deep), its corners rounded {spec.corner} at the top, {spec.corner_mid} on the "
-                    f"upright and {spec.corner_low} at the bottom") in text["sockets"]
+                    f"({spec.socket_h}), then straight down {spec.seat} more, so a foot bottoms {spec.socket_depth} "
+                    f"down; its corners rounded {spec.corner} at the top, {spec.corner_mid} on the upright and "
+                    f"{spec.corner_low} at the bottom") in text["sockets"]
         magnets = next(c.text for c in spec.conventions if c.id == "magnets")
         assert f"pockets {spec.magnet_hole}" in magnets and f"{spec.magnet_square} square" in magnets
 

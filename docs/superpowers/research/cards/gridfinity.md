@@ -19,10 +19,11 @@ standard), and the card has no `PUBLIC_ONLY`.
 |---|---|---|---|---|---|
 | `STU_*` | Stu142, *Gridfinity Documentation*, "Original Spec" (FreeCAD drawings of Zack Freedman's original models, V1, 2023-11-10) | drawings: Baseplate Profile (01-1), Baseplate Total Width (01-2), Baseplate Radius (01-3), Bin Profile Width (02-2), Bin Bottom Profile (02-3), Bin Radius (02-3), Bin Total Height (02-6), Bin Total Width (02-8), Bin Sharp Stacking Lip Profile (03-2); the README's magnets (6 x 2mm) and M3 screws | maker | https://github.com/Stu142/Gridfinity-Documentation (SVGs under `drawing_svg/`, their dimension text read) | 2026-10-06 |
 | `WILLTREE8` | willtree8, *Gridfinity Design Reference v5*, the drawing gridfinity.xyz's specification page shows ("based on and not intended as a replacement for Zack Freedman's original designs") | Profiles; Enlarged Design (profile and plan); Height Units; Baseplate Design; Enlarged Stacking Lip; Enlarged Baseplate | maker | https://gridfinity.xyz/assets/img/spec_draft_willtree8.jpg (from https://gridfinity.xyz/specification/) | 2026-10-06 |
+| `REBUILT_PLATE` | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/gridfinity-baseplate.scad` | `BASEPLATE_HEIGHT = 5`: the socket's 4.65mm profile plus a straight clearance height below it, "as required by spec" (fix round 1) | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/gridfinity-baseplate.scad | 2026-10-06 |
+| `REBUILT_LIP` | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/wall.scad` | `stacking_lip_height()`: the lip's 45° tip filleted 0.6mm (`STACKING_LIP_FILLET_RADIUS`, standard.scad) stands 3.55mm above the wall (0.6 / tan 22.5° = 1.45mm down the outside face, the arc's top 0.6mm above its centre) (fix round 1) | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/wall.scad | 2026-10-06 |
 | (corroboration) | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/standard.scad` | `GRID_DIMENSIONS_MM`, `BASE_PROFILE`, `BASE_TOP_RADIUS`, `BASE_TOP_DIMENSIONS`, `BASE_HEIGHT`, `STACKING_LIP_LINE`, `MAGNET_HOLE_RADIUS`, `MAGNET_HOLE_DEPTH`, `HOLE_DISTANCE_FROM_BOTTOM_EDGE` ("Based on https://gridfinity.xyz/specification/") | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/standard.scad | 2026-10-06 |
 | (corroboration) | gridfinity-unofficial, *Unofficial Gridfinity Specification* | "The Block": 41.5mm square; magnets 6mm x 2mm; its two profile diagrams (bin 41.5 x 41.5, 3.75 corner, 4.75 tall; baseplate 42 x 42, 8.0 corner, 5mm) | maker | https://github.com/gridfinity-unofficial/specification | 2026-10-06 |
 | `GRID_PLAY` | the 0.25mm offset between a foot and its socket (willtree8's enlarged baseplate and stacking lip; Stu142's 41.5mm bin in a 42mm socket) | — | typical | — | 2026-10-06 |
-| `HEIGHT_PLAY` | half the 0.5mm the grid leaves between bins | — | typical | — | 2026-10-06 |
 
 Also tried: Printables' "Gridfinity Specification" (417152) and Zack Freedman's model pages on Printables and Thangs
 (HTTP 403, not read); gridfinity.xyz's specification page itself has only magnets (6 x 2mm, "M3 screws in the
@@ -37,7 +38,7 @@ corners") and the willtree8 drawing.
 | grid pitch | `grid` | 42mm | `STU_BIN_WIDTH`; willtree8 42 x 42mm; rebuilt `GRID_DIMENSIONS_MM` | confirmed |
 | the gap | `gap` | a bin is units x 42mm less 0.5mm overall (41.5 for one, 83.5 for two) | `STU_BIN_WIDTH` ("Grid X Unit * Grid Size - 0.5"); willtree8 "41.5x41.5mm (0.5mm tolerance)"; rebuilt `BASE_GAP_MM` | confirmed: "units × 42mm − the clearance" is less 0.5mm once overall, not per unit |
 | height unit | `height_unit` | 7mm | `STU_BIN_HEIGHT` ("U1 = 7"); willtree8 "1u = 7mm" | confirmed |
-| bin height | `height`, `total` | units x 7mm from the bottom of the feet to the top of the wall; the stacking lip's 4.4mm above (`total`) | `STU_BIN_HEIGHT` ("7 * 6 + 4.4 = 46.4"; "for no stacking lip: 7 * 6 = 42"); willtree8 (2u with lip 18.4mm); rebuilt `BASE_HEIGHT = 7` (the base is one unit) | confirmed, and no longer typical (see conflicts) |
+| bin height | `height`, `total`, `lip_min` | units x 7mm from the bottom of the feet to the top of the wall; the sharp stacking lip's 4.4mm above (`total`), a filleted one's at least 3.55mm (`lip_min`, `REBUILT_LIP`) | `STU_BIN_HEIGHT` ("7 * 6 + 4.4 = 46.4"; "for no stacking lip: 7 * 6 = 42"); willtree8 (2u with lip 18.4mm); rebuilt `BASE_HEIGHT = 7` (the base is one unit) | confirmed, and no longer typical (see conflicts) |
 | foot profile | `foot_low`, `foot_mid`, `foot_top`, `foot_h` | from the bottom: 0.8mm at 45°, 1.8mm upright, 2.15mm at 45°: 4.75mm | `STU_FOOT` (Bin Bottom Profile); willtree8; rebuilt `BASE_PROFILE` | confirmed |
 | foot's bottom | `foot_inset` | 2.95mm inside the unit's outline: 35.6mm square | `STU_FOOT` (Bin Profile Width: 2.95 + 35.6 + 2.95 = 41.5); willtree8 35.6 | new |
 | the base above the foot | — | 2.25mm more to one unit (4.75 + 2.25 = 7) | `STU_FOOT` | new (recorded, not a field: the wall above the foot is the body's) |
@@ -53,6 +54,7 @@ corners") and the willtree8 drawing.
 | outline | `width`, `depth`, `corner` | units x 42mm exactly (no gap), R4 corners | `STU_PLATE_WIDTH` (2 x 42 = 84); `STU_PLATE_RADIUS` (R4); willtree8 42x42mm, 8.0Ø | new |
 | socket | `socket_top`, `socket_mid`, `socket_low`, `socket_h` | from the top: 2.15mm at 45°, 1.8mm upright, 0.7mm at 45°: 4.65mm deep | `STU_PLATE_PROFILE`; willtree8's enlarged baseplate (2.15, 1.8, 0.7) | new |
 | socket's bottom | `socket_inset` | 2.85mm in: 36.3mm square (the upright 37.7mm) | `STU_PLATE_PROFILE` (42 − 2.85 − 2.85 = 36.3; 42 − 2.15 − 2.15 = 37.7) | new |
+| seat | `seat`, `socket_depth` | straight down 0.35mm below the profile, so a foot's bottom (4.75mm tall, 0.25mm in) lies 5.0mm below the top: a plate at least 5mm thick, or a floor at least 5mm down | `REBUILT_PLATE` (`BASEPLATE_HEIGHT = 5`); willtree8 "~5mm"; the unofficial specification 5mm | new (fix round 1) |
 | socket corners | `corner_mid`, `corner_low` | R4 at the top, R1.85 on the upright, R1.15 at the bottom | `STU_PLATE_RADIUS` | new |
 | magnets, screws | `magnet_*`, `screw_hole` | 6.5mm pockets 2.4mm deep on the 26mm square; screw holes 3.5mm | `STU_PLATE_RADIUS` | new |
 
@@ -60,8 +62,7 @@ corners") and the willtree8 drawing.
 
 | value | field | figure | why |
 |---|---|---|---|
-| outline and profile | `grid_tol` | 0.1mm | a foot sits 0.25mm inside its socket all round (willtree8's offset); a bin within 0.1mm keeps more than half that play |
-| height | `height_tol` | 0.25mm | half the grid's 0.5mm gap; generators round the lip's tip differently (Stu142's note on the rounded lip), never its height by more |
+| outline, profile and height | `grid_tol` | 0.1mm | a foot sits 0.25mm inside its socket all round (willtree8's offset); a bin within 0.1mm keeps more than half that play. The same modelling tolerance holds a bin's height (fix round 1: the 0.25mm `height_tol`, argued from the lip's rounding, is gone; the lip's own range is `lip_min` to `lip_h`) |
 
 ## Conflicts and how they were settled
 
@@ -70,31 +71,40 @@ corners") and the willtree8 drawing.
    units count from the bottom of the feet (the 7mm base is the first unit) to the top of the wall, and the lip
    stands 4.4mm above. Decision 4 takes that. `bin(..., lip=False)` follows a bin with no lip; the `height` rule names
    a missing lip, and feet added under the units.
-2. **The baseplate's height: 4.65mm or "~5mm".** willtree8 prints "~5mm" and the unofficial specification "5mm", but
-   willtree8's own enlarged baseplate profile sums to 0.7 + 1.8 + 2.15 = 4.65, which Stu142 dimensions. The card takes
-   4.65mm, the two dimensioned profiles.
+2. **The baseplate's height: 4.65mm or 5mm.** Stu142 dimensions the socket's profile, 0.7 + 1.8 + 2.15 = 4.65mm, as
+   does willtree8's enlarged baseplate; willtree8 prints the plate "~5mm" and the unofficial specification 5mm.
+   Both are right: the profile is 4.65mm, and gridfinity-rebuilt's `BASEPLATE_HEIGHT = 5` adds a straight 0.35mm
+   clearance under it, "as required by spec". The foot is 4.75mm tall and sits 0.25mm in, so its bottom lies 5.0mm
+   below the plate's top: a floor at 4.65mm would hold every bin 0.35mm high, and a 4.65mm open plate leaves the feet
+   standing out below. The card takes the profile (4.65mm) and the seat (0.35mm): the plate at least 5mm thick, a
+   floor at least 5mm down. (The first version of this note took 4.65mm as the plate's height; review fix round 1
+   corrected it.)
 3. **The stacking lip's tip: sharp or rounded.** Stu142 gives a sharp and a rounded lip and says the rounded one is
-   close to, not the same as, Zack's; gridfinity-rebuilt fillets the tip 0.6mm and adds a support under it. The card
-   records the sharp profile (willtree8's and rebuilt's line), in a convention: no rule reads the lip's shape.
+   close to, not the same as, Zack's; gridfinity-rebuilt fillets the tip 0.6mm and adds a support under it, so its
+   lip stands 3.55mm above the wall, not 4.4mm. The card records the sharp profile (willtree8's and rebuilt's line)
+   in a convention, and the `height` rule takes the wall's units x 7mm, which every source agrees on, with the lip's
+   top anywhere from rebuilt's 3.55mm to the sharp 4.4mm above it.
 4. **The gap: per unit or overall.** All sources take 0.5mm once overall (Stu142's "Grid X Unit * Grid Size − 0.5";
    rebuilt keeps the per-base 0.5mm gap with bases on the 42mm pitch). The card's outline is units x 42 − 0.5.
 
 ## Decisions in the card's design
 
-- **Roles: `footprint` only (a face), for both specs.** The brief named `footprint` (face) and `feet` (feature). A
+- **Roles: `footprint` only (a face), for both specs.** The brief (and the M2e plan) named `footprint` (face) and
+  `feet` (feature); review accepted the change (fix round 1). A
   bin of several units has one ruled loft per unit (a `Loft` takes no `.at_each()`, README), so no one feature binds
   all its feet. The card probes the feet in the body instead (`Measure.in_body`, added in this task), unit by unit on
   the grid. `footprint` is a foot's bottom (every foot's bottom lies in its plane) or a baseplate's underside: it gives
   the plane, the axes (`Measure.extent_axes`) and the normal; the outline is the body seen square to it
   (`Measure.silhouette`) and the height its span along the normal (`Measure.body_span`, added in this task).
 - **Rules.** A bin: `grid` (the outline), `feet` (one foot per unit on the profile, its corners rounded), `height`
-  (units x 7, plus the lip). A baseplate: `grid` (units x 42, no gap) and `sockets` (one per unit on the profile,
-  corners rounded, a floor if any at the sockets' depth). The brief's `height` for a baseplate is the sockets' depth,
-  inside `sockets`.
+  (units x 7, plus a lip of 3.55 to 4.4mm). A baseplate: `grid` (units x 42, no gap) and `sockets` (one per unit on
+  the profile and its seat, corners rounded, the plate at least 5mm thick, a floor if any at least 5mm down). The
+  brief's `height` for a baseplate is the sockets' depth, inside `sockets`.
 - **Probing.** At the middle of each of the profile's three segments, on the four sides, points 0.1mm inside the
   profile must be solid (a foot) or empty (a socket) and points 0.1mm outside it the other way; at the two 45° segments
   the four corners are probed the same way on the diagonal, where a corner of the profile's radius reaches. This finds a
   square corner, a foot too wide or narrow, a socket too shallow, and one foot under several units (no gap between
-  feet). Magnet and screw holes lie clear of every probe.
+  feet). Magnet and screw holes lie clear of every probe. A probe 0.1mm off the arc along each axis puts the corner
+  radius's band at about ±0.34mm (0.1 / (1 − 1/√2)) about the profile's; the seat is probed on its sides only.
 - **Conventions:** the stacking lip's profile (and its thin top, checked with `min_wall(t, on=)`); magnets optional;
   printing on the feet or the underside with no supports.

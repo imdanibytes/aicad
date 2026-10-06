@@ -2,14 +2,15 @@
 set and its leak check. It loads the real folders, not fixtures.
 
 The held-out set and `LEAK-CHECK.md` exist now, so a missing task or file fails (it no longer skips). The fresh
-set (1e Task 11a, Decision 37) is tested the same way, and fails until its six tasks and its leak check exist. No
-test imports `aicad`: the skill and diagnostic names are read from the source text."""
+set (1e Task 11a, Decision 37) is tested the same way, and so is the m2e set (M2e Task 11), which fails until its
+six tasks and its leak check exist; its per-task tests are parametrised by task id, so `-k <id>` checks one task.
+No test imports `aicad`: the skill and diagnostic names are read from the source text."""
 import re
 from pathlib import Path
 
 import pytest
 
-from evals.tasks import SETS, TASKS_DIR, load_set
+from evals.tasks import SETS, TASKS_DIR, load_set, load_task
 
 REPO = Path(__file__).resolve().parents[2]
 HELD_OUT = TASKS_DIR / "held-out"
@@ -393,3 +394,140 @@ def test_the_fresh_leak_check_lists_every_fresh_task_once_and_each_passes():
     assert not [c for c in rows if c[2].lower() == "leaks"], "fresh/LEAK-CHECK.md has a leaks verdict"
     assert re.search(r"commit\b.*\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", text, re.IGNORECASE), \
         "fresh/LEAK-CHECK.md names no commit"
+
+
+# -- the m2e set (M2e Task 11) -----------------------------------------------------------------------------
+
+M2E = TASKS_DIR / "m2e"
+M2E_LEAK_CHECK = M2E / "LEAK-CHECK.md"
+
+# the six users' words, word for word, from the controller's Task 11 brief ("The six tasks and the user's exact
+# words")
+M2E_WORDS = {
+    "vesa_adapter": "My new monitor arm only has the bigger 100mm VESA holes, but my old monitor only has the small 75mm pattern on the back. I need an adapter plate to go between them. The monitor weighs about 3kg. Machined aluminium, please, and it should look tidy since you can see it from the side.",
+    "stepper_mount": "I'm building a little camera slider and need a printed bracket to hold a NEMA 17 stepper motor at the end of a 2020 aluminium extrusion, with the motor shaft pointing along the rail so a GT2 pulley can drive the belt. It shouldn't flex when the belt is tight.",
+    "gridfinity_bin": "I've started using Gridfinity in my desk drawer. Can you make me a bin two units wide and one deep, 6 units high, split down the middle into two compartments for screws and small bits? It needs to fit my existing baseplates and stack like my other bins.",
+    "step_stool": "A sturdy step stool for the kitchen so my kids can reach the counter, made from ordinary pine boards from the hardware store and screwed together. About 300mm high and wide enough for two small feet. It mustn't tip when someone steps on the edge, and I'll be standing on it too sometimes.",
+    "bike_light_mount": "My bike light's rubber strap broke. I'd like a printed clamp that holds the light on my handlebar, the normal 31.8mm bar next to the stem. The light is a round tube about 25mm across and 90mm long. It needs to stay put on bumpy roads and not scratch the bar.",
+    "cable_chain": "I need a printed cable chain, the snap-together kind, to guide the cables to my 3D printer's moving bed. The cables together are about 15mm wide and 8mm thick, and the chain has to bend round a curve about 80mm across without pinching them. I can snap the links together myself.",
+}
+M2E_IDS = tuple(M2E_WORDS)
+
+
+def _m2e_task(ident: str):
+    """One m2e task, loaded on its own so a writer can check theirs with `-k <id>`."""
+    path = M2E / ident
+    assert path.is_dir(), f"evals/tasks/m2e/{ident}/ is missing (one of the six of M2e Task 11)"
+    return load_task(path)
+
+
+@pytest.fixture(scope="module")
+def m2e():
+    found = _load("m2e")
+    assert found, "evals/tasks/m2e/ has no task (the six m2e tasks are part of M2e Task 11)"
+    return found
+
+
+def _is_assembly(task) -> bool:
+    return any("Assembly" in must.title or "Assembly" in must.body for must in task.must_haves)
+
+
+# - the set as a whole
+
+def test_the_m2e_set_is_the_six_of_the_brief(m2e):
+    assert sorted(task.id for task in m2e) == sorted(M2E_IDS)
+    assert all(task.key == f"m2e/{task.id}" and task.start is None for task in m2e)
+
+
+def test_the_m2e_set_spans_the_processes(m2e):
+    processes = {p for task in m2e for p in task.processes}
+    assert {"fdm", "cnc", "none"} <= processes, f"m2e processes: {sorted(processes)}"
+
+
+def test_at_least_two_m2e_tasks_are_assemblies(m2e):
+    assemblies = [task.id for task in m2e if _is_assembly(task)]
+    assert len(assemblies) >= 2, f"m2e assemblies (the word Assembly in a must-have): {assemblies}"
+
+
+def test_at_least_four_m2e_tasks_touch_a_card_and_two_touch_none(m2e):
+    carded = [task.id for task in m2e if task.cards]
+    uncarded = [task.id for task in m2e if not task.cards]
+    assert len(carded) >= 4, f"m2e tasks with cards: {carded} (want at least 4)"
+    assert len(uncarded) >= 2, f"m2e tasks with cards = []: {uncarded} (want at least 2)"
+
+
+def test_the_m2e_fence_is_written():
+    readme = M2E / "README.md"
+    assert readme.is_file(), "evals/tasks/m2e/README.md (the fence) is missing"
+    text = readme.read_text(encoding="utf-8")
+    for needle in ("controller", "task writers", "leak-check reviewer", "harness", "card implementer", "skill",
+                   "fresh set", "LEAK-CHECK.md"):
+        assert needle in text, f"the fence does not mention {needle!r}"
+
+
+def test_the_m2e_leak_check_lists_every_m2e_task_once_and_each_passes():
+    assert M2E_LEAK_CHECK.is_file(), "evals/tasks/m2e/LEAK-CHECK.md is missing (the leak check of M2e Task 11)"
+    tasks = _load("m2e")
+    assert tasks, "m2e/LEAK-CHECK.md exists but there are no m2e tasks"
+    text = M2E_LEAK_CHECK.read_text(encoding="utf-8")
+    rows = [_cells(line) for line in text.splitlines() if line.lstrip().startswith("|")]
+    rows = [cells for cells in rows if len(cells) >= 3 and not set(cells[0]) <= set("-: ")]
+    for task in tasks:
+        mine = [cells for cells in rows if cells[0] in (task.id, task.key)]
+        assert len(mine) == 1, f"m2e/LEAK-CHECK.md lists {task.id} {len(mine)} times (want exactly once)"
+        assert mine[0][2].lower() == "passes", f"m2e/LEAK-CHECK.md: {task.id} verdict is {mine[0][2]!r}, not passes"
+    assert not [c for c in rows if c[2].lower() == "leaks"], "m2e/LEAK-CHECK.md has a leaks verdict"
+    assert re.search(r"commit\b.*\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", text, re.IGNORECASE), \
+        "m2e/LEAK-CHECK.md names no commit"
+
+
+# - each task, selectable with `-k <id>`
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_an_m2e_task_loads_in_its_set(ident):
+    task = _m2e_task(ident)
+    assert (task.set, task.key, task.start, task.keeps) == ("m2e", f"m2e/{ident}", None, ())
+
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_every_must_have_of_an_m2e_task_has_a_source(ident):
+    task = _m2e_task(ident)
+    for must in task.must_haves:
+        assert must.sources and all(s.strip() for s in must.sources), f"{task.key}: must-have {must.id} has no source"
+
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_an_m2e_reference_has_six_to_twelve_must_haves_and_its_sections(ident):
+    task = _m2e_task(ident)
+    assert 6 <= len(task.must_haves) <= 12, f"{task.key}: {len(task.must_haves)} must-haves"
+    names = _section_names(task)
+    assert [n for n in names if n in _SECTIONS] == list(_SECTIONS), f"{task.key}: sections are {names}"
+
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_an_m2e_task_has_conventions_with_sources_and_a_checklist(ident):
+    task = _m2e_task(ident)
+    path = task.path / "conventions.md"
+    assert path.is_file(), f"{task.key}: no conventions.md"
+    text = path.read_text(encoding="utf-8")
+    cited = [line for line in text.splitlines() if "http" in line or _STANDARD.search(line)]
+    assert len(cited) >= 8, f"{task.key}: conventions.md cites {len(cited)} sources (lines with http or a standard); want 8"
+    assert re.search(r"^(#+\s*|\*\*)checklist", text, re.IGNORECASE | re.MULTILINE), \
+        f"{task.key}: conventions.md has no checklist section"
+
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_an_m2e_task_is_in_the_users_voice(ident):
+    task = _m2e_task(ident)
+    request = _request(task)
+    words = request.split()
+    assert 0 < len(words) <= 120, f"{task.key}: the quoted request is {len(words)} words (at most 120)"
+    assert not _BULLET.search(request), f"{task.key}: the request has a bullet list"
+    assert not _BULLET.search(task.task_text), f"{task.key}: task.md has a bullet list"
+    assert "conventional design" not in task.task_text.lower(), f"{task.key}: task.md names the conventional design"
+
+
+@pytest.mark.parametrize("ident", M2E_IDS)
+def test_an_m2e_request_is_the_briefs_words_word_for_word(ident):
+    task = _m2e_task(ident)
+    assert _plain(_request(task)) == _plain(M2E_WORDS[ident]), f"{task.key}: the quoted request differs from the brief's table"

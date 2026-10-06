@@ -273,6 +273,42 @@ def test_the_report_gives_the_fresh_count_in_the_headline_when_there_is_one():
             f"({h['held_out']['sessions']} + 1 + 2 x {h['modification']['sessions']})") in text
 
 
+def test_the_headline_counts_m2e_sessions_once_and_on_their_own():
+    sessions = ([session("held-out/a", 1, 1, success=True)]                                      # 1 of 1
+                + [session("fresh/f", 0, 1)]                                                      # 0 of 1
+                + [session("m2e/e", 1, 1, success=True)] * 2 + [session("m2e/g", 0, 1, state="failed")]  # 2 of 3
+                + [session("modification/m", 0, 1)])                                              # 0 of 1
+    out = headline(sessions)
+    assert (out["numerator"], out["denominator"]) == (1 + 0 + 2 + 2 * 0, 1 + 1 + 3 + 2 * 1)
+    assert out["m2e"] == {"successes": 2, "sessions": 3}
+    assert (out["held_out"], out["fresh"]) == ({"successes": 1, "sessions": 1}, {"successes": 0, "sessions": 1})
+    assert headline([session("m2e/e", 1, 1, success=True), session("m2e/g", 0, 1)])["rate"] == 0.5
+    assert headline([session("held-out/a", 1, 1)])["m2e"] == {"successes": 0, "sessions": 0}
+
+
+def test_an_m2e_task_can_be_among_the_worst():
+    assert worst_tasks([session("m2e/e", 0, 2), session("held-out/a", 2, 2, success=True)]) == ["m2e/e", "held-out/a"]
+
+
+def test_the_report_gives_the_m2e_count_in_the_headline_when_there_is_one():
+    r = results(BASELINE)
+    m2e = [dict(r["sessions"][0], task="m2e/e", set="m2e", success=True)] * 2
+    r["headline"] = headline(r["sessions"] + m2e)
+    h = r["headline"]
+    text = report_text(r)
+    assert "held-out, m2e and modification" in text
+    assert (f"({h['held_out']['successes']} + 2 + 2 x {h['modification']['successes']}) / "
+            f"({h['held_out']['sessions']} + 2 + 2 x {h['modification']['sessions']})") in text
+    r["headline"] = headline(r["sessions"] + m2e + [dict(r["sessions"][0], task="fresh/f", set="fresh")])
+    assert "held-out, fresh, m2e and modification" in report_text(r)
+
+
+def test_a_results_json_from_before_m2e_still_reports_its_headline():
+    r = results(BASELINE)
+    del r["headline"]["m2e"]
+    assert "held-out and modification" in report_text(r)
+
+
 def test_a_failed_session_is_in_the_headline_as_a_failure():
     sessions = [session("held-out/a", 1, 1, success=True), session("held-out/a", 0, 1, state="failed")]
     assert headline(sessions)["rate"] == 0.5

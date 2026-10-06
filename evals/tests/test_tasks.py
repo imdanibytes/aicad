@@ -83,7 +83,7 @@ def test_find_task_and_load_set():
 
 
 def test_the_real_task_directory_and_the_sets():
-    assert tasks.SETS == ("dev", "held-out", "modification", "fresh")  # fresh: Decision 37 (Task 11a)
+    assert tasks.SETS == ("dev", "held-out", "modification", "fresh", "m2e")  # fresh: Decision 37; m2e: M2e Task 11
     assert tasks.TASKS_DIR.name == "tasks" and tasks.TASKS_DIR.parent.name == "evals"
 
 
@@ -192,6 +192,40 @@ def test_a_fresh_task_loads_as_a_held_out_one_does(tmp_path):
     assert find_task("fresh/thing", tmp_path).id == "thing"
     with pytest.raises(TaskError, match="start"):
         load_task(make_task(tmp_path / "a", "fresh", "thing", start=True))
+
+
+def test_an_m2e_task_loads_as_a_held_out_one_does(tmp_path):
+    task = load_task(make_task(tmp_path, "m2e", "thing"))
+    assert (task.set, task.key, task.start, task.keeps) == ("m2e", "m2e/thing", None, ())
+    assert find_task("m2e/thing", tmp_path).id == "thing"
+    with pytest.raises(TaskError, match="start"):
+        load_task(make_task(tmp_path / "a", "m2e", "thing", start=True))
+
+
+def test_the_cards_of_a_task_are_parsed_in_order(tmp_path):
+    task = load_task(make_task(tmp_path, "m2e", "stool", toml={"cards": ["timber", "wood_screws"]}))
+    assert task.cards == ("timber", "wood_screws")
+    every = load_task(make_task(tmp_path / "a", "held-out", "thing", toml={"cards": list(tasks.CARDS)}))
+    assert every.cards == tasks.CARDS
+
+
+def test_a_task_with_no_cards_or_an_empty_list_has_none(tmp_path):
+    assert load_task(make_task(tmp_path, "m2e", "thing")).cards == ()
+    assert load_task(make_task(tmp_path / "a", "m2e", "thing", toml={"cards": []})).cards == ()
+    assert load_task(TASK_ROOT / "held-out" / "plate").cards == ()
+
+
+def test_the_card_names_are_the_nine_of_m2e():
+    assert tasks.CARDS == ("vesa", "nema_wd6", "iso_1222", "arca", "cells", "wood_screws", "timber", "nema_motor",
+                           "gridfinity")
+
+
+@pytest.mark.parametrize("cards", [["vesa", "dovetail"], ["VESA"], "vesa", ["vesa", "vesa"], [1]],
+                         ids=["unknown", "wrong-case", "not-a-list", "twice", "not-a-name"])
+def test_an_unknown_card_or_a_bad_cards_value_is_refused(tmp_path, cards):
+    path = make_task(tmp_path, "m2e", "thing", toml={"cards": cards})
+    with pytest.raises(TaskError, match="cards"):
+        load_task(path)
 
 
 def test_a_modification_task_needs_a_start_with_its_main_and_a_keep(tmp_path):

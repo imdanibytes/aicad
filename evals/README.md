@@ -14,9 +14,9 @@ What it is: Python under `evals/`, tested by `evals/tests/` in the normal suite 
 
 ### A task folder
 
-`evals/tasks/<set>/<id>/`, with `<set>` one of `dev`, `held-out`, `modification`, `fresh`:
+`evals/tasks/<set>/<id>/`, with `<set>` one of `dev`, `held-out`, `modification`, `fresh`, `m2e`:
 
-**The sets.** `dev` is open, the place to tune against. `held-out` and `modification` are fenced (`held-out/README.md`) and are what the baseline and M3a's bar measure. `fresh` (Decision 37) is six more fenced tasks (`fresh/README.md`, its own `LEAK-CHECK.md`), written after Tasks 8 to 10 were shaped by the baseline's findings, so their arms are judged on tasks nobody tuned against: Task 11 runs a fresh baseline at B and each arm with `plan --set fresh --attempts 2`, and the adoption rule compares each arm with that fresh baseline (`m3a` stays the held-out bar). A fresh task loads as a held-out one does: no `start/`, key `fresh/<id>`.
+**The sets.** `dev` is open, the place to tune against. `held-out` and `modification` are fenced (`held-out/README.md`) and are what the baseline and M3a's bar measure. `fresh` (Decision 37) is six more fenced tasks (`fresh/README.md`, its own `LEAK-CHECK.md`), written after Tasks 8 to 10 were shaped by the baseline's findings, so their arms are judged on tasks nobody tuned against: Task 11 runs a fresh baseline at B and each arm with `plan --set fresh --attempts 2`, and the adoption rule compares each arm with that fresh baseline (`m3a` stays the held-out bar). A fresh task loads as a held-out one does: no `start/`, key `fresh/<id>`. `m2e` (M2e Task 11) is six more fenced tasks (`m2e/README.md`, its own `LEAK-CHECK.md`), written after the fresh set had shaped the findings that M2e's standards cards answer, so the cards are judged on tasks no card author has seen; an m2e task loads as a held-out one does (key `m2e/<id>`), and at least four of the six name the cards that apply in `task.toml`.
 
 | File | What it is |
 |---|---|
@@ -32,6 +32,8 @@ title = "Make the plate wider"
 main = "parts/plate.py"       # the main part file, relative to the project: parts/*.py
 processes = ["fdm"]           # for the spread of the set; any of fdm, sla, sls, cnc, none
 origin = "evals/tests/fixtures"   # optional; dev tasks: the practice round they come from
+cards = []                    # optional, default []; the standards cards that apply (M2e), each once, from
+                              # vesa, nema_wd6, iso_1222, arca, cells, wood_screws, timber, nema_motor, gridfinity
 ```
 
 `reference.md` is parsed (`evals.tasks.parse_reference`), so its form is fixed:
@@ -200,7 +202,7 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 
 **What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
 
-**Per run.** The headline (spec §1) is `(S_h + S_f + 2 S_m) / (N_h + N_f + 2 N_m)` over held-out (h), fresh (f, counted once, as held-out; Decision 37) and modification (m) sessions, failed ones counted as failures; each set's count is also given on its own (`held_out`, `fresh`, `modification`). Per task: sessions, successes, must-haves met and total pooled, mean iterations, mean regression rate, mean tokens, pooled check quality. The agreement is Task 3's, over the double-scored sessions that are scored. `REPORT.md` has the identity, headline, agreement, a table per task, the gates' failures, the misses with their classes, the attribution counts and the gaps named, calibration, and the noise.
+**Per run.** The headline (spec §1) is `(S_h + S_f + S_e + 2 S_m) / (N_h + N_f + N_e + 2 N_m)` over held-out (h), fresh (f, Decision 37), m2e (e, M2e Task 11) and modification (m) sessions, fresh and m2e counted once, as held-out, and failed ones counted as failures; each set's count is also given on its own (`held_out`, `fresh`, `m2e`, `modification`). Per task: sessions, successes, must-haves met and total pooled, mean iterations, mean regression rate, mean tokens, pooled check quality. The agreement is Task 3's, over the double-scored sessions that are scored. `REPORT.md` has the identity, headline, agreement, a table per task, the gates' failures, the misses with their classes, the attribution counts and the gaps named, calibration, and the noise.
 
 **Agreement before arms** (spec §8.3). `worst` and `freeze` refuse unless the baseline's scorer agreement passed (a run with nothing double-scored does not pass) and every baseline session is scored or failed; `report --against` puts a WARNING at the top of the arm's report, in `adoption.json` and on stderr when the baseline's agreement did not pass or the baseline has unscored sessions, and then the adoption is **provisional**: `adoption.json` has `"provisional": true` with its reason, `decision.ships` is false (`decision.computed_ships` keeps what the rule alone said), and the report says PROVISIONAL, so a reader of `ships` never sees a ship the baseline cannot back.
 

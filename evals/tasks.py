@@ -1,6 +1,7 @@
 """Task folders (1e spec §1): `evals/tasks/<set>/<id>/` holds `task.md` (the user's words, shown to the agent),
-`reference.md` (the hidden must-haves, in a grammar this module parses), `task.toml` (metadata) and, for a
-modification task, `start/` (a project that builds and passes its own tests).
+`reference.md` (the hidden must-haves, in a grammar this module parses), `task.toml` (metadata; optionally
+`cards = [...]`, the standards cards that apply, from `CARDS`) and, for a modification task, `start/` (a
+project that builds and passes its own tests).
 
 `reference.md`'s grammar: a title; `## Must-haves`, whose `### <id>: <title>` headings (kebab-case ids, unique
 in the task) are each followed by bullets, one of them `- Source: ...` (required) and optionally
@@ -16,7 +17,9 @@ from pathlib import Path
 from evals.model import REPO
 
 TASKS_DIR = REPO / "evals" / "tasks"
-SETS = ("dev", "held-out", "modification", "fresh")  # fresh: Decision 37, a held-out set the arms run on
+SETS = ("dev", "held-out", "modification", "fresh", "m2e")  # fresh: Decision 37; m2e: M2e's held-out set
+# the standards cards a task may name in `cards = [...]` (M2e); a literal, so `evals` never imports `aicad.cards`
+CARDS = ("vesa", "nema_wd6", "iso_1222", "arca", "cells", "wood_screws", "timber", "nema_motor", "gridfinity")
 PROCESSES = ("fdm", "sla", "sls", "cnc", "none")
 _TASK_ID = re.compile(r"[a-z0-9_]+(-[a-z0-9_]+)*")
 _HEADING = re.compile(r"### ([a-z0-9]+(?:-[a-z0-9]+)*): (\S.*)")
@@ -64,6 +67,7 @@ class Task:
     keeps: tuple[Keep, ...]
     start: Path | None
     origin: str = ""  # a dev task's practice round, or where a fixture comes from
+    cards: tuple[str, ...] = ()  # the standards cards that apply (M2e), from `task.toml`'s `cards`; none by default
 
     @property
     def key(self) -> str:
@@ -200,6 +204,10 @@ def load_task(path: Path) -> Task:
     if (not isinstance(processes, list) or not processes
             or any(p not in PROCESSES for p in processes)):
         raise TaskError(f"{toml_path}: processes {processes!r} must be a non-empty list of: {', '.join(PROCESSES)}")
+    cards = meta.get("cards", [])
+    if (not isinstance(cards, list) or any(c not in CARDS for c in cards)
+            or len(cards) != len(set(cards))):
+        raise TaskError(f"{toml_path}: cards {cards!r} must be a list, each once, of: {', '.join(CARDS)}")
     task_text = _read(path / "task.md")
     if not task_text.strip():
         raise TaskError(f"{path / 'task.md'}: is empty")
@@ -217,7 +225,7 @@ def load_task(path: Path) -> Task:
     elif start.exists():
         raise TaskError(f"{path}: only a modification task has a start/ ({set_} task {ident})")
     return Task(ident, set_, title, main, tuple(processes), path, task_text, must, keeps,
-                start if set_ == "modification" else None, str(meta.get("origin", "")))
+                start if set_ == "modification" else None, str(meta.get("origin", "")), tuple(cards))
 
 
 def load_set(name: str, root: Path = TASKS_DIR) -> list[Task]:

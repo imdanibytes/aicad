@@ -31,7 +31,8 @@ RESULTS_FORMAT = 1
 BAR_FORMAT = 1
 ADOPTION_FORMAT = 1
 COUNTED = ("scored", FAILED)  # the states whose sessions are in every figure
-HEADLINE_SETS = ("held-out", "modification", "fresh")  # fresh counts once, as held-out (Decision 37)
+HEADLINE_SETS = ("held-out", "modification", "fresh", "m2e")  # fresh (Decision 37) and m2e count once, as held-out
+_ONCE_SETS = ("fresh", "m2e")  # the held-out sets after the first, each reported on its own when it has sessions
 MAX_TOKEN_RATIO = 1.5
 _EPS = 1e-9  # the rule's two thresholds are exact; floating point must not turn "exactly 1.5x" into a miss
 _BAR_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -123,7 +124,7 @@ def stack(combined: Adoption, singles: dict[str, Adoption], single_stats: dict[s
 # -- the worst tasks and the headline ---------------------------------------------------------------------
 
 def worst_tasks(sessions: list[dict], n: int = 6) -> list[str]:
-    """The `n` held-out, fresh or modification tasks that did worst (Decision 18): per task, the must-haves met
+    """The `n` held-out, fresh, m2e or modification tasks that did worst (Decision 18): per task, the must-haves met
     over the must-haves total, pooled over its attempts (a failed session meets none); ascending. Ties go to
     modification tasks, then to fewer successes, then to the task key."""
     pooled: dict[str, list] = {}
@@ -143,18 +144,21 @@ def worst_tasks(sessions: list[dict], n: int = 6) -> list[str]:
 
 
 def headline(sessions: list[dict]) -> dict:
-    """The spec §1 headline: `(S_h + S_f + 2 S_m) / (N_h + N_f + 2 N_m)` over held-out (h), fresh (f, Decision
-    37: counted once, as held-out) and modification (m) sessions, a failed one counting as a session that did
-    not succeed. Each set's count is reported on its own (`held_out`, `fresh`, `modification`)."""
+    """The spec §1 headline: `(S_h + S_f + S_e + 2 S_m) / (N_h + N_f + N_e + 2 N_m)` over held-out (h), fresh (f,
+    Decision 37), m2e (e, M2e's held-out set) and modification (m) sessions, fresh and m2e counted once, as
+    held-out; a failed session counts as one that did not succeed. Each set's count is reported on its own
+    (`held_out`, `fresh`, `m2e`, `modification`)."""
     counts = {}
     for name in HEADLINE_SETS:
         mine = [s for s in _counted(sessions) if s["set"] == name]
         counts[name] = {"successes": sum(1 for s in mine if s["success"]), "sessions": len(mine)}
-    held, fresh, mod = counts["held-out"], counts["fresh"], counts["modification"]
-    numerator = held["successes"] + fresh["successes"] + 2 * mod["successes"]
-    denominator = held["sessions"] + fresh["sessions"] + 2 * mod["sessions"]
+    once = [counts["held-out"]] + [counts[name] for name in _ONCE_SETS]
+    mod = counts["modification"]
+    numerator = sum(c["successes"] for c in once) + 2 * mod["successes"]
+    denominator = sum(c["sessions"] for c in once) + 2 * mod["sessions"]
     return {"rate": numerator / denominator if denominator else None, "numerator": numerator,
-            "denominator": denominator, "held_out": held, "fresh": fresh, "modification": mod}
+            "denominator": denominator, "held_out": counts["held-out"],
+            **{name: counts[name] for name in _ONCE_SETS}, "modification": mod}
 
 
 # -- noise (Decision 19) ----------------------------------------------------------------------------------
@@ -673,20 +677,18 @@ def report_text(results: dict, against: dict | None = None, *, found: dict | Non
 
     h = results["headline"]
     out += ["## Headline", ""]
-    fresh = h.get("fresh") or {"successes": 0, "sessions": 0}  # a results.json from before Decision 37 has none
+    # a results.json from before Decision 37 (or M2e) has no fresh (or m2e) count
+    once = [("held-out", h["held_out"])] + [(name, h[name]) for name in _ONCE_SETS
+                                            if (h.get(name) or {}).get("sessions")]
     if h["rate"] is None:
-        out += ["No held-out, fresh or modification session is scored yet."]
-    elif fresh["sessions"]:
-        out += [f"Success rate on held-out, fresh and modification sessions, modification counted twice: "
-                f"**{h['rate']:.0%}** (({h['held_out']['successes']} + {fresh['successes']} + 2 x "
-                f"{h['modification']['successes']}) / ({h['held_out']['sessions']} + {fresh['sessions']} + 2 x "
-                f"{h['modification']['sessions']})). A session succeeds when its gates pass, every must-have and "
-                f"keep is met and every applicable Check item holds."]
+        out += [f"No held-out, {', '.join(_ONCE_SETS)} or modification session is scored yet."]
     else:
-        out += [f"Success rate on held-out and modification sessions, modification counted twice: "
-                f"**{h['rate']:.0%}** (({h['held_out']['successes']} + 2 x {h['modification']['successes']}) / "
-                f"({h['held_out']['sessions']} + 2 x {h['modification']['sessions']})). A session succeeds when its "
-                f"gates pass, every must-have and keep is met and every applicable Check item holds."]
+        mod = h["modification"]
+        out += [f"Success rate on {', '.join(name for name, _ in once)} and modification sessions, modification "
+                f"counted twice: **{h['rate']:.0%}** (({' + '.join(str(c['successes']) for _, c in once)} + 2 x "
+                f"{mod['successes']}) / ({' + '.join(str(c['sessions']) for _, c in once)} + 2 x "
+                f"{mod['sessions']})). A session succeeds when its gates pass, every must-have and keep is met and "
+                f"every applicable Check item holds."]
     out += ["", "## Agreement", ""] + _agreement_lines(results) + [""]
 
     out += ["## Tasks", "",

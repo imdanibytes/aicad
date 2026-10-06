@@ -92,6 +92,7 @@ class Plate(Part):
     seatless = False
     deeper = 0 * mm
     magnets = False
+    centres = None  # the sockets' places, by default the spec's unit_centres()
 
     def build(self):
         spec = self.spec
@@ -106,7 +107,7 @@ class Plate(Part):
         if self.deeper > 0 * mm:  # the socket carried on straight down below its depth, into the floor
             profile = [(profile[0][0] - self.deeper, profile[0][1])] + profile
         self.levels = Datum.offsets(self.origin, [h for h, _ in profile])
-        for k, c in enumerate(spec.unit_centres()):
+        for k, c in enumerate(self.centres or spec.unit_centres()):
             setattr(self, f"socket_{k}", Loft([s.on(self.levels[i], offset=c) for i, (_, s) in enumerate(profile)],
                                               ruled=True, cut=True))
         if self.magnets:
@@ -176,6 +177,89 @@ def test_a_bin_and_a_baseplate_turned_in_an_assembly_pass():
     result = build(Drawer())
     checks = [c for c in result.checks if c.name.startswith("gridfinity ")]
     assert len(checks) == 5 and all(c.passed for c in checks), [c.message for c in checks if not c.passed]
+
+
+# --- padded baseplates (a drawer insert) ---------------------------------------------------------------------------
+
+PADDED = gridfinity.baseplate(2, 2, pad=(10 * mm, 0 * mm, 5 * mm, 3 * mm))
+
+
+@pytest.mark.parametrize("spec, floor", [
+    (PADDED, 0 * mm), (PADDED, 2.4 * mm), (gridfinity.baseplate(3, 2, pad=6.5 * mm), 0 * mm),
+    (gridfinity.baseplate(1, 1, pad=(0 * mm, 12 * mm, 0 * mm, 0 * mm)), 0 * mm),
+], ids=str)
+def test_a_padded_baseplate_passes_every_rule(spec, floor):
+    # the drawer insert gridfinity-rebuilt's "fit to drawer" makes: the grid with solid padding cast into its edges
+    result = made(Plate, spec=spec, floor=floor)
+    checks = rules_of(result)
+    assert list(checks) == PLATE_RULES
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert result.ok
+    assert checks["grid"].measured == f"{max(spec.width, spec.depth)} x {min(spec.width, spec.depth)}"
+
+
+def test_a_padded_baseplate_turned_in_an_assembly_passes():
+    square = gridfinity.baseplate(2, 1, pad=(0 * mm, 0 * mm, 0 * mm, 42 * mm))  # 84mm square: any quarter turn
+
+    class Drawer(Assembly):
+        def build(self):
+            self.a = type("P", (Plate,), {"spec": PADDED})().at(0 * mm, 0 * mm, 0 * mm, turn=180 * deg)
+            self.b = type("P", (Plate,), {"spec": PADDED})().at(200 * mm, 0 * mm, 0 * mm, turn=33 * deg)
+            self.c = type("P", (Plate,), {"spec": square})().at(400 * mm, 0 * mm, 0 * mm, turn=90 * deg)
+            self.d = type("P", (Plate,), {"spec": square})().at(600 * mm, 0 * mm, 0 * mm, turn=-90 * deg)
+
+    result = build(Drawer())
+    checks = [c for c in result.checks if c.name.startswith("gridfinity ")]
+    assert len(checks) == 8 and all(c.passed for c in checks), [c.message for c in checks if not c.passed]
+
+
+def test_a_padded_plate_with_its_sockets_centred_on_the_plate_fails_sockets():
+    # the sockets on the plate's middle, not where the padding puts the grid: 5mm off along u, 1mm along v
+    unpadded = gridfinity.baseplate(2, 2).unit_centres()
+    check = assert_fails_alone(made(Plate, spec=PADDED, centres=unpadded), "sockets", spec=PADDED)
+    assert check.measured == ("the sockets are centred on the plate, not on the grid its padding places (left 10mm, "
+                              "right 0mm, front 5mm, back 3mm): draw them at spec.unit_centres()")
+
+
+def test_a_padded_plate_with_one_socket_off_the_grid_fails_sockets():
+    centres = PADDED.unit_centres()
+    centres[3] = (centres[3][0] + 1 * mm, centres[3][1])
+    check = assert_fails_alone(made(Plate, spec=PADDED, centres=centres), "sockets", spec=PADDED)
+    assert check.measured.startswith("unit (2, 2) at ")
+
+
+def test_a_padded_plate_following_the_unpadded_spec_fails_grid_and_says_so():
+    class Unstated(Plate):  # drawn padded, following baseplate(2, 2)
+        spec = PADDED
+
+        def follows(self, spec, **roles):
+            return super().follows(gridfinity.baseplate(2, 2), **roles)
+
+    result = build(Unstated())  # the sockets fail too: unpadded, the grid is read on the plate's middle
+    assert failed(result) == ["grid", "sockets"]
+    check = rules_of(result)["grid"]
+    assert check.measured == ("94mm x 92mm: 10mm x 8mm over the units: padded? state it, baseplate(2, 2, pad=(left, "
+                              "right, front, back))")
+
+
+def test_the_padding_values_and_helpers():
+    assert (PADDED.width, PADDED.depth) == (94 * mm, 92 * mm)
+    assert (PADDED.pad_left, PADDED.pad_right, PADDED.pad_front, PADDED.pad_back) == (10 * mm, 0 * mm, 5 * mm, 3 * mm)
+    assert PADDED.pad_left.source is gridfinity.REBUILT_PAD and PADDED.pad_left.source.kind == "maker"
+    # the grid's middle is (10 - 0) / 2 along u and (5 - 3) / 2 along v from the plate's
+    assert [(x.value, y.value) for x, y in PADDED.unit_centres()] == [(-16, -20), (-16, 22), (26, -20), (26, 22)]
+    assert (PADDED.magnet_points()[0][0].value, PADDED.magnet_points()[0][1].value) == (-29, -33)
+    assert str(PADDED) == "gridfinity baseplate 2 x 2, padding 10, 0, 5, 3mm (left, right, front, back)"
+    assert str(gridfinity.baseplate(3, 2, pad=6.5 * mm)) == "gridfinity baseplate 3 x 2, padding 6.5mm"
+    assert gridfinity.baseplate(2, 2, pad=0 * mm) == gridfinity.baseplate(2, 2)
+    assert str(gridfinity.baseplate(2, 2, pad=[0 * mm] * 4)) == "gridfinity baseplate 2 x 2"
+
+
+@pytest.mark.parametrize("pad", [-1 * mm, (1 * mm, 2 * mm), 5, (1 * mm, 1 * mm, 1 * mm, 1 * deg), "5mm"])
+def test_a_padding_the_card_cannot_take_is_refused(pad):
+    with pytest.raises(CardError) as info:
+        gridfinity.baseplate(2, 2, pad=pad)
+    assert info.value.code == "unknown-spec" and "pad=(left, right, front, back)" in info.value.message
 
 
 # --- each rule broken alone ------------------------------------------------------------------------------------------
@@ -318,6 +402,7 @@ def test_the_rule_and_convention_text_is_the_specs_values():
             assert f"{spec.lip_top} at 45deg, {spec.lip_mid} upright and {spec.lip_low} at 45deg ({spec.lip_h} tall, " \
                    f"{spec.lip_inset} in)" in lip
         else:
+            assert "plus its padding" in text["grid"] and "where its padding places it" in text["sockets"]
             assert (f"{spec.socket_top} at 45deg, {spec.socket_mid} upright and {spec.socket_low} at 45deg "
                     f"({spec.socket_h}), then straight down {spec.seat} more, so a foot bottoms {spec.socket_depth} "
                     f"down; its corners rounded {spec.corner} at the top, {spec.corner_mid} on the upright and "
@@ -348,7 +433,8 @@ def test_aicad_card_gridfinity_shows_the_specs_values_rules_and_conventions(caps
     assert main(["card", "gridfinity"]) == 0
     out = capsys.readouterr().out
     for line in ("spec bin(units_x: int = 1, units_y: int = 1, units_z: int = 3, lip: bool = True) -> GridfinityBin",
-                 "spec baseplate(units_x: int = 1, units_y: int = 1) -> GridfinityBaseplate",
+                 "spec baseplate(units_x: int = 1, units_y: int = 1, pad: tuple | aicad.core.units.Quantity | None = "
+                 "None) -> GridfinityBaseplate",
                  "  follow: self.follows(gridfinity.bin(...), footprint=<face>)",
                  "  follow: self.follows(gridfinity.baseplate(...), footprint=<face>)",
                  "  example gridfinity bin 1 x 1 x 3u", "  example gridfinity baseplate 3 x 2",

@@ -23,6 +23,8 @@ standard), and the card has no `PUBLIC_ONLY`.
 | `REBUILT_LIP` | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/wall.scad` | `stacking_lip_height()`: the lip's 45° tip filleted 0.6mm (`STACKING_LIP_FILLET_RADIUS`, standard.scad) stands 3.55mm above the wall (0.6 / tan 22.5° = 1.45mm down the outside face, the arc's top 0.6mm above its centre) (fix round 1) | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/wall.scad | 2026-10-06 |
 | (corroboration) | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/standard.scad` | `GRID_DIMENSIONS_MM`, `BASE_PROFILE`, `BASE_TOP_RADIUS`, `BASE_TOP_DIMENSIONS`, `BASE_HEIGHT`, `STACKING_LIP_LINE`, `MAGNET_HOLE_RADIUS`, `MAGNET_HOLE_DEPTH`, `HOLE_DISTANCE_FROM_BOTTOM_EDGE` ("Based on https://gridfinity.xyz/specification/") | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/standard.scad | 2026-10-06 |
 | (corroboration) | gridfinity-unofficial, *Unofficial Gridfinity Specification* | "The Block": 41.5mm square; magnets 6mm x 2mm; its two profile diagrams (bin 41.5 x 41.5, 3.75 corner, 4.75 tall; baseplate 42 x 42, 8.0 corner, 5mm) | maker | https://github.com/gridfinity-unofficial/specification | 2026-10-06 |
+| `REBUILT_PAD` | kennetek et al., *gridfinity-rebuilt-openscad*, `gridfinity-rebuilt-baseplate.scad` (card gaps B4) | "Fit to Drawer": `distancex`/`distancey` (the drawer's size), `fitx`/`fity` (-1 to 1, where the extra space goes); `gridfinityBaseplate()`'s `min_size_mm` ("Extra space is filled with solid material"), `padding_mm = size_mm - grid_size_mm` split between -X/+X and -Y/+Y by `fit_offset`, the outer corners (padding included) rounded | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/gridfinity-rebuilt-baseplate.scad (raw source read; docs/baseplates.md gives the parameters) | 2026-10-06 |
+| (corroboration of `REBUILT_PAD`) | ostat, *Gridfinity Extended OpenSCAD*, `gridfinity_baseplate.scad` | `outer_Width`/`outer_Depth` (grid units or mm), `position_grid_in_outer_x/_y` near, center or far: `outerPadding = totalOuterSize - gf_size`, its share before the grid by the position | maker | https://github.com/ostat/gridfinity_extended_openscad/blob/main/gridfinity_baseplate.scad | 2026-10-06 |
 | `GRID_PLAY` | the 0.25mm offset between a foot and its socket (willtree8's enlarged baseplate and stacking lip; Stu142's 41.5mm bin in a 42mm socket) | — | typical | — | 2026-10-06 |
 
 Also tried: Printables' "Gridfinity Specification" (417152) and Zack Freedman's model pages on Printables and Thangs
@@ -108,3 +110,38 @@ corners") and the willtree8 drawing.
   radius's band at about ±0.34mm (0.1 / (1 − 1/√2)) about the profile's; the seat is probed on its sides only.
 - **Conventions:** the stacking lip's profile (and its thin top, checked with `min_wall(t, on=)`); magnets optional;
   printing on the feet or the underside with no supports.
+
+## Card gaps (M2e follow-up, 2026-10-06)
+
+### B4: a padded baseplate
+
+The cards-arm pilot's drawer-insert agent cast solid padding into a baseplate's edges, the conventional way to fit a
+drawer, and the `grid` rule refused it (the plate is units x 42mm exactly). It moved the padding into separate strips,
+eight printed pieces instead of four: the card shaped the design away from the convention.
+
+**The convention.** Both reference generators pad a baseplate to a drawer with solid material in the plate itself:
+- gridfinity-rebuilt-openscad's "Fit to Drawer" (`REBUILT_PAD`): the plate is at least `distancex` x `distancey`,
+  the grid of whole units inside it, the extra space "filled with solid material" and split between the two sides of
+  each axis by `fitx`/`fity` (-1 all on the negative side, 0 even, 1 all on the positive), the outer corners rounded
+  with the padding;
+- Gridfinity Extended's `outer_Width`/`outer_Depth` with `position_grid_in_outer` near, center or far.
+
+**The card.** `baseplate(units_x, units_y, pad=...)`: `pad` one length all round, or `(left, right, front, back)`,
+left along -u (rebuilt's -X), front along -v (-Y); lengths of at least 0, anything else `unknown-spec`. The spec
+holds `pad_left`, `pad_right`, `pad_front`, `pad_back` (sourced to `REBUILT_PAD`: the author's lengths, the convention
+rebuilt's), and `width`/`depth` become the units plus the padding (`REBUILT_PAD` when padded, `STU_PLATE_WIDTH`
+otherwise). An unpadded `baseplate(3, 2)` is unchanged.
+- `grid`: the outline is the units plus the stated padding, within 0.1mm. An unpadded spec on a plate larger than its
+  units says so: "10mm x 8mm over the units: padded? state it, baseplate(2, 2, pad=(left, right, front, back))".
+- `sockets`: the grid's middle lies `((left - right) / 2, (front - back) / 2)` from the plate's (its bounding box's
+  middle, which no socket moves). The footprint's axes have no sign, so for a padded plate the frame is made
+  right-handed (u, v and the footprint's inward normal, as the plate is drawn) and the grid read each way the plate
+  may lie: as drawn and half a turn round, and a quarter turn each way too when the plate is square. It passes when
+  one way holds. When none does, a plate whose sockets sit on its middle (the padding ignored) is named as such;
+  otherwise the fault of the way with the fewest units at fault.
+- Helpers: `unit_centres()` (so `magnet_points()`) places the grid where the padding puts it; `outline()` is the
+  padded plate about its middle, corners `PLATE_CORNER` as rebuilt rounds them.
+
+Tested: plates padded unevenly, evenly and on one side pass, open or floored, as drawn and turned (half a turn, 33deg,
+a square one a quarter turn each way); sockets centred on a padded plate fail `sockets` naming the padding; one socket
+1mm off fails `sockets` at that unit; padding of a negative length, two lengths, a bare number or an angle is refused.

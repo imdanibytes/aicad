@@ -4,9 +4,12 @@ as the community's drawings dimension them). Two spec constructors, each its own
 - `bin(units_x, units_y, units_z, lip=True)`: a bin `units_x` x `units_y` grid units of 42mm, less 0.5mm overall,
   `units_z` height units of 7mm from the bottom of its feet to the top of its wall, the 4.4mm stacking lip above
   (`lip=False`: a bin with none); one foot per unit with the standard's stepped, rounded profile;
-- `baseplate(units_x, units_y)`: a baseplate exactly `units_x` x `units_y` units of 42mm, one socket per unit that
-  takes a bin's foot: the foot's profile 0.25mm larger, 4.65mm deep, then straight down 0.35mm more, so a foot
-  bottoms 5mm below the top (a floor, if any, at least that deep).
+- `baseplate(units_x, units_y, pad=0 * mm)`: a baseplate exactly `units_x` x `units_y` units of 42mm, one socket per
+  unit that takes a bin's foot: the foot's profile 0.25mm larger, 4.65mm deep, then straight down 0.35mm more, so a
+  foot bottoms 5mm below the top (a floor, if any, at least that deep). `pad` casts solid padding into the plate's
+  edges to fit a drawer, as gridfinity-rebuilt's and Gridfinity Extended's generators do: one length all round, or
+  `(left, right, front, back)` (left along -u, front along -v). The plate is then the units plus the padding, and
+  `unit_centres()`, `magnet_points()` and `outline()` place the grid in it.
 
     from aicad.cards import gridfinity
     spec = gridfinity.bin(2, 1, 3, lip=False)
@@ -36,7 +39,9 @@ gridfinity-rebuilt's filleted 3.55mm to the sharp profile's 4.4mm above them. Th
 body (`Measure.in_body`), unit by unit on the 42mm grid in the footprint's own axes (`Measure.extent_axes`): at three
 levels of the profile, material must be just inside each foot's profile and none just outside it (for a socket, the
 other way round), on its four sides and its four rounded corners, so a foot of the wrong size, a square corner or one
-foot under several units each fail (a socket's seat is probed on its sides too). A corner's radius passes within
+foot under several units each fail (a socket's seat is probed on its sides too). A padded baseplate's grid lies where
+its stated padding puts it, read either way round (a plate turned half a turn; a quarter turn too when it is square),
+since nothing in the outline tells its left from its right. A corner's radius passes within
 about 0.34mm of the profile's (a probe 0.1mm off the arc, along each axis, is 0.1 / (1 - 1/sqrt(2)) of radius).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -47,7 +52,7 @@ from typing import ClassVar
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
 from aicad.cards._core import plain
-from aicad.cards._geometry import add, dot, mm_text, scale, xyz
+from aicad.cards._geometry import add, cross, dot, mm_text, scale, xyz
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
 
@@ -56,7 +61,8 @@ register_card(Card(
     title="Gridfinity bins and baseplates (Zack Freedman's 42mm storage grid)",
     summary="The 42mm grid and 7mm height units: a bin 0.5mm under its units each way, units x 7mm from the bottom "
             "of its feet to the top of its wall and a 4.4mm stacking lip above; the foot's profile (0.8mm at 45deg, "
-            "1.8mm upright, 2.15mm at 45deg) and corner radii; the baseplate's sockets; magnets 6 x 2mm, optional.",
+            "1.8mm upright, 2.15mm at 45deg) and corner radii; the baseplate's sockets, padded to fit a drawer if need be; "
+            "magnets 6 x 2mm, optional.",
     keywords=("Gridfinity", "gridfinity bin", "gridfinity baseplate", "baseplate", "42mm grid", "stacking lip"),
     specs=("bin", "baseplate"),
     module="aicad.cards.gridfinity",
@@ -89,6 +95,11 @@ _REBUILT = "https://github.com/kennetek/gridfinity-rebuilt-openscad"
 REBUILT_PLATE = Source("gridfinity-rebuilt-openscad", "src/core/gridfinity-baseplate.scad: BASEPLATE_HEIGHT = 5, the "
                        "socket's profile plus its clearance height, 'as required by spec'", "maker", url=_REBUILT,
                        note="willtree8's '~5mm' and the unofficial specification's 5mm baseplate agree")
+REBUILT_PAD = Source("gridfinity-rebuilt-openscad", "gridfinity-rebuilt-baseplate.scad: Fit to Drawer, distancex/"
+                     "distancey and fitx/fity; gridfinityBaseplate's min_size_mm, 'extra space is filled with solid "
+                     "material', its padding split between the sides by fit_offset", "maker", url=_REBUILT,
+                     note="Gridfinity Extended (ostat/gridfinity_extended_openscad, gridfinity_baseplate.scad) does "
+                          "the same with outer_Width/outer_Depth and position_grid_in_outer near, center or far")
 REBUILT_LIP = Source("gridfinity-rebuilt-openscad", "src/core/wall.scad: stacking_lip_height(), the lip's top "
                      "filleted 0.6mm (standard.scad: STACKING_LIP_FILLET_RADIUS)", "maker", url=_REBUILT,
                      note="the sharp lip's 45deg tip filleted 0.6mm stands 3.55mm above the wall")
@@ -205,6 +216,14 @@ class _Frame:
         p = add(add(scale(self.u, self.mid[0] + x), scale(self.v, self.mid[1] + y)), scale(self.up, self.base + h))
         return tuple(Quantity(c, "length") for c in p)
 
+    def turned(self, quarters: int) -> "_Frame":
+        """The same frame turned `quarters` quarter turns about `up` (u to v), its middle kept: a plate as it may lie."""
+        u, v, mid, sizes = self.u, self.v, self.mid, self.sizes
+        for _ in range(quarters % 4):
+            # (u, v) -> (v, -u): a quarter turn, still right-handed; the middle's coordinates follow
+            u, v, mid, sizes = v, scale(u, -1.0), (mid[1], -mid[0]), (sizes[1], sizes[0])
+        return _Frame(self.up, u, v, mid, self.base, self.lo, self.hi, sizes)
+
 
 def _frame(m, spec) -> _Frame:
     up = scale(m.normal("footprint"), -1.0)
@@ -215,26 +234,36 @@ def _frame(m, spec) -> _Frame:
     w, d = spec.width.value, spec.depth.value
     if abs(sa - d) + abs(sb - w) < abs(sa - w) + abs(sb - d):  # units_x lies along b
         a, b, (a0, a1), (b0, b1), sa, sb = b, a, (b0, b1), (a0, a1), sb, sa
+    if spec._shift() != (0.0, 0.0) and dot(cross(up, a), b) < 0:
+        # a padded plate's grid is off its middle: read it right-handed (u, v, up), as drawn, so only a turn about up
+        # is left open (an unpadded grid is symmetric, its frame left as found)
+        b, (b0, b1) = scale(b, -1.0), (-b1, -b0)
     base = dot(xyz(m.center("footprint")), up)
     return _Frame(up, a, b, ((a0 + a1) / 2, (b0 + b1) / 2), base, lo, hi, (sa, sb))
 
 
-def _units(spec):
-    """`((i, j), (x, y))` for each unit: its place on the grid (from 1) and its middle about the part's (mm)."""
+def _units(spec, shift: tuple[float, float] | None = None):
+    """`((i, j), (x, y))` for each unit: its place on the grid (from 1) and its middle about the part's (mm), the grid
+    moved `shift` from the part's middle (by default where the spec's padding puts it)."""
     g = spec.grid.value
+    sx, sy = spec._shift() if shift is None else shift
     for i in range(spec.units_x):
         for j in range(spec.units_y):
-            yield (i + 1, j + 1), ((i - (spec.units_x - 1) / 2) * g, (j - (spec.units_y - 1) / 2) * g)
+            yield (i + 1, j + 1), ((i - (spec.units_x - 1) / 2) * g + sx, (j - (spec.units_y - 1) / 2) * g + sy)
 
 
-def _probe(m, frame: _Frame, spec, half: float, inset_at, levels, solid_inside: bool, what: str) -> str | None:
+def _probe(m, frame: _Frame, spec, half: float, inset_at, levels, solid_inside: bool, what: str,
+           shift: tuple[float, float] | None = None, only: tuple[int, int] | None = None) -> str | None:
     """Probe each unit's profile in the body: `inset_at(level)` is the profile's inset from the unit's half-size
     `half` at each of `levels` (heights above the footprint, given as `(height, segment)`); just inside the profile
     the body is solid when `solid_inside` (a foot) or empty (a socket), just outside it the other way round, on the
-    four sides and, at the corner segments, round the four corners. The first fault, as text, or None."""
+    four sides and, at the corner segments, round the four corners; every unit, or `only` that one. The first fault,
+    as text, or None."""
     tol = spec.grid_tol.value
     corner = spec.corner.value
-    for (i, j), (x, y) in _units(spec):
+    for (i, j), (x, y) in _units(spec, shift):
+        if only is not None and (i, j) != only:
+            continue
         for h, segment, depth in levels:
             s = half - inset_at(depth)
             r = corner - inset_at(depth)
@@ -340,16 +369,23 @@ def height_rule(m, spec):
 
 # --- rules: a baseplate ------------------------------------------------------------------------------------------
 
-@rule("grid", f"the baseplate, seen square to its footprint, is its units of {GRID} each way, with no gap, within "
-      f"{GRID_TOL}", source=STU_PLATE_WIDTH, needs=("footprint",))
+@rule("grid", f"the baseplate, seen square to its footprint, is its units of {GRID} each way, with no gap, plus its "
+      f"padding, if any (pad=, solid in its edges), within {GRID_TOL}", source=STU_PLATE_WIDTH, needs=("footprint",))
 def grid_plate(m, spec):
     ok, (a, b), big, small = _outline(m, spec)
-    want = (f"{mm_text(big)} x {mm_text(small)} ({spec.units_x} x {spec.units_y} units of {spec.grid}), within "
+    padded = f" and the padding, {spec.padding_text}" if spec.padded else ""
+    want = (f"{mm_text(big)} x {mm_text(small)} ({spec.units_x} x {spec.units_y} units of {spec.grid}{padded}), within "
             f"{spec.grid_tol}")
-    return Outcome(ok, f"{mm_text(a)} x {mm_text(b)}", want)
+    measured = f"{mm_text(a)} x {mm_text(b)}"
+    tol = spec.grid_tol.value
+    if not ok and not spec.padded and a >= big - tol and b >= small - tol and (a > big + tol or b > small + tol):
+        measured += (f": {mm_text(a - big)} x {mm_text(b - small)} over the units: padded? state it, "
+                     f"baseplate({spec.units_x}, {spec.units_y}, pad=(left, right, front, back))")
+    return Outcome(ok, measured, want)
 
 
-@rule("sockets", f"one socket in each unit on the {GRID} grid, its wall from the top: {SOCKET_TOP} at 45deg, "
+@rule("sockets", f"one socket in each unit on the {GRID} grid, the grid where its padding places it, if any, its wall "
+      f"from the top: {SOCKET_TOP} at 45deg, "
       f"{SOCKET_MID} upright and {SOCKET_LOW} at 45deg ({SOCKET_H}), then straight down {SEAT} more, so a foot "
       f"bottoms {SOCKET_DEPTH} down; its corners rounded {PLATE_CORNER} at the top, {SOCKET_CORNER_MID} on the "
       f"upright and {SOCKET_CORNER_LOW} at the bottom, within {GRID_TOL}; a floor, if any, at least {SOCKET_DEPTH} "
@@ -376,16 +412,47 @@ def sockets(m, spec):
     segments = ((0.0, top), (top, mid), (top + mid, low), (top + mid + low, seat))
     levels = [(tall - d, k, d) for k, d in enumerate(start + length * _LEVELS[min(k, 2)]
                                                      for k, (start, length) in enumerate(segments))]
-    floored = 0
-    for (i, j), (x, y) in _units(spec):  # the floor first: one too high is the cause, whatever the seat probes find
-        if tall > need + tol and m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - need + tol)):
-            centre = _point_text(frame.point(x, y, 0.0))
-            return Outcome(False, f"unit ({i}, {j}) at {centre}: its floor stands above {spec.socket_depth} down, "
-                           f"holding the bins up (a floor at the profile's {spec.socket_h} leaves no seat)", want)
-        floored += m.in_body("footprint", frame.point(x, y + _FLOOR_PROBE, tall - need - tol))
-    fault = _probe(m, frame, spec, spec.grid.value / 2, _socket_inset, levels, False, "down the socket")
-    if fault:
-        return Outcome(False, fault, want)
+
+    def check(f: _Frame, shift=None, every: bool = False) -> tuple[list[str], int]:
+        """The faults of the sockets read in frame `f` (the grid moved `shift`), the first only unless `every` (then
+        each unit's first), and how many have a floor."""
+        faults, floored = [], 0
+        for (i, j), (x, y) in _units(spec, shift):  # the floor first: one too high is the cause, whatever the seats
+            if tall > need + tol and m.in_body("footprint", f.point(x, y + _FLOOR_PROBE, tall - need + tol)):
+                centre = _point_text(f.point(x, y, 0.0))
+                faults.append(f"unit ({i}, {j}) at {centre}: its floor stands above {spec.socket_depth} down, holding "
+                              f"the bins up (a floor at the profile's {spec.socket_h} leaves no seat)")
+                if not every:
+                    return faults, 0
+            floored += m.in_body("footprint", f.point(x, y + _FLOOR_PROBE, tall - need - tol))
+        if faults:
+            return faults, floored
+        units = [unit for unit, _ in _units(spec, shift)] if every else [None]
+        for unit in units:
+            fault = _probe(m, f, spec, spec.grid.value / 2, _socket_inset, levels, False, "down the socket", shift,
+                           only=unit)
+            faults += [fault] if fault else []
+        return faults, floored
+
+    # a padded grid lies where the padding puts it, but no outline tells the plate's left from its right: read it
+    # each way the plate may lie (half a turn; a quarter turn too when the plate is square), and when none holds,
+    # name the fault of the way that comes nearest (the fewest units at fault)
+    frames = [frame]
+    if spec.padded:
+        frames.append(frame.turned(2))
+        if abs(frame.sizes[0] - frame.sizes[1]) <= tol:
+            frames += [frame.turned(1), frame.turned(3)]
+    results = [check(f) for f in frames]
+    passed = [r for r in results if not r[0]]
+    if not passed:
+        if not spec.padded:
+            return Outcome(False, results[0][0][0], want)
+        if not check(frame, (0.0, 0.0))[0]:
+            return Outcome(False, f"the sockets are centred on the plate, not on the grid its padding places "
+                           f"({spec.padding_text}): draw them at spec.unit_centres()", want)
+        nearest = min((check(f, every=True)[0] for f in frames), key=len)
+        return Outcome(False, nearest[0], want)
+    floored = passed[0][1]
     n = spec.units_x * spec.units_y
     if floored == n:
         return Outcome(True, f"{n} sockets, each on its profile, on a floor {mm_text(tall - need)} thick", want)
@@ -433,12 +500,17 @@ class _Grid(Spec):
     magnet_depth: Sourced
     magnet_square: Sourced
 
+    def _shift(self) -> tuple[float, float]:
+        """Where the grid's middle lies from the part's (mm): (0, 0) but on a padded baseplate."""
+        return 0.0, 0.0
+
     def outline(self) -> Sketch:
         """The outline, `width` along u and `depth` along v about the middle, its corners rounded `corner`."""
         return _rounded(plain(self.width), plain(self.depth), plain(self.corner))
 
     def unit_centres(self) -> list[tuple[Quantity, Quantity]]:
         """Each unit's middle about the part's, `units_x` along u: where each foot or socket goes (`offset=`)."""
+        # on a padded baseplate the grid lies off the plate's middle, where the padding puts it
         return [(x * mm, y * mm) for _, (x, y) in _units(self)]
 
     def magnet_points(self) -> list[tuple[Quantity, Quantity]]:
@@ -511,10 +583,11 @@ class GridfinityBin(_Grid):
 
 @dataclass(frozen=True)
 class GridfinityBaseplate(_Grid):
-    """A Gridfinity baseplate: `units_x` x `units_y` units of `grid` exactly, `corner` corners; one socket per unit,
-    from the top `socket_top` at 45deg, `socket_mid` upright and `socket_low` at 45deg (`socket_h` deep), then
-    straight down the `seat` to `socket_depth`, where a foot's bottom lies; its corners `corner` to `corner_low`.
-    `socket_profile()` gives a socket's sections for a ruled `Loft` cut."""
+    """A Gridfinity baseplate: `units_x` x `units_y` units of `grid` exactly, plus solid padding `pad_left` (along -u),
+    `pad_right`, `pad_front` (along -v) and `pad_back` in its edges (`width` x `depth` in all), `corner` corners; one
+    socket per unit, from the top `socket_top` at 45deg, `socket_mid` upright and `socket_low` at 45deg (`socket_h`
+    deep), then straight down the `seat` to `socket_depth`, where a foot's bottom lies; its corners `corner` to
+    `corner_low`. `socket_profile()` gives a socket's sections for a ruled `Loft` cut."""
 
     roles: ClassVar[tuple[Role, ...]] = (
         Role("footprint", "face", "the baseplate's underside, the face it lies on"),
@@ -532,6 +605,24 @@ class GridfinityBaseplate(_Grid):
     corner_mid: Sourced
     corner_low: Sourced
     screw_hole: Sourced
+    pad_left: Sourced
+    pad_right: Sourced
+    pad_front: Sourced
+    pad_back: Sourced
+
+    @property
+    def padded(self) -> bool:
+        """Whether the plate has any padding."""
+        return any(p.value > 0 for p in (self.pad_left, self.pad_right, self.pad_front, self.pad_back))
+
+    @property
+    def padding_text(self) -> str:
+        """The padding in words, for a rule's expected value."""
+        return (f"left {self.pad_left}, right {self.pad_right}, front {self.pad_front}, back {self.pad_back}")
+
+    def _shift(self) -> tuple[float, float]:
+        """The grid's middle from the plate's (mm): half the left padding less the right, the front less the back."""
+        return ((self.pad_left.value - self.pad_right.value) / 2, (self.pad_front.value - self.pad_back.value) / 2)
 
     def socket_profile(self, floor: Quantity = 0 * mm) -> list[tuple[Quantity, Sketch]]:
         """One socket's cut, bottom up: `(height above the plate's underside, its rounded section about the unit's
@@ -592,18 +683,40 @@ def bin(units_x: int = 1, units_y: int = 1, units_z: int = 3, lip: bool = True) 
                          lip_low=LIP_LOW, lip_inset=LIP_INSET)
 
 
-def baseplate(units_x: int = 1, units_y: int = 1) -> GridfinityBaseplate:
-    """A Gridfinity baseplate of `units_x` x `units_y` grid units (42mm, no gap), one socket per unit."""
-    ux, uy = _count(units_x), _count(units_y)
-    if None in (ux, uy):
-        raise CardError(f"gridfinity.baseplate({units_x!r}, {units_y!r}): a baseplate is whole grid units each way, "
-                        "each at least 1, e.g. baseplate(3, 2)", code="unknown-spec")
-    return GridfinityBaseplate(f"baseplate {ux} x {uy}", **_common(ux, uy), width=sourced(ux * GRID, STU_PLATE_WIDTH),
-                               depth=sourced(uy * GRID, STU_PLATE_WIDTH), corner=PLATE_CORNER, socket_top=SOCKET_TOP,
+def _pads(pad) -> tuple[float, float, float, float] | None:
+    """`pad` as four lengths in mm, (left, right, front, back): one length all round, or four; else None."""
+    items = tuple(pad) if isinstance(pad, (tuple, list)) else (pad,) * 4
+    if len(items) != 4 or not all(isinstance(p, Quantity) and p.dim == "length" and p.value >= 0 for p in items):
+        return None
+    return tuple(round(p.value, 9) + 0.0 for p in items)
+
+
+def _mm(x: float) -> str:
+    return f"{x:g}"
+
+
+def baseplate(units_x: int = 1, units_y: int = 1, pad: tuple | Quantity | None = None) -> GridfinityBaseplate:
+    """A Gridfinity baseplate of `units_x` x `units_y` grid units (42mm, no gap), one socket per unit, with `pad` of
+    solid padding in its edges to fit a drawer: one length all round, or (left, right, front, back)."""
+    ux, uy, pads = _count(units_x), _count(units_y), _pads(0 * mm if pad is None else pad)
+    if None in (ux, uy) or pads is None:
+        raise CardError(f"gridfinity.baseplate({units_x!r}, {units_y!r}, pad={pad!r}): a baseplate is whole grid units "
+                        "each way, each at least 1, e.g. baseplate(3, 2); its padding a length of at least 0 all round "
+                        "(pad=5 * mm) or pad=(left, right, front, back), four lengths", code="unknown-spec")
+    label = f"baseplate {ux} x {uy}"
+    if any(pads):
+        label += (f", padding {_mm(pads[0])}mm" if len(set(pads)) == 1 else
+                  f", padding {', '.join(map(_mm, pads))}mm (left, right, front, back)")
+    left, right, front, back = (sourced(p * mm, REBUILT_PAD) for p in pads)
+    width = sourced(_sum(ux * GRID, left, right), STU_PLATE_WIDTH if not any(pads) else REBUILT_PAD)
+    depth = sourced(_sum(uy * GRID, front, back), STU_PLATE_WIDTH if not any(pads) else REBUILT_PAD)
+    return GridfinityBaseplate(label, **_common(ux, uy), width=width, depth=depth, corner=PLATE_CORNER,
+                               pad_left=left, pad_right=right, pad_front=front, pad_back=back, socket_top=SOCKET_TOP,
                                socket_mid=SOCKET_MID, socket_low=SOCKET_LOW, socket_h=SOCKET_H, seat=SEAT,
                                socket_depth=SOCKET_DEPTH,
                                socket_inset=SOCKET_INSET, corner_mid=SOCKET_CORNER_MID,
                                corner_low=SOCKET_CORNER_LOW, screw_hole=PLATE_SCREW_HOLE)
 
 
-EXAMPLES = (bin(1, 1, 3), bin(2, 1, 6), bin(2, 2, 3, lip=False), baseplate(1, 1), baseplate(3, 2))
+EXAMPLES = (bin(1, 1, 3), bin(2, 1, 6), bin(2, 2, 3, lip=False), baseplate(1, 1), baseplate(3, 2),
+            baseplate(4, 3, pad=(10 * mm, 10 * mm, 4 * mm, 0 * mm)))

@@ -172,10 +172,13 @@ def fit_rectangle(points: Sequence[Vec], width: float, height: float, tolerance:
                   ) -> RectangleFit | None:
     """`points` fitted to a `width` x `height` rectangle (mm), in any orientation, or None when they lie on no
     rectangle (`rectangle_corners`). The corners are compared with the nominal corners; every other point with the
-    allowed places `extra_places(w, h)` gives (`(along w, along h)` from the centre, for the nominal sizes as the
-    pattern lies: `w` runs along `u`, which may be the asked `width` or `height`, so the callable must answer for
-    either way round, as `vesa.MisE._extra_places` does) and the corners: within `tolerance` it is on that place
-    (`worst`), beyond it a `stray`."""
+    corners and the allowed places `extra_places(width, height)` gives, each `(along width, along height)` from the
+    centre in the orientation asked: within `tolerance` it is on that place (`worst`), beyond it a `stray`.
+
+    The fit owns the orientation: when the pattern lies turned (the asked `width` along `v`), it maps each extra
+    place `(x, y)` to `(y, x)` along `(u, v)` itself, so the callable never sees how the holes lie. A rectangle has
+    no handedness, though: the signs of `u` and `v` are the fit's own, so a place is matched up to the rectangle's
+    mirror symmetry, and a one-sided place (`(0, +h/2)` alone) may be checked against the opposite side."""
     corners = rectangle_corners(points)
     if corners is None:
         return None
@@ -191,16 +194,15 @@ def fit_rectangle(points: Sequence[Vec], width: float, height: float, tolerance:
     v = scale(across, 1 / norm(across))
     lu = (norm(sub(k1, k0)) + norm(sub(k2, k3))) / 2
     lv = (norm(sub(k3, k0)) + norm(sub(k2, k1))) / 2
-    w, h, sides = width, height, (lu, lv)
-    if abs(lu - h) + abs(lv - w) < abs(lu - w) + abs(lv - h):
-        w, h, sides = h, w, (lv, lu)  # the pattern lies turned: the asked width runs along v
+    turned = abs(lu - height) + abs(lv - width) < abs(lu - width) + abs(lv - height)  # the asked width along v
+    w, h, sides = (height, width, (lv, lu)) if turned else (width, height, (lu, lv))
     worst = 0.0
     for k in corners:
         d = sub(k, c)
         place = add(c, add(scale(u, math.copysign(w / 2, dot(d, u))), scale(v, math.copysign(h / 2, dot(d, v)))))
         worst = max(worst, norm(sub(k, place)))
-    nominal = [(x * w / 2, y * h / 2) for x in (-1, 1) for y in (-1, 1)] + list(extra_places(w, h) if extra_places
-                                                                               else ())
+    extra = [(y, x) if turned else (x, y) for x, y in (extra_places(width, height) if extra_places else ())]
+    nominal = [(x * w / 2, y * h / 2) for x in (-1, 1) for y in (-1, 1)] + extra
     places = [add(c, add(scale(u, x), scale(v, y))) for x, y in nominal]
     stray = []  # two holes on one place would overlap, which the kernel refuses
     for p in points:

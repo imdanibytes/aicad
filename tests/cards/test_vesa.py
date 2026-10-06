@@ -211,6 +211,22 @@ def test_the_monitors_flat_area_is_not_the_pads_limit():
     assert "pad-size" in failed(build(Flat()))
 
 
+def test_holes_on_no_rectangle_fail_every_rule_measured_from_the_pattern():
+    # three holes: no rectangle, so no pattern, no centre and no envelope. A check that measured nothing proves
+    # nothing: pad-size fails too, naming why, rather than passing on the extent alone
+    class Three(Bracket):
+        def places(self):
+            return self.spec.pattern()[:3]
+
+    result = build(Three())
+    assert failed(result) == ["pattern", "centred", "pad-size"]
+    checks = rules_of(result)
+    assert checks["pad-size"].measured == ("115mm x 115mm, but the 3 holes lie on no rectangle: no envelope to check "
+                                           "the pad against")
+    assert checks["centred"].measured == "3 holes, no rectangle to centre"
+    assert checks["pattern"].measured == "3 holes, not on a rectangle"
+
+
 def test_a_sharp_cornered_pad_fails_pad_size():
     class Sharp(Bracket):
         def outline(self):

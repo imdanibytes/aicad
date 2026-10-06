@@ -120,9 +120,31 @@ def test_off_places_are_measured_as_worst_or_stray():
     assert fit.worst == pytest.approx(0, abs=1e-9) and fit.stray == pytest.approx((math.hypot(50, 20),))
     nudged = rect(400, 200, [(0.2, 100)])  # on its 100mm-step place within the tolerance
 
-    def steps(w, h):  # as the pattern lies: w along u, which may be either side, so both sides' steps
-        return ([(-w / 2 + 100 * i, y) for i in range(1, round(w / 100)) for y in (-h / 2, h / 2)]
-                + [(x, -h / 2 + 100 * i) for i in range(1, round(h / 100)) for x in (-w / 2, w / 2)])
+    def steps(w, h):  # the 100mm steps along the two width edges only, in the orientation asked
+        return [(-w / 2 + 100 * i, y) for i in range(1, round(w / 100)) for y in (-h / 2, h / 2)]
 
-    fit = fit_rectangle(nudged, 400, 200, 0.5, steps)
-    assert fit.stray == () and fit.worst == pytest.approx(0.2)
+    for points in (nudged, placed(nudged), [(y, x, z) for x, y, z in nudged]):  # as asked, placed, lying turned
+        fit = fit_rectangle(points, 400, 200, 0.5, steps)
+        assert fit.stray == () and fit.worst == pytest.approx(0.2)
+
+
+def test_the_fit_maps_the_places_of_a_turned_pattern_itself():
+    # asked 200 wide x 100 high with one extra place, the middle of the +height side; the holes lie turned, 200 high.
+    # The callback is asked in the orientation given and the fit maps (x, y) to (y, x): the place lands on the middle
+    # of a 200mm side (x = +-50). Unmapped it would land on a 100mm side's middle (y = +-100), 111.8mm from both.
+    asked = []
+
+    def one_side(w, h):
+        asked.append((w, h))
+        return [(0.0, h / 2)]
+
+    turned = set()
+    for degrees in (0, 30, 90, 120, 200):  # the hull's first edge, and so u, falls on either side across these
+        fit = fit_rectangle(placed(rect(100, 200, [(50, 0), (-50, 0)]), degrees=degrees), 200, 100, 0.25, one_side)
+        assert asked[-1] == (200, 100)
+        assert fit.sides == pytest.approx((200, 100))
+        turned.add(fit.w == pytest.approx(100))
+        # one hole is on the place; a rectangle has no handedness, so which one is the fit's sign of u: the other
+        # is the mirror place, the 100mm across
+        assert fit.worst == pytest.approx(0, abs=1e-9) and fit.stray == pytest.approx((100.0,)), degrees
+    assert turned == {True, False}  # both paths taken

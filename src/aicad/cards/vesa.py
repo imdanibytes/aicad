@@ -184,7 +184,8 @@ centred = rule("centred", f"the pattern is centred on the pad, within {CENTRING}
 @rule("pad-size", f"the pad lies within the pattern plus {PAD_MARGIN} all round, its corners rounded at least "
       f"{PAD_CORNER}", source=W_NOTES, needs=("pad", "holes"))
 def pad_size(m, spec):
-    """The extent first; then the envelope's straight sides, where material past one is the pad reaching beyond the
+    """The extent first; then the holes' rectangle, failing when they lie on none (the envelope is measured from
+    it); then the envelope's straight sides, where material past one is the pad reaching beyond the
     pattern plus `pad_margin` (a full-size pad off centre); then the envelope's rounded corners."""
     a, b = (q.value for q in m.extent("pad"))
     big, small = sorted((spec.pad_w.value, spec.pad_h.value), reverse=True)
@@ -193,9 +194,11 @@ def pad_size(m, spec):
             f"all round), corners R >= {spec.pad_corner}")
     if a > big + 1e-9 or b > small + 1e-9:
         return Outcome(False, size, want)
-    fit = _fit(_holes(m), spec)
-    if fit is None:  # no pattern to measure the envelope from: `pattern` fails
-        return Outcome(True, size, want)
+    points = _holes(m)
+    fit = _fit(points, spec)
+    if fit is None:  # no envelope to measure against: a check that measured nothing proves nothing, so it fails
+        return Outcome(False, f"{size}, but the {len(points)} holes lie on no rectangle: no envelope to check the "
+                       "pad against", want)
     n, on_pad = m.normal("pad"), xyz(m.center("pad"))
 
     def on_the_pad(x: float, y: float) -> bool:
@@ -308,7 +311,8 @@ class VesaMount(Spec):
         return n == self.count
 
     def _extra_places(self, w: float, h: float) -> list[tuple[float, float]]:
-        """The holes besides the corners, `(along w, along h)` from the centre (mm)."""
+        """The holes besides the corners, `(along width, along height)` from the centre (mm), for this spec's own
+        `w` = `width` and `h` = `height`: `fit_rectangle` maps them when the holes lie turned."""
         return []
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:
@@ -399,6 +403,7 @@ class MisE(_CentreMount):
     family: ClassVar[str] = "rectangle"
 
     def _extra_places(self, w, h):
+        """The middle of each long side: `MIS_E(100, 200)` is the spec itself turned, its long sides its height."""
         return [(0.0, -h / 2), (0.0, h / 2)] if w >= h else [(-w / 2, 0.0), (w / 2, 0.0)]
 
 
@@ -433,6 +438,7 @@ class MisF(VesaMount):
         return n >= 4
 
     def _extra_places(self, w, h):
+        """Every `step` along each edge, between the corners."""
         step = self.step.value
         along_w = [(-w / 2 + step * i, y) for i in range(1, round(w / step)) for y in (-h / 2, h / 2)]
         along_h = [(x, -h / 2 + step * i) for i in range(1, round(h / step)) for x in (-w / 2, w / 2)]

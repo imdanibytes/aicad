@@ -201,7 +201,7 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 | `trace` | The calls read and the lines that were not records (`evals.trace.read_trace`). |
 | `cards_applicable` | The task's `task.toml` `cards` (M2e): the cards that apply; `[]` for an uncarded task. |
 | `cards_followed` | The cards the final gated build's tree follows (`gates.json`'s `build.follows`), sorted. |
-| `follows_failed_last` | The card rules (checks with code `follows-rule`) failing in the final gated build (`build.follows_checks`). |
+| `follows_failed_last` | The card rules (as `build.follows_checks` names them: `follows-rule`, or a rule that raised) failing in the final gated build. |
 | `follows_failed_seen` | The card rules seen failing in the trace, in every record that carries checks (each command that builds, and `test`), each once, in the order first seen. A failed check is a card rule's when its `checks.codes` entry is `follows-rule`, or, for a rule that raised (its error's code, `not-measurable` or `bad-card`, or none), when its name is one of the final build's card rules or starts with `"<spec>: "` for a spec the final build follows. |
 | `follows_fixed` | Those seen failing that pass in the final gated build (not those whose rule is gone from it). A card rule is named by its check name alone, `"<spec>: <rule>"`, not its part path, so a rule that failed in a part built alone is the same rule in its assembly; the same rule on two parts, or the same spec followed twice on one part, merges into one, which can only undercount fixes. A baseline's checkout has no cards, so all but `cards_applicable` are empty; a failed session has them null (it followed and fixed nothing). |
 

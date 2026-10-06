@@ -94,7 +94,8 @@ def build_gate(reply: dict | None, done: Completed | None = None) -> dict:
               for s in reply.get("skills", [])]
     return {"passed": errors == 0 and deprecated == 0, "errors": errors, "deprecated": deprecated,
             "checks": len(checks), "failed_checks": sum(1 for c in checks if c.get("status") != "pass"),
-            "skills": skills, "follows": _follows(reply.get("tree")), "follows_checks": _follows_checks(checks, reply.get("tree"))}
+            "skills": skills, "follows": _follows(reply.get("tree")),
+            "follows_checks": _follows_checks(checks, reply.get("tree"))}
 
 
 def tests_gate(reply: dict | None, done: Completed | None = None) -> dict:

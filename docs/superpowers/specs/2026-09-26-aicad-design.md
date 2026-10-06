@@ -1454,7 +1454,7 @@ The criteria (M2e spec §7):
   - gridfinity: two message refinements.
   - Dimensionless factors (EC5 kmod and gamma_M, 7D) are plain constants, because the units have no ratio quantity.
   - Machinery: a misshapen `follows()` call reads as `user-code-error`; a failed build's partial tree lacks `follows`; `points` needs its drilled face to survive.
-- **Friction** 151 is partly resolved (see the log) and 154 moves to M2f.
+- **Friction** 151: the standards it names are fixed by the cards; what is left of it (an unsourced-constant lint, uncarded parts) moves to M2f, as does 154.
 - **The direction set by the user** (2026-10-06): an agent designs a planetary gearbox without getting stuck. That is roadmap slice G1, Gears I.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).

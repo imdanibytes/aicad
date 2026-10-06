@@ -39,10 +39,11 @@ the holding piece, with `Measure.span`: the holding piece's face under the screw
 piece seated in a notch, rebate or housing measures true); the clearance holes must run through the carried piece to
 that face; the pilots' depth is their run into the holding piece, the carried piece's thickness the clearance holes'
 run from where the heads sit (a countersink's mouth, else the holes' top: a counterbore's floor), and the screw's
-reach its length less the run from there to the holding piece. The countersinks are the cones the clearance holes open into
-(`Measure.countersinks`), their mouths on the seat, no wider than the head plus the allowance and a little, each cone's
-included angle the screw's own head's (82deg for a US flat head, a screw by its gauge; 90deg for a metric one, a screw by
-its diameter; a `WoodScrew` of your own, its `head_angle`) within 2deg: an equal-distance `Chamfer` is a 90deg cone.
+reach its length less the run from there to the holding piece. The countersinks are the cones the clearance holes
+open into (`Measure.countersinks`), their mouths on the seat, no wider than the head plus the allowance and a little,
+each cone's included angle the screw's own head's (82deg for a US flat head, a screw by its gauge; 90deg for a metric
+one, a screw by its diameter; a `WoodScrew` of your own, its `head_angle`) within 2deg: an equal-distance `Chamfer` is a
+90deg cone.
 The allowance added to the clearance holes is the build's own (`[fits] clearance`, as `clearance()`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -65,9 +66,10 @@ register_card(Card(
     name="wood_screws",
     title="Wood screws (US gauges #6 to #12, ASME B18.6.1; ISO 1478's ST3.5 to ST5.5 threads): holes and embedment",
     summary="A wood screw through a carried piece into the piece that holds its point: the shank (clearance) hole, "
-            "the pilot for softwood and hardwood, the countersink at the head's angle (82deg US, 90deg metric), at least 7 shank diameters "
-            "into the holding piece (the Wood Handbook) with the tip inside it, and the withdrawal load; countersunk "
-            "flush on a carried object, a pilot in every hole near an end, nothing pulled from end grain.",
+            "the pilot for softwood and hardwood, the countersink at the head's angle (82deg US, 90deg metric), at "
+            "least 7 shank diameters into the holding piece (the Wood Handbook) with the tip inside it, and the "
+            "withdrawal load; countersunk flush on a carried object, a pilot in every hole near an end, nothing "
+            "pulled from end grain.",
     keywords=("wood screw", "wood screws", "woodscrew", "woodscrews", "#6 screw", "#8 screw", "#10 screw",
               "#12 screw", "No. 8 screw", "No. 10 screw", "pilot hole", "lead hole", "countersunk screw",
               "chipboard screw", "ASME B18.6.1", "ST4.2"),
@@ -121,9 +123,9 @@ TIP = Source("the screw inside its holding piece", "a tip through the far face s
 HEAD_BAND = Source("the countersunk heads' angle bands", "ASME B18.6.3 table 1, an 82deg flat head 80 to 82deg; "
                    "ISO 10642, a 90deg head 90 to 92deg (M20 and under)", "typical",
                    url="https://www.globalfastener.com/standards/detail_4972.html",
-                   note="ASME B18.6.1 (wood screws) gives 82deg as a maximum (Imperial Supplies' listings); ISO 10642's "
-                        "band from Fastener Insight's DIN 7991 / ISO 10642 comparison: either head's angle spans 2deg, "
-                        "so a cone within 2deg of the head's angle seats it on its cone, not its rim alone")
+                   note="ASME B18.6.1 (wood screws) gives 82deg as a maximum (Imperial Supplies' listings); ISO "
+                        "10642's band from Fastener Insight's DIN 7991 / ISO 10642 comparison: either head's angle "
+                        "spans 2deg, so a cone within 2deg of the head's angle seats it on its cone, not its rim alone")
 FLUSH = Source("woodworkers' guides on countersinking", "Woodcraft (Sam Allen), Guide to Sizes of Screws; Popular "
                "Woodworking (Shanesy, 2013), pilot holes, clearance holes and countersinks", "typical",
                note="flush or a little below: a cone 1mm over the head sinks an 82deg head 0.58mm, a 90deg one 0.5mm; "
@@ -366,10 +368,10 @@ NAMED = Convention("named", "The screws are named in the bill of materials (gaug
 @dataclass(frozen=True)
 class Screw(Spec):
     """A wood screw `name` (`#8`, or yours), gauge `gauge` (`d_given`: its diameter, when made from one), `length`
-    long, its `head` countersunk (`head_angle`, its countersink's cone within `angle_tol`; `head_d` across) or pan: `d` its major diameter and `root_d` its
-    thread's root; the clearance hole `shank` (up to `clear_margin` over, with the allowance), the countersink up to
-    `csk_margin` over the head, the pilot `pilot_softwood` to `pilot_hardwood`, at least `embed_min` into the holding
-    piece; withdrawal `withdrawal_coef` G^2 D L."""
+    long, its `head` countersunk (`head_angle`, its countersink's cone within `angle_tol`; `head_d` across) or pan:
+    `d` its major diameter and `root_d` its thread's root; the clearance hole `shank` (up to `clear_margin` over, with
+    the allowance), the countersink up to `csk_margin` over the head, the pilot `pilot_softwood` to `pilot_hardwood`,
+    at least `embed_min` into the holding piece; withdrawal `withdrawal_coef` G^2 D L."""
 
     card: ClassVar[str] = "wood_screws"
     roles: ClassVar[tuple[Role, ...]] = (

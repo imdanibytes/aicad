@@ -246,8 +246,8 @@ def _board_section(m, spec) -> Outcome:
     return Outcome(False, measured, want)
 
 
-_AXES = ("the board's three sizes along its own axes (square to its largest flat faces, square to the next largest set, "
-         "and along both)")
+_AXES = ("the board's three sizes along its own axes (square to its largest flat faces, square to the next largest "
+         "set, and along both)")
 _THIRD = "the third is its length, so a board laid flat or on edge, turned, or with angled ends (a brace) passes"
 
 

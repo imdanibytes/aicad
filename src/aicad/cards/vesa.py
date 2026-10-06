@@ -89,12 +89,12 @@ E1 = Source("aicad 1e research, the VESA bracket reference", "must-have m4-screw
             note="evals/tasks/fresh/vesa_bracket/reference.md, from FDMI's 7.4mm beyond a 2.6mm bracket")
 FULLER_TAP = Source("Fuller Fasteners, Recommended Tapping Drill Size", "ISO metric coarse: M4 x 0.7, 3.3mm", "maker",
                     url="https://fullerfasteners.com/tech/recommended-tapping-drill-size/",
-                    note="ISO 2306's drill for the coarse M4; Engineers Edge's ISO metric tapping drills (80% engagement) "
-                         "and Bolt Depot's metric tap chart give the same")
+                    note="ISO 2306's drill for the coarse M4; Engineers Edge's ISO metric tapping drills (80% "
+                         "engagement) and Bolt Depot's metric tap chart give the same")
 OPTIMAS = Source("Optimas, ISO Metric Thread Dimensions", "coarse thread, M4 x 0.7: the female thread's minor diameter "
                  "D1 3.242mm", "maker", url="https://optimas.com/technical-resources/metric-thread-dimensions/",
-                 note="D1 = D - 1.0825P (ISO 724), the least a 6H minor diameter may be; RoyMech's tolerance tables the "
-                      "same")
+                 note="D1 = D - 1.0825P (ISO 724), the least a 6H minor diameter may be; RoyMech's tolerance tables "
+                      "the same")
 ADAPTERS = Source("VESA adapter plates", "Ergomart's 75/100 adaptor plate; the display's side tapped, the bracket's "
                   "side clear", "typical", url="https://www.ergomart.com/components-guide/vesa-adaptors",
                   note="aicad's reading of FDMI for an adapter: each side follows its own part of the standard")
@@ -375,8 +375,8 @@ ADAPTER = Convention("adapter", "An adapter between two patterns follows both: t
                      "display's interface (holes=\"tapped\"); the first side's screw heads sit below the face the "
                      "mount bears on (counterbored or countersunk), so nothing stands in its flat area.", ADAPTERS)
 TAPPED_SCREWS = Convention("tapped-screws", f"The mount's screws are named: {M4} x {M4_SCREW_LENGTH} through the "
-                           f"standard's {PLATE} bracket, or the bracket's thickness plus at most the holes' thread; the "
-                           f"holes tapped {M4} (6H) after the {M4_TAP} drill.", FULLER_TAP)
+                           f"standard's {PLATE} bracket, or the bracket's thickness plus at most the holes' thread; "
+                           f"the holes tapped {M4} (6H) after the {M4_TAP} drill.", FULLER_TAP)
 STRIPS = Convention("strips", f"A Part F bracket is two strips on the left and right (or top and bottom) rows of "
                     f"holes, each at most {F_STRIP} wide, bearing on the display's mounting area (at least "
                     f"{F_CONTACT} wide) with at least {F_GRIP} of grip round each {M6} hole.", W_F)

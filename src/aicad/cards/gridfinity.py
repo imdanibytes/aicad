@@ -61,8 +61,8 @@ register_card(Card(
     title="Gridfinity bins and baseplates (Zack Freedman's 42mm storage grid)",
     summary="The 42mm grid and 7mm height units: a bin 0.5mm under its units each way, units x 7mm from the bottom "
             "of its feet to the top of its wall and a 4.4mm stacking lip above; the foot's profile (0.8mm at 45deg, "
-            "1.8mm upright, 2.15mm at 45deg) and corner radii; the baseplate's sockets, padded to fit a drawer if need be; "
-            "magnets 6 x 2mm, optional.",
+            "1.8mm upright, 2.15mm at 45deg) and corner radii; the baseplate's sockets, padded to fit a drawer if need "
+            "be; magnets 6 x 2mm, optional.",
     keywords=("Gridfinity", "gridfinity bin", "gridfinity baseplate", "baseplate", "42mm grid", "stacking lip"),
     specs=("bin", "baseplate"),
     module="aicad.cards.gridfinity",
@@ -217,7 +217,8 @@ class _Frame:
         return tuple(Quantity(c, "length") for c in p)
 
     def turned(self, quarters: int) -> "_Frame":
-        """The same frame turned `quarters` quarter turns about `up` (u to v), its middle kept: a plate as it may lie."""
+        """The same frame turned `quarters` quarter turns about `up` (u to v), its middle kept: a plate as it may
+        lie."""
         u, v, mid, sizes = self.u, self.v, self.mid, self.sizes
         for _ in range(quarters % 4):
             # (u, v) -> (v, -u): a quarter turn, still right-handed; the middle's coordinates follow

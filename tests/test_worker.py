@@ -493,6 +493,7 @@ def test_a_signal_while_evaluating_keeps_the_kernel_crash_wording():
     ("record", "box", "running build() of box"),
     ("lint", "box", "linting box"),
     ("checks", "box.lid", "running checks() of box.lid"),
+    ("cards", "box.lid", "running the card rules of box.lid"),
     (None, None, "loading parts/box.py"),
 ])
 def test_crash_exit_and_timeout_messages_name_the_stage(stage, part, activity):

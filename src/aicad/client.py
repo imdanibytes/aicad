@@ -458,7 +458,8 @@ def _where(progress: dict | None, target: str) -> str:
 def _activity(progress: dict | None, target: str) -> tuple[str, str]:
     """`(stage, what the worker was doing)` from its last progress line:
     `("evaluate", "evaluating box.round")`, `("checks", "running checks() of
-    box")`; `("load", "loading <target>")` before any progress. Progress
+    box")`, `("cards", "running the card rules of box")` (its `follows()`
+    rules, M2e); `("load", "loading <target>")` before any progress. Progress
     without a stage (older workers) reads as evaluating."""
     if not progress:
         return "load", f"loading {target}"
@@ -470,6 +471,8 @@ def _activity(progress: dict | None, target: str) -> tuple[str, str]:
         return stage, f"linting {part}"
     if stage == "checks":
         return stage, f"running checks() of {part}"
+    if stage == "cards":
+        return stage, f"running the card rules of {part}"
     if stage == "act":
         return stage, f"running {progress.get('action')} on {part}"
     return "evaluate", f"evaluating {_where(progress, target)}"

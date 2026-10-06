@@ -10,8 +10,10 @@ what each measurement means) on the bound role's path (`str()` of what `follows(
 A rule's result is a `CheckResult` named `"<card> <label>: <rule sentence>"`, on the path of the part that called
 `follows()`, sourced at that call, with code `follows-rule` whether it passed or failed. A failed rule's message is
 `<rule sentence>: measured <m>, expected <e> (<rule source>)`. A rule whose optional role is unbound is skipped. A rule
-that raises an `AicadError` (`not-measurable`, say) fails with that error's code and message, and the other rules
-still run. Any other exception raised in the card's rule (a card is data-like code, and its bug is not the build's)
+that raises an `AicadError` (`not-measurable`, say) fails with that error's code and `<rule sentence>: <its message>`,
+`(<rule source>)` added when the card's own code raised it (not the measuring) or it is `bad-card`, and the other rules
+still run. A role the spec does not have, asked of `KernelMeasure` (a misspelt or non-string role) or named in a rule's
+`needs`, is the card's bug: `bad-card`, that rule only. Any other exception raised in the card's rule (a card is data-like code, and its bug is not the build's)
 fails that rule with `bad-card`: `<rule sentence>: the card's rule raised <type>: <text> (<rule source>)`. One raised
 in measuring (`aicad.kernel`, an aicad bug) goes to `on_error`, as `run_checks` does."""
 import math
@@ -90,8 +92,17 @@ class KernelMeasure:
 
     # roles
 
+    def _role(self, role) -> str:
+        """`role`, when it is one of the spec's role names; else the card's own bug, `bad-card` (a misspelt role must
+        never read as the user's missing binding, nor `bound()` as a silent False)."""
+        names = [r.name for r in self.follows.spec.roles]
+        if not isinstance(role, str) or role not in names:
+            raise CardError(f"{self.follows.spec}: the card's rule asks for role {role!r}, which the spec does "
+                            f"not have (roles: {', '.join(names)})", code="bad-card")
+        return role
+
     def bound(self, role: str) -> bool:
-        return role in self.follows.roles
+        return self._role(role) in self.follows.roles
 
     def kind(self, role: str) -> str:
         """What `role` was bound to (M2e Task 8), as `follows()` judged it: `"face"` (a face ref or a face port),
@@ -108,7 +119,7 @@ class KernelMeasure:
         return "face"  # a face ref or a face port: what follows() lets through
 
     def path(self, role: str) -> str:
-        if role not in self.follows.roles:
+        if not self.bound(role):
             raise not_measurable(f"{self.follows.spec}: role '{role}' is not bound, so it cannot be measured")
         return str(self.follows.roles[role])
 
@@ -425,7 +436,7 @@ class KernelMeasure:
         """`(the Holes feature, its instance indices)` a role is bound to (a `Holes`, one instance of a pattern
         of them, or a hole-pattern port of either; `[None]` for an unpatterned one), or None when it is no hole
         pattern."""
-        value = self.follows.roles[role] if role in self.follows.roles else None
+        value = self.follows.roles[role] if self.bound(role) else None
         if isinstance(value, Port):
             value = value.ref  # a hole-pattern port: its Holes
         if isinstance(value, FeatureInstance) and isinstance(value.feature, Holes):
@@ -649,10 +660,18 @@ def run_follows(built: Built, profile: Profile, on_error: OnError = aicad_errors
     for node in _walk(built):
         records = node.part.follows_records
         if records:
-            _stage("checks", node.part)
+            _stage("cards", node.part)
         for record in records:
             measure = KernelMeasure(built, profile, record)
+            names = [r.name for r in record.spec.roles]
             for rule in record.spec.rules:
+                unknown = [name for name in rule.needs if name not in names]
+                if unknown:  # the card's bug: a typo in `needs` must not skip the rule for ever
+                    message = (f"{rule.text}: the rule needs role {unknown[0]!r}, which the spec does not have "
+                               f"(roles: {', '.join(names)}) ({rule.source})")
+                    results.append(CheckResult(f"{record.spec}: {rule.text}", node.part.path, FAIL, message,
+                                               source=record.source, code="bad-card"))
+                    continue
                 if any(name not in record.roles for name in rule.needs):
                     continue  # an optional role left unbound: the rule does not apply
                 results.append(_run_rule(node.part.path, record, rule, measure, on_error))
@@ -679,7 +698,12 @@ def _run_rule(path: str, record: Follows, rule, measure: KernelMeasure, on_error
             raise CardError(f"rule {rule.id!r} of {spec.card} returned {_text(outcome)}, not an Outcome",
                             code="bad-card")
     except AicadError as err:
-        return CheckResult(name, path, FAIL, _own_message(err, path), source=record.source, code=err.code)
+        # the rule's sentence first; its source too when the card's own code raised it (a unit mismatch in the rule)
+        # or the card is at fault (`bad-card`), not when measuring refused (`not-measurable` from the kernel)
+        message = f"{rule.text}: {_own_message(err, path)}"
+        if err.code == "bad-card" or not _from_the_kernel(err):
+            message += f" ({rule.source})"
+        return CheckResult(name, path, FAIL, message, source=record.source, code=err.code)
     except Exception as err:
         if not _from_the_kernel(err):  # the card's own bug: this rule fails, the others still run
             message = f"{rule.text}: the card's rule raised {type(err).__name__}: {err} ({rule.source})"

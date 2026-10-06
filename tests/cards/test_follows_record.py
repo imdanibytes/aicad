@@ -345,7 +345,7 @@ def test_bad_follows_is_a_stopping_code_the_spec_lists():
 def test_a_follows_record_is_hashable_with_identity_semantics():
     [a] = Plate().follows_records
     [b] = Plate().follows_records
-    assert hash(a) == hash(a) and {a: 1}[a] == 1
+    assert hash(a) == object.__hash__(a) and {a: 1}[a] == 1  # hashed by identity, not by its fields
     assert a != b and len({a, b}) == 2
 
 

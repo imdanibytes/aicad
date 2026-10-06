@@ -44,8 +44,8 @@ _overrides: ContextVar[object | None] = ContextVar("overrides", default=None)
 
 # A progress hook (or None): `on_stage(stage, part)` is called as `part`
 # starts to record (`"record"`, once per part: not again when a nested
-# record returns to its parent), as the tree is linted (`"lint"`, the root) and before each
-# part's `checks()` (`"checks"`). With `aicad.kernel.evaluate`'s `on_part`
+# record returns to its parent), as the tree is linted (`"lint"`, the root), before each
+# part's `checks()` (`"checks"`) and before its `follows()` records' card rules (`"cards"`, M2e). With `aicad.kernel.evaluate`'s `on_part`
 # and `on_feature` (the `"evaluate"` stage), the build worker reports them so
 # a crash or timeout can say what was running (spec §5.6).
 on_stage: ContextVar[Callable[[str, "Part"], None] | None] = ContextVar("on_stage", default=None)

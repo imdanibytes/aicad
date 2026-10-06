@@ -62,8 +62,13 @@ class PlateSpec(Spec):
 
     @property
     def half_pitch(self) -> Sourced:
-        """Half the pitch: a Sourced value, so not a helper."""
+        """Half the pitch, a Sourced value of its own."""
         return sourced(self.pitch / 2, TOY_PATTERN)
+
+    @property
+    def limit(self) -> Sourced:
+        """The pad's limit, `pad_max` by another name."""
+        return self.pad_max
 
     def _hidden(self) -> None:
         """Private: not a helper."""

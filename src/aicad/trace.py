@@ -109,7 +109,9 @@ def exit_code(command: str, result: dict | None, out: dict | None) -> int:
         return 0 if out.get("ok") else 1
     if command == "compare":
         return 0 if error is None else (2 if error.get("code") == "bad-request" else 1)
-    if command in ("catalog", "skill", "card"):
+    if command == "card":  # a name no card has is bad usage, as `aicad card` exits
+        return 0 if error is None else (2 if error.get("code") == "unknown-card" else 1)
+    if command in ("catalog", "skill"):
         return 1 if error else 0
     built = bool(result and result.get("ok"))
     if command == "build":

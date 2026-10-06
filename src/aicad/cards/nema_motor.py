@@ -166,7 +166,7 @@ def bolt_square(m, spec):
     if fit.stray:
         measured += f", {len(fit.stray)} more, up to {mm_text(fit.stray[0])} from any place"
     if len(points) != 4 or fit.stray or fit.worst > spec.position.value + 1e-9:
-        if len(points) == 4 and abs(lu - lv) < 1e-6 and abs(lu - spec.other_bolts.value) <= spec.position.value:
+        if len(points) == 4 and abs(lu - lv) < 1e-6 and abs(lu - spec._other_bolts.value) <= spec.position.value:
             measured += f": the NEMA {spec.other} square"
         return Outcome(False, measured, want)
     _, _, _, (p1, p2), (c1, c2) = _pilot(m)
@@ -227,7 +227,7 @@ class NemaFace(Spec):
         return 23 if self.size == 17 else 17
 
     @property
-    def other_bolts(self) -> Sourced:
+    def _other_bolts(self) -> Sourced:
         return BOLTS_23 if self.size == 17 else BOLTS_17
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:

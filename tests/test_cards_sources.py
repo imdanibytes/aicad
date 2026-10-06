@@ -15,6 +15,16 @@ def _examples():
             yield name, module, spec
 
 
+def test_every_card_module_loads():
+    # `card_index()` lists a module that does not import as broken and serves the others (M2e final review): here it
+    # must fail, so a broken card never ships
+    import aicad.cards._core as core
+
+    list(_loaded())
+    broken = {name: why for name, why in core.BROKEN.items() if name in core.CARD_MODULES}
+    assert not broken, broken
+
+
 def test_the_card_modules_that_exist_declare_examples():
     for name, module in _loaded():
         examples = getattr(module, "EXAMPLES", None)

@@ -490,13 +490,15 @@ def catalog_text(out: dict) -> list[str]:
 
 def card_index_text() -> str:
     """The cards' index (`aicad card`, `aicad://cards`): a line per card, its name, title and keywords, sorted by
-    name; no trailing newline. Raises a `CardError` for a card module that does not load."""
-    from aicad.cards import card_index
+    name, then a line per card module that does not import, `<name>  broken: aicad.cards.<name> does not load
+    (<why>)`, so the others still serve; no trailing newline."""
+    from aicad.cards import broken_modules, card_index
 
-    cards = card_index()
+    cards, broken = card_index(), broken_modules()
     lines = ["aicad cards: aicad card NAME prints one (MCP: aicad://cards/NAME)", ""]
-    lines += [f"{c.name}  {c.title}  keywords: {', '.join(c.keywords)}" for c in cards] or ["no cards yet"]
-    return "\n".join(lines)
+    lines += [f"{c.name}  {c.title}  keywords: {', '.join(c.keywords)}" for c in cards]
+    lines += [f"{name}  broken: aicad.cards.{name} does not load ({why})" for name, why in broken.items()]
+    return "\n".join(lines if cards or broken else [*lines, "no cards yet"])
 
 
 def _value_text(value: dict) -> str:

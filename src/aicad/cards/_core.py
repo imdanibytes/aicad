@@ -8,6 +8,7 @@ the kernel side implements."""
 import difflib
 import importlib
 import importlib.util
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields
 from typing import ClassVar, Protocol
@@ -180,6 +181,9 @@ class Card:
 
 
 CARDS: dict[str, Card] = {}
+# each card module of `CARD_MODULES` that does not import: its name and why (`<type>: <message>`), so the others still
+# serve (`card_index()` skips it, the index lists it as broken, `get_card()` of it is `bad-card`)
+BROKEN: dict[str, str] = {}
 
 
 def register_card(card: Card) -> Card:
@@ -190,22 +194,49 @@ def register_card(card: Card) -> Card:
 
 
 def loaded_modules() -> Iterator[tuple[str, object]]:
-    """Each module of `CARD_MODULES` that exists, imported: `(name, module)`."""
+    """Each module of `CARD_MODULES` that exists and imports: `(name, module)`. One that raises on import (a
+    `SyntaxError`, an `ImportError`, a `bad-card` value) is recorded in `BROKEN` once and skipped, never retried (a
+    second import would only meet its own card registered twice)."""
     for name in CARD_MODULES:
-        if importlib.util.find_spec(f"aicad.cards.{name}") is not None:
-            yield name, importlib.import_module(f"aicad.cards.{name}")
+        if name in BROKEN:
+            continue
+        try:
+            if importlib.util.find_spec(f"aicad.cards.{name}") is None:
+                continue
+            module = importlib.import_module(f"aicad.cards.{name}")
+        except Exception as err:  # builtin-ok: one broken card module must not take the others down
+            BROKEN[name] = f"{type(err).__name__}: {err}"
+            continue
+        yield name, module
 
 
 def card_index() -> list[Card]:
-    """Every card, sorted by name: imports each module of `CARD_MODULES` that exists."""
+    """Every card, sorted by name: imports each module of `CARD_MODULES` that exists, skipping one that does not
+    import (`BROKEN`, listed by `broken_modules()`)."""
     for _ in loaded_modules():
         pass
     return sorted(CARDS.values(), key=lambda c: c.name)
 
 
+def broken_modules() -> dict[str, str]:
+    """The card modules of `CARD_MODULES` that do not import, each with why, in `CARD_MODULES` order (after
+    `card_index()` has tried them)."""
+    card_index()
+    return {name: BROKEN[name] for name in CARD_MODULES if name in BROKEN}
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
 def find_cards(query: str) -> list[Card]:
-    """The cards whose name, title or a keyword contains `query` (case-insensitive)."""
-    q = query.lower()
+    """The cards whose name, title or a keyword contains `query` (case-insensitive). A query under 3 characters
+    matches whole words only (`6` is a word of "WD 6", not of "2x6" or "M6"), as the `card-available` hint does."""
+    q = query.strip().lower()
+    if len(q) < 3:
+        wanted = _words(q)
+        return [c for c in card_index() if wanted and set(wanted) <= {w for t in (c.name, c.title, *c.keywords)
+                                                                      for w in _words(t)}]
     return [c for c in card_index()
             if q in c.name.lower() or q in c.title.lower() or any(q in k.lower() for k in c.keywords)]
 
@@ -226,6 +257,8 @@ def get_card(name: str) -> Card:
     card_index()
     if name in CARDS:
         return CARDS[name]
+    if name in BROKEN:
+        raise CardError(f"card module aicad.cards.{name} does not load: {BROKEN[name]}", code="bad-card")
     known = f" The cards are: {', '.join(sorted(CARDS))}." if CARDS else ""
     raise CardError(f"no card named {name!r}{_did_you_mean(name)}.{known}", code="unknown-card")
 

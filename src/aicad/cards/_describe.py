@@ -4,8 +4,9 @@ examples, roles, rules and conventions (`card_data`, what `aicad card NAME --jso
 `card-available` hint).
 
 A spec's helpers (`spec_helpers`, M2e card gaps A1) are the public members of its spec classes that are not `Sourced`
-values: its methods (each with its signature and its docstring's first sentence), its properties, and its other
-fields and class attributes (each with its type). `Spec`'s own members (`values()`, `label`, `card`, `roles`,
+fields (those are its values): its methods (each with its signature and its docstring's first sentence), its
+properties (one giving a `Sourced` value as `pitch: Sourced (= width)`, naming the field it is another name for, M2e
+final review), and its other fields and class attributes (each with its type). `Spec`'s own members (`values()`, `label`, `card`, `roles`,
 `rules`, `conventions`), the dataclass machinery and anything starting with `_` are left out.
 
 Each spec constructor says which `Spec` class it makes: it is one, or its return annotation names one (`def
@@ -200,7 +201,7 @@ def _unwrap_classvar(hint):
 
 
 def _helper(cls: type, name: str, examples: list[Spec]) -> Helper | None:
-    """The helper `name` of the spec class `cls`, or None when it is a `Sourced` value."""
+    """The helper `name` of the spec class `cls`, or None when it is a `Sourced` field or class attribute."""
     hints = _hints(cls)
     owner = next((k.__name__ for k in cls.__mro__ if name in vars(k)), cls.__name__)
     static = inspect.getattr_static(cls, name, None)
@@ -209,16 +210,22 @@ def _helper(cls: type, name: str, examples: list[Spec]) -> Helper | None:
             hint = typing.get_type_hints(static.fget).get("return", inspect.Signature.empty)
         except Exception:  # builtin-ok: an annotation that does not resolve is shown as written
             hint = getattr(static.fget, "__annotations__", {}).get("return", inspect.Signature.empty)
-        if _is_sourced(hint):
-            return None
-        if hint is inspect.Signature.empty and examples:
+        value = None
+        if examples and (_is_sourced(hint) or hint is inspect.Signature.empty):
             try:
                 value = getattr(next(e for e in examples if isinstance(e, cls)), name)
             except Exception:  # builtin-ok: a property an example cannot give has no type to show
                 value = None
-            if isinstance(value, Sourced):
-                return None
-            hint = type(value) if value is not None else hint
+        if _is_sourced(hint) or isinstance(value, Sourced):
+            # a property giving a Sourced value (`MisD.pitch`): listed, naming the field it is another name for
+            example = next((e for e in examples if isinstance(e, cls)), None)
+            alias = None
+            if example is not None and isinstance(value, Sourced):
+                alias = next((k for k, v in example.values().items() if v is value), None)
+            shown = f"{name}: Sourced" + (f" (= {alias})" if alias else "")
+            return Helper(name, "property", shown, _summary(static), owner)
+        if hint is inspect.Signature.empty and value is not None:
+            hint = type(value)
         text = _type_text(hint)
         return Helper(name, "property", f"{name}: {text}" if text else name, _summary(static), owner)
     if isinstance(static, staticmethod):

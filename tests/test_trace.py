@@ -234,6 +234,10 @@ def test_exit_code_of_each_command():
     assert trace.exit_code("compare", None, {"error": {"code": "write-failed"}}) == 1
     assert trace.exit_code("catalog", bad, None) == 1  # a reply the worker never answered
     assert trace.exit_code("skill", None, None) == 0
+    # `aicad card`'s rule: a name no card has is bad usage (2), any other error 1
+    assert trace.exit_code("card", None, {"cards": []}) == 0
+    assert trace.exit_code("card", None, {"error": {"code": "unknown-card"}}) == 2
+    assert trace.exit_code("card", None, {"error": {"code": "bad-card"}}) == 1
 
 
 def test_source_hash(tmp_path):

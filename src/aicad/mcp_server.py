@@ -70,9 +70,11 @@ removed in M3): `aicad://guides`, the guide index (`aicad guide`,
 guide NAME`, `text/markdown`), from `aicad.guides`. The spec cards (M2e,
 `aicad.cards`, pure): `aicad://cards` is the index (`aicad card`,
 `text/plain`) and the template `aicad://cards/{name}` one card (`aicad card
-NAME`, `text/markdown`), the same text (`replies.card_index_text`,
-`card_text`); a name no card has is a not-found resource error naming the
-close matches, a card module that does not load a resource error. The prompts `design`
+NAME`, `text/plain`: indented text, not Markdown), the same text
+(`replies.card_index_text`, `card_text`); a name no card has is a
+not-found resource error naming the close matches; a card module that does
+not import is listed as broken in the index, the others still served, and
+reading it (or a card that cannot be described) is a resource error. The prompts `design`
 (`object`, and optionally `process` and `material`: read and follow the
 `designing-an-object` skill) and `review-structure` (`file`: review it
 against the Check items of the skills its build lists) are `aicad.prompts`.
@@ -804,9 +806,10 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(CARDS_URI, name="cards", mime_type="text/plain",
                     description="the spec cards (VESA, NEMA, ...): each one's name, title and keywords (the text "
                                 "of aicad card)")(_cards_index)
-    server.resource(CARD_TEMPLATE, name="card", mime_type="text/markdown",
-                    description="one spec card: its specs, their values with sources, roles, rules and "
-                                "conventions, and the follows() line (aicad card NAME)")(_card)
+    server.resource(CARD_TEMPLATE, name="card", mime_type="text/plain",
+                    description="one spec card: its specs, their helpers (signatures and what each gives), values "
+                                "with sources, roles, rules and conventions, and the follows() line (aicad card "
+                                "NAME)")(_card)
     server.resource(GUIDES_URI, name="guides", mime_type="text/plain",
                     description="the design guides: name, title, processes, materials and summary of each (the "
                                 "text of aicad guide). Deprecated: use aicad://skills")(index_text)

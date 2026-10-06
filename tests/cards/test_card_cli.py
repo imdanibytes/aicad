@@ -26,6 +26,8 @@ spec Plate(size: int = 100) -> PlateSpec
     screw: str
     corners(inset: float = 0.0) -> list[tuple[Quantity, Quantity]]  The four holes' centres about the pad's middle, for `Holes(at=)`.
     count: int  How many holes the pattern has.
+    half_pitch: Sourced  Half the pitch, a Sourced value of its own.
+    limit: Sourced (= pad_max)  The pad's limit, `pad_max` by another name.
   example toy T 100
     pitch = 100mm  (Toy standard, figure 2, the pattern)
     pad_max = 115mm  (Toy standard, table 1, the pad)
@@ -111,14 +113,17 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
     assert spec["rules"] == [{"id": "pad-size", "text": "the pad is at most its limit wide",
                               "source": "Toy standard, table 1, the pad", "needs": ["pad"]}]
     assert [c["id"] for c in spec["conventions"]] == ["stops", "face-down"]
-    # the spec's helpers (M2e card gaps A1): no Sourced value (`pitch`, the property `half_pitch`), no `_hidden`, no
-    # `values()` or Spec machinery
+    # the spec's helpers (M2e card gaps A1): no Sourced field (`pitch`, listed under the examples' values), no
+    # `_hidden`, no `values()` or Spec machinery; a property giving a Sourced value is listed, naming the field it is
+    # another name for (M2e final review: `MisD.pitch`, `spec.pad_max`)
     assert spec["helpers"] == [
         {"name": "size", "signature": "size: int", "doc": ""},
         {"name": "screw", "signature": "screw: str", "doc": ""},
         {"name": "corners", "signature": "corners(inset: float = 0.0) -> list[tuple[Quantity, Quantity]]",
          "doc": "The four holes' centres about the pad's middle, for `Holes(at=)`."},
         {"name": "count", "signature": "count: int", "doc": "How many holes the pattern has."},
+        {"name": "half_pitch", "signature": "half_pitch: Sourced", "doc": "Half the pitch, a Sourced value of its own."},
+        {"name": "limit", "signature": "limit: Sourced (= pad_max)", "doc": "The pad's limit, `pad_max` by another name."},
     ]
     assert spec["conventions"][0]["source"] == "Toyco plate drawing, sheet 1"
     assert rail == {
@@ -322,6 +327,59 @@ def test_aicad_catalog_names_the_matching_cards(toy, capsys):
     assert "cards:" not in out
 
 
+def test_a_short_query_matches_whole_words_only(toy_only):
+    from aicad.cards import find_cards
+
+    assert [c.name for c in find_cards("tp")] == ["toy"]  # a keyword, whole
+    assert find_cards("t") == [] and find_cards("oy") == []  # in "TOY", but no word of it
+    assert [c.name for c in find_cards("toy 1")] == ["toy"]  # 3 characters and more: any part of a word
+
+
+def test_a_bare_number_names_only_the_cards_that_have_it_as_a_word():
+    from aicad.cards import find_cards
+
+    # "6" is in "nema_wd6", "2x6", "M6" and "1/4-20 ... 3/8-16" too, but a word only of "WD 6" and "#6 screw"
+    assert [c.name for c in find_cards("6")] == ["nema_wd6", "wood_screws"]
+    assert [c.name for c in find_cards("#6")] == ["nema_wd6", "wood_screws"]
+
+
+BROKEN = 'raise RuntimeError("a card module with a bug")\n'
+
+
+def test_a_card_module_that_does_not_import_is_listed_as_broken_and_the_others_still_serve(more_cards, toy_only,
+                                                                                            capsys):
+    more_cards(broken=BROKEN)
+    code, out, err = cli(capsys, "card")
+    assert code == 0 and err == ""
+    assert out.splitlines()[2:] == [
+        "toy  Toy plates  keywords: TOY, TOY 100, TP, plate",
+        "broken  broken: aicad.cards.broken does not load (RuntimeError: a card module with a bug)"]
+    code, out, _ = cli(capsys, "card", "--json")
+    assert code == 0 and json.loads(out)["broken"] == [
+        {"name": "broken", "error": "RuntimeError: a card module with a bug"}]
+    code, out, err = cli(capsys, "card", "broken")
+    assert code == 1 and out == ""
+    assert err == ("aicad card: card module aicad.cards.broken does not load: RuntimeError: a card module with a "
+                   "bug\n")
+    code, out, _ = cli(capsys, "card", "toy")
+    assert code == 0 and out.startswith("toy: Toy plates\n")
+    code, out, _ = cli(capsys, "catalog", "toy")
+    assert code == 0 and out.splitlines()[-1] == "cards: toy (aicad card toy)"
+
+
+def test_a_broken_card_module_leaves_the_mcp_resources_serving(more_cards, toy_only, server):
+    from mcp.server.mcpserver.exceptions import ResourceError
+
+    more_cards(broken=BROKEN)
+    assert "broken: aicad.cards.broken does not load" in read(server, "aicad://cards").content
+    assert read(server, "aicad://cards/toy").content.startswith("toy: Toy plates")
+    import anyio
+
+    with pytest.raises(ResourceError) as info:
+        anyio.run(server.read_resource, "aicad://cards/broken")
+    assert "does not load: RuntimeError" in str(info.value)
+
+
 def test_the_card_command_is_traced_with_the_card_name(toy, capsys, monkeypatch, tmp_path):
     path = tmp_path / "trace.jsonl"
     monkeypatch.setenv("AICAD_TRACE", str(path))
@@ -361,11 +419,13 @@ def test_the_mcp_resources_serve_the_cli_text(toy, server, capsys):
         assert code == 0 and out == read(server, uri).content + "\n", argv
     assert read(server, "aicad://cards/toy").content == card_text(get_card("toy"))
     assert read(server, CARDS_URI).mime_type == "text/plain"
-    assert read(server, "aicad://cards/toy").mime_type == "text/markdown"
+    # a card is indented plain text, as the CLI prints it: a Markdown renderer would join its lines
+    assert read(server, "aicad://cards/toy").mime_type == "text/plain"
     resources = {str(r.uri): r for r in anyio.run(server.list_resources)}
     assert "aicad card" in resources[CARDS_URI].description
     templates = {t.uri_template: t for t in anyio.run(server.list_resource_templates)}
-    assert templates[CARD_TEMPLATE].mime_type == "text/markdown"
+    assert templates[CARD_TEMPLATE].mime_type == "text/plain"
+    assert "helpers" in templates[CARD_TEMPLATE].description
 
 
 def test_an_unknown_card_resource_is_not_found_naming_close_matches(toy, server):

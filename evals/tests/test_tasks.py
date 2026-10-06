@@ -1,4 +1,5 @@
 """Task folders: `task.toml`, `task.md`, `reference.md` (a grammar the harness parses), `start/`."""
+import ast
 import shutil
 from pathlib import Path
 
@@ -215,9 +216,14 @@ def test_a_task_with_no_cards_or_an_empty_list_has_none(tmp_path):
     assert load_task(TASK_ROOT / "held-out" / "plate").cards == ()
 
 
-def test_the_card_names_are_the_nine_of_m2e():
-    assert tasks.CARDS == ("vesa", "nema_wd6", "iso_1222", "arca", "cells", "wood_screws", "timber", "nema_motor",
-                           "gridfinity")
+def test_the_card_names_are_the_products_card_modules():
+    # read from the product's source, as `test_metrics` reads the skills' Check items: a card added to aicad (or
+    # renamed) must be added here, or a task naming it fails to load
+    source = Path(__file__).resolve().parents[2] / "src" / "aicad" / "cards" / "_core.py"
+    [card_modules] = [ast.literal_eval(node.value) for node in ast.parse(source.read_text(encoding="utf-8")).body
+                      if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets]
+                      == ["CARD_MODULES"]]
+    assert tasks.CARDS == card_modules
 
 
 @pytest.mark.parametrize("cards", [["vesa", "dovetail"], ["VESA"], "vesa", ["vesa", "vesa"], [1]],

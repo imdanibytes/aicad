@@ -194,7 +194,10 @@ def test_a_rule_that_raises_fails_with_its_code_and_the_others_still_run():
     assert not roundness.passed and roundness.code == "not-measurable"
     assert "no diameter" in roundness.message and "plate.base.top" in roundness.message
     assert not refusal.passed and refusal.code == "not-measurable"
-    assert refusal.message == "this card cannot read the pad"
+    # the card's own error carries the rule's sentence and source, as `bad-card` does; one raised in measuring (the
+    # roundness) carries the sentence alone
+    assert refusal.message == "the card refuses: this card cannot read the pad (Toy standard, table 1, the pad)"
+    assert roundness.message.startswith("the pad is round: ") and not roundness.message.endswith("the pad)")
     assert all(c.source == f"{HERE}:{line_of('marker: broken follows')}" for c in checks)
     assert size.passed and size.code == "follows-rule"
 
@@ -227,6 +230,91 @@ def test_a_card_rule_that_raises_a_python_error_fails_that_rule_only_as_bad_card
     assert size.passed and size.code == "follows-rule"
     assert [c.name for c in result.checks if c.name == "always"] == ["always"]
     assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+
+
+@rule("mixed", "the pad's area is at most its width", source=S_PAD, needs=("pad",))
+def mixed(m, spec):
+    return at_most(m.area("pad"), spec.pad_max)  # a card bug: an area against a length
+
+
+@rule("listed", "the pad is read by a list", source=S_PAD, needs=("pad",))
+def listed(m, spec):
+    return at_most(m.extent(["pad"])[0], spec.pad_max)
+
+
+@rule("misspelt", "the pad is read by a misspelt role", source=S_PAD, needs=("pad",))
+def misspelt(m, spec):
+    return at_most(m.extent("pda")[0], spec.pad_max)
+
+
+@rule("unknown-bound", "an optional role is asked for by a misspelt name", source=S_PAD, needs=("pad",))
+def unknown_bound(m, spec):
+    if m.bound("bdoy"):
+        return at_most(m.bbox("body")["size"][2], spec.body_max)
+    return at_most(m.extent("pad")[0], spec.pad_max)
+
+
+@rule("unknown-kind", "a role's kind is asked for by a misspelt name", source=S_PAD, needs=("pad",))
+def unknown_kind(m, spec):
+    m.kind("hoels")
+    return at_most(m.extent("pad")[0], spec.pad_max)
+
+
+@rule("needs-typo", "a rule whose needs name no role", source=S_PAD, needs=("pad", "hoels"))
+def needs_typo(m, spec):
+    return at_most(m.extent("pad")[0], spec.pad_max)
+
+
+@dataclass(frozen=True)
+class Misread(Toy):
+    card: ClassVar[str] = "misreadcard"
+    rules: ClassVar[tuple] = (mixed, listed, misspelt, unknown_bound, unknown_kind, needs_typo, pad_size)
+
+
+def misread() -> dict:
+    def bind(self):
+        self.follows(Misread("M 1"), pad=self.base.top, holes=self.holes, body=self)
+
+    result = build(plate(bind))
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+    return {c.name.removeprefix("misreadcard M 1: "): c for c in result.checks if c.name.startswith("misreadcard")}
+
+
+def test_a_cards_own_aicad_error_carries_the_rules_sentence_and_source():
+    check = misread()["the pad's area is at most its width"]
+    assert not check.passed and check.code == "unit-mismatch"
+    assert check.message.startswith("the pad's area is at most its width: ")
+    assert check.message.endswith(" (Toy standard, table 1, the pad)")
+
+
+def test_a_role_that_is_not_a_string_fails_its_rule_as_bad_card():
+    checks = misread()
+    check = checks["the pad is read by a list"]
+    assert not check.passed and check.code == "bad-card"
+    assert "the card's rule asks for role ['pad'], which the spec does not have (roles: pad, holes, body)" in \
+        check.message
+    assert check.message.endswith("(Toy standard, table 1, the pad)")
+    assert checks["the pad is at most 60mm wide"].passed  # the other rules still run
+
+
+@pytest.mark.parametrize("sentence, role", [
+    ("the pad is read by a misspelt role", "'pda'"),
+    ("an optional role is asked for by a misspelt name", "'bdoy'"),  # bound(): never a silent False
+    ("a role's kind is asked for by a misspelt name", "'hoels'"),
+])
+def test_a_role_the_spec_does_not_have_fails_its_rule_as_bad_card(sentence, role):
+    check = misread()[sentence]
+    assert not check.passed and check.code == "bad-card", check.message
+    assert f"the card's rule asks for role {role}, which the spec does not have (roles: pad, holes, body)" in \
+        check.message
+    assert "not bound" not in check.message
+
+
+def test_a_rule_whose_needs_name_a_role_the_spec_does_not_have_fails_as_bad_card():
+    check = misread()["a rule whose needs name no role"]
+    assert not check.passed and check.code == "bad-card"
+    assert check.message == ("a rule whose needs name no role: the rule needs role 'hoels', which the spec does not "
+                             "have (roles: pad, holes, body) (Toy standard, table 1, the pad)")
 
 
 def test_an_exception_raised_while_measuring_is_not_blamed_on_the_card(monkeypatch):

@@ -1228,8 +1228,9 @@ class Part(Node):
         its kind says: `face` a face ref or a face port, `pattern` a `Holes` feature (or one hole of it) or a
         hole-pattern port, `feature` a feature or one pattern instance, `part` a part (this one, or an
         assembly's child). A part binds only its own features, faces and ports; an assembly binds its own ports,
-        a direct child's ports, or the child itself. Every required role must be bound; `follows()` may be
-        called again for another spec. The build then checks the card's rules against what is bound (M2e).
+        a direct child's ports, a direct child's `Holes` (or one hole of it) for a pattern role, as it would the
+        child's port of them (M2e card gaps A4), or the child itself. Every required role must be bound;
+        `follows()` may be called again for another spec. The build then checks the card's rules against what is bound (M2e).
         Anything wrong is `bad-follows`, at this line."""
         from aicad.cards import Spec  # cards imports core.units, never this module, but import lazily all the same
 
@@ -1294,10 +1295,12 @@ class Part(Node):
                       f"first")
         if owner is self:
             return
-        if isinstance(value, Port) and isinstance(self, Assembly) and owner._owner is self:
-            return  # an assembly binds its direct children's ports
+        if isinstance(self, Assembly) and owner._owner is self and (
+                isinstance(value, Port) or ("pattern" in role.kinds and takes["pattern"][0])):
+            return  # an assembly binds its direct children's ports, and their Holes for a pattern role
         ports = ", ".join(owner.ports) or "none"
-        what = (f"; bind one of its ports ({ports}), or the child itself for a part role" if
+        what = (f"; bind one of its ports ({ports}), its Holes feature for a pattern role, or the child itself for "
+                f"a part role" if
                 isinstance(self, Assembly) and owner._owner is self else
                 f"; a part binds only its own features, faces and ports: call follows() in the build() of the part "
                 f"that owns it ({owner.path})")

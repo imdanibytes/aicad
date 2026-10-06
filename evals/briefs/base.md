@@ -18,10 +18,12 @@ Other agents are designing other objects at the same time, each in its own direc
 You may read and run only these:
 - `{{checkout}}/README.md`;
 - `{{checkout}}/examples/` (read them; do not edit them);
-- the CLI's help: `{{aicad}} --help` and each command's `--help` (`{{aicad}} build --help`, ...);
-- `{{aicad}} skill` (the index of the skills), `{{aicad}} skill NAME` (a skill), `{{aicad}} skill NAME resources/FILE` (one of its resources) and `{{aicad}} skill NAME --example` (its example project);
-- `{{aicad}} help features`, `{{aicad}} help frames` and `{{aicad}} help lints`;
-- `{{aicad}} catalog QUERY` (hardware dimensions and hole sizes);
+- the output of any `{{aicad}}` command, for example:
+  - the CLI's help: `{{aicad}} --help` and each command's `--help` (`{{aicad}} build --help`, ...);
+  - `{{aicad}} skill` (the index of the skills), `{{aicad}} skill NAME` (a skill), `{{aicad}} skill NAME resources/FILE` (one of its resources) and `{{aicad}} skill NAME --example` (its example project);
+  - `{{aicad}} help features`, `{{aicad}} help frames` and `{{aicad}} help lints`;
+  - `{{aicad}} catalog QUERY` (hardware dimensions and hole sizes);
+  - `{{aicad}} card` (the index of the spec cards) and `{{aicad}} card NAME` (a card);
 - `{{task}}` and this brief.{{web}}
 
 You may **not** read `src/`, `tests/`, `docs/`, `evals/` (other than your own session directory), or `.superpowers/` under `{{checkout}}` or under the repository you were started in; any other project, session or practice attempt; the git history (`git log`, `git show`, `git blame`, ...); or the installed `aicad` package's source (no `inspect.getsource`, no opening files under `.venv`). If the public sources do not tell you something, that is a finding: write it in your report as friction.
@@ -36,6 +38,8 @@ The skills name MCP resources. You have the CLI instead; they are the same texts
 | `aicad://skills/NAME` | `{{aicad}} skill NAME` |
 | `aicad://reference/features` | `{{aicad}} help features` |
 | `aicad://reference/frames` | `{{aicad}} help frames` |
+| `aicad://cards` | `{{aicad}} card` |
+| `aicad://cards/NAME` | `{{aicad}} card NAME` |
 
 ## The project
 

@@ -1,10 +1,11 @@
 """Every card is sourced: each value names where it comes from, each rule and convention cites a source, nothing
 rests on a `public` source unless its card says so, every role a rule needs is a role of its spec, every spec
-constructor a card lists names the `Spec` class it makes, and every example sorts under exactly one of them.
+constructor a card lists names the `Spec` class it makes, every example sorts under exactly one of them, and every
+helper `aicad card` lists (a method or a property of a spec class) has a one-line docstring.
 
 Reads each module of `CARD_MODULES` that exists (`EXAMPLES`: the typical instances of its spec constructors;
 `PUBLIC_ONLY`: the values allowed a `public` source). Vacuous while no card module exists."""
-from aicad.cards import CARDS, Source, Sourced, Spec, spec_class, spec_groups
+from aicad.cards import CARDS, Source, Sourced, Spec, spec_class, spec_groups, spec_helpers
 from aicad.cards._core import SOURCE_KINDS, loaded_modules as _loaded
 
 
@@ -67,3 +68,21 @@ def check_constructors(name: str, module) -> None:
 def test_every_spec_constructor_names_its_spec_class_and_every_example_has_one_constructor():
     for name, module in _loaded():
         check_constructors(name, module)
+
+
+def check_helpers(name: str, module) -> None:
+    """Each helper of each spec constructor of the card module `name` that is a method or a property has a docstring
+    whose first sentence `aicad card` prints (M2e card gaps A1). An attribute (a field, a class attribute) is listed
+    by its type alone. Also run on the toy card (`tests/cards/test_card_cli.py`)."""
+    for card in (c for c in CARDS.values() if c.module == module.__name__):
+        for constructor, _, made, examples in spec_groups(card):
+            classes = list(dict.fromkeys([type(e) for e in examples] + [made]))
+            for helper in spec_helpers(classes, examples):
+                if helper.kind in ("method", "property"):
+                    assert helper.doc, (f"cards/{name}.py: {helper.owner}.{helper.name} (a helper of {constructor}) "
+                                        "needs a one-line docstring: aicad card prints its first sentence")
+
+
+def test_every_helper_has_a_one_line_docstring():
+    for name, module in _loaded():
+        check_helpers(name, module)

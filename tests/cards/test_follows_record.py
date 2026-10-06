@@ -1,5 +1,7 @@
 """`Part.follows(spec, **roles)` (M2e Task 2): the roles a part binds to a spec card are checked as they are recorded
-(`bad-follows`, at the `follows()` line) and written to the tree. Running the rules is Task 3."""
+(`bad-follows`, at the `follows()` line) and written to the tree. Running the rules is Task 3. M2e card gaps: an
+assembly binds a direct child's `Holes` feature for a pattern role, as it binds the child's hole-pattern port (A4),
+and a port bound to a role of any `follows()` counts as used (`unused-port`, A2)."""
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -295,6 +297,7 @@ def test_an_assembly_binds_its_own_port():
 def test_an_assembly_may_not_bind_a_childs_face_ref():
     err = refusal(rack("face"))
     assert err.code == "bad-follows" and "rack.mount.base.top" in err.message and "ports (top, pattern)" in err.message
+    assert "its Holes feature for a pattern role" in err.message
     assert err.source == f"{HERE}:{line_of('marker: assembly child face')}"
 
 
@@ -396,3 +399,119 @@ def test_a_role_of_two_kinds_refuses_anything_else_naming_both():
     error = refusal(plate(bind))
     assert error.code == "bad-follows" and "is a face or part role and takes a face (self.base.top) or a face port; " \
         "or a part: this one, or a child of this assembly, got" in error.message
+
+
+# --- M2e card gaps A4: an assembly binds a child's Holes feature for a pattern role ------------------------------
+
+
+class Patterned(Part):
+    """Holes through the top and the bottom: a pattern of two instances."""
+
+    def build(self):
+        self.base = Box(100 * mm, 100 * mm, 5 * mm)
+        self.holes = Holes(4 * mm).through([self.base.top, self.base.bottom])
+        self.port("top", self.base.top)
+
+
+def test_an_assembly_binds_a_childs_holes_feature_for_a_pattern_role():
+    class Bench(Assembly):
+        def build(self):
+            self.mount = Mount()
+            self.posts = Patterned()
+            self.follows(Toy("a"), pad=self.mount.top, holes=self.mount.holes)  # marker: child holes
+            self.follows(Toy("b"), pad=self.posts.top, holes=self.posts.holes[1])
+
+    result = build(Bench())
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+    assert [f["roles"]["holes"] for f in result.tree["follows"]] == ["bench.mount.holes", "bench.posts.holes[1]"]
+
+
+def test_an_assembly_may_not_bind_a_grandchilds_holes():
+    class Hall(Assembly):
+        def build(self):
+            self.bay = Bay()
+            self.side = Mount()
+            self.follows(TOY, pad=self.side.top, holes=self.bay.mount.holes)  # marker: grandchild holes
+
+    d = only_error(Hall())
+    assert d.code == "bad-follows" and "belongs to hall.bay.mount" in d.message and "role 'holes'" in d.message
+    assert d.source == f"{HERE}:{line_of('marker: grandchild holes')}"
+
+
+def test_a_childs_holes_measure_as_its_hole_pattern_port_does():
+    """The wood_screws card's rules (the seat left unbound, so no countersink) read a child's Holes bound directly
+    exactly as they read its hole-pattern port."""
+    from aicad import Extrude, Sketch, clearance, inch
+    from aicad.cards import wood_screws
+
+    spec = wood_screws.screw(8, 2 * inch)
+    at = [(-30 * mm, 0 * mm), (30 * mm, 0 * mm)]
+
+    class Side(Part):
+        def build(self):
+            self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), 19 * mm)
+            self.holes = Holes(clearance(spec.screw), at=at).through(self.board.end)
+            self.port("screws", self.holes)
+
+    class Post(Part):
+        def build(self):
+            self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), 38 * mm)
+            self.leads = Holes(spec.pilot("softwood"), 32 * mm, at=at).through(self.board.end)
+            self.port("pilots", self.leads)
+
+    class Joint(Assembly):
+        by_port = False
+
+        def build(self):
+            self.post = Post()
+            self.side = Side().at(0 * mm, 0 * mm, 38 * mm)
+            if self.by_port:
+                self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
+                             holding_piece=self.post)
+            else:
+                self.follows(spec, clearance_hole=self.side.holes, pilot_hole=self.post.leads,
+                             holding_piece=self.post)
+
+    def checks(joint):
+        result = build(joint)
+        assert result.ok, result.diagnostics
+        return {c.name.split(": ", 1)[1]: (c.passed, c.measured) for c in result.checks if c.code == "follows-rule"}
+
+    by_holes = checks(Joint())
+    assert len(by_holes) == 3 and all(passed for passed, _ in by_holes.values()), by_holes
+    assert by_holes == checks(type("Joint", (Joint,), {"by_port": True})())
+
+
+# --- M2e card gaps A2: a port bound only by follows() is used -------------------------------------------------------
+
+
+def unused_ports(part) -> list[str]:
+    return sorted(d.path for d in build(part).diagnostics if d.code == "unused-port")
+
+
+class Bench(Assembly):
+    bind = True
+
+    def build(self):
+        self.mount = Mount()
+        if self.bind:
+            self.follows(TOY, pad=self.mount.top, holes=self.mount.pattern)
+
+
+def test_a_port_bound_only_by_follows_is_not_an_unused_port():
+    assert unused_ports(type("Bench", (Bench,), {"bind": False})()) == ["bench.mount.pattern", "bench.mount.top"]
+    assert unused_ports(Bench()) == []
+
+
+def test_a_childs_own_follows_uses_its_ports():
+    class SelfBound(Mount):
+        def build(self):
+            super().build()
+            self.port("spare", self.base.bottom)
+            self.follows(TOY, pad=self.ports["top"], holes=self.ports["pattern"])
+
+    class Shelf(Assembly):
+        def build(self):
+            self.mount = SelfBound()
+
+    assert unused_ports(Shelf()) == ["shelf.mount.spare"]  # the port no follows() binds is still reported

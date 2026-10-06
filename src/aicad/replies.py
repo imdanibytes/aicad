@@ -510,7 +510,8 @@ def _value_text(value: dict) -> str:
 
 def card_text(card) -> str:
     """A card (`aicad card NAME`, `aicad://cards/NAME`): its title, summary, keywords and module, then each spec
-    constructor's signature, how to follow it, its examples' values with their sources, its roles, rules and
+    constructor's signature, how to follow it, its helpers (each method's signature and its docstring's first
+    sentence, each attribute's type: M2e card gaps A1), its examples' values with their sources, its roles, rules and
     conventions; no trailing newline. Built from `aicad.cards.card_data`; a `CardError` as it."""
     from aicad.cards import card_data
 
@@ -522,6 +523,9 @@ def card_text(card) -> str:
         lines += ["", f"spec {spec['signature']}"]
         lines += [f"  {spec['doc']}"] if spec["doc"] else []
         lines.append(f"  follow: {spec['follow']}")
+        if spec["helpers"]:
+            lines.append("  helpers:")
+            lines += [f"    {h['signature']}" + (f"  {h['doc']}" if h["doc"] else "") for h in spec["helpers"]]
         for example in spec["examples"]:
             lines.append(f"  example {example['spec']}")
             lines += [f"    {_value_text(v)}" for v in example["values"]]

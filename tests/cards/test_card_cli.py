@@ -1,6 +1,6 @@
-"""Finding cards (M2e Task 4): `aicad card` prints the index, `aicad card NAME` a card (its specs, values with their
-sources, roles, rules and conventions), `--json` the same as data; the MCP resources `aicad://cards` and
-`aicad://cards/{name}` serve the same text; `aicad catalog QUERY` names the cards whose keywords match."""
+"""Finding cards (M2e Task 4): `aicad card` prints the index, `aicad card NAME` a card (its specs, their helpers,
+values with their sources, roles, rules and conventions), `--json` the same as data; the MCP resources
+`aicad://cards` and `aicad://cards/{name}` serve the same text; `aicad catalog QUERY` names the cards whose keywords match."""
 import json
 
 import pytest
@@ -20,6 +20,11 @@ module: aicad.cards.toy (from aicad.cards import toy)
 spec Plate(size: int = 100) -> PlateSpec
   The TOY plate of `size` (75 or 100): its pattern pitch and pad limit.
   follow: self.follows(toy.Plate(...), pad=<face>, holes=<pattern>, body=<part, optional>)
+  helpers:
+    size: int
+    screw: str
+    corners(inset: float = 0.0) -> list[tuple[Quantity, Quantity]]  The four holes' centres about the pad's middle, for `Holes(at=)`.
+    count: int  How many holes the pattern has.
   example toy T 100
     pitch = 100mm  (Toy standard, figure 2, the pattern)
     pad_max = 115mm  (Toy standard, table 1, the pad)
@@ -99,10 +104,20 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
     assert spec["rules"] == [{"id": "pad-size", "text": "the pad is at most its limit wide",
                               "source": "Toy standard, table 1, the pad", "needs": ["pad"]}]
     assert [c["id"] for c in spec["conventions"]] == ["stops", "face-down"]
+    # the spec's helpers (M2e card gaps A1): no Sourced value (`pitch`, the property `half_pitch`), no `_hidden`, no
+    # `values()` or Spec machinery
+    assert spec["helpers"] == [
+        {"name": "size", "signature": "size: int", "doc": ""},
+        {"name": "screw", "signature": "screw: str", "doc": ""},
+        {"name": "corners", "signature": "corners(inset: float = 0.0) -> list[tuple[Quantity, Quantity]]",
+         "doc": "The four holes' centres about the pad's middle, for `Holes(at=)`."},
+        {"name": "count", "signature": "count: int", "doc": "How many holes the pattern has."},
+    ]
     assert spec["conventions"][0]["source"] == "Toyco plate drawing, sheet 1"
     assert rail == {
         "name": "Rail", "signature": "Rail(length: int = 200) -> RailSpec", "doc": "The TOY rail of `length`.",
         "follow": "self.follows(toy.Rail(...), rail=<part>)",
+        "helpers": [],
         "examples": [{"spec": "toy R 200", "values": [{
             "name": "length", "value": {"value": 200.0, "unit": "mm"}, "source": "Toyco plate drawing, sheet 1",
             "kind": "maker", "typical": False, "tolerance": None}]}],
@@ -127,9 +142,47 @@ def test_each_example_sorts_under_its_own_constructor(toy):
 
 
 def test_the_toy_card_passes_the_sources_meta_test(toy):
-    from tests.test_cards_sources import check_constructors
+    from tests.test_cards_sources import check_constructors, check_helpers
 
     check_constructors("toy", toy)
+    check_helpers("toy", toy)
+
+
+def test_a_helper_without_a_docstring_fails_the_meta_test(toy, monkeypatch):
+    from tests.test_cards_sources import check_helpers
+
+    def outline(self, margin: float = 1.0):
+        return margin
+
+    monkeypatch.setattr(toy.PlateSpec, "outline", outline, raising=False)
+    with pytest.raises(AssertionError, match="PlateSpec.outline"):
+        check_helpers("toy", toy)
+    monkeypatch.setattr(toy.PlateSpec, "outline", property(lambda self: 1), raising=False)
+    with pytest.raises(AssertionError, match="PlateSpec.outline"):
+        check_helpers("toy", toy)
+
+
+def test_a_helper_inherited_from_a_base_spec_is_listed_once_under_each_constructor(toy, monkeypatch):
+    from dataclasses import dataclass, replace
+
+    from aicad.cards import CARDS, card_data, get_card
+
+    @dataclass(frozen=True)
+    class LongRail(toy.RailSpec):
+        def ends(self) -> int:
+            """How many ends the rail has."""
+            return 2
+
+    def Long(length: int = 900) -> LongRail:
+        """A long TOY rail."""
+        return LongRail(f"L {length}", length=toy.sourced(length * toy.mm, toy.TOY_MAKER))
+
+    monkeypatch.setattr(toy, "Long", Long, raising=False)
+    monkeypatch.setattr(toy, "EXAMPLES", (*toy.EXAMPLES, Long(900)))
+    CARDS["toy"] = replace(get_card("toy"), specs=("Plate", "Rail", "Long"))  # the toy fixture restores the registry
+    helpers = {s["name"]: s["helpers"] for s in card_data(get_card("toy"))["specs"]}
+    assert helpers["Rail"] == []
+    assert helpers["Long"] == [{"name": "ends", "signature": "ends() -> int", "doc": "How many ends the rail has."}]
 
 
 def test_spec_call_names_the_constructor_of_the_first_example(toy, monkeypatch):

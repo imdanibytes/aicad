@@ -360,6 +360,19 @@ def test_the_base_brief_uses_only_the_placeholders_it_documents():
         assert needed in filled or needed.strip("`") in filled, needed
 
 
+def test_the_base_brief_allows_any_aicad_commands_output_naming_aicad_card():
+    # M2e card gaps A3: an agent unsure whether `aicad card` was allowed; the same brief for every arm, since a
+    # checkout without cards simply errors on it
+    text = (runner.BRIEFS / "base.md").read_text()
+    sources = text.split("## Sources\n", 1)[1].split("You may **not**", 1)[0]
+    assert "- the output of any `{{aicad}}` command, for example:\n" in sources
+    assert "`{{aicad}} card` (the index of the spec cards) and `{{aicad}} card NAME` (a card)" in sources
+    for named in ("`{{aicad}} --help`", "`{{aicad}} skill NAME`", "`{{aicad}} help lints`", "`{{aicad}} catalog QUERY`"):
+        assert named in sources, named
+    table = text.split("## MCP resources and the CLI\n", 1)[1].split("## The project", 1)[0]
+    assert "| `aicad://cards` | `{{aicad}} card` |" in table and "| `aicad://cards/NAME` | `{{aicad}} card NAME` |" in table
+
+
 # -- collect and status -----------------------------------------------------------------------------------
 
 def prepared_run(runs, checkout, task_root):

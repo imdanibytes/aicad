@@ -2635,8 +2635,9 @@ def _parts(part: Part):
 def _unused_ports(built: Built) -> list[Diagnostic]:
     """A port of a non-root part is used if some joint (or mate) anywhere in
     the tree names it, a child is placed on it (`.on()`), an assembly datum is built
-    on it, or if a port forwards it and that forwarding port is used or
-    belongs to the root (the root's ports are the model's external
+    on it, a `follows()` anywhere in the tree binds it to a spec card's role
+    (M2e card gaps A2: the card's rules read it), or if a port forwards it
+    and that forwarding port is used or belongs to the root (the root's ports are the model's external
     interface). A port that states a load (`load=`) is an interface to the
     world by intent (a wall face the wall holds up), so it is not reported
     (M2d Task 6), and neither is a hole-pattern port given its `hardware=`
@@ -2652,6 +2653,9 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
               if c._placement is not None and isinstance(c._placement.ref, Port)}
     mated |= {id(b) for part in parts for f in part.features if isinstance(f, Datum) for b in f._bases()
               if isinstance(b, Port)}
+    # a port a spec card's role is bound to (`self.follows(spec, holes=self.side.screws)`): its rules read it
+    mated |= {id(v) for part in parts for record in part.follows_records for v in record.roles.values()
+              if isinstance(v, Port)}
     forwarded_by: dict[int, list[Port]] = {}
     for part in parts:
         for port in part.ports.values():

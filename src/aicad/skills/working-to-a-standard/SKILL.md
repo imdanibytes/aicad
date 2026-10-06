@@ -32,9 +32,10 @@ checks and conventions to answer.
 
 1. **Look for a card.** `aicad card` lists them with their keywords
    (`aicad catalog QUERY` names one too); `aicad card NAME` shows its
-   specs, values, roles, rules and conventions (MCP: `aicad://cards`,
-   `aicad://cards/NAME`). A build whose part file names a card's standard
-   says so: the `card-available` hint.
+   specs, their helpers (signatures), values, roles, rules and
+   conventions (MCP: `aicad://cards`, `aicad://cards/NAME`). A build
+   whose part file names a card's standard says so: the
+   `card-available` hint.
 2. **Follow it.** Take the values and helpers from the spec, never typed
    in, and bind its roles in `build()`:
    `self.follows(spec, pad=self.web.front, holes=self.vesa_holes)`. The

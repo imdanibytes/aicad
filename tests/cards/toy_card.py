@@ -1,5 +1,5 @@
 """A toy card module for the card tests (M2e Task 4), shaped as a real card module: `register_card`, `Source`
-constants, two specs (one with roles, a rule and conventions), a return-annotated spec constructor for each,
+constants, two specs (one with roles, a rule, conventions and helpers), a return-annotated spec constructor for each,
 `EXAMPLES` (interleaved, so each must sort under its own constructor) and `WEAK_KEYWORDS`.
 
 Loaded as `aicad.cards.toy` by the `toy` fixture (`tests/cards/conftest.py`), never imported by its own name."""
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.cards import Card, Convention, Role, Source, Sourced, Spec, at_most, register_card, rule, sourced
-from aicad.core.units import mm
+from aicad.core.units import Quantity, mm
 
 TOY_PAD = Source("Toy standard", "table 1, the pad", "standard")
 TOY_PATTERN = Source("Toy standard", "figure 2, the pattern", "standard")
@@ -46,12 +46,33 @@ class PlateSpec(Spec):
 
     pitch: Sourced = sourced(100 * mm, TOY_PATTERN)
     pad_max: Sourced = sourced(115 * mm, TOY_PAD)
+    size: int = 100
+    screw: ClassVar[str] = "M4"  # a class attribute: listed with its type
+
+    def corners(self, inset: float = 0.0) -> list[tuple[Quantity, Quantity]]:
+        """The four holes' centres about the pad's middle, for `Holes(at=)`. Counter-clockwise from (-u, -v), each
+        `inset` mm in from the pitch's corner."""
+        h = self.pitch.value / 2 - inset
+        return [(x * mm, y * mm) for x, y in ((-h, -h), (h, -h), (h, h), (-h, h))]
+
+    @property
+    def count(self) -> int:
+        """How many holes the pattern has."""
+        return 4
+
+    @property
+    def half_pitch(self) -> Sourced:
+        """Half the pitch: a Sourced value, so not a helper."""
+        return sourced(self.pitch / 2, TOY_PATTERN)
+
+    def _hidden(self) -> None:
+        """Private: not a helper."""
 
 
 def Plate(size: int = 100) -> PlateSpec:
     """The TOY plate of `size` (75 or 100): its pattern pitch and pad limit."""
     return PlateSpec(f"T {size}", pitch=sourced(size * mm, TOY_PATTERN),
-                     pad_max=sourced((size + 15) * mm, TOY_PAD))
+                     pad_max=sourced((size + 15) * mm, TOY_PAD), size=size)
 
 
 @dataclass(frozen=True)

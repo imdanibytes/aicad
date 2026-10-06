@@ -11,6 +11,7 @@ from aicad.catalog import (
     M4,
     M4_HEATSET,
     M5,
+    M6,
     Bolt,
     CatalogError,
     Insert,
@@ -285,9 +286,9 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2_5, M3, M4, M5]),
-    ("screw", [M2_5, M3, M4, M5]),
-    ("bolt", [M2_5, M3, M4, M5]),
+    ("nut", [M2_5, M3, M4, M5, M6]),
+    ("screw", [M2_5, M3, M4, M5, M6]),
+    ("bolt", [M2_5, M3, M4, M5, M6]),
     ("m4 nut", [M4]),
     ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),

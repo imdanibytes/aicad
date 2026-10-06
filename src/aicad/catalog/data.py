@@ -15,6 +15,8 @@ M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.
 M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
 M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm)
 M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm)
+# M6 (M2e Task 5, the VESA MIS-F screw): ISO 4762 head 10mm across, 6mm high; ISO 4032 nut 10mm across flats, 5.2mm.
+M6 = Bolt(name="M6", d=6 * mm, head_d=10.0 * mm, head_h=6.0 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm)
 
 # ISO 273 clearance-hole diameters, fine/medium/coarse series, mapped to
 # close/normal/loose. mm, keyed by bolt name.
@@ -23,6 +25,7 @@ CLEARANCE = {
     "M3": {"close": 3.2 * mm, "normal": 3.4 * mm, "loose": 3.6 * mm},
     "M4": {"close": 4.3 * mm, "normal": 4.5 * mm, "loose": 4.8 * mm},
     "M5": {"close": 5.3 * mm, "normal": 5.5 * mm, "loose": 5.8 * mm},
+    "M6": {"close": 6.4 * mm, "normal": 6.6 * mm, "loose": 7.0 * mm},
 }
 
 # Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5 (M2d Task 6):
@@ -47,4 +50,4 @@ USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.
 # same research. The `opening-too-small` lint names the range when an overmold must enter a wall.
 OVERMOLD_RANGES = {"USB_C": ((11 * mm, 13 * mm), (6 * mm, 8 * mm))}
 
-ITEMS = [M2_5, M3, M4, M5, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]
+ITEMS = [M2_5, M3, M4, M5, M6, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]

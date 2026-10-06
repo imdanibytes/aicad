@@ -141,8 +141,21 @@ class KernelMeasure:
         return tuple(_quantity(q) for q in self._value(f"{path}.center", path))
 
     def diameter(self, role: str) -> Quantity:
+        """A face set's diameter (the measure engine's `.diameter`), or a hole pattern's: its holes' walls, all of
+        one diameter (within 1e-6mm), else `not-measurable` naming them."""
         path = self.path(role)
-        return _quantity(self._value(f"{path}.diameter", path))
+        if self._pattern(role) is None:
+            return _quantity(self._value(f"{path}.diameter", path))
+        radii = []
+        with _measuring(path):
+            for name, hole in self._holes(role):
+                radii += [(name, r) for r in _radii(hole.faces)]
+        if not radii:
+            raise not_measurable(f"{path} has no round hole wall left, so it has no diameter")
+        if max(r for _, r in radii) - min(r for _, r in radii) > 1e-6:
+            shown = ", ".join(sorted({f"{2 * r:g}mm" for _, r in radii}))
+            raise not_measurable(f"{path} has holes of different diameters ({shown})")
+        return Quantity(round(2 * radii[0][1], 9) + 0.0, "length")
 
     def distance(self, a: str, b: str) -> Quantity:
         pa, pb = self.path(a), self.path(b)
@@ -157,26 +170,47 @@ class KernelMeasure:
         measure engine's hole target, `flange.bolts[0]`) meeting the plane of that face, as built and placed. A
         whole `Holes` pattern gives every instance's holes, instance by instance, each in `at` order."""
         path = self.path(role)
-        value = self.follows.roles[role]
-        if isinstance(value, Port):
-            value = value.ref  # a hole-pattern port: its Holes
-        if isinstance(value, FeatureInstance) and isinstance(value.feature, Holes):
-            feature, indices = value.feature, [value.index]
-        elif isinstance(value, Holes):
-            feature = value
-            indices = list(range(value.pattern_count)) if value.pattern else [None]
-        else:
+        if self._pattern(role) is None:
             raise not_measurable(f"{path} is not a hole pattern, so it has no hole centres")
         points = []
         with _measuring(path):
-            for index in indices:
-                face = feature.faces[0 if index is None else index]
-                origin, n = self._plane(face)
-                for number in range(len(feature.at)):
-                    name = f"{feature.path}[{number}]" if index is None else f"{feature.path}[{index}] hole {number}"
-                    hole = self._evaluator._hole_target(name, Hole(feature, number), None, index=index)
-                    points.append(_point(_pierce(_axis(hole.faces, name), origin, n, name)))
+            planes = {}
+            for (name, hole), face in zip(self._holes(role), self._hole_faces(role)):
+                if id(face) not in planes:  # each instance's face once
+                    planes[id(face)] = self._plane(face)
+                origin, n = planes[id(face)]
+                points.append(_point(_pierce(_axis(hole.faces, name), origin, n, name)))
         return points
+
+    def _pattern(self, role: str) -> tuple[Holes, list] | None:
+        """`(the Holes feature, its instance indices)` a role is bound to (a `Holes`, one instance of a pattern
+        of them, or a hole-pattern port of either; `[None]` for an unpatterned one), or None when it is no hole
+        pattern."""
+        value = self.follows.roles[role] if role in self.follows.roles else None
+        if isinstance(value, Port):
+            value = value.ref  # a hole-pattern port: its Holes
+        if isinstance(value, FeatureInstance) and isinstance(value.feature, Holes):
+            return value.feature, [value.index]
+        if isinstance(value, Holes):
+            return value, list(range(value.pattern_count)) if value.pattern else [None]
+        return None
+
+    def _holes(self, role: str):
+        """`(name, the measure engine's hole target)` of each hole of a hole-pattern role, instance by instance,
+        each in `at` order."""
+        feature, indices = self._pattern(role)
+        for index in indices:
+            for number in range(len(feature.at)):
+                name = f"{feature.path}[{number}]" if index is None else f"{feature.path}[{index}] hole {number}"
+                yield name, self._evaluator._hole_target(name, Hole(feature, number), None, index=index)
+
+    def _hole_faces(self, role: str):
+        """The face each hole of `_holes(role)` is drilled through, in the same order."""
+        feature, indices = self._pattern(role)
+        for index in indices:
+            face = feature.faces[0 if index is None else index]
+            for _ in feature.at:
+                yield face
 
     def _plane(self, face: Ref) -> tuple[tuple, tuple]:
         """`(a point, the normal)` of the planar face `face` resolves to, placed."""
@@ -197,6 +231,11 @@ class KernelMeasure:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(q.value for q in point))).Vertex()
             distance, _ = _solutions(target.shape, vertex)
         return distance < ON_FACE
+
+
+def _radii(faces: list) -> list[float]:
+    """The radius of each cylinder of a hole's wall."""
+    return [BRepAdaptor_Surface(f).Cylinder().Radius() for f in faces if _surface_type(f) == GeomAbs_Cylinder]
 
 
 def _axis(faces: list, name: str) -> tuple[tuple, tuple]:

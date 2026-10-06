@@ -322,7 +322,7 @@ def test_bad_override_values():
     assert d.message == "expected a length like 1.2mm, got 'thick'"
     d = only(build_file("parts/enclosure.py", root=ENCLOSURE, overrides={"bolt": "M7"}), "bad-override")
     assert d.path == "bolt"
-    assert d.message == "expected a Bolt (M2_5, M3, M4, M5), got 'M7'"
+    assert d.message == "expected a Bolt (M2_5, M3, M4, M5, M6), got 'M7'"
 
 
 def test_build_file_reports_loading_errors_as_diagnostics():

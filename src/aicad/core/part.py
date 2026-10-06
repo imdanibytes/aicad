@@ -1223,7 +1223,7 @@ class Part(Node):
 
     def follows(self, spec: "Spec", **roles: object) -> "Follows":
         """Inside `build()`: state that this part follows the spec card `spec` (M2e), binding the card's roles to
-        this part's things: `self.follows(vesa.mis_d(100), mount=self.holes, plate=self.back)`. A role takes what
+        this part's things: `self.follows(vesa.MIS_D(100), pad=self.back, holes=self.holes)`. A role takes what
         its kind says: `face` a face ref or a face port, `pattern` a `Holes` feature (or one hole of it) or a
         hole-pattern port, `feature` a feature or one pattern instance, `part` a part (this one, or an
         assembly's child). A part binds only its own features, faces and ports; an assembly binds its own ports,
@@ -1241,7 +1241,7 @@ class Part(Node):
             raise bad("follows() can only be called inside build(), on the part being built (self.follows(spec, "
                       "role=...)); a part states what it follows as it is recorded")
         if not isinstance(spec, Spec):
-            raise bad(f"follows() takes a Spec, a card's spec such as vesa.mis_d(100), as its first argument, got "
+            raise bad(f"follows() takes a Spec, a card's spec such as vesa.MIS_D(100), as its first argument, got "
                       f"{_what(spec)}; the cards are listed by `aicad card`")
         by_name = {role.name: role for role in spec.roles}
         for name, value in roles.items():

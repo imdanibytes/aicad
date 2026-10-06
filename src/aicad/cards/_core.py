@@ -23,8 +23,9 @@ _EPS = 1e-9  # a value exactly on a limit passes, whatever float rounding did to
 
 
 class CardError(AicadError):
-    """A malformed card (`bad-card`), a card that does not exist (`unknown-card`), or a value a rule cannot
-    measure (`not-measurable`)."""
+    """A malformed card (`bad-card`), a card that does not exist (`unknown-card`), a size a spec constructor has
+    none of (`unknown-spec`: `vesa.MIS_D(90)`, naming the sizes it has), or a value a rule cannot measure
+    (`not-measurable`)."""
 
     code = "bad-card"
 
@@ -263,7 +264,8 @@ class Measure(Protocol):
     def center(self, role: str) -> tuple[Quantity, Quantity, Quantity]:
         """The area centroid of the face set as cut: holes and other cut-outs shift it off the outline's middle."""
 
-    def diameter(self, role: str) -> Quantity: ...
+    def diameter(self, role: str) -> Quantity:
+        """A face set's diameter, or a hole pattern's: its holes' walls, all of one diameter."""
 
     def points(self, role: str) -> list[tuple[Quantity, Quantity, Quantity]]:
         """A pattern's hole centres on the face they pierce."""

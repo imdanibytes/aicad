@@ -153,6 +153,7 @@ from aicad.catalog.data import (  # noqa: E402
     M4,
     M4_HEATSET,
     M5,
+    M6,
     OVERMOLD_RANGES,
     USB_C,
 )
@@ -235,7 +236,7 @@ def lookup(query: str) -> list[object]:
 
 
 __all__ = [
-    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "USB_C",
+    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "USB_C",
     "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
     "clearance", "clearance_table", "fit", "insert_hole", "lookup",
 ]

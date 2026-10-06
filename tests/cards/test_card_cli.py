@@ -47,13 +47,24 @@ spec Rail(length: int = 200) -> RailSpec
     deburr: the rail's cut ends are deburred  (Toyco plate drawing, sheet 1)"""
 
 
+@pytest.fixture
+def toy_only(toy, monkeypatch):
+    """The toy card alone in the index: the real cards (`aicad.cards.vesa`, ...) are left out, so the index's text
+    is the toy's whatever cards exist."""
+    import aicad.cards._core as core
+
+    monkeypatch.setattr(core, "CARD_MODULES", ("toy",))
+    monkeypatch.setattr(core, "CARDS", {"toy": core.CARDS["toy"]})
+    return toy
+
+
 def cli(capsys, *argv) -> tuple[int, str, str]:
     code = main(list(argv))
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
 
-def test_aicad_card_lists_the_cards(toy, capsys):
+def test_aicad_card_lists_the_cards(toy_only, capsys):
     code, out, err = cli(capsys, "card")
     assert code == 0 and err == ""
     assert out == INDEX + "\n"
@@ -66,7 +77,7 @@ def test_aicad_card_name_prints_values_with_sources_roles_rules_and_conventions(
     assert out == CARD + "\n"
 
 
-def test_aicad_card_json_is_structured(toy, capsys):
+def test_aicad_card_json_is_structured(toy_only, capsys):
     code, out, _ = cli(capsys, "card", "--json")
     assert code == 0
     assert json.loads(out) == {"schema": 1, "cards": [{

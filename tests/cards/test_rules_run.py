@@ -435,6 +435,39 @@ def test_points_of_one_instance_of_a_holes_pattern():
     assert [tuple(round(c, 6) for c in p) for p in every] == [(-35, 0, 10), (-15, 0, 10), (15, 0, 10), (35, 0, 10)]
 
 
+def test_diameter_of_a_hole_pattern_is_its_holes_walls():
+    # M2e Task 5: a hole-pattern role's diameter is its holes', whole pattern, one instance or a port alike
+    assert measure_of(plate()).diameter("holes") == 3 * mm
+
+    class Ported(Plate):
+        def bind(self):
+            self.port("mount", self.holes)
+            self.follows(TOY, pad=self.base.top, holes=self.ports["mount"])
+
+    assert measure_of(Ported()).diameter("holes") == 3 * mm
+
+    class Counterbored(Plate):  # a wider counterbore at the same at= is another feature: the clearance holes stay 3mm
+        def bind(self):
+            square = [(x * mm, y * mm) for x, y, _ in SQUARE]
+            self.heads = Holes(6 * mm, 2 * mm, at=square).through(self.base.top)
+            self.follows(TOY, pad=self.base.top, holes=self.holes)
+
+    assert measure_of(Counterbored()).diameter("holes") == 3 * mm
+
+
+def test_diameter_of_holes_of_two_sizes_is_not_measurable(monkeypatch):
+    import aicad.kernel.cards
+
+    real = aicad.kernel.cards._radii
+    calls = iter(range(100))
+    # every other hole's wall reads 0.5mm wider: the pattern has no one diameter
+    monkeypatch.setattr(aicad.kernel.cards, "_radii", lambda faces: [r + 0.5 * (next(calls) % 2) for r in real(faces)])
+    with pytest.raises(CardError) as info:
+        measure_of(plate()).diameter("holes")
+    assert info.value.code == "not-measurable"
+    assert info.value.message == "plate.holes has holes of different diameters (3mm, 4mm)"
+
+
 def test_extent_normal_center_bbox_and_area():
     m = measure_of(plate(width=70 * mm))
     assert m.extent("pad") == (70 * mm, 50 * mm)

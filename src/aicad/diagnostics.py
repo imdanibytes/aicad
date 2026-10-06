@@ -88,8 +88,9 @@ STOPPING = frozenset({
     "cut-cycle",
     # a joint a woodworker would not cut, refused by a kit's rule on its meeting (M2d Task 2)
     "bad-joinery",
-    # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none
-    "bad-card", "unknown-card",
+    # a spec card (`aicad.cards`, M2e): a malformed card or value, a card name that matches none, a size a spec
+    # constructor has none of (`vesa.MIS_D(90)`, naming the sizes it has)
+    "bad-card", "unknown-card", "unknown-spec",
     # a card rule's check (`aicad.kernel.cards.run_follows`, M2e): a failed one fails the build, as a failed check()
     "follows-rule",
 })

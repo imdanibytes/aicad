@@ -42,7 +42,7 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
 ## Steps
 
 1. **Name the mating part** from the catalog (`aicad catalog`): `M2_5` to
-   `M5`, `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`; or your
+   `M6`, `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`; or your
    own `Bolt(...)`, `Insert(...)` or `Connector(...)` with a datasheet's
    numbers (`aicad catalog bolt` shows the constructors; a bolt of your
    own gives `clearances=` so `clearance()` takes it).

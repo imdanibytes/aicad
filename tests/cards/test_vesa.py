@@ -1,0 +1,442 @@
+"""The `vesa` card (M2e Task 5): VESA FDMI's MIS-D, MIS-E and MIS-F mounts. A bracket made with the card's helpers
+passes every rule; a bracket that breaks one rule fails that rule alone, citing its source; the helpers give the
+research note's values (docs/superpowers/research/cards/vesa.md); `aicad card vesa` shows them."""
+import json
+import math
+
+import pytest
+
+from aicad import M4, M6, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, mm
+from aicad.cards import CardError, get_card, spec_call, vesa
+from aicad.cli import main
+from aicad.core.units import Quantity
+from aicad.kernel.cards import KernelMeasure
+
+D100 = vesa.MIS_D(100)
+RULES = ["pattern", "centred", "pad-size", "hole", "reach"]
+
+
+def rounded(w, h, r):
+    """A w x h rectangle about the origin, its corners rounded r."""
+    u, v = w / 2, h / 2
+    return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
+            .line_to((-u, v)).fillet(r).close(fillet=r))
+
+
+class Bracket(Part):
+    """A VESA pad made from the card: the largest pad outline, 6mm thick, its holes counterbored 8mm from the back
+    to leave the standard's 2.6mm plate at the holes, the screw heads seated on the counterbores' floors."""
+
+    spec = D100
+    hole_d = D100.hole
+    shift = (0 * mm, 0 * mm)
+
+    def outline(self):
+        return self.spec.pad_outline()
+
+    def places(self):
+        return [(u + self.shift[0], v + self.shift[1]) for u, v in self.spec.pattern()]
+
+    def build(self):
+        self.plate = Extrude(self.outline(), 6 * mm)
+        self.heads = Holes(8 * mm, 6 * mm - self.spec.plate, at=self.places()).through(self.plate.end)
+        self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
+        self.follows(self.spec, pad=self.plate.start, holes=self.holes, screw_seat=self.heads.bottom)
+
+
+def rules_of(result) -> dict:
+    """The card's checks by rule id, in order."""
+    ids = {r.text: r.id for r in type(result.built.part.follows_records[0].spec).rules} if result.built else {}
+    checks = [c for c in result.checks if c.name.startswith("vesa ")]
+    return {ids[c.name.split(": ", 1)[1]]: c for c in checks}
+
+
+def failed(result) -> list[str]:
+    checks = rules_of(result)
+    assert all(c.code == "follows-rule" for c in checks.values()), [(c.code, c.message) for c in checks.values()]
+    return [rid for rid, c in checks.items() if not c.passed]
+
+
+def source_of(spec, rule_id: str) -> str:
+    return str(next(r.source for r in type(spec).rules if r.id == rule_id))
+
+
+# --- brackets that follow the card ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spec", [vesa.MIS_D(100), vesa.MIS_D(75), vesa.MIS_E(200, 100), vesa.MIS_E(100, 200)],
+                         ids=str)
+def test_a_bracket_made_from_the_card_passes_every_rule(spec):
+    cls = type("Made", (Bracket,), {"spec": spec, "hole_d": spec.hole})
+    result = build(cls())
+    checks = rules_of(result)
+    assert list(checks) == RULES
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert result.ok
+    big, small = sorted((spec.pad_w.value, spec.pad_h.value), reverse=True)
+    assert checks["pad-size"].measured == f"{big:g}mm x {small:g}mm"  # the largest pad, exactly at the limit
+    assert checks["reach"].measured == spec.plate and checks["hole"].measured == 5 * mm
+
+
+def test_the_modules_example_passes():
+    class Example(Part):  # the module docstring's example, as written there
+        def build(self):
+            spec = vesa.MIS_D(100)
+            self.pad = Extrude(spec.pad_outline(), spec.plate)
+            self.holes = Holes(spec.hole, at=spec.pattern()).through(self.pad.start)
+            self.follows(spec, pad=self.pad.start, holes=self.holes, screw_seat=self.pad.end)
+
+    assert "self.follows(spec, pad=self.pad.start, holes=self.holes, screw_seat=self.pad.end)" in vesa.__doc__
+    result = build(Example())
+    assert list(rules_of(result)) == RULES and failed(result) == []
+
+
+def test_holes_drilled_from_the_back_and_clearance_holes_pass_too():
+    class FromBack(Bracket):
+        hole_d = clearance(D100.screw)  # 4.5mm + the printing allowance: 4.8mm
+
+        def build(self):
+            self.plate = Extrude(self.outline(), D100.plate)
+            self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.end)  # centres on the back face
+            self.follows(D100, pad=self.plate.start, holes=self.holes, screw_seat=self.plate.end)
+
+    result = build(FromBack())
+    assert failed(result) == []
+    assert rules_of(result)["hole"].measured == 4.8 * mm
+
+
+def test_a_bracket_turned_in_an_assembly_passes():
+    class Arm(Assembly):
+        def build(self):
+            self.pad = Bracket().at(120 * mm, -40 * mm, 15 * mm, turn=30 * deg)
+
+    result = build(Arm())
+    checks = [c for c in result.checks if c.name.startswith("vesa ")]
+    assert len(checks) == 5 and all(c.passed for c in checks), [c.message for c in checks]
+
+
+def test_a_cut_out_in_the_pad_does_not_move_its_middle():
+    # the pad's middle is its bounding box's, so a slot off to one side (a cable slot) leaves the pattern centred,
+    # where the area centroid (Measure.center) moves about 1.6mm
+    class Slotted(Bracket):
+        def build(self):
+            super().build()
+            self.slot = Extrude(Sketch.slot(60 * mm, 12 * mm).on(self.plate.end, offset=(0 * mm, 30 * mm)), 6 * mm,
+                                cut=True)
+
+    result = build(Slotted())
+    assert failed(result) == []
+    m = KernelMeasure(result.built, result.profile, result.built.part.follows_records[0])
+    assert abs(m.center("pad")[1].value) > 1  # the centroid alone would have failed `centred`
+
+
+def test_mis_f_corners_and_holes_along_the_edges_pass():
+    spec = vesa.MIS_F(400, 200)
+
+    class Strips(Part):
+        """A Part F plate, its holes 7mm: the four corners and two more on the 400mm edges, 100mm apart."""
+
+        def build(self):
+            self.plate = Box(450 * mm, 250 * mm, 3 * mm)
+            more = [(0 * mm, 100 * mm), (100 * mm, -100 * mm)]
+            self.holes = Holes(7 * mm, at=spec.pattern() + more).through(self.plate.bottom)
+            self.follows(spec, holes=self.holes)
+
+    result = build(Strips())
+    checks = [c for c in result.checks if c.name.startswith("vesa ")]
+    assert [c.name for c in checks] == [f"vesa MIS-F 400 x 200: {r.text}" for r in type(spec).rules]
+    assert all(c.passed for c in checks), [c.message for c in checks]
+
+
+# --- each rule broken alone ------------------------------------------------------------------------------------------
+
+
+def assert_fails_alone(result, rule_id: str, spec=D100):
+    assert failed(result) == [rule_id]
+    check = rules_of(result)[rule_id]
+    assert check.message.endswith(f"({source_of(spec, rule_id)})"), check.message
+    assert not result.ok
+    return check
+
+
+def test_a_4in_square_fails_the_pattern():
+    class Inch(Bracket):  # 4 x 4in, 101.6mm: the US near-miss
+        def places(self):
+            return [(u * 1.016, v * 1.016) for u, v in self.spec.pattern()]
+
+    check = assert_fails_alone(build(Inch()), "pattern")
+    assert check.measured == "4 holes on 101.6mm x 101.6mm, the worst 1.13mm from its place"
+    assert check.expected == "4 holes on a 100 x 100mm square, each within 0.25mm of its place"
+    assert check.message.startswith("the holes are on the pattern, each within 0.25mm of its place: measured 4 holes")
+
+
+def test_a_fifth_hole_and_a_missing_mis_e_hole_fail_the_pattern():
+    class Five(Bracket):
+        def places(self):
+            return self.spec.pattern() + [(0 * mm, 30 * mm)]
+
+        def build(self):
+            self.plate = Extrude(self.outline(), 6 * mm)
+            self.heads = Holes(8 * mm, 3.4 * mm, at=self.spec.pattern()).through(self.plate.end)
+            self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
+            self.follows(self.spec, pad=self.plate.start, holes=self.holes, screw_seat=self.heads.bottom)
+
+    check = assert_fails_alone(build(Five()), "pattern")
+    assert check.measured == ("5 holes on 100mm x 100mm, the worst 0mm from its place, 1 more, up to 53.85mm from "
+                              "any place")
+
+    class Corners(Bracket):  # MIS-E's six holes cut to its four corners
+        spec = vesa.MIS_E(200, 100)
+
+        def places(self):
+            return self.spec.pattern()[:4]
+
+    check = assert_fails_alone(build(Corners()), "pattern", vesa.MIS_E(200, 100))
+    assert check.measured.startswith("4 holes on 200mm x 100mm") and check.expected.startswith("6 holes")
+
+
+def test_an_off_centre_pattern_fails_centred():
+    class OffCentre(Bracket):  # a smaller pad, its holes 2mm to one side: still inside the envelope
+        shift = (2 * mm, 0 * mm)
+
+        def outline(self):
+            return rounded(105 * mm, 105 * mm, 6 * mm)
+
+    check = assert_fails_alone(build(OffCentre()), "centred")
+    assert check.measured == 2 * mm and check.expected == "<= 1mm from the pad's middle"
+
+
+def test_a_pad_too_wide_fails_pad_size():
+    class Wide(Bracket):
+        def outline(self):
+            return rounded(125 * mm, 100 * mm, 6 * mm)
+
+    check = assert_fails_alone(build(Wide()), "pad-size")
+    assert check.measured == "125mm x 100mm" and check.expected == "at most 115mm x 115mm, corners R >= 6mm"
+
+
+def test_the_monitors_flat_area_is_not_the_pads_limit():
+    class Flat(Bracket):  # 1e's web sessions: the pad sized to the monitor's 117mm flat area
+        def outline(self):
+            return rounded(D100.flat_w, D100.flat_h, 6 * mm)
+
+    assert "pad-size" in failed(build(Flat()))
+
+
+def test_a_sharp_cornered_pad_fails_pad_size():
+    class Sharp(Bracket):
+        def outline(self):
+            return Sketch.rect(115 * mm, 115 * mm)
+
+    check = assert_fails_alone(build(Sharp()), "pad-size")
+    assert check.measured.startswith("115mm x 115mm, a corner sharper than R6 by the hole at (")
+
+
+def test_a_combined_75_100_plate_fails_mis_d_75_pad_size():
+    class Combined(Bracket):  # a 115mm plate also drilled for 75: a MIS-D 100 bracket, too big for a 75-only display
+        spec = vesa.MIS_D(75)
+
+        def outline(self):
+            return D100.pad_outline()
+
+    check = assert_fails_alone(build(Combined()), "pad-size", vesa.MIS_D(75))
+    assert check.expected == "at most 90mm x 90mm, corners R >= 6mm"
+
+
+@pytest.mark.parametrize("d, ok", [(4 * mm, False), (4.5 * mm, True), (5.3 * mm, True), (5.5 * mm, False)])
+def test_the_hole_rule(d, ok):
+    result = build(type("Drilled", (Bracket,), {"hole_d": d})())
+    if ok:
+        assert failed(result) == []
+    else:
+        check = assert_fails_alone(result, "hole")
+        assert check.measured == d and check.expected == "4.5mm to 5.3mm"
+
+
+def test_a_thick_plate_without_counterbores_fails_reach():
+    class Thick(Bracket):
+        def build(self):
+            self.plate = Extrude(self.outline(), 6 * mm)
+            self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
+            self.follows(self.spec, pad=self.plate.start, holes=self.holes, screw_seat=self.plate.end)
+
+    check = assert_fails_alone(build(Thick()), "reach")
+    assert check.measured == 6 * mm
+    assert check.expected == "2mm to 3mm (the M4 x 10mm screw reaching 7mm to 8mm past it)"
+
+
+def test_without_a_screw_seat_reach_is_skipped():
+    class Unseated(Bracket):
+        def build(self):
+            self.plate = Extrude(self.outline(), 6 * mm)
+            self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
+            self.follows(self.spec, pad=self.plate.start, holes=self.holes)
+
+    result = build(Unseated())
+    assert list(rules_of(result)) == ["pattern", "centred", "pad-size", "hole"] and failed(result) == []
+
+
+def test_mis_f_rules_fail_on_their_own():
+    spec = vesa.MIS_F(200, 200)
+
+    class Plate(Part):
+        hole_d = 7 * mm
+        at = spec.pattern()
+
+        def build(self):
+            self.plate = Box(250 * mm, 250 * mm, 3 * mm)
+            self.holes = Holes(self.hole_d, at=self.at).through(self.plate.bottom)
+            self.follows(spec, holes=self.holes)
+
+    def fails(**attrs):
+        result = build(type("P", (Plate,), attrs)())
+        checks = [c for c in result.checks if c.name.startswith("vesa ")]
+        return [c.name.split(": ", 1)[1] for c in checks if not c.passed], checks
+
+    [hole_text], checks = fails(hole_d=6 * mm)
+    assert hole_text.startswith("the holes clear the M6 screw")
+    assert [c.expected for c in checks if not c.passed] == ["6.6mm to 8.3mm"]
+    [pattern_text], checks = fails(at=spec.pattern() + [(50 * mm, 100 * mm)])  # not on a 100mm step
+    assert pattern_text.startswith("the holes are on the pattern, each within 0.5mm")
+
+
+# --- the helpers give the research note's values ------------------------------------------------------------------
+
+
+def test_mis_d_values():
+    d75 = vesa.MIS_D(75)
+    assert (D100.pitch, D100.pad_max, D100.pad_h, d75.pitch, d75.pad_max) == (100 * mm, 115 * mm, 115 * mm, 75 * mm,
+                                                                             90 * mm)
+    assert (D100.flat_w, d75.flat_w, D100.flat_corner, D100.pad_corner) == (117 * mm, 92 * mm, 7 * mm, 6 * mm)
+    assert (D100.hole, D100.hole_min, D100.hole_max, D100.position_tol) == (5 * mm, 4.5 * mm, 5.3 * mm, 0.25 * mm)
+    assert (D100.screw_length, D100.reach, D100.reach_min, D100.reach_max, D100.plate) == (
+        10 * mm, 7.4 * mm, 7 * mm, 8 * mm, 2.6 * mm)
+    assert D100.centring == 1 * mm
+    assert (D100.max_mass, d75.max_mass) == (Quantity(14000, "mass"), Quantity(8000, "mass"))
+    assert D100.screw is M4 and str(D100) == "vesa MIS-D 100"
+    assert D100.hole_min <= clearance(D100.screw) <= D100.hole_max  # clearance(M4) on FDM: 4.8mm
+    assert D100.reach_min <= D100.screw_length - D100.plate <= D100.reach_max
+
+
+def test_mis_e_and_mis_f_values():
+    e, f = vesa.MIS_E(200, 100), vesa.MIS_F(200, 200)
+    assert (e.width, e.height, e.pad_w, e.pad_h, e.flat_w, e.flat_h) == (200 * mm, 100 * mm, 215 * mm, 115 * mm,
+                                                                         217 * mm, 117 * mm)
+    assert e.screw is M4 and e.count == 6 and e.max_mass == Quantity(22700, "mass") and str(e) == "vesa MIS-E 200 x 100"
+    assert f.screw is M6 and (f.width, f.height, f.position_tol) == (200 * mm, 200 * mm, 0.5 * mm)
+    assert (f.hole_min, f.hole_max) == (6.6 * mm, 8.3 * mm)
+    assert (f.reach_min, f.reach_max, f.hole_depth_max) == (9 * mm, 10 * mm, 12 * mm)
+    assert (f.strip_max, f.contact_min, f.grip_min, f.max_mass) == (100 * mm, 35 * mm, 10 * mm,
+                                                                   Quantity(50000, "mass"))
+    assert f.hole_min <= clearance(f.screw) <= f.hole_max  # clearance(M6): 6.6mm + 0.3mm
+    assert vesa.MIS_F(400, 200).width.source.where == "deviations from Part F"  # non-square: makers' practice
+
+
+def test_the_patterns():
+    def plain(points):
+        return [(u.value, v.value) for u, v in points]
+
+    assert plain(D100.pattern()) == [(-50, -50), (50, -50), (50, 50), (-50, 50)]
+    assert plain(vesa.MIS_D(75).pattern()) == [(-37.5, -37.5), (37.5, -37.5), (37.5, 37.5), (-37.5, 37.5)]
+    assert plain(vesa.MIS_E(200, 100).pattern()) == [(-100, -50), (100, -50), (100, 50), (-100, 50), (0, -50), (0, 50)]
+    assert plain(vesa.MIS_E(100, 200).pattern()) == [(-50, -100), (50, -100), (50, 100), (-50, 100), (-50, 0), (50, 0)]
+    assert plain(vesa.MIS_F(400, 200).pattern()) == [(-200, -100), (200, -100), (200, 100), (-200, 100)]
+
+
+def test_the_pad_outline_is_the_largest_pad():
+    class Outline(Part):
+        def build(self):
+            self.plate = Extrude(D100.pad_outline(), 3 * mm)
+            self.holes = Holes(5 * mm, at=D100.pattern()).through(self.plate.start)
+            self.follows(D100, pad=self.plate.start, holes=self.holes)
+
+    result = build(Outline())
+    m = KernelMeasure(result.built, result.profile, result.built.part.follows_records[0])
+    assert m.extent("pad") == (115 * mm, 115 * mm)
+    hole_area = 4 * math.pi * 2.5 ** 2
+    assert m.area("pad").value == pytest.approx(115 ** 2 - (4 - math.pi) * 6 ** 2 - hole_area)
+
+
+@pytest.mark.parametrize("call, sizes", [
+    (lambda: vesa.MIS_D(90), "MIS_D(75) or MIS_D(100)"),
+    (lambda: vesa.MIS_E(200, 200), "MIS_E(200, 100), or MIS_E(100, 200) turned"),
+    (lambda: vesa.MIS_F(250, 200), "200, 300, 400, 500, 600, 700, 800, 900, 1000"),
+])
+def test_a_size_the_card_lacks_is_refused_naming_the_sizes(call, sizes):
+    with pytest.raises(CardError) as info:
+        call()
+    assert info.value.code == "unknown-spec" and sizes in info.value.message
+
+
+def test_a_build_that_asks_for_a_missing_size_reports_unknown_spec():
+    class Wrong(Part):
+        def build(self):
+            self.plate = Box(100 * mm, 100 * mm, 3 * mm)
+            self.follows(vesa.MIS_D(90), pad=self.plate.top)
+
+    result = build(Wrong())
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "unknown-spec" and "MIS_D(75) or MIS_D(100)" in error.message
+
+
+# --- discovery -----------------------------------------------------------------------------------------------------
+
+
+def test_aicad_card_vesa_shows_the_specs_values_rules_and_conventions(capsys):
+    assert main(["card", "vesa"]) == 0
+    out = capsys.readouterr().out
+    for line in ("spec MIS_D(pitch: int = 100) -> MisD", "spec MIS_E(w: int = 200, h: int = 100) -> MisE",
+                 "spec MIS_F(w: int = 200, h: int = 200) -> MisF",
+                 "  follow: self.follows(vesa.MIS_D(...), pad=<face>, holes=<pattern>, screw_seat=<face, optional>)",
+                 "  follow: self.follows(vesa.MIS_F(...), holes=<pattern>)",
+                 "  example vesa MIS-D 100", "  example vesa MIS-D 75",
+                 "    pad_w = 115mm  (VESA FDMI (2006), per Wikipedia 'VESA mount', notes on Parts B to E)",
+                 "    pad_w = 90mm  (VESA FDMI (2006), per Wikipedia 'VESA mount', notes on Parts B to E)",
+                 "    screw_length = 10mm  (Dell E2214H User's Guide, Wall Mounting (Optional))",
+                 "    reach_min = 7mm typical  (aicad 1e research, the VESA bracket reference, must-have m4-screws)",
+                 "    hole_max = 8.3mm typical  (aicad, from FDMI's Part F tolerance, M6 + 4 x 0.5mm, as B to E's 5mm "
+                 "is M4 + 4 x 0.25mm)"):
+        assert line in out.splitlines(), line
+    for rule_id in RULES + ["pad-only", "flat-area", "install-order", "screws", "strips", "screw-reach"]:
+        assert f"    {rule_id}: " in out, rule_id
+    assert main(["card", "vesa", "--json"]) == 0
+    card = json.loads(capsys.readouterr().out)["card"]
+    assert [s["name"] for s in card["specs"]] == ["MIS_D", "MIS_E", "MIS_F"]
+    assert [e["spec"] for e in card["specs"][0]["examples"]] == ["vesa MIS-D 100", "vesa MIS-D 75"]
+    assert [r["id"] for r in card["specs"][2]["rules"]] == ["pattern", "hole"]
+
+
+def test_the_card_is_found_by_its_keywords(capsys):
+    from aicad.cards import find_cards
+
+    for query in ("VESA", "mis-d", "100x100", "monitor mount"):
+        assert get_card("vesa") in find_cards(query), query
+    assert main(["catalog", "VESA"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "cards: vesa (aicad card vesa)"
+    assert spec_call(get_card("vesa")) == "vesa.MIS_D(...)"
+
+
+PART = '''"""A pad for a VESA 100 monitor."""
+from aicad import Box, Part, mm
+
+
+class Pad(Part):
+    def build(self):
+        self.plate = Box(115 * mm, 115 * mm, 3 * mm)  # 100x100 holes to come
+'''
+
+
+def test_a_part_naming_vesa_gets_the_hint_and_a_bare_100x100_does_not(tmp_path, capsys):
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "parts" / "pad.py").write_text(PART)
+    assert main(["build", str(root / "parts" / "pad.py"), "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    [hint] = [d for d in reply["diagnostics"] if d["code"] == "card-available"]
+    assert hint["message"] == ("parts/pad.py:1 names VESA 100: aicad has the card 'vesa' (aicad card vesa); follow it "
+                               "with self.follows(vesa.MIS_D(...), ...) so the build checks it")
+    (root / "parts" / "pad.py").write_text(PART.replace("for a VESA 100 monitor", "100x100 square"))
+    assert main(["build", str(root / "parts" / "pad.py"), "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert [d for d in reply["diagnostics"] if d["code"] == "card-available"] == []

@@ -1,0 +1,155 @@
+# Research note: the `vesa` card (VESA FDMI: MIS-D, MIS-E, MIS-F)
+
+M2e Task 5. Read 2026-10-06. This note records where each value of `src/aicad/cards/vesa.py` comes from, which of
+the brief's starting values it confirms or corrects, and how conflicts were settled (M2e Decision 4). No standard's
+text is copied: values only, with their places.
+
+## Sources
+
+| key in the card | source | where | kind | URL | read |
+|---|---|---|---|---|---|
+| `OVERVIEW` | VESA, *Flat Display Mounting Interface (FDMI) Overview* (9 Dec 2010) | "Scope": Parts D, E and F (display sizes, weights; Part D's centre mounting in §5.2, Part E's six-hole centre mounting in §6.2, Part F in §7) | standard (VESA's own public document) | https://www.vesa.org/wp-content/uploads/2010/12/FDMI-Overview.pdf | 2026-10-06 |
+| `W_PARTS`, `W_CENTRE`, `W_NOTES`, `W_F`, `W_F_DEV` | Wikipedia, *VESA mount*, summarising VESA FDMI Version 1, Rev. 1 (16 Jan 2006) | table 1 "Parts of VESA MIS"; table 2 "Part B to E center mounts"; "Common notes for variants B to E"; table 4 and "Common notes for variant F"; "Common deviations from variant F" | public | https://en.wikipedia.org/wiki/VESA_mount (wikitext: `?action=raw`) | 2026-10-06 |
+| `DELL` | Dell, *E2214H User's Guide* | "Wall Mounting (Optional)": the screw dimension M4 x 10mm, and the order (bracket to the display first, then the display onto the mount) | maker | https://www.manualslib.com/manual/682909/Dell-E2214h.html?page=27 | 2026-10-06 |
+| `ERGOMART` | Ergomart, *Guide: VESA Adaptors* | the 75/100 adaptor plate 4.5 x 4.5in (114.3mm); the 100 x 200 plate 4.5 x 8.43in (114.3 x 214.1mm) | maker | https://www.ergomart.com/components-guide/vesa-adaptors | 2026-10-06 |
+| `RAM` (note only) | RAM Mounts, RAM-2461U | a 75 x 75mm VESA plate, 3.625in (92.1mm) square | maker | https://rammount.com/products/ram-2461u | 2026-10-06 |
+| `UPERFECT` (note only) | uperfect, *What is VESA Mount?* | MIS-D/E M4 x 10mm; MIS-F M6 x 8 or 10mm, M8 x 15mm | public | https://uperfect.com/blogs/wikimonitor/what-is-vesa-mount | 2026-10-06 |
+| `ISO_273` | ISO 273, clearance holes for bolts and screws, medium series (aicad's catalog, `aicad.catalog.data.CLEARANCE`, "normal") | M4 4.5mm, M6 6.6mm | standard | — | (catalog) |
+| `PRINT_ALLOWANCE` | aicad's `Profile` default `fits.clearance` (0.3mm), the allowance `clearance()` adds | `aicad.profile.Profile.fits` | typical | — | (code) |
+| `E1` | aicad 1e's researched reference for the VESA bracket task, `evals/tasks/fresh/vesa_bracket/reference.md` | must-have `m4-screws`: "the stated screw length equals the plate's thickness there plus 7 to 8mm", a pad "about 2.5 to 3mm thick at the holes" with 10mm screws | typical | — | 2026-10-06 |
+| (not read) | VESA FDMI Version 1, Rev. 1 itself | — | standard | VESA lists FDMI among its free standards, but the download sits behind a registration form (https://vesa.org/vesa-standards/); filling it in means entering personal data, which this task did not do. Third-party copies of the PDF exist; they were not read, as they would bypass VESA's own form. | — |
+
+Other pages consulted and found to carry no values beyond the patterns and threads: Network Technologies' VESA app
+note (networktechinc.com), vesa-standard.com's MIS-D page, vesa-adapter.com's "All VESA standards". Ergotron's
+VESA guide (ergotron.com/en-us/support/vesa-standard) returned 403.
+
+**Why most standard values are `public`.** The standard was not opened (above), and no maker drawing found states
+the bracket envelope, the hole tolerance or the screw reach. Those values come from Wikipedia's summary, which cites
+FDMI v1r1 for each, and the card names them in `vesa.PUBLIC_ONLY`. Where a maker source carries a value (the M4 x 10
+screw, the adaptor plates' sizes), it is the value's source or its corroboration, noted below.
+
+## Values
+
+### Common to MIS-D and MIS-E (FDMI Parts B to E, centre mounts)
+
+| value | card field | figure | source | brief's starting value |
+|---|---|---|---|---|
+| thread | `screw` | M4 (catalog `M4`) | `W_PARTS`; Dell's M4 x 10 | confirmed |
+| screw length | `screw_length` | 10mm | `DELL` (M4 x 10mm); equals `W_PARTS`' 7.4mm beyond the bracket plus `W_CENTRE`'s typical 2.6mm bracket | confirmed |
+| screw beyond the bracket | `reach` | 7.4mm | `W_PARTS` ("length excl. bracket") | **corrected**: the brief's "screws reaching about 10mm into the display" read the 10mm in table 2 as the screw's reach. That column is the *clearance depth*: how far the display's flat clearance area may stand above or below its back. The screw reaches 7.4mm past a 2.6mm bracket. |
+| reach band | `reach_min`, `reach_max` | 7.0 to 8.0mm | `E1` (typical), around `W_PARTS`' 7.4mm | new: the standard gives one figure; 1e's reference accepted 7 to 8mm. With the 10mm screw the plate is 2.0 to 3.0mm thick at the holes. |
+| bracket thickness | `plate` | 2.6mm (typical) | `W_CENTRE` ("steel thickness typical") | confirmed |
+| hole position | `position_tol` | ±0.25mm of nominal | `W_NOTES` | confirmed |
+| bracket hole | `hole` | 5mm | `W_NOTES` (sized for the ±0.25mm in both screen and bracket: 4 + 4 x 0.25 = 5) | confirmed |
+| least hole | `hole_min` | 4.5mm | `ISO_273` medium M4 | new: 1e's reference accepted "4.5mm or more" from `clearance()` |
+| largest hole | `hole_max` | 5.3mm | `hole` + `PRINT_ALLOWANCE` | new: the standard's 5mm drawn with aicad's printing allowance still passes |
+| bracket margin | `pad_margin` | at most 7.5mm beyond the hole centres | `W_NOTES` | confirmed (as 115 for 100) |
+| bracket corners | `pad_corner` | radius at least 6mm | `W_NOTES` | confirmed ("rounded corners") |
+| display's flat area margin | `flat_margin` | at least 8.5mm beyond the hole centres | `W_NOTES` | confirmed (117 for 100) |
+| display's flat area corners | `flat_corner` | radius at most 7mm | `W_NOTES` | new |
+| centring | `centring` | 1.0mm | derived: `flat_margin` - `pad_margin` (a full-size pad moved further leaves the display's flat area) | confirmed (the brief's 1mm, now with its reason) |
+
+### MIS-D
+
+| value | MIS-D 75 | MIS-D 100 | source | brief |
+|---|---|---|---|---|
+| pattern | 75 x 75mm, four holes | 100 x 100mm, four holes | `W_CENTRE`; `OVERVIEW` (Part D §5.2, four-hole centre mounting) | confirmed |
+| largest pad | **90 x 90mm**, R >= 6 | 115 x 115mm, R >= 6 | pattern + 2 x `pad_margin` (`W_NOTES`) | **corrected for 75**: the brief gave 115 x 115 for both. The envelope is 7.5mm beyond the hole centres, so 90 x 90 for 75. See conflicts. |
+| display's flat area | 92 x 92mm, R <= 7 | 117 x 117mm, R <= 7 | pattern + 2 x `flat_margin` | confirmed (117 for 100) |
+| display's weight | at most 8kg | at most 14kg | 75: `W_PARTS`; 100: `OVERVIEW` (Part D, up to 14kg) | new |
+
+### MIS-E (200 x 100)
+
+| value | figure | source | brief |
+|---|---|---|---|
+| pattern | 200 wide x 100 high, **six holes**: the four corners and the middle of each 200mm side | `W_CENTRE` (2 x 3 holes), `W_NOTES` (the extra holes mid-way along the long sides), `OVERVIEW` (Part E §6.2, six-hole centre mounting) | **corrected**: the brief's rules said "four holes on the square". `pattern()` gives six; the rule wants all six. |
+| largest pad | 215 x 115mm, R >= 6 | pattern + 2 x `pad_margin`; corroborated by `ERGOMART`'s 114.3 x 214.1mm 100 x 200 plate | new |
+| display's flat area | 217 x 117mm | pattern + 2 x `flat_margin` | new |
+| display's weight | at most 22.7kg | `OVERVIEW` (Part E) | new |
+| everything else | as above (M4, 10mm screw, 5mm holes, ±0.25mm) | `W_PARTS`, `W_NOTES` | confirmed ("M4 per the family") |
+
+`MIS_E(100, 200)` is the same pattern turned (portrait): the card accepts both orders.
+
+### MIS-F (200 x 200 and up, M6)
+
+| value | card field | figure | source | brief |
+|---|---|---|---|---|
+| thread | `screw` | M6 (catalog `M6`, new) | `W_PARTS` (M6 to 50kg; M8 to 113.6kg) | confirmed for M6; M8 is not carded |
+| patterns | `width`, `height` | 200 to 1000mm in 100mm steps; the corners always, other holes every 100mm along the edges only | `W_F` (square in the 2006 edition); `W_F_DEV` (non-square such as 600 x 400 in common use, citing Samsung's spec) | new: `MIS_F(w, h)` takes any of the steps, square or not (see conflicts) |
+| hole position | `position_tol` | ±0.5mm | `W_F` | new |
+| least hole | `hole_min` | 6.6mm | `ISO_273` medium M6 | new |
+| largest hole | `hole_max` | 8.3mm | typical: 6 + 4 x 0.5 = 8mm, the way the B to E 5mm hole follows from M4 and ±0.25, plus `PRINT_ALLOWANCE` | new; aicad's inference, not the standard's |
+| screw reach | `reach_min`, `reach_max` | 9 to 10mm into the display | `W_F` / `W_PARTS` (minimum / maximum) | new |
+| display's hole depth | `hole_depth_max` | at most 12mm | `W_PARTS` | new |
+| bracket strips | `strip_max` | each of the two at most 100mm wide | `W_F` | new |
+| display's mounting area | `contact_min` | at least 35mm wide | `W_F` | new |
+| grip round each hole | `grip_min` | at least 10mm (M6) | `W_F` | new |
+| display's weight | `max_mass` | at most 50kg (M6) | `W_PARTS` | new |
+
+UPERFECT's "M6 x 8 or 10mm" is the screw's reach, not its length, and agrees with 9 to 10mm only roughly; the card
+takes `W_F`'s figures.
+
+## Conflicts and how they were settled
+
+1. **The MIS-D 75 pad: 90mm (the standard's envelope) or 115mm (the brief, and makers' 75/100 plates).** Makers'
+   combined plates are about 114mm square (`ERGOMART`, 4.5in) and carry both patterns, but they are MIS-D 100
+   brackets: on a 75-only display, whose flat area is only 92mm, they may overhang it. The one 75-only plate found,
+   RAM-2461U, is 92.1mm, close to the 90mm envelope (and to the 92mm flat area). No maker drawing states a 115mm pad
+   for a 75 bracket, so there is no maker majority against the standard: the card takes the standard's 90mm (via
+   `W_NOTES`). A combined plate follows `MIS_D(100)`; following `MIS_D(75)` with a 115mm plate fails `pad-size`, as it
+   should on a 75-only display.
+2. **The screw's reach: 10mm (brief) or 7.4mm.** Settled above: 7.4mm past the bracket (`W_PARTS`), the 10mm being the
+   clearance depth. Dell's M4 x 10mm screw is the standard's 2.6 + 7.4. The rule's band, 7 to 8mm, is typical (1e).
+3. **MIS-E's holes: four or six.** The standard's centre mount is six-hole (`OVERVIEW`, `W_CENTRE`); many retail
+   descriptions say only "200 x 100". No maker drawing found shows a four-hole MIS-E bracket, so the card follows the
+   standard: six holes, all required. A display with only the corners leaves two bracket holes empty, which is harmless.
+4. **MIS-F's shapes.** The 2006 edition makes Part F square (`W_F`); non-square patterns (400 x 200, 600 x 400, 800 x
+   400) are in wide use (`W_F_DEV`). Decision 4 takes what makers use: `MIS_F(w, h)` accepts both. Wikipedia's table 4
+   hole counts for sizes above 200 disagree with its own "every 100mm along the edges"; the card requires only the four
+   corners (the standard lets a display omit any others) and accepts other holes only at the 100mm steps along the
+   edges.
+
+## How the rules measure (and the limits of it)
+
+- **Hole centres** come from `Measure.points("holes")`, each where its axis pierces the face it is drilled through.
+  That face may be the pad or the plate's far side, so every comparison with the pad is made in the pad's plane
+  (`Measure.normal("pad")`), never along it.
+- **The pattern's frame** is fitted to the holes: the four holes furthest from their mean are the corners; their mean
+  is the centre, and the corners' sides give the axes. Each corner is compared with its nominal place in that frame,
+  and every other hole with the family's allowed places (MIS-E's mid-side pair; MIS-F's 100mm steps).
+- **`centred` compares the pattern's centre with the pad's middle, taken as the middle of the pad's bounding box,
+  not `Measure.center`.** `center` is the area centroid as cut, which a cut-out (a cable slot, a lightening hole)
+  moves. The middle of the bounding box is unaffected by anything inside the outline, and for a centrally symmetric
+  outline (any rectangle, rounded or not) it is the outline's centre whatever the pad's turn. A pad whose outline is
+  not centrally symmetric is judged by its box's middle: the rule text says so.
+- **`pad-size`** checks the pad's two in-plane extents (`Measure.extent`) against the envelope, and then probes the
+  envelope's corners: points just outside the R6 rounding, between the hole and the envelope's corner, must not lie
+  on the pad (`Measure.inside`, in the pad's plane). A sharp-cornered 115mm square fails; one rounded R6 passes.
+- **`hole`** reads the bound pattern's hole diameter. `Measure.diameter` on a hole pattern gave `not-measurable`
+  ("a feature; measure one of its faces"), so M2e Task 5 made `KernelMeasure.diameter` of a hole-pattern role read
+  its holes' walls (all one diameter, else `not-measurable`).
+- **`reach`** measures the plate's thickness at the holes as `Measure.distance("screw_seat", "pad")`, the minimum
+  distance between the face the screw heads bear on and the pad. For a plain plate the seat is its back; for a
+  counterbored one, the counterbores' floors.
+
+## Rules and conventions per spec
+
+| spec | roles | rules | conventions |
+|---|---|---|---|
+| `MIS_D`, `MIS_E` | `pad` (face), `holes` (pattern), `screw_seat` (face, optional) | `pattern` (`W_NOTES`), `centred` (`W_NOTES`), `pad-size` (`W_NOTES`), `hole` (`W_NOTES`; its bounds `ISO_273` and `PRINT_ALLOWANCE`), `reach` with `screw_seat` (`W_PARTS`; its band `E1`) | `pad-only` and `flat-area` (`W_NOTES`), `install-order` and `screws` (`DELL`) |
+| `MIS_F` | `holes` (pattern) | `pattern` (`W_F`), `hole` (`F_HOLE`) | `pad-only` (`W_NOTES`), `strips` and `screw-reach` (`W_F`), `install-order` (`DELL`) |
+
+`MIS_F` has no `centred`, `pad-size` or `reach` rule: Part F gives no envelope round the pattern (its bracket is two
+strips, each at most 100mm wide, on opposite rows of holes), and no screw length (the screws are as long as the
+bracket is thick plus 9 to 10mm). Those are its `strips` and `screw-reach` conventions, with the values on the spec
+(`strip_max`, `contact_min`, `grip_min`, `reach_min`, `reach_max`, `hole_depth_max`).
+
+The `reach` rule uses the family's screw, M4 x 10mm (`DELL`): a bracket that is thicker at its holes and names a
+longer screw (M4 x 12 through 4.6mm) fails it. The card cannot read which screw a part names; the `screws`
+convention covers that case.
+
+## Keywords
+
+`VESA`, `FDMI`, `MIS-D`, `MIS-E`, `MIS-F`, `VESA 75`, `VESA 100`, `VESA 200` raise the `card-available` hint. The
+bare sizes (`75x75`, `100x100`, `200x100`, `200x200`) and `monitor mount` are `WEAK_KEYWORDS`: `aicad catalog`
+finds the card by them, but a part file naming only "100x100" (a box) gets no hint.

@@ -358,11 +358,12 @@ def _q(p) -> tuple[Quantity, Quantity, Quantity]:
     return tuple(Quantity(c, "length") for c in p)
 
 
-def _thread_run(m, centre, axis, r: float, need: float) -> float:
+def _thread_run(m, centre, axis, r: float, need: float) -> float | None:
     """How far (mm) the hole whose axis pierces its face at `centre` is threaded: the run, from where it first is
     down the hole away from that face, over which its axis is open (no floor: a blind hole's ends there) and the
-    body stands just outside its wall all round (it ends where the hole leaves the body). Probed every `_STEP`, its
-    ends bisected; at most `need` plus a step is looked at."""
+    body stands just outside its wall all round (it ends where the hole leaves the body). A lead chamfer at the mouth
+    starts the run below it. Probed every `_STEP`, its ends bisected; at most `need` plus a step is looked at. None
+    when no material stands round the hole either way along it: the hole is not in the body of the pad's part."""
     a = axis
     side = cross(a, (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0))
     u = scale(side, 1.0 / math.sqrt(dot(side, side)))
@@ -375,10 +376,18 @@ def _thread_run(m, centre, axis, r: float, need: float) -> float:
             return False
         return all(m.in_body("pad", _q(add(c, scale(w, r + _WALL)))) for w in walls)
 
-    # down the hole is where the body stands round it just past the face
-    down = a if any(m.in_body("pad", _q(add(add(centre, scale(a, _STEP)), scale(w, r + _WALL)))) for w in walls) \
-        else scale(a, -1.0)
     samples = [k * _STEP for k in range(int((need + 2 * _STEP) / _STEP) + 1)]
+
+    def walled(d: float, way) -> bool:
+        c = add(centre, scale(way, d))
+        return any(m.in_body("pad", _q(add(c, scale(w, r + _WALL)))) for w in walls)
+
+    # down the hole is the way the body stands round it, over the whole run looked at (a lead chamfer leaves the
+    # first probes empty either way)
+    hits = {sign: sum(walled(d, scale(a, sign)) for d in samples[1::2]) for sign in (1.0, -1.0)}
+    if not any(hits.values()):
+        return None
+    down = scale(a, 1.0 if hits[1.0] >= hits[-1.0] else -1.0)
     flags = [threaded(d, down) for d in samples]
     if True not in flags:
         return 0.0
@@ -411,6 +420,10 @@ def thread(m, spec):
     r = m.diameter("holes").value / 2
     points = _holes(m)
     runs = [_thread_run(m, p, axis, r, need) for p in points]
+    lost = [k for k, run in enumerate(runs, start=1) if run is None]
+    if lost:
+        return Outcome(False, f"hole {lost[0]} at {_point_text(points[lost[0] - 1])}: no material round it in the "
+                       "pad's part (the holes in another part? bind the face of the part they are drilled in)", want)
     short = [(k, run) for k, run in enumerate(runs, start=1) if run < need - 1e-6]
     if short:
         k, run = min(short, key=lambda s: s[1])
@@ -625,7 +638,8 @@ class _Tapped(VesaMount):
 
     @property
     def bracket(self) -> str:
-        """The constructor call of the bracket's side of the same pattern, as `MIS_D(100)`."""
+        """The constructor call of the bracket's side of the same pattern."""
+        # MIS_D(100) for MIS_D_TAPPED(100), MIS_E(200, 100) for MIS_E_TAPPED(200, 100)
         size = ", ".join(f"{v:g}" for v in dict.fromkeys((self.width.value, self.height.value)))
         return f"MIS_{type(self).__name__[3]}({size})"
 

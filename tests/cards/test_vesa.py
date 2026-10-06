@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import M4, M6, Assembly, Box, Extrude, Holes, Part, Sketch, build, clearance, deg, mm
+from aicad import M4, M6, Assembly, Box, Chamfer, Extrude, Holes, Part, Sketch, build, clearance, deg, mm
 from aicad.cards import CardError, get_card, spec_call, vesa
 from aicad.cli import main
 from aicad.core.units import Quantity
@@ -341,8 +341,8 @@ class TappedPlate(Part):
         self.follows(self.spec, pad=self.plate.end, holes=self.taps)
 
 
-def tapped(**attrs):
-    return build(type("T", (TappedPlate,), attrs)())
+def tapped(cls=None, **attrs):
+    return build(type("T", (cls or TappedPlate,), attrs)())
 
 
 @pytest.mark.parametrize("spec", [D100T, vesa.MIS_D_TAPPED(75), vesa.MIS_E_TAPPED(200, 100),
@@ -423,6 +423,48 @@ def test_each_tapped_hole_is_threaded_on_its_own():
 
     check = assert_fails_alone(build(Raised()), "thread")
     assert check.measured.endswith(": threaded 4mm deep")
+
+
+class Chamfered(TappedPlate):
+    """A tapped plate whose holes have a 0.5mm lead chamfer at the mouth, as a tapped hole is usually given."""
+
+    def build(self):
+        super().build()
+        self.lead = Chamfer(0.5 * mm, edges_between=(self.plate.end, self.taps.wall))
+
+
+def test_a_lead_chamfer_starts_the_thread_below_it():
+    # the chamfer leaves the first 0.4mm of each hole without material just outside its wall: the run starts below it
+    result = tapped(cls=Chamfered, t=9 * mm)
+    assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    check = assert_fails_alone(tapped(cls=Chamfered, t=8 * mm), "thread")
+    run = float(check.measured.split("threaded ")[1].removesuffix("mm deep"))
+    assert 7.4 < run < 7.7, check.measured
+
+
+def test_holes_in_another_part_than_the_pad_say_so():
+    class Plate(Part):
+        def build(self):
+            self.plate = Extrude(D100T.flat_outline(), 8 * mm)
+            self.port("face", self.plate.end)
+
+    class Drilled(Part):
+        def build(self):
+            self.block = Extrude(D100T.flat_outline(), 8 * mm)
+            self.drill = Holes(D100T.hole, at=D100T.pattern()).through(self.block.end)
+            self.port("taps", self.drill)
+
+    class Pair(Assembly):
+        def build(self):
+            self.plate = Plate()
+            self.drilled = Drilled().at(0 * mm, 0 * mm, 20 * mm)
+            self.follows(D100T, pad=self.plate.ports["face"], holes=self.drilled.ports["taps"])
+
+    result = build(Pair())
+    [check] = [c for c in result.checks if c.name.startswith(f"{D100T}: each tapped hole")]
+    assert not check.passed and check.code == "follows-rule"
+    assert check.measured.endswith(": no material round it in the pad's part (the holes in another part? bind the face "
+                                   "of the part they are drilled in)")
 
 
 def test_a_blind_hole_among_through_holes_fails_thread():

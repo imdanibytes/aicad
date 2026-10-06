@@ -85,15 +85,11 @@ The shank hole is every chart's (`SHANK`); it is the catalog screw's one fit, `c
 
 ### Countersinks
 
-- US flat head: 82deg (`ASPEN`; Engineering ToolBox's "80deg" column header is a typo, 1 source against 2).
-- Metric countersunk wood and tapping screws (DIN 7983/7982, DIN 7997, ISO 7050): 90deg (`FULLER_DIN`). A 4mm
-  European screw is a #8 by its diameter, and woodworkers outside the US countersink at 90deg, so the `countersink`
-  rule takes either cone; `spec.countersink_taper` cuts the US 82deg. The metric heads' diameters (DIN 7983 ST4.2:
-  8.1mm) are under the US head's (8.43mm), so a countersink as wide as the US head seats either.
-
-- **Since the card gaps fix (2026-10-06): the cone must be in the screw's own head's band** (80 to 82deg US, 89 to
-  91deg metric), and a screw by its diameter has DIN 7983's metric head. See "Card gaps B1" below. The rule no longer
-  takes either cone for every screw, and the paragraph above is superseded.
+- US flat head: 82deg (`ASPEN`; Engineering ToolBox's "80deg" column header is a typo, 1 source against 2); its band
+  80 to 82deg (`B1863`).
+- Metric countersunk wood and tapping screws (DIN 7983/7982, DIN 7997, ISO 7050): 90deg (`FULLER_DIN`); their
+  countersink 90deg +/-1deg (`ISO_15065`). A 4mm European screw is a #8 by its diameter, with DIN 7983's metric head.
+- The `countersink` rule wants the screw's own head's band; see "Card gaps B1" below.
 
 ## Conflicts and how they were settled
 
@@ -198,9 +194,11 @@ source that governs tapping screws; ISO 15065's preview gives the countersink it
 **The metric head (fix round 1).** A countersunk screw by its diameter now has DIN 7983's head, `head_d` = dk by its
 ISO 1478 thread: ST3.5 6.8, ST4.2 8.1, ST4.8 9.5, ST5.5 10.8mm (`FULLER_DIN`, already cited). Before, it kept the US
 gauge's head (8.43mm for a #8), so a countersink sized for a metric head (8.4mm) failed as too narrow. The `countersink`
-rule's band for a 4mm screw is now 8.1 to 9.4mm (with the 0.3mm allowance and 1mm margin); ISO 15065's ST4.2
-countersink, Dc 9.4mm, is at its top. A pan head given by its diameter keeps the US pan head (metric pan heads are
-not carded). `head_h` stays AFT's US value; no rule reads it.
+rule's band for a 4mm screw is 8.1mm to the wider of the head plus the 0.3mm allowance and 1mm margin (9.4mm) and
+ISO 15065's countersink for its thread, Dc max (`csk_max`: ST3.5 8.4, ST4.2 9.6, ST4.8 10.65, ST5.5 11.75mm; fix
+round 2), so the standard's own countersink, 9.4 to 9.6mm for ST4.2, passes and 9.7mm fails. Its `head_h` is DIN 7983's
+k (`FULLER_DIN`: 2.1, 2.5, 3.0, 3.4mm; fix round 2; no rule reads it). A pan head given by its diameter keeps the US
+pan head (metric pan heads are not carded).
 
 ### B2: the hole helpers
 

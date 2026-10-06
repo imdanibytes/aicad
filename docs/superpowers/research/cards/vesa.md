@@ -200,9 +200,14 @@ review's probes). Now each hole is probed on its own (`vesa._thread_run`), in th
 belongs to (`Measure.in_body`), from where its axis pierces its face (`Measure.points`) down the hole: a point is
 threaded when the hole's axis is open there (no floor: a blind hole ends where its floor is) and the body stands
 0.1mm outside its wall in four directions (it ends where the hole leaves the body). Probed every 0.25mm, the run's
-ends bisected to well under a micrometre, so a lead chamfer at the mouth starts the run below it rather than failing
-it. The shortest hole is named: "hole 1 at (-50.0, -50.0, 8.0)mm: threaded 3mm deep". The rule needs `pad` and
-`holes`. Tested: the strip under two holes fails at 4mm; a hole filled from below to leave 3mm fails at 3mm.
+ends bisected to well under a micrometre. Which way is "down the hole" is the way the body stands round it over the
+whole run looked at (every other probe depth, both ways along the axis; fix round 2: the first round looked 0.25mm in
+only, and a 0.5mm lead chamfer left that empty both ways, so a correct plate read 0mm). A lead chamfer at the mouth
+starts the run below it: a 0.5mm chamfer on an 8mm plate reads about 7.6mm and fails, on a 9mm plate passes (tested).
+The shortest hole is named: "hole 1 at (-50.0, -50.0, 8.0)mm: threaded 3mm deep". A hole with no material round it
+either way (the holes in another part than the `pad`'s) says so and names the fix. The rule needs `pad` and `holes`.
+Tested: the strip under two holes fails at 4mm; a hole filled from below to leave 3mm fails at 3mm; holes drilled in
+another child than the pad's say "no material round it in the pad's part".
 
 `spec.hole` is the tap drill, so `Holes(spec.hole, at=spec.pattern())` drills either side; `spec.flat_outline()` (on
 the bracket's Parts B to E specs too) draws the least flat area, and `spec.bracket` names the bracket side's

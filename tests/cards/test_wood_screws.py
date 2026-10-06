@@ -429,6 +429,21 @@ def test_a_metric_screw_has_a_metric_head():
     result = build(joint(spec=spec, side_attrs={"mouth": 8.4 * mm, "taper": 45 * deg}))
     assert failed(result) == []
     assert rules_of(result)["countersink"].measured == "90deg, 8.4mm across; 90deg, 8.4mm across"
+    assert (spec.head_h, spec.head_h.source) == (2.5 * mm, wood_screws.FULLER_DIN)  # DIN 7983's k
+
+
+@pytest.mark.parametrize("mouth, ok", [(9.4 * mm, True), (9.5 * mm, True), (9.6 * mm, True), (9.7 * mm, False)])
+def test_a_metric_countersink_may_be_iso_15065s_width(mouth, ok):
+    # ISO 15065's countersink for ST4.2 is Dc 9.4 to 9.6mm: a metric screw's cone may be as wide, though wider than
+    # its 8.1mm head plus the allowance and margin (9.4mm)
+    spec = wood_screws.screw(4 * mm, 50 * mm)
+    assert spec.csk_max == 9.6 * mm and spec.csk_max.source is wood_screws.ISO_15065 and SPEC.csk_max is None
+    result = build(joint(spec=spec, side_attrs={"mouth": mouth, "taper": 45 * deg}))
+    if ok:
+        assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    else:
+        assert rules_of(result)["countersink"].expected.endswith("8.1mm to 9.6mm across")
+        assert failed(result) == ["countersink"]
 
 
 def test_a_pan_head_in_a_countersink_fails_the_countersink():

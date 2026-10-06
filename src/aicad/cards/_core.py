@@ -271,6 +271,12 @@ class Measure(Protocol):
         it, as `{"angle", "diameter", "mouth"}` (its included angle, its widest diameter and the centre of that
         widest circle, a point), or None where no cone meets the wall (a plain hole or a flat counterbore)."""
 
+    def span(self, role: str, axis: tuple[float, float, float]) -> tuple[Quantity, Quantity]:
+        """The least and the greatest position along the world direction `axis` (made a unit vector) of a role's
+        faces, a feature role's contribution, or a part role's placed body: exact, however it is turned. A plane's
+        position on the same line is `dot(point on it, axis)`, so `span(screw, n)[1] - dot(face centre, n)` is how
+        far a screw reaches past a face with normal `n`."""
+
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""
 

@@ -197,6 +197,26 @@ class KernelMeasure:
                             "diameter": Quantity(round(diameter, 9) + 0.0, "length"), "mouth": _point(mouth)})
         return out
 
+    def span(self, role: str, axis: tuple) -> tuple[Quantity, Quantity]:
+        """The least and the greatest position, along the world direction `axis` (three numbers, made a unit
+        vector), of a role's faces (a face role's; a feature role's contribution, as `bbox()` reads it) or of a
+        part role's placed body (M2e Task 7): the exact tight bounds of the shape projected onto the line through
+        the world origin along `axis`, so a screw's tip or a bevel's top is found however the part is turned.
+        `dot(point, axis)` of a point on a plane gives that plane's position on the same line."""
+        path = self.path(role)
+        if len(axis) != 3 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis):
+            raise CardError(f"span() takes a direction of three numbers, got {_text(axis)}", code="bad-card")
+        length = math.sqrt(sum(c * c for c in axis))
+        if length < 1e-12:
+            raise CardError("span() takes a non-zero direction", code="bad-card")
+        n = tuple(c / length for c in axis)
+        with _measuring(path):
+            target = self._evaluator.target(parse(path), whole=True)
+            if target.shape is None:
+                raise not_measurable(f"{path} is {target.what}, not faces or a body: it has no span")
+            lo_hi = _tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
+        return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
+
     def _plane_of(self, role: str) -> tuple:
         """The unit normal of a planar face set role all in one plane, else `not-measurable`."""
         path = self.path(role)

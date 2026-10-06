@@ -760,3 +760,58 @@ def test_countersinks_of_a_role_that_is_no_hole_pattern_is_not_measurable():
     with pytest.raises(CardError) as info:
         measure_of(Faced(), 1).countersinks("pad")
     assert info.value.code == "not-measurable" and "is not a hole pattern" in info.value.message
+
+
+# --- M2e Task 7: the span of a role's faces or a part's body along a direction ----------------------------------------
+
+
+@dataclass(frozen=True)
+class Spanned(Spec):
+    card: ClassVar[str] = "spancard"
+    roles: ClassVar[tuple[Role, ...]] = (
+        Role("front", "face", "a face"),
+        Role("body", "part", "a part", optional=True),
+        Role("cut", "feature", "a cut", optional=True),
+    )
+
+
+def test_span_is_a_faces_or_a_features_extent_along_a_direction():
+    class Spans(Slotted):
+        def build(self):
+            super().build()
+            self.follows(Spanned("S"), front=self.base.top, body=self, cut=self.slot)
+
+    m = measure_of(Spans(), 1)
+    assert lengths(m.span("front", (0, 0, 1))) == pytest.approx([10, 10], abs=1e-9)  # a plane: one position
+    assert lengths(m.span("front", (0, 0, -3))) == pytest.approx([-10, -10], abs=1e-9)  # any length, made a unit
+    assert lengths(m.span("front", (1, 0, 0))) == pytest.approx([-28, 28], abs=1e-9)  # the bevels shrink the top
+    assert lengths(m.span("body", (1, 0, 0))) == pytest.approx([-30, 30], abs=1e-9)  # ...not the body
+    assert lengths(m.span("cut", (0, 1, 0))) == pytest.approx([-4, 4], abs=1e-9)  # the slot's contribution
+    d = (1 / math.sqrt(2), 0, 1 / math.sqrt(2))  # tilted: exactly, the top's far corner bevelled 2mm off
+    assert lengths(m.span("body", d)) == pytest.approx([-30 / math.sqrt(2), 38 / math.sqrt(2)], abs=1e-9)
+
+
+def test_span_of_a_part_turned_in_an_assembly_is_as_placed():
+    class Turned(Slotted):
+        def build(self):
+            super().build()
+            self.port("top", self.base.top)
+
+    class Arm(Assembly):
+        def build(self):
+            self.block = Turned().at(40 * mm, -10 * mm, 5 * mm, turn=30 * deg)
+            self.follows(Spanned("S"), front=self.block.ports["top"], body=self.block)
+
+    m = measure_of(Arm())
+    t = math.radians(30)
+    along = (math.cos(t), math.sin(t), 0)
+    middle = 40 * math.cos(t) - 10 * math.sin(t)
+    assert lengths(m.span("body", along)) == pytest.approx([middle - 30, middle + 30], abs=1e-9)
+    assert lengths(m.span("front", (0, 0, 1))) == pytest.approx([15, 15], abs=1e-9)
+
+
+@pytest.mark.parametrize("axis", [(0, 0), (0, 0, 0), ("x", 0, 0), (True, 0, 0)])
+def test_span_takes_a_direction_of_three_numbers(axis):
+    with pytest.raises(CardError) as info:
+        measure_of(Slotted()).span("front", axis)
+    assert info.value.code == "bad-card" and "span() takes" in info.value.message

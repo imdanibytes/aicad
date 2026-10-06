@@ -14,6 +14,8 @@ from aicad.catalog import (
     M4_HEATSET,
     M5,
     M6,
+    UNC1_4_20,
+    UNC3_8_16,
     UNC6_32,
     Bolt,
     CatalogError,
@@ -289,12 +291,15 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2_5, M3, M4, M5, M6, UNC6_32]),
-    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32]),
-    ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32]),
+    ("nut", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
+    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
+    ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),
     ("UNC6_32", [UNC6_32]),
+    ("1/4-20", [UNC1_4_20]),
+    ("UNC1_4_20", [UNC1_4_20]),
+    ("3/8-16", [UNC3_8_16]),
     ("m4 nut", [M4]),
     ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
@@ -351,6 +356,30 @@ def test_the_6_32_wall_plate_screw_is_in_the_catalog(capsys):
     assert item["name"] == "6-32" and item["import"] == "UNC6_32"
     assert main(["catalog", "M3", "--json"]) == 0
     assert "import" not in json.loads(capsys.readouterr().out)["items"][0]  # a name that is its import name
+
+
+def test_the_camera_screws_are_in_the_catalog(capsys):
+    # M2e Task 7: 1/4-20 and 3/8-16 UNC, ISO 1222's camera screws (aicad.cards.iso_1222): ASME B18.3 socket heads,
+    # ASME B18.2.2 nuts, ASME B18.2.8's close/normal/loose clearances
+    import aicad
+    from aicad.cli import main
+    from aicad.core.units import inch
+
+    assert (UNC1_4_20.name, UNC3_8_16.name) == ("1/4-20", "3/8-16")
+    assert aicad.UNC1_4_20 is UNC1_4_20 and aicad.UNC3_8_16 is UNC3_8_16
+    assert (UNC1_4_20.d, UNC1_4_20.head_d, UNC1_4_20.head_h) == (0.25 * inch, 0.375 * inch, 0.25 * inch)
+    assert (UNC1_4_20.nut_af, UNC1_4_20.nut_h) == (7 / 16 * inch, 7 / 32 * inch)
+    assert (UNC3_8_16.d, UNC3_8_16.head_d, UNC3_8_16.head_h) == (0.375 * inch, 0.5625 * inch, 0.375 * inch)
+    assert (UNC3_8_16.nut_af, UNC3_8_16.nut_h) == (9 / 16 * inch, 21 / 64 * inch)
+    allowance = Profile().fits["clearance"]
+    assert [clearance(UNC1_4_20, f) for f in ("close", "normal", "loose")] == [
+        0.266 * inch + allowance, 0.281 * inch + allowance, 0.297 * inch + allowance]
+    assert [clearance(UNC3_8_16, f) for f in ("close", "normal", "loose")] == [
+        0.391 * inch + allowance, 0.406 * inch + allowance, 0.422 * inch + allowance]
+    for query, line in (("1/4-20", "bolt 1/4-20 (from aicad import UNC1_4_20)  d=6.35mm"),
+                        ("UNC3_8_16", "bolt 3/8-16 (from aicad import UNC3_8_16)  d=9.525mm")):
+        assert main(["catalog", query]) == 0
+        assert capsys.readouterr().out.splitlines()[0].startswith(line), query
 
 
 def test_clearance_takes_a_custom_bolts_own_clearances():

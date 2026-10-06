@@ -155,6 +155,8 @@ from aicad.catalog.data import (  # noqa: E402
     M5,
     M6,
     OVERMOLD_RANGES,
+    UNC1_4_20,
+    UNC3_8_16,
     UNC6_32,
     USB_C,
 )
@@ -234,7 +236,7 @@ def lookup(query: str) -> list[object]:
     whitespace-separated word in it is (so `"m3 heat"` finds `M3_HEATSET`,
     and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
     leading `#` on a word is the US gauge mark: `"#6-32"` finds `6-32`, as
-    `UNC6_32` does."""
+    `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
@@ -248,7 +250,7 @@ def lookup(query: str) -> list[object]:
 
 
 __all__ = [
-    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC6_32", "USB_C",
-    "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
+    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20",
+    "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
     "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
 ]

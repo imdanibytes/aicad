@@ -938,3 +938,20 @@ def test_the_long_axis_of_a_face_or_a_body_with_one_set_of_flat_faces_is_not_mea
     with pytest.raises(CardError) as info:
         m.long_axis("face")
     assert info.value.code == "not-measurable" and "is not a part" in info.value.message
+
+
+def test_span_of_a_hole_pattern_is_its_holes_walls():
+    # M2e Task 9: a hole-pattern port has no faces of its own: its holes' walls span (below the cones cut over them)
+    class Ported(Slotted):
+        seat = None
+
+        def build(self):
+            super().build()
+            self.port("mount", self.holes)
+            self.follows(Kinded("K"), seat=self.base.top, holes=self.ports["mount"])
+            self.follows(Kinded("K"), seat=self.base.top, holes=self.holes)
+
+    for index in (1, 2):  # Slotted's own follows() is record 0
+        m = measure_of(Ported(), index)
+        assert lengths(m.span("holes", (0, 0, 1))) == pytest.approx([0, 10], abs=1e-9)
+        assert lengths(m.span("holes", (1, 0, 0))) == pytest.approx([-17, 17], abs=1e-9)

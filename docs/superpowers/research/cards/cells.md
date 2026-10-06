@@ -19,7 +19,7 @@ dimensions (Panasonic's say "dimensions comply with ANSI and IEC standards").
 | `ENERGIZER_D` | Energizer E95 product datasheet, form E95GL1019 | the same drawing | maker | https://data.energizer.com/pdfs/e95.pdf | 2026-10-06 |
 | `PANASONIC_AAA` | Panasonic Industrial LR03XWA datasheet, form AAAInd PEC-6.2009 | dimensions table (A max, B min, C min, F max, G min, OD) | maker | https://api.pim.na.industrial.panasonic.com/file_stream/main/fileversion/3682 | 2026-10-06 |
 | (corroboration) | Panasonic Industrial LR6XWA (form AAInd PEC-6.2009), LR14XWA (form CInd PEC-6.2009), LR20XWA (form DInd PEC-2.2009) | dimensions tables | maker | `.../fileversion/3678` (and 3680), `3679`, `3681` on the same host | 2026-10-06 |
-| (corroboration) | Duracell MN1500, MN2400, MN1400, MN1300 datasheets (MNxxxx_US_CT, 8/06) | dimensions ("ANSI standards"; C and D "IEC/ANSI standards") | maker, hosted by a retailer (Battery Junction) | https://files.batteryjunction.com/frontend/files/duracell/datasheet/Duracell-MN1500-Datasheet.pdf (and MN2400, MN1400, MN1300) | 2026-10-06 |
+| (corroboration) | Duracell MN1500, MN2400, MN1400, MN1300 datasheets (MNxxxx_US_CT, 8/06) | dimensions ("ANSI standards"; C and D "IEC/ANSI standards") | maker, hosted by a retailer (Battery Junction): counted in the AAA least-length vote (below) | https://files.batteryjunction.com/frontend/files/duracell/datasheet/Duracell-MN1500-Datasheet.pdf (and MN2400, MN1400, MN1300) | 2026-10-06 |
 | (corroboration) | Panasonic Energy Europe, LR6 Pro Power technical specifications (01/2010) | "IEC Dimensions (mm)" table | maker, hosted by a retailer (Mega-Piles) | https://www.mega-piles.com/im/PANASONIC-PRO-POWER-AA-LR6-ALCALINE-X8_1635.pdf | 2026-10-06 |
 | `KEYSTONE_SNAP`, `KEYSTONE_LAYOUT`, the catalog contacts | Keystone Electronics, *Full Line Catalog M65* (Keystone Europe's copy) | p. 14 snap-on contacts (204, 238, 202, 294, 209, 228, 288, 210, 290/291, 292); p. 18 spring & button contacts (5240, 5241, 5242, 5250, 5251, 5252/5253); p. 36 and p. 37 "battery contacts layout & mounting details" ('L' tables) | maker | https://keystone-europe.com/wp-content/uploads/catalog-keystone-europe.pdf | 2026-10-06 (pages rendered with `pdftoppm` and read) |
 | `HINTS` | Energizer, *Battery Compartment and Device Design Considerations* (2020) | p. 7 industry standards; p. 8 battery interconnections (pressure contacts, force); p. 10 battery reversal protection; p. 11 series | maker | https://data.energizer.com/wp-content/uploads/2021/02/designhints_catalog.pdf | 2026-10-06 |
@@ -51,8 +51,11 @@ Conflicts, settled by Decision 4 (the value most makers' drawings agree on):
 - **AA least length.** Energizer E91, Duracell MN1500 and Panasonic Industrial LR6XWA give 49.5mm (the ANSI limit, as
   Duracell says); Panasonic Europe's LR6 sheet gives IEC's 49.2mm. Three makers to one: **49.5mm**. A bay drawn at `bay_length()` still
   presses a 49.2mm cell 1.2mm (a 49.5mm one 1.5mm); one at the band's very top, 0.2mm.
-- **AAA least length.** Duracell MN2400 and Panasonic LR03XWA give 43.5mm, Energizer E92 43.3mm: **43.5mm**. A bay drawn
-  at `bay_length()` presses a 43.3mm cell 0.7mm (a 43.5mm one 0.9mm); one at the band's very top, 0.3mm.
+- **AAA least length.** Duracell MN2400 and Panasonic LR03XWA give 43.5mm, Energizer E92 43.3mm: **43.5mm**. This
+  value rests on Duracell's sheet, which is hosted by a retailer (Battery Junction), not by Duracell: without it the
+  vote is one to one (Panasonic 43.5mm, Energizer 43.3mm). The consequence: an Energizer AAA as short as its own
+  sheet allows, 43.3mm, is pressed 0.7mm in a bay drawn at `bay_length()` (a 43.5mm one 0.9mm), and only 0.3mm in a
+  bay at the band's very top (the card's `preload` asks 0.5mm of a 43.5mm cell).
 
 The brief's starting values (IEC 60086 maximum and minimum diameter and length, the positive terminal's size) are
 confirmed with these numbers; the negative terminal's least diameter is new (the reversal ribs' upper limit).
@@ -68,7 +71,7 @@ in inches; the catalog keeps them in inches.
 |---|---|---|---|---|---|
 | `KEYSTONE_209` | leaf spring, AA | 0.312 x 0.476in | 0.254in REF (6.45mm) | panel 0.060 to 0.070in | p. 14 |
 | `KEYSTONE_228` | button, AA | 0.312 x 0.450in | button 0.025in (0.64mm) | panel | p. 14 |
-| `KEYSTONE_290`, `_291` | dual (left, right), AA | 0.820 x 0.450in | leaf 0.250in REF (6.35mm), button 0.027in (0.69mm) | pitch 0.570in (14.5mm), panel | p. 14 |
+| `KEYSTONE_290`, `_291` | dual (left, right), AA | 0.820 x 0.449in | leaf 0.250in REF (6.35mm), button 0.027in (0.69mm) | pitch 0.570in (14.5mm), panel | p. 14 |
 | `KEYSTONE_204` | leaf spring, AAA | 0.250 x 0.358in | 0.195in REF (4.95mm) | panel | p. 14 |
 | `KEYSTONE_238` | button, AAA | 0.234 x 0.338in | button 0.011in (0.28mm) | panel | p. 14 |
 | `KEYSTONE_5240` | button plate, C | 0.750 x 0.750in | 0.062in (1.57mm) | wall-mounted | p. 18 |
@@ -95,7 +98,8 @@ so the card computes with the longest cell, and takes the least reach of the fam
 **Corrections to the brief.**
 
 - *"contact force"*: Keystone publishes none, for any contact. The card carries Energizer's guidance instead (half a
-  pound to two pounds force, `force_min`/`force_max`, as grams weight: 227 to 907g) in the `force` convention.
+  pound to two pounds force, `force_min`/`force_max`: 227 to 907gf, grams-force, kept as a gram quantity since aicad
+  has no force unit, and written "gf" in the convention) in the `force` convention.
 - *"free and working lengths"*: Keystone gives the free reach (REF) on each drawing; the working reach is derived from
   its layouts as above, not printed.
 - *"spring, flat and dual"*: Keystone calls the flat contact a "button"; the catalog's style is `"button"` (`lookup`
@@ -115,7 +119,7 @@ so the card computes with the longest cell, and takes the least reach of the fam
 | preload | `preload` | 0.5mm, typical: Keystone publishes no spring rate, so no force can be computed. Its own layouts press the shortest standard cell's springs 1.2mm (AAA 204/238) to 12.7mm (D 5250/5251); half a millimetre is under the least, so no maker layout fails, and a bay a printer's 0.2mm long still presses | `PRELOAD_SRC` |
 | panel | rule `panel` | the panel edge `panel_min` to `panel_max` thick, at least the wider contact's width long | `KEYSTONE_SNAP` |
 | AA dual pitch | `pitch`, convention `links` | 0.570in (14.5mm) | `KEYSTONE_SNAP` |
-| contact force | `force_min`, `force_max`, convention `force` | half a pound to two pounds force (227 to 907g weight) | `SAFETY` p. 2 (and `HINTS` p. 8) |
+| contact force | `force_min`, `force_max`, convention `force` | half a pound to two pounds force (227 to 907gf) | `SAFETY` p. 2 (and `HINTS` p. 8) |
 
 The bands each size's default pair gives (mm, between the seats):
 
@@ -143,3 +147,20 @@ spring. `bay_length()` draws the middle, so a printer's error either way passes.
 | `force` | half a pound to two pounds force | `SAFETY` p. 2 |
 
 `PUBLIC_ONLY` is empty: every value rests on a maker's datasheet or catalog, or is marked typical.
+
+## Fix round 1 (review)
+
+- `Contact.maker` is the maker's name alone (`"Keystone"`), the part number in `name`; a value's source reads
+  `Keystone Electronics catalog M65, ..., Keystone 209`. The 290/291's height is 0.449in, the drawing's.
+- `holder()` also takes a `(spring, button)` pair of `Contact`s of your own (sourced `typical`); the catalog's hint
+  shows such a pair, and a test runs it as written.
+- The `diameter` rule spans the modelled cell in 18 directions 10deg apart round its axis: a round body passes, a
+  square (14.5 to 20.43mm across) or hexagonal (14.5 to 16.74mm) prism fails.
+- `envelope()` follows nothing: it is context only; a hand-modelled cell may follow `cell()`.
+- `bay` takes a face or a hole pattern ("face or pattern"); a plain cut feature is refused by `follows()`.
+- With both contacts modelled, the bay's length runs along the bay's own axis (`Measure.axis`, its round faces'),
+  not the line between the contacts, which leans when a contact sits off the axis (the review measured 0.4 to
+  0.55mm of error for a contact 3 to 6mm off); a bay with no round face then fails `bay-length` too, saying so.
+- The rules do not check the bay's direction against the contacts' axis; a drafted (tapered) bay has no one diameter
+  and a drafted end wall is not parallel to the other: both fail, which matters for a moulded holder.
+- The catalog matches a contact's own words (its cell, maker and style) whole: "aa spring" finds no AAA contact.

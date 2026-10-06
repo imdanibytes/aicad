@@ -291,6 +291,10 @@ class Measure(Protocol):
         position on the same line is `dot(point on it, axis)`, so `span(screw, n)[1] - dot(face centre, n)` is how
         far a screw reaches past a face with normal `n`."""
 
+    def axis(self, role: str) -> tuple[float, float, float]:
+        """The direction, a world unit vector up to its sign, of the axis of a role's round faces (its cylinders,
+        all parallel: a bore's wall, a curved floor) or of a hole pattern's holes (M2e Task 8 fix 1)."""
+
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""
 

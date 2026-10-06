@@ -16,6 +16,7 @@ from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.diagnostics import format_result
 from aicad.kernel.cards import KernelMeasure, run_follows
+from aicad.profile import Profile
 
 HERE = str(Path(__file__).resolve())
 REPO = Path(__file__).resolve().parents[2]
@@ -846,3 +847,28 @@ def test_kind_says_what_a_role_was_bound_to():
     with pytest.raises(CardError) as info:
         m.kind("cut")
     assert info.value.code == "not-measurable"
+
+
+def test_axis_is_a_round_face_sets_or_a_hole_patterns():
+    # M2e Task 8 fix 1: the bay's axis, as placed and turned
+    class Bores(Slotted):
+        def build(self):
+            super().build()
+            self.bore = Extrude(Sketch.circle(5 * mm).on(self.base.side["+u"], offset=(0 * mm, 5 * mm)), 10 * mm,
+                                cut=True)
+            self.follows(Kinded("K"), seat=self.bore.side, holes=self.holes, cut=self.base.top)
+
+    class Turned(Assembly):
+        def build(self):
+            self.block = Bores().at(0 * mm, 0 * mm, 0 * mm, turn=30 * deg)
+
+    m = measure_of(Bores(), 1)
+    assert [abs(c) for c in m.axis("seat")] == pytest.approx([1, 0, 0], abs=1e-9)
+    assert [abs(c) for c in m.axis("holes")] == pytest.approx([0, 0, 1], abs=1e-9)
+    with pytest.raises(CardError) as info:
+        m.axis("cut")
+    assert info.value.code == "not-measurable" and "has no round face" in info.value.message
+    built = build(Turned()).built
+    turned = KernelMeasure(built, Profile(), built.children["block"].part.follows_records[1])
+    t = math.radians(30)
+    assert [abs(c) for c in turned.axis("seat")] == pytest.approx([math.cos(t), math.sin(t), 0], abs=1e-9)

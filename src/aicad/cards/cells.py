@@ -2,10 +2,12 @@
 (R20/LR20), and the bay that holds one between two battery contacts. Two spec constructors:
 
 - `cell(size)`: one cell, its largest and least diameter and length and its terminals; `envelope()` is a `Part`, the
-  cell's largest envelope, to place as context (it follows its own spec);
+  cell's largest envelope, to place as context (a hand-modelled cell may follow the spec: its rules check it is the
+  largest, and round);
 - `holder(cell, count, contact)`: a bay for one cell between a spring contact (at the cell's flat negative end) and a
   button (at its positive button), `count` cells to the holder; `contact` a catalog spring contact (Keystone's, its
-  mate the button: `KEYSTONE_209` with `KEYSTONE_228` for AA), by default the size's own.
+  mate the button: `KEYSTONE_209` with `KEYSTONE_228` for AA), by default the size's own, or a `(spring, button)` pair
+  of `Contact`s of your own.
 
     from aicad.cards import cells
     spec = cells.holder("AA")
@@ -17,8 +19,9 @@
 
 A contact's seat is the face it mounts on, facing the cell: a snap-on contact's panel's inner face, a plate contact's
 wall (the faces Keystone's layout tables measure between); here the bay's two end walls. A contact role takes that
-face, or the modelled contact (a part, drawn at rest as `spec.contact_envelope("negative")` draws it). The optional
-`panel` is the edge a snap-on contact clips over.
+face, or the modelled contact (a part, drawn at rest as `spec.contact_envelope("negative")` draws it). The `bay` is
+the bay's round face (`self.bay.side`) or a `Holes` bore. The optional `panel` is the edge a snap-on contact clips
+over.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
 `docs/superpowers/research/cards/cells.md`. IEC 60086 itself is sold, not read: the cells' sizes come from the makers'
@@ -26,11 +29,15 @@ datasheets (Energizer, Duracell, Panasonic), which give the ANSI and IEC limits;
 length), the card takes the value most of them give (Decision 4). The contacts are Keystone's (the catalog's `Contact`s,
 from its catalog M65), the conventions Energizer's design guides.
 
-How the rules measure: the bay's diameter is its round face's (`Measure.diameter`). The bay's length runs along the
-contacts' axis: a seat face's normal, or the line between two modelled contacts. A seat face's position along it is
-its plane's; a modelled contact's seat is its face as drawn (its end nearest the cell) less its free reach. The length
-between the two seats must take the longest cell with the spring pressed no further than the maker's own layout
-presses it, and the shortest still pressing it. A panel's thickness is its edge face's smaller extent.
+How the rules measure: the bay's diameter is its round face's (`Measure.diameter`), so a drafted (tapered) bay, as a
+moulded holder has, has no one diameter and fails. The bay's length runs along the contacts' axis: a seat face's
+normal, or, with both contacts modelled, the bay's own axis (`Measure.axis`), whichever way runs from the negative
+contact to the positive. A seat face's position along it is its plane's (a drafted end wall is not parallel to the
+other and fails); a modelled contact's seat is its face as drawn (its end nearest the cell) less its free reach. The
+length between the two seats must take the longest cell with the spring pressed no further than the maker's own
+layout presses it, and the shortest still pressing it. The rules do not check the bay's direction against the
+contacts' axis. A panel's thickness is its edge face's smaller extent. A modelled cell's width is its body's span
+across its axis in directions 10deg apart round it, so a square or hexagonal prism fails.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -40,7 +47,7 @@ from typing import ClassVar
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
 from aicad.cards._core import plain
-from aicad.cards._geometry import box_middle, dot, mm_text, norm, scale, sub, xyz
+from aicad.cards._geometry import add, box_middle, dot, mm_text, scale, sub, xyz
 from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_291,
                            KEYSTONE_5240, KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, Contact)
 from aicad.catalog.data import ITEMS
@@ -137,10 +144,11 @@ PANEL_MAX = sourced(0.070 * inch, KEYSTONE_SNAP)  # ... to 1.78mm thick
 AA_PITCH = sourced(0.570 * inch, KEYSTONE_SNAP)   # the AA dual (290, 291): its button and spring 14.5mm apart
 PRELOAD = sourced(0.5 * mm, PRELOAD_SRC, typical=True)  # the shortest cell presses the springs at least this
 BAY_MARGIN = sourced(0.5 * mm, E1, typical=True)  # a bay may exceed the cell's largest plus the allowance by this
-FORCE_MIN = sourced(Quantity(227, "mass"), SAFETY)  # contact force at least half a pound (as a weight, in grams) ...
+FORCE_MIN = sourced(Quantity(227, "mass"), SAFETY)  # contact force at least half a pound, in grams-force (gf) ...
 FORCE_MAX = sourced(Quantity(907, "mass"), SAFETY)  # ... up to two pounds for rough handling and larger cells
 
 _TOL = 0.01  # mm: a modelled cell's size this close to the standard's is the standard's
+_TURNS = 18  # directions round a modelled cell's axis (10deg apart over a half turn) where diameter spans it
 _PARALLEL = 1e-6  # two seats' normals within this (as a cosine) of opposite face each other
 
 
@@ -156,10 +164,6 @@ def _q(x: float) -> Quantity:
 def _allowance() -> Quantity:
     """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
     return active_profile().fits["clearance"]
-
-
-def _unit(v):
-    return scale(v, 1 / norm(v))
 
 
 # --- the cells -----------------------------------------------------------------------------------------------------
@@ -197,16 +201,22 @@ def cell_length(m, spec):
                    f"{spec.l_max} long (the {spec.size}'s longest)")
 
 
-@rule("diameter", "the modelled cell is the standard's widest across its axis, every way", source=HINTS,
-      needs=("body", "base"))
+@rule("diameter", "the modelled cell is round and the standard's widest across its axis: as wide in every direction "
+      "round it", source=HINTS, needs=("body", "base"))
 def cell_diameter(m, spec):
+    """The body's span across its axis (the base's normal), in `_TURNS` directions 10deg apart round it from the base's
+    own axes: a round cell is as wide every way, a square or hexagonal prism is wider across its corners."""
+    e1, e2 = m.extent_axes("base")
     widths = []
-    for axis in m.extent_axes("base"):
-        lo, hi = (q.value for q in m.span("body", axis))
+    for k in range(_TURNS):
+        t = math.pi * k / _TURNS
+        lo, hi = (q.value for q in m.span("body", add(scale(e1, math.cos(t)), scale(e2, math.sin(t)))))
         widths.append(hi - lo)
+    least, most = min(widths), max(widths)
     ok = all(abs(w - spec.d_max.value) <= _TOL + 1e-9 for w in widths)
-    return Outcome(ok, " x ".join(f"{mm_text(w)}" for w in widths) + " across",
-                   f"{spec.d_max} across (the {spec.size}'s widest)")
+    measured = f"{mm_text(least)} across" if most - least <= _TOL else (
+        f"{mm_text(least)} to {mm_text(most)} across, not round")
+    return Outcome(ok, measured, f"{spec.d_max} across every way (the {spec.size}'s widest, round)")
 
 
 STANDARD = Convention("standard", "The bay and the contacts are sized from the standard's limits, not from a cell "
@@ -222,7 +232,7 @@ class Cell(Spec):
 
     card: ClassVar[str] = "cells"
     roles: ClassVar[tuple[Role, ...]] = (
-        Role("body", "part", "the modelled cell (spec.envelope() binds itself)"),
+        Role("body", "part", "a cell modelled by hand (spec.envelope() is the largest, and follows nothing)"),
         Role("base", "face", "the modelled cell's flat negative end: its normal is the cell's axis"),
     )
     rules: ClassVar[tuple[Rule, ...]] = (cell_length, cell_diameter)
@@ -241,15 +251,15 @@ class Cell(Spec):
     def envelope(self) -> Part:
         """The cell's largest envelope, a `Part` to place as context (`process = "none"`): a can `d_max` across
         and a button `pip_d` across and `pip_h` tall on it, `l_max` long overall, its negative end at z=0 and its
-        axis +z; ports `negative` (that end), `positive` (the button's top) and `side` (the can's round side). It
-        follows this spec, so the build checks it. Place it in its bay (`self.cell = spec.envelope().at(...)`) and
-        check `no_interference` with the holder."""
+        axis +z; ports `negative` (that end), `positive` (the button's top) and `side` (the can's round side).
+        Context only: it follows nothing. Place it in its bay (`self.cell = spec.envelope().at(...)`) and check
+        `no_interference` with the holder."""
         return ENVELOPES[self.size]()
 
 
 class CellEnvelope(Part):
     """A round cell's largest envelope (`cells.cell(size).envelope()`): the can, its button on top, its negative end
-    at z=0, its axis +z. Bought in: `process = "none"`."""
+    at z=0, its axis +z. Bought in: `process = "none"`; context only, it follows no spec."""
 
     process = "none"
     size = "AA"
@@ -261,7 +271,6 @@ class CellEnvelope(Part):
         self.port("negative", self.can.start)
         self.port("positive", self.button.end)
         self.port("side", self.can.side)
-        self.follows(spec, body=self, base=self.can.start)
 
 
 class AACell(CellEnvelope):
@@ -338,7 +347,9 @@ def _seat(m, role: str, axis, reach: float, near: int) -> float:
 
 def _axis(m):
     """The bay's axis, a unit vector from the negative contact toward the positive, or why there is none: a seat
-    face's normal (the negative's, else the positive's reversed), or the line between two modelled contacts."""
+    face's normal (the negative's, else the positive's reversed), or, with both contacts modelled, the bay's own axis
+    (its round faces'), turned to run from the negative contact toward the positive: the line between the two
+    contacts would lean with a contact set off the axis."""
     kn, kp = m.kind("negative_contact"), m.kind("positive_contact")
     if kn != "part" and kp != "part":
         a, b = m.normal("negative_contact"), m.normal("positive_contact")
@@ -349,15 +360,22 @@ def _axis(m):
         return m.normal("negative_contact")
     if kp != "part":
         return scale(m.normal("positive_contact"), -1.0)
+    try:
+        a = m.axis("bay")
+    except CardError as err:
+        if err.code != "not-measurable":
+            raise
+        return f"both contacts are modelled parts, so the axis is the bay's, and it has none: {err.message}"
     line = sub(box_middle(m.bbox("positive_contact")), box_middle(m.bbox("negative_contact")))
-    if norm(line) < 1e-9:
-        return "the two modelled contacts are in one place"
-    return _unit(line)
+    along = dot(line, a)
+    if abs(along) < 1e-9:
+        return "the two modelled contacts lie side by side across the bay's axis, not at its ends"
+    return a if along > 0 else scale(a, -1.0)
 
 
 @rule("bay-length", "between the contacts' seats, the bay takes the cell's longest with the spring pressed no further "
       "than the maker's own layout presses it, and the cell's shortest still presses the spring at least "
-      f"{PRELOAD}", source=KEYSTONE_LAYOUT, needs=("negative_contact", "positive_contact"))
+      f"{PRELOAD}", source=KEYSTONE_LAYOUT, needs=("bay", "negative_contact", "positive_contact"))
 def bay_length(m, spec):
     """The length between the two seats along the bay's axis, against `bay_range()`: on a failure, the cause, the
     spring's reach with the longest cell (too short) or with the shortest (too long)."""
@@ -426,7 +444,8 @@ SERIES = Convention("series", "Cells in series alternate end for end, each bay w
 LINKS = Convention("links", f"Keystone's AA dual (290 or 291) links neighbouring bays, its button and spring "
                    f"{AA_PITCH} apart: the bays lie at its pitch, or the docstring says why not (and other sizes are "
                    "linked by wire between their contacts' solder ears).", KEYSTONE_SNAP)
-FORCE = Convention("force", f"Each contact presses its cell with {_range(FORCE_MIN, FORCE_MAX)} of force (half a "
+FORCE = Convention("force", f"Each contact presses its cell with {FORCE_MIN.value:g} to {FORCE_MAX.value:g}gf "
+                   "(grams-force: half a "
                    "pound for small cells and light handling, two for large cells or rough handling): the spring's "
                    "press in bay-length gives it; say so as the reason a cell does not rattle along its length.",
                    SAFETY)
@@ -443,8 +462,8 @@ class Holder(Spec):
 
     card: ClassVar[str] = "cells"
     roles: ClassVar[tuple[Role, ...]] = (
-        Role("bay", "face or feature", "the bay's round face (a bore's wall, a curved floor): its diameter is the "
-                                       "bay's; or a Holes bore"),
+        Role("bay", "face or pattern", "the bay's round face (a bore's wall, a curved floor, self.bay.side): its "
+                                       "diameter is the bay's; or a Holes bore"),
         Role("negative_contact", "face or part", "the spring contact's seat, the face it mounts on facing the cell "
                                                  "(a snap-on contact's panel's inner face, a plate contact's wall); "
                                                  "or the modelled contact, at rest (spec.contact_envelope())"),
@@ -547,18 +566,31 @@ def cell(size: str = "AA") -> Cell:
 def _source(contact: Contact) -> Source:
     """Where a contact's values come from: its maker's drawing for a catalog contact, the author's own otherwise."""
     if contact in ITEMS:
-        return Source(contact.source, contact.maker, "maker", url=contact.url)
-    return Source(contact.source, contact.maker, "typical",
+        return Source(contact.source, f"{contact.maker} {contact.name.rpartition('_')[2]}", "maker", url=contact.url)
+    return Source(contact.source, f"{contact.maker}, {contact.name}", "typical",
                   note=f"{contact.name} is a Contact of the author's own: its values are as given, not the catalog's")
 
 
 def _pair(size: str, contact) -> tuple[Contact, Contact]:
-    """`(the spring, the button)` for a bay: the size's own, or `contact` (a spring, or a button) and its mate."""
+    """`(the spring, the button)` for a bay: the size's own; `contact` (a spring, or a button) and its mate; or a
+    `(spring, button)` pair given as such (contacts of your own)."""
     if contact is None:
         return CONTACTS[size]
+    if isinstance(contact, tuple):
+        if len(contact) != 2 or not all(isinstance(c, Contact) for c in contact):
+            raise CardError(f"cells.holder: a pair of contacts is (spring, button), two Contacts, got {contact!r}",
+                            code="unknown-spec")
+        spring, button = contact
+        if spring.style != "spring" or button.style != "button":
+            raise CardError(f"cells.holder: the pair is (spring, button): {spring} is a {spring.style} contact and "
+                            f"{button} a {button.style}", code="unknown-spec")
+        for c in contact:
+            if c.cell != size:
+                raise CardError(f"cells.holder({size!r}): {c} is for {c.cell} cells", code="unknown-spec")
+        return spring, button
     if not isinstance(contact, Contact):
         raise CardError(f"cells.holder: contact is a catalog Contact (aicad catalog contact: KEYSTONE_209 and the "
-                        f"rest), got {contact!r}", code="unknown-spec")
+                        f"rest), or a (spring, button) pair of your own, got {contact!r}", code="unknown-spec")
     if contact.cell != size:
         raise CardError(f"cells.holder({size!r}): {contact} is for {contact.cell} cells", code="unknown-spec")
     if contact.style == "dual":
@@ -567,16 +599,17 @@ def _pair(size: str, contact) -> tuple[Contact, Contact]:
     mate = next((c for c in ITEMS if isinstance(c, Contact) and c.name == contact.mate), None)
     if mate is None or mate.style == contact.style:
         other = "button" if contact.style == "spring" else "spring"
-        raise CardError(f"cells.holder: {contact} names no mate in the catalog (its {other}); use the catalog's "
-                        "pairs (aicad catalog contact)", code="unknown-spec")
+        raise CardError(f"cells.holder: {contact} names no mate in the catalog (its {other}); give the pair: "
+                        f"cells.holder({size!r}, 1, (spring, button))", code="unknown-spec")
     return (contact, mate) if contact.style == "spring" else (mate, contact)
 
 
-def holder(cell: str = "AA", count: int = 1, contact: Contact | None = None) -> Holder:
+def holder(cell: str = "AA", count: int = 1, contact: Contact | tuple[Contact, Contact] | None = None) -> Holder:
     """A bay for one cell between a spring and a button contact, in a holder of `count` cells.
 
     `cell` is "AA", "AAA", "C" or "D"; `contact` a catalog spring (or button) contact, its mate the other, by default
-    the size's own Keystone pair (AA 209 and 228, AAA 204 and 238, C 5241 and 5240, D 5251 and 5250)."""
+    the size's own Keystone pair (AA 209 and 228, AAA 204 and 238, C 5241 and 5240, D 5251 and 5250); or a
+    `(spring, button)` pair of `Contact`s of your own."""
     size, n = _size(cell), _count(count)
     if n is None:
         raise CardError(f"cells.holder({cell!r}, {count!r}): count is how many cells, a whole number from 1",

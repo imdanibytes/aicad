@@ -94,7 +94,8 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
     assert spec["examples"][0]["values"][1] == {
         "name": "pad_max", "value": {"value": 115.0, "unit": "mm"}, "source": "Toy standard, table 1, the pad",
         "kind": "standard", "typical": False, "tolerance": None}
-    assert spec["roles"][2] == {"name": "body", "kind": "part", "doc": "the part as a whole", "optional": True}
+    assert spec["roles"][2] == {"name": "body", "kind": "part", "kinds": ["part"], "doc": "the part as a whole",
+                                "optional": True}
     assert spec["rules"] == [{"id": "pad-size", "text": "the pad is at most its limit wide",
                               "source": "Toy standard, table 1, the pad", "needs": ["pad"]}]
     assert [c["id"] for c in spec["conventions"]] == ["stops", "face-down"]
@@ -105,7 +106,8 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
         "examples": [{"spec": "toy R 200", "values": [{
             "name": "length", "value": {"value": 200.0, "unit": "mm"}, "source": "Toyco plate drawing, sheet 1",
             "kind": "maker", "typical": False, "tolerance": None}]}],
-        "roles": [{"name": "rail", "kind": "part", "doc": "the rail the plates hang on", "optional": False}],
+        "roles": [{"name": "rail", "kind": "part", "kinds": ["part"], "doc": "the rail the plates hang on",
+                   "optional": False}],
         "rules": [],
         "conventions": [{"id": "deburr", "text": "the rail's cut ends are deburred",
                          "source": "Toyco plate drawing, sheet 1"}],

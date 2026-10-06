@@ -232,6 +232,26 @@ class KernelMeasure:
             lo_hi = _tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
         return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
 
+    def axis(self, role: str) -> tuple:
+        """The direction (a world unit vector, up to its sign) of the axis of a role's cylindrical faces, or of a
+        hole pattern's holes (M2e Task 8 fix 1): the cylinders' own axis, exact however the part is turned. Faces
+        with no cylinder, or cylinders whose axes are not parallel (within 1e-9 as a cosine), are `not-measurable`."""
+        path = self.path(role)
+        with _measuring(path):
+            if self._pattern(role) is not None:
+                axes = [(name, _axis(hole.faces, name)[1]) for name, hole in self._holes(role)]
+            else:
+                target = self._faces_target(role)
+                axes = [(path, _axis([f], path)[1]) for f in target.faces if _surface_type(f) == GeomAbs_Cylinder]
+            if not axes:
+                raise not_measurable(f"{path} has no round face (a cylinder), so it has no axis")
+            d = axes[0][1]
+            for name, other in axes[1:]:
+                if abs(abs(sum(a * b for a, b in zip(d, other))) - 1) > 1e-9:
+                    raise not_measurable(f"{path} has round faces on different axes ({_vector_text(d)} and "
+                                         f"{_vector_text(other)}), so it has no one axis")
+        return tuple(round(c, 12) + 0.0 for c in d)
+
     def _plane_of(self, role: str) -> tuple:
         """The unit normal of a planar face set role all in one plane, else `not-measurable`."""
         path = self.path(role)

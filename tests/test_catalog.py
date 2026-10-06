@@ -426,21 +426,24 @@ def test_the_keystone_contacts_are_in_the_catalog(capsys):
     assert aicad.KEYSTONE_209 is KEYSTONE_209 and aicad.Contact is Contact
     assert lookup("contact") == contacts and lookup("battery") == contacts
     assert lookup("aaa spring") == [KEYSTONE_204] and lookup("aa dual") == [KEYSTONE_290, KEYSTONE_291]
+    assert lookup("aa spring") == [KEYSTONE_209, KEYSTONE_290, KEYSTONE_291]  # "aa" whole: not the AAA's 204
+    assert lookup("d contact") == [KEYSTONE_5250, KEYSTONE_5251] and lookup("AAA") == [KEYSTONE_204, KEYSTONE_238]
     assert lookup("keystone 5241") == [KEYSTONE_5241]
     assert (KEYSTONE_209.style, KEYSTONE_209.cell, KEYSTONE_209.spring_free) == ("spring", "AA", 0.254 * inch)
     assert (KEYSTONE_209.panel_min, KEYSTONE_209.panel_max) == (0.060 * inch, 0.070 * inch)
     assert KEYSTONE_209.spring_working.value == pytest.approx(2.13 * 25.4 - 50.5 - 0.027 * 25.4, abs=1e-4)
     assert (KEYSTONE_228.button_reach, KEYSTONE_228.mate) == (0.025 * inch, "KEYSTONE_209")
-    assert (KEYSTONE_290.pitch, KEYSTONE_290.spring_free, KEYSTONE_290.button_reach) == (
-        0.570 * inch, 0.250 * inch, 0.027 * inch)
+    assert (KEYSTONE_290.pitch, KEYSTONE_290.spring_free, KEYSTONE_290.button_reach, KEYSTONE_290.height) == (
+        0.570 * inch, 0.250 * inch, 0.027 * inch, 0.449 * inch)
+    assert {c.maker for c in contacts} == {"Keystone"}
     assert KEYSTONE_204.spring_working.value == pytest.approx(1.87 * 25.4 - 44.5 - 0.011 * 25.4, abs=1e-4)
     assert KEYSTONE_5241.spring_working.value == pytest.approx(2.25 * 25.4 - 50.0 - 0.062 * 25.4, abs=1e-4)
     assert KEYSTONE_5251.spring_working.value == pytest.approx(2.75 * 25.4 - 61.5 - 0.059 * 25.4, abs=1e-4)
     assert KEYSTONE_5240.panel_min is None and KEYSTONE_5250.button_reach == 0.059 * inch  # plates, on a wall
     assert main(["catalog", "contact"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("contact KEYSTONE_209  maker=Keystone 209 style=spring cell=AA spring_free=6.4516mm")
-    assert any(line.startswith('your own: Contact(name="MY_SPRING"') for line in out)
+    assert out[0].startswith("contact KEYSTONE_209  maker=Keystone style=spring cell=AA spring_free=6.4516mm")
+    assert any(line.startswith('your own: spring = Contact(name="MY_SPRING"') for line in out)
     assert main(["catalog", "KEYSTONE_5240", "--json"]) == 0
     [item] = json.loads(capsys.readouterr().out)["items"]
     assert item["kind"] == "contact" and item["style"] == "button" and item["mate"] == "KEYSTONE_5241"

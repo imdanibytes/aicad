@@ -96,9 +96,11 @@ def _value_entry(name: str, value) -> dict:
 def card_data(card: Card) -> dict:
     """A card as data (`aicad card NAME --json`): its index entry and `module`, then `specs`, one per spec
     constructor: `{"name", "signature", "doc", "follow", "examples": [{"spec", "values": [{"name", "value",
-    "source", "kind", "typical", "tolerance"}]}], "roles": [{"name", "kind", "doc", "optional"}], "rules": [{"id",
-    "text", "source", "needs"}], "conventions": [{"id", "text", "source"}]}`. The roles, rules and conventions are
-    those of its examples' spec classes and its own, each once. A `CardError("bad-card")` as `spec_groups`."""
+    "source", "kind", "typical", "tolerance"}]}], "roles": [{"name", "kind", "kinds", "doc", "optional"}], "rules":
+    [{"id", "text", "source", "needs"}], "conventions": [{"id", "text", "source"}]}`. A role's `kind` is as declared,
+    perhaps several joined by " or " (`"face or part"`, M2e Task 8), and `kinds` lists them (`["face", "part"]`). The
+    roles, rules and conventions are those of its examples' spec classes and its own, each once. A
+    `CardError("bad-card")` as `spec_groups`."""
     short = card.module.rpartition(".")[2]
     specs = []
     for name, constructor, made, examples in spec_groups(card):
@@ -118,7 +120,8 @@ def card_data(card: Card) -> dict:
             "follow": f"self.follows({short}.{name}(...)" + (f", {bound})" if bound else ")"),
             "examples": [{"spec": str(e), "values": [_value_entry(k, v) for k, v in e.values().items()]}
                          for e in examples],
-            "roles": [{"name": r.name, "kind": r.kind, "doc": r.doc, "optional": r.optional} for r in roles.values()],
+            "roles": [{"name": r.name, "kind": r.kind, "kinds": list(r.kinds), "doc": r.doc, "optional": r.optional}
+                      for r in roles.values()],
             "rules": [{"id": r.id, "text": r.text, "source": str(r.source), "needs": list(r.needs)}
                       for r in rules.values()],
             "conventions": [{"id": c.id, "text": c.text, "source": str(c.source)} for c in conventions.values()],

@@ -431,9 +431,12 @@ CUSTOM_HARDWARE = [
 ]
 # How to declare a battery contact the catalog lacks (M2e Task 8): shown under any contact.
 CUSTOM_CONTACT = [
-    'your own: Contact(name="MY_SPRING", maker="...", style="spring", cell="AA", spring_free=6*mm, '
-    'spring_working=3*mm, width=8*mm, height=12*mm, source="the maker\'s drawing")',
-    '  (reaches from the contact\'s seat, the face it mounts on; aicad card cells sizes a bay from it)',
+    'your own: spring = Contact(name="MY_SPRING", maker="Acme", style="spring", cell="AA", spring_free=6*mm, '
+    'spring_working=3*mm, width=8*mm, height=12*mm, source="Acme\'s drawing")',
+    'your own: button = Contact(name="MY_BUTTON", maker="Acme", style="button", cell="AA", button_reach=0.6*mm, '
+    'width=8*mm, height=11*mm, source="Acme\'s drawing")',
+    '  (reaches from the contact\'s seat, the face it mounts on; the cells card sizes a bay from the pair: '
+    'cells.holder("AA", 1, (spring, button)))',
 ]
 
 

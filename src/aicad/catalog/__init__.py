@@ -158,13 +158,18 @@ class Contact:
     maker's own layout, holding the longest standard cell), `button_reach`
     how far a button's face stands. `width` x `height` is its outline on
     the seat. A snap-on contact clips over a panel `panel_min` to
-    `panel_max` thick (None: a plate contact, on a wall); `mate` names the
+    `panel_max` thick (None: a plate contact, on a wall); `maker` names the
+    maker (`"Keystone"`, the part number in `name`); `mate` names the
     contact the maker's layout pairs it with, `layout` that layout's
-    seat-to-seat length. `source` cites the drawing. One the catalog lacks
-    is your own: `Contact(name="MY_SPRING", maker="...", style="spring",
+    seat-to-seat length. `source` cites the drawing. A pair the catalog
+    lacks is your own, a spring and a button, which the `cells` card sizes
+    a bay from as a pair:
+    `spring = Contact(name="MY_SPRING", maker="Acme", style="spring",
     cell="AA", spring_free=6*mm, spring_working=3*mm, width=8*mm,
-    height=12*mm, source="the maker's drawing")`; the `cells` card
-    (`aicad.cards.cells.holder`) sizes a bay from it."""
+    height=12*mm, source="Acme's drawing")`,
+    `button = Contact(name="MY_BUTTON", maker="Acme", style="button",
+    cell="AA", button_reach=0.6*mm, width=8*mm, height=11*mm,
+    source="Acme's drawing")`, `cells.holder("AA", 1, (spring, button))`."""
 
     name: str
     maker: str
@@ -183,7 +188,7 @@ class Contact:
     layout: Quantity | None = None
     url: str | None = None
     kind: str = field(default="contact", init=False, repr=False)
-    # Words `lookup()` also matches (with each contact's own `words`: its cell, style and maker).
+    # Words `lookup()` also matches (with each contact's own `words`, whole: its cell, maker and style).
     aliases: ClassVar[tuple[str, ...]] = ("contact", "battery contact", "battery", "cell contact")
 
     def __post_init__(self):
@@ -219,8 +224,9 @@ class Contact:
 
     @property
     def words(self) -> tuple[str, ...]:
-        """Its own words for `lookup()`: its cell, its maker, and what it has, a spring, a button (a flat
-        contact) or both (`"aaa spring"` finds the AAA spring, `"aa dual"` the AA duals)."""
+        """Its own words for `lookup()`, each matched whole: its cell, its maker, and what it has, a spring, a
+        button (a flat contact) or both (`"aa spring"` finds the AA springs, not the AAA one; `"aa dual"` the AA
+        duals)."""
         has = {"spring": ("spring",), "button": ("button", "flat"), "dual": ("dual", "spring", "button", "flat")}
         return self.cell, self.maker, *has[self.style]
 
@@ -340,16 +346,19 @@ def lookup(query: str) -> list[object]:
     and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
     leading `#` on a word is the US gauge mark: `"#6-32"` finds `6-32`, as
     `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`). A battery
-    contact also matches its own `words` (its cell, style and maker), so
-    `"aaa spring"` finds the AAA spring contact."""
+    contact's query words also match its own `words` (its cell, maker and
+    style), each whole: `"aa spring"` finds the AA spring contacts, not
+    the AAA one, `"d contact"` the D contacts."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
     for item in ITEMS:
         # `M2_5` is also found as "m2.5"
         haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
-                             *item.aliases, *getattr(item, "words", ()))).lower()
-        if q in haystack or (words and all(w in haystack for w in words)):
+                             *item.aliases)).lower()
+        # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"
+        own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
+        if q in haystack or (words and all(w in haystack or w in own for w in words)):
             results.append(item)
     return results
 

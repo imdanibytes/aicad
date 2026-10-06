@@ -103,6 +103,7 @@ class Rig(Assembly):
     spec = AA
     length = None
     as_parts = ("negative", "positive")
+    offsets = ((0 * mm, 0 * mm), (0 * mm, 0 * mm))  # each contact moved across the bay, on its seat
 
     def build(self):
         spec = self.spec
@@ -110,8 +111,8 @@ class Rig(Assembly):
         self.holder = holder(spec=spec, length=g, follow=False)
         self.neg_seat = Datum.frame(at=(0 * mm, -g / 2, 20 * mm), normal="+y")
         self.pos_seat = Datum.frame(at=(0 * mm, g / 2, 20 * mm), normal="-y")
-        self.neg = spec.contact_envelope("negative").on(self.neg_seat)
-        self.pos = spec.contact_envelope("positive").on(self.pos_seat)
+        self.neg = spec.contact_envelope("negative").on(self.neg_seat, offset=self.offsets[0])
+        self.pos = spec.contact_envelope("positive").on(self.pos_seat, offset=self.offsets[1])
         neg = self.neg if "negative" in self.as_parts else self.holder.ports["seat_neg"]
         pos = self.pos if "positive" in self.as_parts else self.holder.ports["seat_pos"]
         self.follows(spec, bay=self.holder.ports["cradle"], negative_contact=neg, positive_contact=pos)
@@ -129,6 +130,32 @@ def test_modelled_contacts_bind_as_parts(as_parts):
     assert checks["bay-length"].measured == f"{round(AA.bay_length().value, 2):g}mm between the seats"
 
 
+@pytest.mark.parametrize("offsets", [((4 * mm, 0 * mm), (0 * mm, 0 * mm)), ((-3 * mm, 2 * mm), (5 * mm, -4 * mm))])
+def test_modelled_contacts_off_the_axis_measure_along_the_bays_axis(offsets):
+    # the axis is the bay's, not the line between the two contacts, which leans when one is set off it
+    for spec in (AA, cells.holder("AAA")):
+        checks = rules_of(build(rig(spec=spec, offsets=offsets)))
+        assert checks["bay-length"].passed, checks["bay-length"].message
+        assert checks["bay-length"].measured == f"{round(spec.bay_length().value, 2):g}mm between the seats"
+
+
+def test_modelled_contacts_need_a_round_bay_for_their_axis():
+    class NoBay(Rig):
+        def build(self):
+            spec, g = self.spec, self.spec.bay_length()
+            self.holder = holder(spec=spec, length=g, follow=False)
+            self.neg_seat = Datum.frame(at=(0 * mm, -g / 2, 20 * mm), normal="+y")
+            self.pos_seat = Datum.frame(at=(0 * mm, g / 2, 20 * mm), normal="-y")
+            self.neg = spec.contact_envelope("negative").on(self.neg_seat)
+            self.pos = spec.contact_envelope("positive").on(self.pos_seat)
+            self.follows(spec, bay=self.holder.ports["seat_neg"], negative_contact=self.neg, positive_contact=self.pos)
+
+    checks = rules_of(build(NoBay()))
+    assert not checks["bay-diameter"].passed and not checks["bay-length"].passed  # both read the bay
+    assert checks["bay-length"].measured.startswith("both contacts are modelled parts, so the axis is the bay's, "
+                                                    "and it has none: ")
+
+
 def test_modelled_contacts_too_far_apart_fail_the_bay_length():
     lo, hi = AA.bay_range()
     check = assert_fails_alone(build(rig(length=hi + 0.3 * mm)), "bay-length")
@@ -144,6 +171,18 @@ def test_a_holder_turned_in_an_assembly_passes():
     result = build(Bench())
     checks = [c for c in result.checks if c.name.startswith("cells ")]
     assert len(checks) == 3 + 2 and all(c.passed for c in checks), [c.message for c in checks]
+
+
+def test_a_holder_turned_in_an_assembly_fails_alone_too():
+    class Bench(Assembly):
+        def build(self):
+            self.a = holder(length=AA.bay_range()[0] - 0.3 * mm).at(30 * mm, -20 * mm, 5 * mm, turn=40 * deg)
+
+    result = build(Bench())
+    checks = {c.name.partition(": ")[2]: c for c in result.checks if c.name.startswith(f"{AA}: ")}
+    failing = [text for text, c in checks.items() if not c.passed]
+    assert len(checks) == 3 and failing == [cells.bay_length.text] and not result.ok
+    assert "the longest cell presses the spring to 2.62mm" in checks[cells.bay_length.text].measured
 
 
 # --- each rule broken alone ------------------------------------------------------------------------------------------
@@ -167,6 +206,15 @@ def test_the_bay_diameter_reads_the_builds_allowance():
     assert failed(build(holder(), profile)) == []  # the helper drew 15mm under this profile
     check = assert_fails_alone(build(holder(diameter=14.8 * mm), profile), "bay-diameter")
     assert check.expected.startswith("15mm to 15.5mm")
+
+
+def test_a_bay_bound_to_a_plain_cut_is_refused():
+    class Cut(Holder):
+        def roles(self):
+            return {**super().roles(), "bay": self.bay}
+
+    errors = [d for d in build(Cut()).diagnostics if d.level == "error"]
+    assert [d.code for d in errors] == ["bad-follows"] and "is a face or pattern role" in errors[0].message
 
 
 def test_a_bay_with_no_round_face_fails_the_bay_diameter():
@@ -239,17 +287,30 @@ def test_a_panel_bound_for_plate_contacts_fails_the_panel():
 
 
 @pytest.mark.parametrize("spec", CELLS, ids=str)
-def test_the_envelope_follows_its_cell_and_passes(spec):
+def test_the_envelope_passes_its_cells_rules(spec):
     class Rig(Assembly):
         def build(self):
             self.frame = Datum.frame(at=(5 * mm, 0 * mm, 3 * mm), normal="+x")
             self.cell = spec.envelope().on(self.frame, turn=30 * deg)
+            self.follows(spec, body=self.cell, base=self.cell.ports["negative"])
 
     result = build(Rig())
-    checks = [c for c in result.checks if c.name.startswith(f"{spec}: ")]
-    assert len(checks) == 2 and all(c.passed for c in checks), [c.message for c in checks]
-    assert checks[0].measured == f"{spec.l_max} long" and checks[1].measured == f"{spec.d_max} x {spec.d_max} across"
+    checks = rules_of(result)
+    assert list(checks) == ["length", "diameter"] and failed(result) == [], [c.message for c in checks.values()]
+    assert checks["length"].measured == f"{spec.l_max} long"
+    assert checks["diameter"].measured == f"{spec.d_max} across"
     assert result.ok
+
+
+def test_a_placed_envelope_is_context_only():
+    class Box4(Assembly):
+        def build(self):
+            for i in range(2):
+                setattr(self, f"cell{i}", cells.cell("AA").envelope().at(i * 15 * mm, 0 * mm, 0 * mm))
+
+    result = build(Box4())
+    assert [c for c in result.checks if c.code == "follows-rule"] == []
+    assert '"follows"' not in json.dumps(result.tree) and result.ok
 
 
 class OddCell(Part):
@@ -269,7 +330,21 @@ def test_a_cell_drawn_short_or_thin_fails_that_rule():
     check = assert_fails_alone(build(type("OddCell", (OddCell,), {"length": 50 * mm})()), "length")
     assert check.measured == "50mm long" and check.expected == "50.5mm long (the AA's longest)"
     check = assert_fails_alone(build(type("OddCell", (OddCell,), {"d": 14 * mm})()), "diameter")
-    assert check.measured == "14mm x 14mm across"
+    assert check.measured == "14mm across" and check.expected == "14.5mm across every way (the AA's widest, round)"
+
+
+@pytest.mark.parametrize("section, measured", [
+    (Sketch.rect(14.5 * mm, 14.5 * mm), "14.5mm to 20.43mm across, not round"),  # a square prism
+    (Sketch.polygon(6, across_flats=14.5 * mm), "14.5mm to 16.74mm across, not round"),  # a hexagonal one
+])
+def test_a_prism_cell_fails_the_diameter(section, measured):
+    class Prism(OddCell):
+        def build(self):
+            self.can = Extrude(section, self.length)
+            self.follows(cells.cell("AA"), body=self, base=self.can.start)
+
+    check = assert_fails_alone(build(Prism()), "diameter")
+    assert check.measured == measured
 
 
 # --- the helpers give the research note's values ------------------------------------------------------------------
@@ -326,13 +401,35 @@ def test_the_holder_helpers():
     assert (AA.force_min.value, AA.force_max.value) == (227, 907)  # half a pound to two, as grams
 
 
+def test_the_catalogs_own_pair_hint_works_end_to_end(capsys):
+    """The `your own:` lines `aicad catalog contact` prints, run as written: a pair of Contacts of your own that
+    holder() takes, and a bay drawn from it that passes."""
+    from aicad.replies import CUSTOM_CONTACT
+
+    names = {"Contact": Contact, "mm": mm}
+    for line in CUSTOM_CONTACT[:2]:
+        exec(line.removeprefix("your own: "), names)
+    call = CUSTOM_CONTACT[2].rpartition("pair: ")[2][:-1]
+    assert call == 'cells.holder("AA", 1, (spring, button))'
+    spec = eval(call, {**names, "cells": cells})
+    assert (spec.spring, spec.button) == ("MY_SPRING", "MY_BUTTON")
+    assert spec.spring_free.source.kind == "typical" and "MY_SPRING" in str(spec.spring_free.source)
+    assert [q.value for q in spec.bay_range()] == pytest.approx([50.5 + 3 + 0.6, 49.5 + 6 + 0.6 - 0.5])
+    result = build(holder(spec=spec))
+    assert list(rules_of(result)) == RULES[:2] and failed(result) == [] and result.ok
+    assert main(["catalog", "contact"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert all(line in out for line in CUSTOM_CONTACT)
+
+
 def test_a_holder_takes_a_contact_and_finds_its_mate():
     assert cells.holder("AA", 2, KEYSTONE_228) == cells.holder("AA", 2, KEYSTONE_209) == cells.holder("AA", 2.0)
     assert str(cells.holder("AA", 2)) == "cells 2 x AA (KEYSTONE_209, KEYSTONE_228)"
     mine = Contact(name="MY_SPRING", maker="mine", style="spring", cell="AA", spring_free=8 * mm,
                    spring_working=2 * mm, width=8 * mm, height=12 * mm, source="my drawing")
-    with pytest.raises(CardError, match="MY_SPRING names no mate in the catalog"):
+    with pytest.raises(CardError, match=r"MY_SPRING names no mate in the catalog \(its button\); give the pair"):
         cells.holder("AA", 1, mine)
+    assert cells.holder("AA", 1, (KEYSTONE_209, KEYSTONE_228)) == AA
 
 
 @pytest.mark.parametrize("args, message", [
@@ -343,6 +440,9 @@ def test_a_holder_takes_a_contact_and_finds_its_mate():
     (("AAA", 1, KEYSTONE_209), "KEYSTONE_209 is for AA cells"),
     (("AA", 2, KEYSTONE_290), "KEYSTONE_290 is a dual"),
     (("AA", 1, M3), "contact is a catalog Contact"),
+    (("AA", 1, (KEYSTONE_228, KEYSTONE_209)), "the pair is (spring, button): KEYSTONE_228 is a button contact"),
+    (("AA", 1, (KEYSTONE_204, KEYSTONE_238)), "KEYSTONE_204 is for AAA cells"),
+    (("AA", 1, (KEYSTONE_209,)), "a pair of contacts is (spring, button)"),
 ])
 def test_a_holder_the_card_lacks_is_refused(args, message):
     with pytest.raises(CardError) as info:
@@ -359,7 +459,7 @@ def test_the_rule_and_convention_text_is_the_specs_values():
     for spec in CELLS:
         assert f"{spec.size} {spec.pip_d.value:g} to {spec.neg_d}" in conventions["reversal-ribs"]
     assert f"{cells.holder('AA', 2).pitch} apart" in conventions["links"]
-    assert f"{AA.force_min.value:g} to {AA.force_max}" in conventions["force"]
+    assert f"{AA.force_min.value:g} to {AA.force_max.value:g}gf (grams-force" in conventions["force"]
 
 
 # --- discovery -----------------------------------------------------------------------------------------------------
@@ -370,7 +470,7 @@ def test_aicad_card_cells_shows_the_specs_values_rules_and_conventions(capsys):
     out = capsys.readouterr().out
     for line in ("spec cell(size: str = 'AA') -> Cell",
                  "  follow: self.follows(cells.cell(...), body=<part>, base=<face>)",
-                 "  follow: self.follows(cells.holder(...), bay=<face or feature>, negative_contact=<face or part>, "
+                 "  follow: self.follows(cells.holder(...), bay=<face or pattern>, negative_contact=<face or part>, "
                  "positive_contact=<face or part>, panel=<face, optional>)",
                  "  example cells AA", "  example cells 4 x AA (KEYSTONE_209, KEYSTONE_228)"):
         assert line in out.splitlines(), line
@@ -382,6 +482,7 @@ def test_aicad_card_cells_shows_the_specs_values_rules_and_conventions(capsys):
     assert [s["name"] for s in card["specs"]] == ["cell", "holder"]
     assert [r["id"] for r in card["specs"][1]["rules"]] == RULES
     assert card["specs"][1]["roles"][1]["kind"] == "face or part"
+    assert card["specs"][1]["roles"][1]["kinds"] == ["face", "part"]
 
 
 def test_the_card_is_found_by_its_keywords(capsys):

@@ -11,6 +11,7 @@ from aicad.cards import CardError, get_card, spec_call, vesa
 from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.kernel.cards import KernelMeasure
+from tests.cards._helpers import assert_fails_alone, failed, rules_of
 
 D100 = vesa.MIS_D(100)
 RULES = ["pattern", "centred", "pad-size", "hole", "reach"]
@@ -42,23 +43,6 @@ class Bracket(Part):
         self.heads = Holes(8 * mm, 6 * mm - self.spec.plate, at=self.places()).through(self.plate.end)
         self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
         self.follows(self.spec, pad=self.plate.start, holes=self.holes, screw_seat=self.heads.bottom)
-
-
-def rules_of(result) -> dict:
-    """The card's checks by rule id, in order."""
-    ids = {r.text: r.id for r in type(result.built.part.follows_records[0].spec).rules} if result.built else {}
-    checks = [c for c in result.checks if c.name.startswith("vesa ")]
-    return {ids[c.name.split(": ", 1)[1]]: c for c in checks}
-
-
-def failed(result) -> list[str]:
-    checks = rules_of(result)
-    assert all(c.code == "follows-rule" for c in checks.values()), [(c.code, c.message) for c in checks.values()]
-    return [rid for rid, c in checks.items() if not c.passed]
-
-
-def source_of(spec, rule_id: str) -> str:
-    return str(next(r.source for r in type(spec).rules if r.id == rule_id))
 
 
 # --- brackets that follow the card ----------------------------------------------------------------------------------
@@ -151,14 +135,6 @@ def test_mis_f_corners_and_holes_along_the_edges_pass():
 # --- each rule broken alone ------------------------------------------------------------------------------------------
 
 
-def assert_fails_alone(result, rule_id: str, spec=D100):
-    assert failed(result) == [rule_id]
-    check = rules_of(result)[rule_id]
-    assert check.message.endswith(f"({source_of(spec, rule_id)})"), check.message
-    assert not result.ok
-    return check
-
-
 def test_a_4in_square_fails_the_pattern():
     class Inch(Bracket):  # 4 x 4in, 101.6mm: the US near-miss
         def places(self):
@@ -207,12 +183,24 @@ def test_an_off_centre_pattern_fails_centred():
 
 
 def test_a_pad_too_wide_fails_pad_size():
-    class Wide(Bracket):
+    class Wide(Bracket):  # 110mm high, so the holes' 5mm circles stay inside it: only the extent is wrong
         def outline(self):
-            return rounded(125 * mm, 100 * mm, 6 * mm)
+            return rounded(125 * mm, 110 * mm, 6 * mm)
 
-    check = assert_fails_alone(build(Wide()), "pad-size")
-    assert check.measured == "125mm x 100mm" and check.expected == "at most 115mm x 115mm, corners R >= 6mm"
+    check = assert_fails_alone(build(Wide()), "pad-size", D100)
+    assert check.measured == "125mm x 110mm"
+    assert check.expected == "at most 115mm x 115mm (the pattern plus 7.5mm all round), corners R >= 6mm"
+
+
+def test_a_full_size_pad_off_centre_fails_pad_size_as_reaching_past_the_envelope():
+    class Shifted(Bracket):  # the largest pad, its holes 0.5mm along u (world -x on the start face): centred passes
+        shift = (0.5 * mm, 0 * mm)
+
+    check = assert_fails_alone(build(Shifted()), "pad-size", D100)
+    assert check.measured == ("115mm x 115mm, reaching past the pattern plus 7.5mm beside the holes at "
+                              "(49.5, -50.0, 0.0)mm and (49.5, 50.0, 0.0)mm, its middle 0.5mm from the pattern's "
+                              "centre")
+    assert "sharper" not in check.message
 
 
 def test_the_monitors_flat_area_is_not_the_pads_limit():
@@ -228,7 +216,7 @@ def test_a_sharp_cornered_pad_fails_pad_size():
         def outline(self):
             return Sketch.rect(115 * mm, 115 * mm)
 
-    check = assert_fails_alone(build(Sharp()), "pad-size")
+    check = assert_fails_alone(build(Sharp()), "pad-size", D100)
     assert check.measured.startswith("115mm x 115mm, a corner sharper than R6 by the hole at (")
 
 
@@ -240,7 +228,7 @@ def test_a_combined_75_100_plate_fails_mis_d_75_pad_size():
             return D100.pad_outline()
 
     check = assert_fails_alone(build(Combined()), "pad-size", vesa.MIS_D(75))
-    assert check.expected == "at most 90mm x 90mm, corners R >= 6mm"
+    assert check.expected == "at most 90mm x 90mm (the pattern plus 7.5mm all round), corners R >= 6mm"
 
 
 @pytest.mark.parametrize("d, ok", [(4 * mm, False), (4.5 * mm, True), (5.3 * mm, True), (5.5 * mm, False)])
@@ -288,16 +276,31 @@ def test_mis_f_rules_fail_on_their_own():
             self.holes = Holes(self.hole_d, at=self.at).through(self.plate.bottom)
             self.follows(spec, holes=self.holes)
 
-    def fails(**attrs):
-        result = build(type("P", (Plate,), attrs)())
-        checks = [c for c in result.checks if c.name.startswith("vesa ")]
-        return [c.name.split(": ", 1)[1] for c in checks if not c.passed], checks
+    def plate(**attrs):
+        return build(type("P", (Plate,), attrs)())
 
-    [hole_text], checks = fails(hole_d=6 * mm)
-    assert hole_text.startswith("the holes clear the M6 screw")
-    assert [c.expected for c in checks if not c.passed] == ["6.6mm to 8.3mm"]
-    [pattern_text], checks = fails(at=spec.pattern() + [(50 * mm, 100 * mm)])  # not on a 100mm step
-    assert pattern_text.startswith("the holes are on the pattern, each within 0.5mm")
+    check = assert_fails_alone(plate(hole_d=6 * mm), "hole", spec)
+    assert check.message.startswith("the holes clear the M6 screw") and check.expected == "6.6mm to 8.3mm"
+    check = assert_fails_alone(plate(at=spec.pattern() + [(50 * mm, 100 * mm)]), "pattern", spec)  # off a 100mm step
+    assert check.message.startswith("the holes are on the pattern, each within 0.5mm")
+    assert check.measured == "5 holes on 200mm x 200mm, the worst 0mm from its place, 1 more, up to 50mm from any place"
+
+
+def test_lopsided_holes_along_the_edges_leave_the_mis_f_corners_alone():
+    # nine holes on the top edge and one on the bottom pull the holes' mean up: the bottom one at x=400 lies further
+    # from it than the top corners, so "the four furthest from the mean" took it for a corner
+    spec = vesa.MIS_F(1000, 1000)
+    top = [((-400 + 100 * i) * mm, 500 * mm) for i in range(9)]
+
+    class Lopsided(Part):
+        def build(self):
+            self.plate = Box(1050 * mm, 1050 * mm, 3 * mm)
+            self.holes = Holes(7 * mm, at=spec.pattern() + top + [(400 * mm, -500 * mm)]).through(self.plate.bottom)
+            self.follows(spec, holes=self.holes)
+
+    result = build(Lopsided())
+    assert failed(result) == []
+    assert rules_of(result)["pattern"].measured == "14 holes on 1000mm x 1000mm, the worst 0mm from its place"
 
 
 # --- the helpers give the research note's values ------------------------------------------------------------------
@@ -330,6 +333,28 @@ def test_mis_e_and_mis_f_values():
                                                                    Quantity(50000, "mass"))
     assert f.hole_min <= clearance(f.screw) <= f.hole_max  # clearance(M6): 6.6mm + 0.3mm
     assert vesa.MIS_F(400, 200).width.source.where == "deviations from Part F"  # non-square: makers' practice
+    assert f.step == 100 * mm and f.step.source is vesa.W_F
+
+
+def test_the_rule_and_convention_text_is_the_specs_values():
+    # each number a rule states is formatted from the Sourced it rests on: every example's values say the same
+    for spec in vesa.EXAMPLES:
+        text = {r.id: r.text for r in type(spec).rules}
+        assert f"each within {spec.position_tol} of its place" in text["pattern"], spec
+        if isinstance(spec, vesa.MisF):
+            assert f"every {spec.step} along the edges" in text["pattern"]
+            assert f"at most {spec.hole_max - vesa.ALLOWANCE} ({spec.screw} and twice the {spec.position_tol} " \
+                   "tolerance" in text["hole"]
+            screw_reach = next(c.text for c in spec.conventions if c.id == "screw-reach")
+            assert f"plus {spec.reach_min.value:g} to {spec.reach_max} (the display's holes are at most " \
+                   f"{spec.hole_depth_max} deep)" in screw_reach
+            continue
+        assert f"at most the standard's {spec.hole} plus" in text["hole"]
+        assert f"within {spec.centring} of the middle" in text["centred"]
+        assert f"plus {spec.pad_margin} all round, its corners rounded at least {spec.pad_corner}" in text["pad-size"]
+        lo, hi = spec.screw_length - spec.reach_max, spec.screw_length - spec.reach_min
+        assert (f"the plate is {lo.value:g} to {hi} thick at the holes, so the {spec.screw} x {spec.screw_length} "
+                f"screw reaches {spec.reach_min.value:g} to {spec.reach_max} into the display") == text["reach"]
 
 
 def test_the_patterns():
@@ -366,6 +391,17 @@ def test_a_size_the_card_lacks_is_refused_naming_the_sizes(call, sizes):
     with pytest.raises(CardError) as info:
         call()
     assert info.value.code == "unknown-spec" and sizes in info.value.message
+
+
+def test_an_integral_float_size_is_its_int_and_any_other_size_is_refused():
+    assert vesa.MIS_D(100.0) == vesa.MIS_D(100) and str(vesa.MIS_D(100.0)) == "vesa MIS-D 100"
+    assert str(vesa.MIS_E(200.0, 100)) == "vesa MIS-E 200 x 100"
+    assert str(vesa.MIS_F(400.0, 200.0)) == "vesa MIS-F 400 x 200"
+    for call in (lambda: vesa.MIS_D(100.5), lambda: vesa.MIS_D("100"), lambda: vesa.MIS_D(100 * mm),
+                 lambda: vesa.MIS_D(True), lambda: vesa.MIS_E(200.5, 100), lambda: vesa.MIS_F(400, 200.2)):
+        with pytest.raises(CardError) as info:
+            call()
+        assert info.value.code == "unknown-spec"
 
 
 def test_a_build_that_asks_for_a_missing_size_reports_unknown_spec():

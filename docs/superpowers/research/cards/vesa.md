@@ -75,7 +75,7 @@ screw, the adaptor plates' sizes), it is the value's source or its corroboration
 | value | card field | figure | source | brief |
 |---|---|---|---|---|
 | thread | `screw` | M6 (catalog `M6`, new) | `W_PARTS` (M6 to 50kg; M8 to 113.6kg) | confirmed for M6; M8 is not carded |
-| patterns | `width`, `height` | 200 to 1000mm in 100mm steps; the corners always, other holes every 100mm along the edges only | `W_F` (square in the 2006 edition); `W_F_DEV` (non-square such as 600 x 400 in common use, citing Samsung's spec) | new: `MIS_F(w, h)` takes any of the steps, square or not (see conflicts) |
+| patterns | `width`, `height`, `step` | 200 to 1000mm in 100mm steps; the corners always, other holes every 100mm along the edges only | `W_F` (square in the 2006 edition); `W_F_DEV` (non-square such as 600 x 400 in common use, citing Samsung's spec) | new: `MIS_F(w, h)` takes any of the steps, square or not (see conflicts) |
 | hole position | `position_tol` | ±0.5mm | `W_F` | new |
 | least hole | `hole_min` | 6.6mm | `ISO_273` medium M6 | new |
 | largest hole | `hole_max` | 8.3mm | typical: 6 + 4 x 0.5 = 8mm, the way the B to E 5mm hole follows from M4 and ±0.25, plus `PRINT_ALLOWANCE` | new; aicad's inference, not the standard's |
@@ -114,17 +114,21 @@ takes `W_F`'s figures.
 - **Hole centres** come from `Measure.points("holes")`, each where its axis pierces the face it is drilled through.
   That face may be the pad or the plate's far side, so every comparison with the pad is made in the pad's plane
   (`Measure.normal("pad")`), never along it.
-- **The pattern's frame** is fitted to the holes: the four holes furthest from their mean are the corners; their mean
-  is the centre, and the corners' sides give the axes. Each corner is compared with its nominal place in that frame,
+- **The pattern's frame** is fitted to the holes (`aicad.cards._geometry.fit_rectangle`): the corners are the holes
+  nearest the corners of the smallest rectangle round the holes' convex hull, so holes along the edges, however
+  lopsided, never move them (the first version took "the four furthest from the mean", which nine holes on one
+  MIS-F edge and one on the other fooled). The corners' mean is the centre, and their sides give the axes. Each corner is compared with its nominal place in that frame,
   and every other hole with the family's allowed places (MIS-E's mid-side pair; MIS-F's 100mm steps).
 - **`centred` compares the pattern's centre with the pad's middle, taken as the middle of the pad's bounding box,
   not `Measure.center`.** `center` is the area centroid as cut, which a cut-out (a cable slot, a lightening hole)
   moves. The middle of the bounding box is unaffected by anything inside the outline, and for a centrally symmetric
   outline (any rectangle, rounded or not) it is the outline's centre whatever the pad's turn. A pad whose outline is
   not centrally symmetric is judged by its box's middle: the rule text says so.
-- **`pad-size`** checks the pad's two in-plane extents (`Measure.extent`) against the envelope, and then probes the
-  envelope's corners: points just outside the R6 rounding, between the hole and the envelope's corner, must not lie
-  on the pad (`Measure.inside`, in the pad's plane). A sharp-cornered 115mm square fails; one rounded R6 passes.
+- **`pad-size`** checks the pad's two in-plane extents (`Measure.extent`) against the envelope, then probes the
+  envelope's straight sides, then its corners: points just outside the pattern plus 7.5mm, and just outside the R6
+  rounding between the hole and the envelope's corner, must not lie on the pad (`Measure.inside`, in the pad's
+  plane). A full-size pad 0.5mm off centre fails as reaching past the envelope beside two holes; a sharp-cornered
+  115mm square fails as a corner sharper than R6; one rounded R6 and centred passes.
 - **`hole`** reads the bound pattern's hole diameter. `Measure.diameter` on a hole pattern gave `not-measurable`
   ("a feature; measure one of its faces"), so M2e Task 5 made `KernelMeasure.diameter` of a hole-pattern role read
   its holes' walls (all one diameter, else `not-measurable`).

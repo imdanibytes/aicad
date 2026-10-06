@@ -16,7 +16,8 @@ Every value is sourced; where each comes from, and which values the research cor
 form): its values come from Wikipedia's summary of FDMI v1r1 (2006) and makers' documents, so most rest on a
 `public` source, named in `PUBLIC_ONLY`.
 
-How the rules measure: the hole centres (`Measure.points`) are fitted to the pattern's rectangle (`_fit`), and every
+How the rules measure: the hole centres (`Measure.points`) are fitted to the pattern's rectangle
+(`aicad.cards._geometry.fit_rectangle`: its corners are the smallest rectangle round the holes'), and every
 comparison with the pad is made in the pad's plane, since a hole's centre lies on the face it was drilled through,
 which may be the plate's far side. The pad's middle is the middle of its bounding box, not its area centroid, so a
 cut-out inside the pad does not move it.
@@ -28,6 +29,8 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced, within)
+from aicad.cards._geometry import (RectangleFit, box_middle, fit_rectangle, in_plane_distance, mean, mm_text,
+                                   onto_plane, rectangle_corners, xyz)
 from aicad.catalog import M4, M6, Bolt
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
@@ -77,7 +80,7 @@ F_HOLE = Source("aicad, from FDMI's Part F tolerance", "M6 + 4 x 0.5mm, as B to 
 PUBLIC_ONLY = frozenset({
     "width", "height", "position_tol", "hole", "pad_margin", "pad_corner", "flat_margin", "flat_corner", "pad_w",
     "pad_h", "flat_w", "flat_h", "centring", "reach", "plate", "max_mass", "reach_min", "reach_max", "hole_depth_max",
-    "strip_max", "contact_min", "grip_min",
+    "strip_max", "contact_min", "grip_min", "step",
     "pattern", "centred", "pad-size", "hole", "pad-only", "flat-area", "strips", "screw-reach",
 })
 
@@ -108,208 +111,137 @@ F_STRIP = sourced(100 * mm, W_F)               # each of the bracket's two strip
 F_CONTACT = sourced(35 * mm, W_F)              # the display's mounting area under them at least this wide
 F_GRIP = sourced(10 * mm, W_F)                 # a gripping area round each M6 hole at least this
 F_MASS = sourced(Quantity(50000, "mass"), W_PARTS)  # Part F with M6: up to 50kg
-F_STEP = 100                                   # Part F patterns and holes go in 100mm steps (W_F)
+F_STEP = sourced(100 * mm, W_F)                # Part F patterns, and the holes along their edges, go in these steps
+CENTRING = sourced(FLAT_MARGIN - PAD_MARGIN, W_NOTES)  # the pad's centring: what the flat area leaves past the pad
+F_HOLE_NOMINAL = M6.d + 4 * M6_POSITION        # Part F's largest hole before the printing allowance (F_HOLE)
 
 _SAMPLES = range(10, 81, 10)  # degrees round each envelope corner where pad-size probes for material
-_PROBE = 0.05  # mm beyond the envelope's rounding
+_SIDE_STEPS = tuple(i / 4 for i in range(-4, 5))  # along each envelope side, -1 to 1 of its straight half-length
+_PROBE = 0.05  # mm beyond the envelope
 
 
-# --- geometry over Measure's values (plain floats, mm) -----------------------------------------------------------
+# --- text from the values: every number a rule or convention states is formatted from the Sourced it rests on ------
 
-def _xyz(point) -> tuple[float, float, float]:
-    return tuple(q.value for q in point)
-
-
-def _sub(a, b):
-    return tuple(x - y for x, y in zip(a, b))
+def _range(lo: Quantity, hi: Quantity) -> str:
+    """`2 to 3mm`: a band, its unit once."""
+    return f"{lo.value:g} to {hi}"
 
 
-def _add(a, b):
-    return tuple(x + y for x, y in zip(a, b))
+def _by(w: Quantity, h: Quantity) -> str:
+    """`117 x 117mm`: a size, its unit once."""
+    return f"{w.value:g} x {h}"
 
 
-def _mul(a, k):
-    return tuple(x * k for x in a)
-
-
-def _dot(a, b):
-    return sum(x * y for x, y in zip(a, b))
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def _len(a):
-    return math.sqrt(_dot(a, a))
-
-
-def _mean(points):
-    return tuple(sum(p[i] for p in points) / len(points) for i in range(3))
-
-
-def _mm(x: float) -> str:
-    return f"{round(x, 2) + 0.0:g}mm"
-
-
-def _in_plane(a, b, n) -> float:
-    """The distance from `a` to `b` in the plane with normal `n` (their offset along `n` left out)."""
-    d = _sub(a, b)
-    return _len(_sub(d, _mul(n, _dot(d, n))))
-
-
-@dataclass(frozen=True)
-class _Fit:
-    """The holes fitted to a w x h rectangle: `centre`, unit axes `u` and `v` in the holes' plane, the nominal sizes
-    `w` along `u` and `h` along `v`, the measured sides (the spec's width first), the worst distance of a hole on a
-    place from it, and the distances of the holes on no place the family allows (`stray`, the furthest first)."""
-
-    centre: tuple
-    u: tuple
-    v: tuple
-    w: float
-    h: float
-    sides: tuple[float, float]
-    worst: float
-    stray: tuple[float, ...]
-
-
-def _corners(points):
-    """The four holes furthest from the holes' mean: the pattern's corners."""
-    middle = _mean(points)
-    return sorted(points, key=lambda p: -_len(_sub(p, middle)))[:4]
-
-
-def _fit(points, spec: "VesaMount") -> _Fit | None:
-    """`points` fitted to `spec`'s rectangle, or None when there are fewer than four or the corners are not a
-    rectangle's (collinear, or coincident)."""
-    if len(points) < 4:
-        return None
-    corners = _corners(points)
-    c = _mean(corners)
-    a = _sub(corners[0], c)
-    normal = max((_cross(a, _sub(k, c)) for k in corners[1:]), key=_len)
-    if _len(a) < 1e-9 or _len(normal) < 1e-9:
-        return None
-    a, normal = _mul(a, 1 / _len(a)), _mul(normal, 1 / _len(normal))
-    b = _cross(normal, a)
-    k0, k1, k2, k3 = sorted(corners, key=lambda k: math.atan2(_dot(_sub(k, c), b), _dot(_sub(k, c), a)))
-    along, across = _add(_sub(k1, k0), _sub(k2, k3)), _add(_sub(k3, k0), _sub(k2, k1))
-    if _len(along) < 1e-9:
-        return None
-    u = _mul(along, 1 / _len(along))
-    across = _sub(across, _mul(u, _dot(across, u)))
-    if _len(across) < 1e-9:
-        return None
-    v = _mul(across, 1 / _len(across))
-    lu = (_len(_sub(k1, k0)) + _len(_sub(k2, k3))) / 2
-    lv = (_len(_sub(k3, k0)) + _len(_sub(k2, k1))) / 2
-    w, h = spec.width.value, spec.height.value
-    sides = (lu, lv)
-    if abs(lu - h) + abs(lv - w) < abs(lu - w) + abs(lv - h):
-        w, h, sides = h, w, (lv, lu)  # the pattern lies turned: its width along v
-    worst = 0.0
-    for k in corners:
-        d = _sub(k, c)
-        place = _add(c, _add(_mul(u, math.copysign(w / 2, _dot(d, u))), _mul(v, math.copysign(h / 2, _dot(d, v)))))
-        worst = max(worst, _len(_sub(k, place)))
-    nominal = [(x * w / 2, y * h / 2) for x in (-1, 1) for y in (-1, 1)] + spec._extra_places(w, h)
-    places = [_add(c, _add(_mul(u, x), _mul(v, y))) for x, y in nominal]
-    stray = []  # two holes on one place would overlap, which the kernel refuses (not-measurable)
-    for p in points:
-        if any(p is k for k in corners):
-            continue
-        off = min(_len(_sub(p, q)) for q in places)
-        if off > spec.position_tol.value:
-            stray.append(off)
-        else:
-            worst = max(worst, off)
-    return _Fit(c, u, v, w, h, sides, worst, tuple(sorted(stray, reverse=True)))
-
-
-def _pad_middle(m) -> tuple:
-    """The middle of the pad's bounding box: the centre of a centrally symmetric outline at any turn, and moved by
-    no cut-out inside it."""
-    box = m.bbox("pad")
-    return tuple((lo.value + hi.value) / 2 for lo, hi in zip(box["min"], box["max"]))
+def _point_text(p) -> str:
+    return f"({', '.join(f'{c:.1f}' for c in p)})mm"
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
 
+def _holes(m) -> list:
+    return [xyz(p) for p in m.points("holes")]
+
+
+def _fit(points, spec: "VesaMount") -> RectangleFit | None:
+    """`points` fitted to `spec`'s rectangle, its other holes on the family's places (`_extra_places`)."""
+    return fit_rectangle(points, spec.width.value, spec.height.value, spec.position_tol.value, spec._extra_places)
+
+
 def _pattern(m, spec):
-    points = [_xyz(p) for p in m.points("holes")]
+    points = _holes(m)
     want = f"{spec.pattern_text}, each within {spec.position_tol} of its place"
     fit = _fit(points, spec)
     if fit is None:
         return Outcome(False, f"{len(points)} holes, not on a rectangle", want)
     lu, lv = fit.sides
-    measured = f"{len(points)} holes on {_mm(lu)} x {_mm(lv)}, the worst {_mm(fit.worst)} from its place"
+    measured = f"{len(points)} holes on {mm_text(lu)} x {mm_text(lv)}, the worst {mm_text(fit.worst)} from its place"
     if fit.stray:
-        measured += f", {len(fit.stray)} more, up to {_mm(fit.stray[0])} from any place"
+        measured += f", {len(fit.stray)} more, up to {mm_text(fit.stray[0])} from any place"
     ok = spec._count_ok(len(points)) and not fit.stray and fit.worst <= spec.position_tol.value + 1e-9
     return Outcome(ok, measured, want)
 
 
-pattern = rule("pattern", "the holes are on the pattern, each within 0.25mm of its place", source=W_NOTES,
+pattern = rule("pattern", f"the holes are on the pattern, each within {M4_POSITION} of its place", source=W_NOTES,
                needs=("holes",))(_pattern)
-pattern_f = rule("pattern", "the holes are on the pattern, each within 0.5mm of its place: the corners, and others "
-                 "only every 100mm along the edges", source=W_F, needs=("holes",))(_pattern)
+pattern_f = rule("pattern", f"the holes are on the pattern, each within {M6_POSITION} of its place: the corners, and "
+                 f"others only every {F_STEP} along the edges", source=W_F, needs=("holes",))(_pattern)
 
 
 def _centred(m, spec):
-    points = [_xyz(p) for p in m.points("holes")]
-    if len(points) < 4:
-        return Outcome(False, f"{len(points)} holes, no pattern to centre", f"the pattern within {spec.centring} "
-                       "of the pad's middle")
-    off = _in_plane(_mean(_corners(points)), _pad_middle(m), m.normal("pad"))
-    return Outcome(off <= spec.centring.value + 1e-9, Quantity(round(off, 6) + 0.0, "length"),
-                   f"<= {spec.centring} from the pad's middle")
+    points = _holes(m)
+    want = f"<= {spec.centring} from the pad's middle"
+    corners = rectangle_corners(points)
+    if corners is None:
+        return Outcome(False, f"{len(points)} holes, no rectangle to centre", want)
+    off = in_plane_distance(mean(corners), box_middle(m.bbox("pad")), m.normal("pad"))
+    return Outcome(off <= spec.centring.value + 1e-9, Quantity(round(off, 6) + 0.0, "length"), want)
 
 
-centred = rule("centred", "the pattern is centred on the pad, within 1mm of the middle of its outline", source=W_NOTES,
-               needs=("pad", "holes"))(_centred)
+centred = rule("centred", f"the pattern is centred on the pad, within {CENTRING} of the middle of its outline",
+               source=W_NOTES, needs=("pad", "holes"))(_centred)
 
 
-@rule("pad-size", "the pad lies within the pattern plus 7.5mm all round, its corners rounded at least 6mm",
-      source=W_NOTES, needs=("pad", "holes"))
+@rule("pad-size", f"the pad lies within the pattern plus {PAD_MARGIN} all round, its corners rounded at least "
+      f"{PAD_CORNER}", source=W_NOTES, needs=("pad", "holes"))
 def pad_size(m, spec):
+    """The extent first; then the envelope's straight sides, where material past one is the pad reaching beyond the
+    pattern plus `pad_margin` (a full-size pad off centre); then the envelope's rounded corners."""
     a, b = (q.value for q in m.extent("pad"))
     big, small = sorted((spec.pad_w.value, spec.pad_h.value), reverse=True)
-    want = f"at most {_mm(spec.pad_w.value)} x {_mm(spec.pad_h.value)}, corners R >= {spec.pad_corner}"
+    size = f"{mm_text(a)} x {mm_text(b)}"
+    want = (f"at most {mm_text(spec.pad_w.value)} x {mm_text(spec.pad_h.value)} (the pattern plus {spec.pad_margin} "
+            f"all round), corners R >= {spec.pad_corner}")
     if a > big + 1e-9 or b > small + 1e-9:
-        return Outcome(False, f"{_mm(a)} x {_mm(b)}", want)
-    fit = _fit([_xyz(p) for p in m.points("holes")], spec)
-    if fit is None:  # no pattern to measure the corners from: `pattern` fails
-        return Outcome(True, f"{_mm(a)} x {_mm(b)}", want)
-    n, on_pad = m.normal("pad"), _xyz(m.center("pad"))
-    inset = spec.pad_margin.value - spec.pad_corner.value  # the envelope's corner arcs' centres, past the holes
-    radius = spec.pad_corner.value + _PROBE
+        return Outcome(False, size, want)
+    fit = _fit(_holes(m), spec)
+    if fit is None:  # no pattern to measure the envelope from: `pattern` fails
+        return Outcome(True, size, want)
+    n, on_pad = m.normal("pad"), xyz(m.center("pad"))
+
+    def on_the_pad(x: float, y: float) -> bool:
+        p = onto_plane(fit.at(x, y), on_pad, n)
+        return m.inside("pad", tuple(Quantity(c, "length") for c in p))
+
+    margin, corner = spec.pad_margin.value, spec.pad_corner.value
+    inset = margin - corner  # the envelope's corner arcs' centres, past the holes
+    out = margin + _PROBE
+    for su, sv in ((1, 0), (-1, 0), (0, 1), (0, -1)):  # the straight sides, between the corner arcs
+        for t in _SIDE_STEPS:
+            x = su * (fit.w / 2 + out) if su else t * (fit.w / 2 + inset)
+            y = sv * (fit.h / 2 + out) if sv else t * (fit.h / 2 + inset)
+            if on_the_pad(x, y):
+                ends = [fit.at(su * fit.w / 2 if su else k * fit.w / 2, sv * fit.h / 2 if sv else k * fit.h / 2)
+                        for k in (-1, 1)]
+                off = in_plane_distance(fit.centre, box_middle(m.bbox("pad")), n)
+                return Outcome(False, f"{size}, reaching past the pattern plus {spec.pad_margin} beside the holes at "
+                               f"{_point_text(ends[0])} and {_point_text(ends[1])}, its middle {mm_text(off)} from "
+                               "the pattern's centre", want)
+    radius = corner + _PROBE
     for su in (-1, 1):
         for sv in (-1, 1):
             for degrees in _SAMPLES:
                 t = math.radians(degrees)
                 x = su * (fit.w / 2 + inset + radius * math.cos(t))
                 y = sv * (fit.h / 2 + inset + radius * math.sin(t))
-                p = _add(fit.centre, _add(_mul(fit.u, x), _mul(fit.v, y)))
-                p = _sub(p, _mul(n, _dot(_sub(p, on_pad), n)))  # into the pad's plane
-                if m.inside("pad", tuple(Quantity(c, "length") for c in p)):
-                    corner = _add(fit.centre, _add(_mul(fit.u, su * fit.w / 2), _mul(fit.v, sv * fit.h / 2)))
-                    return Outcome(False, f"{_mm(a)} x {_mm(b)}, a corner sharper than R{spec.pad_corner.value:g} "
-                                   f"by the hole at ({', '.join(f'{c:.1f}' for c in corner)})mm", want)
-    return Outcome(True, f"{_mm(a)} x {_mm(b)}", want)
+                if on_the_pad(x, y):
+                    return Outcome(False, f"{size}, a corner sharper than R{corner:g} by the hole at "
+                                   f"{_point_text(fit.at(su * fit.w / 2, sv * fit.h / 2))}", want)
+    return Outcome(True, size, want)
 
 
 def _hole(m, spec):
     return within(m.diameter("holes"), spec.hole_min, spec.hole_max)
 
 
-hole = rule("hole", "the holes clear the screw: at least ISO 273's clearance, at most the standard's 5mm plus the "
-            "printing allowance", source=W_NOTES, needs=("holes",))(_hole)
-hole_f = rule("hole", "the holes clear the M6 screw: at least ISO 273's clearance, at most 8mm (M6 and twice the "
-              "0.5mm tolerance each side) plus the printing allowance", source=F_HOLE, needs=("holes",))(_hole)
+hole = rule("hole", f"the holes clear the screw: at least ISO 273's clearance, at most the standard's {M4_HOLE} plus "
+            "the printing allowance", source=W_NOTES, needs=("holes",))(_hole)
+hole_f = rule("hole", f"the holes clear the {M6} screw: at least ISO 273's clearance, at most {F_HOLE_NOMINAL} ({M6} "
+              f"and twice the {M6_POSITION} tolerance each side) plus the printing allowance", source=F_HOLE,
+              needs=("holes",))(_hole)
 
 
-@rule("reach", "the plate is 2 to 3mm thick at the holes, so the M4 x 10mm screw reaches 7 to 8mm into the display",
+@rule("reach", f"the plate is {_range(M4_SCREW_LENGTH - M4_REACH_MAX, M4_SCREW_LENGTH - M4_REACH_MIN)} thick at the "
+      f"holes, so the {M4} x {M4_SCREW_LENGTH} screw reaches {_range(M4_REACH_MIN, M4_REACH_MAX)} into the display",
       source=W_PARTS, needs=("pad", "screw_seat"))
 def reach(m, spec):
     t = m.distance("screw_seat", "pad")
@@ -323,20 +255,23 @@ def reach(m, spec):
 
 PAD_ONLY = Convention("pad-only", "The bracket touches the display only on the pad: nothing else of it (a rib, a "
                       "head, a hook) reaches the display's back.", W_NOTES)
-FLAT_AREA = Convention("flat-area", "The display's flat area round the pattern (the pattern plus 8.5mm all round, "
-                       "corners R <= 7mm; 117 x 117mm for MIS-D 100) is taken as all the display offers: the pad "
-                       "sits inside it, and anything beyond it clears the display's back.", W_NOTES)
+_D100_FLAT = 100 * mm + 2 * FLAT_MARGIN
+FLAT_AREA = Convention("flat-area", f"The display's flat area round the pattern (the pattern plus {FLAT_MARGIN} all "
+                       f"round, corners R <= {FLAT_CORNER}; {_by(_D100_FLAT, _D100_FLAT)} for MIS-D 100) is taken as "
+                       "all the display offers: the pad sits inside it, and anything beyond it clears the display's "
+                       "back.", W_NOTES)
 INSTALL = Convention("install-order", "The install order is stated (the pad screwed to the display first, on a "
                      "table, then the display hung or the arm fixed), and each screw is reached with a driver in "
                      "that order.", DELL)
-SCREWS = Convention("screws", "The screws are named, one in each hole: M4 x 10mm through a 2.6mm pad, or as long as "
-                    "the pad is thick at its holes plus 7 to 8mm; the display maker's own, when it supplies them.",
-                    DELL)
-STRIPS = Convention("strips", "A Part F bracket is two strips on the left and right (or top and bottom) rows of "
-                    "holes, each at most 100mm wide, bearing on the display's mounting area (at least 35mm wide) "
-                    "with at least 10mm of grip round each M6 hole.", W_F)
-SCREW_REACH = Convention("screw-reach", "The M6 screws are as long as the bracket is thick at the holes plus 9 to "
-                         "10mm (the display's holes are at most 12mm deep), named with the install order.", W_F)
+SCREWS = Convention("screws", f"The screws are named, one in each hole: {M4} x {M4_SCREW_LENGTH} through a {PLATE} "
+                    f"pad, or as long as the pad is thick at its holes plus {_range(M4_REACH_MIN, M4_REACH_MAX)}; the "
+                    "display maker's own, when it supplies them.", DELL)
+STRIPS = Convention("strips", f"A Part F bracket is two strips on the left and right (or top and bottom) rows of "
+                    f"holes, each at most {F_STRIP} wide, bearing on the display's mounting area (at least "
+                    f"{F_CONTACT} wide) with at least {F_GRIP} of grip round each {M6} hole.", W_F)
+SCREW_REACH = Convention("screw-reach", f"The {M6} screws are as long as the bracket is thick at the holes plus "
+                         f"{_range(M6_REACH_MIN, M6_REACH_MAX)} (the display's holes are at most {M6_HOLE_DEPTH} "
+                         "deep), named with the install order.", W_F)
 
 
 # --- specs ---------------------------------------------------------------------------------------------------------
@@ -419,7 +354,8 @@ class _CentreMount(VesaMount):
     def pad_outline(self) -> Sketch:
         """The largest pad, `pad_w` x `pad_h` about the pattern's centre with its corners rounded `pad_corner`,
         `width` along u: `Extrude(spec.pad_outline(), spec.plate)`."""
-        u, v, r = self.pad_w / 2, self.pad_h / 2, self.pad_corner + 0 * mm
+        r = Quantity(self.pad_corner.value, self.pad_corner.dim)  # the plain radius: the sketch keeps no source
+        u, v = self.pad_w / 2, self.pad_h / 2
         return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
                 .line_to((-u, v)).fillet(r).close(fillet=r))
 
@@ -434,7 +370,7 @@ def _centre_values(width: int, height: int, max_mass: Sourced) -> dict:
         flat_margin=FLAT_MARGIN, flat_corner=FLAT_CORNER,
         flat_w=sourced((width * mm) + 2 * FLAT_MARGIN, W_NOTES),
         flat_h=sourced((height * mm) + 2 * FLAT_MARGIN, W_NOTES),
-        centring=sourced(FLAT_MARGIN - PAD_MARGIN, W_NOTES), plate=PLATE, screw_length=M4_SCREW_LENGTH,
+        centring=CENTRING, plate=PLATE, screw_length=M4_SCREW_LENGTH,
         reach=M4_REACH, reach_min=M4_REACH_MIN, reach_max=M4_REACH_MAX,
     )
 
@@ -468,8 +404,8 @@ class MisE(_CentreMount):
 
 @dataclass(frozen=True)
 class MisF(VesaMount):
-    """FDMI Part F (M6): the corners of a `width` x `height` pattern, and any other holes only every 100mm along its
-    edges; the bracket is two strips on opposite rows (a convention); M6 screws reaching `reach_min` to `reach_max`
+    """FDMI Part F (M6): the corners of a `width` x `height` pattern, and any other holes only every `step` along
+    its edges; the bracket is two strips on opposite rows (a convention); M6 screws reaching `reach_min` to `reach_max`
     into the display, whose holes are at most `hole_depth_max` deep. Its rules are the pattern and the holes: the
     strips' size and the screws' length are conventions (no one pad, no one screw length)."""
 
@@ -485,19 +421,21 @@ class MisF(VesaMount):
     strip_max: Sourced
     contact_min: Sourced
     grip_min: Sourced
+    step: Sourced
 
     @property
     def pattern_text(self) -> str:
         return (f"the 4 corners of a {self.width.value:g} x {self.height.value:g}mm rectangle, any other holes "
-                f"every {F_STEP}mm along its edges")
+                f"every {self.step} along its edges")
 
     def _count_ok(self, n: int) -> bool:
         """The corners at least: a display may omit the holes between them (W_F)."""
         return n >= 4
 
     def _extra_places(self, w, h):
-        along_w = [(-w / 2 + F_STEP * i, y) for i in range(1, round(w / F_STEP)) for y in (-h / 2, h / 2)]
-        along_h = [(x, -h / 2 + F_STEP * i) for i in range(1, round(h / F_STEP)) for x in (-w / 2, w / 2)]
+        step = self.step.value
+        along_w = [(-w / 2 + step * i, y) for i in range(1, round(w / step)) for y in (-h / 2, h / 2)]
+        along_h = [(x, -h / 2 + step * i) for i in range(1, round(h / step)) for x in (-w / 2, w / 2)]
         return along_w + along_h
 
     def pattern(self) -> list[tuple[Quantity, Quantity]]:
@@ -509,27 +447,42 @@ class MisF(VesaMount):
 
 D_SIZES = (75, 100)
 E_SIZES = ((200, 100), (100, 200))
-F_SIZES = tuple(range(200, 1001, F_STEP))
+F_SIZES = tuple(range(200, 1001, round(F_STEP.value)))
+
+
+def _size(n) -> int | None:
+    """A size as the constructors take it: an int, or a float with an integral value (`100.0`, as 100), else None
+    (refused as `unknown-spec`): `MIS_D(100.0)` is MIS-D 100, `MIS_D(100.5)`, `MIS_D("100")` and `MIS_D(100 * mm)`
+    are none."""
+    if isinstance(n, bool):
+        return None
+    if isinstance(n, int):
+        return n
+    if isinstance(n, float) and n.is_integer():
+        return int(n)
+    return None
 
 
 def MIS_D(pitch: int = 100) -> MisD:
     """VESA MIS-D 75 or 100: four M4 holes on the square, the pad, screws and holes (FDMI Part D).
 
     Displays 12 to 22.9in. A plate drilled for both squares is a MIS-D 100 bracket: follow MIS_D(100)."""
-    if pitch not in D_SIZES:
+    size = _size(pitch)
+    if size not in D_SIZES:
         raise CardError(f"vesa.MIS_D({pitch!r}): MIS-D is a 75 or 100mm square: MIS_D(75) or MIS_D(100); 200 x 100 "
                         "is MIS_E(200, 100), 200 x 200 and up MIS_F(w, h)", code="unknown-spec")
-    return MisD(f"MIS-D {pitch}", **_centre_values(pitch, pitch, D75_MASS if pitch == 75 else D100_MASS))
+    return MisD(f"MIS-D {size}", **_centre_values(size, size, D75_MASS if size == 75 else D100_MASS))
 
 
 def MIS_E(w: int = 200, h: int = 100) -> MisE:
     """VESA MIS-E 200 x 100: six M4 holes, the pad, screws and holes (FDMI Part E).
 
     Displays 23 to 30.9in. MIS_E(100, 200) is the same pattern turned."""
-    if (w, h) not in E_SIZES:
+    size = (_size(w), _size(h))
+    if size not in E_SIZES:
         raise CardError(f"vesa.MIS_E({w!r}, {h!r}): MIS-E is 200 x 100mm: MIS_E(200, 100), or MIS_E(100, 200) "
                         "turned; 75 and 100 squares are MIS_D, 200 x 200 and up MIS_F(w, h)", code="unknown-spec")
-    return MisE(f"MIS-E {w} x {h}", **_centre_values(w, h, E_MASS))
+    return MisE(f"MIS-E {size[0]} x {size[1]}", **_centre_values(*size, E_MASS))
 
 
 def MIS_F(w: int = 200, h: int = 200) -> MisF:
@@ -537,16 +490,17 @@ def MIS_F(w: int = 200, h: int = 200) -> MisF:
 
     Displays 31in and up. The 2006 standard's patterns are square; non-square ones (400 x 200) are makers' common
     practice."""
-    if w not in F_SIZES or h not in F_SIZES:
-        raise CardError(f"vesa.MIS_F({w!r}, {h!r}): MIS-F sides are 200 to 1000mm in 100mm steps "
+    sw, sh = _size(w), _size(h)
+    if sw not in F_SIZES or sh not in F_SIZES:
+        raise CardError(f"vesa.MIS_F({w!r}, {h!r}): MIS-F sides are 200 to 1000mm in {F_STEP} steps "
                         f"({', '.join(map(str, F_SIZES))}), e.g. MIS_F(200, 200) or MIS_F(400, 200)",
                         code="unknown-spec")
-    source = W_F if w == h else W_F_DEV
-    return MisF(f"MIS-F {w} x {h}", width=sourced(w * mm, source), height=sourced(h * mm, source),
+    source = W_F if sw == sh else W_F_DEV
+    return MisF(f"MIS-F {sw} x {sh}", width=sourced(sw * mm, source), height=sourced(sh * mm, source),
                 position_tol=M6_POSITION, hole_min=M6_HOLE_MIN,
-                hole_max=sourced(M6.d + 4 * M6_POSITION + ALLOWANCE, F_HOLE, typical=True), max_mass=F_MASS,
+                hole_max=sourced(F_HOLE_NOMINAL + ALLOWANCE, F_HOLE, typical=True), max_mass=F_MASS,
                 reach_min=M6_REACH_MIN, reach_max=M6_REACH_MAX, hole_depth_max=M6_HOLE_DEPTH, strip_max=F_STRIP,
-                contact_min=F_CONTACT, grip_min=F_GRIP)
+                contact_min=F_CONTACT, grip_min=F_GRIP, step=F_STEP)
 
 
 EXAMPLES = (MIS_D(100), MIS_D(75), MIS_E(200, 100), MIS_F(200, 200))

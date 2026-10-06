@@ -98,8 +98,8 @@ so the card computes with the longest cell, and takes the least reach of the fam
 **Corrections to the brief.**
 
 - *"contact force"*: Keystone publishes none, for any contact. The card carries Energizer's guidance instead (half a
-  pound to two pounds force, `force_min`/`force_max`: 227 to 907gf, grams-force, kept as a gram quantity since aicad
-  has no force unit, and written "gf" in the convention) in the `force` convention.
+  pound to two pounds force, `force_min`/`force_max`: 2.22 to 8.9N; M2e Task 9 gave aicad a `force` unit, in newtons,
+  replacing the grams-force first used) in the `force` convention.
 - *"free and working lengths"*: Keystone gives the free reach (REF) on each drawing; the working reach is derived from
   its layouts as above, not printed.
 - *"spring, flat and dual"*: Keystone calls the flat contact a "button"; the catalog's style is `"button"` (`lookup`
@@ -119,7 +119,7 @@ so the card computes with the longest cell, and takes the least reach of the fam
 | preload | `preload` | 0.5mm, typical: Keystone publishes no spring rate, so no force can be computed. Its own layouts press the shortest standard cell's springs 1.2mm (AAA 204/238) to 12.7mm (D 5250/5251); half a millimetre is under the least, so no maker layout fails, and a bay a printer's 0.2mm long still presses | `PRELOAD_SRC` |
 | panel | rule `panel` | the panel edge `panel_min` to `panel_max` thick, at least the wider contact's width long | `KEYSTONE_SNAP` |
 | AA dual pitch | `pitch`, convention `links` | 0.570in (14.5mm) | `KEYSTONE_SNAP` |
-| contact force | `force_min`, `force_max`, convention `force` | half a pound to two pounds force (227 to 907gf) | `SAFETY` p. 2 (and `HINTS` p. 8) |
+| contact force | `force_min`, `force_max`, convention `force` | half a pound to two pounds force (2.22 to 8.9N) | `SAFETY` p. 2 (and `HINTS` p. 8) |
 
 The bands each size's default pair gives (mm, between the seats):
 

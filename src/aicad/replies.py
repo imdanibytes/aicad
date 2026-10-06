@@ -442,10 +442,11 @@ CUSTOM_CONTACT = [
 
 # How to declare a wood screw the catalog lacks (M2e Task 9): shown under any wood screw.
 CUSTOM_WOOD_SCREW = [
-    'your own: WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm, head="countersunk", head_d=8*mm, '
-    'head_h=2.8*mm, head_angle=90*deg, pilot_softwood=2*mm, pilot_hardwood=2.5*mm, clearances={"close": 4.2*mm, '
-    '"normal": 4.5*mm, "loose": 5*mm}, source="the maker\'s drawing")',
-    '  (the wood_screws card sizes and checks its holes: aicad card wood_screws)',
+    'your own: MY_4MM = WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm, head="countersunk", head_d=8*mm, '
+    'head_h=2.8*mm, head_angle=90*deg, pilot_softwood=2.5*mm, pilot_hardwood=3*mm, clearances={"normal": 4.5*mm}, '
+    'source="the maker\'s drawing")',
+    '  (clearances required, "normal" its shank hole; the wood_screws card checks its holes: '
+    'wood_screws.screw(MY_4MM, 40*mm))',
 ]
 
 

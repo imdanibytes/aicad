@@ -28,7 +28,8 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   give `clearance()` the shank hole through the part; the `wood_screws`
   card gives the pilot into the wood, the countersink and the length, and
   checks them (`self.follows(wood_screws.screw(8, 1.25 * inch), ...)`). A
-  screw it lacks is your own `WoodScrew(...)` with the maker's numbers.
+  screw it lacks is your own `WoodScrew(...)` with the maker's numbers
+  (its `clearances` required), which `wood_screws.screw(yours, length)` takes.
 - **Under the project's `[fits]`**: `clearance()` adds the project's
   `[fits] clearance` allowance to every drilled hole, 0.3mm by default (set
   for a printer). A woodwork or machined project, where nothing prints

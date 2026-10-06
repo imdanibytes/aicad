@@ -3,6 +3,7 @@ battery contacts, and the clearance / insert-hole / fit helpers that turn
 a catalog item plus a printer `Profile` into a dimension to model.
 
 Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
+import re
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -247,14 +248,16 @@ class WoodScrew:
     root; `head` `"countersunk"` (a flat head, its cone `head_angle`
     included, `head_d` across at the top and `head_h` deep) or `"pan"` (a
     flat underside, `head_d` across, `head_h` high). `clearances` are its
-    shank (clearance) holes per fit, as a bolt's, so `clearance()` takes it;
+    shank (clearance) holes per fit, as a bolt's, so `clearance()` takes it:
+    required, with `"normal"` the shank hole the makers' charts give;
     `pilot_softwood` and `pilot_hardwood` its pilot (lead) holes for the
-    thread. `source` cites the tables. One the catalog lacks is your own:
-    `WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm,
+    thread. `source` cites the tables. One the catalog lacks is your own,
+    which the `wood_screws` card takes as it takes a gauge:
+    `MY_4MM = WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm,
     head="countersunk", head_d=8*mm, head_h=2.8*mm, head_angle=90*deg,
-    pilot_softwood=2*mm, pilot_hardwood=2.5*mm, clearances={"close":
-    4.2*mm, "normal": 4.5*mm, "loose": 5*mm}, source="the maker's
-    drawing")`. The `wood_screws` card sizes its holes and checks them."""
+    pilot_softwood=2.5*mm, pilot_hardwood=3*mm, clearances={"normal":
+    4.5*mm}, source="the maker's drawing")`, then
+    `wood_screws.screw(MY_4MM, 40*mm)`."""
 
     name: str
     gauge: int
@@ -265,9 +268,9 @@ class WoodScrew:
     head_h: Quantity
     pilot_softwood: Quantity
     pilot_hardwood: Quantity
+    clearances: dict = field(compare=False, hash=False, repr=False)
     source: str
     head_angle: Quantity | None = None
-    clearances: dict | None = field(default=None, compare=False, hash=False, repr=False)
     url: str | None = None
     kind: str = field(default="wood_screw", init=False, repr=False)
     # Words `lookup()` also matches (with each screw's own `words`, whole: its gauge and its head).
@@ -295,13 +298,13 @@ class WoodScrew:
         if self.pilot_softwood.value > self.pilot_hardwood.value:
             raise CatalogError(f"WoodScrew {self.name}: pilot_softwood is over pilot_hardwood (a softwood's pilot "
                                "is the smaller)", code="bad-feature-args")
-        if self.clearances is not None:
-            if not isinstance(self.clearances, dict) or not self.clearances or not set(self.clearances) <= set(FITS):
-                raise CatalogError(f"WoodScrew {self.name} clearances= takes a dict of fits {', '.join(FITS)} to "
-                                   f"hole diameters, like {{\"normal\": 4.5*mm}}, got {value_text(self.clearances)}",
-                                   code="bad-feature-args")
-            for f, d in self.clearances.items():
-                require(d, "length", f"WoodScrew {self.name} clearances[{value_text(f)}]")
+        if (not isinstance(self.clearances, dict) or "normal" not in self.clearances
+                or not set(self.clearances) <= set(FITS)):
+            raise CatalogError(f"WoodScrew {self.name} clearances= takes a dict of fits {', '.join(FITS)} to hole "
+                               f"diameters, with \"normal\" the shank hole, like {{\"normal\": 4.5*mm}}, got "
+                               f"{value_text(self.clearances)}", code="bad-feature-args")
+        for f, d in self.clearances.items():
+            require(d, "length", f"WoodScrew {self.name} clearances[{value_text(f)}]")
 
     @property
     def words(self) -> tuple[str, ...]:
@@ -446,9 +449,18 @@ def lookup(query: str) -> list[object]:
         # `M2_5` is also found as "m2.5"
         haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
                              *item.aliases)).lower()
-        # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"
+        # an item's own `words` (a contact's cell, "AA") match whole, so "aa" is not "aaa"; and an item with own words
+        # takes a bare number whole too, a token of its haystack or one of its words ("#2" is not WOOD_12)
         own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
-        if q in haystack or (words and all(w in haystack or w in own for w in words)):
+        tokens = set(re.split(r"[^a-z0-9.]+", haystack)) | own
+
+        def hit(w: str) -> bool:
+            if own and w.isdigit():
+                return w in tokens
+            return w in haystack or w in own
+
+        whole = q in haystack and not (own and any(w.isdigit() for w in words))  # "2 wood screw" in "wood_12 wood .."
+        if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results
 

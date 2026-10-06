@@ -261,30 +261,19 @@ class KernelMeasure:
                                          f"{_vector_text(other)}), so it has no one axis")
         return tuple(round(c, 12) + 0.0 for c in d)
 
-    def long_axis(self, role: str) -> tuple:
-        """The long axis of a part role's body (M2e Task 9): the body's planar faces grouped by their planes'
-        direction (parallel, either way round, within 1e-9 as a cosine), each group's area summed; the cross product
-        of the two largest groups' normals, a world unit vector up to its sign. A board's broad faces and its edges
-        are those two, however its ends are cut. Fewer than two groups is `not-measurable`."""
-        return self._long_axis(role)[0]
-
-    def section(self, role: str) -> tuple[Quantity, Quantity]:
-        """The two extents, larger first, of a part role's body seen along its `long_axis` (M2e Task 9): the
-        smallest-area rectangle round the body's projection onto the plane square to the axis (as `silhouette`)."""
-        axis, shape = self._long_axis(role)
-        with _measuring(self.path(role)):
-            sizes = _in_plane_extent(faces_of(shape), shape, axis)
-        return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
-
-    def _long_axis(self, role: str) -> tuple[tuple, object]:
-        """`(the long axis, the body's shape)` of a part role."""
+    def flat_axes(self, role: str) -> tuple[tuple, ...]:
+        """A part role's body's own axes from its flat faces (M2e Task 9): the planar faces grouped by direction
+        (parallel, either way round, within 1e-9 as a cosine), each group's area summed; `n1` the largest group's
+        normal, `n2` the next's made square to `n1`, and `n1 x n2`: a box's three axes, a board's thickness, then (as
+        its faces' areas go) its width or length, however it is turned or its ends are cut. A body with one group
+        (a disc) gives `(n1,)`; none, `not-measurable`."""
         path = self.path(role)
         if not isinstance(self.follows.roles[role], Part):
-            raise not_measurable(f"{path} is not a part, so it has no body to take a long axis or a section of")
+            raise not_measurable(f"{path} is not a part, so it has no body to take flat axes of")
         with _measuring(path):
             target = self._evaluator.target(parse(path), whole=True)
             if target.shape is None:
-                raise not_measurable(f"{path} has no body, so it has no long axis")
+                raise not_measurable(f"{path} has no body, so it has no flat axes")
             groups: list[list] = []  # [normal, summed area]
             for face in faces_of(target.shape):
                 if not is_planar(face):
@@ -296,14 +285,15 @@ class KernelMeasure:
                         break
                 else:
                     groups.append([n, face_area(face)])
-            if len(groups) < 2:
-                raise not_measurable(f"{path} has {'one set' if groups else 'no set'} of flat faces, not two (a "
-                                     "board's broad faces and its edges), so it has no long axis")
+            if not groups:
+                raise not_measurable(f"{path} has no flat face, so it has no flat axes")
             groups.sort(key=lambda g: -g[1])
-            d = _cross(groups[0][0], groups[1][0])
-            length = math.sqrt(sum(c * c for c in d))
-            axis = tuple(round(c / length, 12) + 0.0 for c in d)
-        return axis, target.shape
+            n1 = groups[0][0]
+            if len(groups) == 1:
+                return (_unit(n1),)
+            d = groups[1][0]
+            n2 = _unit(tuple(c - _dot(d, n1) * a for c, a in zip(d, n1)))
+            return _unit(n1), n2, _unit(_cross(n1, n2))
 
     def _plane_of(self, role: str) -> tuple:
         """The unit normal of a planar face set role all in one plane, else `not-measurable`."""
@@ -443,6 +433,11 @@ class KernelMeasure:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(q.value for q in point))).Vertex()
             distance, _ = _solutions(target.shape, vertex)
         return distance < ON_FACE
+
+
+def _unit(v) -> tuple:
+    length = math.sqrt(sum(c * c for c in v))
+    return tuple(round(c / length, 12) + 0.0 for c in v)
 
 
 def _radii(faces: list) -> list[float]:

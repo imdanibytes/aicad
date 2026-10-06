@@ -29,20 +29,28 @@ class Side(Part):
     spec = SPEC
     t = 19 * mm
     hole_d = None
+    hole_depth = None  # through
     seat = "cone"
     taper = None
+    mouth = None  # the countersink's width, else the helper's
+    from_back = False  # the countersink cut from the bottom face
 
     def build(self):
         s = self.spec
         self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
-        self.holes = Holes(self.hole_d or clearance(s.screw), at=AT).through(self.board.end)
+        d = self.hole_d or clearance(s.screw)
+        holes = Holes(d, at=AT) if self.hole_depth is None else Holes(d, self.hole_depth, at=AT)
+        self.holes = holes.through(self.board.end)
         if self.seat == "cone":
-            if self.taper is None:  # the card's helpers
+            if self.taper is None and self.mouth is None:  # the card's helpers
                 mouth, depth, taper = s.countersink_sketch(), s.countersink_depth(), s.countersink_taper
-            else:  # a cone of another angle, as wide at the top
-                mouth, taper = Sketch.circle((s.head_d + 0.3 * mm) / 2), self.taper
-                depth = (s.head_d + 0.3 * mm - s.d) / 2 / math.tan(math.radians(taper.value))
-            self.csk = Extrude(mouth.on(self.board.end).at_each(AT), depth, taper=taper, cut=True)
+            else:  # a cone of another angle or width
+                across = self.mouth or s.head_d + 0.3 * mm
+                taper = self.taper or s.countersink_taper
+                mouth = Sketch.circle(across / 2)
+                depth = (across - s.d) / 2 / math.tan(math.radians(taper.value))
+            face = self.board.start if self.from_back else self.board.end
+            self.csk = Extrude(mouth.on(face).at_each(AT), depth, taper=taper, cut=True)
         self.port("top", self.board.end)
         self.port("screws", self.holes)
 
@@ -56,11 +64,12 @@ class Post(Part):
     pilot_d = None
     depth = 32 * mm
     points = AT
+    from_below = False  # the pilots drilled from the bottom face
 
     def build(self):
         self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
-        self.leads = Holes(self.pilot_d or self.spec.pilot("softwood"), self.depth, at=self.points).through(
-            self.board.end)
+        face = self.board.start if self.from_below else self.board.end
+        self.leads = Holes(self.pilot_d or self.spec.pilot("softwood"), self.depth, at=self.points).through(face)
         self.port("pilots", self.leads)
 
 
@@ -73,13 +82,14 @@ class Joint(Assembly):
     post_attrs = {}
     bind_seat = True
     turn = 0 * deg
+    gap = 0 * mm
 
     def build(self):
         spec = self.spec
         post = type("Post", (Post,), {"spec": spec, **self.post_attrs})()
         side = type("Side", (Side,), {"spec": spec, **self.side_attrs})()
         self.post = post.at(0 * mm, 0 * mm, 0 * mm, turn=self.turn)
-        self.side = side.at(0 * mm, 0 * mm, post.t, turn=self.turn)
+        self.side = side.at(0 * mm, 0 * mm, post.t + self.gap, turn=self.turn)
         roles = dict(clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
                      holding_piece=self.post)
         if self.bind_seat:
@@ -162,10 +172,12 @@ def test_a_clearance_hole_under_the_screw_says_the_thread_bites():
 
 
 @pytest.mark.parametrize("post, measured", [
-    ({"pilot_d": 4 * mm}, "4mm across: over the thread's 2.84mm root, the thread barely bites"),
-    ({"pilot_d": 2 * mm}, "2mm across"),
-    ({"points": [(-30 * mm, 1 * mm), (30 * mm, 0 * mm)]}, "2.78mm across, but pilot 1 is 1mm off the nearest clearance "
-                                                      "hole's axis: the screw cannot pass both"),
+    ({"pilot_d": 4 * mm}, "4mm across: over the hardwood's pilot, the thread bites too little"),
+    ({"pilot_d": 2 * mm}, "2mm across: under the softwood's pilot, the screw splits the wood"),
+    ({"points": [(-30 * mm, 1 * mm), (30 * mm, 0 * mm)]}, "2.78mm across, but pilot 1 is 1mm off the nearest free "
+                                                      "clearance hole's axis: the screw cannot pass both"),
+    ({"points": AT[:1]}, "2.78mm across, but 1 pilots for 2 clearance holes: a screw with no pilot, or a pilot with "
+                         "no screw"),
 ])
 def test_a_pilot_of_the_wrong_size_or_place_fails_the_pilot(post, measured):
     check = assert_fails_alone(build(joint(post_attrs=post)), "pilot")
@@ -188,6 +200,52 @@ def test_a_screw_too_short_fails_the_embedment():
 def test_a_screw_through_the_far_side_fails_the_embedment():
     check = assert_fails_alone(build(joint(spec=wood_screws.screw(8, 2.5 * inch))), "embedment")
     assert check.measured.endswith(": its tip comes 6.5mm out of the holding piece's far side (38mm deep there)")
+
+
+def test_a_blind_clearance_hole_fails_the_embedment():
+    check = assert_fails_alone(build(joint(side_attrs={"hole_depth": 10 * mm})), "embedment")
+    assert check.measured == ("the clearance holes stop 9mm short of the holding piece: blind, the shank threads the "
+                              "carried piece")
+
+
+def test_pilots_drilled_from_the_far_face_fail_the_embedment():
+    check = assert_fails_alone(build(joint(post_attrs={"from_below": True})), "embedment")
+    assert check.measured == ("the pilots start 6mm inside the holding piece, not at its face under the clearance "
+                              "holes (drilled from the far face?)")
+
+
+def test_a_gap_between_the_pieces_fails_the_embedment():
+    # the carried piece's thickness is its own (19mm, as the conforming joint reads), never the gap with it
+    check = assert_fails_alone(build(joint(gap=1 * mm)), "embedment")
+    assert check.measured.startswith("the clearance holes stop 1mm short of the holding piece")
+
+
+def test_a_countersink_too_wide_fails_the_countersink():
+    check = assert_fails_alone(build(joint(side_attrs={"mouth": 16 * mm})), "countersink")
+    assert check.measured == "hole 1: the cone is 16mm across, the head sinks 4.35mm below the seat"
+    assert check.expected == "a 82deg or 90deg cone at each hole, opening on the seat, 8.43mm to 9.73mm across"
+
+
+def test_a_countersink_from_the_other_face_fails_the_countersink():
+    check = assert_fails_alone(build(joint(side_attrs={"from_back": True})), "countersink")
+    assert check.measured == "hole 1: its cone opens 19mm off the seat (countersunk from the other face?)"
+
+
+def test_a_wood_screw_of_your_own_works_end_to_end():
+    # the catalog reply's printed example, as printed
+    from aicad.replies import CUSTOM_WOOD_SCREW
+
+    namespace = {"WoodScrew": WoodScrew, "mm": mm, "deg": deg}
+    exec(CUSTOM_WOOD_SCREW[0].removeprefix("your own: "), namespace)
+    mine = namespace["MY_4MM"]
+    assert "wood_screws.screw(MY_4MM, 40*mm)" in CUSTOM_WOOD_SCREW[1]
+    spec = wood_screws.screw(mine, 50 * mm)
+    assert spec.screw is mine and str(spec) == "wood_screws MY_4MM x 50mm" and spec.head_angle == 90 * deg
+    assert spec.shank == 4.5 * mm and spec.embed_min == 28 * mm and spec.d.source.kind == "typical"
+    assert clearance(mine) == 4.5 * mm + Profile().fits["clearance"]
+    result = build(joint(spec=spec, side_attrs={"taper": 45 * deg}, post_attrs={"depth": 30 * mm}))
+    assert list(rules_of(result)) == RULES and failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    assert wood_screws.screw(WOOD_8, 40 * mm) == wood_screws.screw(8, 40 * mm)  # a catalog screw is its gauge
 
 
 def test_pilots_outside_the_holding_piece_fail_the_embedment():
@@ -278,11 +336,13 @@ def test_the_catalog_wood_screws(capsys):
     assert clearance(WOOD_8) == 11 / 64 * inch + Profile().fits["clearance"]
     assert [s.name for s in lookup("#8 wood screw")] == ["WOOD_8", "WOOD_8_PAN"]
     assert [s.name for s in lookup("8 pan")] == ["WOOD_8_PAN"] and len(lookup("wood screw")) == 8
+    assert lookup("#2 wood screw") == [] and [s.name for s in lookup("#12 wood screw")] == ["WOOD_12", "WOOD_12_PAN"]
+    assert not any(isinstance(s, WoodScrew) for s in lookup("#1"))  # not #10 and #12 by a digit inside them
     assert all(s.kind == "bolt" for s in lookup("nut")) and all(s.kind == "bolt" for s in lookup("bolt"))
     assert main(["catalog", "#8 wood screw"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("wood_screw WOOD_8  gauge=8 head=countersunk d=4.1656mm root_d=2.8448mm")
-    assert any(line.startswith('your own: WoodScrew(name="MY_4MM"') for line in out)
+    assert any(line.startswith('your own: MY_4MM = WoodScrew(name="MY_4MM"') for line in out)
     assert main(["catalog", "wood screw"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "cards: wood_screws (aicad card wood_screws)"
     assert main(["catalog", "WOOD_12_PAN", "--json"]) == 0
@@ -294,16 +354,19 @@ def test_the_catalog_wood_screws(capsys):
     (dict(head="round"), "head must be one of countersunk, pan"),
     (dict(head_angle=None), "a countersunk head gives head_angle"),
     (dict(root_d=5 * mm), "root_d (5mm) must be less than d"),
-    (dict(pilot_softwood=3 * mm), "pilot_softwood is over pilot_hardwood"),
+    (dict(pilot_softwood=3.5 * mm), "pilot_softwood is over pilot_hardwood"),
     (dict(clearances={"snug": 4 * mm}), "clearances= takes a dict of fits"),
+    (dict(clearances={"close": 4.2 * mm}), "with \"normal\" the shank hole"),
 ])
 def test_a_wood_screw_of_your_own_is_checked(args, message):
     from aicad.catalog import CatalogError
 
     given = dict(name="MY_4MM", gauge=8, d=4 * mm, root_d=2.6 * mm, head="countersunk", head_d=8 * mm,
-                 head_h=2.8 * mm, head_angle=90 * deg, pilot_softwood=2 * mm, pilot_hardwood=2.5 * mm,
+                 head_h=2.8 * mm, head_angle=90 * deg, pilot_softwood=2.5 * mm, pilot_hardwood=3 * mm,
                  clearances={"normal": 4.5 * mm}, source="the maker's drawing")
     WoodScrew(**given)
+    with pytest.raises(TypeError):  # clearances are required: no silent fallback to a bolt's table
+        WoodScrew(**{k: v for k, v in given.items() if k != "clearances"})
     with pytest.raises(CatalogError, match=message.replace("(", r"\(").replace(")", r"\)")):
         WoodScrew(**{**given, **args})
 

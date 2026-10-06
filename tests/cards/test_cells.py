@@ -10,6 +10,7 @@ from aicad.cards import CardError, cells, find_cards, get_card, spec_call
 from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_5240,
                            KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, M3, Contact)
 from aicad.cli import main
+from aicad.core.units import Quantity
 from aicad.profile import Profile
 from tests.cards._helpers import assert_fails_alone, failed, rules_of
 
@@ -398,7 +399,7 @@ def test_the_holder_helpers():
     with pytest.raises(CardError) as info:
         AA.contact_envelope("plus")
     assert info.value.code == "unknown-spec"
-    assert (AA.force_min.value, AA.force_max.value) == (227, 907)  # half a pound to two, as grams
+    assert (AA.force_min, AA.force_max) == (Quantity(2.22, "force"), Quantity(8.9, "force"))  # half a lbf to two
 
 
 def test_the_catalogs_own_pair_hint_works_end_to_end(capsys):
@@ -459,7 +460,7 @@ def test_the_rule_and_convention_text_is_the_specs_values():
     for spec in CELLS:
         assert f"{spec.size} {spec.pip_d.value:g} to {spec.neg_d}" in conventions["reversal-ribs"]
     assert f"{cells.holder('AA', 2).pitch} apart" in conventions["links"]
-    assert f"{AA.force_min.value:g} to {AA.force_max.value:g}gf (grams-force" in conventions["force"]
+    assert f"{AA.force_min.value:g} to {AA.force_max} (half a pound-force" in conventions["force"]
 
 
 # --- discovery -----------------------------------------------------------------------------------------------------

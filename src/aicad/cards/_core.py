@@ -289,22 +289,19 @@ class Measure(Protocol):
         faces, a feature role's contribution, or a part role's placed body, however it is turned: tight bounds,
         exact for planes, cylinders and cones, perhaps slightly loose on a freeform surface. A plane's
         position on the same line is `dot(point on it, axis)`, so `span(screw, n)[1] - dot(face centre, n)` is how
-        far a screw reaches past a face with normal `n`."""
+        far a screw reaches past a face with normal `n`. A hole-pattern role (a `Holes`, one hole of it, or a port of
+        either) spans its holes' faces (M2e Task 9)."""
 
     def axis(self, role: str) -> tuple[float, float, float]:
         """The direction, a world unit vector up to its sign, of the axis of a role's round faces (its cylinders,
         all parallel: a bore's wall, a curved floor) or of a hole pattern's holes (M2e Task 8 fix 1)."""
 
-    def long_axis(self, role: str) -> tuple[float, float, float]:
-        """The long axis of a part role's body, a board's, a beam's or a panel's (M2e Task 9): the line its two
-        largest sets of flat faces run along (the faces' areas summed over each set of parallel planes; the cross
-        product of the two sets' normals), a world unit vector up to its sign, as placed and turned. Ends cut at an
-        angle, notches and chamfers leave it on the board's length. A body with fewer than two sets of flat faces (a
-        dowel, a disc) has none."""
-
-    def section(self, role: str) -> tuple[Quantity, Quantity]:
-        """The two extents, larger first, of a part role's body seen along its `long_axis` (M2e Task 9): a board's
-        cross-section, its width and thickness, however it is turned and however its ends are cut."""
+    def flat_axes(self, role: str) -> tuple[tuple[float, float, float], ...]:
+        """A part role's body's own axes from its flat faces (M2e Task 9), world unit vectors each up to its sign:
+        `n1` the normal of its largest set of parallel flat faces (their areas summed), `n2` the next set's made square
+        to it, and `n1 x n2`. A board's or panel's `n1` is its thickness; its width and length lie along the other two
+        (which way round depends on their faces' areas). `span` along each gives its three sizes, however it is turned
+        or its ends are cut. A body with one set of flat faces (a disc) gives `(n1,)` alone."""
 
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""

@@ -67,6 +67,18 @@ def test_quantities_are_value_unit_dicts():
     assert _plain((1 * mm, 2 * mm)) == [{"value": 1.0, "unit": "mm"}, {"value": 2.0, "unit": "mm"}]
 
 
+def test_stress_and_force_quantities_read_and_stay_unit_safe():
+    # M2e Task 9: a spec card's design values, a bending stress in MPa and a withdrawal load in newtons
+    fb, p = Quantity(6.0329, "stress"), Quantity(2319.42, "force")
+    assert (str(fb), str(p)) == ("6.0329MPa", "2319.42N")
+    assert _plain(fb) == {"value": 6.0329, "unit": "MPa"} and _plain(p) == {"value": 2319.42, "unit": "N"}
+    assert fb * 1.5 == Quantity(6.0329 * 1.5, "stress") and (p + p).dim == "force" and p / p == 1.0
+    with pytest.raises(UnitError, match="cannot add"):
+        fb + 3 * mm
+    with pytest.raises(UnitError):
+        p < fb  # noqa: B015
+
+
 def test_bounds_are_op_value_dicts_and_read_as_before():
     b = Bound(">=", 4 * mm)
     assert str(b) == ">= 4mm"

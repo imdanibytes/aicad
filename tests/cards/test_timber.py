@@ -72,11 +72,12 @@ def test_a_board_from_the_cards_sketch_passes(spec):
         assert passes(result).measured == f"{round(spec.thickness.value, 2):g}mm thick"
     else:
         check = passes(build(board(spec=spec)))
-        assert check.measured == f"{round(spec.width.value, 2):g}mm x {round(spec.thickness.value, 2):g}mm"
+        assert check.measured == (f"{round(spec.width.value, 2):g}mm x {round(spec.thickness.value, 2):g}mm, "
+                                  "900mm long")
 
 
 def test_a_leg_with_slanted_ends_and_boards_turned_in_an_assembly_pass():
-    assert passes(build(Leg())).measured == "88.9mm x 38.1mm"
+    assert passes(build(Leg())).measured == "88.9mm x 38.1mm, 724mm long"
     result = build(Horse())
     checks = [c for c in result.checks if c.name.startswith("timber ")]  # the horse's, the leg's and the rail's
     assert len(checks) == 3 and all(c.passed for c in checks), [c.message for c in checks]
@@ -90,16 +91,43 @@ def test_the_modules_example_passes():
             self.follows(spec, board=self)
 
     assert "self.follows(spec, board=self)" in timber.__doc__
-    assert passes(build(Example())).measured == "88.9mm x 38.1mm"
+    assert passes(build(Example())).measured == "88.9mm x 38.1mm, 900mm long"
 
 
 # --- the rule broken -------------------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("spec, w, t, length", [
+    (timber.dimensional("1x12"), 11.25 * inch, 0.75 * inch, 250 * mm),   # a shelf shorter than it is wide
+    (timber.dimensional("2x12"), 11.25 * inch, 1.5 * inch, 200 * mm),    # a cleat
+    (TWO_BY_FOUR, 3.5 * inch, 1.5 * inch, 80 * mm),                       # a block
+    (TWO_BY_FOUR, 3.5 * inch, 1.5 * inch, 30 * mm),                       # an offcut thinner than it is thick
+    (timber.metric(47, 225), 225 * mm, 47 * mm, 100 * mm),
+])
+def test_short_blocks_and_wide_offcuts_of_the_stock_pass(spec, w, t, length):
+    check = passes(build(board(spec=spec, section=lambda self: Sketch.rect(w, t), length=length)))
+    assert check.measured == f"{mm_of(w)} x {mm_of(t)}, {mm_of(length)} long"
+
+
+def test_a_short_block_turned_in_an_assembly_passes():
+    class Bench(Assembly):
+        def build(self):
+            self.block = board(length=60 * mm).at(40 * mm, -10 * mm, 5 * mm, turn=33 * deg)
+            self.follows(TWO_BY_FOUR, board=self.block)
+
+    result = build(Bench())
+    checks = [c for c in result.checks if c.name.startswith("timber ")]
+    assert len(checks) == 2 and all(c.passed for c in checks), [c.message for c in checks]
+
+
+def mm_of(q) -> str:
+    return f"{round(q.value, 2):g}mm"
+
+
 def test_a_2x4_drawn_at_its_nominal_size_fails_and_says_so():
     check = assert_fails_alone(build(board(section=lambda self: Sketch.rect(4 * inch, 2 * inch))), "section")
-    assert check.measured == ("101.6mm x 50.8mm: the nominal 2x4, not its actual size (PS 20 dresses it to 88.9 x "
-                              "38.1mm)")
+    assert check.measured == ("900mm x 101.6mm x 50.8mm: the nominal 2x4, not its actual size (PS 20 dresses it to "
+                              "88.9 x 38.1mm)")
     assert check.expected == "88.9 x 38.1mm +/- 0.5mm (the 2x4's actual section)"
 
 
@@ -110,14 +138,14 @@ def test_the_section_tolerance(w, t, ok):
     if ok:
         passes(result)
     else:
-        assert assert_fails_alone(result, "section").measured == f"{w:g}mm x {t:g}mm"
+        assert assert_fails_alone(result, "section").measured == f"900mm x {w:g}mm x {t:g}mm"
 
 
 def test_a_metric_board_of_another_size_fails():
     check = assert_fails_alone(build(board(spec=timber.metric(47, 150), section=lambda self: Sketch.rect(
         145 * mm, 45 * mm))), "section")
-    assert check.measured == "145mm x 45mm" and check.expected == "150 x 47mm +/- 0.5mm (the 47 x 150mm C16's actual " \
-                                                                  "section)"
+    assert check.measured == "900mm x 145mm x 45mm"
+    assert check.expected == "150 x 47mm +/- 0.5mm (the 47 x 150mm C16's actual section)"
 
 
 def test_a_us_panel_drawn_at_its_nominal_thickness_fails_and_says_so():
@@ -127,9 +155,22 @@ def test_a_us_panel_drawn_at_its_nominal_thickness_fails_and_says_so():
     assert check.measured == "19.05mm thick: the nominal 3/4in, not the panel's actual 18.26mm"
 
 
-def test_a_round_dowel_has_no_section():
+def test_a_round_dowel_has_no_width():
     check = assert_fails_alone(build(board(section=lambda self: Sketch.circle(15 * mm))), "section")
-    assert check.measured.startswith("no section: ") and "has one set of flat faces, not two" in check.measured
+    assert check.measured == "900mm thick, but one set of flat faces only (a disc or a dowel): no width to measure"
+
+
+@pytest.mark.parametrize("outline", [Sketch.circle(150 * mm), Sketch.rect(60 * mm, 20 * mm)], ids=["disc", "strip"])
+def test_a_plywood_disc_and_a_narrow_strip_pass(outline):
+    spec = timber.plywood(18)
+    assert passes(build(board(spec=spec, section=lambda self: outline, length=18 * mm))).measured == "18mm thick"
+
+
+def test_a_plywood_disc_at_another_thickness_fails():
+    spec = timber.plywood("3/4 CAT")
+    check = assert_fails_alone(build(board(spec=spec, section=lambda self: Sketch.circle(100 * mm),
+                                           length=18.26 * mm)), "section")
+    assert check.measured == "18.26mm thick" and check.expected.startswith("19.05mm +/- 0.5mm thick")
 
 
 # --- the specs give the research note's values --------------------------------------------------------------------
@@ -145,12 +186,13 @@ def test_the_dimensional_sizes(size, t, w):
 
 def test_the_dimensional_design_values_and_lengths():
     psi = 0.006894757293168
-    for size, cf in (("2x4", 1.5), ("2x6", 1.3), ("2x8", 1.2), ("2x10", 1.1), ("2x12", 1.0), ("2x3", 1.5)):
+    for size, cf in (("2x4", 1.5), ("2x6", 1.3), ("2x8", 1.2), ("2x10", 1.1), ("2x12", 1.0), ("2x3", 1.5),
+                     ("3x8", 1.2), ("4x4", 1.5), ("4x6", 1.3), ("4x8", 1.3), ("4x10", 1.2), ("4x12", 1.1)):
         spec = timber.dimensional(size)
         assert spec.fb.value == pytest.approx(875 * cf * psi, abs=1e-3) and spec.fb.dim == "stress"
         assert spec.fb_ref.value == pytest.approx(875 * psi, abs=1e-4) and spec.grade == "SPF No.2"
         assert spec.e.value == pytest.approx(1_400_000 * psi, abs=0.1)
-    for size in ("1x6", "4x4", "3x8"):
+    for size in ("1x6", "1x12"):
         assert timber.dimensional(size).fb is None and timber.dimensional(size).grade is None
     assert [q.value / 304.8 for q in TWO_BY_FOUR.stock_lengths] == pytest.approx([8, 10, 12, 14, 16, 18, 20])
     assert str(TWO_BY_FOUR) == "timber 2x4" and TWO_BY_FOUR.nominal_size == (4 * inch, 2 * inch)
@@ -160,8 +202,10 @@ def test_the_metric_sizes_and_design_values():
     spec = timber.metric(38, 89)
     assert (spec.thickness, spec.width, spec.grade, spec.fm_k) == (38 * mm, 89 * mm, "C16", Quantity(16, "stress"))
     kh = (150 / 89) ** 0.2
-    assert spec.fb.value == pytest.approx(0.8 * kh * 16 / 1.3, abs=1e-3) and spec.e == Quantity(8000, "stress")
-    assert timber.metric(47, 200).fb.value == pytest.approx(0.8 * 16 / 1.3, abs=1e-3)  # kh 1 at 150mm and deeper
+    assert spec.fm_d.value == pytest.approx(0.8 * kh * 16 / 1.3, abs=1e-3) and spec.e == Quantity(8000, "stress")
+    assert timber.metric(47, 200).fm_d.value == pytest.approx(0.8 * 16 / 1.3, abs=1e-3)  # kh 1 at 150mm and deeper
+    assert not hasattr(spec, "fb") and spec.kh_depth == 150 * mm
+    assert timber.metric(38, 184).width.source.kind == "standard"  # PS 20's 2x8 width
     assert timber.metric(38.0, 89.0) == spec
     assert [q.value for q in spec.stock_lengths] == pytest.approx([1800, 2400, 3000, 3600, 4200, 4800, 5400, 6000,
                                                                    6600, 7200])
@@ -175,6 +219,11 @@ def test_the_plywood_thicknesses():
         assert spec.thickness.value == pytest.approx(t * 25.4, abs=1e-6)
         assert spec.sheet == (48 * inch, 96 * inch)
     assert str(timber.plywood("3/4")) == "timber 3/4in (23/32 CAT)" and timber.plywood("3/4in") == timber.plywood("3/4")
+    for name, label, t in (("23/32", "23/32 CAT", 23 / 32), ("3/4 CAT", "3/4 CAT", 3 / 4),
+                           ("1-1/8 PERF CAT", "1-1/8 CAT", 1.125), ("11/32 Category", "11/32 CAT", 11 / 32)):
+        spec = timber.plywood(name)
+        assert str(spec) == f"timber {label}" and spec.thickness.value == pytest.approx(t * 25.4, abs=1e-6)
+        assert spec.thickness.source.kind == "standard" and spec.nominal_size is None
     for t in (4, 6.5, 9, 12, 15, 18, 21, 24, 27, 30):
         assert timber.plywood(t).thickness == t * mm and timber.plywood(t).sheet == (1220 * mm, 2440 * mm)
     assert timber.plywood(18.0) == timber.plywood(18)
@@ -184,7 +233,8 @@ def test_the_plywood_thicknesses():
     lambda: timber.dimensional("2x5"), lambda: timber.dimensional("4x2"), lambda: timber.dimensional(24),
     lambda: timber.dimensional("2x4", standard="CSA O141"), lambda: timber.metric(38, 90),
     lambda: timber.metric(89, 38), lambda: timber.metric(38.5, 89), lambda: timber.plywood(19),
-    lambda: timber.plywood("7/8"), lambda: timber.plywood(True), lambda: timber.plywood(18 * mm),
+    lambda: timber.plywood("3/5"), lambda: timber.plywood("3/5 CAT"), lambda: timber.plywood(True),
+    lambda: timber.plywood(18 * mm),
 ])
 def test_a_size_the_card_lacks_is_refused(call):
     with pytest.raises(CardError) as info:
@@ -198,7 +248,10 @@ def test_the_rule_and_convention_text_is_the_specs_values():
         assert f"within {TWO_BY_FOUR.tolerance}" in section.text
     conventions = {c.id: c.text for c in timber.Dimensional.conventions}
     assert "8ft to 20ft in 2ft steps" in conventions["cut-list"]
-    assert f"({TWO_BY_FOUR.fb_ref} for SPF No.2" in conventions["bending"]
+    assert f"SPF No.2's {TWO_BY_FOUR.fb_ref} times the size factor (a 2x4's {TWO_BY_FOUR.fb})" in conventions["bending"]
+    assert "unfactored load" in conventions["bending"]
+    metric_bending = {c.id: c.text for c in timber.Metric.conventions}["bending"]
+    assert f"C16's {timber.metric().fm_k}" in metric_bending and "factored load" in metric_bending
     assert "1.8 to 7.2m in 0.6m steps" in {c.id: c.text for c in timber.Metric.conventions}["cut-list"]
     assert "48 x 96mm" not in {c.id: c.text for c in timber.Plywood.conventions}["cut-list"]
 
@@ -212,7 +265,8 @@ def test_aicad_card_timber_shows_the_specs_values_rules_and_conventions(capsys):
     for line in ("  follow: self.follows(timber.dimensional(...), board=<part>)", "  example timber 2x4",
                  "  example timber 38 x 89mm C16", "  example timber 3/4in (23/32 CAT)"):
         assert line in out.splitlines(), line
-    assert "    width = 88.9mm  (Southern Forest Products Association, Standard Sizing" in out
+    assert ("    width = 88.9mm  (NIST, Voluntary Product Standard PS 20-25, American Softwood Lumber Standard, "
+            "table 3") in out
     assert "    fb = 9.0494MPa" in out
     for item in ("section", "cut-list", "bearing", "bracing", "bending", "handle", "tipping"):
         assert f"    {item}: " in out, item
@@ -220,7 +274,9 @@ def test_aicad_card_timber_shows_the_specs_values_rules_and_conventions(capsys):
     card = json.loads(capsys.readouterr().out)["card"]
     assert [s["name"] for s in card["specs"]] == ["dimensional", "metric", "plywood"]
     fb = next(v for v in card["specs"][0]["examples"][0]["values"] if v["name"] == "fb")
-    assert fb["value"] == {"value": 9.0494, "unit": "MPa"}
+    assert fb["value"] == {"value": 9.0494, "unit": "MPa"} and fb["kind"] == "standard"
+    fm_d = next(v for v in card["specs"][1]["examples"][0]["values"] if v["name"] == "fm_d")
+    assert fm_d["value"]["unit"] == "MPa"
 
 
 def test_the_card_is_found_by_its_keywords(capsys):

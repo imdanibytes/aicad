@@ -144,8 +144,9 @@ PANEL_MAX = sourced(0.070 * inch, KEYSTONE_SNAP)  # ... to 1.78mm thick
 AA_PITCH = sourced(0.570 * inch, KEYSTONE_SNAP)   # the AA dual (290, 291): its button and spring 14.5mm apart
 PRELOAD = sourced(0.5 * mm, PRELOAD_SRC, typical=True)  # the shortest cell presses the springs at least this
 BAY_MARGIN = sourced(0.5 * mm, E1, typical=True)  # a bay may exceed the cell's largest plus the allowance by this
-FORCE_MIN = sourced(Quantity(227, "mass"), SAFETY)  # contact force at least half a pound, in grams-force (gf) ...
-FORCE_MAX = sourced(Quantity(907, "mass"), SAFETY)  # ... up to two pounds for rough handling and larger cells
+_LBF = 4.4482216152605  # newtons in a pound-force
+FORCE_MIN = sourced(Quantity(round(0.5 * _LBF, 2), "force"), SAFETY)  # contact force at least half a pound-force ...
+FORCE_MAX = sourced(Quantity(round(2 * _LBF, 2), "force"), SAFETY)  # ... up to two for rough handling, large cells
 
 _TOL = 0.01  # mm: a modelled cell's size this close to the standard's is the standard's
 _TURNS = 18  # directions round a modelled cell's axis (10deg apart over a half turn) where diameter spans it
@@ -444,11 +445,10 @@ SERIES = Convention("series", "Cells in series alternate end for end, each bay w
 LINKS = Convention("links", f"Keystone's AA dual (290 or 291) links neighbouring bays, its button and spring "
                    f"{AA_PITCH} apart: the bays lie at its pitch, or the docstring says why not (and other sizes are "
                    "linked by wire between their contacts' solder ears).", KEYSTONE_SNAP)
-FORCE = Convention("force", f"Each contact presses its cell with {FORCE_MIN.value:g} to {FORCE_MAX.value:g}gf "
-                   "(grams-force: half a "
-                   "pound for small cells and light handling, two for large cells or rough handling): the spring's "
-                   "press in bay-length gives it; say so as the reason a cell does not rattle along its length.",
-                   SAFETY)
+FORCE = Convention("force", f"Each contact presses its cell with {FORCE_MIN.value:g} to {FORCE_MAX} (half a "
+                   "pound-force for small cells and light handling, two for large cells or rough handling): the "
+                   "spring's press in bay-length gives it; say so as the reason a cell does not rattle along its "
+                   "length.", SAFETY)
 
 
 @dataclass(frozen=True)

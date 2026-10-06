@@ -5,13 +5,11 @@ catalog's `WoodScrew` items `WOOD_6` to `WOOD_12_PAN`) comes from, which of the 
 corrects, and how conflicts were settled (M2e Decision 4). No standard's text is copied: values only, with their
 places. ASME B18.6.1, ISO 1478, ISO 7050 and the AWC NDS were not bought, and no third-party copy of any was opened.
 
-**Limits.** The USDA Wood Handbook's PDFs (FPL-GTR-190 chapter 8, FPL-GTR-282 chapter 8) are free, but the FPL
-server refused them (HTTP 403) and the treesearch copy's text could not be extracted with the tools at hand. Its
-values below come from Engineers Edge's page quoting the handbook, from search-engine excerpts of both editions, and
-from the 1999 edition's chapter 7 (which search excerpts show saying the same). Bolt Depot's and Rockler's charts
-refused to load; Bolt Depot's values are those its search excerpts and Blacksmith Bolt's identical page give. AWC's
-NDS 2024 chapter 12 is free to view without registration, but its PDF's text could not be extracted: NDS section
-numbers are from public summaries.
+**Limits (first round; see Fix round 1).** The Wood Handbook's PDFs could not be read in the first round (the FPL server
+refused them, and the research tools' PDF reader returned nothing). In fix round 1 the 2021 edition (FPL-GTR-282,
+chapter 8) was read directly with `pdftotext` at research.fs.usda.gov, and every handbook value below is checked
+against it. Bolt Depot's and Rockler's charts refused to load; Bolt Depot's values are those its search excerpts and
+Blacksmith Bolt's identical page give. NDS section numbers are from public summaries.
 
 ## Sources
 
@@ -124,3 +122,36 @@ The shank hole is every chart's (`SHANK`); it is the catalog screw's one fit, `c
 `Measure.span` on a hole-pattern role (a `Holes`, one hole of it, or a pattern port): the span of the holes' faces.
 Before, a pattern port had no faces to span. Tested through the card's rules (a joint of two parts binding pattern
 ports).
+
+## Fix round 1 (review, 2026-10-06)
+
+**The Wood Handbook read directly.** FPL-GTR-282 (2021), chapter 8 (Rammer), https://research.fs.usda.gov/download/treesearch/62253.pdf,
+read with `pdftotext`. Confirmed, and the card re-cited to it (`HANDBOOK_SHANK`, `HANDBOOK_LATERAL`,
+`HANDBOOK_WITHDRAWAL`, kind `standard`):
+- p. 8-10: equation 8-10a (p = 108.25 G^2 D L, N, mm) and 8-10b (15,700 G^2 D L, lb, in); G ovendry at 12% moisture,
+  D the shank, L the thread's penetration; lead holes about 70% of the root in softwoods, 90% in hardwoods; table
+  8-8, the gauges the equation fits by length (1/2in: 1 to 6; 3/4in: 2 to 11; 1in: 3 to 12; 1-1/2in: 5 to 14; 2in:
+  7 to 16; 2-1/2in: 9 to 18; 3in: 12 to 20), outside which the load is likely less (now in `withdrawal()`'s
+  docstring); end grain averages 75% of side grain.
+- p. 8-11, lateral resistance, pre-1991: equation 8-13 applies when the penetration into the block receiving the point
+  is at least seven shank diameters; the end distance no less than the side member's thickness, the edge distance no
+  less than half of it (the `pilot-ends` convention now says this, replacing the NDS commentary's nail table).
+- table 8-9: shank diameters by gauge, #6 0.138, #8 0.164, #10 0.190, #12 0.216in (`d` now cites it).
+
+**Rule changes.**
+- `pilot`: pilots and clearance holes pair one to one (counts equal, each pilot on its own clearance hole's axis), so
+  a clearance hole with no pilot fails. The size messages name the chart's bound ("over the hardwood's pilot", "under
+  the softwood's"), not the root, which the accepted 1/8in #8 hardwood pilot exceeds.
+- `embedment`: the holding piece starts where its body does along the pilots' axis. In order: the pilots in it; the
+  clearance holes reach it within 0.05mm (a blind hole, or a gap between the pieces, fails; a hole running on into
+  it fails); the pilots start at that face (pilots drilled from the far face fail, named so); then the depth, the
+  reach and the tip. The carried piece's thickness is the clearance holes' own run (from the heads to the far end,
+  a cone cut from the far face counting), not the run to the holding piece.
+- `countersink`: the cone is at most the head plus the build's allowance and `CSK_MARGIN`, 1mm (typical, `FLUSH`: a
+  cone 1mm over sinks an 82deg head 0.58mm, a 90deg 0.5mm, "flush or a little below"); a 16mm cone sinks a #8 head
+  4.35mm and fails.
+- A `WoodScrew` of your own: `clearances` is required, with "normal" its shank hole (no silent fallback to a bolt's
+  ISO 273 table), and `wood_screws.screw(yours, length)` takes it, its values sourced to its own `source` (kind
+  `typical`). The catalog reply prints the example, tested end to end.
+- Lookups: a bare number matches a wood screw's (or contact's) tokens whole: "#2 wood screw" finds nothing, "#1" no
+  wood screw; "#12 wood screw" finds WOOD_12 and WOOD_12_PAN.

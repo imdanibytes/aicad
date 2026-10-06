@@ -39,7 +39,7 @@ class WallBracket(Part):
     run: Length = 60 * mm  # the gusset along the arm, from the wall
     rise: Length = 50 * mm  # the gusset down the leg, from the arm
     corner: Length = 3 * mm  # the inside corner's fillet (typical: 2mm or more)
-    screw: Bolt = M4  # into the wall, and up into the shelf (a 4mm wood screw fits an M4 clearance hole)
+    screw: Bolt = M4  # into the wall, and up into the shelf (a 4mm screw passes an M4 clearance hole)
 
     def build(self):
         under = self.height - self.thick  # the arm's underside

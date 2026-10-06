@@ -5,12 +5,10 @@ the brief's starting values it confirms or corrects, and how conflicts were sett
 text is copied: values only, with their places. EN 336, EN 338, EN 1995-1-1, EN 315 and the NDS were not bought, and
 no third-party copy of any was opened.
 
-**Limits.** NIST publishes PS 20 (PS 20-25, January 2025, superseding PS 20-20) and PS 1 (PS 1-22) free, and AWC's
-NDS supplement chapter 4 is free to view without a form; but no PDF's text could be extracted with the tools at hand
-(the research tools' PDF reader returned nothing readable). So PS 20's sizes are taken from SFPA's HTML table of them,
-which every other source agrees with; SPF's Fb from the NLGA grading rules, STRUCTURE magazine and CECalc, which agree;
-the size factors from a public summary. Values only search excerpts gave are marked so below and kept out of the card
-where a page could not confirm them.
+**Limits (first round; see Fix round 1).** In the first round no PDF's text could be extracted (PS 20, PS 1, the NDS
+supplement), so values came from HTML tables quoting them. In fix round 1 PS 20-25 table 3, the NDS Supplement (2024)
+table 4A with its adjustment factors, and PS 1-22 table 10 were read directly with `pdftotext`, and the card now cites
+them (kind `standard`).
 
 ## Sources
 
@@ -116,3 +114,36 @@ faces and its edges are those two, so ends cut at a splay, notches and chamfers 
 `silhouette`). A dimensional or metric board's section is (width, thickness) within 0.5mm; a plywood part's thickness
 is the section's thinner side. Drawn at its nominal size the message says so. Limits: a block shorter than it is wide
 reads its "length" across the grain (no geometry tells the grain); a dowel has no long axis and fails, naming why.
+
+## Fix round 1 (review, 2026-10-06)
+
+**Standards read directly** (`pdftotext`):
+- NIST PS 20-25, table 3 (https://www.nist.gov/system/files/documents/2024/12/11/PS%2020-25%20Final.pdf): boards
+  1 -> 3/4in, dimension 2 -> 1-1/2, 3 -> 2-1/2, 4 -> 3-1/2; widths 2 -> 1-1/2 ... 5 -> 4-1/2 (114.3mm), 8 -> 7-1/4
+  (184.2mm), 10 -> 9-1/4 (235.0mm), 12 -> 11-1/4. All confirmed; `PS20` replaces SFPA's table for the sizes, and
+  cites 38 x 114, 184 and 235mm (PS 20's 2x5, 2x8, 2x10 metric column), so no metric size is public-only. 5.3.1:
+  standard lengths in 1 or 2ft multiples as the grading rules say (SFPA's 8 to 20ft stays the stock-length source).
+- AWC NDS Supplement (2024), chapter 4 (https://awc.org/wp-content/uploads/2026/08/AWC_NDS2024-Supplement_20240719_Chapter-4-Reference-Design-Values_Website-1.pdf):
+  table 4A, Spruce-Pine-Fir No.1/No.2, "2in & wider": Fb 875, Ft 450, Fv 135, Fc-perp 425, Fc 1,150psi, E 1,400,000,
+  Emin 510,000psi, G 0.42, NLGA. Its adjustment factors' size factor CF for Fb, No.1/No.2/No.3: 2in and 3in thick, 1.5
+  (2 to 4in wide), 1.4 (5in), 1.3 (6in), 1.2 (8in), 1.1 (10in), 1.0 (12in), 0.9 (14in+); 4in thick 1.5, 1.4, 1.3,
+  1.3, 1.2, 1.1, 1.0. `fb` now covers 3x and 4x stock (`NDS_CF`), and `NDS_4A`/`NDS_CF` (standard) replace the NLGA
+  excerpt and the public summary.
+- NIST PS 1-22, table 10 (https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023): Performance Categories 1/4,
+  5/16, 11/32, 3/8, 7/16, 15/32, 1/2, 9/16, 19/32, 5/8, 11/16, 23/32, 3/4, 13/16, 7/8, 1, 1-1/8, 1-1/4, each with
+  unsanded (+/-1/32in to 13/16) and sanded (+/-1/64in to 3/4) limits centred on the category's thickness; 5.4's
+  1220 x 2440mm (48 x 96in) panel. `plywood()` now takes a category ("23/32", "3/4 CAT", "1-1/8 PERF CAT") as well as
+  the everyday names (APA: "3/4" is the 23/32 category); a "3/4 CAT" panel is 19.05mm, a "3/4" one 18.26mm.
+
+**C16's bending is `fm_d`.** EN 1995-1-1's design strength against factored loads (kmod 0.8, kh, gamma_M 1.3; Roy
+Mech, public, so `fm_d` and `kh_depth` are in `PUBLIC_ONLY`) is `Metric.fm_d`; `Metric` has no `fb`. Dimensional's
+`fb` stays the NDS allowable stress against unfactored, normal-duration loads. Each family has its own `bending`
+convention naming the load to compare against. `KH_DEPTH` is `sourced(150mm, EC5)`.
+
+**The section rule for any stock.** `Measure.long_axis` and `Measure.section` are gone (nothing else used them);
+`Measure.flat_axes` gives n1 (the largest set of flat faces' normal), n2 (the next set's, made square to n1) and
+n1 x n2, and the rule reads the body's `span` along each. A board passes when two of the three sizes are its
+thickness and width (a block t x w x L is that stock whichever way its grain runs): a 1x12 shelf 250mm long, a 2x12
+cleat 200mm long, a 2x4 block 80mm long and an offcut 30mm long, turned or not, all pass. Plywood's thickness is the
+size along n1, any outline (a disc). Limits: a plywood strip narrower than it is thick reads its width as its
+thickness; a round body has no width.

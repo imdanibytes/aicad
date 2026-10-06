@@ -874,7 +874,7 @@ def test_axis_is_a_round_face_sets_or_a_hole_patterns():
     assert [abs(c) for c in turned.axis("seat")] == pytest.approx([math.cos(t), math.sin(t), 0], abs=1e-9)
 
 
-# --- M2e Task 9: a part's long axis and its section square to it ------------------------------------------------------
+# --- M2e Task 9: a part's flat axes, and its sizes along them ------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -898,45 +898,57 @@ class Leg(Part):
         self.follows(Boarded("B"), board=self, face=self.body.end)
 
 
-def test_the_long_axis_and_section_of_a_board_with_slanted_ends():
+def sizes(m, role) -> list[float]:
+    """The body's extent along each of its flat axes."""
+    return [round(hi.value - lo.value, 9) for lo, hi in (m.span(role, a) for a in m.flat_axes(role))]
+
+
+def test_the_flat_axes_of_a_board_with_slanted_ends():
     m = measure_of(Leg())
-    assert [abs(c) for c in m.long_axis("board")] == pytest.approx([0, 1, 0], abs=1e-12)
-    assert lengths(m.section("board")) == pytest.approx([89, 38], abs=1e-9)  # not the 724mm the slant spans
+    n1, n2, n3 = m.flat_axes("board")
+    assert [abs(c) for c in n1] == pytest.approx([0, 0, 1], abs=1e-12)  # the broad faces: its thickness
+    assert [abs(c) for c in n2] == pytest.approx([1, 0, 0], abs=1e-12)  # the edges: its width
+    assert [abs(c) for c in n3] == pytest.approx([0, 1, 0], abs=1e-12)
+    assert sizes(m, "board") == pytest.approx([38, 89, 724], abs=1e-9)
 
 
-def test_the_long_axis_and_section_of_a_board_turned_in_an_assembly():
+def test_the_flat_axes_of_boards_turned_in_an_assembly():
     class Post(Part):
         def build(self):
             self.body = Box(89 * mm, 89 * mm, 900 * mm)
+
+    class Block(Part):  # a 2x4 offcut shorter than it is thick: its end faces are its largest
+        def build(self):
+            self.body = Box(89 * mm, 38 * mm, 30 * mm)
 
     class Rig(Assembly):
         def build(self):
             self.leg = Leg().at(10 * mm, 20 * mm, 30 * mm, turn=35 * deg)
             self.post = Post().at(300 * mm, 0 * mm, 0 * mm)
+            self.block = Block().at(0 * mm, 300 * mm, 0 * mm, turn=20 * deg)
             self.follows(Boarded("B"), board=self.leg, face=self.leg.ports["top"])
             self.follows(Boarded("B"), board=self.post)
+            self.follows(Boarded("B"), board=self.block)
 
     m = measure_of(Rig())
     t = math.radians(35)
-    assert [abs(c) for c in m.long_axis("board")] == pytest.approx([math.sin(t), math.cos(t), 0], abs=1e-9)
-    assert lengths(m.section("board")) == pytest.approx([89, 38], abs=1e-9)
-    post = measure_of(Rig(), 1)  # a square post: its four long faces, two sets of equal area
-    assert [abs(c) for c in post.long_axis("board")] == pytest.approx([0, 0, 1], abs=1e-12)
-    assert lengths(post.section("board")) == pytest.approx([89, 89], abs=1e-9)
+    assert [abs(c) for c in m.flat_axes("board")[1]] == pytest.approx([math.cos(t), math.sin(t), 0], abs=1e-9)
+    assert sizes(m, "board") == pytest.approx([38, 89, 724], abs=1e-9)
+    assert sorted(sizes(measure_of(Rig(), 1), "board")) == pytest.approx([89, 89, 900], abs=1e-9)
+    assert sizes(measure_of(Rig(), 2), "board") == pytest.approx([30, 38, 89], abs=1e-9)
 
 
-def test_the_long_axis_of_a_face_or_a_body_with_one_set_of_flat_faces_is_not_measurable():
-    class Dowel(Part):
+def test_a_disc_has_one_flat_axis_and_a_face_none():
+    class Disc(Part):
         def build(self):
-            self.body = Extrude(Sketch.circle(12 * mm), 300 * mm)
+            self.body = Extrude(Sketch.circle(150 * mm), 18 * mm)
             self.follows(Boarded("B"), board=self, face=self.body.end)
 
-    m = measure_of(Dowel())
+    m = measure_of(Disc())
+    [n1] = m.flat_axes("board")
+    assert [abs(c) for c in n1] == pytest.approx([0, 0, 1], abs=1e-12) and sizes(m, "board") == [18]
     with pytest.raises(CardError) as info:
-        m.section("board")
-    assert info.value.code == "not-measurable" and "has one set of flat faces, not two" in info.value.message
-    with pytest.raises(CardError) as info:
-        m.long_axis("face")
+        m.flat_axes("face")
     assert info.value.code == "not-measurable" and "is not a part" in info.value.message
 
 

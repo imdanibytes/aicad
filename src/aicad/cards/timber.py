@@ -1,31 +1,33 @@
 """The `timber` card: the stock a woodworker buys, at its actual sizes. Three spec constructors, each its own spec:
 
 - `dimensional(size, standard="PS 20")`: US softwood lumber by its nominal size, `"2x4"` (1x2 to 1x12, 2x2 to 2x12,
-  3x and 4x stock), dressed dry to PS 20's sizes: a 2x4 is 1-1/2 x 3-1/2in (38 x 89mm); for 2x to 4x stock,
-  spruce-pine-fir No.2's bending design value (the NDS supplement's, as AWC's free span tables give it);
+  3x and 4x stock), dressed dry to PS 20's table 3: a 2x4 is 1-1/2 x 3-1/2in (38 x 89mm); for 2x to 4x stock,
+  spruce-pine-fir No.2's allowable bending stress (the NDS supplement's table 4A, times its size factor);
 - `metric(thickness, width)`: European structural timber by its EN 336 target size in mm, `metric(38, 89)` (the CLS,
   sawn and regularised sizes UK merchants stock), strength class C16 (EN 338);
 - `plywood(thickness)`: a plywood sheet by its nominal thickness: mm for a European sheet (`plywood(18)`), a string of
-  inches for a US panel (`plywood("3/4")`, a 23/32in performance category).
+  inches for a US panel, by its everyday name (`plywood("3/4")`, the 23/32 performance category) or its PS 1
+  performance category (`plywood("23/32")`, `plywood("3/4 CAT")`).
 
     from aicad.cards import timber
     spec = timber.dimensional("2x4")
     self.rail = Extrude(spec.sketch(), 900 * mm)         # the section, width along u, thickness along v
     self.follows(spec, board=self)
 
-`board` is the board itself, a part. Its section is measured square to its long axis (`Measure.long_axis`, the line
-its broad faces and edges run along), as the smallest rectangle round the whole body seen along it
-(`Measure.section`): a board turned in an assembly, or a leg whose ends are cut at a splay, still measures its true
-section. The `section` rule asks that it be the stock's actual size within a modelling tolerance, and says so when a
-board is drawn at its nominal size (2 x 4in) instead. A plywood part's section is its thickness alone (the section's
-smaller side): a piece may be cut to any width.
+`board` is the board itself, a part. Its sizes are measured along its own axes (`Measure.flat_axes`: the normal of its
+largest set of flat faces, the next set's, and the line square to both) with `Measure.span`, so a board turned in an
+assembly, a leg whose ends are cut at a splay and an offcut shorter than it is wide all measure true. The `section`
+rule asks that two of those three sizes be the stock's actual thickness and width, within a modelling tolerance (a
+block t x w x L is that stock whichever way its grain runs), and says so when a board is drawn at its nominal size
+(2 x 4in) instead. A plywood part's thickness is its size along its largest flat faces' normal, whatever its outline
+(a disc too).
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/timber.md`. `spec.fb` is the bending stress to check a beam against: for dimensional
-lumber the NDS reference value times its size factor (allowable stress design: compare it with the stress under the
-unfactored load, normal load duration, dry service); for C16 EN 1995-1-1's design value for medium-term loads in
-service class 1 or 2 (compare it with the stress under factored loads). `spec.stock_lengths` lists the lengths the
-stock is sold in, for the cut list.
+`docs/superpowers/research/cards/timber.md`. Bending is checked two ways, by each family's own code:
+`Dimensional.fb` is the NDS allowable stress (table 4A's Fb times the size factor CF): compare it with the stress under
+the unfactored load, normal load duration, dry service. `Metric.fm_d` is EN 1995-1-1's design strength for
+medium-term loads in service class 1 or 2: compare it with the stress under factored loads. `spec.stock_lengths` lists
+the lengths the stock is sold in, for the cut list.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass
@@ -59,25 +61,19 @@ WEAK_KEYWORDS = ("timber", "plywood", "stud", "CLS", "C16", "C24", "SPF", "PS 1"
 
 # --- sources (docs/superpowers/research/cards/timber.md, read 2026-10-06) ------------------------------------------
 
-_PS20_NOTE = ("NIST publishes PS 20 free (PS 20-25, its table 3 the minimum dressed sizes); its PDF's text could not "
-              "be read here, so the sizes are taken from SFPA's table of them, which every other source agrees with")
-SFPA_SIZES = Source("Southern Forest Products Association, Standard Sizing (after PS 20's table 3)",
-                    "boards dressed, S4S, dry; dimension lumber dressed, S4S (dry)", "maker",
-                    url="https://www.southernpine.com/resources/specifying-southern-pine-lumber/standard-sizing/",
-                    note=_PS20_NOTE)
+PS20 = Source("NIST, Voluntary Product Standard PS 20-25, American Softwood Lumber Standard", "table 3, nominal and "
+              "minimum-dressed sizes of boards, dimension and timbers (dry)", "standard",
+              url="https://www.nist.gov/system/files/documents/2024/12/11/PS%2020-25%20Final.pdf")
 SFPA_LENGTHS = Source("Southern Forest Products Association, Specification Guidelines", "standard lengths", "maker",
                       url="https://www.southernpine.com/resources/specifying-southern-pine-lumber/"
-                          "specification-guidelines/")
-NLGA_FB = Source("NLGA Standard Grading Rules, section 16, U.S. lumber design values (the NDS supplement's table 4A)",
-                 "paras 900 to 910: Spruce-Pine-Fir No.1/No.2, Fb 875psi, E 1,400,000psi", "maker",
-                 url="https://nlga.org/wp-content/uploads/2016/02/NLGA-GR-2017-Section-16-U.S.-Lumber-Design-Values-"
-                     "Paras.-900-910-pgs.-261-286.pdf",
-                 note="AWC's own table 4A (its free view-only NDS supplement) could not be read here; the NLGA rules, "
-                      "STRUCTURE magazine's SPF No.2 specification and CECalc's table give the same 875psi")
-SIZE_FACTOR = Source("Hansen Pole Buildings, NDS Size Factor (Cf) for Lumber (NDS supplement, table 4A's adjustment "
-                     "factors)", "Cf for Fb, 2in thick: 2x2 to 2x4 1.5, 2x6 1.3, 2x8 1.2, 2x10 1.1, 2x12 1.0",
-                     "public", url="https://www.hansenpolebuildings.com/2024/02/nds-size-factor-cf-for-lumber/",
-                     note="table 4A's footnote was not read: a public summary of it")
+                          "specification-guidelines/",
+                      note="PS 20-25 5.3.1 leaves lengths, in 1 or 2ft multiples, to the grading rules")
+_NDS_URL = ("https://awc.org/wp-content/uploads/2026/08/AWC_NDS2024-Supplement_20240719_Chapter-4-Reference-Design-"
+            "Values_Website-1.pdf")
+NDS_4A = Source("AWC, NDS Supplement (2024), Design Values for Wood Construction", "table 4A, Spruce-Pine-Fir, No.1/"
+                "No.2: Fb 875psi, E 1,400,000psi", "standard", url=_NDS_URL)
+NDS_CF = Source("AWC, NDS Supplement (2024), Design Values for Wood Construction", "table 4A adjustment factors, size "
+                "factor CF for Fb (No.1, No.2, No.3)", "standard", url=_NDS_URL)
 POLARLOG = Source("Polarlog, C24 timber: strength classes and grading (after EN 338)", "C16: fm,k 16N/mm2, "
                   "E0,mean 8kN/mm2, density 310kg/m3", "maker",
                   url="https://www.polarlog.fi/en-gb/knowledge-base/c24-timber-strength-classes-grading",
@@ -86,15 +82,12 @@ EC5 = Source("Roy Mech, Timber (after EN 1995-1-1)", "kmod for solid timber (med
              "0.8), gamma_M 1.3, kh = (150/h)^0.2 at most 1.3", "public",
              url="https://roymech.org/Related/Construction/Timber",
              note="EN 1995-1-1 is sold, not read; Structville (citing the UK National Annex) gives the same factors")
-NAPIER = Source("Edinburgh Napier CWST (D. Ridley-Ellis), EN 336 and UK customary sizes (2016)", "tolerance "
-                "classes T1 and T2; customary sizes; CLS and ALS", "public",
-                url="https://blogs.napier.ac.uk/cwst/en336-customary-sizes/",
-                note="EN 336:2013 and its UK National Annex are sold, not read; no merchant lists the 38 x 184 and "
-                     "38 x 235mm CLS sizes")
 TIMBERLINK = Source("Timberlink, strength graded kiln dried carcassing (C24, regularised)", "sizes 47 x 75 to "
                     "47 x 300mm, 75 x 100 to 75 x 225mm; lengths 1.8 to 7.2m in 0.6m steps", "maker",
                     url="https://www.timberlink.co.uk/timber-sheet-materials/sawn-timber/building-carcassing-timber/"
                         "strength-graded-kiln-dried-joists")
+JEWSON = Source("Jewson, carcassing timber", "regularised finished sizes 45 x 45 to 45 x 220mm", "maker",
+                url="https://www.jewson.co.uk/timber/sawn-carcassing-timber/carcassing-timber")
 CLS_MERCHANTS = Source("UK merchants' CLS stud timber (Timberonline; Screwfix and MKM listings)", "CLS 38 x 63, "
                        "38 x 89 and 38 x 140mm", "maker",
                        url="https://www.timberonline.co.uk/collections/stud-wall-timber")
@@ -103,20 +96,23 @@ UK_STOCK = Source("UK merchants' structural timber at EN 336 target sizes", "Tim
                   url="https://www.timberlink.co.uk/timber-sheet-materials/sawn-timber/building-carcassing-timber/"
                       "strength-graded-kiln-dried-joists",
                   note="EN 336 sets the tolerances on a target size, not the sizes: the sizes are what merchants "
-                       "stock (Edinburgh Napier's CWST lists the UK's customary ones)")
-APA = Source("APA, How to Read an APA Trademark Stamp; Plywood", "Performance Category; the nominal 48 x 96in panel",
-             "maker", url="https://www.apawood.org/guides-tools-training/how-to-read-an-apa-trademark-stamp/")
-ROYOMARTIN = Source("RoyOMartin, plywood products", "stamped Performance Categories: 1/4, 11/32, 15/32, 19/32 and "
-                    "23/32 (sanded); 4 x 8ft panels", "maker", url="https://royomartin.com/rom_product_tags/plywood/")
+                       "stock (Edinburgh Napier's CWST lists the UK's customary ones, and PS 20's table 3 the CLS "
+                       "widths)")
+PS1 = Source("NIST, Voluntary Product Standard PS 1-22, Structural Plywood", "table 10, plywood thickness "
+             "requirements by Performance Category; 5.4, the 1220 x 2440mm (48 x 96in) panel", "standard",
+             url="https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023")
+APA = Source("APA, How to Read an APA Trademark Stamp", "Performance Category; a 3/4in panel is the 23/32 category, "
+             "1/2in 15/32", "maker", url="https://www.apawood.org/guides-tools-training/how-to-read-an-apa-trademark-"
+             "stamp/", note="RoyOMartin stamps the same categories for its everyday sizes")
 RIGA_PLY = Source("Latvijas Finieris, Riga Ply birch plywood", "thicknesses 4 to 30mm; panel sizes 1220/1250 x "
                   "2440/2500mm", "maker", url="https://www.finieris.com/products/riga-ply/",
                   note="Koskisen's handbook and Metsä list the same thicknesses")
-PLY_THICKNESS = Source("plywood makers' thicknesses", "RoyOMartin's Performance Categories (a US panel); Riga Ply's "
-                       "nominal thicknesses (a European birch sheet)", "maker",
-                       url="https://royomartin.com/rom_product_tags/plywood/",
-                       note="and https://www.finieris.com/products/riga-ply/")
+PLY_THICKNESS = Source("PS 1-22 table 10 (a US panel); Riga Ply's nominal thicknesses (a European birch sheet)",
+                       "the panel's thickness", "standard",
+                       url="https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023",
+                       note="and https://www.finieris.com/products/riga-ply/ (maker)")
 MODEL_TOL = Source("the makers' own tolerances on the stock's size", "EN 336 T2 +/-1mm (planed, up to 100mm); "
-                   "EN 315 sanded plywood about +/-0.7mm at 18mm; PS 1 sanded +/-1/64in", "typical",
+                   "EN 315 sanded plywood about +/-0.7mm at 18mm; PS 1-22 table 10, sanded +/-1/64in", "typical",
                    note="half a millimetre: inside every one, so a section drawn at its actual size passes and one "
                         "drawn at its nominal size (a 2x4 at 2 x 4in, 51 x 102mm) fails")
 E1_SAWHORSE = Source("aicad 1e research, the sawhorse reference", "must-haves actual-2x4, top-bears, braced, "
@@ -132,7 +128,8 @@ STATICS = Source("Baker and Haynes, Engineering Statics: Open and Interactive", 
                  note="the tipping force from moments about the tipping edge: no standard or maker states it")
 
 # the values whose only source is a public summary (the meta-test's `PUBLIC_ONLY`): fields, rule and convention ids
-PUBLIC_ONLY = frozenset({"fb", "thickness", "width", "tipping"})
+# (Metric's `bending` convention rests on EN 1995-1-1 through Roy Mech; Dimensional's on the NDS itself)
+PUBLIC_ONLY = frozenset({"fm_d", "kh_depth", "tipping", "bending"})
 
 # --- values, one per line ----------------------------------------------------------------------------------------
 
@@ -140,59 +137,57 @@ _PSI = 0.006894757293168  # MPa in one psi
 
 # PS 20's dry dressed sizes (in), by nominal size: thicknesses 1 to 4, widths 2 to 12
 DRESSED = {
-    1: sourced(0.75 * inch, SFPA_SIZES),          # a board: 1in nominal is 3/4in
-    2: sourced(1.5 * inch, SFPA_SIZES),           # 38mm
-    3: sourced(2.5 * inch, SFPA_SIZES),
-    4: sourced(3.5 * inch, SFPA_SIZES),           # 89mm
-    6: sourced(5.5 * inch, SFPA_SIZES),           # 140mm
-    8: sourced(7.25 * inch, SFPA_SIZES),          # 184mm
-    10: sourced(9.25 * inch, SFPA_SIZES),         # 235mm
-    12: sourced(11.25 * inch, SFPA_SIZES),        # 286mm
+    1: sourced(0.75 * inch, PS20),          # a board: 1in nominal is 3/4in
+    2: sourced(1.5 * inch, PS20),           # 38mm
+    3: sourced(2.5 * inch, PS20),
+    4: sourced(3.5 * inch, PS20),           # 89mm
+    5: sourced(4.5 * inch, PS20),           # 114mm (a width)
+    6: sourced(5.5 * inch, PS20),           # 140mm
+    8: sourced(7.25 * inch, PS20),          # 184mm
+    10: sourced(9.25 * inch, PS20),         # 235mm
+    12: sourced(11.25 * inch, PS20),        # 286mm
 }
 LUMBER_MIN = sourced(8 * 12 * inch, SFPA_LENGTHS)   # stock lengths from 8ft ...
 LUMBER_MAX = sourced(20 * 12 * inch, SFPA_LENGTHS)  # ... to 20ft ...
 LUMBER_STEP = sourced(2 * 12 * inch, SFPA_LENGTHS)  # ... in 2ft steps
-FB_SPF2 = sourced(Quantity(round(875 * _PSI, 4), "stress"), NLGA_FB)  # SPF No.1/No.2, Fb 875psi: 6.03MPa
-E_SPF2 = sourced(Quantity(round(1_400_000 * _PSI, 1), "stress"), NLGA_FB)  # E 1,400,000psi: 9653MPa
-# the size factor CF on Fb, 2in thick, by nominal width (`SIZE_FACTOR`): the sized Fb of each width
-FB_2X = {w: sourced(Quantity(round(FB_SPF2.value * cf, 4), "stress"), SIZE_FACTOR)
-         for w, cf in {2: 1.5, 3: 1.5, 4: 1.5, 6: 1.3, 8: 1.2, 10: 1.1, 12: 1.0}.items()}
+FB_SPF2 = sourced(Quantity(round(875 * _PSI, 4), "stress"), NDS_4A)  # SPF No.1/No.2, Fb 875psi: 6.03MPa
+E_SPF2 = sourced(Quantity(round(1_400_000 * _PSI, 1), "stress"), NDS_4A)  # E 1,400,000psi: 9653MPa
+# table 4A's size factor CF on Fb, by nominal thickness (2 and 3in share a column) and width
+_CF = {2: {2: 1.5, 3: 1.5, 4: 1.5, 5: 1.4, 6: 1.3, 8: 1.2, 10: 1.1, 12: 1.0},
+       4: {4: 1.5, 5: 1.4, 6: 1.3, 8: 1.3, 10: 1.2, 12: 1.1}}
+FB_SIZED = {(t, w): sourced(Quantity(round(FB_SPF2.value * cf, 4), "stress"), NDS_CF)
+            for t in (2, 3, 4) for w, cf in _CF[4 if t == 4 else 2].items() if w >= t}
 FM_K_C16 = sourced(Quantity(16, "stress"), POLARLOG)      # C16's characteristic bending strength (its name)
 E_C16 = sourced(Quantity(8000, "stress"), POLARLOG)       # its mean modulus, 8kN/mm2
 KMOD = 0.8      # EN 1995-1-1 table 3.1, solid timber, medium-term, service class 1 or 2 (`EC5`)
 GAMMA_M = 1.3   # the UK National Annex's partial factor for solid timber (`EC5`)
-KH_DEPTH = 150  # mm: kh = (150/h)^0.2, at most 1.3, for a depth h under 150mm (`EC5`)
-KH_MAX = 1.3
+KH_DEPTH = sourced(150 * mm, EC5)  # kh = (150/h)^0.2 for a depth h under this ...
+KH_MAX = 1.3    # ... at most this (`EC5`)
 METRIC_MIN = sourced(1800 * mm, TIMBERLINK)  # stock lengths from 1.8m ...
 METRIC_MAX = sourced(7200 * mm, TIMBERLINK)  # ... to 7.2m ...
 METRIC_STEP = sourced(600 * mm, TIMBERLINK)  # ... in 0.6m steps
 SECTION_TOL = sourced(0.5 * mm, MODEL_TOL, typical=True)  # a section drawn within this of the stock's actual size
 # EN 336 target sizes (thickness, width) in mm, and where each family is stocked
 METRIC_SIZES = {
-    **{(38, w): CLS_MERCHANTS for w in (63, 89, 140)},           # CLS, planed, rounded arrises
-    **{(38, w): NAPIER for w in (114, 184, 235)},                 # CLS sizes no merchant listing shows
+    **{(38, w): CLS_MERCHANTS for w in (63, 89, 140)},          # CLS, planed, rounded arrises
+    **{(38, w): PS20 for w in (114, 184, 235)},                  # CLS's other widths: PS 20's 2x5, 2x8, 2x10
     **{(47, w): TIMBERLINK for w in (75, 100, 125, 150, 175, 200, 225, 250, 300)},  # sawn carcassing
     **{(75, w): TIMBERLINK for w in (100, 150, 200, 225)},
-    **{(45, w): Source("Jewson, carcassing timber", "regularised finished sizes 45 x 45 to 45 x 220mm", "maker",
-                       url="https://www.jewson.co.uk/timber/sawn-carcassing-timber/carcassing-timber")
-       for w in (45, 70, 95, 120, 145, 170, 195, 220)},           # regularised (47mm sawn, machined)
+    **{(45, w): JEWSON for w in (45, 70, 95, 120, 145, 170, 195, 220)},  # regularised (47mm sawn, machined)
 }
-# US plywood: the everyday name, its Performance Category (in) and its actual thickness
-US_PLY = {
-    "1/4": sourced(Quantity(round(0.25 * 25.4, 6), "length"), ROYOMARTIN),       # 1/4 CAT
-    "3/8": sourced(Quantity(round(11 / 32 * 25.4, 6), "length"), ROYOMARTIN),    # 11/32 CAT
-    "1/2": sourced(Quantity(round(15 / 32 * 25.4, 6), "length"), ROYOMARTIN),    # 15/32 CAT
-    "5/8": sourced(Quantity(round(19 / 32 * 25.4, 6), "length"), ROYOMARTIN),    # 19/32 CAT
-    "3/4": sourced(Quantity(round(23 / 32 * 25.4, 6), "length"), ROYOMARTIN),    # 23/32 CAT: 18.26mm
-}
-US_CATEGORY = {"1/4": "1/4", "3/8": "11/32", "1/2": "15/32", "5/8": "19/32", "3/4": "23/32"}
+# US plywood: PS 1-22's Performance Categories (table 10), each panel's nominal thickness, in inches
+US_CATEGORIES = ("1/4", "5/16", "11/32", "3/8", "7/16", "15/32", "1/2", "9/16", "19/32", "5/8", "11/16", "23/32", "3/4",
+                 "13/16", "7/8", "1", "1-1/8", "1-1/4")
+US_PLY = {c: sourced(Quantity(round(float(sum(Fraction(x) for x in c.split("-"))) * 25.4, 6), "length"), PS1)
+          for c in US_CATEGORIES}
+EVERYDAY = {"1/4": "1/4", "3/8": "11/32", "1/2": "15/32", "5/8": "19/32", "3/4": "23/32"}  # (`APA`)
 EU_PLY = {t: sourced(t * mm, RIGA_PLY) for t in (4, 6.5, 9, 12, 15, 18, 21, 24, 27, 30)}  # birch, sanded
-US_SHEET_W = sourced(48 * inch, APA)       # 4 x 8ft
-US_SHEET_L = sourced(96 * inch, APA)
+US_SHEET_W = sourced(48 * inch, PS1)       # 4 x 8ft
+US_SHEET_L = sourced(96 * inch, PS1)
 EU_SHEET_W = sourced(1220 * mm, RIGA_PLY)  # 1220 x 2440mm (also 1250 x 2500 and 1525 x 1525 birch)
 EU_SHEET_L = sourced(2440 * mm, RIGA_PLY)
 
-_NOMINAL_TOL = 1.0  # mm: a section this close to the nominal size (2 x 4in) is drawn at it, and the message says so
+_NOMINAL_TOL = 1.0  # mm: a size this close to the nominal size (2 x 4in, 3/4in) is drawn at it, and the message says so
 
 
 def _by(w: Quantity, h: Quantity) -> str:
@@ -206,59 +201,67 @@ def _feet(q: Quantity) -> str:
 
 # --- rules ---------------------------------------------------------------------------------------------------------
 
-def _measure_section(m):
-    """The board's section `(wider, thinner)` in mm, or why it has none (a string)."""
+def _sizes(m) -> list[float] | str:
+    """The board's sizes (mm) along its flat axes, the first its largest flat faces' normal; or why it has none."""
     try:
-        wide, thin = (q.value for q in m.section("board"))
+        axes = m.flat_axes("board")
     except CardError as err:
         if err.code != "not-measurable":
             raise
-        return f"no section: {err.message}"
-    return wide, thin
+        return f"no size: {err.message}"
+    return [m.span("board", a)[1].value - m.span("board", a)[0].value for a in axes]
 
 
 def _board_section(m, spec) -> Outcome:
-    """The board's section against the stock's actual width and thickness, each within `tolerance`; drawn at the
-    nominal size (a dimensional board's whole inches) it says so."""
+    """Two of the board's three sizes along its flat axes are the stock's actual thickness and width, each within
+    `tolerance` (the third is its length, whichever way its grain runs); drawn at the nominal size, it says so."""
     w, t, tol = spec.width.value, spec.thickness.value, spec.tolerance.value
     want = f"{_by(spec.width, spec.thickness)} +/- {spec.tolerance} (the {spec.label}'s actual section)"
-    got = _measure_section(m)
-    if isinstance(got, str):
-        return Outcome(False, got, want)
-    wide, thin = got
-    measured = f"{mm_text(wide)} x {mm_text(thin)}"
-    ok = abs(wide - w) <= tol + 1e-9 and abs(thin - t) <= tol + 1e-9
+    sizes = _sizes(m)
+    if isinstance(sizes, str):
+        return Outcome(False, sizes, want)
+    if len(sizes) < 3:
+        return Outcome(False, f"{mm_text(sizes[0])} thick, but one set of flat faces only (a disc or a dowel): no "
+                       "width to measure", want)
+    shown = " x ".join(mm_text(x) for x in sorted(sizes, reverse=True))
+    for i, thin in enumerate(sizes):
+        for j, wide in enumerate(sizes):
+            if i != j and abs(thin - t) <= tol + 1e-9 and abs(wide - w) <= tol + 1e-9:
+                length = sizes[3 - i - j]
+                return Outcome(True, f"{mm_text(wide)} x {mm_text(thin)}, {mm_text(length)} long", want)
+    measured = shown
     nominal = getattr(spec, "nominal_size", None)
-    if not ok and nominal is not None and all(abs(a - b.value) <= _NOMINAL_TOL for a, b in zip((wide, thin), nominal)):
+    if nominal is not None and any(abs(a - nominal[0].value) <= _NOMINAL_TOL for a in sizes) and any(
+            abs(a - nominal[1].value) <= _NOMINAL_TOL for a in sizes):
         actual = _by(spec.width, spec.thickness)
         measured += f": the nominal {spec.label}, not its actual size (PS 20 dresses it to {actual})"
-    return Outcome(ok, measured, want)
+    return Outcome(False, measured, want)
 
 
-@rule("section", "the board's section, seen along its length, is PS 20's dry dressed size for its nominal size, "
-      f"within {SECTION_TOL}", source=SFPA_SIZES, needs=("board",))
+@rule("section", "two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its "
+      f"nominal size, within {SECTION_TOL}", source=PS20, needs=("board",))
 def dimensional_section(m, spec):
     return _board_section(m, spec)
 
 
-@rule("section", f"the board's section, seen along its length, is its EN 336 target size, within {SECTION_TOL}",
-      source=UK_STOCK, needs=("board",))
+@rule("section", f"two of the board's sizes, along its own axes, are its EN 336 target thickness and width, within "
+      f"{SECTION_TOL}", source=UK_STOCK, needs=("board",))
 def metric_section(m, spec):
     return _board_section(m, spec)
 
 
-@rule("section", f"the panel's thickness (its section's thinner side) is the sheet's actual thickness, within "
+@rule("section", "the panel's thickness, across its largest flat faces, is the sheet's actual thickness, within "
       f"{SECTION_TOL}", source=PLY_THICKNESS, needs=("board",))
 def plywood_section(m, spec):
     t, tol = spec.thickness.value, spec.tolerance.value
     want = f"{spec.thickness} +/- {spec.tolerance} thick (the {spec.label} sheet's actual thickness)"
-    got = _measure_section(m)
-    if isinstance(got, str):
-        return Outcome(False, got, want)
-    thin = got[1]
-    measured = f"{mm_text(thin)} thick"
-    ok = abs(thin - t) <= tol + 1e-9
-    if not ok and spec.nominal_size is not None and abs(thin - spec.nominal_size.value) <= 1e-3:
+    sizes = _sizes(m)
+    if isinstance(sizes, str):
+        return Outcome(False, sizes, want)
+    thick = sizes[0]
+    measured = f"{mm_text(thick)} thick"
+    ok = abs(thick - t) <= tol + 1e-9
+    if not ok and spec.nominal_size is not None and abs(thick - spec.nominal_size.value) <= _NOMINAL_TOL:
         measured += f": the nominal {spec.nominal}, not the panel's actual {mm_text(t)}"
     return Outcome(ok, measured, want)
 
@@ -271,9 +274,9 @@ CUT_LIST = Convention("cut-list", "The docstring gives a cut list in stock lengt
                       "each board, and how many boards to buy.", E1_SAWHORSE)
 METRIC_CUT_LIST = Convention("cut-list", "The docstring gives a cut list in stock lengths: each piece's length and "
                              f"count, laid out on lengths sold ({METRIC_MIN.value / 1000:g} to "
-                             f"{METRIC_MAX.value / 1000:g}m "
-                             f"in {METRIC_STEP.value / 1000:g}m steps, spec.stock_lengths), with a saw kerf and end "
-                             "trim on each, and how many to buy.", E1_SAWHORSE)
+                             f"{METRIC_MAX.value / 1000:g}m in {METRIC_STEP.value / 1000:g}m steps, "
+                             "spec.stock_lengths), with a saw kerf and end trim on each, and how many to buy.",
+                             E1_SAWHORSE)
 SHEET_CUT_LIST = Convention("cut-list", "The docstring lays the plywood parts out on whole sheets (spec.sheet: "
                             f"{_by(US_SHEET_W, US_SHEET_L)} for a US panel, {_by(EU_SHEET_W, EU_SHEET_L)} for a "
                             "European one), the face grain along each part's length where it shows or bends, and says "
@@ -285,13 +288,19 @@ BRACING = Convention("bracing", "A frame on legs is braced in both planes (a gus
                      "a stretcher or the beam tying the ends lengthwise), so it cannot rack either way.", E1_SAWHORSE)
 HANDLE = Convention("handle", "A carried handle is a hardwood dowel (or a tenoned board) seated in both ends, glued "
                     "and pinned through each end so it cannot turn or pull out; its bending under the load with a "
-                    "margin is worked out against a stated strength (spec.fb for the stock's own).", E1_TOTE)
+                    "margin is worked out against a stated strength.", E1_TOTE)
 TIPPING = Convention("tipping", "A free-standing object states the side force that tips it: its weight (with its "
                      "load) times half its base width at the foot it tips about, over the height the push acts at; "
                      "say what pushes it and the margin.", STATICS)
-BENDING = Convention("bending", "A beam's bending is worked out: the load, the span, the section modulus of the "
-                     "board as it stands (on edge: thickness x width^2 / 6) and the stress against spec.fb "
-                     f"({FB_SPF2} for SPF No.2, times its size factor; C16's from {FM_K_C16}).", NLGA_FB)
+US_BENDING = Convention("bending", "A beam's bending is worked out by allowable stress: the unfactored load (normal "
+                        "duration), the span, the section modulus of the board as it stands (on edge: thickness x "
+                        "width^2 / 6), and the stress against spec.fb, SPF No.2's "
+                        f"{FB_SPF2} times the size factor (a 2x4's {FB_SIZED[(2, 4)]}).", NDS_4A)
+METRIC_BENDING = Convention("bending", "A beam's bending is worked out by EN 1995-1-1's limit states: the "
+                            "factored load (the UK National Annex's 1.35 x permanent plus 1.5 x imposed), the span, "
+                            "the section modulus of the board as it stands (thickness x width^2 / 6), and the stress "
+                            f"against spec.fm_d, C16's {FM_K_C16} with kmod, kh and gamma_M (medium-term, service "
+                            "class 1 or 2); never against the unfactored load.", EC5)
 
 
 # --- the specs -----------------------------------------------------------------------------------------------------
@@ -304,15 +313,15 @@ def _stock(lo: Sourced, hi: Sourced, step: Sourced) -> tuple[Quantity, ...]:
 @dataclass(frozen=True)
 class Dimensional(Spec):
     """US dimensional lumber, `nominal` (`"2x4"`) dressed dry to PS 20 (`standard`): `thickness` x `width` actual,
-    drawn within `tolerance`; sold `stock_min` to `stock_max` long in `stock_step` steps. For 2x stock, `fb` is
-    spruce-pine-fir No.2's bending design value at its size (`fb_ref` times the size factor) and `e` its modulus
-    (None for boards and 3x, 4x stock)."""
+    drawn within `tolerance`; sold `stock_min` to `stock_max` long in `stock_step` steps. For 2x to 4x stock, `fb` is
+    spruce-pine-fir No.2's allowable bending stress at its size (`fb_ref`, table 4A's Fb, times the size factor) and
+    `e` its modulus (None for 1x boards, which table 4A does not grade)."""
 
     card: ClassVar[str] = "timber"
     roles: ClassVar[tuple[Role, ...]] = (
-        Role("board", "part", "the board itself (self, or an assembly's child): its section square to its length"),)
+        Role("board", "part", "the board itself (self, or an assembly's child): its sizes along its own axes"),)
     rules: ClassVar[tuple[Rule, ...]] = (dimensional_section,)
-    conventions: ClassVar[tuple[Convention, ...]] = (CUT_LIST, BEARING, BRACING, BENDING, HANDLE, TIPPING)
+    conventions: ClassVar[tuple[Convention, ...]] = (CUT_LIST, BEARING, BRACING, US_BENDING, HANDLE, TIPPING)
 
     nominal: str
     standard: str
@@ -346,14 +355,15 @@ class Dimensional(Spec):
 @dataclass(frozen=True)
 class Metric(Spec):
     """European structural timber at its EN 336 target size, `thickness` x `width` (mm), drawn within `tolerance`,
-    strength class `grade` C16: `fm_k` its characteristic bending strength, `fb` its design value for medium-term
-    loads in service class 1 or 2 (kmod 0.8, gamma_M 1.3, the depth factor kh at its width), `e` its mean modulus;
-    sold `stock_min` to `stock_max` long in `stock_step` steps."""
+    strength class `grade` C16: `fm_k` its characteristic bending strength, `fm_d` its design strength for
+    medium-term loads in service class 1 or 2 (kmod 0.8, the depth factor kh at its width, gamma_M 1.3), against
+    factored loads; `e` its mean modulus; sold `stock_min` to `stock_max` long in `stock_step` steps."""
 
     card: ClassVar[str] = "timber"
     roles: ClassVar[tuple[Role, ...]] = Dimensional.roles
     rules: ClassVar[tuple[Rule, ...]] = (metric_section,)
-    conventions: ClassVar[tuple[Convention, ...]] = (METRIC_CUT_LIST, BEARING, BRACING, BENDING, HANDLE, TIPPING)
+    conventions: ClassVar[tuple[Convention, ...]] = (METRIC_CUT_LIST, BEARING, BRACING, METRIC_BENDING, HANDLE,
+                                                     TIPPING)
 
     grade: str
     thickness: Sourced
@@ -363,7 +373,8 @@ class Metric(Spec):
     stock_max: Sourced
     stock_step: Sourced
     fm_k: Sourced
-    fb: Sourced
+    kh_depth: Sourced
+    fm_d: Sourced
     e: Sourced
 
     @property
@@ -378,13 +389,13 @@ class Metric(Spec):
 
 @dataclass(frozen=True)
 class Plywood(Spec):
-    """A plywood sheet, `nominal` thick by name: `thickness` actual (a US panel's Performance Category, a European
+    """A plywood sheet, `nominal` thick by name: `thickness` actual (a US panel's PS 1 Performance Category, a European
     sheet's nominal mm), drawn within `tolerance`; sold as `sheet_w` x `sheet_l` sheets."""
 
     card: ClassVar[str] = "timber"
     roles: ClassVar[tuple[Role, ...]] = (
-        Role("board", "part", "the plywood part itself (self, or an assembly's child): its thickness is its section's "
-                              "thinner side"),)
+        Role("board", "part", "the plywood part itself (self, or an assembly's child): its thickness across its "
+                              "largest flat faces"),)
     rules: ClassVar[tuple[Rule, ...]] = (plywood_section,)
     conventions: ClassVar[tuple[Convention, ...]] = (SHEET_CUT_LIST, BEARING, BRACING)
 
@@ -396,8 +407,9 @@ class Plywood(Spec):
 
     @property
     def nominal_size(self) -> Quantity | None:
-        """A US panel's nominal thickness (3/4in), which it is not; None for a European sheet."""
-        if self.nominal.endswith("mm"):
+        """A US panel's everyday thickness (3/4in for the 23/32 category), which it is not; None for a European sheet
+        or a panel named by its category."""
+        if not self.nominal.endswith("in"):
             return None
         return Quantity(float(Fraction(self.nominal.removesuffix("in"))) * 25.4, "length")
 
@@ -434,11 +446,11 @@ def dimensional(size: str = "2x4", standard: str = "PS 20") -> Dimensional:
                         "2, 3, 4, 6, 8, 10 or 12 (in), the width at least the thickness", code="unknown-spec")
     nominal = size.replace(" ", "").lower()
     t, w = (int(n) for n in nominal.split("x"))
-    two = t == 2
-    return Dimensional(nominal, nominal=nominal, standard=standard, grade="SPF No.2" if two else None,
+    graded = t >= 2
+    return Dimensional(nominal, nominal=nominal, standard=standard, grade="SPF No.2" if graded else None,
                        thickness=DRESSED[t], width=DRESSED[w], tolerance=SECTION_TOL, stock_min=LUMBER_MIN,
-                       stock_max=LUMBER_MAX, stock_step=LUMBER_STEP, fb_ref=FB_SPF2 if two else None,
-                       fb=FB_2X[w] if two else None, e=E_SPF2 if two else None)
+                       stock_max=LUMBER_MAX, stock_step=LUMBER_STEP, fb_ref=FB_SPF2 if graded else None,
+                       fb=FB_SIZED[(t, w)] if graded else None, e=E_SPF2 if graded else None)
 
 
 def metric(thickness: int = 38, width: int = 89) -> Metric:
@@ -450,25 +462,43 @@ def metric(thickness: int = 38, width: int = 89) -> Metric:
         raise CardError(f"timber.metric({thickness!r}, {width!r}): EN 336 target sizes in whole mm, thickness then "
                         f"width, one of {stocked}", code="unknown-spec")
     where = METRIC_SIZES[(t, w)]
-    kh = min((KH_DEPTH / w) ** 0.2, KH_MAX) if w < KH_DEPTH else 1.0
-    fb = sourced(Quantity(round(KMOD * kh * FM_K_C16.value / GAMMA_M, 4), "stress"), EC5)
+    kh = min((KH_DEPTH.value / w) ** 0.2, KH_MAX) if w < KH_DEPTH.value else 1.0
+    fm_d = sourced(Quantity(round(KMOD * kh * FM_K_C16.value / GAMMA_M, 4), "stress"), EC5)
     return Metric(f"{t} x {w}mm C16", grade="C16", thickness=sourced(t * mm, where), width=sourced(w * mm, where),
                   tolerance=SECTION_TOL, stock_min=METRIC_MIN, stock_max=METRIC_MAX, stock_step=METRIC_STEP,
-                  fm_k=FM_K_C16, fb=fb, e=E_C16)
+                  fm_k=FM_K_C16, kh_depth=KH_DEPTH, fm_d=fm_d, e=E_C16)
+
+
+def _us_name(thickness: str) -> tuple[str, str] | None:
+    """`(the name as labelled, its Performance Category)` for a US panel's name: an everyday one ("3/4", "3/4in": the
+    23/32 category) or a PS 1 category ("23/32", "3/4 CAT", "23/32 PERF CAT"); None for neither."""
+    name = " ".join(thickness.split()).removesuffix("in").strip()
+    for suffix in (" PERF CAT", " CAT", " Category"):
+        if name.upper().endswith(suffix.upper()):
+            category = name[:-len(suffix)].strip()
+            return (f"{category} CAT", category) if category in US_PLY else None
+    if name in EVERYDAY:
+        return f"{name}in", EVERYDAY[name]
+    if name in US_PLY:
+        return f"{name} CAT", name
+    return None
 
 
 def plywood(thickness: float | str = 18) -> Plywood:
     """A plywood sheet by its nominal thickness: mm for a European (birch) sheet, 4, 6.5, 9, 12, 15, 18, 21, 24, 27 or
-    30; a string of inches for a US panel, "1/4", "3/8", "1/2", "5/8" or "3/4" (its Performance Category: 3/4 is
-    23/32in)."""
+    30; a string for a US panel, its everyday name ("1/4", "3/8", "1/2", "5/8" or "3/4": "3/4" is the 23/32
+    category) or its PS 1 Performance Category ("23/32", "3/4 CAT", "1-1/8 PERF CAT")."""
     if isinstance(thickness, str):
-        name = thickness.strip().removesuffix("in").strip()
-        if name not in US_PLY:
+        found = _us_name(thickness)
+        if found is None:
             raise CardError(f"timber.plywood({thickness!r}): a US panel by its everyday name, one of "
-                            f"{', '.join(repr(n) for n in US_PLY)} (inches); a European sheet in mm, plywood(18)",
+                            f"{', '.join(repr(n) for n in EVERYDAY)}, or its PS 1 Performance Category, one of "
+                            f"{', '.join(US_CATEGORIES)} (\"23/32\", \"3/4 CAT\"); a European sheet in mm, plywood(18)",
                             code="unknown-spec")
-        return Plywood(f"{name}in ({US_CATEGORY[name]} CAT)", nominal=f"{name}in", thickness=US_PLY[name],
-                       tolerance=SECTION_TOL, sheet_w=US_SHEET_W, sheet_l=US_SHEET_L)
+        label, category = found
+        shown = label if label == f"{category} CAT" else f"{label} ({category} CAT)"
+        return Plywood(shown, nominal=label, thickness=US_PLY[category], tolerance=SECTION_TOL, sheet_w=US_SHEET_W,
+                       sheet_l=US_SHEET_L)
     t = thickness if isinstance(thickness, (int, float)) and not isinstance(thickness, bool) else None
     match = next((k for k in EU_PLY if t is not None and abs(k - t) < 1e-9), None)
     if match is None:

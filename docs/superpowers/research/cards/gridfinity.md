@@ -1,0 +1,100 @@
+# Research note: the `gridfinity` card (Gridfinity bins and baseplates)
+
+M2e Task 10. Read 2026-10-06. This note records where each value of `src/aicad/cards/gridfinity.py` comes from,
+which of the brief's starting values (the Gridfinity rows of `working-to-a-standard/resources/numbers.md`) it confirms
+or corrects, and how conflicts were settled (M2e Decision 4). No document's text is copied: values only, with their
+places.
+
+## What the standard is
+
+Gridfinity is Zack Freedman's (2022) modular storage system, published as his models (Fusion 360 and STL, CC
+BY-NC-SA) and a video, not as a dimensioned document. The community publishes dimensioned drawings of his original
+models, and the reference generator encodes them. There is no standards body, so no source is `standard`: the
+drawings and the generator are treated as `maker` sources (a published dimensioned drawing of the parts made to the
+standard), and the card has no `PUBLIC_ONLY`.
+
+## Sources
+
+| key in the card | source | where | kind | URL | read |
+|---|---|---|---|---|---|
+| `STU_*` | Stu142, *Gridfinity Documentation*, "Original Spec" (FreeCAD drawings of Zack Freedman's original models, V1, 2023-11-10) | drawings: Baseplate Profile (01-1), Baseplate Total Width (01-2), Baseplate Radius (01-3), Bin Profile Width (02-2), Bin Bottom Profile (02-3), Bin Radius (02-3), Bin Total Height (02-6), Bin Total Width (02-8), Bin Sharp Stacking Lip Profile (03-2); the README's magnets (6 x 2mm) and M3 screws | maker | https://github.com/Stu142/Gridfinity-Documentation (SVGs under `drawing_svg/`, their dimension text read) | 2026-10-06 |
+| `WILLTREE8` | willtree8, *Gridfinity Design Reference v5*, the drawing gridfinity.xyz's specification page shows ("based on and not intended as a replacement for Zack Freedman's original designs") | Profiles; Enlarged Design (profile and plan); Height Units; Baseplate Design; Enlarged Stacking Lip; Enlarged Baseplate | maker | https://gridfinity.xyz/assets/img/spec_draft_willtree8.jpg (from https://gridfinity.xyz/specification/) | 2026-10-06 |
+| (corroboration) | kennetek et al., *gridfinity-rebuilt-openscad*, `src/core/standard.scad` | `GRID_DIMENSIONS_MM`, `BASE_PROFILE`, `BASE_TOP_RADIUS`, `BASE_TOP_DIMENSIONS`, `BASE_HEIGHT`, `STACKING_LIP_LINE`, `MAGNET_HOLE_RADIUS`, `MAGNET_HOLE_DEPTH`, `HOLE_DISTANCE_FROM_BOTTOM_EDGE` ("Based on https://gridfinity.xyz/specification/") | maker | https://github.com/kennetek/gridfinity-rebuilt-openscad/blob/main/src/core/standard.scad | 2026-10-06 |
+| (corroboration) | gridfinity-unofficial, *Unofficial Gridfinity Specification* | "The Block": 41.5mm square; magnets 6mm x 2mm; its two profile diagrams (bin 41.5 x 41.5, 3.75 corner, 4.75 tall; baseplate 42 x 42, 8.0 corner, 5mm) | maker | https://github.com/gridfinity-unofficial/specification | 2026-10-06 |
+| `GRID_PLAY` | the 0.25mm offset between a foot and its socket (willtree8's enlarged baseplate and stacking lip; Stu142's 41.5mm bin in a 42mm socket) | — | typical | — | 2026-10-06 |
+| `HEIGHT_PLAY` | half the 0.5mm the grid leaves between bins | — | typical | — | 2026-10-06 |
+
+Also tried: Printables' "Gridfinity Specification" (417152) and Zack Freedman's model pages on Printables and Thangs
+(HTTP 403, not read); gridfinity.xyz's specification page itself has only magnets (6 x 2mm, "M3 screws in the
+corners") and the willtree8 drawing.
+
+## Values
+
+### The grid and a bin (`bin(units_x, units_y, units_z, lip=True)`)
+
+| value | card field | figure | source | the brief's starting value |
+|---|---|---|---|---|
+| grid pitch | `grid` | 42mm | `STU_BIN_WIDTH`; willtree8 42 x 42mm; rebuilt `GRID_DIMENSIONS_MM` | confirmed |
+| the gap | `gap` | a bin is units x 42mm less 0.5mm overall (41.5 for one, 83.5 for two) | `STU_BIN_WIDTH` ("Grid X Unit * Grid Size - 0.5"); willtree8 "41.5x41.5mm (0.5mm tolerance)"; rebuilt `BASE_GAP_MM` | confirmed: "units × 42mm − the clearance" is less 0.5mm once overall, not per unit |
+| height unit | `height_unit` | 7mm | `STU_BIN_HEIGHT` ("U1 = 7"); willtree8 "1u = 7mm" | confirmed |
+| bin height | `height`, `total` | units x 7mm from the bottom of the feet to the top of the wall; the stacking lip's 4.4mm above (`total`) | `STU_BIN_HEIGHT` ("7 * 6 + 4.4 = 46.4"; "for no stacking lip: 7 * 6 = 42"); willtree8 (2u with lip 18.4mm); rebuilt `BASE_HEIGHT = 7` (the base is one unit) | confirmed, and no longer typical (see conflicts) |
+| foot profile | `foot_low`, `foot_mid`, `foot_top`, `foot_h` | from the bottom: 0.8mm at 45°, 1.8mm upright, 2.15mm at 45°: 4.75mm | `STU_FOOT` (Bin Bottom Profile); willtree8; rebuilt `BASE_PROFILE` | confirmed |
+| foot's bottom | `foot_inset` | 2.95mm inside the unit's outline: 35.6mm square | `STU_FOOT` (Bin Profile Width: 2.95 + 35.6 + 2.95 = 41.5); willtree8 35.6 | new |
+| the base above the foot | — | 2.25mm more to one unit (4.75 + 2.25 = 7) | `STU_FOOT` | new (recorded, not a field: the wall above the foot is the body's) |
+| corners | `corner`, `corner_mid`, `corner_low` | R3.75 at the outline (the foot's top), R1.6 on the upright, R0.8 at the bottom: one radius inset with the profile | `STU_BIN_RADIUS`; willtree8 7.5Ø, 3.2Ø, 1.6Ø; rebuilt `BASE_TOP_RADIUS = 7.5/2` | confirmed (3.75), the other two new |
+| stacking lip | `lip_top`, `lip_mid`, `lip_low`, `lip_h`, `lip_inset` | from a sharp top edge on the outside face, inward and down: 1.9mm at 45°, 1.8mm upright, 0.7mm at 45°: 4.4mm tall, 2.6mm in | `STU_LIP` (sharp lip); willtree8 (0.7, 1.8, 1.9; 0.25 offset); rebuilt `STACKING_LIP_LINE` | confirmed |
+| magnets | `magnet_hole`, `magnet_depth`, `magnet_square`; `MAGNET_D`, `MAGNET_T` | 6 x 2mm magnets in 6.5mm pockets 2.4mm deep, four per unit on a 26mm square (7.75mm in from the outline; 4.8mm in from the foot's bottom edge) | `STU_BIN_RADIUS`, `STU_README`; willtree8 6.5Ø, 4.8; rebuilt 6.5, 2 + 2 x 0.2, 4.8 | new (the brief: "magnet pockets optional") |
+| M3 holes | `SCREW_HOLE` | 3mm, 6mm deep, in the magnets' places | `STU_BIN_RADIUS`; willtree8 3.0Ø | new |
+
+### A baseplate (`baseplate(units_x, units_y)`)
+
+| value | card field | figure | source | brief |
+|---|---|---|---|---|
+| outline | `width`, `depth`, `corner` | units x 42mm exactly (no gap), R4 corners | `STU_PLATE_WIDTH` (2 x 42 = 84); `STU_PLATE_RADIUS` (R4); willtree8 42x42mm, 8.0Ø | new |
+| socket | `socket_top`, `socket_mid`, `socket_low`, `socket_h` | from the top: 2.15mm at 45°, 1.8mm upright, 0.7mm at 45°: 4.65mm deep | `STU_PLATE_PROFILE`; willtree8's enlarged baseplate (2.15, 1.8, 0.7) | new |
+| socket's bottom | `socket_inset` | 2.85mm in: 36.3mm square (the upright 37.7mm) | `STU_PLATE_PROFILE` (42 − 2.85 − 2.85 = 36.3; 42 − 2.15 − 2.15 = 37.7) | new |
+| socket corners | `corner_mid`, `corner_low` | R4 at the top, R1.85 on the upright, R1.15 at the bottom | `STU_PLATE_RADIUS` | new |
+| magnets, screws | `magnet_*`, `screw_hole` | 6.5mm pockets 2.4mm deep on the 26mm square; screw holes 3.5mm | `STU_PLATE_RADIUS` | new |
+
+### The rules' tolerances (typical)
+
+| value | field | figure | why |
+|---|---|---|---|
+| outline and profile | `grid_tol` | 0.1mm | a foot sits 0.25mm inside its socket all round (willtree8's offset); a bin within 0.1mm keeps more than half that play |
+| height | `height_tol` | 0.25mm | half the grid's 0.5mm gap; generators round the lip's tip differently (Stu142's note on the rounded lip), never its height by more |
+
+## Conflicts and how they were settled
+
+1. **Whether a bin's height units include the lip, or the base.** The brief and `numbers.md` marked the height
+   "typical (generators differ)". Stu142's drawing, willtree8's height-units panel and gridfinity-rebuilt agree: the
+   units count from the bottom of the feet (the 7mm base is the first unit) to the top of the wall, and the lip
+   stands 4.4mm above. Decision 4 takes that. `bin(..., lip=False)` follows a bin with no lip; the `height` rule names
+   a missing lip, and feet added under the units.
+2. **The baseplate's height: 4.65mm or "~5mm".** willtree8 prints "~5mm" and the unofficial specification "5mm", but
+   willtree8's own enlarged baseplate profile sums to 0.7 + 1.8 + 2.15 = 4.65, which Stu142 dimensions. The card takes
+   4.65mm, the two dimensioned profiles.
+3. **The stacking lip's tip: sharp or rounded.** Stu142 gives a sharp and a rounded lip and says the rounded one is
+   close to, not the same as, Zack's; gridfinity-rebuilt fillets the tip 0.6mm and adds a support under it. The card
+   records the sharp profile (willtree8's and rebuilt's line), in a convention: no rule reads the lip's shape.
+4. **The gap: per unit or overall.** All sources take 0.5mm once overall (Stu142's "Grid X Unit * Grid Size − 0.5";
+   rebuilt keeps the per-base 0.5mm gap with bases on the 42mm pitch). The card's outline is units x 42 − 0.5.
+
+## Decisions in the card's design
+
+- **Roles: `footprint` only (a face), for both specs.** The brief named `footprint` (face) and `feet` (feature). A
+  bin of several units has one ruled loft per unit (a `Loft` takes no `.at_each()`, README), so no one feature binds
+  all its feet. The card probes the feet in the body instead (`Measure.in_body`, added in this task), unit by unit on
+  the grid. `footprint` is a foot's bottom (every foot's bottom lies in its plane) or a baseplate's underside: it gives
+  the plane, the axes (`Measure.extent_axes`) and the normal; the outline is the body seen square to it
+  (`Measure.silhouette`) and the height its span along the normal (`Measure.body_span`, added in this task).
+- **Rules.** A bin: `grid` (the outline), `feet` (one foot per unit on the profile, its corners rounded), `height`
+  (units x 7, plus the lip). A baseplate: `grid` (units x 42, no gap) and `sockets` (one per unit on the profile,
+  corners rounded, a floor if any at the sockets' depth). The brief's `height` for a baseplate is the sockets' depth,
+  inside `sockets`.
+- **Probing.** At the middle of each of the profile's three segments, on the four sides, points 0.1mm inside the
+  profile must be solid (a foot) or empty (a socket) and points 0.1mm outside it the other way; at the two 45° segments
+  the four corners are probed the same way on the diagonal, where a corner of the profile's radius reaches. This finds a
+  square corner, a foot too wide or narrow, a socket too shallow, and one foot under several units (no gap between
+  feet). Magnet and screw holes lie clear of every probe.
+- **Conventions:** the stacking lip's profile (and its thin top, checked with `min_wall(t, on=)`); magnets optional;
+  printing on the feet or the underside with no supports.

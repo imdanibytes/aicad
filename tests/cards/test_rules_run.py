@@ -967,3 +967,58 @@ def test_span_of_a_hole_pattern_is_its_holes_walls():
         m = measure_of(Ported(), index)
         assert lengths(m.span("holes", (0, 0, 1))) == pytest.approx([0, 10], abs=1e-9)
         assert lengths(m.span("holes", (1, 0, 0))) == pytest.approx([-17, 17], abs=1e-9)
+
+
+# --- M2e Task 10: the span of a face's whole body, and whether a point lies in it -----------------------------------
+
+
+def test_body_span_is_the_whole_body_of_a_face_or_a_parts_body():
+    class Spans(Slotted):
+        def build(self):
+            super().build()
+            self.follows(Spanned("S"), front=self.base.top, body=self, cut=self.slot)
+
+    m = measure_of(Spans(), 1)
+    assert lengths(m.body_span("front", (0, 0, 1))) == pytest.approx([0, 10], abs=1e-9)  # the top's whole block
+    assert lengths(m.body_span("front", (1, 0, 0))) == pytest.approx([-30, 30], abs=1e-9)  # not the bevelled top
+    assert lengths(m.body_span("body", (0, -2, 0))) == pytest.approx([-20, 20], abs=1e-9)  # a part role's body
+    with pytest.raises(CardError) as info:
+        m.body_span("front", (0, 0))
+    assert info.value.code == "bad-card" and "body_span() takes" in info.value.message
+
+
+def test_body_span_and_in_body_hold_on_a_part_turned_in_an_assembly():
+    class Turned(Slotted):
+        def build(self):
+            super().build()
+            self.port("top", self.base.top)
+
+    class Arm(Assembly):
+        def build(self):
+            self.block = Turned().at(40 * mm, -10 * mm, 5 * mm, turn=30 * deg)
+            self.follows(Spanned("S"), front=self.block.ports["top"])
+
+    m = measure_of(Arm())
+    t = math.radians(30)
+    along = (math.cos(t), math.sin(t), 0)
+    middle = 40 * math.cos(t) - 10 * math.sin(t)
+    assert lengths(m.body_span("front", along)) == pytest.approx([middle - 30, middle + 30], abs=1e-9)
+    assert lengths(m.body_span("front", (0, 0, 1))) == pytest.approx([5, 15], abs=1e-9)
+
+    def at(u, v, z):  # the block's own (u, v, z) as placed: turned 30deg about z, moved (40, -10, 5)
+        x, y = 40 + u * math.cos(t) - v * math.sin(t), -10 + u * math.sin(t) + v * math.cos(t)
+        return tuple(_length(c) for c in (x, y, z + 5))
+
+    assert m.in_body("front", at(-25, 15, 2))  # solid
+    assert m.in_body("front", at(-25, 15, 10))  # on the top face: its surface counts
+    assert not m.in_body("front", at(0, 0, 5))  # in the slot, cut through
+    assert not m.in_body("front", at(-15, 0, 5))  # in a hole
+    assert not m.in_body("front", at(29.5, 19.5, 9.5))  # under the bevel at a top corner
+    assert not m.in_body("front", at(31, 0, 5))  # beside the block
+
+
+def test_in_body_takes_a_point_of_three_lengths():
+    m = measure_of(Slotted())
+    with pytest.raises(CardError) as info:
+        m.in_body("front", (1, 2, 3))
+    assert info.value.code == "bad-card" and "in_body() takes a point of three lengths" in info.value.message

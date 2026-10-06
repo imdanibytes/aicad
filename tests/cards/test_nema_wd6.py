@@ -464,7 +464,13 @@ def test_a_part_naming_a_switch_plate_gets_the_hint_and_a_bare_nema_does_not(tmp
     assert hint["message"] == ("parts/plate.py:1 names switch plate: aicad has the card 'nema_wd6' (aicad card "
                                "nema_wd6); follow it with self.follows(nema_wd6.single_gang(...), ...) so the build "
                                "checks it")
+    # "NEMA" alone is weak for both NEMA cards: a NEMA 17 mount hints the motor card (M2e Task 10), never this one
     (root / "parts" / "plate.py").write_text(PART.replace("cover plate for a light switch", "NEMA 17 mount"))
+    assert main(["build", str(root / "parts" / "plate.py"), "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert [d["message"].split("aicad has the card ")[1].split(" ")[0] for d in reply["diagnostics"]
+            if d["code"] == "card-available"] == ["'nema_motor'"]
+    (root / "parts" / "plate.py").write_text(PART.replace("cover plate for a light switch", "NEMA rated"))
     assert main(["build", str(root / "parts" / "plate.py"), "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
     assert [d for d in reply["diagnostics"] if d["code"] == "card-available"] == []

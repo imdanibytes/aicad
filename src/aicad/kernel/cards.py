@@ -20,8 +20,10 @@ from contextlib import contextmanager
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
 from OCP.Standard import Standard_Failure
+from OCP.TopAbs import TopAbs_IN, TopAbs_ON
 from OCP.gp import gp_Pnt
 
 from aicad.cards import CardError, Outcome, Spec
@@ -84,6 +86,7 @@ class KernelMeasure:
     def __init__(self, built: Built, profile: Profile, follows: Follows):
         self.built, self.profile, self.follows = built, profile, follows
         self._evaluator = _Evaluator(built, profile)
+        self._classifiers = {}  # role -> its body's solid classifier (`in_body`)
 
     # roles
 
@@ -220,12 +223,7 @@ class KernelMeasure:
         one hole of it, or a port of either) spans its holes' faces (M2e Task 9).
         `dot(point, axis)` of a point on a plane gives that plane's position on the same line."""
         path = self.path(role)
-        if len(axis) != 3 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis):
-            raise CardError(f"span() takes a direction of three numbers, got {_text(axis)}", code="bad-card")
-        length = math.sqrt(sum(c * c for c in axis))
-        if length < 1e-12:
-            raise CardError("span() takes a non-zero direction", code="bad-card")
-        n = tuple(c / length for c in axis)
+        n = _direction(axis, "span")
         if self._pattern(role) is not None:  # M2e Task 9: a hole pattern's walls (a port of one has no faces)
             with _measuring(path):
                 frame = _to_local(n, _basis(n)[0])
@@ -240,6 +238,44 @@ class KernelMeasure:
                 raise not_measurable(f"{path} is {target.what}, not faces or a body: it has no span")
             lo_hi = _tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
         return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
+
+    def _body(self, role: str):
+        """The placed body shape of a part role, or of the part a face role's face belongs to (M2e Task 10)."""
+        path = self.path(role)
+        value = self.follows.roles[role]
+        if isinstance(value, Part):
+            target = self._evaluator.target(parse(path), whole=True)
+            if target.shape is None:
+                raise not_measurable(f"{path} has no body")
+            return target.shape
+        body = self._part_of(role).body
+        if body is None:
+            raise not_measurable(f"{path} belongs to a part with no body")
+        return body.shape
+
+    def body_span(self, role: str, axis: tuple) -> tuple[Quantity, Quantity]:
+        """The least and the greatest position along the world direction `axis` (made a unit vector) of the whole
+        body of the part a face role belongs to (or of a part role's body), as placed (M2e Task 10): a bin's height
+        is `body_span(footprint, up)`'s two ends apart, however it is turned. Tight bounds, as `span`."""
+        path = self.path(role)
+        n = _direction(axis, "body_span")
+        with _measuring(path):
+            lo_hi = _tight_bounds(self._body(role), _to_local(n, _basis(n)[0]))
+        return Quantity(round(lo_hi[2], 9) + 0.0, "length"), Quantity(round(lo_hi[5], 9) + 0.0, "length")
+
+    def in_body(self, role: str, point: tuple[Quantity, Quantity, Quantity]) -> bool:
+        """Whether the world `point` lies in the solid body of the part a face role belongs to (or of a part role),
+        as placed, on its surface included (within `ON_FACE`) (M2e Task 10): probing a section where no face is
+        bound, a Gridfinity bin's feet or a baseplate's sockets."""
+        path = self.path(role)
+        if len(point) != 3 or not all(isinstance(q, Quantity) and q.dim == "length" for q in point):
+            raise CardError(f"in_body() takes a point of three lengths, got {_text(point)}", code="bad-card")
+        with _measuring(path):
+            if role not in self._classifiers:  # one classifier per role, reused: a rule probes many points
+                self._classifiers[role] = BRepClass3d_SolidClassifier(self._body(role))
+            classifier = self._classifiers[role]
+            classifier.Perform(gp_Pnt(*(q.value for q in point)), ON_FACE)
+            return classifier.State() in (TopAbs_IN, TopAbs_ON)
 
     def axis(self, role: str) -> tuple:
         """The direction (a world unit vector, up to its sign) of the axis of a role's cylindrical faces, or of a
@@ -434,6 +470,16 @@ class KernelMeasure:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(q.value for q in point))).Vertex()
             distance, _ = _solutions(target.shape, vertex)
         return distance < ON_FACE
+
+
+def _direction(axis, what: str) -> tuple:
+    """`axis` (three numbers) as a unit vector, else `bad-card` naming the method `what`."""
+    if len(axis) != 3 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis):
+        raise CardError(f"{what}() takes a direction of three numbers, got {_text(axis)}", code="bad-card")
+    length = math.sqrt(sum(c * c for c in axis))
+    if length < 1e-12:
+        raise CardError(f"{what}() takes a non-zero direction", code="bad-card")
+    return tuple(c / length for c in axis)
 
 
 def _unit(v) -> tuple:

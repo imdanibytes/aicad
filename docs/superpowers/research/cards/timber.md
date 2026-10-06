@@ -171,4 +171,4 @@ the stock's thickness and width and the third its length, so a board laid flat o
 passes. The `board` role's doc says which axis gives which size. `aicad card timber` prints both.
 
 **The limit kept.** A short piece whose angled ends all lie in one direction and outweigh its edges (a parallelogram
-offcut cut at 45deg, its edges shorter than about 1.4 times its width) would take n2 from the ends: the limit the module docstring already states (an oblique second set skews n2), unchanged.
+offcut cut at 45deg, its edges shorter than about 1.4 times its width) would take n2 from the ends: the limit `Measure.flat_axes` already states (an oblique second set skews n2), unchanged.

@@ -1,0 +1,496 @@
+{
+  "gates": 1,
+  "build": {
+    "passed": true,
+    "errors": 0,
+    "deprecated": 0,
+    "checks": 206,
+    "failed_checks": 0,
+    "skills": [
+      {
+        "name": "designing-an-object",
+        "why": [
+          "every build"
+        ],
+        "checks": [
+          {
+            "id": "intake",
+            "text": "The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed."
+          },
+          {
+            "id": "options",
+            "text": "The docstring lists at least two options considered, the one chosen, and why; where two structures are both plausible (a finger joint or a rebate, a bracket or a cleat), both are modelled and the why cites aicad compare of them (its numbers and differences)."
+          },
+          {
+            "id": "pieces",
+            "text": "One Part per physical piece, each with its process and material; an Assembly places them (one-piece objects are one Part)."
+          },
+          {
+            "id": "loads",
+            "text": "Every port where the object carries something or is carried states load=, pointing into the face (the force the mating part puts on it), on a face that really bears there: no load-unsupported warning (inspect shows each port's load); a part carried on a hole-pattern port (which takes no load=) states it on a face port at the same interface; a lid resting on its box needs none."
+          },
+          {
+            "id": "skills-answered",
+            "text": "Every Check item of every skill the build lists is answered with evidence (a measure, a render, a check() or the line of code), or marked not applicable with the reason (a hook has no shelf to fix)."
+          },
+          {
+            "id": "checks-pass",
+            "text": "The build is ok, every check passes, and every warning is fixed or allowed narrowly (allow(..., on=port)) with a reason."
+          },
+          {
+            "id": "measured",
+            "text": "Each size the user gave is measured on the built model (aicad measure) and matches."
+          },
+          {
+            "id": "explained",
+            "text": "The answer says where the design departs from a skill's convention, and why."
+          }
+        ]
+      },
+      {
+        "name": "fitting-parts",
+        "why": [
+          "hardware wood_screw on workbench.leg_fl.screws_long_top",
+          "hardware wood_screw on workbench.leg_fl.screws_end_top",
+          "hardware wood_screw on workbench.leg_fl.screws_long_low",
+          "hardware wood_screw on workbench.leg_fl.screws_end_low",
+          "hardware wood_screw on workbench.leg_fr.screws_long_top",
+          "hardware wood_screw on workbench.leg_fr.screws_end_top",
+          "hardware wood_screw on workbench.leg_fr.screws_long_low",
+          "hardware wood_screw on workbench.leg_fr.screws_end_low",
+          "hardware wood_screw on workbench.leg_bl.screws_long_top",
+          "hardware wood_screw on workbench.leg_bl.screws_end_top",
+          "hardware wood_screw on workbench.leg_bl.screws_long_low",
+          "hardware wood_screw on workbench.leg_bl.screws_end_low",
+          "hardware wood_screw on workbench.leg_br.screws_long_top",
+          "hardware wood_screw on workbench.leg_br.screws_end_top",
+          "hardware wood_screw on workbench.leg_br.screws_long_low",
+          "hardware wood_screw on workbench.leg_br.screws_end_low",
+          "hardware wood_screw on workbench.front_top.legscrews_a",
+          "hardware wood_screw on workbench.front_top.legscrews_b",
+          "hardware wood_screw on workbench.front_top.sheet_screws",
+          "hardware wood_screw on workbench.back_top.legscrews_a",
+          "hardware wood_screw on workbench.back_top.legscrews_b",
+          "hardware wood_screw on workbench.back_top.sheet_screws",
+          "hardware wood_screw on workbench.back_top.brace_screws_l",
+          "hardware wood_screw on workbench.back_top.brace_screws_r",
+          "hardware wood_screw on workbench.left_top.legscrews_a",
+          "hardware wood_screw on workbench.left_top.legscrews_b",
+          "hardware wood_screw on workbench.left_top.sheet_screws",
+          "hardware wood_screw on workbench.right_top.legscrews_a",
+          "hardware wood_screw on workbench.right_top.legscrews_b",
+          "hardware wood_screw on workbench.right_top.sheet_screws",
+          "hardware wood_screw on workbench.front_low.legscrews_a",
+          "hardware wood_screw on workbench.front_low.legscrews_b",
+          "hardware wood_screw on workbench.front_low.sheet_screws",
+          "hardware wood_screw on workbench.back_low.legscrews_a",
+          "hardware wood_screw on workbench.back_low.legscrews_b",
+          "hardware wood_screw on workbench.back_low.sheet_screws",
+          "hardware wood_screw on workbench.back_low.brace_screws_l",
+          "hardware wood_screw on workbench.back_low.brace_screws_r",
+          "hardware wood_screw on workbench.left_low.legscrews_a",
+          "hardware wood_screw on workbench.left_low.legscrews_b",
+          "hardware wood_screw on workbench.left_low.sheet_screws",
+          "hardware wood_screw on workbench.right_low.legscrews_a",
+          "hardware wood_screw on workbench.right_low.legscrews_b",
+          "hardware wood_screw on workbench.right_low.sheet_screws",
+          "hardware wood_screw on workbench.brace_l.screws_lo",
+          "hardware wood_screw on workbench.brace_l.screws_hi",
+          "hardware wood_screw on workbench.brace_r.screws_lo",
+          "hardware wood_screw on workbench.brace_r.screws_hi",
+          "hardware wood_screw on workbench.top.screws_front",
+          "hardware wood_screw on workbench.top.screws_back",
+          "hardware wood_screw on workbench.top.screws_left",
+          "hardware wood_screw on workbench.top.screws_right",
+          "hardware wood_screw on workbench.shelf.screws_front",
+          "hardware wood_screw on workbench.shelf.screws_back",
+          "hardware wood_screw on workbench.shelf.screws_left",
+          "hardware wood_screw on workbench.shelf.screws_right"
+        ],
+        "checks": [
+          {
+            "id": "from-mating-part",
+            "text": "Every hole and opening is sized from its mating part: clearance(), fit(), insert_hole() or a Plug, never a bare round number."
+          },
+          {
+            "id": "plug-envelope",
+            "text": "A connector's opening is cut by its Plug's envelope (Cut(case, by=plug)), not sized to the socket."
+          },
+          {
+            "id": "reach",
+            "text": "The build has no opening-too-small warning: each plug reaches its seat."
+          },
+          {
+            "id": "bearing-seat",
+            "text": "A bearing seat is fit(bearing, \"press\"), as deep as the bearing is wide, with a shoulder that stops the outer ring and clears the inner ring, and an inside corner no rounder than the bearing's edge chamfer (a check())."
+          },
+          {
+            "id": "insert-boss",
+            "text": "A boss round a heat-set insert keeps about 2mm of wall outside it (an M3 insert: an 8 to 9mm boss), and its hole stays blind; a self-tapping boss's wall is at least the hole's diameter."
+          },
+          {
+            "id": "press-stated",
+            "text": "Each press fit's interference is stated in a check() (aicad has no press-fit check yet)."
+          },
+          {
+            "id": "sliding-fit",
+            "text": "Each part that slides or drops in (a sliding lid, a lid's lip, a board in a case) has its clearance as a param and measured: a gap() from its lip or edge to the wall it clears (a face port on each), and no_interference between the two parts."
+          }
+        ]
+      },
+      {
+        "name": "making-joints",
+        "why": [
+          "process none",
+          "material plywood",
+          "kit wood"
+        ],
+        "checks": [
+          {
+            "id": "corner-joint",
+            "text": "Every corner of a box or carcass is a named kit joint other than a plain butt (finger_joint, rebate, mitre, or one written out); a wood.butt carries a reason."
+          },
+          {
+            "id": "plywood-corner",
+            "text": "In plywood, each corner is a rebate (or a lock mitre) unless the kit call's reason says why not."
+          },
+          {
+            "id": "bottom-groove",
+            "text": "A box's or drawer's bottom sits in a groove in all four walls (wood.groove on each), and is not glued."
+          },
+          {
+            "id": "shelf-housed",
+            "text": "Every fixed shelf sits in a dado in each side (wood.dado) or on a named support; a carcass bottom that carries the load (the lowest jar or book shelf) is a fixed shelf: in a dado, the sides running at least 10mm past it (a skirt or plinth, typical), never in an end rebate (a rebate at the sides' ends is for a top, or a bottom that carries nothing)."
+          },
+          {
+            "id": "back-rebated",
+            "text": "A carcass back sits in rebates (wood.rebate) or a groove in the sides."
+          },
+          {
+            "id": "depth-limit",
+            "text": "No groove, dado or rebate is deeper than the kit allows (a dado or groove half the board, a rebate two thirds): the build has no bad-joinery error."
+          },
+          {
+            "id": "sliding-lid",
+            "text": "For a sliding lid: it runs in grooves in exactly three walls, the fourth wall's top is at or below the grooves' bottom, and its tongue is 0.2 to 0.5mm thinner than its groove, measured: a gap() from each of the lid's faces to a grooved wall's inside face (0.1 to 0.25mm each), not constant arithmetic. Not applicable to a hinged lid, or without a lid."
+          },
+          {
+            "id": "hinged-lid",
+            "text": "For a hinged lid: its butt hinges (wood.butt_hinge, or written out) have one leaf mortised into the back wall's top edge and the other into the lid's underside, each mortise open through the back's outside face (measured: its bbox reaches that face), the leaf no wider than the edge, the knuckle its radius behind the back face on the joint line, each hinge about one hinge length in from its end; no leaf is screwed into the lid's plywood edge; a lid stay is named (a soft-close or safety stay on a toy box or chest). Not applicable to a sliding lid, or without a lid."
+          },
+          {
+            "id": "front-rail",
+            "text": "A front rail across a shelf (a spice rack's bar) is about a quarter to a third of the item's height, and the headroom above the item is at least the rail's height (jar lift: headroom >= rail >= item height / 4), each a check() from the model's numbers. Not applicable without a rail."
+          }
+        ]
+      },
+      {
+        "name": "mounting-and-bracing",
+        "why": [
+          "load across workbench.leg_fl.screws_long_top",
+          "load across workbench.leg_fl.screws_end_top",
+          "load across workbench.leg_fl.screws_long_low",
+          "load across workbench.leg_fl.screws_end_low",
+          "load across workbench.leg_fl.lap_long",
+          "load across workbench.leg_fl.lap_end",
+          "load across workbench.leg_fr.screws_long_top",
+          "load across workbench.leg_fr.screws_end_top",
+          "load across workbench.leg_fr.screws_long_low",
+          "load across workbench.leg_fr.screws_end_low",
+          "load across workbench.leg_fr.lap_long",
+          "load across workbench.leg_fr.lap_end",
+          "load across workbench.leg_bl.screws_long_top",
+          "load across workbench.leg_bl.screws_end_top",
+          "load across workbench.leg_bl.screws_long_low",
+          "load across workbench.leg_bl.screws_end_low",
+          "load across workbench.leg_bl.lap_long",
+          "load across workbench.leg_bl.lap_end",
+          "load across workbench.leg_br.screws_long_top",
+          "load across workbench.leg_br.screws_end_top",
+          "load across workbench.leg_br.screws_long_low",
+          "load across workbench.leg_br.screws_end_low",
+          "load across workbench.leg_br.lap_long",
+          "load across workbench.leg_br.lap_end",
+          "load across workbench.front_top.legscrews_a",
+          "load across workbench.front_top.legscrews_b",
+          "load across workbench.front_top.lap",
+          "load across workbench.back_top.legscrews_a",
+          "load across workbench.back_top.legscrews_b",
+          "load across workbench.back_top.lap",
+          "load across workbench.back_top.brace_screws_l",
+          "load across workbench.back_top.brace_screws_r",
+          "load across workbench.left_top.legscrews_a",
+          "load across workbench.left_top.legscrews_b",
+          "load across workbench.left_top.lap",
+          "load across workbench.right_top.legscrews_a",
+          "load across workbench.right_top.legscrews_b",
+          "load across workbench.right_top.lap",
+          "load across workbench.front_low.legscrews_a",
+          "load across workbench.front_low.legscrews_b",
+          "load across workbench.front_low.lap",
+          "load across workbench.back_low.legscrews_a",
+          "load across workbench.back_low.legscrews_b",
+          "load across workbench.back_low.lap",
+          "load across workbench.back_low.brace_screws_l",
+          "load across workbench.back_low.brace_screws_r",
+          "load across workbench.left_low.legscrews_a",
+          "load across workbench.left_low.legscrews_b",
+          "load across workbench.left_low.lap",
+          "load across workbench.right_low.legscrews_a",
+          "load across workbench.right_low.legscrews_b",
+          "load across workbench.right_low.lap",
+          "load across workbench.brace_l.screws_lo",
+          "load across workbench.brace_l.screws_hi",
+          "load across workbench.brace_l.lap",
+          "load across workbench.brace_r.screws_lo",
+          "load across workbench.brace_r.screws_hi",
+          "load across workbench.brace_r.lap"
+        ],
+        "checks": [
+          {
+            "id": "load-stated",
+            "text": "Every port where the object carries something or is carried states load= in its own axes, pointing into the face (the force the mating part puts on it): \"down\" on a face something rests on (an arm's top), \"up\" on a face held against a wall or the underside of a part that rests on something; each on a face that really bears there (no load-unsupported warning). A load is read in its part's own axes, so a part mounted upside down still passes: in the assembly, restate the load on a port forwarding the part's (self.port(\"shelf\", self.bracket.shelf, load=\"down\")), in the assembly's axes, to check how it is mounted."
+          },
+          {
+            "id": "arm-under-shelf",
+            "text": "A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, which is the loaded port; nothing stands on that face (no port-obstructed, no load-on-brace)."
+          },
+          {
+            "id": "brace-below",
+            "text": "A braced bracket's brace or gusset is below the arm and meets it at half the arm's length or more from the wall (a check())."
+          },
+          {
+            "id": "arm-length",
+            "text": "A shelf bracket's arm is 2/3 to 3/4 of the shelf's depth (typical; a check())."
+          },
+          {
+            "id": "wall-fixing",
+            "text": "A wall-mounted object's fixings: two or more in its wall leg or plate, the top one within 15mm of the arm's top (typical) or as high as its head's clearance allows (that wins); into studs, or the anchors named for plasterboard."
+          },
+          {
+            "id": "shelf-fixing",
+            "text": "A shelf bracket's shelf is fixed to its arm (screw holes up through the arm, or a named clip)."
+          },
+          {
+            "id": "hanging",
+            "text": "A wall-hung cabinet or rack hangs on a French cleat or a hanging rail, not on screws through a thin back. A cleat's wall strip is low at the wall and high at the front, bevelled 45deg (its rise equal to its thickness); its wall face is the loaded port (load=\"up\") and the cabinet strip's flat face on the cabinet is (load=\"down\"); neither 45deg bevel is loaded (a port there for a gap() is fine; a loaded one needs allow(\"load-on-brace\", on=port, reason=...))."
+          },
+          {
+            "id": "print-orientation",
+            "text": "An FDM-printed bracket or hook lies on its side, its load along the layers: no load-across-layers warning. An SLS or MJF part is near-isotropic: the service decides its orientation (say so)."
+          }
+        ]
+      },
+      {
+        "name": "working-to-a-standard",
+        "why": [
+          "follows wood_screws #8 x 70mm countersunk on workbench",
+          "follows wood_screws #8 x 50.8mm countersunk on workbench",
+          "follows timber 2x4 on workbench",
+          "follows timber 3/4in (23/32 CAT) on workbench"
+        ],
+        "checks": [
+          {
+            "id": "named",
+            "text": "The docstring names the standard, with the part, table or clause used and the size or class (EN 1092-1, DN50 PN16, type 11; Gridfinity, a 2 x 2 x 4 unit bin; NEMA ICS 16, frame 17)."
+          },
+          {
+            "id": "constants",
+            "text": "Every dimension the standard fixes is a named constant with its source on its line; a value not taken from the document itself is marked typical, with where it came from (the maker's drawing, a measurement)."
+          },
+          {
+            "id": "every-dimension",
+            "text": "Every feature the standard shapes takes all of its dimensions from it, corner radii, chamfers, steps, gaps and clearances included, none rounded, each from resources/numbers.md's tables, the standard's document or a value the user gives (a square corner where the standard has a radius stops a bin seating in its baseplate)."
+          },
+          {
+            "id": "type",
+            "text": "Where the standard has types or classes (a weld-neck, slip-on or blind flange; a raised or flat face; a pressure class), the type is named and the geometry is that type's: a weld neck's hub tapers to the pipe's outside diameter and is bored to the pipe's inside; a slip-on's hub is straight and bored to take the pipe."
+          },
+          {
+            "id": "mating-side",
+            "text": "The process's allowance is added on the side that lets the mating part go in, from the standard's nominal (a hole fit(d, \"clearance\") or clearance(), a press bore fit(d, \"press\")), and a clearance the standard already includes (a Gridfinity bin's 0.5mm gap to its neighbour) is not added twice."
+          },
+          {
+            "id": "pattern",
+            "text": "A hole pattern from a standard is placed as it says (a flange's bolt holes straddling the centre lines, their count a multiple of 4; a motor's screw square centred on its pilot), and one hole's centre is measured on the model."
+          },
+          {
+            "id": "measured",
+            "text": "Each dimension that mates is measured on the built model (aicad measure) and equals the standard's value plus the stated allowance."
+          },
+          {
+            "id": "thin-feature",
+            "text": "A feature the standard makes thinner than the project's min_wall (a Gridfinity stacking lip's top) is checked on its own, min_wall(t, on=feature), and allowed narrowly, not by lowering min_wall for the project. Not applicable without one."
+          }
+        ]
+      }
+    ],
+    "follows": [
+      {
+        "card": "wood_screws",
+        "spec": "wood_screws #8 x 70mm countersunk"
+      },
+      {
+        "card": "wood_screws",
+        "spec": "wood_screws #8 x 50.8mm countersunk"
+      },
+      {
+        "card": "timber",
+        "spec": "timber 2x4"
+      },
+      {
+        "card": "timber",
+        "spec": "timber 3/4in (23/32 CAT)"
+      }
+    ],
+    "follows_checks": {
+      "passed": [
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 70mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 70mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 70mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes pass the screw's shank: at least the makers' charts' shank hole for its gauge, at most that plus the project's clearance allowance and 0.396875mm",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the pilot holes are the makers' charts' pilot for the gauge, from the softwood's to the hardwood's, one under each clearance hole, on its axis",
+        "workbench: wood_screws #8 x 50.8mm countersunk: the clearance holes run through the carried piece to the holding piece, where the pilots start; the pilots reach at least 7 shank diameters into the holding piece, and the screw, its length less its run to the holding piece, reaches as far, its tip still inside",
+        "workbench: wood_screws #8 x 50.8mm countersunk: a countersunk head's clearance holes are countersunk from the seat: a cone of 82deg (a US flat head's) or 90deg (a metric head's), from the head's width to it plus the project's clearance allowance and 1mm, so the head sits flush; a pan head's seat is flat, with no cone",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 2x4: two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its nominal size, within 0.5mm",
+        "workbench: timber 3/4in (23/32 CAT): the panel's thickness, across its largest flat faces, is the sheet's actual thickness, within 0.5mm",
+        "workbench: timber 3/4in (23/32 CAT): the panel's thickness, across its largest flat faces, is the sheet's actual thickness, within 0.5mm"
+      ],
+      "failed": []
+    }
+  },
+  "test": {
+    "passed": true
+  },
+  "export": {
+    "passed": true,
+    "files": [
+      "/Users/danibytes/workspace/aicad/evals/runs/2026-10-06-cards/sessions/workbench-1/gates/export/workbench.step"
+    ]
+  },
+  "determinism": {
+    "passed": true,
+    "findings": 0
+  },
+  "passed": true,
+  "keeps": {},
+  "strict": null
+}

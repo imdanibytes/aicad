@@ -1,0 +1,14 @@
+# Gridfinity baseplates for a desk drawer, printed in PLA on a 220mm bed.
+[project]
+process = "fdm"
+material = "pla"
+
+[fdm]
+min_wall = "1.2mm"
+build_volume = ["220mm", "220mm", "250mm"]   # the user's 220mm bed; the height is assumed
+
+[fits]
+clearance = "0.3mm"
+
+[materials.silicone]   # the grip liner: a bought-in adhesive-backed silicone sheet (not printed)
+density = "1.15g/cm3"

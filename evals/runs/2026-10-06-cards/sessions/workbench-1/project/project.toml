@@ -1,0 +1,13 @@
+# A garage workbench: furniture, nothing printed. Each part names its own material.
+[project]
+process = "none"
+material = "pine"
+
+# woodwork: nothing prints undersize, so a hole is the screw's drill-chart size
+[fits]
+clearance = "0mm"
+
+# spruce-pine-fir, the 2x4s of a lumber yard: Wood Handbook table 5-3b, specific gravity about 0.42 to 0.43
+# (typical), so 0.43g/cm3 (the built-in "pine" is 0.5)
+[materials.spf]
+density = "0.43g/cm3"

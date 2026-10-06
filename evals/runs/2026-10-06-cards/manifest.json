@@ -1,0 +1,86 @@
+{
+  "manifest": 1,
+  "run": "2026-10-06-cards",
+  "sets": [
+    "m2e"
+  ],
+  "arm": "cards",
+  "attempts": 1,
+  "tasks": [
+    "gridfinity_baseplate",
+    "stepper_mount",
+    "vesa_adapter",
+    "workbench"
+  ],
+  "checkout": "/Users/danibytes/workspace/aicad/.worktrees/m2e-cards",
+  "commit": "39b9c28fbeada808d0e72249faba2fa97989fd0d",
+  "aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad/.worktrees/m2e-cards",
+    "aicad"
+  ],
+  "scoring_aicad": [
+    "uv",
+    "run",
+    "--project",
+    "/Users/danibytes/workspace/aicad",
+    "aicad"
+  ],
+  "strict_aicad": null,
+  "adapter": "claude-code",
+  "agent_model": "sonnet",
+  "scorer_model": "opus",
+  "created": "2026-10-06T18:46:47Z",
+  "sessions": [
+    {
+      "id": "gridfinity_baseplate-1",
+      "task": "m2e/gridfinity_baseplate",
+      "attempt": 1,
+      "state": "gated",
+      "second": false,
+      "blind": {},
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "stepper_mount-1",
+      "task": "m2e/stepper_mount",
+      "attempt": 1,
+      "state": "gated",
+      "second": false,
+      "blind": {},
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "vesa_adapter-1",
+      "task": "m2e/vesa_adapter",
+      "attempt": 1,
+      "state": "gated",
+      "second": false,
+      "blind": {},
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    },
+    {
+      "id": "workbench-1",
+      "task": "m2e/workbench",
+      "attempt": 1,
+      "state": "gated",
+      "second": false,
+      "blind": {},
+      "failure": null,
+      "gating": 1,
+      "scoring_round": 0,
+      "history": []
+    }
+  ]
+}

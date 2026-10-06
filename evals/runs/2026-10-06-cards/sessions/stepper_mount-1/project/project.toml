@@ -1,0 +1,18 @@
+# A printed bracket for a NEMA 17 stepper on a 2020 extrusion, printed flat.
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"
+
+# allowances: clearance() and fit(d, "clearance") add clearance
+[fits]
+clearance = "0.3mm"
+
+# the bought-in pieces' materials, for their masses
+[materials.stepper]  # a 40mm NEMA 17 weighs about 0.28kg: 42.3 x 42.3 x 40mm of 3.9g/cm3 (typical)
+density = "3.9g/cm3"
+
+[materials.rubber]  # GT2 belt, neoprene with glass cord (typical)
+density = "1.1g/cm3"

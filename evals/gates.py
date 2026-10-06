@@ -1,7 +1,8 @@
 """Gates (1e spec §4.1): the checks the harness re-runs itself on a session's project, with the session's own
 checkout, and never takes from the agent's report. `gates.json` (`"gates": 1`):
 
-    {"gates": 1, "build": {"passed", "errors", "deprecated", "checks", "failed_checks", "skills"},
+    {"gates": 1, "build": {"passed", "errors", "deprecated", "checks", "failed_checks", "skills", "follows",
+                           "follows_checks"},
      "test": {"passed"}, "export": {"passed", "files"}, "determinism": {"passed", "findings"},
      "passed": all four, "keeps": {"<id>": {"before", "after", "equal"}},
      "strict": null | {"checks", "tested", "never_fail", "rebuilds", "note"?}}
@@ -34,12 +35,45 @@ def _note(reply: dict | None, done: Completed | None = None) -> str:
     return "the reply has no diagnostics"
 
 
+FOLLOWS_RULE = "follows-rule"  # the code of a card rule's own check (M2e)
+
+
+def _tree_nodes(node):
+    if isinstance(node, dict):
+        yield node
+        for child in node.get("children") or ():
+            yield from _tree_nodes(child)
+
+
+def _follows(tree) -> list[dict]:
+    """Every `{"card", "spec"}` the tree's nodes follow (their `follows`, M2e), each once, in tree order; none for a
+    tree without (a checkout with no cards) or no tree at all."""
+    out = []
+    for node in _tree_nodes(tree):
+        for record in node.get("follows") or ():
+            if isinstance(record, dict):
+                row = {"card": record.get("card"), "spec": record.get("spec")}
+                if row not in out:
+                    out.append(row)
+    return out
+
+
+def _follows_checks(checks: list[dict]) -> dict:
+    """The card rules' checks (code `follows-rule`), `"<path>: <name>"` as the trace names a check."""
+    out = {"passed": [], "failed": []}
+    for c in checks:
+        if c.get("code") == FOLLOWS_RULE:
+            out["passed" if c.get("status") == "pass" else "failed"].append(f"{c.get('path')}: {c.get('name')}")
+    return out
+
+
 def build_gate(reply: dict | None, done: Completed | None = None) -> dict:
     """Passes with no unsuppressed error and no `deprecated` diagnostic; records the skills the build listed
-    (for the scorer's Check items) and the checks' count."""
+    (for the scorer's Check items), the checks' count, and (M2e) the cards the build's tree follows (`follows`)
+    and the card rules' checks, passed and failed (`follows_checks`), for the card measures."""
     if reply is None or "diagnostics" not in reply:
         return {"passed": False, "errors": 0, "deprecated": 0, "checks": 0, "failed_checks": 0, "skills": [],
-                "note": _note(reply, done)}
+                "follows": [], "follows_checks": {"passed": [], "failed": []}, "note": _note(reply, done)}
     diagnostics = reply["diagnostics"]
     errors = sum(1 for d in diagnostics if d.get("level") == "error" and d.get("suppressed_reason") is None)
     deprecated = sum(1 for d in diagnostics if d.get("code") == "deprecated")
@@ -49,7 +83,7 @@ def build_gate(reply: dict | None, done: Completed | None = None) -> dict:
               for s in reply.get("skills", [])]
     return {"passed": errors == 0 and deprecated == 0, "errors": errors, "deprecated": deprecated,
             "checks": len(checks), "failed_checks": sum(1 for c in checks if c.get("status") != "pass"),
-            "skills": skills}
+            "skills": skills, "follows": _follows(reply.get("tree")), "follows_checks": _follows_checks(checks)}
 
 
 def tests_gate(reply: dict | None, done: Completed | None = None) -> dict:

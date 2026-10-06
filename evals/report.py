@@ -297,7 +297,10 @@ def _failed_record(entry: SessionEntry, rd: Path, task_root: Path) -> dict:
             "must_haves": {"met": 0, "total": len(task.must_haves) + len(task.keeps), "fraction": 0.0},
             "check_items": None, "iterations": None, "regressions": None, "edits": None, "regression_rate": None,
             "cost": metrics.cost(entry, usage, allow_null=True), "calibration": None, "attribution": [],
-            "check_quality": None, "trace": None}
+            "check_quality": None, "trace": None,
+            # the card measures: the task's cards, and nothing measured (it followed none, fixed none)
+            "cards_applicable": list(task.cards), "cards_followed": None, "follows_failed_last": None,
+            "follows_failed_seen": None, "follows_fixed": None}
 
 
 def _scored_record(entry: SessionEntry, rd: Path, task_root: Path, table: dict) -> dict:
@@ -482,11 +485,75 @@ def arm_task_note(arm_tasks: set[str], base_sessions: list[dict]) -> str | None:
             f"and adds {', '.join(sorted(arm_tasks - set(worst))) or 'none'}")
 
 
+# -- the cards (M2e spec §7.4) ----------------------------------------------------------------------------
+
+def _must_pool(rows: list[dict]) -> dict:
+    met, total = sum(s["must_haves"]["met"] for s in rows), sum(s["must_haves"]["total"] for s in rows)
+    return {"sessions": len(rows), "met": met, "total": total, "fraction": met / total if total else None}
+
+
+def card_figures(sessions: list[dict]) -> dict:
+    """The card figures of a run's scored and failed sessions (M2e spec §7.4), from the per-session card measures
+    (`metrics.card_measures`). A session is on a carded task when its `cards_applicable` is not empty.
+    `carded` and `uncarded`: the must-haves met pooled over each kind's sessions. `follow`: of the sessions on a
+    carded task, those whose final build follows at least one of the task's cards (a failed session follows none).
+    `fix`: the card-rule failures seen in the traces that pass in the final build, over all those seen. A rate with
+    nothing under it is None. A record without the card keys (a results.json from before them) reads as an
+    uncarded session that saw nothing, so a baseline never fails here."""
+    rows = _counted(sessions)
+    carded = [s for s in rows if s.get("cards_applicable")]
+    uncarded = [s for s in rows if not s.get("cards_applicable")]
+    followed = sum(1 for s in carded if set(s.get("cards_followed") or ()) & set(s["cards_applicable"]))
+    seen = sum(len(s.get("follows_failed_seen") or ()) for s in rows)
+    fixed = sum(len(s.get("follows_fixed") or ()) for s in rows)
+    return {"carded": _must_pool(carded), "uncarded": _must_pool(uncarded),
+            "follow": {"followed": followed, "sessions": len(carded),
+                       "rate": followed / len(carded) if carded else None},
+            "fix": {"fixed": fixed, "seen": seen, "rate": fixed / seen if seen else None}}
+
+
+def _carded(figures: dict) -> bool:
+    return bool(figures["carded"]["sessions"])
+
+
+def _pool_text(pool: dict) -> str:
+    if not pool["sessions"]:
+        return "n/a (no session)"
+    return f"{_pct(pool['fraction'])} ({pool['met']} of {pool['total']}, {_plural(pool['sessions'], 'session')})"
+
+
+def card_lines(arm_run: str, base_run: str, cards: dict) -> list[str]:
+    """The report's lines for the spec §7.4 figures, arm then baseline; none when neither side has a session on a
+    carded task (a 1e run: nothing to say)."""
+    arm_, base_ = cards["arm"], cards["base"]
+    if not (_carded(arm_) or _carded(base_)):
+        return []
+
+    def follow(f: dict) -> str:
+        if not f["sessions"]:
+            return "n/a (no session on a carded task)"
+        return f"{f['followed']} of {f['sessions']} ({_pct(f['rate'])})"
+
+    def fix(f: dict) -> str:
+        return f"{f['fixed']} of {f['seen']} ({_pct(f['rate'])})" if f["seen"] else "n/a (none seen)"
+
+    return ["", "### Cards", "",
+            "M2e spec §7.4, on the arm's tasks; a task is carded when its `task.toml` names the cards that apply.", "",
+            f"- Must-haves met on carded tasks against uncarded: {arm_run} {_pool_text(arm_['carded'])} against "
+            f"{_pool_text(arm_['uncarded'])}; {base_run} {_pool_text(base_['carded'])} against "
+            f"{_pool_text(base_['uncarded'])}.",
+            f"- Follow rate (sessions on a carded task whose final build follows at least one of its cards): "
+            f"{arm_run} {follow(arm_['follow'])}; {base_run} {follow(base_['follow'])}.",
+            f"- Fix rate (`follows-rule` failures seen in the trace that pass in the final build): {arm_run} "
+            f"{fix(arm_['fix'])}; {base_run} {fix(base_['fix'])}."]
+
+
 # -- an arm against the baseline --------------------------------------------------------------------------
 
 def compare(results: dict, against: dict) -> dict:
     """An arm run's results against the baseline's, on the arm's own tasks: the tasks, both `ArmStats`, the
-    `Adoption`, the noise for each difference, and the `warnings` and `notes` the report must say. `against`
+    `Adoption`, the noise for each difference, the card figures of each side (`card_figures`), and the `warnings`
+    and `notes` the report must say. `against`
     must be a run of the baseline arm, as `select_worst` and `freeze` require."""
     if against["arm"] != "baseline":
         raise HarnessError(f"{results['run']} against {against['run']}: {against['run']} is not a baseline run "
@@ -527,6 +594,7 @@ def compare(results: dict, against: dict) -> dict:
     reasons = [w.removeprefix("WARNING: ") for w in warnings]
     return {"tasks": sorted(tasks), "arm_stats": arm, "base_stats": base, "decision": adopt(arm, base),
             "noise": noise_for(arm_sessions, base_sessions, arm_run=results["run"], base_run=against["run"]),
+            "cards": {"arm": card_figures(arm_sessions), "base": card_figures(base_sessions)},
             "warnings": warnings, "notes": notes,
             # a result that rests on a baseline that is not final or not trusted is provisional: it never ships
             "provisional": bool(warnings), "provisional_reason": "; ".join(reasons) or None}
@@ -551,7 +619,7 @@ def adoption_record(results: dict, against: dict, *, found: dict | None = None) 
             "arm_stats": dataclasses.asdict(found["arm_stats"]),
             "base_stats": dataclasses.asdict(found["base_stats"]),
             "decision": decision, "provisional": found["provisional"],
-            "provisional_reason": found["provisional_reason"], "noise": found["noise"],
+            "provisional_reason": found["provisional_reason"], "noise": found["noise"], "cards": found["cards"],
             "agreement": {"baseline": against["agreement"]["passes"], "arm": results["agreement"]["passes"]},
             "warnings": found["warnings"], "notes": found["notes"]}
 
@@ -640,7 +708,7 @@ def _against_lines(results: dict, against: dict, found: dict) -> list[str]:
             "The rule (spec §7.3): successes up by at least 2, or must-haves met up by at least 10 points with no "
             "drop in successes; and mean tokens per session up by no more than 50%.", "",
             "Each difference, and which side of the noise it is on:"]
-    return out + noise_sentences(found["noise"])
+    return out + noise_sentences(found["noise"]) + card_lines(results["run"], against["run"], found["cards"])
 
 
 def report_text(results: dict, against: dict | None = None, *, found: dict | None = None) -> str:

@@ -12,8 +12,9 @@ import pytest
 from evals import __main__ as cli
 from evals import model, report, tasks
 from evals.model import HarnessError, Manifest
-from evals.report import (Adoption, ArmStats, adopt, arm_stats, arm_task_note, bootstrap_interval, fisher_exact,
-                          freeze, headline, noise_for, report_text, results_for, select_worst, stack, worst_tasks)
+from evals.report import (Adoption, ArmStats, adopt, arm_stats, arm_task_note, bootstrap_interval, card_figures,
+                          fisher_exact, freeze, headline, noise_for, report_text, results_for, select_worst, stack,
+                          worst_tasks)
 
 from .conftest import TASK_ROOT
 
@@ -738,6 +739,89 @@ def test_a_note_says_when_the_arms_tasks_are_not_the_baselines_worst():
     assert arm_task_note({"held-out/a", "held-out/b"}, sessions) is None
     note = arm_task_note({"held-out/a", "held-out/c"}, sessions)
     assert "held-out/c" in note and "held-out/b" in note and "worst" in note
+
+
+# -- the cards (M2e spec §7.4) ----------------------------------------------------------------------------
+
+def carded(s, cards=("vesa",), followed=(), seen=(), fixed=()):
+    """`s` with the card measures `metrics` gives it (M2e Task 12)."""
+    return {**s, "cards_applicable": list(cards), "cards_followed": list(followed), "follows_failed_last": [],
+            "follows_failed_seen": list(seen), "follows_fixed": list(fixed)}
+
+
+def test_card_figures_split_the_must_haves_by_carded_tasks_and_count_follows_and_fixes():
+    sessions = [carded(session("m2e/arm", 4, 5), followed=["vesa"], seen=["a", "b", "c"], fixed=["a", "b"]),
+                carded(session("m2e/arm", 2, 5), followed=["timber"]),  # followed a card, not one that applies
+                carded(session("m2e/bay", 0, 4, state="failed"), cards=["cells"]) | {"cards_followed": None,
+                                                                                    "follows_failed_seen": None,
+                                                                                    "follows_fixed": None},
+                carded(session("m2e/hook", 3, 4), cards=(), seen=["d"]),
+                carded(session("m2e/hook", 1, 4, state="ran"), cards=())]  # unscored: in no figure
+    assert card_figures(sessions) == {
+        "carded": {"sessions": 3, "met": 6, "total": 14, "fraction": 6 / 14},
+        "uncarded": {"sessions": 1, "met": 3, "total": 4, "fraction": 0.75},
+        "follow": {"followed": 1, "sessions": 3, "rate": 1 / 3},  # a failed session followed nothing
+        "fix": {"fixed": 2, "seen": 4, "rate": 0.5}}
+
+
+def test_card_figures_of_a_baseline_without_cards_read_zero_or_none():
+    # a checkout with no cards, or a results.json from before M2e Task 12 (no card keys at all)
+    old = [session("held-out/plate", 2, 3), session("held-out/plate", 3, 3)]
+    assert card_figures(old) == {
+        "carded": {"sessions": 0, "met": 0, "total": 0, "fraction": None},
+        "uncarded": {"sessions": 2, "met": 5, "total": 6, "fraction": 5 / 6},
+        "follow": {"followed": 0, "sessions": 0, "rate": None}, "fix": {"fixed": 0, "seen": 0, "rate": None}}
+    base = [carded(session("m2e/arm", 2, 5)), carded(session("m2e/arm", 1, 5))]
+    figures = card_figures(base)
+    assert figures["follow"] == {"followed": 0, "sessions": 2, "rate": 0.0}
+    assert figures["fix"] == {"fixed": 0, "seen": 0, "rate": None}
+
+
+def make_plate_carded(arm_results, base_results):
+    """The fixture runs with `held-out/plate` carded: the arm's plate-1 follows vesa and fixed two of three rule
+    failures, its plate-2 followed nothing and fixed none of one; the baseline's checkout has no cards."""
+    for res, rows in ((arm_results, {"plate-1": dict(followed=["vesa"], seen=["a", "b", "c"], fixed=["a", "b"]),
+                                     "plate-2": dict(seen=["d"])}),
+                      (base_results, {"plate-1": {}, "plate-2": {}})):
+        res["sessions"] = [carded(s, **rows[s["session"]]) if s["task"] == PLATE else carded(s, cards=())
+                           for s in res["sessions"]]
+
+
+def test_the_arm_report_gives_the_card_lines_for_the_arm_and_the_baseline():
+    arm_results, base = results(REVIEW), results(BASELINE)
+    make_plate_carded(arm_results, base)
+    text = report_text(arm_results, against=base)
+    section = text.split("### Cards", 1)[1]
+    # the arm: plate 3+3 of 3+3 over 2 sessions, plate_wider 4 of 4 over 1; the baseline: plate 3+1 of 6, plate_wider
+    # 4+0 of 8 (its failed session met none)
+    assert (f"- Must-haves met on carded tasks against uncarded: {REVIEW} 100% (6 of 6, 2 sessions) against 100% "
+            f"(4 of 4, 1 session); {BASELINE} 67% (4 of 6, 2 sessions) against 50% (4 of 8, 2 sessions).") in section
+    assert f"{REVIEW} 1 of 2 (50%); {BASELINE} 0 of 2 (0%)." in next(
+        line for line in section.splitlines() if line.startswith("- Follow rate"))
+    assert f"{REVIEW} 2 of 4 (50%); {BASELINE} n/a (none seen)." in next(
+        line for line in section.splitlines() if line.startswith("- Fix rate"))
+    assert text.index("- Tokens per session:") < text.index("### Cards")
+
+
+def test_the_adoption_record_keeps_the_card_figures():
+    arm_results, base = results(REVIEW), results(BASELINE)
+    make_plate_carded(arm_results, base)
+    record = report.adoption_record(arm_results, base)
+    assert record["cards"]["arm"]["fix"] == {"fixed": 2, "seen": 4, "rate": 0.5}
+    assert record["cards"]["base"]["follow"] == {"followed": 0, "sessions": 2, "rate": 0.0}
+    json.dumps(record, allow_nan=False)
+
+
+def test_with_no_carded_task_the_arm_report_has_no_card_lines():
+    text = report_text(results(REVIEW), against=results(BASELINE))
+    assert "### Cards" not in text and "Follow rate" not in text
+
+
+def test_a_failed_session_carries_its_tasks_cards_and_no_measures():
+    failed = {s["session"]: s for s in results(BASELINE)["sessions"]}["plate_wider-2"]
+    assert failed["cards_applicable"] == []  # the fixture task names none
+    assert failed["cards_followed"] is failed["follows_fixed"] is failed["follows_failed_seen"] is None
+    assert failed["follows_failed_last"] is None
 
 
 # -- freeze -----------------------------------------------------------------------------------------------

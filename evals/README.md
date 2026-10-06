@@ -65,7 +65,7 @@ cards = []                    # optional, default []; the standards cards that a
 
 ### A run
 
-`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`, `web`):
+`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`, `web`, `cards`):
 
 ```
 manifest.json                      what was meant to run, and each session's state
@@ -113,7 +113,7 @@ Every command exits 1 on a refusal, with the message on stderr.
 
 ### The brief
 
-`evals/briefs/base.md` is the practice agents' brief: who they are (an outsider who knows aicad only from its public documentation), where their project and report go, the public sources they may use and the places they may not read (`src/`, `tests/`, `docs/`, `evals/`, `.superpowers/`, other sessions, the git history), the CLI table for the MCP resources, the project and how to run every command through their own `bin/aicad`, what "done" means, the process rules, the workflow, and the report format. It holds placeholders (`{{session}}`, `{{project}}`, `{{task}}`, `{{aicad}}`, `{{checkout}}`, `{{quiet}}`, `{{main}}`, `{{web}}`) filled by `prepare`; one left over is an error. An arm adds a `## Before you finish` section from `evals/briefs/arms/<arm>.md` (`combined` joins `review`, `strict`, `reviewer` in that order); the baseline and the pilot add nothing. The `web` arm is a condition, not a feature: it adds no `Before you finish` section but one more source, `evals/briefs/arms/web.md` (WebSearch and WebFetch for standards, datasheets and conventions, each value's page cited beside it), at `{{web}}`, the end of the list of sources; `{{web}}` is empty for every other arm, so their briefs are unchanged. Its runs are judged with `report --against` like an arm's, and nothing ships from them.
+`evals/briefs/base.md` is the practice agents' brief: who they are (an outsider who knows aicad only from its public documentation), where their project and report go, the public sources they may use and the places they may not read (`src/`, `tests/`, `docs/`, `evals/`, `.superpowers/`, other sessions, the git history), the CLI table for the MCP resources, the project and how to run every command through their own `bin/aicad`, what "done" means, the process rules, the workflow, and the report format. It holds placeholders (`{{session}}`, `{{project}}`, `{{task}}`, `{{aicad}}`, `{{checkout}}`, `{{quiet}}`, `{{main}}`, `{{web}}`) filled by `prepare`; one left over is an error. An arm adds a `## Before you finish` section from `evals/briefs/arms/<arm>.md` (`combined` joins `review`, `strict`, `reviewer` in that order); the baseline and the pilot add nothing. The `web` arm is a condition, not a feature: it adds no `Before you finish` section but one more source, `evals/briefs/arms/web.md` (WebSearch and WebFetch for standards, datasheets and conventions, each value's page cited beside it), at `{{web}}`, the end of the list of sources; `{{web}}` is empty for every other arm, so their briefs are unchanged. Its runs are judged with `report --against` like an arm's, and nothing ships from them. The `cards` arm (M2e) changes no brief either: its brief is the baseline's, and its difference is the checkout, one with the spec cards (`aicad.cards`, `self.follows()`), planned with `--checkout` against M2e's worktree as any arm is; the baseline's checkout has no cards. It is judged on the `m2e` set with `report --against` that set's baseline.
 
 ### The gates
 
@@ -121,7 +121,7 @@ Each is re-run by the harness with the session's checkout, never taken from the 
 
 | Gate | Command | Passes when |
 |---|---|---|
-| `build` | `aicad build <main> --root P --json --timeout 600` | no unsuppressed error and no `deprecated` diagnostic. Also records the check count and `skills` (each skill the build listed, with its Check items), for the scorer. |
+| `build` | `aicad build <main> --root P --json --timeout 600` | no unsuppressed error and no `deprecated` diagnostic. Also records the check count and `skills` (each skill the build listed, with its Check items), for the scorer, and for the card measures (M2e) `follows` (each `{card, spec}` the reply's tree follows, once, in tree order; empty on a checkout with no cards) and `follows_checks` (`passed` and `failed`: the checks with code `follows-rule`, named `"<part path>: <check name>"` as in the trace). |
 | `test` | `aicad test P --json --timeout 600` | `ok`. |
 | `export` | `aicad export <main> --format step --root P --out <session>/gates/export --json --timeout 600` | no `error`, and every file it lists exists. |
 | `determinism` | `aicad test P --determinism --json --timeout 600` | `ok` and no determinism finding. |
@@ -199,6 +199,11 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 | `attribution` | For each final item that is no: `class`, `gap`, and `signal`: `none` (nothing in the trace pointed at it: a feedback gap), `ignored` (something pointed at it and it was not fixed) or `acted` (an edit came after the first pointing call and no code, check or warning signal still points in the final stateful call), the `pointers` (calls), and `skill_read`. |
 | `check_quality` | From `gates.json`'s `strict` (Task 9): `checks`, `tested`, `never_fail`, `share`; null until measured. A measurement that got no test reply also has `failed`, its note; a task's pooled figure leaves it out and counts it in `failed`. |
 | `trace` | The calls read and the lines that were not records (`evals.trace.read_trace`). |
+| `cards_applicable` | The task's `task.toml` `cards` (M2e): the cards that apply; `[]` for an uncarded task. |
+| `cards_followed` | The cards the final gated build's tree follows (`gates.json`'s `build.follows`), sorted. |
+| `follows_failed_last` | The card rules (checks with code `follows-rule`) failing in the final gated build (`build.follows_checks`). |
+| `follows_failed_seen` | The card rules seen failing in the trace's `build` and `test` records (a failed check whose `checks.codes` entry is `follows-rule`), each once, in the order first seen. |
+| `follows_fixed` | Those seen failing that pass in the final gated build (not those whose rule is gone from it). A card rule is named by its check name alone, `"<spec>: <rule>"`, not its part path, so a rule that failed in a part built alone is the same rule in its assembly. A baseline's checkout has no cards, so all but `cards_applicable` are empty; a failed session has them null (it followed and fixed nothing). |
 
 **What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
 
@@ -215,6 +220,8 @@ Both thresholds are compared exactly (70 of 100 against 60 of 100 is 10 points; 
 **The worst tasks** (Decision 18): per task, the must-haves met over the total, pooled over its attempts, ascending (a failed session meets none); ties go to modification tasks, then to fewer successes, then to the key. Dev tasks are never candidates. Since Decision 37 the arms do not run on the worst tasks but on the fresh set, so on a fresh baseline the worst six are the fresh set's six.
 
 **Noise** (Decision 19). Successes: Fisher's exact test, two-sided; inside the noise at p >= 0.05. Per-session must-have share and tokens: a 90% bootstrap interval of the difference (2000 resamples of sessions, seeded `"<arm run>:<baseline run>:<metric>"`); inside the noise when it holds 0. The report says for each difference which side it is on, and notes when the arm and baseline session counts differ or the arm's tasks are not the baseline's worst. A report with no baseline says how far the run alone could be off by chance, and compares nothing.
+
+**The cards** (M2e spec §7.4; `evals.report.card_figures`). `report --against` adds a `### Cards` section, arm then baseline on the arm's tasks, computed from the per-session card measures over the scored and failed sessions: the must-haves met (pooled) on carded tasks (a non-empty `cards_applicable`) against uncarded ones; the follow rate, the sessions on a carded task whose final build follows at least one of its cards (a failed session follows none); and the fix rate, `follows_fixed` over `follows_failed_seen`, summed over the sessions. A rate with nothing under it reads n/a, so the baseline, whose checkout has no cards, reads 0 followed and n/a fixed rather than failing. `adoption.json` keeps the same figures under `cards`. The section is left out when neither side has a session on a carded task; the figures change nothing in the adoption rule.
 
 **The bar** (`freeze`): `evals/bars/NAME.json`, `{"bar": 1, "name", "run", "commit", "tasks": {key: {sessions, successes, must_met, must_total}}, "headline"}`: the baseline's tasks and scores, which M3a's breaking change must not regress. The modification tasks are a cheaper smoke subset, runnable alone (`plan --set modification`).
 
@@ -262,7 +269,7 @@ One record is one line, compact JSON, with exactly these keys in this order, and
  "target": "parts/plate.py", "root": "/abs/plate", "overrides": {"width": "35mm"},
  "ok": true, "exit": 0, "error": null,
  "diagnostics": [{"code": "thin-wall", "level": "warning", "path": "plate", "allowed": false}],
- "checks": {"passed": ["plate: width at least 30mm"], "failed": []},
+ "checks": {"passed": ["plate: width at least 30mm"], "failed": [], "codes": {}},
  "skills": ["designing-an-object", "designing-for-fdm"],
  "source_hash": "sha256:9f2c...", "duration_ms": 812}
 ```
@@ -280,7 +287,7 @@ One record is one line, compact JSON, with exactly these keys in this order, and
 | `exit` | The CLI's exit code. An MCP record carries the code the CLI gives for that reply, so one call reads the same on both surfaces; a crash is 1 on MCP and the crash's status on the CLI. |
 | `error` | The action's error code, or null. |
 | `diagnostics` | Every diagnostic of the reply (for `test`, of every part file, plus the determinism findings): `code`, `level`, `path`, and `allowed` (an `allow()` covered it). |
-| `checks` | `passed` and `failed`, each check named `"<part path>: <check name>"`. |
+| `checks` | `passed` and `failed`, each check named `"<part path>: <check name>"`, and `codes`: each check that carries a code (a card rule's `follows-rule`, M2e Task 12; the error's code for a check that failed on one) mapped to it, `{}` with none. A record from before it has no `codes`; a reader takes it as `{}`. |
 | `skills` | The skills the build listed, in order, once each. |
 | `source_hash` | `sha256:` over `project.toml` and `parts/*.py` under the project root (each file's root-relative path and bytes, in name order), so an edit between two calls shows. Null without a root. |
 | `duration_ms` | How long the call took, in milliseconds. |

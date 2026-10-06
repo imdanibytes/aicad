@@ -1,5 +1,6 @@
 """The per-session metrics (1e spec §5): success, iterations, regressions, cost, self-score calibration, signal
-attribution and check quality, from a session's trace, verdicts, report, usage and gates.
+attribution and check quality, and the card measures (M2e spec §7.4), from a session's trace, verdicts, report,
+usage and gates.
 
 Only a session whose manifest state is `scored` is measured here; a `failed` one is an unsuccessful session
 that no step reads (`evals.report` builds its record). The trace's records are read as `evals.trace` keeps
@@ -242,6 +243,47 @@ def check_quality(gates: dict) -> dict | None:
     return out
 
 
+# -- the cards (M2e Task 12) ------------------------------------------------------------------------------
+
+FOLLOWS_RULE = "follows-rule"  # the code of a card rule's own check (M2e)
+_SEES_RULES = ("build", "test")  # the records whose card-rule failures count as seen
+
+
+def follows_failures(records: list[dict]) -> list[str]:
+    """The card rules seen failing in the trace: the names of the failed checks of `build` and `test` records whose
+    code (`checks.codes`, since M2e Task 12) is `follows-rule`, each once, in the order first seen. A check is named
+    by its name alone (`"<spec>: <rule>"`), not its part path, so a rule that failed in a part built alone is the
+    same rule in the assembly it sits in. A trace from a checkout with no cards has none."""
+    seen: dict[str, None] = {}
+    for record in records:
+        if record.get("command") not in _SEES_RULES:
+            continue
+        checks = record.get("checks") or {}
+        codes = checks.get("codes") or {}
+        for entry in checks.get("failed", ()):
+            if codes.get(entry) == FOLLOWS_RULE:
+                seen.setdefault(_check_name(entry), None)
+    return list(seen)
+
+
+def card_measures(task: Task, gates: dict, records: list[dict]) -> dict:
+    """The card measures of a session (M2e spec §7.4): `cards_applicable`, the task's `cards`; `cards_followed`,
+    the cards the final gated build's tree follows (`gates.json`'s `build.follows`), sorted; `follows_failed_last`,
+    the card rules failing in that build (`build.follows_checks`); `follows_failed_seen`, those seen failing in the
+    trace (`follows_failures`); and `follows_fixed`, the ones seen that pass in the final build. Rules are named as
+    in `follows_failures`. A baseline's checkout has no cards: everything but `cards_applicable` is empty, as it is
+    for a `gates.json` from before these keys."""
+    build = gates.get("build") or {}
+    followed = sorted({f["card"] for f in build.get("follows") or () if isinstance(f, dict) and f.get("card")})
+    final = build.get("follows_checks") or {}
+    failed_last = list(dict.fromkeys(_check_name(e) for e in final.get("failed", ())))
+    passed_last = {_check_name(e) for e in final.get("passed", ())}
+    seen = follows_failures(records)
+    return {"cards_applicable": list(task.cards), "cards_followed": followed, "follows_failed_last": failed_last,
+            "follows_failed_seen": seen,
+            "follows_fixed": [n for n in seen if n in passed_last and n not in failed_last]}
+
+
 # -- a session --------------------------------------------------------------------------------------------
 
 def _fraction(part: int, whole: int) -> float | None:
@@ -288,4 +330,5 @@ def session_metrics(entry: SessionEntry, task: Task, gates: dict, final: dict[st
         "attribution": attribution(final, records, task, table),
         "check_quality": check_quality(gates),
         "trace": {"calls": len(records), "bad_lines": bad_lines},
+        **card_measures(task, gates, records),
     }

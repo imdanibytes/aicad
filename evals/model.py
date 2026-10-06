@@ -19,7 +19,8 @@ STATES = ("planned", "prepared", "ran", "gated", "scored")
 # and its cause is in the manifest (`SessionEntry.failure`) and its `usage.json`.
 FAILED = "failed"
 ALL_STATES = STATES + (FAILED,)
-ARMS = ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web")
+# `cards` (M2e): the baseline's brief, run on a checkout that has the spec cards; the baseline's checkout has none
+ARMS = ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web", "cards")
 MANIFEST_FORMAT = 1
 
 

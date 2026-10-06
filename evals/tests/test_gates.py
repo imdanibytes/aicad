@@ -45,6 +45,7 @@ def test_all_four_gates_pass_on_a_finished_project(finished):
     assert list(result) == ["gates", "build", "test", "export", "determinism", "passed", "keeps", "strict"]
     build = result["build"]
     assert (build["passed"], build["errors"], build["deprecated"], build["checks"]) == (True, 0, 0, 1)
+    assert build["follows"] == [] and build["follows_checks"] == {"passed": [], "failed": []}  # no card here
     assert result["test"] == {"passed": True}
     assert result["determinism"]["passed"] is True
     assert result["export"]["passed"] is True
@@ -97,6 +98,36 @@ def test_a_failed_check_is_counted_and_a_deprecated_diagnostic_fails_the_build()
                                      "checks": [], "skills": []})
     assert only_allowed["passed"] is True
     assert gates.build_gate(None)["passed"] is False
+
+
+def _rule(name, status, path="bracket", code="follows-rule"):
+    return {"name": name, "status": status, "path": path, "code": code}
+
+
+def test_the_build_gate_records_the_cards_the_tree_follows_and_the_card_rules_checks():
+    tree = {"name": "kit", "follows": [{"card": "vesa", "spec": "vesa MIS-D 100", "roles": {}, "source": "k.py:9"}],
+            "children": [{"name": "bracket", "children": [], "follows": [
+                {"card": "vesa", "spec": "vesa MIS-D 100", "roles": {}, "source": "b.py:7"},
+                {"card": "wood_screws", "spec": "wood_screws No. 8", "roles": {}, "source": "b.py:8"}]},
+                {"name": "plain", "children": []}]}
+    build = gates.build_gate({"diagnostics": [], "skills": [], "tree": tree, "checks": [
+        _rule("vesa MIS-D 100: holes on a 100mm square", "pass"),
+        _rule("vesa MIS-D 100: holes clear an M4 screw", "fail"),
+        _rule("vesa MIS-D 100: screw reach", "fail", code="not-measurable"),  # a rule that raised: not a rule's own
+        {"name": "width at least 30mm", "status": "fail", "path": "bracket", "code": None}]})
+    # each card and spec once, in tree order (the root first)
+    assert build["follows"] == [{"card": "vesa", "spec": "vesa MIS-D 100"},
+                                {"card": "wood_screws", "spec": "wood_screws No. 8"}]
+    assert build["follows_checks"] == {"passed": ["bracket: vesa MIS-D 100: holes on a 100mm square"],
+                                       "failed": ["bracket: vesa MIS-D 100: holes clear an M4 screw"]}
+    assert build["checks"] == 4 and build["failed_checks"] == 3  # the counts are unchanged
+
+
+def test_a_build_with_no_tree_or_no_reply_follows_nothing():
+    for reply in ({"diagnostics": [], "checks": [], "skills": []}, {"diagnostics": [], "checks": [], "skills": [],
+                                                                     "tree": None}, None):
+        build = gates.build_gate(reply)
+        assert build["follows"] == [] and build["follows_checks"] == {"passed": [], "failed": []}
 
 
 def test_a_determinism_finding_fails_that_gate():

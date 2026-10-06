@@ -1,5 +1,6 @@
 """The per-session metrics (`evals.metrics`): iterations, regressions, calibration, attribution, check quality
 and the whole session record. Records are made by hand, and each test says its expected numbers."""
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -7,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from evals import metrics, scoring
-from evals.metrics import (SIGNALS, STATEFUL, attribution, calibration, check_quality, iterations, load_signals,
-                           regressions, session_metrics, signals_for)
+from evals.metrics import (SIGNALS, STATEFUL, attribution, calibration, card_measures, check_quality, iterations,
+                           load_signals, regressions, session_metrics, signals_for)
 from evals.model import HarnessError, Manifest
 from evals.tasks import Signal, find_task
 from evals.trace import read_trace
@@ -20,10 +21,13 @@ REPO = Path(__file__).resolve().parents[2]
 A, B, C = "sha256:a", "sha256:b", "sha256:c"
 
 
-def rec(command="build", target="parts/p.py", digest=A, *, ok=True, passed=(), failed=(), diags=(), skills=()):
-    """A trace record with the keys the metrics read. `diags` are `(code, level)` or `(code, level, allowed)`."""
+def rec(command="build", target="parts/p.py", digest=A, *, ok=True, passed=(), failed=(), diags=(), skills=(),
+        codes=None):
+    """A trace record with the keys the metrics read. `diags` are `(code, level)` or `(code, level, allowed)`.
+    `codes` (a check entry -> its code) is left out unless given, as in a trace from before M2e Task 12."""
+    checks = {"passed": list(passed), "failed": list(failed)} | ({"codes": dict(codes)} if codes is not None else {})
     return {"trace": 1, "command": command, "target": target, "ok": ok, "source_hash": digest,
-            "checks": {"passed": list(passed), "failed": list(failed)}, "skills": list(skills),
+            "checks": checks, "skills": list(skills),
             "diagnostics": [{"code": d[0], "level": d[1], "path": "P", "allowed": d[2] if len(d) > 2 else False}
                             for d in diags]}
 
@@ -411,11 +415,87 @@ def test_a_malformed_strict_block_is_refused():
             check_quality({"strict": strict})
 
 
+# -- the card measures (M2e Task 12) ----------------------------------------------------------------------
+
+RULE = "follows-rule"
+HOLES = "vesa MIS-D 100: holes on a 100mm square"
+CLEAR = "vesa MIS-D 100: holes clear an M4 screw"
+REACH = "vesa MIS-D 100: screws reach 6mm"
+PITCH = "nema_motor NEMA 17: bolt circle 31mm"
+
+
+def failing(*names, path="bracket", command="build", digest=A, code=RULE):
+    """A record in which each of `names` fails with `code` (a card rule's own failure by default)."""
+    entries = [f"{path}: {n}" for n in names]
+    return rec(command, digest=digest, failed=entries, codes={e: code for e in entries})
+
+
+def gates_with(follows=(), passed=(), failed=(), path="bracket"):
+    """`gates.json` as `gate` writes it since M2e Task 12: the cards the final build's tree follows, and its card
+    rules' checks."""
+    return {"build": {"passed": True, "follows": [{"card": c, "spec": f"{c} spec"} for c in follows],
+                      "follows_checks": {"passed": [f"{path}: {n}" for n in passed],
+                                         "failed": [f"{path}: {n}" for n in failed]}}}
+
+
+@pytest.fixture
+def carded(plate):
+    return dataclasses.replace(plate, cards=("vesa", "wood_screws"))
+
+
+def test_the_card_measures_of_a_session_that_followed_a_card_and_fixed_one_rule(carded):
+    records = [failing(HOLES, CLEAR), failing(CLEAR, digest=B), rec(digest=C, passed=[f"bracket: {HOLES}"],
+                                                                    codes={f"bracket: {HOLES}": RULE})]
+    out = card_measures(carded, gates_with(["vesa"], passed=[HOLES], failed=[CLEAR]), records)
+    assert out == {"cards_applicable": ["vesa", "wood_screws"], "cards_followed": ["vesa"],
+                   "follows_failed_last": [CLEAR], "follows_failed_seen": [HOLES, CLEAR], "follows_fixed": [HOLES]}
+
+
+def test_a_failure_whose_rule_is_gone_from_the_final_build_is_not_fixed(carded):
+    # the agent dropped the follows(): the rule is neither failing nor passing at the end
+    out = card_measures(carded, gates_with([]), [failing(HOLES)])
+    assert out["follows_failed_seen"] == [HOLES] and out["follows_fixed"] == [] and out["follows_failed_last"] == []
+    assert out["cards_followed"] == []
+
+
+def test_only_a_card_rules_own_failure_in_a_build_or_test_record_is_seen(carded):
+    records = [failing(HOLES, code="not-measurable"),  # a rule that raised: not a follows-rule failure
+               rec(failed=["bracket: width at least 30mm"], codes={}),  # an ordinary check
+               failing(CLEAR, command="measure"),  # not a build or a test
+               failing(REACH, command="test", path="kit.bracket")]  # a test record counts
+    out = card_measures(carded, gates_with(["vesa"], passed=[HOLES, CLEAR, REACH]), records)
+    assert out["follows_failed_seen"] == [REACH] and out["follows_fixed"] == [REACH]
+
+
+def test_a_check_is_identified_by_its_name_whatever_part_path_it_was_built_under(carded):
+    # failed when the bracket was built alone, passes in the final build of the kit it sits in; seen once
+    records = [failing(HOLES, path="bracket"), failing(HOLES, path="kit.bracket", digest=B)]
+    out = card_measures(carded, gates_with(["vesa"], passed=[HOLES], path="kit.bracket"), records)
+    assert out["follows_failed_seen"] == [HOLES] and out["follows_fixed"] == [HOLES]
+
+
+def test_cards_followed_are_every_card_the_tree_follows_each_once_sorted(carded):
+    gates = gates_with(["vesa", "nema_motor"])
+    gates["build"]["follows"].append({"card": "vesa", "spec": "vesa MIS-D 75"})
+    assert card_measures(carded, gates, [])["cards_followed"] == ["nema_motor", "vesa"]
+
+
+def test_a_baselines_session_has_no_card_measures_and_does_not_fail(plate, carded):
+    # a checkout without cards: its trace has no codes and its gates.json (or an older one) no follows
+    records = [rec(failed=["bracket: width"]), rec(digest=B)]
+    for gates in ({"build": {"passed": True}}, {"build": {"passed": False, "note": "no JSON reply"}}, {}):
+        out = card_measures(carded, gates, records)
+        assert out == {"cards_applicable": ["vesa", "wood_screws"], "cards_followed": [], "follows_failed_last": [],
+                       "follows_failed_seen": [], "follows_fixed": []}
+    assert card_measures(plate, {}, [])["cards_applicable"] == []  # an uncarded task
+
+
 # -- a whole session --------------------------------------------------------------------------------------
 
 EXAMPLE_KEYS = {"session", "task", "set", "attempt", "gates", "success", "must_haves", "check_items", "iterations",
                 "regressions", "edits", "regression_rate", "cost", "calibration", "attribution", "check_quality",
-                "trace"}
+                "trace", "cards_applicable", "cards_followed", "follows_failed_last", "follows_failed_seen",
+                "follows_fixed"}
 
 
 def canned(run, session):
@@ -528,6 +608,19 @@ def test_check_quality_goes_into_the_record():
     args = canned("2026-01-01-baseline", "plate-1")
     args["gates"] = {**args["gates"], "strict": {"checks": 4, "tested": 4, "never_fail": 1, "rebuilds": 16}}
     assert session_metrics(**args)["check_quality"] == {"checks": 4, "tested": 4, "never_fail": 1, "share": 0.25}
+
+
+def test_the_card_measures_go_into_the_record():
+    args = canned("2026-01-01-baseline", "plate-1")
+    out = session_metrics(**args)  # an uncarded task, a checkout with no cards
+    assert (out["cards_applicable"], out["cards_followed"], out["follows_failed_last"], out["follows_failed_seen"],
+            out["follows_fixed"]) == ([], [], [], [], [])
+    args["task"] = dataclasses.replace(args["task"], cards=("vesa",))
+    args["gates"] = {**args["gates"], **gates_with(["vesa"], passed=[HOLES])}
+    args["records"] = args["records"] + [failing(HOLES, digest=C)]
+    out = session_metrics(**args)
+    assert out["cards_applicable"] == ["vesa"] and out["cards_followed"] == ["vesa"]
+    assert out["follows_failed_seen"] == out["follows_fixed"] == [HOLES]
 
 
 def test_a_usage_file_missing_a_number_is_refused():

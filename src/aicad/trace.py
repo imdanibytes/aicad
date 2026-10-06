@@ -68,14 +68,19 @@ def _results(command: str, result: dict | None, out: dict | None) -> list[dict]:
 
 
 def facts(command: str, result: dict | None, out: dict | None) -> dict:
-    """`{"diagnostics", "checks", "skills", "error"}` of a reply, as the record holds them."""
-    diagnostics, passed, failed, skills = [], [], [], []
+    """`{"diagnostics", "checks", "skills", "error"}` of a reply, as the record holds them. `checks` is
+    `{"passed", "failed", "codes"}`: each check as `"<path>: <name>"`, and `codes` mapping each check that
+    carries a code (a card rule's `follows-rule`, M2e; the error's code for a check that failed on one) to it."""
+    diagnostics, passed, failed, skills, codes = [], [], [], [], {}
     for res in _results(command, result, out):
         for d in res.get("diagnostics", ()):
             diagnostics.append({"code": d["code"], "level": d["level"], "path": d["path"],
                                 "allowed": d.get("suppressed_reason") is not None})
         for c in res.get("checks", ()):
-            (passed if c["status"] == "pass" else failed).append(f"{c['path']}: {c['name']}")
+            entry = f"{c['path']}: {c['name']}"
+            (passed if c["status"] == "pass" else failed).append(entry)
+            if c.get("code"):
+                codes[entry] = c["code"]
         for s in res.get("skills", ()):
             if s["name"] not in skills:
                 skills.append(s["name"])
@@ -88,8 +93,8 @@ def facts(command: str, result: dict | None, out: dict | None) -> dict:
             diagnostics += [{"code": e["code"], "level": "error", "path": e["path"], "allowed": False}
                             for e in row.get("errors", ())]
     error = (out or {}).get("error")
-    return {"diagnostics": diagnostics, "checks": {"passed": passed, "failed": failed}, "skills": skills,
-            "error": error.get("code") if isinstance(error, dict) else None}
+    return {"diagnostics": diagnostics, "checks": {"passed": passed, "failed": failed, "codes": codes},
+            "skills": skills, "error": error.get("code") if isinstance(error, dict) else None}
 
 
 def exit_code(command: str, result: dict | None, out: dict | None) -> int:

@@ -55,7 +55,7 @@ def briefs(tmp_path, monkeypatch) -> Path:
 
 def test_the_constants():
     assert STATES == ("planned", "prepared", "ran", "gated", "scored")
-    assert ARMS == ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web")
+    assert ARMS == ("pilot", "baseline", "review", "strict", "reviewer", "combined", "web", "cards")
     assert model.RUNS == REPO / "evals" / "runs"
     assert (REPO / "evals" / "__init__.py").is_file()
 
@@ -311,6 +311,18 @@ def test_the_web_arm_adds_the_web_to_the_sources(runs, checkout, task_root, brie
     sources = brief.split("## Sources\n", 1)[1].split("You may **not**", 1)[0]
     assert sources.endswith(f"and this brief.\n- WEB, then {sdir / 'bin' / 'aicad'}.\n\n")
     assert "{{" not in brief and "Before you finish" not in brief
+
+
+def test_the_cards_arm_has_the_baselines_brief_and_differs_only_by_its_checkout(runs, checkout, task_root,
+                                                                                 briefs):
+    briefs_seen = {}
+    for arm in ("baseline", "cards"):  # no instruction file: the cards arm needs none
+        manifest = plan_both(runs, checkout, task_root, arm=arm, attempts=1)
+        rd = run_dir(manifest.run, runs)
+        runner.prepare(manifest, rd, task_root=task_root)
+        briefs_seen[arm] = (session_dir(rd, "plate-1") / "brief.md").read_text().replace(str(rd), "<run>")
+    assert briefs_seen["cards"] == briefs_seen["baseline"]
+    assert "Before you finish" not in briefs_seen["cards"]
 
 
 def test_no_other_arm_mentions_the_web(runs, checkout, task_root, briefs):

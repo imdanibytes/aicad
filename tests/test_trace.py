@@ -55,7 +55,7 @@ def test_a_build_appends_one_record(project, tmp_path, monkeypatch):
     assert (record["target"], record["overrides"]) == ("parts/plate.py", {"width": "35mm"})
     assert record["root"] == str(project.resolve())
     assert (record["ok"], record["exit"], record["error"]) == (True, 0, None)
-    assert record["checks"] == {"passed": ["plate: width at least 30mm"], "failed": []}
+    assert record["checks"] == {"passed": ["plate: width at least 30mm"], "failed": [], "codes": {}}
     assert "designing-an-object" in record["skills"]
     assert record["source_hash"].startswith("sha256:") and record["duration_ms"] >= 0
     assert record["time"].endswith("Z")
@@ -67,7 +67,7 @@ def test_a_failed_check_is_recorded(project, tmp_path, monkeypatch):
     assert main(["build", "parts/plate.py", "-o", "width=20mm"]) == 1
     [record] = records(log)
     assert (record["ok"], record["exit"]) == (False, 1)
-    assert record["checks"] == {"passed": [], "failed": ["plate: width at least 30mm"]}
+    assert record["checks"] == {"passed": [], "failed": ["plate: width at least 30mm"], "codes": {}}
 
 
 def test_the_source_hash_follows_part_sources_only(project, tmp_path, monkeypatch):
@@ -176,8 +176,23 @@ def test_facts_of_a_build_reply():
     found = trace.facts("build", result, None)
     assert found["diagnostics"] == [{"code": "thin-wall", "level": "warning", "path": "plate", "allowed": False},
                                     {"code": "floating-part", "level": "error", "path": "kit", "allowed": True}]
-    assert found["checks"] == {"passed": ["plate: a"], "failed": ["kit.lid: b"]}
+    assert found["checks"] == {"passed": ["plate: a"], "failed": ["kit.lid: b"], "codes": {}}
     assert found["skills"] == ["s1", "s2"] and found["error"] is None
+
+
+def test_facts_keep_the_code_of_every_check_that_has_one():
+    """M2e Task 12: a card rule's check carries `follows-rule`, and a check that failed on an error carries that
+    error's code; `codes` maps such a check's entry to its code, so a reader can tell a card rule's failure."""
+    rule = {**_check("vesa MIS-D 100: holes on a 100mm square", "fail", "kit.bracket"), "code": "follows-rule"}
+    kept = {**_check("vesa MIS-D 100: holes clear M4", "pass", "kit.bracket"), "code": "follows-rule"}
+    broken = {**_check("fits", "fail"), "code": "encapsulation"}
+    found = trace.facts("build", {"diagnostics": [], "checks": [rule, kept, broken, _check("a", "pass")],
+                                  "skills": []}, None)
+    assert found["checks"] == {
+        "passed": ["kit.bracket: vesa MIS-D 100: holes clear M4", "plate: a"],
+        "failed": ["kit.bracket: vesa MIS-D 100: holes on a 100mm square", "plate: fits"],
+        "codes": {"kit.bracket: vesa MIS-D 100: holes on a 100mm square": "follows-rule",
+                  "kit.bracket: vesa MIS-D 100: holes clear M4": "follows-rule", "plate: fits": "encapsulation"}}
 
 
 def test_facts_of_a_test_reply_cover_every_part_and_the_determinism_findings():
@@ -190,7 +205,7 @@ def test_facts_of_a_test_reply_cover_every_part_and_the_determinism_findings():
     found = trace.facts("test", None, out)
     assert [(d["code"], d["allowed"]) for d in found["diagnostics"]] == [("thin-wall", False),
                                                                         ("nondeterministic", False)]
-    assert found["checks"] == {"passed": ["x: a"], "failed": ["y: b"]} and found["skills"] == ["s"]
+    assert found["checks"] == {"passed": ["x: a"], "failed": ["y: b"], "codes": {}} and found["skills"] == ["s"]
 
 
 def test_facts_of_a_compare_reply_and_an_action_error():

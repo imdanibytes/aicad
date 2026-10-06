@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from aicad import Assembly, Box, Datum, Extrude, Part, Sketch, build, deg, mm
+from aicad import Assembly, Box, Datum, Extrude, Fillet, Part, Sketch, build, deg, mm
 from aicad.cards import CardError, cells, find_cards, get_card, spec_call
 from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_5240,
                            KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, M3, Contact)
@@ -155,6 +155,31 @@ def test_modelled_contacts_need_a_round_bay_for_their_axis():
     assert not checks["bay-diameter"].passed and not checks["bay-length"].passed  # both read the bay
     assert checks["bay-length"].measured.startswith("both contacts are modelled parts, so the axis is the bay's, "
                                                     "and it has none: ")
+
+
+def test_modelled_contacts_and_round_faces_on_two_axes_have_no_axis():
+    # both contacts modelled, so the axis is the bay's own (`Measure.axis`): a bay bound to round faces on two axes (a
+    # block's top edges rounded, along x and along y) has none, and the rule says so rather than guessing (M2e final
+    # review: `Measure.axis` refusing non-parallel faces, which this path depends on)
+    class Block(Part):
+        def build(self):
+            self.base = Box(30 * mm, 30 * mm, 10 * mm)
+            self.round = Fillet(2 * mm, edges_between=(self.base.top, self.base.side))
+
+    class TwoAxes(Rig):
+        def build(self):
+            spec, g = self.spec, self.spec.bay_length()
+            self.block = Block().at(0 * mm, 0 * mm, -40 * mm)
+            self.neg_seat = Datum.frame(at=(0 * mm, -g / 2, 20 * mm), normal="+y")
+            self.pos_seat = Datum.frame(at=(0 * mm, g / 2, 20 * mm), normal="-y")
+            self.neg = spec.contact_envelope("negative").on(self.neg_seat)
+            self.pos = spec.contact_envelope("positive").on(self.pos_seat)
+            self.follows(spec, bay=self.block.round.faces, negative_contact=self.neg, positive_contact=self.pos)
+
+    check = rules_of(build(TwoAxes()))["bay-length"]
+    assert not check.passed and check.code == "follows-rule"
+    assert check.measured.startswith("both contacts are modelled parts, so the axis is the bay's, and it has none: ")
+    assert "has round faces on different axes" in check.measured
 
 
 def test_modelled_contacts_too_far_apart_fail_the_bay_length():

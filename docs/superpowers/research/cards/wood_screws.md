@@ -30,6 +30,7 @@ Blacksmith Bolt's identical page give. NDS section numbers are from public summa
 | `B1863` | Global Fastener, *ASME B18.6.3 (T1) 2013, 82deg slotted flat countersunk head machine screws, table 1* | head angle 80deg min, 82deg max, every size | maker (a distributor's table of the standard, as `AFT` is of B18.6.1) | https://www.globalfastener.com/standards/detail_4972.html | 2026-10-06 |
 | (corroboration of `B1863`) | Imperial Supplies, #8 flat Phillips wood screw, ASME B18.6.1 | "82deg max head angle" | maker | https://www.imperialsupplies.com/item/9157958 | 2026-10-06 |
 | `ISO_15065` | ISO 15065:2005, *Countersinks for countersunk head screws with head configuration in accordance with ISO 7721* (the standard's public preview at standards.iteh.ai; figure and table read, nothing copied) | figure 1: the countersink 90deg +/-1deg; table 1: countersinks for ST2.2 to ST9.5 (ISO 7050 and the other tapping screws are in its scope), ST4.2's Dc 9.4 to 9.6mm | standard | https://www.iso.org/standard/37365.html (preview: https://cdn.standards.iteh.ai/samples/37365/57c8c6dac6864ac5a6f7bfa6fdd06111/ISO-15065-2005.pdf) | 2026-10-06 |
+| `CSK_RULE` | the `countersink` rule's sources together (M2e final review): `B1863` and `ISO_15065` (the angle bands, ISO 15065's Dc max), `AFT` and `FULLER_DIN` (the heads' widths) | — | maker (the weakest of them) | (as each) | 2026-10-06 |
 | (not used) | Fastener Insight, *DIN 7991 vs ISO 10642* (search excerpt) | ISO 10642's head angle 90 to 92deg up to M20: a machine screw's head, replaced by ISO 15065 in fix round 1 | public | https://blog.fastenerinsight.com/din-7991-vs-iso-10642-the-countersunk-socket-screw-comparison-that-isnt-simple/ | 2026-10-06 |
 | `FLUSH` | Woodcraft (Sam Allen), *Guide to Sizes of Screws*; Popular Woodworking (Shanesy 2013) | countersink flat heads flush or below | typical | https://www.woodcraft.com/blogs/shop-knowledge-guides/wood-screw-sizes | 2026-10-06 |
 | (first round only; not a card key since fix round 1) | NDS commentary table C12.1.6.6 (search excerpts); This Old House, *Drilling Pilot Holes* | prebored end distances for small screws as nails'; pilots near ends and edges | typical | https://www.thisoldhouse.com/woodworking/drilling-pilot-holes | 2026-10-06 |
@@ -89,7 +90,10 @@ The shank hole is every chart's (`SHANK`); it is the catalog screw's one fit, `c
   80 to 82deg (`B1863`).
 - Metric countersunk wood and tapping screws (DIN 7983/7982, DIN 7997, ISO 7050): 90deg (`FULLER_DIN`); their
   countersink 90deg +/-1deg (`ISO_15065`). A 4mm European screw is a #8 by its diameter, with DIN 7983's metric head.
-- The `countersink` rule wants the screw's own head's band; see "Card gaps B1" below.
+- The `countersink` rule wants the screw's own head's band; see "Card gaps B1" below. Its source is `CSK_RULE`
+  (M2e final review), `B1863` and `ISO_15065` for the angle bands and `AFT` and `FULLER_DIN` for the heads' widths
+  named together (kind `maker`, the weakest of them), so an angle failure cites the source that holds the angle; it
+  cited `AFT` alone, which gives no angle.
 
 ## Conflicts and how they were settled
 

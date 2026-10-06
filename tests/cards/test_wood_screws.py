@@ -319,6 +319,35 @@ def test_a_gap_between_the_pieces_fails_the_embedment():
     assert check.measured.startswith("the clearance holes end 1mm before the pilots begin")
 
 
+class Spans:
+    """A `Measure` giving the embedment rule its spans along +z (from the carried piece into the holding piece), as
+    `(lo, hi)` in mm by role, and no countersinks."""
+
+    def __init__(self, **spans):
+        self.spans = spans
+
+    def axis(self, role):
+        return (0.0, 0.0, 1.0)
+
+    def span(self, role, axis):
+        return tuple(Quantity(v, "length") for v in self.spans[role])
+
+    def countersinks(self, role):
+        return [None for _ in AT]
+
+
+@pytest.mark.parametrize("pilots, ok", [((0, 51), True), ((10, 51), True), ((19, 51), True)])
+def test_pilots_that_start_in_the_carried_piece_count_from_the_holding_pieces_face(pilots, ok):
+    # pilots drilled through both pieces (the holes' walls run on up into the carried piece, its clearance holes
+    # wider): the embedment counts from where the holding piece begins, not from where the pilots do (M2e final
+    # review: pins `face = max(p[0], h[0])`)
+    m = Spans(clearance_hole=(0, 19), pilot_hole=pilots, holding_piece=(19, 57))
+    outcome = wood_screws.embedment.fn(m, SPEC)
+    assert outcome.ok is ok
+    assert outcome.measured == ("pilots 32mm deep, the screw reaching 31.8mm into the holding piece (through 19mm of "
+                                "the carried piece)")
+
+
 def test_a_carried_piece_set_in_a_rebate_passes():
     # the holding piece's material stands 19mm up beside the carried piece, as a notched leg's does round its beam
     result = build(joint(post_attrs={"upstand": True}))
@@ -395,6 +424,9 @@ def test_a_45deg_chamfer_on_a_us_screw_fails_the_countersink():
     check = assert_fails_alone(build(joint(side_attrs={"seat": "none"}, side_cls=Chamfered)), "countersink")
     assert check.measured == ("hole 1: a 90deg cone under the 82deg head (cut it with spec.countersink()); a metric "
                               "screw? give its diameter: screw(4.2 * mm, ...)")
+    # the angle failed: the message cites the angle bands' sources, ASME B18.6.3's and ISO 15065's (M2e final review)
+    assert check.message.endswith(f"({wood_screws.CSK_RULE})")
+    assert "ASME B18.6.3" in str(wood_screws.CSK_RULE) and "ISO 15065" in str(wood_screws.CSK_RULE)
 
 
 def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
@@ -403,6 +435,7 @@ def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
     assert failed(build(joint(spec=metric, side_cls=Chamfered))) == []
     check = assert_fails_alone(build(joint(spec=metric, side_attrs={"taper": 41 * deg})), "countersink")
     assert check.measured == "hole 1: a 82deg cone under the 90deg head (cut it with spec.countersink())"
+    assert check.message.endswith(f"({wood_screws.CSK_RULE})")
 
 
 @pytest.mark.parametrize("taper, ok", [(40 * deg, True), (40.5 * deg, True), (41 * deg, True), (39.5 * deg, False),

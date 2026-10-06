@@ -4,9 +4,11 @@ import math
 
 import pytest
 
-from aicad.cards._geometry import (RectangleFit, add, box_middle, cross, dot, fit_rectangle, in_plane_distance, mean,
-                                   mm_text, norm, onto_plane, rectangle_corners, scale, sub, xyz)
-from aicad.core.units import mm
+from aicad.cards._core import as_length, by_text, range_text, whole, whole_count
+from aicad.cards._geometry import (RectangleFit, add, as_point, box_middle, countersink_fault, countersinks_text, cross,
+                                   dot, fit_rectangle, in_plane_distance, mean, mm_text, norm, onto_plane,
+                                   perpendiculars, point_text, rectangle_corners, scale, sub, unit_vector, xyz)
+from aicad.core.units import Quantity, mm
 
 
 def rect(w, h, extra=()):
@@ -148,3 +150,41 @@ def test_the_fit_maps_the_places_of_a_turned_pattern_itself():
         # is the mirror place, the 100mm across
         assert fit.worst == pytest.approx(0, abs=1e-9) and fit.stray == pytest.approx((100.0,)), degrees
     assert turned == {True, False}  # both paths taken
+
+
+# --- the helpers the card modules share (M2e final review) ----------------------------------------------------------
+
+
+def test_the_shared_text_and_size_helpers():
+    assert range_text(2 * mm, 3 * mm) == "2 to 3mm" and by_text(117 * mm, 117 * mm) == "117 x 117mm"
+    assert as_length(-1e-9) == 0 * mm and as_length(1.23456789).value == 1.234568
+    assert point_text((-50.0, -0.0, 8.0)) == "(-50.0, 0.0, 8.0)mm" and xyz(as_point((1.0, 2.0, 3.0))) == (1, 2, 3)
+    assert [whole(n) for n in (100, 100.0, 100.5, "100", True, 100 * mm)] == [100, 100, None, None, None, None]
+    assert [whole_count(n) for n in (2, 2.0, 0, -1, False)] == [2, 2, None, None, None]
+
+
+def test_unit_vector_and_perpendiculars():
+    assert unit_vector((3.0, 0.0, 4.0)) == pytest.approx((0.6, 0.0, 0.8))
+    for n in ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), unit_vector((1.0, 2.0, -2.0))):
+        p, q = perpendiculars(n)
+        assert [abs(dot(a, b)) for a, b in ((p, n), (q, n), (p, q))] == pytest.approx([0, 0, 0], abs=1e-12)
+        assert (norm(p), norm(q)) == pytest.approx((1, 1))
+
+
+def seat(angle: float, across: float, z: float = 0.0) -> dict:
+    return {"angle": Quantity(angle, "angle"), "diameter": across * mm, "mouth": (0 * mm, 0 * mm, z * mm)}
+
+
+@pytest.mark.parametrize("seats, fault", [
+    ([seat(82, 8), seat(82, 8)], None),
+    ([seat(82, 8), None], (2, "none", 0.0, 0.0)),
+    ([seat(90, 8)], (1, "angle", 90, 8)),
+    ([seat(82, 8, -2.5)], (1, "off", 82, 2.5)),
+    ([seat(82, 6)], (1, "narrow", 82, 6)),
+    ([seat(82, 11)], (1, "wide", 82, 11)),
+])
+def test_countersink_fault_is_the_first_hole_out_of_the_band(seats, fault):
+    found = countersink_fault(seats, (0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (80, 82), (7, 10), 0.01)
+    assert found == (pytest.approx(fault) if fault else None)
+    assert countersink_fault([seat(82, 11)], (0.0, 0.0, 1.0), (0.0, 0.0, 0.0), (80, 82), (7, None), 0.01) is None
+    assert countersinks_text([seat(82, 8.73), seat(81, 8.734)]) == "82deg, 8.73mm across; 81deg, 8.73mm across"

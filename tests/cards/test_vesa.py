@@ -11,6 +11,7 @@ from aicad.cards import CardError, get_card, spec_call, vesa
 from aicad.cli import main
 from aicad.core.units import Quantity
 from aicad.kernel.cards import KernelMeasure
+from aicad.profile import Profile
 from tests.cards._helpers import assert_fails_alone, failed, rules_of
 
 D100 = vesa.MIS_D(100)
@@ -254,7 +255,67 @@ def test_the_hole_rule(d, ok):
         assert failed(result) == []
     else:
         check = assert_fails_alone(result, "hole")
-        assert check.measured == d and check.expected == "4.5mm to 5.3mm"
+        assert check.measured == d
+        assert check.expected == "4.5mm to 5.3mm (the standard's 5mm plus the project's 0.3mm allowance)"
+
+
+def fits(clearance: float) -> Profile:
+    """A project whose `[fits] clearance` is `clearance` mm."""
+    return Profile(fits={"clearance": clearance * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+
+
+@pytest.mark.parametrize("allowance, d, ok", [(0.5, 5.5, True), (0.5, 5.6, False), (0.1, 5.3, False),
+                                              (0.1, 5.1, True), (0.0, 5.0, True), (0.0, 5.1, False)])
+def test_the_hole_rule_reads_the_projects_allowance(allowance, d, ok):
+    # the build's own `[fits] clearance`, as the other cards read it: a looser printer's 5.5mm hole passes, a tighter
+    # one's 5.3mm fails
+    result = build(type("Drilled", (Bracket,), {"hole_d": d * mm})(), fits(allowance))
+    if ok:
+        assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    else:
+        check = assert_fails_alone(result, "hole")
+        assert check.expected == (f"4.5mm to {5 + allowance:g}mm (the standard's 5mm plus the project's "
+                                  f"{allowance:g}mm allowance)")
+
+
+@pytest.mark.parametrize("allowance, d, ok", [(0.5, 3.8, True), (0.5, 3.85, False), (0.1, 3.5, False),
+                                              (0.0, 3.3, True), (0.0, 3.4, False)])
+def test_the_tapped_rule_reads_the_projects_allowance(allowance, d, ok):
+    result = build(type("T", (TappedPlate,), {"hole_d": d * mm})(), fits(allowance))
+    if ok:
+        assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    else:
+        check = assert_fails_alone(result, "tapped")
+        assert check.expected == (f"3.242mm to {3.3 + allowance:g}mm (the 3.3mm tap drill plus the project's "
+                                  f"{allowance:g}mm allowance)")
+
+
+def test_the_mis_f_hole_rule_reads_the_projects_allowance():
+    spec = vesa.MIS_F(200, 200)
+
+    class Plate(Part):
+        def build(self):
+            self.plate = Box(250 * mm, 250 * mm, 3 * mm)
+            self.holes = Holes(8.5 * mm, at=spec.pattern()).through(self.plate.bottom)
+            self.follows(spec, holes=self.holes)
+
+    assert failed(build(Plate(), fits(0.5))) == []
+    check = assert_fails_alone(build(Plate()), "hole", spec)
+    assert check.expected == "6.6mm to 8.3mm (8mm plus the project's 0.3mm allowance)"
+
+
+def test_holes_drilled_blind_from_the_far_face_fail_centred():
+    # 4mm deep from the back of a 6mm plate: the pattern, the pad and the holes' size are all right, but no screw
+    # reaches the display through the pad
+    class Blind(Bracket):
+        def build(self):
+            self.plate = Extrude(self.outline(), 6 * mm)
+            self.holes = Holes(self.hole_d, 4 * mm, at=self.places()).through(self.plate.end)
+            self.follows(self.spec, pad=self.plate.start, holes=self.holes)
+
+    check = assert_fails_alone(build(Blind()), "centred")
+    assert check.measured == "hole 1 at (-50.0, -50.0, 6.0)mm does not open on the pad: drilled from the far face?"
+    assert check.expected == "each hole opening on the pad, <= 1mm from the pad's middle"
 
 
 def test_a_thick_plate_without_counterbores_fails_reach():
@@ -296,7 +357,8 @@ def test_mis_f_rules_fail_on_their_own():
         return build(type("P", (Plate,), attrs)())
 
     check = assert_fails_alone(plate(hole_d=6 * mm), "hole", spec)
-    assert check.message.startswith("the holes clear the M6 screw") and check.expected == "6.6mm to 8.3mm"
+    assert check.message.startswith("the holes clear the M6 screw")
+    assert check.expected == "6.6mm to 8.3mm (8mm plus the project's 0.3mm allowance)"
     check = assert_fails_alone(plate(at=spec.pattern() + [(50 * mm, 100 * mm)]), "pattern", spec)  # off a 100mm step
     assert check.message.startswith("the holes are on the pattern, each within 0.5mm")
     assert check.measured == "5 holes on 200mm x 200mm, the worst 0mm from its place, 1 more, up to 50mm from any place"
@@ -506,6 +568,18 @@ def test_holes_in_another_part_than_the_pad_say_so():
                                    "of the part they are drilled in)")
 
 
+def test_tapped_holes_drilled_blind_from_the_far_face_fail_thread():
+    # 9mm deep into a 10mm plate from the side away from the mount: threaded 9mm, but the mount's screws cannot enter
+    class FromBehind(TappedPlate):
+        def build(self):
+            self.plate = Extrude(self.spec.flat_outline(), 10 * mm)
+            self.taps = Holes(self.spec.hole, 9 * mm, at=self.spec.pattern()).through(self.plate.start)
+            self.follows(self.spec, pad=self.plate.end, holes=self.taps)
+
+    check = assert_fails_alone(build(FromBehind()), "thread")
+    assert check.measured == "hole 1 at (50.0, -50.0, 0.0)mm does not open on the pad: drilled from the far face?"
+
+
 def test_a_blind_hole_among_through_holes_fails_thread():
     # four holes through an 8mm plate, one of them filled from below up to 3mm under the face: a blind hole among
     # through holes, all one pattern
@@ -521,7 +595,7 @@ def test_a_blind_hole_among_through_holes_fails_thread():
 
 
 def test_tapped_values():
-    assert (D100T.hole, D100T.hole_min, D100T.hole_max, D100T.thread_min) == (3.3 * mm, 3.242 * mm, 3.6 * mm, 8 * mm)
+    assert (D100T.hole, D100T.hole_min, D100T.hole_max, D100T.thread_min) == (3.3 * mm, 3.242 * mm, 3.3 * mm, 8 * mm)
     assert D100T.hole.source is vesa.FULLER_TAP and D100T.hole_min.source is vesa.OPTIMAS
     assert str(D100T) == "vesa MIS-D 100 tapped" and not isinstance(D100T, vesa.MisD)
     assert str(vesa.MIS_E_TAPPED(100, 200)) == "vesa MIS-E 100 x 200 tapped" and vesa.MIS_E_TAPPED().count == 6
@@ -546,13 +620,15 @@ def test_mis_d_values():
     assert (D100.pitch, D100.pad_max, D100.pad_h, d75.pitch, d75.pad_max) == (100 * mm, 115 * mm, 115 * mm, 75 * mm,
                                                                              90 * mm)
     assert (D100.flat_w, d75.flat_w, D100.flat_corner, D100.pad_corner) == (117 * mm, 92 * mm, 7 * mm, 6 * mm)
-    assert (D100.hole, D100.hole_min, D100.hole_max, D100.position_tol) == (5 * mm, 4.5 * mm, 5.3 * mm, 0.25 * mm)
+    # the largest hole before the project's allowance, which the rule adds as it runs
+    assert (D100.hole, D100.hole_min, D100.hole_max, D100.position_tol) == (5 * mm, 4.5 * mm, 5 * mm, 0.25 * mm)
     assert (D100.screw_length, D100.reach, D100.reach_min, D100.reach_max, D100.plate) == (
         10 * mm, 7.4 * mm, 7 * mm, 8 * mm, 2.6 * mm)
     assert D100.centring == 1 * mm
     assert (D100.max_mass, d75.max_mass) == (Quantity(14000, "mass"), Quantity(8000, "mass"))
     assert D100.screw is M4 and str(D100) == "vesa MIS-D 100"
-    assert D100.hole_min <= clearance(D100.screw) <= D100.hole_max  # clearance(M4) on FDM: 4.8mm
+    allowance = Profile().fits["clearance"]
+    assert D100.hole_min <= clearance(D100.screw) <= D100.hole_max + allowance  # clearance(M4) on FDM: 4.8mm
     assert D100.reach_min <= D100.screw_length - D100.plate <= D100.reach_max
 
 
@@ -562,11 +638,11 @@ def test_mis_e_and_mis_f_values():
                                                                          217 * mm, 117 * mm)
     assert e.screw is M4 and e.count == 6 and e.max_mass == Quantity(22700, "mass") and str(e) == "vesa MIS-E 200 x 100"
     assert f.screw is M6 and (f.width, f.height, f.position_tol) == (200 * mm, 200 * mm, 0.5 * mm)
-    assert (f.hole_min, f.hole_max) == (6.6 * mm, 8.3 * mm)
+    assert (f.hole_min, f.hole_max) == (6.6 * mm, 8 * mm)
     assert (f.reach_min, f.reach_max, f.hole_depth_max) == (9 * mm, 10 * mm, 12 * mm)
     assert (f.strip_max, f.contact_min, f.grip_min, f.max_mass) == (100 * mm, 35 * mm, 10 * mm,
                                                                    Quantity(50000, "mass"))
-    assert f.hole_min <= clearance(f.screw) <= f.hole_max  # clearance(M6): 6.6mm + 0.3mm
+    assert f.hole_min <= clearance(f.screw) <= f.hole_max + Profile().fits["clearance"]  # clearance(M6): 6.6 + 0.3mm
     assert vesa.MIS_F(400, 200).width.source.where == "deviations from Part F"  # non-square: makers' practice
     assert f.step == 100 * mm and f.step.source is vesa.W_F
 
@@ -585,7 +661,7 @@ def test_the_rule_and_convention_text_is_the_specs_values():
             continue
         if isinstance(spec, vesa.MisF):
             assert f"every {spec.step} along the edges" in text["pattern"]
-            assert f"at most {spec.hole_max - vesa.ALLOWANCE} ({spec.screw} and twice the {spec.position_tol} " \
+            assert f"at most {spec.hole_max} ({spec.screw} and twice the {spec.position_tol} " \
                    "tolerance" in text["hole"]
             screw_reach = next(c.text for c in spec.conventions if c.id == "screw-reach")
             assert f"plus {spec.reach_min.value:g} to {spec.reach_max} (the display's holes are at most " \
@@ -675,7 +751,7 @@ def test_aicad_card_vesa_shows_the_specs_values_rules_and_conventions(capsys):
                  "    pad_w = 90mm  (VESA FDMI (2006), per Wikipedia 'VESA mount', notes on Parts B to E)",
                  "    screw_length = 10mm  (Dell E2214H User's Guide, Wall Mounting (Optional))",
                  "    reach_min = 7mm typical  (aicad 1e research, the VESA bracket reference, must-have m4-screws)",
-                 "    hole_max = 8.3mm typical  (aicad, from FDMI's Part F tolerance, M6 + 4 x 0.5mm, as B to E's 5mm "
+                 "    hole_max = 8mm typical  (aicad, from FDMI's Part F tolerance, M6 + 4 x 0.5mm, as B to E's 5mm "
                  "is M4 + 4 x 0.25mm)"):
         assert line in out.splitlines(), line
     for rule_id in RULES + ["pad-only", "flat-area", "install-order", "screws", "strips", "screw-reach"]:

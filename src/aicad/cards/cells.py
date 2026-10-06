@@ -46,7 +46,7 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
-from aicad.cards._core import plain
+from aicad.cards._core import as_length, plain, project_allowance, range_text, whole_count
 from aicad.cards._geometry import add, box_middle, dot, mm_text, scale, sub, xyz
 from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_291,
                            KEYSTONE_5240, KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, Contact)
@@ -55,7 +55,6 @@ from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
 from aicad.core.units import Length, Quantity, inch, mm
-from aicad.profile import active_profile
 
 register_card(Card(
     name="cells",
@@ -153,18 +152,7 @@ _TURNS = 18  # directions round a modelled cell's axis (10deg apart over a half 
 _PARALLEL = 1e-6  # two seats' normals within this (as a cosine) of opposite face each other
 
 
-def _range(lo: Quantity, hi: Quantity) -> str:
-    """`2 to 3mm`: a band, its unit once."""
-    return f"{lo.value:g} to {hi}"
-
-
-def _q(x: float) -> Quantity:
-    return Quantity(round(x, 6) + 0.0, "length")
-
-
-def _allowance() -> Quantity:
-    """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
-    return active_profile().fits["clearance"]
+# `range_text`, `as_length` and `project_allowance` (aicad.cards._core)
 
 
 # --- the cells -----------------------------------------------------------------------------------------------------
@@ -187,7 +175,7 @@ DUALS = {"AA": (KEYSTONE_290, KEYSTONE_291)}
 
 def _sizes_text(field: str, other: str) -> str:
     """Each size's two values, from the constants: `AA 5.5 to 7mm, AAA 3.8 to 4.3mm, ...`."""
-    return ", ".join(f"{size} {_range(v[field], v[other])}" for size, v in SIZES.items())
+    return ", ".join(f"{size} {range_text(v[field], v[other])}" for size, v in SIZES.items())
 
 
 # --- the cell's rules ----------------------------------------------------------------------------------------------
@@ -322,7 +310,7 @@ class ContactEnvelope(Part):
 @rule("bay-diameter", "the bay's round face is at least the cell's largest diameter plus the project's clearance "
       f"allowance, at most that and {BAY_MARGIN}", source=SAFETY, needs=("bay",))
 def bay_diameter(m, spec):
-    a = _allowance()
+    a = project_allowance()
     lo = plain(spec.d_max) + a
     hi = lo + plain(spec.bay_margin)
     want = (f"{lo} to {hi} (the {spec.size}'s largest, {spec.d_max}, plus the {a} allowance, up to "
@@ -381,9 +369,9 @@ def bay_length(m, spec):
     """The length between the two seats along the bay's axis, against `bay_range()`: on a failure, the cause, the
     spring's reach with the longest cell (too short) or with the shortest (too long)."""
     lo, hi = (q.value for q in spec.bay_range())
-    want = (f"{mm_text(lo)} to {mm_text(hi)} between the seats (the {spec.size}'s {_range(spec.l_min, spec.l_max)}, "
-            f"{spec.spring} {mm_text(spec.spring_free.value)} free and pressed to {mm_text(spec.spring_working.value)} "
-            f"at most, {spec.button} {mm_text(spec.button_reach.value)})")
+    want = (f"{mm_text(lo)} to {mm_text(hi)} between the seats (the {spec.size}'s "
+            f"{range_text(spec.l_min, spec.l_max)}, {spec.spring} {mm_text(spec.spring_free.value)} free and pressed "
+            f"to {mm_text(spec.spring_working.value)} at most, {spec.button} {mm_text(spec.button_reach.value)})")
     axis = _axis(m)
     if isinstance(axis, str):
         return Outcome(False, axis, want)
@@ -404,14 +392,14 @@ def bay_length(m, spec):
     return Outcome(True, measured, want)
 
 
-@rule("panel", f"the panel edge a snap-on contact clips over is {_range(PANEL_MIN, PANEL_MAX)} thick (Keystone's "
+@rule("panel", f"the panel edge a snap-on contact clips over is {range_text(PANEL_MIN, PANEL_MAX)} thick (Keystone's "
       "snap-on contacts) and at least as long as the contact is wide", source=KEYSTONE_SNAP, needs=("panel",))
 def panel(m, spec):
     if spec.panel_min is None:
         return Outcome(False, f"{spec.spring} and {spec.button} are plate contacts, mounted on a wall: they clip "
                        "over no panel (bind no panel)", "no panel")
     width = max(spec.spring_width.value, spec.button_width.value)
-    want = (f"{_range(spec.panel_min, spec.panel_max)} thick, at least {mm_text(width)} long (the {spec.spring} "
+    want = (f"{range_text(spec.panel_min, spec.panel_max)} thick, at least {mm_text(width)} long (the {spec.spring} "
             f"and {spec.button})")
     try:
         long, short = (q.value for q in m.extent("panel"))
@@ -507,17 +495,17 @@ class Holder(Spec):
         less `preload`."""
         lo = self.l_max.value + self.spring_working.value + self.button_reach.value
         hi = self.l_min.value + self.spring_free.value + self.button_reach.value - self.preload.value
-        return _q(lo), _q(hi)
+        return as_length(lo), as_length(hi)
 
     def bay_length(self) -> Quantity:
         """The length to draw between the contacts' seats: the middle of `bay_range()`."""
         lo, hi = self.bay_range()
-        return _q((lo.value + hi.value) / 2)
+        return as_length((lo.value + hi.value) / 2)
 
     def bay_diameter(self, allowance: Quantity | None = None) -> Quantity:
         """The bay's diameter: the cell's largest plus `allowance` (default: the build's `[fits] clearance`, as
         `clearance()` adds it). The `bay-diameter` rule allows up to `bay_margin` more."""
-        a = _allowance() if allowance is None else allowance
+        a = project_allowance() if allowance is None else allowance
         return plain(self.d_max) + a
 
     def rib_opening(self) -> tuple[Quantity, Quantity]:
@@ -546,15 +534,6 @@ def _size(size) -> str:
         raise CardError(f"cells: no cell {size!r}: the cells are \"AA\" (R6/LR6), \"AAA\" (R03/LR03), \"C\" "
                         "(R14/LR14) and \"D\" (R20/LR20)", code="unknown-spec")
     return size
-
-
-def _count(n) -> int | None:
-    """A count as `holder()` takes it: a positive int, or an integral float (`2.0`, as 2), else None."""
-    if isinstance(n, bool):
-        return None
-    if isinstance(n, float) and n.is_integer():
-        n = int(n)
-    return n if isinstance(n, int) and n >= 1 else None
 
 
 def cell(size: str = "AA") -> Cell:
@@ -610,7 +589,7 @@ def holder(cell: str = "AA", count: int = 1, contact: Contact | tuple[Contact, C
     `cell` is "AA", "AAA", "C" or "D"; `contact` a catalog spring (or button) contact, its mate the other, by default
     the size's own Keystone pair (AA 209 and 228, AAA 204 and 238, C 5241 and 5240, D 5251 and 5250); or a
     `(spring, button)` pair of `Contact`s of your own."""
-    size, n = _size(cell), _count(count)
+    size, n = _size(cell), whole_count(count)
     if n is None:
         raise CardError(f"cells.holder({cell!r}, {count!r}): count is how many cells, a whole number from 1",
                         code="unknown-spec")

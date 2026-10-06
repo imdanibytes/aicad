@@ -430,6 +430,9 @@ def test_the_keystone_contacts_are_in_the_catalog(capsys):
     assert lookup("aa spring") == [KEYSTONE_209, KEYSTONE_290, KEYSTONE_291]  # "aa" whole: not the AAA's 204
     assert lookup("d contact") == [KEYSTONE_5250, KEYSTONE_5251] and lookup("AAA") == [KEYSTONE_204, KEYSTONE_238]
     assert lookup("keystone 5241") == [KEYSTONE_5241]
+    # a one-letter cell word is whole too: "c" is in "contact", not a word of the AA one (M2e final review)
+    assert lookup("c contact") == [KEYSTONE_5240, KEYSTONE_5241]
+    assert all(c.cell == "C" for c in lookup("c spring")) and lookup("c spring")
     assert (KEYSTONE_209.style, KEYSTONE_209.cell, KEYSTONE_209.spring_free) == ("spring", "AA", 0.254 * inch)
     assert (KEYSTONE_209.panel_min, KEYSTONE_209.panel_max) == (0.060 * inch, 0.070 * inch)
     assert KEYSTONE_209.spring_working.value == pytest.approx(2.13 * 25.4 - 50.5 - 0.027 * 25.4, abs=1e-4)

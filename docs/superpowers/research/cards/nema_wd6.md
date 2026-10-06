@@ -17,6 +17,7 @@ standard's text is copied: values only, with their places.
 | `ARCHTOOLBOX` | Archtoolbox, *Electrical Faceplate Types and Dimensions*, citing ANSI/NEMA WD 6 | standard plates 4.490in high; openings: receptacle 1.343 x 1.125in, toggle 0.401 x 0.925in, Decora 1.310 x 2.630in; jumbo 5.50in high | public | https://www.archtoolbox.com/electrical-faceplate-types-and-dimensions/ | 2026-10-06 |
 | `TORQBOLT` | Torqbolt, *ASME B18.6.3 Slotted Oval Countersunk Head Machine Screws* | nominal size 6 (0.1380): head A 0.279 max (edge sharp), 0.244 min; side height H 0.083; total O 0.128 to 0.105 | maker (a fastener maker's table of the standard) | https://torqbolt.com/asme-b18-6-3-slotted-oval-countersunk-head-machine-screws-dimensions-standards-specifications | 2026-10-06 |
 | `AMES` | AMESweb, *Slotted Flat Countersunk Head Machine Screw Dimensions* (ASME B18.6.3) | an 82deg head's angle is 80 to 82deg | public | https://amesweb.info/Fasteners/Machine-Screws/Slotted-Flat-Countersunk-Head.aspx | 2026-10-06 |
+| `CSK_RULE` | the `countersink` rule's sources together (M2e final review): `AH_HOLES` (the holes countersunk for the oval head), `AMES` (the angle band), `TORQBOLT` (the head's width), so an angle failure cites the source that holds the angle | — | public (its weakest, `AMES`; the rule is in `PUBLIC_ONLY`) | (as each) | 2026-10-06 |
 | `ISO_273` | ISO 273, as Engineering Hardware tables it (and the search summary of several ISO 273 charts) | M3.5: fine 3.7, medium 3.9, coarse 4.2mm | standard | https://engineeringhardware.com/fastener/clearance-hole-sizes/ | 2026-10-06 |
 | `NEC` | NFPA 70 (NEC) 404.9(C), as UpCodes publishes it | faceplates of insulating material: noncombustible, at least 2.54mm (0.100in) thick unless formed or reinforced | public | https://up.codes/s/faceplates-of-insulating-material | 2026-10-06 (search result text) |
 | `E1` | aicad 1e's researched reference for the switch plate task, `evals/tasks/fresh/switch_plate/reference.md` | must-haves `standard-outline` (WD 6's 2.740 x 4.490in minimum), `screw-holes` (60.33mm, ±0.2mm) | typical | — | 2026-10-06 |
@@ -139,7 +140,9 @@ least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
   corners of its least size, inset 0.5mm (and by r(1 - 1/sqrt 2) more for the Decora's R 0.09in corners, so a
   rounded corner never reads as solid), must lie in the opening, laid out along that axis: a slot drawn at its nominal size turned about 4deg
   or more fails (25deg and 90deg are tested), and the failure names its angle (the opening's own `extent_axes`
-  seen from the front). A duplex plate's points 0.5mm inside its least height, along the axis, must lie in its
+  seen from the front). An opening square to the plate (turned under 1deg, which moves no probe) whose corners still
+  read solid has corners rounder than the least opening's (an obround slot at the makers' size): the failure says so,
+  not "turned 0deg" (M2e final review). A duplex plate's points 0.5mm inside its least height, along the axis, must lie in its
   openings, and its points 2mm inside its width, across the middle, on the face: one opening spanning both
   receptacles fails (no bridge for the screw), and so do openings turned across the plate.
 - **`countersink`** reads `Measure.countersinks("screws")` (new in this task): the cone each hole's wall opens into,
@@ -153,14 +156,16 @@ least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
 
 | roles | rules | conventions |
 |---|---|---|
-| `outline` (face), `screws` (pattern), `opening` (feature), `back_rim` (face, optional) | `outline` (`LEVITON`), `screw-centres` (`HUB_SIZES`), `screw-hole` (`ISO_273`), `opening` (`ARCHTOOLBOX`), `countersink` (`AH_HOLES`), `depth` with `back_rim` (`DEPTHS`) | `skirt` (`E1`), `face-down` (`FDM`), `front-edge` (`LEVITON`), `screws` (`KYLE_SCREWS`), `not-listed` (`NEC`) |
+| `outline` (face), `screws` (pattern), `opening` (feature), `back_rim` (face, optional) | `outline` (`LEVITON`), `screw-centres` (`HUB_SIZES`), `screw-hole` (`ISO_273`), `opening` (`ARCHTOOLBOX`), `countersink` (`CSK_RULE`: `AH_HOLES`, `AMES` and `TORQBOLT`), `depth` with `back_rim` (`DEPTHS`) | `skirt` (`E1`), `face-down` (`FDM`), `front-edge` (`LEVITON`), `screws` (`KYLE_SCREWS`), `not-listed` (`NEC`) |
 
 The brief's rules were `outline`, `screw-centres`, `opening` and `countersink`. The card adds `screw-hole` (1e's
 4.01mm finding and the new catalog bolt) and `depth` (so the brief's optional `back_rim` role checks something).
 
 ## Keywords
 
-`wall plate`, `wallplate`, `switch plate`, `switchplate`, `outlet cover`, `outlet plate`, `WD 6`, `WD-6`, `decora`,
-`duplex receptacle` and `toggle plate` raise the `card-available` hint. `NEMA` (shared with the coming `nema_motor`
-card), `cover plate`, `faceplate` and `single-gang` are `WEAK_KEYWORDS`: `aicad catalog` finds the card by them, but
-a part file naming only "NEMA 17" gets no hint.
+`switch plate`, `switchplate`, `outlet cover`, `outlet plate`, `WD 6`, `WD-6`, `decora`, `duplex receptacle` and
+`toggle plate` raise the `card-available` hint. `NEMA` (shared with the coming `nema_motor` card), `cover plate`,
+`faceplate`, `single-gang`, `wall plate` and `wallplate` are `WEAK_KEYWORDS`: `aicad catalog` finds the card by them,
+but a part file naming only "NEMA 17" gets no hint. `wall plate` became weak in the M2e final review: it is also
+carpentry's name for the top plate of a framed wall ("studs on a sole plate, a wall plate on top"), so it named this
+card in a timber frame.

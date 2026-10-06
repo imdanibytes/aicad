@@ -26,7 +26,8 @@ class Bin(Part):
     is drawn from (by default the one it follows); `square` draws the feet's sections square-cornered; `one_foot`
     draws one foot under the whole bin; `outline_size` replaces the body's outline; `extra` stands the body that much
     taller; `magnets` adds the magnets' pockets; `on_top` binds the pocket's floor as the footprint; `trim` takes that
-    much off the lip's top (a filleted lip's height)."""
+    much off the lip's top (a filleted lip's height); `lip_cut=False` leaves the lip uncut, the body solid above the
+    wall; `walls` cuts the pocket from the very top instead, that far inside the outline, with no lip."""
 
     spec = gridfinity.bin(1, 1, 3)
     drawn = None
@@ -37,6 +38,8 @@ class Bin(Part):
     magnets = False
     on_top = False
     trim = 0 * mm
+    lip_cut = True
+    walls = None
 
     def sections(self, spec):
         """The feet's sections: the card's, or drawn square-cornered, or one foot as wide as the bin."""
@@ -62,10 +65,16 @@ class Bin(Part):
         for k, c in enumerate(centres):
             setattr(self, f"foot_{k}", Loft([s.on(self.levels[i], offset=c) for i, (_, s) in enumerate(profile)],
                                             ruled=True))
+        if self.walls is not None:  # straight walls to the top, no lip
+            self.top = Datum.offset(self.origin, spec.total)
+            self.pocket = Extrude(rounded(spec.width - 2 * self.walls, spec.depth - 2 * self.walls,
+                                          spec.corner - self.walls).on(self.top), spec.total - 7 * mm, cut=True)
+            self.follows(self.spec, footprint=self.foot_0.start)
+            return
         inner = 2 * spec.lip_inset
         self.pocket = Extrude(rounded(spec.width - inner, spec.depth - inner, spec.corner - spec.lip_inset)
                               .on(self.levels[4]), spec.height - 7 * mm + self.extra, cut=True)  # down to 7mm
-        if spec.lip:
+        if spec.lip and self.lip_cut:
             lip = spec.lip_profile()
             self.lip_levels = Datum.offsets(self.origin, [h + self.extra for h, _ in lip])
             self.lip = Loft([s.on(self.lip_levels[i]) for i, (_, s) in enumerate(lip)], ruled=True, cut=True)
@@ -129,7 +138,8 @@ def test_a_bin_made_from_the_card_passes_every_rule(spec):
     assert result.ok, [d.message for d in result.diagnostics if d.level == "error"]
     assert checks["grid"].measured == f"{max(spec.width, spec.depth)} x {min(spec.width, spec.depth)}"
     assert checks["height"].measured == spec.total
-    assert checks["feet"].measured == f"{spec.units_x * spec.units_y} feet, each on its profile"
+    n = spec.units_x * spec.units_y
+    assert checks["feet"].measured == f"{n} {'foot' if n == 1 else 'feet'}, each on its profile"
 
 
 @pytest.mark.parametrize("spec, floor", [(gridfinity.baseplate(1, 1), 0 * mm), (gridfinity.baseplate(3, 2), 0 * mm),
@@ -300,6 +310,30 @@ def test_a_rebuilt_style_lip_passes_height():
     # gridfinity-rebuilt fillets the lip's tip 0.6mm: its top stands 3.55mm above the wall, 0.85mm under the sharp one
     result = made(trim=0.85 * mm)
     assert failed(result) == [] and rules_of(result)["height"].measured == 24.55 * mm
+
+
+@pytest.mark.parametrize("attrs, fault", [
+    ({"lip_cut": False}, "material 2mm inside the outline, 1.6mm above the wall, in the lip's opening, on its +u side"),
+    ({"walls": 1.2 * mm}, "no material 2.15mm inside the outline, 0.35mm above the wall, where the lip's foot "
+                          "stands, on its +u side"),
+    ({"walls": 2.2 * mm}, "material 2mm inside the outline, 1.6mm above the wall, in the lip's opening, on its +u "
+                          "side"),
+], ids=["solid-top", "thin-walls", "thick-walls"])
+def test_a_bin_drawn_to_full_height_with_no_lip_fails_height(attrs, fault):
+    # its height is the lip's, so only the lip's profile, probed in the body, tells it has none
+    check = assert_fails_alone(made(**attrs), "height")
+    assert check.measured == f"25.4mm, but no stacking lip: {fault} (cut spec.lip_profile())"
+
+
+def test_both_lip_styles_pass_the_lip_probes_turned_in_an_assembly():
+    class Shelf(Assembly):
+        def build(self):
+            self.sharp = type("B", (Bin,), {})().at(10 * mm, 20 * mm, 5 * mm, turn=30 * deg)
+            self.filleted = type("B", (Bin,), {"trim": 0.85 * mm})().at(-60 * mm, 0 * mm, 0 * mm, turn=-75 * deg)
+
+    result = build(Shelf())
+    checks = [c for c in result.checks if c.name.startswith("gridfinity ")]
+    assert len(checks) == 6 and all(c.passed for c in checks), [c.message for c in checks if not c.passed]
 
 
 def test_feet_added_under_the_units_fail_height():

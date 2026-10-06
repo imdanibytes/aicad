@@ -41,7 +41,7 @@ from typing import ClassVar
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
 from aicad.cards._core import plain
-from aicad.cards._geometry import cross, dot, mm_text, norm, scale, sub, xyz
+from aicad.cards._geometry import cross, dot, mm_text, norm, scale, sub, unit_vector, xyz
 from aicad.catalog import M3, UNC1_4_20
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, inch, mm
@@ -107,10 +107,6 @@ def _mm(q: Quantity) -> str:
     return mm_text(q.value)
 
 
-def _unit(v):
-    return scale(v, 1 / norm(v))
-
-
 # --- the dovetail as measured ------------------------------------------------------------------------------------
 
 BEVELS = ("bevel", "other_bevel")
@@ -159,7 +155,7 @@ def _section(m) -> _Section | str:
     line = cross(planes[0][1], planes[1][1])
     if norm(line) < _PARALLEL:
         return "the two bevels are parallel faces: no dovetail"
-    along = _unit(line)
+    along = unit_vector(line)
     if abs(dot(along, up)) > _PARALLEL:
         return "the bevels' line is not parallel to the base face: they do not run along the plate"
     across = cross(along, up)

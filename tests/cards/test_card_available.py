@@ -153,3 +153,35 @@ def test_a_card_that_cannot_be_described_loses_only_its_own_hint(more_cards, toy
     [hint] = hints(reply)
     assert "aicad has the card 'spare'" in hint["message"] and "self.follows(spare.Spare(...), ...)" in hint["message"]
     assert reply["ok"] is True
+
+
+# --- the real cards' keywords: a misleading one never names the wrong card (M2e final review) -----------------------
+
+PLAIN = '''"""{doc}"""
+from aicad import Box, Part, mm
+
+
+class Thing(Part):
+    def build(self):
+        self.body = Box(40 * mm, 30 * mm, 10 * mm)
+'''
+
+
+@pytest.mark.parametrize("doc, cards", [
+    # a Gridfinity size, a battery holder's layout, a brick's: none is lumber
+    ("A 2x3 Gridfinity bin for screwdrivers", ["gridfinity"]),
+    ("A 4x4 gridfinity baseplate padded to the drawer", ["gridfinity"]),
+    ("A 1x2 AA battery holder", ["cells"]),
+    ("A 2x4 brick adapter", []),
+    # carpentry's wall plate is a framed wall's top plate, not a switch's cover
+    ("Studs on a sole plate, a wall plate on top, sheathed in plywood", []),
+    # the true cases still name their card
+    ("A bench from 2x4 lumber", ["timber"]),
+    ("A frame of dimensional lumber, 2x3 studs", ["timber"]),
+    ("A switch plate for a toggle", ["nema_wd6"]),
+    ("An outlet cover, WD 6 standard size", ["nema_wd6"]),
+])
+def test_a_misleading_keyword_names_no_wrong_card(doc, cards, tmp_path, capsys):
+    reply = built(tmp_path, PLAIN.format(doc=doc), capsys)
+    named = [re.search(r"the card '(\w+)'", h["message"])[1] for h in hints(reply)]
+    assert named == cards, doc

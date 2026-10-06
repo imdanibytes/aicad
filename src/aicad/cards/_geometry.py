@@ -6,10 +6,15 @@ Every value here is a plain float in millimetres, a vector a `tuple[float, float
 `Quantity` triples into vectors with `xyz()`, do the geometry, and turn the answer back into text with `mm_text()`
 or into a `Quantity` for an `Outcome`.
 
+It also holds the shared countersink check (`countersink_fault`), and the text a rule's message shows of a point or a
+length.
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+
+from aicad.core.units import Quantity
 
 Vec = tuple[float, float, float]
 _EPS = 1e-9  # mm: below this a length is nothing (coincident points, collinear corners)
@@ -20,6 +25,11 @@ _EPS = 1e-9  # mm: below this a length is nothing (coincident points, collinear 
 def xyz(point) -> Vec:
     """A `Measure` point (three `Quantity`, mm) as a plain vector."""
     return tuple(q.value for q in point)
+
+
+def as_point(v: Vec) -> tuple[Quantity, Quantity, Quantity]:
+    """A plain vector (mm) as a `Measure` point, three lengths: for `Measure.inside` and `Measure.in_body`."""
+    return tuple(Quantity(c, "length") for c in v)
 
 
 def add(a: Vec, b: Vec) -> Vec:
@@ -45,6 +55,18 @@ def cross(a: Vec, b: Vec) -> Vec:
 def norm(a: Vec) -> float:
     """The vector's length."""
     return math.sqrt(dot(a, a))
+
+
+def unit_vector(a: Vec) -> Vec:
+    """`a` made a unit vector (a non-zero `a`)."""
+    return scale(a, 1 / norm(a))
+
+
+def perpendiculars(n: Vec) -> tuple[Vec, Vec]:
+    """Two unit vectors square to the unit `n` and to each other, `(p, n x p)`: any pair, for a round feature, where
+    the direction across it does not matter."""
+    p = unit_vector(cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)))
+    return p, cross(n, p)
 
 
 def mean(points: Sequence[Vec]) -> Vec:
@@ -73,6 +95,43 @@ def box_middle(box: dict) -> Vec:
 def mm_text(x: float) -> str:
     """A length in mm as a rule's message shows it, to 0.01mm: `1.13mm`, `0mm` (never `-0mm`)."""
     return f"{round(x, 2) + 0.0:g}mm"
+
+
+def point_text(v: Vec) -> str:
+    """A point (mm) as a rule's message shows it, to 0.1mm: `(-50.0, -50.0, 8.0)mm`."""
+    return f"({', '.join(f'{c + 0.0:.1f}' for c in v)})mm"
+
+
+# --- countersinks --------------------------------------------------------------------------------------------------
+
+def countersink_fault(seats: Sequence[dict | None], normal: Vec, on: Vec, angles: tuple[float, float],
+                      widths: tuple[float, float | None], flush: float) -> tuple[int, str, float, float] | None:
+    """The first of `seats` (`Measure.countersinks`, numbered from 1) that is not a countersink in the band, as `(k,
+    why, angle, x)`, or None when every one is. In order: `"none"` (no cone; `angle` and `x` 0), `"angle"` (its
+    included angle, deg, outside `angles`), `"off"` (its mouth further than `flush` mm off the plane through `on` with
+    unit `normal`: `x` is that distance), `"narrow"` or `"wide"` (its widest, `x` mm, outside `widths`; `hi` None
+    for no upper limit). The angle and the width hold within 1e-6."""
+    lo_a, hi_a = angles
+    lo_w, hi_w = widths
+    for k, seat in enumerate(seats, start=1):
+        if seat is None:
+            return k, "none", 0.0, 0.0
+        angle, across = seat["angle"].value, seat["diameter"].value
+        if not lo_a - 1e-6 <= angle <= hi_a + 1e-6:
+            return k, "angle", angle, across
+        off = abs(dot(sub(xyz(seat["mouth"]), on), normal))
+        if off > flush:
+            return k, "off", angle, off
+        if across < lo_w - 1e-6:
+            return k, "narrow", angle, across
+        if hi_w is not None and across > hi_w + 1e-6:
+            return k, "wide", angle, across
+    return None
+
+
+def countersinks_text(seats: Sequence[dict]) -> str:
+    """Each countersink's angle and width: `82deg, 8.73mm across; 82deg, 8.73mm across`."""
+    return "; ".join(f"{s['angle'].value:g}deg, {mm_text(s['diameter'].value)} across" for s in seats)
 
 
 # --- the rectangle a hole pattern lies on --------------------------------------------------------------------------

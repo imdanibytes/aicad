@@ -41,13 +41,13 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced, within)
-from aicad.cards._core import plain
-from aicad.cards._geometry import (add, box_middle, cross, dot, in_plane_distance, mean, mm_text, norm, onto_plane,
-                                   scale, sub, xyz)
+from aicad.cards._core import (as_length, countersink_depth, countersink_mouth, plain, project_allowance, range_text,
+                               rounded_rect)
+from aicad.cards._geometry import (add, as_point, box_middle, countersink_fault, countersinks_text, cross, dot,
+                                   in_plane_distance, mean, mm_text, onto_plane, scale, sub, unit_vector, xyz)
 from aicad.catalog import UNC6_32, Bolt
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, inch, mm
-from aicad.profile import active_profile
 
 register_card(Card(
     name="nema_wd6",
@@ -62,8 +62,10 @@ register_card(Card(
     module="aicad.cards.nema_wd6",
 ))
 
-# generic words: found by `aicad catalog`, never a `card-available` hint on their own ("NEMA" is also the motor card's)
-WEAK_KEYWORDS = ("NEMA", "cover plate", "faceplate", "single-gang")
+# generic words: found by `aicad catalog`, never a `card-available` hint on their own ("NEMA" is also the motor card's;
+# a "wall plate" is also carpentry's top plate of a framed wall): "switch plate", "outlet cover", "decora" and "WD 6"
+# carry the card
+WEAK_KEYWORDS = ("NEMA", "cover plate", "faceplate", "single-gang", "wall plate", "wallplate")
 
 # --- sources (docs/superpowers/research/cards/nema_wd6.md, read 2026-10-06) ----------------------------------------
 
@@ -102,6 +104,12 @@ TORQBOLT = Source("Torqbolt, ASME B18.6.3 slotted oval countersunk head machine 
 AMES = Source("AMESweb, Slotted Flat Countersunk Head Machine Screw Dimensions (ASME B18.6.3)", "head angle",
               "public", url="https://amesweb.info/Fasteners/Machine-Screws/Slotted-Flat-Countersunk-Head.aspx",
               note="ASME B18.6.3 itself is sold, not read; no maker states the head angle's tolerance")
+CSK_RULE = Source("Eaton Arrow Hart, Wallplate Dimensional Information; AMESweb, Slotted Flat Countersunk Head "
+                  "Machine Screw Dimensions (ASME B18.6.3); Torqbolt, ASME B18.6.3 oval countersunk heads",
+                  "p. J-2, mounting holes (countersunk for the oval head); the head angle, 80 to 82deg; nominal size "
+                  "6, the head's width", "public", url=_AH,
+                  note="the countersink rule's three sources together: AH_HOLES for the countersink, AMES for the "
+                       "angle band (public: ASME B18.6.3 is sold), TORQBOLT for the head's width")
 ISO_273 = Source("ISO 273, as Engineering Hardware tables it", "M3.5 (the metric size nearest #6), fine and coarse "
                  "series", "standard", url="https://engineeringhardware.com/fastener/clearance-hole-sizes/")
 NEC = Source("NFPA 70 (NEC) 404.9(C), as UpCodes publishes it", "faceplates of insulating material", "public",
@@ -122,7 +130,7 @@ FDM = Source("aicad designing-for-fdm and 1e's switch plate reference", "print o
 PUBLIC_ONLY = frozenset({
     "outline_minus", "opening_min_w", "opening_min_h", "head_angle", "head_angle_min", "head_angle_max",
     "face_min", "countersink_taper", "opening_w", "opening_h", "opening_max_w", "screw_length", "opening",
-    "not-listed", "screws",
+    "not-listed", "screws", "countersink",
 })
 
 # --- values, one per line ----------------------------------------------------------------------------------------
@@ -177,39 +185,21 @@ _EDGE = 0.5  # mm inside the front face's long edges, where screw-centres probes
 _END = 10.0  # mm short of the front face's ends, clear of its corners' rounding, where those probes sit
 _INSET = 0.5  # mm inside an opening's least size, where opening probes its corners (or a duplex plate's axis)
 _BRIDGE = 2.0  # mm inside a duplex opening's width, where opening probes the bridge between its two openings
+_SQUARE = 1.0  # deg: an opening turned less is square to the plate (a turn under about 2.5deg moves no probe off it)
 
 
 # --- text from the values: every number a rule or convention states is formatted from the Sourced it rests on ------
-
-def _range(lo: Quantity, hi: Quantity) -> str:
-    """`2 to 3mm`: a band, its unit once."""
-    return f"{lo.value:g} to {hi}"
-
 
 def _inches(x: float) -> str:
     """A length in mm as inches, for a message: `2.375in`."""
     return f"{round(x / 25.4, 3) + 0.0:g}in"
 
 
-def _q(x: float) -> Quantity:
-    return Quantity(round(x, 6) + 0.0, "length")
-
-
-def _allowance() -> Quantity:
-    """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
-    return active_profile().fits["clearance"]
-
-
 # --- probing the front face ---------------------------------------------------------------------------------------
 
 def _on_face(m, p, on, n) -> bool:
     """Whether the point `p`, moved into the front face's plane, lies on the front face (in no cut-out)."""
-    q = onto_plane(p, on, n)
-    return m.inside("outline", tuple(Quantity(c, "length") for c in q))
-
-
-def _unit(v):
-    return scale(v, 1 / norm(v))
+    return m.inside("outline", as_point(onto_plane(p, on, n)))
 
 
 def _angle(a, b) -> float:
@@ -264,7 +254,7 @@ def screw_centres(m, spec):
         return Outcome(False, measured, want)
     # their line is the plate's long axis: points just inside the front face's long edges, near its ends, measured
     # along and across that line from the middle, are on the face; a line turned by t moves them L sin t off it
-    along = _unit(sub(sub(b, a), scale(n, dot(sub(b, a), n))))
+    along = unit_vector(sub(sub(b, a), scale(n, dot(sub(b, a), n))))
     side = cross(n, along)
     long, short = (q.value for q in m.extent("outline"))
     reach, edge = long / 2 - _END, short / 2 - _EDGE
@@ -282,7 +272,7 @@ def screw_centres(m, spec):
       f"{HOLE_MIN}, at most its coarse, {HOLE_MAX}, plus the project's clearance allowance", source=ISO_273,
       needs=("screws",))
 def screw_hole(m, spec):
-    return within(m.diameter("screws"), plain(spec.hole_min), plain(spec.hole_max) + _allowance())
+    return within(m.diameter("screws"), plain(spec.hole_min), plain(spec.hole_max) + project_allowance())
 
 
 @rule("opening", "the device opening, seen from the front, is at least NEMA WD 6's least opening plus the project's "
@@ -296,7 +286,7 @@ def opening(m, spec):
     four corners of its least size, inset (by more where its corners are rounded), lie in the opening; a duplex
     plate's points along the axis lie in its openings and its points across the middle, just inside its width, on
     the bridge between the two."""
-    a = _allowance().value
+    a = project_allowance().value
     high, wide = (q.value for q in m.extent("opening", seen_from="outline"))
     lo_w, lo_h = spec.opening_min_w.value + a, spec.opening_min_h.value + a
     extra = a + spec.opening_margin.value
@@ -323,6 +313,9 @@ def opening(m, spec):
         probes = [add(hole, scale(along, x * reach)) for x in (1, -1)]
     if any(_on_face(m, p, on, n) for p in probes):
         turn = _angle(m.extent_axes("opening", seen_from="outline")[0], along)
+        if turn < _SQUARE:  # square to the plate: its own corners, not a turn, leave the probes solid
+            return Outcome(False, f"{measured}, but its corners are rounder than the least opening's: the front face "
+                           "is solid at its corners, inside its least size", want)
         return Outcome(False, f"{measured}, but turned {round(turn, 1) + 0.0:g}deg from the plate's long axis: the "
                        "front face is solid inside its least size", want)
     if spec.opening_pitch is not None:
@@ -334,42 +327,40 @@ def opening(m, spec):
 
 
 @rule("countersink", "each screw hole is countersunk from the front for the oval head: a cone of "
-      f"{_range(HEAD_ANGLE_MIN, HEAD_ANGLE_MAX)} (the head's), at least the head's {HEAD_D} across, not a flat "
-      "counterbore", source=AH_HOLES, needs=("outline", "screws"))
+      f"{range_text(HEAD_ANGLE_MIN, HEAD_ANGLE_MAX)} (the head's), at least the head's {HEAD_D} across, not a flat "
+      "counterbore", source=CSK_RULE, needs=("outline", "screws"))
 def countersink(m, spec):
-    want = (f"a {_range(spec.head_angle_min, spec.head_angle_max)} cone at each hole, opening on the front face, at "
-            f"least {mm_text(spec.head_d.value)} across")
+    want = (f"a {range_text(spec.head_angle_min, spec.head_angle_max)} cone at each hole, opening on the front face, "
+            f"at least {mm_text(spec.head_d.value)} across")
     seats = m.countersinks("screws")
     if not seats:
         return Outcome(False, "no screw holes", want)
     n, on = m.normal("outline"), xyz(m.center("outline"))
-    found = []
-    for i, seat in enumerate(seats, start=1):
-        if seat is None:
-            return Outcome(False, f"hole {i} has no cone: a flat seat (a counterbore or a plain hole)", want)
-        angle, across = seat["angle"].value, seat["diameter"].value
-        found.append(f"{angle:g}deg, {mm_text(across)} across")
-        if not spec.head_angle_min.value - 1e-6 <= angle <= spec.head_angle_max.value + 1e-6:
-            hint = " (a Chamfer cuts 90deg: use countersink_sketch() with countersink_taper)" if abs(
-                angle - 90) < 1e-6 else ""
-            return Outcome(False, f"hole {i}: a {angle:g}deg cone{hint}", want)
-        behind = abs(dot(sub(xyz(seat["mouth"]), on), n))
-        if behind > _FLUSH:
-            return Outcome(False, f"hole {i}: its cone opens {mm_text(behind)} off the front face (countersunk "
-                           "from the back?)", want)
-        if across < spec.head_d.value - 1e-6:
-            return Outcome(False, f"hole {i}: the cone is {mm_text(across)} across, the head sits proud", want)
-    return Outcome(True, "; ".join(found), want)
+    fault = countersink_fault(seats, n, on, (spec.head_angle_min.value, spec.head_angle_max.value),
+                              (spec.head_d.value, None), _FLUSH)
+    if fault is None:
+        return Outcome(True, countersinks_text(seats), want)
+    i, why, angle, x = fault
+    if why == "none":
+        return Outcome(False, f"hole {i} has no cone: a flat seat (a counterbore or a plain hole)", want)
+    if why == "angle":
+        hint = " (a Chamfer cuts 90deg: use countersink_sketch() with countersink_taper)" if abs(
+            angle - 90) < 1e-6 else ""
+        return Outcome(False, f"hole {i}: a {angle:g}deg cone{hint}", want)
+    if why == "off":
+        return Outcome(False, f"hole {i}: its cone opens {mm_text(x)} off the front face (countersunk from the "
+                       "back?)", want)
+    return Outcome(False, f"hole {i}: the cone is {mm_text(x)} across, the head sits proud", want)
 
 
-@rule("depth", f"the skirt's rim lies {_range(DEPTH_MIN, DEPTH_MAX)} behind the front face, as the makers' plates",
+@rule("depth", f"the skirt's rim lies {range_text(DEPTH_MIN, DEPTH_MAX)} behind the front face, as the makers' plates",
       source=DEPTHS, needs=("outline", "back_rim"))
 def depth(m, spec):
     n = m.normal("outline")
     if dot(m.normal("back_rim"), n) > -1 + 1e-6:
         return Outcome(False, "the rim is not parallel to the front face", f"{spec.depth_min} to {spec.depth_max}")
     behind = -dot(sub(xyz(m.center("back_rim")), xyz(m.center("outline"))), n)
-    return within(_q(behind), plain(spec.depth_min), plain(spec.depth_max))
+    return within(as_length(behind), plain(spec.depth_min), plain(spec.depth_max))
 
 
 # --- conventions ---------------------------------------------------------------------------------------------------
@@ -451,11 +442,7 @@ class SingleGang(Spec):
         """The plate's outline, `width` x `height` about the middle (height along v), its corners rounded `corner`
         when given (no source fixes a plate's corner radius): `Extrude(spec.outline_sketch(), depth)`."""
         w, h = plain(self.width), plain(self.height)
-        if corner is None:
-            return Sketch.rect(w, h)
-        u, v = w / 2, h / 2
-        return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(corner).line_to((u, v)).fillet(corner)
-                .line_to((-u, v)).fillet(corner).close(fillet=corner))
+        return Sketch.rect(w, h) if corner is None else rounded_rect(w, h, corner)
 
     def screw_points(self) -> list[tuple[Quantity, Quantity]]:
         """The screw holes' centres about the plate's middle, `(u, v)` with the height along v, for `Holes(at=)`
@@ -480,7 +467,7 @@ class SingleGang(Spec):
         `allowance` should normally be the project's, the default: the build's `[fits] clearance`, as
         `clearance()` adds. Give another only for a printer that needs a little more: the `opening` rule allows
         the project's allowance plus `opening_margin` over the makers' largest opening."""
-        a = _allowance() if allowance is None else allowance
+        a = project_allowance() if allowance is None else allowance
         w, h = plain(self.opening_w) + a, plain(self.opening_h) + a
         if self.opening_pitch is not None:  # a circle `w` across, flats `h` apart
             r = w / 2
@@ -490,22 +477,18 @@ class SingleGang(Spec):
                     .line_to((-x, y)).arc_to((-x, -y), center=(0 * mm, 0 * mm)).close())
         if self.opening_corner is None:
             return Sketch.rect(w, h)
-        r, u, v = plain(self.opening_corner), w / 2, h / 2
-        return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
-                .line_to((-u, v)).fillet(r).close(fillet=r))
+        return rounded_rect(w, h, self.opening_corner)
 
     def countersink_sketch(self, allowance: Quantity | None = None) -> Sketch:
         """The countersink's mouth on the front face, the head's `head_d` plus `allowance` (default: the build's
         `[fits] clearance`): cut it `countersink_depth()` deep with `taper=spec.countersink_taper`."""
-        a = _allowance() if allowance is None else allowance
-        return Sketch.circle((plain(self.head_d) + a) / 2)
+        return countersink_mouth(self.head_d, project_allowance() if allowance is None else allowance)
 
     def countersink_depth(self, allowance: Quantity | None = None) -> Quantity:
         """How deep the countersink cut goes: until its cone narrows to the screw's own diameter, inside the hole,
         so the cone meets the hole's wall."""
-        a = _allowance() if allowance is None else allowance
-        across = plain(self.head_d) + a - self.screw.d
-        return across / 2 / math.tan(math.radians(self.countersink_taper.value))
+        return countersink_depth(self.head_d, project_allowance() if allowance is None else allowance, self.screw.d,
+                                 self.countersink_taper)
 
 
 def single_gang(device: str = "toggle", size: str = "standard") -> SingleGang:

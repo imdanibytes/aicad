@@ -257,6 +257,15 @@ def test_a_toggle_slot_turned_25deg_fails_the_opening():
                               "long axis: the front face is solid inside its least size")
 
 
+def test_a_toggle_opening_with_round_ends_names_its_corners_not_a_turn():
+    # an obround at the makers' size, square to the plate: its sizes pass, but its round ends leave the least
+    # opening's corners solid; it is not turned
+    slot = Sketch.slot(24.13 * mm, 10.61 * mm, along="v")
+    check = assert_fails_alone(build(plate(opening_sketch=lambda self: slot.on(self.plate.start))), "opening")
+    assert check.measured == ("10.61mm x 24.13mm, its middle 0mm from the plate's, but its corners are rounder than "
+                              "the least opening's: the front face is solid at its corners, inside its least size")
+
+
 def test_an_opening_too_large_or_off_centre_fails_the_opening():
     big = Sketch.rect(12 * mm, 26 * mm)
     check = assert_fails_alone(build(plate(opening_sketch=lambda self: big.on(self.plate.start))), "opening")
@@ -303,6 +312,8 @@ def test_a_90deg_chamfer_fails_the_countersink_naming_the_fix():
     assert check.measured == ("hole 1: a 90deg cone (a Chamfer cuts 90deg: use countersink_sketch() with "
                               "countersink_taper)")
     assert check.expected == "a 80 to 82deg cone at each hole, opening on the front face, at least 7.09mm across"
+    # the angle failed: the message cites the band's source (AMESweb's ASME B18.6.3 table), not only the plate's
+    assert check.message.endswith(f"({nema_wd6.CSK_RULE})") and "AMESweb" in str(nema_wd6.CSK_RULE)
 
 
 @pytest.mark.parametrize("seat, measured", [
@@ -440,7 +451,7 @@ def test_the_card_is_found_by_its_keywords(capsys):
     assert main(["catalog", "switch plate"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "cards: nema_wd6 (aicad card nema_wd6)"
     assert spec_call(get_card("nema_wd6")) == "nema_wd6.single_gang(...)"
-    assert "NEMA" in nema_wd6.WEAK_KEYWORDS
+    assert "NEMA" in nema_wd6.WEAK_KEYWORDS and "wall plate" in nema_wd6.WEAK_KEYWORDS
 
 
 PART = '''"""A cover plate for a light switch."""

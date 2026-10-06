@@ -20,7 +20,7 @@ text is copied: values only, with their places.
 | (corroboration of `OPTIMAS`) | RoyMech, *Screw Thread Tolerances & Profiles* | D1 = D - 1.08254P = 3.242mm for M4, the 6H band starting there (fundamental deviation 0) | public | https://www.roymech.co.uk/Useful_Tables/Screws/Thread_tol.html | 2026-10-06 |
 | `ADAPTERS` | aicad's own reading of FDMI for an adapter plate (no maker or standard states it) | each side follows its own part of the standard: the side bolted to the display as a bracket, the side a mount bolts to as a display's back. Ergomart's guide shows 75/100 plates carrying both patterns, without saying how either side is drilled | typical | — | 2026-10-06 |
 | `ISO_273` | ISO 273, clearance holes for bolts and screws, medium series (aicad's catalog, `aicad.catalog.data.CLEARANCE`, "normal") | M4 4.5mm, M6 6.6mm | standard | — | (catalog) |
-| `PRINT_ALLOWANCE` | aicad's `Profile` default `fits.clearance` (0.3mm), the allowance `clearance()` adds | `aicad.profile.Profile.fits` | typical | — | (code) |
+| (the project's allowance) | the build's own `[fits] clearance` (`aicad.profile.active_profile().fits["clearance"]`, 0.3mm by default), the allowance `clearance()` adds, read by the `hole` and `tapped` rules as they run (M2e final review; it was the fixed `ALLOWANCE` 0.3mm, sourced `PRINT_ALLOWANCE`, until then) | `aicad.profile.Profile.fits` | — | — | (code) |
 | `E1` | aicad 1e's researched reference for the VESA bracket task, `evals/tasks/fresh/vesa_bracket/reference.md` | must-have `m4-screws`: "the stated screw length equals the plate's thickness there plus 7 to 8mm", a pad "about 2.5 to 3mm thick at the holes" with 10mm screws | typical | — | 2026-10-06 |
 | (not read) | VESA FDMI Version 1, Rev. 1 itself | — | standard | VESA lists FDMI among its free standards, but the download sits behind a registration form (https://vesa.org/vesa-standards/); filling it in means entering personal data, which this task did not do. Third-party copies of the PDF exist; they were not read, as they would bypass VESA's own form. | — |
 
@@ -47,7 +47,7 @@ screw, the adaptor plates' sizes), it is the value's source or its corroboration
 | hole position | `position_tol` | ±0.25mm of nominal | `W_NOTES` | confirmed |
 | bracket hole | `hole` | 5mm | `W_NOTES` (sized for the ±0.25mm in both screen and bracket: 4 + 4 x 0.25 = 5) | confirmed |
 | least hole | `hole_min` | 4.5mm | `ISO_273` medium M4 | new: 1e's reference accepted "4.5mm or more" from `clearance()` |
-| largest hole | `hole_max` | 5.3mm | `hole` + `PRINT_ALLOWANCE` | new: the standard's 5mm drawn with aicad's printing allowance still passes |
+| largest hole | `hole_max` | 5mm | `W_NOTES` (the standard's hole); the `hole` rule adds the project's `[fits] clearance` as it runs | new: the standard's 5mm drawn with the project's allowance still passes (5.3mm at the default 0.3mm; 5.5mm on a project of 0.5mm) |
 | bracket margin | `pad_margin` | at most 7.5mm beyond the hole centres | `W_NOTES` | confirmed (as 115 for 100) |
 | bracket corners | `pad_corner` | radius at least 6mm | `W_NOTES` | confirmed ("rounded corners") |
 | display's flat area margin | `flat_margin` | at least 8.5mm beyond the hole centres | `W_NOTES` | confirmed (117 for 100) |
@@ -83,7 +83,7 @@ screw, the adaptor plates' sizes), it is the value's source or its corroboration
 | patterns | `width`, `height`, `step` | 200 to 1000mm in 100mm steps; the corners always, other holes every 100mm along the edges only | `W_F` (square in the 2006 edition); `W_F_DEV` (non-square such as 600 x 400 in common use, citing Samsung's spec) | new: `MIS_F(w, h)` takes any of the steps, square or not (see conflicts) |
 | hole position | `position_tol` | ±0.5mm | `W_F` | new |
 | least hole | `hole_min` | 6.6mm | `ISO_273` medium M6 | new |
-| largest hole | `hole_max` | 8.3mm | typical: 6 + 4 x 0.5 = 8mm, the way the B to E 5mm hole follows from M4 and ±0.25, plus `PRINT_ALLOWANCE` | new; aicad's inference, not the standard's |
+| largest hole | `hole_max` | 8mm | typical (`F_HOLE`): 6 + 4 x 0.5 = 8mm, the way the B to E 5mm hole follows from M4 and ±0.25; the `hole` rule adds the project's `[fits] clearance` | new; aicad's inference, not the standard's |
 | screw reach | `reach_min`, `reach_max` | 9 to 10mm into the display | `W_F` / `W_PARTS` (minimum / maximum) | new |
 | display's hole depth | `hole_depth_max` | at most 12mm | `W_PARTS` | new |
 | bracket strips | `strip_max` | each of the two at most 100mm wide | `W_F` | new |
@@ -124,7 +124,12 @@ takes `W_F`'s figures.
   lopsided, never move them (the first version took "the four furthest from the mean", which nine holes on one
   MIS-F edge and one on the other fooled). The corners' mean is the centre, and their sides give the axes. Each corner is compared with its nominal place in that frame,
   and every other hole with the family's allowed places (MIS-E's mid-side pair; MIS-F's 100mm steps).
-- **`centred` compares the pattern's centre with the pad's middle, taken as the middle of the pad's bounding box,
+- **`centred` first checks that each hole opens on the pad** (M2e final review): a hole's centre, moved into the
+  pad's plane, must not lie on the pad (`Measure.inside`), since a hole's centre is in the hole on the face it opens
+  on. A hole drilled blind from the far face leaves the pad solid there, and no screw reaches the display through it:
+  "hole 1 at (-50.0, -50.0, 6.0)mm does not open on the pad: drilled from the far face?". Tested: 4mm blind holes
+  from the back of a 6mm plate, with every other rule passing.
+- **`centred` then compares the pattern's centre with the pad's middle, taken as the middle of the pad's bounding box,
   not `Measure.center`.** `center` is the area centroid as cut, which a cut-out (a cable slot, a lightening hole)
   moves. The middle of the bounding box is unaffected by anything inside the outline, and for a centrally symmetric
   outline (any rectangle, rounded or not) it is the outline's centre whatever the pad's turn. A pad whose outline is
@@ -134,7 +139,11 @@ takes `W_F`'s figures.
   rounding between the hole and the envelope's corner, must not lie on the pad (`Measure.inside`, in the pad's
   plane). A full-size pad 0.5mm off centre fails as reaching past the envelope beside two holes; a sharp-cornered
   115mm square fails as a corner sharper than R6; one rounded R6 and centred passes.
-- **`hole`** reads the bound pattern's hole diameter. `Measure.diameter` on a hole pattern gave `not-measurable`
+- **`hole`** reads the bound pattern's hole diameter, from `hole_min` to `hole_max` plus the build's own `[fits]
+  clearance`, read as the rule runs, as every other card does (M2e final review; the first version baked a fixed
+  0.3mm into `hole_max`, so a looser printer's 5.5mm hole failed and a tighter one's 5.3mm passed). The expected value
+  says the allowance: "4.5mm to 5.3mm (the standard's 5mm plus the project's 0.3mm allowance)". Tested under 0, 0.1
+  and 0.5mm. `Measure.diameter` on a hole pattern gave `not-measurable`
   ("a feature; measure one of its faces"), so M2e Task 5 made `KernelMeasure.diameter` of a hole-pattern role read
   its holes' walls (all one diameter, else `not-measurable`).
 - **`reach`** measures the plate's thickness at the holes as `Measure.distance("screw_seat", "pad")`, the minimum
@@ -145,7 +154,7 @@ takes `W_F`'s figures.
 
 | spec | roles | rules | conventions |
 |---|---|---|---|
-| `MIS_D`, `MIS_E` | `pad` (face), `holes` (pattern), `screw_seat` (face, optional) | `pattern` (`W_NOTES`), `centred` (`W_NOTES`), `pad-size` (`W_NOTES`), `hole` (`W_NOTES`; its bounds `ISO_273` and `PRINT_ALLOWANCE`), `reach` with `screw_seat` (`W_PARTS`; its band `E1`) | `pad-only` and `flat-area` (`W_NOTES`), `install-order` and `screws` (`DELL`) |
+| `MIS_D`, `MIS_E` | `pad` (face), `holes` (pattern), `screw_seat` (face, optional) | `pattern` (`W_NOTES`), `centred` (`W_NOTES`), `pad-size` (`W_NOTES`), `hole` (`W_NOTES`; its bounds `ISO_273`, the standard's 5mm and the project's allowance), `reach` with `screw_seat` (`W_PARTS`; its band `E1`) | `pad-only` and `flat-area` (`W_NOTES`), `install-order` and `screws` (`DELL`) |
 | `MIS_F` | `holes` (pattern) | `pattern` (`W_F`), `hole` (`F_HOLE`) | `pad-only` (`W_NOTES`), `strips` and `screw-reach` (`W_F`), `install-order` (`DELL`) |
 
 `MIS_F` has no `centred`, `pad-size` or `reach` rule: Part F gives no envelope round the pattern (its bracket is two
@@ -186,9 +195,9 @@ display's flat area (`flat_margin`, `flat_corner`, `flat_w`, `flat_h`), the scre
 | rule | what | values and source |
 |---|---|---|
 | `pattern` | the holes on the pattern, each within 0.25mm of its place (the display's holes carry the same tolerance as the bracket's) | `W_NOTES`, as the bracket's |
-| `tapped` | the hole is the M4 tap drill: at least the female thread's minor diameter, at most the tap drill plus the printing allowance; a clearance-sized hole says so and names the bracket side's spec | `M4_MINOR` 3.242mm (`OPTIMAS`), `M4_TAP` 3.3mm (`FULLER_TAP`), + `ALLOWANCE` 0.3mm: 3.242 to 3.6mm |
+| `tapped` | the hole is the M4 tap drill: at least the female thread's minor diameter, at most the tap drill plus the project's clearance allowance; a clearance-sized hole says so and names the bracket side's spec | `M4_MINOR` 3.242mm (`OPTIMAS`), `M4_TAP` 3.3mm (`FULLER_TAP`, `hole_max`), + the build's `[fits] clearance`: 3.242 to 3.6mm at the default 0.3mm, to 3.8mm at 0.5mm |
 | `flat-face` | the face is flat at least the pattern plus 8.5mm all round, its corners rounded at most R7: the display's flat area (117 x 117mm for 100), which takes the largest pad (pattern plus 7.5mm) and its 1mm centring | `FLAT_MARGIN`, `FLAT_CORNER` (`W_NOTES`); probed just inside the area's sides and round its corners with `Measure.inside` |
-| `thread` | each tapped hole threaded at least 8mm, hole by hole | `thread_min` = `M4_REACH_MAX`, 8mm (`E1`, typical, as the bracket's `reach` band is): the M4 x 10 screw through a 2 to 3mm bracket reaches 7 to 8mm (`W_PARTS`' 7.4mm), so it neither bottoms out nor comes through. The rule's own source is `W_PARTS` |
+| `thread` | each tapped hole opens on the pad (as the bracket's `centred` checks) and is threaded at least 8mm, hole by hole | `thread_min` = `M4_REACH_MAX`, 8mm (`E1`, typical, as the bracket's `reach` band is): the M4 x 10 screw through a 2 to 3mm bracket reaches 7 to 8mm (`W_PARTS`' 7.4mm), so it neither bottoms out nor comes through. The rule's own source is `W_PARTS` |
 
 **`flat-face` is strict by design.** It holds the tapped side to FDMI's display-side flat area, the pattern plus 8.5mm
 all round, the same as a display's back: a mount's largest pad (the pattern plus 7.5mm) with its 1mm centring fits on
@@ -213,6 +222,11 @@ more of `thread_min` and the holes' own span along the axis, past the start; fix
 along the axis from the face's centre point. A hole whose face has material on both sides along its axis (drilled
 into a thin web, say, or from a face inside a pocket) reads "down" toward the side with more material, which may not
 be the side it was drilled toward.
+**Each hole opens on the pad** (M2e final review): a hole drilled blind from the far face is threaded, but no screw
+from the mount reaches it. After the runs, each hole's centre moved into the pad's plane must not lie on the pad:
+"hole 1 at (50.0, -50.0, 0.0)mm does not open on the pad: drilled from the far face?". Tested: 9mm blind holes from
+the back of a 10mm plate, every other tapped rule passing.
+
 The shortest hole is named: "hole 1 at (-50.0, -50.0, 8.0)mm: threaded 3mm deep". A hole with no material round it
 either way (the holes in another part than the `pad`'s) says so and names the fix. The rule needs `pad` and `holes`.
 Tested: the strip under two holes fails at 4mm; a hole filled from below to leave 3mm fails at 3mm; holes drilled in
@@ -233,5 +247,5 @@ leave 2.6mm, the 100 holes tapped through) passes both specs' every rule.
 **Conflicts.** No source says how an adapter's sides are drilled: `ADAPTERS` is aicad's own reading of FDMI (each
 side follows its own part of the standard). Ergomart's combined 75/100 plate is 114.3mm square, under the 117mm flat
 area; its guide does not say either side is tapped, so it is no evidence for or against `flat-face`. The printed
-tapped hole's upper bound (3.6mm) follows the clearance side's reasoning (the standard's hole plus aicad's printing
-allowance), typical.
+tapped hole's upper bound follows the clearance side's reasoning: the tap drill plus the project's allowance (3.6mm at
+the default 0.3mm).

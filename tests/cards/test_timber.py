@@ -338,7 +338,7 @@ def test_the_card_is_found_by_its_keywords(capsys):
     assert main(["catalog", "2x4"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "cards: timber (aicad card timber)"
     assert spec_call(get_card("timber")) == "timber.dimensional(...)"
-    assert "plywood" in timber.WEAK_KEYWORDS
+    assert "plywood" in timber.WEAK_KEYWORDS and "2x4" in timber.WEAK_KEYWORDS
 
 
 PART = '''"""A bench from 2x4 lumber."""
@@ -351,7 +351,7 @@ class Bench(Part):
 '''
 
 
-def test_a_part_naming_a_2x4_gets_the_hint_and_bare_plywood_does_not(tmp_path, capsys):
+def test_a_part_naming_2x4_lumber_gets_the_hint_and_bare_plywood_does_not(tmp_path, capsys):
     root = tmp_path / "proj"
     (root / "parts").mkdir(parents=True)
     (root / "project.toml").write_text("")
@@ -359,8 +359,10 @@ def test_a_part_naming_a_2x4_gets_the_hint_and_bare_plywood_does_not(tmp_path, c
     assert main(["build", str(root / "parts" / "bench.py"), "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
     [hint] = [d for d in reply["diagnostics"] if d["code"] == "card-available"]
-    assert hint["message"].startswith("parts/bench.py:1 names 2x4: aicad has the card 'timber'")
-    (root / "parts" / "bench.py").write_text(PART.replace("2x4 lumber", "plywood"))
-    assert main(["build", str(root / "parts" / "bench.py"), "--json"]) == 0
-    reply = json.loads(capsys.readouterr().out)
-    assert [d for d in reply["diagnostics"] if d["code"] == "card-available"] == []
+    # a bare stock size is weak (a Gridfinity bin is 2x3 too): "lumber" carries the card
+    assert hint["message"].startswith("parts/bench.py:1 names lumber: aicad has the card 'timber'")
+    for words in ("plywood", "a 2x4"):
+        (root / "parts" / "bench.py").write_text(PART.replace("2x4 lumber", words))
+        assert main(["build", str(root / "parts" / "bench.py"), "--json"]) == 0
+        reply = json.loads(capsys.readouterr().out)
+        assert [d for d in reply["diagnostics"] if d["code"] == "card-available"] == [], words

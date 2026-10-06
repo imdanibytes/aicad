@@ -37,7 +37,7 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
-from aicad.cards._core import plain
+from aicad.cards._core import by_text, plain, whole
 from aicad.cards._geometry import mm_text
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, inch, mm
@@ -57,8 +57,10 @@ register_card(Card(
 ))
 
 # generic words: found by `aicad catalog`, never a `card-available` hint on their own (most woodwork names plywood or
-# timber in passing; a stud is also a fastener)
-WEAK_KEYWORDS = ("timber", "plywood", "stud", "CLS", "C16", "C24", "SPF", "PS 1")
+# timber in passing; a stud is also a fastener; a bare stock size is also a Gridfinity bin's units, a battery holder's
+# layout or a brick's studs: "lumber", "dimensional lumber", "PS 20" and "EN 336" carry the card)
+_STOCK = ("2x2", "2x3", "2x4", "2x6", "2x8", "2x10", "2x12", "1x2", "1x3", "1x4", "1x6", "1x8", "1x10", "1x12", "4x4")
+WEAK_KEYWORDS = ("timber", "plywood", "stud", "CLS", "C16", "C24", "SPF", "PS 1", *_STOCK)
 
 # --- sources (docs/superpowers/research/cards/timber.md, read 2026-10-06) ------------------------------------------
 
@@ -198,11 +200,6 @@ EU_SHEET_L = sourced(2440 * mm, RIGA_PLY)
 _NOMINAL_TOL = 1.0  # mm: a size this close to the nominal size (2 x 4in, 3/4in) is drawn at it, and the message says so
 
 
-def _by(w: Quantity, h: Quantity) -> str:
-    """`89 x 38mm`: a size, its unit once."""
-    return f"{w.value:g} x {h}"
-
-
 def _feet(q: Quantity) -> str:
     return f"{q.value / 304.8:g}ft"
 
@@ -224,7 +221,7 @@ def _board_section(m, spec) -> Outcome:
     """Two of the board's three sizes along its flat axes are the stock's actual thickness and width, each within
     `tolerance` (the third is its length, whichever way its grain runs); drawn at the nominal size, it says so."""
     w, t, tol = spec.width.value, spec.thickness.value, spec.tolerance.value
-    want = f"{_by(spec.width, spec.thickness)} +/- {spec.tolerance} (the {spec.label}'s actual section)"
+    want = f"{by_text(spec.width, spec.thickness)} +/- {spec.tolerance} (the {spec.label}'s actual section)"
     sizes = _sizes(m)
     if isinstance(sizes, str):
         return Outcome(False, sizes, want)
@@ -241,7 +238,7 @@ def _board_section(m, spec) -> Outcome:
     nominal = getattr(spec, "nominal_size", None)
     if nominal is not None and any(abs(a - nominal[0].value) <= _NOMINAL_TOL for a in sizes) and any(
             abs(a - nominal[1].value) <= _NOMINAL_TOL for a in sizes):
-        actual = _by(spec.width, spec.thickness)
+        actual = by_text(spec.width, spec.thickness)
         measured += f": the nominal {spec.label}, not its actual size (PS 20 dresses it to {actual})"
     return Outcome(False, measured, want)
 
@@ -293,9 +290,9 @@ METRIC_CUT_LIST = Convention("cut-list", "The docstring gives a cut list in stoc
                              "spec.stock_lengths), with a saw kerf and end trim on each, and how many to buy.",
                              E1_SAWHORSE)
 SHEET_CUT_LIST = Convention("cut-list", "The docstring lays the plywood parts out on whole sheets (spec.sheet: "
-                            f"{_by(US_SHEET_W, US_SHEET_L)} for a US panel, {_by(EU_SHEET_W, EU_SHEET_L)} for a "
-                            "European one), the face grain along each part's length where it shows or bends, and says "
-                            "how many sheets to buy.", E1_SAWHORSE)
+                            f"{by_text(US_SHEET_W, US_SHEET_L)} for a US panel, {by_text(EU_SHEET_W, EU_SHEET_L)} "
+                            "for a European one), the face grain along each part's length where it shows or bends, "
+                            "and says how many sheets to buy.", E1_SAWHORSE)
 BEARING = Convention("bearing", "A beam bears on wood: on a post's end, in a notch or housing, on a cleat, ledger or "
                      "the legs' tops, never hung on screws or bolts loaded in shear alone; the docstring traces the "
                      "load from the top to the floor through what bears.", E1_SAWHORSE)
@@ -439,17 +436,6 @@ class Plywood(Spec):
 
 # --- the constructors ----------------------------------------------------------------------------------------------
 
-def _whole(n) -> int | None:
-    """An int, or a float with an integral value (`38.0` as 38); anything else None."""
-    if isinstance(n, bool):
-        return None
-    if isinstance(n, int):
-        return n
-    if isinstance(n, float) and n.is_integer():
-        return int(n)
-    return None
-
-
 DIMENSIONAL_SIZES = tuple(f"{t}x{w}" for t in (1, 2, 3, 4) for w in (2, 3, 4, 6, 8, 10, 12) if w >= t)
 
 
@@ -474,7 +460,7 @@ def dimensional(size: str = "2x4", standard: str = "PS 20") -> Dimensional:
 def metric(thickness: int = 38, width: int = 89) -> Metric:
     """European structural timber by its EN 336 target size in mm, `metric(38, 89)`: CLS 38 x 63 to 38 x 235, sawn
     47 x 75 to 47 x 300 and 75 x 100 to 75 x 225, regularised 45 x 45 to 45 x 220; strength class C16."""
-    t, w = _whole(thickness), _whole(width)
+    t, w = whole(thickness), whole(width)
     if (t, w) not in METRIC_SIZES:
         stocked = ", ".join(f"{a} x {b}" for a, b in sorted(METRIC_SIZES))
         raise CardError(f"timber.metric({thickness!r}, {width!r}): EN 336 target sizes in whole mm, thickness then "

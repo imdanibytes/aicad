@@ -41,6 +41,15 @@ def test_every_value_is_sourced():
                 assert field in public_only, f"{spec}.{field} rests on a public source: name it in {name}.PUBLIC_ONLY"
 
 
+def test_a_value_on_a_typical_source_is_flagged_typical():
+    # `aicad card` prints "typical" from the flag: a value resting on common practice must say so
+    for name, module, spec in _examples():
+        for field, value in spec.values().items():
+            if value.source.kind == "typical":
+                assert value.typical, (f"{spec}.{field} rests on a typical source ({value.source}): "
+                                       "sourced(..., typical=True)")
+
+
 def test_every_rule_and_convention_has_a_source():
     for name, module, spec in _examples():
         public_only = getattr(module, "PUBLIC_ONLY", frozenset())

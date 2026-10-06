@@ -99,7 +99,7 @@ corners") and the willtree8 drawing.
   the plane, the axes (`Measure.extent_axes`) and the normal; the outline is the body seen square to it
   (`Measure.silhouette`) and the height its span along the normal (`Measure.body_span`, added in this task).
 - **Rules.** A bin: `grid` (the outline), `feet` (one foot per unit on the profile, its corners rounded), `height`
-  (units x 7, plus a lip of 3.55 to 4.4mm). A baseplate: `grid` (units x 42, no gap) and `sockets` (one per unit on
+  (units x 7, plus a lip of 3.55 to 4.4mm, the lip shown in the body: below). A baseplate: `grid` (units x 42, no gap) and `sockets` (one per unit on
   the profile and its seat, corners rounded, the plate at least 5mm thick, a floor if any at least 5mm down). The
   brief's `height` for a baseplate is the sockets' depth, inside `sockets`.
 - **Probing.** At the middle of each of the profile's three segments, on the four sides, points 0.1mm inside the
@@ -108,6 +108,15 @@ corners") and the willtree8 drawing.
   square corner, a foot too wide or narrow, a socket too shallow, and one foot under several units (no gap between
   feet). Magnet and screw holes lie clear of every probe. A probe 0.1mm off the arc along each axis puts the corner
   radius's band at about ±0.34mm (0.1 / (1 − 1/√2)) about the profile's; the seat is probed on its sides only.
+- **The lip is probed (M2e final review).** `spec.total` includes the lip, so a body extruded to `total` without
+  `lip_profile()` has the lip's height and passed `height`. With `lip=True` the rule now probes the body
+  (`Measure.in_body`) at the middle of each side of the outline: at the middle of the lip's 0.7mm 45° foot, material
+  0.1mm outside its face (2.15mm inside the outline, 0.35mm above the wall); at the middle of its 1.8mm upright,
+  material 0.1mm outside its face (1.8mm in) and none 0.1mm inside it (2mm in, the lip's opening), 1.6mm above the
+  wall. The lip's top segment, which gridfinity-rebuilt's 0.6mm fillet changes, is never probed, so both lip styles
+  pass. A body solid above the wall, and straight walls to the top (1.2mm thin or 2.2mm thick), fail: "25.4mm, but no
+  stacking lip: material 2mm inside the outline, 1.6mm above the wall, in the lip's opening, on its +u side (cut
+  spec.lip_profile())". A footprint that is not the bin's bottom skips the probe (`feet` names it).
 - **Conventions:** the stacking lip's profile (and its thin top, checked with `min_wall(t, on=)`); magnets optional;
   printing on the feet or the underside with no supports.
 

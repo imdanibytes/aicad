@@ -33,6 +33,13 @@ def test_sourced_keeps_tolerance_and_typical_and_the_convenience_constructor():
     assert d.tolerance == tol and d.typical is True and d.source is S
 
 
+def test_a_value_sourced_to_common_practice_is_typical():
+    # an author's own screw or contact rests on a `typical` source: `aicad card` must say so (M2e final review)
+    own = Source("my drawer", "measured", "typical")
+    assert sourced(4 * mm, own).typical is True
+    assert sourced(4 * mm, S).typical is False
+
+
 def test_a_sourced_value_must_have_a_source():
     with pytest.raises(CardError) as e:
         Sourced(1, "length")

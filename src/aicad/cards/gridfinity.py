@@ -35,14 +35,16 @@ differences.
 
 How the rules measure: the outline is the whole body seen square to the footprint (`Measure.silhouette`), the height its
 span along the footprint's normal (`Measure.body_span`): the wall's units of 7mm, and a stacking lip, if any, from
-gridfinity-rebuilt's filleted 3.55mm to the sharp profile's 4.4mm above them. The feet and the sockets are probed in the
-body (`Measure.in_body`), unit by unit on the 42mm grid in the footprint's own axes (`Measure.extent_axes`): at three
-levels of the profile, material must be just inside each foot's profile and none just outside it (for a socket, the
-other way round), on its four sides and its four rounded corners, so a foot of the wrong size, a square corner or one
-foot under several units each fail (a socket's seat is probed on its sides too). A padded baseplate's grid lies where
-its stated padding puts it, read either way round (a plate turned half a turn; a quarter turn too when it is square),
-since nothing in the outline tells its left from its right. A corner's radius passes within
-about 0.34mm of the profile's (a probe 0.1mm off the arc, along each axis, is 0.1 / (1 - 1/sqrt(2)) of radius).
+gridfinity-rebuilt's filleted 3.55mm to the sharp profile's 4.4mm above them, the lip itself probed in the body (its
+foot and its upright, never its top, which the fillet changes), so a body drawn to the lip's height with no lip fails.
+The feet and the sockets are probed in the body (`Measure.in_body`), unit by unit on the 42mm grid in the footprint's
+own axes (`Measure.extent_axes`): at three levels of the profile, material must be just inside each foot's profile
+and none just outside it (for a socket, the other way round), on its four sides and its four rounded corners, so a
+foot of the wrong size, a square corner or one foot under several units each fail (a socket's seat is probed on its
+sides too). A padded baseplate's grid lies where its stated padding puts it, read either way round (a plate turned half
+a turn; a quarter turn too when it is square), since nothing in the outline tells its left from its right. A corner's
+radius passes within about 0.34mm of the profile's (a probe 0.1mm off the arc, along each axis, is 0.1 / (1 -
+1/sqrt(2)) of radius).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math
@@ -51,8 +53,8 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
-from aicad.cards._core import plain
-from aicad.cards._geometry import add, cross, dot, mm_text, scale, xyz
+from aicad.cards._core import plain, range_text, rounded_rect, whole_count
+from aicad.cards._geometry import add, as_point, cross, dot, mm_text, point_text, scale, xyz
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
 
@@ -155,13 +157,6 @@ _EXTEND = 0.5  # mm a socket's cut runs past the plate's faces, so its edges nev
 
 # --- the profiles ------------------------------------------------------------------------------------------------
 
-def _rounded(w: Quantity, d: Quantity, r: Quantity) -> Sketch:
-    """A w x d rectangle about the origin, its corners rounded r."""
-    u, v = w / 2, d / 2
-    return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
-            .line_to((-u, v)).fillet(r).close(fillet=r))
-
-
 def _foot_inset(h: float) -> float:
     """How far (mm) inside a bin unit's outline its foot's profile lies, `h` above the foot's bottom."""
     low, mid = FOOT_LOW.value, FOOT_MID.value
@@ -185,13 +180,7 @@ def _socket_inset(d: float) -> float:
 
 # --- text from the values ----------------------------------------------------------------------------------------
 
-def _range(lo: Quantity, hi: Quantity) -> str:
-    """`3.55 to 4.4mm`: a band, its unit once."""
-    return f"{lo.value:g} to {hi}"
-
-
-def _point_text(p) -> str:
-    return f"({', '.join(f'{c.value + 0.0:.1f}' for c in p)})mm"
+# `range_text` (aicad.cards._core), `point_text` (aicad.cards._geometry)
 
 
 # --- the frame a rule measures in --------------------------------------------------------------------------------
@@ -213,8 +202,8 @@ class _Frame:
 
     def point(self, x: float, y: float, h: float) -> tuple[Quantity, Quantity, Quantity]:
         """The world point `x` along u and `y` along v from the middle, `h` above the footprint."""
-        p = add(add(scale(self.u, self.mid[0] + x), scale(self.v, self.mid[1] + y)), scale(self.up, self.base + h))
-        return tuple(Quantity(c, "length") for c in p)
+        return as_point(add(add(scale(self.u, self.mid[0] + x), scale(self.v, self.mid[1] + y)),
+                            scale(self.up, self.base + h)))
 
     def turned(self, quarters: int) -> "_Frame":
         """The same frame turned `quarters` quarter turns about `up` (u to v), its middle kept: a plate as it may
@@ -276,7 +265,8 @@ def _probe(m, frame: _Frame, spec, half: float, inset_at, levels, solid_inside: 
                 probes += [((x + sx * (e - tol), y + sy * (e - tol)), (x + sx * (e + tol), y + sy * (e + tol)),
                             f"({'+-'[sx < 0]}u, {'+-'[sy < 0]}v) corner") for sx in (1, -1) for sy in (1, -1)]
             for inner, outer, where in probes:
-                at = f"unit ({i}, {j}) at {_point_text(frame.point(x, y, 0.0))}, its {where} {mm_text(depth)} {what}"
+                at = (f"unit ({i}, {j}) at {point_text(xyz(frame.point(x, y, 0.0)))}, its {where} {mm_text(depth)} "
+                      f"{what}")
                 if m.in_body("footprint", frame.point(*inner, h)) != solid_inside:
                     hint = f" (a corner rounder than the profile's R{r:g})" if "corner" in where else ""
                     return (f"{at}: {'no material' if solid_inside else 'material'} just inside the profile, "
@@ -335,15 +325,46 @@ def feet(m, spec):
                    "up the foot")
     if fault:
         return Outcome(False, fault, want)
-    return Outcome(True, f"{spec.units_x * spec.units_y} feet, each on its profile", want)
+    n = spec.units_x * spec.units_y
+    return Outcome(True, f"{n} {'foot' if n == 1 else 'feet'}, each on its profile", want)
+
+
+def _lip_fault(m, spec) -> str | None:
+    """Where the body shows no stacking lip, as text, or None: probed (`Measure.in_body`) at the middle of each side
+    of the outline, at the middle of the lip's 45deg foot (material just outside its face) and of its upright
+    (material just outside its face, none just inside: the lip's opening). The lip's filleted top (gridfinity-rebuilt's)
+    is never probed, so both styles pass; a body solid above the wall, or straight walls to the top, thick or thin,
+    fail."""
+    frame = _frame(m, spec)
+    if frame.lo < frame.base - 1e-3:  # the footprint is not the bin's bottom: `feet` names that
+
+        return None
+    tol, wall = spec.grid_tol.value, spec.height.value
+    low, mid, top = spec.lip_low.value, spec.lip_mid.value, spec.lip_top.value
+    half_w, half_d = spec.width.value / 2, spec.depth.value / 2
+    probes = (  # (above the wall, inside the outline, material there?, what)
+        (low / 2, spec.lip_inset.value - low / 2 - tol, True, "where the lip's foot stands"),
+        (low + mid / 2, top - tol, True, "where the lip's upright stands"),
+        (low + mid / 2, top + tol, False, "in the lip's opening"),
+    )
+    for h, inset, solid, what in probes:
+        for (su, sv), side in (((1, 0), "+u"), ((-1, 0), "-u"), ((0, 1), "+v"), ((0, -1), "-v")):
+            x, y = su * (half_w - inset), sv * (half_d - inset)
+            if m.in_body("footprint", frame.point(x, y, wall + h)) != solid:
+                return (f"{'no material' if solid else 'material'} {mm_text(inset)} inside the outline, "
+                        f"{mm_text(h)} above the wall, {what}, on its {side} side")
+    return None
 
 
 @rule("height", f"the bin stands its units of {HEIGHT_UNIT} from the bottom of its feet to the top of its wall, and "
-      f"a stacking lip, if any, {_range(LIP_MIN, LIP_H)} above that (filleted to sharp), within {GRID_TOL}",
+      f"a stacking lip, if any, {range_text(LIP_MIN, LIP_H)} above that (filleted to sharp), within {GRID_TOL}: its "
+      f"{LIP_LOW} foot at 45deg up from {LIP_INSET} inside the outline, then {LIP_MID} upright {LIP_TOP} inside it",
       source=STU_BIN_HEIGHT, needs=("footprint",))
 def height_rule(m, spec):
     """The body's height along the footprint's normal: the wall's units of 7mm (which every source agrees on), and the
-    lip on top of them, from gridfinity-rebuilt's filleted lip (`lip_min`) to the sharp one (`lip_h`)."""
+    lip on top of them, from gridfinity-rebuilt's filleted lip (`lip_min`) to the sharp one (`lip_h`). A bin with a lip
+    then shows it in its body (`_lip_fault`): a body drawn to `total` with no lip cut has the lip's height but no
+    lip."""
     up = scale(m.normal("footprint"), -1.0)
     lo, hi = (q.value for q in m.body_span("footprint", up))
     tall, tol = hi - lo, spec.grid_tol.value
@@ -355,11 +376,15 @@ def height_rule(m, spec):
 
     if spec.lip:
         want = (f"{mm_text(wall + lips[0])} to {mm_text(wall + lips[1])} ({spec.units_z} x {spec.height_unit} and a "
-                f"{_range(spec.lip_min, spec.lip_h)} lip), within {spec.grid_tol}")
+                f"{range_text(spec.lip_min, spec.lip_h)} lip), within {spec.grid_tol}")
     else:
         want = f"{mm_text(wall)} ({spec.units_z} x {spec.height_unit}, no lip), within {spec.grid_tol}"
     ok = fits(tall, spec.lip)
     measured = Quantity(round(tall, 6) + 0.0, "length")
+    if ok and spec.lip:
+        fault = _lip_fault(m, spec)
+        if fault is not None:
+            return Outcome(False, f"{measured}, but no stacking lip: {fault} (cut spec.lip_profile())", want)
     if not ok:
         if fits(tall, not spec.lip):
             measured = f"{measured}: {'no' if spec.lip else 'a'} stacking lip (follow bin(..., lip={not spec.lip}))"
@@ -420,7 +445,7 @@ def sockets(m, spec):
         faults, floored = [], 0
         for (i, j), (x, y) in _units(spec, shift):  # the floor first: one too high is the cause, whatever the seats
             if tall > need + tol and m.in_body("footprint", f.point(x, y + _FLOOR_PROBE, tall - need + tol)):
-                centre = _point_text(f.point(x, y, 0.0))
+                centre = point_text(xyz(f.point(x, y, 0.0)))
                 faults.append(f"unit ({i}, {j}) at {centre}: its floor stands above {spec.socket_depth} down, holding "
                               f"the bins up (a floor at the profile's {spec.socket_h} leaves no seat)")
                 if not every:
@@ -507,7 +532,7 @@ class _Grid(Spec):
 
     def outline(self) -> Sketch:
         """The outline, `width` along u and `depth` along v about the middle, its corners rounded `corner`."""
-        return _rounded(plain(self.width), plain(self.depth), plain(self.corner))
+        return rounded_rect(plain(self.width), plain(self.depth), plain(self.corner))
 
     def unit_centres(self) -> list[tuple[Quantity, Quantity]]:
         """Each unit's middle about the part's, `units_x` along u: where each foot or socket goes (`offset=`)."""
@@ -563,7 +588,7 @@ class GridfinityBin(_Grid):
         size, out = self.grid.value - self.gap.value, []
         for h in (0.0, self.foot_low.value, self.foot_low.value + self.foot_mid.value, self.foot_h.value):
             inset = _foot_inset(h)
-            out.append((Quantity(round(h, 9), "length"), _rounded((size - 2 * inset) * mm, (size - 2 * inset) * mm,
+            out.append((Quantity(round(h, 9), "length"), rounded_rect((size - 2 * inset) * mm, (size - 2 * inset) * mm,
                                                                     (self.corner.value - inset) * mm)))
         return out
 
@@ -578,7 +603,7 @@ class GridfinityBin(_Grid):
         out = []
         for h, inset in ((0.0, top + low), (low, top), (low + mid, top), (low + mid + top + _EXTEND, -_EXTEND)):
             out.append((Quantity(round(base + h, 9), "length"),
-                        _rounded((w - 2 * inset) * mm, (d - 2 * inset) * mm, (self.corner.value - inset) * mm)))
+                        rounded_rect((w - 2 * inset) * mm, (d - 2 * inset) * mm, (self.corner.value - inset) * mm)))
         return out
 
 
@@ -641,20 +666,11 @@ class GridfinityBaseplate(_Grid):
             inset = _socket_inset(d)
             size = self.grid.value - 2 * inset
             out.append((Quantity(round(f + need - d, 9), "length"),
-                        _rounded(size * mm, size * mm, (self.corner.value - inset) * mm)))
+                        rounded_rect(size * mm, size * mm, (self.corner.value - inset) * mm)))
         return out
 
 
 # --- the spec constructors ---------------------------------------------------------------------------------------
-
-def _count(n) -> int | None:
-    """A unit count: an int of at least 1, or a float with such an integral value (`2.0`, as 2), else None."""
-    if isinstance(n, bool):
-        return None
-    if isinstance(n, float) and n.is_integer():
-        n = int(n)
-    return n if isinstance(n, int) and n >= 1 else None
-
 
 def _common(units_x: int, units_y: int) -> dict:
     return dict(units_x=units_x, units_y=units_y, grid=GRID, grid_tol=GRID_TOL, magnet_hole=MAGNET_HOLE,
@@ -667,7 +683,7 @@ def bin(units_x: int = 1, units_y: int = 1, units_z: int = 3, lip: bool = True) 
 
     Its outline is the units less 0.5mm; its height from the bottom of its feet to the top of its wall, the lip
     above."""
-    ux, uy, uz = _count(units_x), _count(units_y), _count(units_z)
+    ux, uy, uz = whole_count(units_x), whole_count(units_y), whole_count(units_z)
     if None in (ux, uy, uz) or not isinstance(lip, bool):
         raise CardError(f"gridfinity.bin({units_x!r}, {units_y!r}, {units_z!r}, lip={lip!r}): a bin is whole grid "
                         "units each way and whole height units, each at least 1, e.g. bin(2, 1, 3); lip is True or "
@@ -699,7 +715,7 @@ def _mm(x: float) -> str:
 def baseplate(units_x: int = 1, units_y: int = 1, pad: tuple | Quantity | None = None) -> GridfinityBaseplate:
     """A Gridfinity baseplate of `units_x` x `units_y` grid units (42mm, no gap), one socket per unit, with `pad` of
     solid padding in its edges to fit a drawer: one length all round, or (left, right, front, back)."""
-    ux, uy, pads = _count(units_x), _count(units_y), _pads(0 * mm if pad is None else pad)
+    ux, uy, pads = whole_count(units_x), whole_count(units_y), _pads(0 * mm if pad is None else pad)
     if None in (ux, uy) or pads is None:
         raise CardError(f"gridfinity.baseplate({units_x!r}, {units_y!r}, pad={pad!r}): a baseplate is whole grid units "
                         "each way, each at least 1, e.g. baseplate(3, 2); its padding a length of at least 0 all round "

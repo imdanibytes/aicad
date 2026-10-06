@@ -439,7 +439,9 @@ def lookup(query: str) -> list[object]:
     `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`). A battery
     contact's query words also match its own `words` (its cell, maker and
     style), each whole: `"aa spring"` finds the AA spring contacts, not
-    the AAA one, `"d contact"` the D contacts. A wood screw's own words are
+    the AAA one, `"d contact"` the D contacts and `"c contact"` the C
+    ones (a one-letter word, like a bare number, is whole for an item
+    with its own words). A wood screw's own words are
     its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
     `"8 pan"` the pan head."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
@@ -454,12 +456,15 @@ def lookup(query: str) -> list[object]:
         own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
         tokens = set(re.split(r"[^a-z0-9.]+", haystack)) | own
 
+        def short(w: str) -> bool:  # a bare number or one letter: never part of a longer word ("c" in "contact")
+            return w.isdigit() or len(w) == 1
+
         def hit(w: str) -> bool:
-            if own and w.isdigit():
+            if own and short(w):
                 return w in tokens
             return w in haystack or w in own
 
-        whole = q in haystack and not (own and any(w.isdigit() for w in words))  # "2 wood screw" in "wood_12 wood .."
+        whole = q in haystack and not (own and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results

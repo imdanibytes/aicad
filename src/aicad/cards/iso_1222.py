@@ -33,9 +33,10 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
-                         rule, sourced, within)
-from aicad.cards._core import plain
-from aicad.cards._geometry import add, box_middle, dot, in_plane_distance, mm_text, onto_plane, scale, xyz
+                         rule, sourced)
+from aicad.cards._core import as_length, plain
+from aicad.cards._geometry import (add, as_point, box_middle, dot, in_plane_distance, mm_text, onto_plane, scale,
+                                   xyz)
 from aicad.catalog import UNC1_4_20, UNC3_8_16, Bolt
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, mm
@@ -99,10 +100,6 @@ _TURNS = 36  # directions round the screw's axis (5deg apart over a half turn) w
 
 # --- text from the values ----------------------------------------------------------------------------------------
 
-def _q(x: float) -> Quantity:
-    return Quantity(round(x, 6) + 0.0, "length")
-
-
 # --- measuring ---------------------------------------------------------------------------------------------------
 
 def _axis(m):
@@ -114,7 +111,7 @@ def _axis(m):
 
 
 def _on_face(m, p) -> bool:
-    return m.inside("bearing_face", tuple(Quantity(c, "length") for c in p))
+    return m.inside("bearing_face", as_point(p))
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
@@ -179,7 +176,7 @@ def pin_offset(m, spec):
     p, n, _ = _axis(m)
     off = in_plane_distance(xyz(m.center("pin")), p, n)
     lo, hi = spec.pin_offset.value - spec.pin_offset_tol.value, spec.pin_offset.value + spec.pin_offset_tol.value
-    return Outcome(lo - 1e-9 <= off <= hi + 1e-9, _q(off), f"{spec.pin_offset} +/- {spec.pin_offset_tol}")
+    return Outcome(lo - 1e-9 <= off <= hi + 1e-9, as_length(off), f"{spec.pin_offset} +/- {spec.pin_offset_tol}")
 
 
 @rule("pin-size", f"the anti-twist pin is {PIN_D_MIN.value:g} to {PIN_D_MAX} across and stands {PIN_H_MIN.value:g} "

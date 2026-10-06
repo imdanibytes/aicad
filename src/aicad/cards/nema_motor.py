@@ -34,11 +34,10 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
-from aicad.cards._core import plain
-from aicad.cards._geometry import cross, dot, fit_rectangle, mm_text, norm, scale, xyz
+from aicad.cards._core import plain, project_allowance, whole
+from aicad.cards._geometry import dot, fit_rectangle, mm_text, perpendiculars, xyz
 from aicad.catalog import M3, M5, Bolt
 from aicad.core.units import Quantity, inch, mm
-from aicad.profile import active_profile
 
 register_card(Card(
     name="nema_motor",
@@ -107,26 +106,13 @@ _ROUND = 1e-3  # mm: a pilot whose two spans across differ by more is not round
 
 # --- text from the values ------------------------------------------------------------------------------------------
 
-def _allowance() -> Quantity:
-    """The build's own clearance allowance (`[fits] clearance`), as `fit(d, "clearance")` adds it."""
-    return active_profile().fits["clearance"]
-
-
 # --- measuring the pilot -------------------------------------------------------------------------------------------
-
-def _across(n) -> tuple:
-    """Two unit vectors square to the unit `n` and to each other."""
-    helper = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
-    p = cross(n, helper)
-    p = scale(p, 1 / norm(p))
-    return p, cross(n, p)
-
 
 def _pilot(m) -> tuple[float, float, tuple, tuple, tuple]:
     """`(d1, d2, axis, (p1, p2), (c1, c2))`: the pilot's wall measured across it two ways (its spans square to its
     axis along `p1` and `p2`), and its centre's positions along them."""
     n = m.axis("pilot")
-    p1, p2 = _across(n)
+    p1, p2 = perpendiculars(n)
     (a1, b1), (a2, b2) = (tuple(q.value for q in m.span("pilot", p)) for p in (p1, p2))
     return b1 - a1, b2 - a2, n, (p1, p2), ((a1 + b1) / 2, (a2 + b2) / 2)
 
@@ -136,7 +122,7 @@ def _pilot(m) -> tuple[float, float, tuple, tuple, tuple]:
 @rule("pilot-fit", "the plate's hole for the pilot boss is round, at least the boss's diameter plus the project's "
       f"clearance allowance and at most {PILOT_HEADROOM} more", source=OMEGA, needs=("pilot",))
 def pilot_fit(m, spec):
-    a = _allowance()
+    a = project_allowance()
     lo = plain(spec.pilot) + a
     hi = lo + plain(spec.pilot_headroom)
     want = f"{lo} to {hi} (the {spec.pilot} boss plus the {a} allowance, at most {spec.pilot_headroom} more)"
@@ -239,7 +225,7 @@ class NemaFace(Spec):
         """The pilot's hole: the boss plus `allowance`, by default the build's `[fits] clearance` (the same as
         `fit(spec.pilot, "clearance")`): `Holes(spec.pilot_hole())`. Give a larger allowance only for a printer that
         needs it: the `pilot-fit` rule allows the project's allowance plus `pilot_headroom`."""
-        return plain(self.pilot) + (_allowance() if allowance is None else allowance)
+        return plain(self.pilot) + (project_allowance() if allowance is None else allowance)
 
 
 @dataclass(frozen=True)
@@ -265,22 +251,11 @@ class Nema23(NemaFace):
 SIZES = (17, 23)
 
 
-def _size(n) -> int | None:
-    """An int, or a float with an integral value (`17.0`, as 17), else None (refused as `unknown-spec`)."""
-    if isinstance(n, bool):
-        return None
-    if isinstance(n, int):
-        return n
-    if isinstance(n, float) and n.is_integer():
-        return int(n)
-    return None
-
-
 def face(size: int = 17) -> NemaFace:
     """A NEMA stepper motor's mounting face: `size` 17 or 23 (the frame's flange, 1.7 or 2.3in).
 
     The pilot boss, the screws' square centred on it, the screws and the shaft (NEMA ICS 16, as makers draw it)."""
-    n = _size(size)
+    n = whole(size)
     common = dict(position=POSITION, centring=CENTRING, pilot_headroom=PILOT_HEADROOM)
     if n == 17:
         return Nema17("NEMA 17", size=17, screw=M3, flange=FLANGE_17, bolts=BOLTS_17, pilot=PILOT_17,

@@ -111,13 +111,16 @@ for C16, from a merchant's page, is not used: the standard is withdrawn.)
 
 ## How the rule measures
 
-`section` reads two new `Measure` methods. `long_axis(board)`: the body's planar faces grouped by direction (parallel
-either way round), each group's area summed; the cross product of the two largest groups' normals. A board's broad
-faces and its edges are those two, so ends cut at a splay, notches and chamfers leave it on the length.
-`section(board)`: the smallest-area rectangle round the body's projection on the plane square to that axis (as
-`silhouette`). A dimensional or metric board's section is (width, thickness) within 0.5mm; a plywood part's thickness
-is the section's thinner side. Drawn at its nominal size the message says so. Limits: a block shorter than it is wide
-reads its "length" across the grain (no geometry tells the grain); a dowel has no long axis and fails, naming why.
+`section` reads the body's own axes from its flat faces (`Measure.flat_axes`) and its sizes along them
+(`Measure.span`); "Fix round 1" and "B3" below say how, and what a pass means.
+
+## Keywords
+
+`lumber`, `dimensional lumber`, `PS 20`, `EN 336`, `EN 338` and `spruce-pine-fir` raise the `card-available` hint.
+The bare stock sizes (`2x4`, `2x3`, `4x4`, `1x2` and the rest) are `WEAK_KEYWORDS` since the M2e final review, with
+`timber`, `plywood`, `stud`, `CLS`, `C16`, `C24`, `SPF` and `PS 1`: `aicad catalog 2x4` still finds the card, but a
+size alone names no card, since a Gridfinity bin is "2x3", a battery holder "1x2" and a brick "2x4". "2x4 lumber"
+still names it, by `lumber`.
 
 ## Fix round 1 (review, 2026-10-06)
 

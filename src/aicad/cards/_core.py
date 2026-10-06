@@ -8,13 +8,16 @@ the kernel side implements."""
 import difflib
 import importlib
 import importlib.util
+import math
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, fields
 from typing import ClassVar, Protocol
 
+from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity
 from aicad.errors import AicadError
+from aicad.profile import active_profile
 
 SOURCE_KINDS = ("standard", "maker", "public", "typical")
 ROLE_KINDS = ("face", "pattern", "feature", "part")
@@ -76,7 +79,9 @@ class Sourced(Quantity):
 
 def sourced(q: Quantity, source: Source, tolerance: tuple[Quantity, Quantity] | None = None,
             typical: bool = False) -> Sourced:
-    """`q` as a `Sourced` value: `sourced(100 * mm, FDMI)`."""
+    """`q` as a `Sourced` value: `sourced(100 * mm, FDMI)`. A value on a `typical` source is typical whatever
+    `typical` says (an author's own screw or contact, `aicad card`'s "typical")."""
+    typical = typical or getattr(source, "kind", None) == "typical"
     return Sourced(q.value, q.dim, source=source, tolerance=tolerance, typical=typical)
 
 
@@ -84,6 +89,68 @@ def plain(q: Quantity) -> Quantity:
     """`q` as the plain quantity geometry takes: a `Sourced`'s value and dimension, its source dropped (a sketch or
     a hole keeps no source)."""
     return Quantity(q.value, q.dim)
+
+
+# --- helpers the card modules share (M2e final review): text, sizes, the project's allowance, sketches ------------
+
+
+def range_text(lo: Quantity, hi: Quantity) -> str:
+    """`2 to 3mm`: a band, its unit once (a rule's text, from the `Sourced` values it rests on)."""
+    return f"{lo.value:g} to {hi}"
+
+
+def by_text(w: Quantity, h: Quantity) -> str:
+    """`117 x 117mm`: a size, its unit once."""
+    return f"{w.value:g} x {h}"
+
+
+def as_length(x: float) -> Quantity:
+    """A length in mm as a `Quantity`, to 1e-6mm (never `-0mm`): a measured value for an `Outcome`."""
+    return Quantity(round(x, 6) + 0.0, "length")
+
+
+def whole(n) -> int | None:
+    """A size as a spec constructor takes it: an int, or a float with an integral value (`100.0`, as 100); anything
+    else (`100.5`, `"100"`, `100 * mm`, `True`) None, for the constructor to refuse as `unknown-spec`."""
+    if isinstance(n, bool):
+        return None
+    if isinstance(n, int):
+        return n
+    if isinstance(n, float) and n.is_integer():
+        return int(n)
+    return None
+
+
+def whole_count(n) -> int | None:
+    """A count as a spec constructor takes it: `whole(n)` of at least 1, else None."""
+    n = whole(n)
+    return n if n is not None and n >= 1 else None
+
+
+def project_allowance() -> Quantity:
+    """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it: the build's profile while
+    rules run, `Profile()` outside a build."""
+    return active_profile().fits["clearance"]
+
+
+def rounded_rect(w: Quantity, h: Quantity, r: Quantity) -> Sketch:
+    """A `w` x `h` rectangle about the origin (`w` along u), its corners rounded `r`, each made a plain length (a
+    sketch keeps no source)."""
+    u, v, r = plain(w) / 2, plain(h) / 2, plain(r)
+    return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
+            .line_to((-u, v)).fillet(r).close(fillet=r))
+
+
+def countersink_mouth(head_d: Quantity, allowance: Quantity) -> Sketch:
+    """A countersink's mouth on its face: a circle the head's `head_d` plus `allowance` across."""
+    return Sketch.circle((plain(head_d) + allowance) / 2)
+
+
+def countersink_depth(head_d: Quantity, allowance: Quantity, d: Quantity, taper: Quantity) -> Quantity:
+    """How deep a countersink cut with `taper` (half the cone's angle) goes from a mouth `head_d` plus `allowance`
+    across: until it narrows to the screw's diameter `d`, inside the hole, so the cone meets the hole's wall."""
+    across = plain(head_d) + allowance - plain(d)
+    return across / 2 / math.tan(math.radians(taper.value))
 
 
 @dataclass(frozen=True)

@@ -163,4 +163,6 @@ spring. `bay_length()` draws the middle, so a printer's error either way passes.
   0.55mm of error for a contact 3 to 6mm off); a bay with no round face then fails `bay-length` too, saying so.
 - The rules do not check the bay's direction against the contacts' axis; a drafted (tapered) bay has no one diameter
   and a drafted end wall is not parallel to the other: both fail, which matters for a moulded holder.
-- The catalog matches a contact's own words (its cell, maker and style) whole: "aa spring" finds no AAA contact.
+- The catalog matches a contact's own words (its cell, maker and style) whole: "aa spring" finds no AAA contact. A
+  one-letter query word is whole too (M2e final review): "c contact" finds the two C contacts, not all ten (the "c"
+  of "contact").

@@ -405,13 +405,19 @@ M2E_LEAK_CHECK = M2E / "LEAK-CHECK.md"
 # words")
 M2E_WORDS = {
     "vesa_adapter": "My new monitor arm only has the bigger 100mm VESA holes, but my old monitor only has the small 75mm pattern on the back. I need an adapter plate to go between them. The monitor weighs about 3kg. Machined aluminium, please, and it should look tidy since you can see it from the side.",
-    "stepper_mount": "I'm building a little camera slider and need a printed bracket to hold a NEMA 17 stepper motor at the end of a 2020 aluminium extrusion, with the motor shaft pointing along the rail so a GT2 pulley can drive the belt. It shouldn't flex when the belt is tight.",
-    "gridfinity_bin": "I've started using Gridfinity in my desk drawer. Can you make me a bin two units wide and one deep, 6 units high, split down the middle into two compartments for screws and small bits? It needs to fit my existing baseplates and stack like my other bins.",
-    "step_stool": "A sturdy step stool for the kitchen so my kids can reach the counter, made from ordinary pine boards from the hardware store and screwed together. About 300mm high and wide enough for two small feet. It mustn't tip when someone steps on the edge, and I'll be standing on it too sometimes.",
+    "stepper_mount": "I'm building a little camera slider and need a printed bracket to hold a NEMA 17 stepper motor at the end of a 2020 aluminium extrusion, so a GT2 pulley on the motor can drive a belt running along the rail. It shouldn't flex when the belt is tight.",
+    "gridfinity_baseplate": "I want to fill my desk drawer with Gridfinity. The inside of the drawer is 380mm by 290mm and 60mm deep. Can you make me baseplates that fill it as fully as possible, in pieces small enough for my printer's 220mm bed, and that don't slide around in the drawer?",
+    "workbench": "I want a simple workbench for my garage, built from 2x4s with a sheet of plywood for the top, all screwed together, nothing fancy. About 1200mm long and 600mm deep, at a comfortable standing height for me (I'm 1.75m). It has to stay solid when I'm hammering on it, not wobble side to side, and have a shelf underneath for storage.",
     "bike_light_mount": "My bike light's rubber strap broke. I'd like a printed clamp that holds the light on my handlebar, the normal 31.8mm bar next to the stem. The light is a round tube about 25mm across and 90mm long. It needs to stay put on bumpy roads and not scratch the bar.",
     "cable_chain": "I need a printed cable chain, the snap-together kind, to guide the cables to my 3D printer's moving bed. The cables together are about 15mm wide and 8mm thick, and the chain has to bend round a curve about 80mm across without pinching them. I can snap the links together myself.",
 }
 M2E_IDS = tuple(M2E_WORDS)
+
+# the cards that apply to each, set by the controller from spec §5's table (Task 11 brief, "cards = [...]")
+M2E_CARDS = {
+    "vesa_adapter": ["vesa"], "stepper_mount": ["nema_motor"], "gridfinity_baseplate": ["gridfinity"],
+    "workbench": ["timber", "wood_screws"], "bike_light_mount": [], "cable_chain": [],
+}
 
 
 def _m2e_task(ident: str):
@@ -454,6 +460,10 @@ def test_at_least_four_m2e_tasks_touch_a_card_and_two_touch_none(m2e):
     uncarded = [task.id for task in m2e if not task.cards]
     assert len(carded) >= 4, f"m2e tasks with cards: {carded} (want at least 4)"
     assert len(uncarded) >= 2, f"m2e tasks with cards = []: {uncarded} (want at least 2)"
+
+
+def test_each_m2e_task_names_the_cards_the_controller_set(m2e):
+    assert {task.id: sorted(task.cards) for task in m2e} == {k: sorted(v) for k, v in M2E_CARDS.items()}
 
 
 def test_the_m2e_fence_is_written():

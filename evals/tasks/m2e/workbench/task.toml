@@ -1,0 +1,6 @@
+id = "workbench"
+set = "m2e"
+title = "A garage workbench from 2x4s and plywood, screwed together"
+main = "parts/workbench.py"
+processes = ["none"]
+cards = ["timber", "wood_screws"]

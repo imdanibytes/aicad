@@ -1,0 +1,6 @@
+id = "cable_chain"
+set = "m2e"
+title = "A printed snap-together cable chain for a 3D printer's bed"
+main = "parts/cable_chain.py"
+processes = ["fdm"]
+cards = []

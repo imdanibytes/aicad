@@ -12,6 +12,7 @@ from aicad.catalog import (
     M4_HEATSET,
     M5,
     M6,
+    UNC6_32,
     Bolt,
     CatalogError,
     Insert,
@@ -286,9 +287,11 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 
 @pytest.mark.parametrize("query, expected", [
-    ("nut", [M2_5, M3, M4, M5, M6]),
-    ("screw", [M2_5, M3, M4, M5, M6]),
-    ("bolt", [M2_5, M3, M4, M5, M6]),
+    ("nut", [M2_5, M3, M4, M5, M6, UNC6_32]),
+    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32]),
+    ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32]),
+    ("6-32", [UNC6_32]),
+    ("#6-32", [UNC6_32]),
     ("m4 nut", [M4]),
     ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
@@ -321,6 +324,25 @@ def test_m2_5_is_in_the_catalog():
     assert clearance(M2_5, "loose") == 3.1 * mm + allowance
     assert M2_5_HEATSET.bolt is M2_5 and insert_hole(M2_5_HEATSET) == (3.5 * mm, 4.0 * mm)
     assert aicad.M2_5 is M2_5 and aicad.M2_5_HEATSET is M2_5_HEATSET
+
+
+def test_the_6_32_wall_plate_screw_is_in_the_catalog(capsys):
+    # M2e Task 6: #6-32 UNC, the oval-head screw of US wall plates (aicad.cards.nema_wd6), ISO-style clearances
+    import aicad
+    from aicad.cli import main
+    from aicad.core.units import inch
+
+    assert UNC6_32.name == "6-32" and aicad.UNC6_32 is UNC6_32
+    assert (UNC6_32.d, UNC6_32.head_d, UNC6_32.head_h) == (0.138 * inch, 0.279 * inch, 0.083 * inch)  # ASME B18.6.3
+    assert (UNC6_32.nut_af, UNC6_32.nut_h) == (0.3125 * inch, 7 / 64 * inch)
+    allowance = Profile().fits["clearance"]
+    assert clearance(UNC6_32, "close") == 3.7 * mm + allowance  # ISO 273's M3.5, the metric size nearest #6
+    assert clearance(UNC6_32) == 3.9 * mm + allowance
+    assert clearance(UNC6_32, "loose") == 4.2 * mm + allowance
+    assert main(["catalog", "6-32"]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("bolt 6-32  d=3.5052mm head_d=7.0866mm")
+    assert main(["catalog", "#6-32"]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("bolt 6-32")
 
 
 def test_clearance_takes_a_custom_bolts_own_clearances():

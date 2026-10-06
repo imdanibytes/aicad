@@ -10,7 +10,7 @@ from typing import ClassVar
 
 import pytest
 
-from aicad import Assembly, Box, Chamfer, Fillet, Holes, Length, Part, build, check, deg, mm
+from aicad import Assembly, Box, Chamfer, Extrude, Fillet, Holes, Length, Part, Sketch, build, check, deg, mm
 from aicad.cards import CardError, Outcome, Role, Source, Sourced, Spec, at_most, equal, rule
 from aicad.cli import main
 from aicad.core.units import Quantity
@@ -616,3 +616,121 @@ def test_run_follows_directly():
     result = build(plate())
     got = run_follows(result.built, result.profile)
     assert [c.name for c in got] == [PAD_NAME, PATTERN_NAME, BODY_NAME]
+
+
+# --- M2e Task 6: extent seen from a face, a part's silhouette, the countersinks of a hole pattern ---------------------
+
+
+@dataclass(frozen=True)
+class Seen(Spec):
+    card: ClassVar[str] = "seencard"
+    roles: ClassVar[tuple[Role, ...]] = (
+        Role("front", "face", "the face things are seen from"),
+        Role("cut", "feature", "a cut through it", optional=True),
+        Role("walls", "face", "a face set of any kind", optional=True),
+        Role("holes", "pattern", "screw holes", optional=True),
+    )
+
+
+class Slotted(Part):
+    """A 60 x 40 x 10mm block (z 0..10), its top edges bevelled 2mm, a 20 x 8mm slot cut through from the top, and
+    two 4mm holes 30mm apart along x, each seated as `seat` says: `"cone"` an 82deg tapered cut 8mm across, `"chamfer"`
+    a 1mm Chamfer (90deg), `"counterbore"` a flat 8mm counterbore, `"back"` the 82deg cone cut from the bottom, or
+    None (plain)."""
+
+    seat: str | None = "cone"
+
+    def build(self):
+        self.base = Box(60 * mm, 40 * mm, 10 * mm)
+        self.slot = Extrude(Sketch.rect(20 * mm, 8 * mm).on(self.base.top), cut=True)
+        at = [(-15 * mm, 0 * mm), (15 * mm, 0 * mm)]
+        self.holes = Holes(4 * mm, at=at).through(self.base.top)
+        depth = (8 - 3.5) / 2 / math.tan(math.radians(41)) * mm
+        if self.seat == "cone":
+            self.csk = Extrude(Sketch.circle(4 * mm).on(self.base.top).at_each(at), depth, taper=41 * deg, cut=True)
+        elif self.seat == "back":
+            self.csk = Extrude(Sketch.circle(4 * mm).on(self.base.bottom).at_each(at), depth, taper=41 * deg,
+                               cut=True)
+        elif self.seat == "chamfer":
+            self.csk = Chamfer(1 * mm, edges_between=(self.base.top, self.holes.wall))
+        elif self.seat == "counterbore":
+            self.csk = Holes(8 * mm, 2 * mm, at=at).through(self.base.top)
+        self.bevel = Chamfer(2 * mm, edges_between=(self.base.top, self.base.side))
+        self.follows(Seen("S"), front=self.base.top, cut=self.slot, walls=self.slot.side, holes=self.holes)
+
+
+def seated(seat: str | None) -> Slotted:
+    return type("Slotted", (Slotted,), {"seat": seat})()
+
+
+def test_extent_seen_from_a_face_is_the_projection_of_any_faces_or_a_feature_onto_it():
+    m = measure_of(Slotted())
+    assert lengths(m.extent("cut", seen_from="front")) == pytest.approx([20, 8], abs=1e-9)  # the slot's walls
+    assert lengths(m.extent("walls", seen_from="front")) == pytest.approx([20, 8], abs=1e-9)
+    with pytest.raises(CardError) as info:
+        m.extent("walls")  # on its own, a face set not in one plane has no extent
+    assert info.value.code == "not-measurable"
+    with pytest.raises(CardError) as info:
+        m.extent("cut", seen_from="walls")  # seen from walls that are no one plane
+    assert info.value.code == "not-measurable" and "so it is not one plane" in info.value.message
+
+
+def test_the_silhouette_is_the_whole_body_seen_square_to_the_face():
+    m = measure_of(Slotted())
+    assert lengths(m.extent("front")) == pytest.approx([56, 36], abs=1e-9)  # the bevels shrink the top face...
+    assert lengths(m.silhouette("front")) == pytest.approx([60, 40], abs=1e-9)  # ...not the block seen from it
+
+
+def test_extent_seen_from_and_silhouette_hold_on_a_part_turned_in_an_assembly():
+    class Turned(Slotted):
+        def build(self):
+            super().build()
+            self.port("top", self.base.top)
+
+    class Arm(Assembly):
+        def build(self):
+            self.block = Turned().at(40 * mm, -10 * mm, 5 * mm, turn=30 * deg)
+            self.follows(Seen("S"), front=self.block.ports["top"])
+
+    m = measure_of(Arm())
+    assert lengths(m.silhouette("front")) == pytest.approx([60, 40], abs=1e-9)  # an axis-aligned box reads more
+
+
+def test_silhouette_of_a_face_that_is_not_planar_is_not_measurable():
+    class Round(Slotted):
+        def build(self):
+            super().build()
+            self.follows(Seen("S"), front=self.holes.wall)
+
+    with pytest.raises(CardError) as info:
+        measure_of(Round(), 1).silhouette("front")
+    assert info.value.message == ("round.holes.wall is cylindrical, not a planar face set, so nothing can be seen "
+                                  "square to it")
+
+
+@pytest.mark.parametrize("seat, angle, across", [("cone", 82, 8), ("back", 82, 8), ("chamfer", 90, 6)])
+def test_countersinks_are_the_cones_the_holes_open_into(seat, angle, across):
+    m = measure_of(seated(seat))
+    seats = m.countersinks("holes")
+    assert len(seats) == 2
+    for s, x in zip(seats, (-15, 15)):
+        assert s["angle"].dim == "angle" and s["angle"].value == pytest.approx(angle)
+        assert s["diameter"].dim == "length" and s["diameter"].value == pytest.approx(across)
+        mouth = [q.value for q in s["mouth"]]
+        assert close(mouth, (x, 0, 0 if seat == "back" else 10)), mouth
+
+
+@pytest.mark.parametrize("seat", [None, "counterbore"])
+def test_a_plain_or_counterbored_hole_has_no_countersink(seat):
+    assert measure_of(seated(seat)).countersinks("holes") == [None, None]
+
+
+def test_countersinks_of_a_role_that_is_no_hole_pattern_is_not_measurable():
+    class Faced(Slotted):
+        def build(self):
+            super().build()
+            self.follows(TOY, pad=self.base.top, holes=self.holes)
+
+    with pytest.raises(CardError) as info:
+        measure_of(Faced(), 1).countersinks("pad")
+    assert info.value.code == "not-measurable" and "is not a hole pattern" in info.value.message

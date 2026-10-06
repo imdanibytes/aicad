@@ -251,8 +251,19 @@ class Measure(Protocol):
     """What a rule measures with. Every method takes a role name and returns world-space values, as placed. It
     raises `CardError("not-measurable")` with a plain message when a value cannot be measured."""
 
-    def extent(self, role: str) -> tuple[Quantity, Quantity]:
-        """A planar face set's two in-plane extents, larger first."""
+    def extent(self, role: str, seen_from: str | None = None) -> tuple[Quantity, Quantity]:
+        """A planar face set's two in-plane extents, larger first. With `seen_from`, a planar face role: `role`'s
+        faces of any kind (a feature role: the faces it contributes, an opening's walls) seen square to that face,
+        the extents of their projection onto its plane."""
+
+    def silhouette(self, role: str) -> tuple[Quantity, Quantity]:
+        """The two extents, larger first, of the whole body of the part a planar face role belongs to, seen square
+        to that face: a plate's outline seen from its front, however its front edge is bevelled."""
+
+    def countersinks(self, role: str) -> list[dict | None]:
+        """For each hole of a pattern, in `points` order: the cone its wall opens into, coaxial with it and meeting
+        it, as `{"angle", "diameter", "mouth"}` (its included angle, its widest diameter and the centre of that
+        widest circle, a point), or None where no cone meets the wall (a plain hole or a flat counterbore)."""
 
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""

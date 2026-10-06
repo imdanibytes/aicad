@@ -20,7 +20,7 @@ from contextlib import contextmanager
 
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Line, GeomAbs_Plane
 from OCP.Standard import Standard_Failure
 from OCP.gp import gp_Pnt
 
@@ -33,7 +33,7 @@ from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import centroid, edges_of
+from aicad.kernel.faces import centroid, edges_of, faces_of
 from aicad.kernel.lint import _basis, _tight_bounds, _to_local
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
@@ -108,11 +108,21 @@ class KernelMeasure:
 
     # measurements
 
-    def extent(self, role: str) -> tuple[Quantity, Quantity]:
+    def extent(self, role: str, seen_from: str | None = None) -> tuple[Quantity, Quantity]:
         """A planar face set's two in-plane extents, larger first: the sides of the smallest-area rectangle in the
         faces' one plane that holds their outline (`_in_plane_extent`), however the face is turned or tilted. Faces
-        that are not planar, or not all in one plane, are `not-measurable`."""
+        that are not planar, or not all in one plane, are `not-measurable`.
+
+        With `seen_from` (M2e Task 6), another role, a planar face set: `role`'s faces of any kind (a feature role:
+        the faces it contributes, an opening's walls) seen square to that face's plane, the same rectangle round
+        their projection onto it."""
         path = self.path(role)
+        if seen_from is not None:
+            n = self._plane_of(seen_from)
+            with _measuring(path):
+                target = self._faces_target(role)
+                sizes = _in_plane_extent(target.faces, target.shape, n)
+            return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
         with _measuring(path):
             target = self._target(path)
             if target.part is not None or target.frame is not None or not all(
@@ -122,6 +132,78 @@ class KernelMeasure:
             n = _one_plane(target.faces, path)
             sizes = _in_plane_extent(target.faces, target.shape, n)
         return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
+
+    def silhouette(self, role: str) -> tuple[Quantity, Quantity]:
+        """The two extents, larger first, of the whole body of the part a planar face set belongs to, seen square
+        to the face (M2e Task 6): the smallest-area rectangle in the face's plane round the body's projection onto
+        it. A wall plate's outline is its silhouette seen from its front face, which a bevelled or rounded front
+        edge leaves smaller than the plate."""
+        path = self.path(role)
+        n = self._plane_of(role)
+        with _measuring(path):
+            body = self._part_of(role).body
+            if body is None:
+                raise not_measurable(f"{path} belongs to a part with no body, so it has no silhouette")
+            sizes = _in_plane_extent(faces_of(body.shape), body.shape, n)
+        return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
+
+    def countersinks(self, role: str) -> list[dict | None]:
+        """For each hole of a hole-pattern role, in `points` order (M2e Task 6): the cone its wall opens into,
+        coaxial with the wall and meeting it (a countersink, a `Chamfer` on the hole's edge or a tapered cut alike),
+        as `{"angle": its included angle, "diameter": its widest, "mouth": the centre of its widest circle}`, the
+        widest such cone when there are several; None where no cone meets the wall (a plain hole, or a
+        counterbore's flat floor)."""
+        path = self.path(role)
+        found = self._pattern(role)
+        if found is None:
+            raise not_measurable(f"{path} is not a hole pattern, so it has no countersinks")
+        out = []
+        with _measuring(path):
+            owner = self.built.owner_of(Ref(found[0], "wall"))
+            if owner.body is None:
+                raise not_measurable(f"{path} was not drilled")
+            cones = [key.face for key in owner.body.table.faces if _surface_type(key.face) == GeomAbs_Cone]
+            for name, hole in self._holes(role):
+                axis = _axis(hole.faces, name)
+                walls = [f for f in hole.faces if _surface_type(f) == GeomAbs_Cylinder]
+                seats = [_cone(f) for f in cones if _coaxial(f, axis) and _touches(f, walls)]
+                if not seats:
+                    out.append(None)
+                    continue
+                angle, diameter, mouth = max(seats, key=lambda s: s[1])
+                out.append({"angle": Quantity(round(angle, 9) + 0.0, "angle"),
+                            "diameter": Quantity(round(diameter, 9) + 0.0, "length"), "mouth": _point(mouth)})
+        return out
+
+    def _plane_of(self, role: str) -> tuple:
+        """The unit normal of a planar face set role all in one plane, else `not-measurable`."""
+        path = self.path(role)
+        with _measuring(path):
+            target = self._target(path)
+            if target.part is not None or target.frame is not None or not target.faces or not all(
+                    _surface_type(f) == GeomAbs_Plane for f in target.faces):
+                raise not_measurable(f"{path} is {_surface_text(target)}, not a planar face set, so nothing can be "
+                                     f"seen square to it")
+            return _one_plane(target.faces, path)
+
+    def _faces_target(self, role: str):
+        """A role's faces: a face set's, or a feature's (or one instance's) contribution, as `bbox()` reads it."""
+        path = self.path(role)
+        target = self._evaluator.target(parse(path), whole=True)
+        if not target.faces and target.part is None and target.frame is None and target.shape is not None:
+            target.faces = faces_of(target.shape)
+        if not target.faces:
+            raise not_measurable(f"{path} is {target.what}, not faces: it has no extent")
+        return target
+
+    def _part_of(self, role: str) -> Built:
+        """The evaluated part a face role's face belongs to."""
+        value = self.follows.roles[role]
+        if isinstance(value, Port):
+            value = value.ref
+        if not isinstance(value, Ref):
+            raise not_measurable(f"{self.path(role)} is not a face of a part")
+        return self.built.owner_of(value)
 
     def bbox(self, role: str) -> dict:
         path = self.path(role)
@@ -246,6 +328,38 @@ def _axis(faces: list, name: str) -> tuple[tuple, tuple]:
             p, d = axis.Location(), axis.Direction()
             return (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
     raise not_measurable(f"{name} has no round wall left, so it has no axis")
+
+
+_SEAT = 1e-4  # mm: a cone this close to a hole's wall meets it (they share an edge)
+
+
+def _coaxial(face, axis: tuple[tuple, tuple]) -> bool:
+    """Whether the cone `face` turns about the line `axis` (`(a point, a unit direction)`)."""
+    (p, d) = axis
+    cone_axis = BRepAdaptor_Surface(face).Cone().Axis()
+    loc, cd = cone_axis.Location(), cone_axis.Direction()
+    if abs(abs(cd.X() * d[0] + cd.Y() * d[1] + cd.Z() * d[2]) - 1) > 1e-9:
+        return False
+    off = (loc.X() - p[0], loc.Y() - p[1], loc.Z() - p[2])
+    along = sum(a * b for a, b in zip(off, d))
+    return math.dist(off, tuple(along * c for c in d)) <= _SEAT
+
+
+def _touches(face, walls: list) -> bool:
+    """Whether `face` meets any of the hole's wall faces."""
+    return any(_solutions(face, wall)[0] <= _SEAT for wall in walls)
+
+
+def _cone(face) -> tuple[float, float, tuple]:
+    """`(the included angle in degrees, the widest diameter, the centre of the widest circle)` of a cone face."""
+    surface = BRepAdaptor_Surface(face)
+    cone = surface.Cone()
+    semi, r0 = cone.SemiAngle(), cone.RefRadius()
+    loc, d = cone.Axis().Location(), cone.Axis().Direction()
+    v = max((surface.FirstVParameter(), surface.LastVParameter()), key=lambda t: abs(r0 + t * math.sin(semi)))
+    k = v * math.cos(semi)
+    centre = (loc.X() + k * d.X(), loc.Y() + k * d.Y(), loc.Z() + k * d.Z())
+    return math.degrees(2 * abs(semi)), 2 * abs(r0 + v * math.sin(semi)), centre
 
 
 def _pierce(axis: tuple[tuple, tuple], origin: tuple, n: tuple, name: str) -> tuple:

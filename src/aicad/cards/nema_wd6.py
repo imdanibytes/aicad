@@ -29,8 +29,9 @@ How the rules measure: the plate's outline is its whole body seen square to the 
 (`Measure.silhouette`), so a bevelled or rounded front edge does not shrink it; the opening is its walls seen square
 to the front (`Measure.extent(..., seen_from=)`); the countersinks are the cones the screw holes open into
 (`Measure.countersinks`). The plate's middle is the middle of the front face's bounding box, which no cut-out moves.
-Directions are probed on the front face (`Measure.inside`): the screws' line against the face's long edges, the
-opening against the face's long axis, so a feature drawn turned fails even when its sizes are right.
+The front face's long axis is exact (`Measure.extent_axes`); along it, directions are probed on the front face
+(`Measure.inside`): the screws' line against the face's long edges, the opening's corners, so a feature drawn turned
+fails even when its sizes are right.
 The allowance added to the opening and the screw holes is the build's own (`[fits] clearance`, as `clearance()`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -173,9 +174,8 @@ CSK_TAPER = sourced(HEAD_ANGLE / 2, AMES)         # the countersink cut's taper:
 _FLUSH = 0.01  # mm: a countersink's mouth this close to the front face's plane opens on it
 _EDGE = 0.5  # mm inside the front face's long edges, where screw-centres probes them (a turn shifts the edge past it)
 _END = 10.0  # mm short of the front face's ends, clear of its corners' rounding, where those probes sit
-_INSET = 0.5  # mm inside an opening's least size, where opening probes that it runs along the plate
+_INSET = 0.5  # mm inside an opening's least size, where opening probes its corners (or a duplex plate's axis)
 _BRIDGE = 2.0  # mm inside a duplex opening's width, where opening probes the bridge between its two openings
-_TURNS = 72  # directions probed round the plate's middle to find its long axis
 
 
 # --- text from the values: every number a rule or convention states is formatted from the Sourced it rests on ------
@@ -216,25 +216,9 @@ def _unit(v):
     return scale(v, 1 / norm(v))
 
 
-def _long_axis(m, middle, n, on):
-    """The front face's long axis through `middle`, a unit vector (up to its sign), or None: the mean direction, as
-    an axis, of `_TURNS` directions whose point halfway between the face's half-width and half-height lies on the
-    face. Such a point is on a rectangle only within about 50deg of its long axis, and a cut-out on the way (a
-    countersink) leaves the directions symmetric about it."""
-    long, short = (q.value for q in m.extent("outline"))
-    reach = (long + short) / 4
-    u = _unit(cross(n, (1.0, 0.0, 0.0)) if abs(n[0]) < 0.9 else cross(n, (0.0, 1.0, 0.0)))
-    v = cross(n, u)
-    c2 = s2 = 0.0
-    for i in range(_TURNS):
-        t = 2 * math.pi * i / _TURNS
-        d = add(scale(u, math.cos(t)), scale(v, math.sin(t)))
-        if _on_face(m, add(middle, scale(d, reach)), on, n):
-            c2, s2 = c2 + math.cos(2 * t), s2 + math.sin(2 * t)
-    if math.hypot(c2, s2) < 1e-9:
-        return None
-    t = math.atan2(s2, c2) / 2
-    return add(scale(u, math.cos(t)), scale(v, math.sin(t)))
+def _angle(a, b) -> float:
+    """The angle (deg, 0 to 90) between two axes, their signs left out."""
+    return math.degrees(math.acos(min(1.0, abs(dot(a, b)))))
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
@@ -291,7 +275,7 @@ def screw_centres(m, spec):
     on = xyz(m.center("outline"))
     for x, y in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
         if not _on_face(m, add(middle, add(scale(along, x * reach), scale(side, y * edge))), on, n):
-            turn = math.degrees(math.acos(min(1.0, abs(dot(along, _long_axis(m, middle, n, on) or along)))))
+            turn = _angle(along, m.extent_axes("outline")[0])
             return Outcome(False, f"{measured}, but their line is {round(turn, 1) + 0.0:g}deg off the plate's "
                            f"long axis: the front face's long edge, {mm_text(edge)} from its middle, does not reach "
                            f"{mm_text(reach)} along their line", want)
@@ -312,9 +296,10 @@ def screw_hole(m, spec):
 def opening(m, spec):
     """The opening's walls seen square to the front: its shorter side is its width, its longer its height (a
     duplex plate's two openings together); then its middle, the middle of its walls' box, against the plate's; then
-    its direction, probed on the front face against the plate's long axis (`_long_axis`): points just inside its
-    least height along that axis lie in the opening, and a duplex plate's points across the middle, just inside its
-    width, on the bridge between the two."""
+    its direction, probed on the front face along the plate's long axis (`Measure.extent_axes("outline")`): the
+    four corners of its least size, inset (by more where its corners are rounded), lie in the opening; a duplex
+    plate's points along the axis lie in its openings and its points across the middle, just inside its width, on
+    the bridge between the two."""
     a = _allowance().value
     high, wide = (q.value for q in m.extent("opening", seen_from="outline"))
     lo_w, lo_h = spec.opening_min_w.value + a, spec.opening_min_h.value + a
@@ -331,13 +316,19 @@ def opening(m, spec):
           and off <= spec.position.value + 1e-9)
     if not ok:
         return Outcome(False, measured, want)
-    along = _long_axis(m, middle, n, on)
-    if along is None:
-        return Outcome(False, f"{measured}, but the front face has no long axis to orient it by", want)
-    reach = spec.opening_min_h.value / 2 - _INSET
-    if any(_on_face(m, add(hole, scale(along, sign * reach)), on, n) for sign in (1, -1)):
-        return Outcome(False, f"{measured}, but turned across the plate: the front face is solid "
-                       f"{mm_text(reach)} from its middle along the plate's long axis", want)
+    along = m.extent_axes("outline")[0]
+    side = cross(n, along)
+    if spec.opening_pitch is None:  # a slot or rectangle: its corners, inset past any rounding
+        inset = _INSET + (spec.opening_corner.value * (1 - math.sqrt(0.5)) if spec.opening_corner else 0.0)
+        reach, across = spec.opening_min_h.value / 2 - inset, spec.opening_min_w.value / 2 - inset
+        probes = [add(hole, add(scale(along, x * reach), scale(side, y * across))) for x in (1, -1) for y in (1, -1)]
+    else:  # a duplex plate's two openings: along the axis
+        reach = spec.opening_min_h.value / 2 - _INSET
+        probes = [add(hole, scale(along, x * reach)) for x in (1, -1)]
+    if any(_on_face(m, p, on, n) for p in probes):
+        turn = _angle(m.extent_axes("opening", seen_from="outline")[0], along)
+        return Outcome(False, f"{measured}, but turned {round(turn, 1) + 0.0:g}deg from the plate's long axis: the "
+                       "front face is solid inside its least size", want)
     if spec.opening_pitch is not None:
         side, bridge = cross(n, along), wide / 2 - _BRIDGE
         if not all(_on_face(m, add(hole, scale(side, sign * bridge)), on, n) for sign in (1, -1)):

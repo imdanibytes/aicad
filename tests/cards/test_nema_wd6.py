@@ -242,7 +242,19 @@ def test_an_opening_turned_across_the_plate_fails_the_opening(device):
     turned = Sketch.rect(spec.opening_h + a, spec.opening_w + a)  # the right sizes, its long side across the plate
     check = assert_fails_alone(build(plate(spec=spec, opening_sketch=lambda self: turned.on(self.plate.start))),
                                "opening", spec)
-    assert "but turned across the plate: the front face is solid" in check.measured
+    assert check.measured.endswith("but turned 90deg from the plate's long axis: the front face is solid inside its "
+                                   "least size")
+
+
+def test_a_toggle_slot_turned_25deg_fails_the_opening():
+    # its extent is measured in its own smallest rectangle, so the sizes still pass: the corners catch the turn
+    t, w, h = math.radians(25), 10.61, 24.13  # the drawn slot, allowance included
+    corners = [(x * math.cos(t) - y * math.sin(t), x * math.sin(t) + y * math.cos(t))
+               for x, y in ((-w / 2, -h / 2), (w / 2, -h / 2), (w / 2, h / 2), (-w / 2, h / 2))]
+    slot = Sketch.polygon(points=[(x * mm, y * mm) for x, y in corners])
+    check = assert_fails_alone(build(plate(opening_sketch=lambda self: slot.on(self.plate.start))), "opening")
+    assert check.measured == ("10.61mm x 24.13mm, its middle 0mm from the plate's, but turned 25deg from the plate's "
+                              "long axis: the front face is solid inside its least size")
 
 
 def test_an_opening_too_large_or_off_centre_fails_the_opening():
@@ -283,7 +295,7 @@ def test_duplex_openings_turned_across_the_plate_fail_the_opening():
     turned = [Pose(-half, 0 * mm, 0 * mm, 90 * deg), Pose(half, 0 * mm, 0 * mm, 90 * deg)]
     check = assert_fails_alone(build(plate(spec=duplex, opening_sketch=lambda self: duplex.opening_sketch().on(
         self.plate.start).at_each(turned))), "opening", duplex)
-    assert "but turned across the plate" in check.measured
+    assert "but turned 90deg from the plate's long axis" in check.measured
 
 
 def test_a_90deg_chamfer_fails_the_countersink_naming_the_fix():

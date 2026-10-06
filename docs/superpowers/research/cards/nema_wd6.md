@@ -128,18 +128,20 @@ least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
   more fails, while the 0.2mm position tolerance turns it at most about 0.4deg. Screws across the plate fail there.
   The probes sit at the face's long edges, away from a label or other recess beside the screw line. A spacing of
   3.281in names the box-mount trap. (Fix round 1: the first version probed once each way, 8mm to one side of the
-  line, and passed a pair turned 10deg.)
+  line, and passed a pair turned 10deg.) The failure names the exact angle between the screws' line and the face's
+  long axis (`Measure.extent_axes`, fix round 2).
 - **`screw-hole`** reads the pattern's diameter (`Measure.diameter`).
 - **`opening`** reads the opening feature's walls seen square to the front (`Measure.extent(role, seen_from=)`, new
   in this task): the shorter side is its width. A tapered or drafted opening is judged at its widest, not its
   throat. A duplex plate's two openings are measured together: their overall size and middle, not each one's shape.
-  Then its direction (fix round 1): the plate's long axis is found from the front face alone, as the mean axis of
-  72 directions whose point halfway between the face's half-width and half-height lies on the face (a rectangle
-  has such points only near its long axis; a countersink on the way leaves them symmetric). Points 0.5mm inside the
-  opening's least height, along that axis from its middle, must lie in the opening: a toggle or Decora opening
-  drawn turned 90deg fails. A duplex plate's points 2mm inside its width, across the middle, must lie on the face:
-  one opening spanning both receptacles fails (no bridge for the screw). A duplex plate whose openings are turned
-  across the plate fails the first probe.
+  Then its direction. The plate's long axis is the front face's own, exact (`Measure.extent_axes("outline")`, fix
+  round 2; fix round 1 estimated it from 72 probes round the middle). For a toggle or Decora opening, the four
+  corners of its least size, inset 0.5mm (and by r(1 - 1/sqrt 2) more for the Decora's R 0.09in corners, so a
+  rounded corner never reads as solid), must lie in the opening, laid out along that axis: a slot drawn at its nominal size turned about 4deg
+  or more fails (25deg and 90deg are tested), and the failure names its angle (the opening's own `extent_axes`
+  seen from the front). A duplex plate's points 0.5mm inside its least height, along the axis, must lie in its
+  openings, and its points 2mm inside its width, across the middle, on the face: one opening spanning both
+  receptacles fails (no bridge for the screw), and so do openings turned across the plate.
 - **`countersink`** reads `Measure.countersinks("screws")` (new in this task): the cone each hole's wall opens into,
   coaxial with it and meeting it; of a hole's cones, the one whose mouth is nearest the face the hole is drilled
   through (fix round 1: the first version took the widest, so a wider cone on the back hid the front one). No cone (a counterbore's flat floor, a plain hole) fails; so does a cone outside 80

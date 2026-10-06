@@ -526,6 +526,24 @@ def test_extent_is_in_the_faces_own_plane_on_a_part_turned_in_an_assembly():
     assert lengths(rounded.extent("a")) == pytest.approx([60, 40], abs=1e-9)  # arcs in the outline
 
 
+def axis_close(got, want, tol=1e-9) -> bool:
+    """`got` is the unit axis `want`, up to its sign."""
+    return close(got, want, tol) or close(got, [-c for c in want], tol)
+
+
+def test_extent_axes_are_the_extents_directions():
+    # M2e Task 6 fix 2: the smallest rectangle's sides as world unit vectors, the larger extent's first
+    m = measure_of(plate(width=70 * mm))
+    long, short = m.extent_axes("pad")
+    assert axis_close(long, (1, 0, 0)) and axis_close(short, (0, 1, 0))
+    m = measure_of(Turned())
+    t = math.radians(30)
+    long, short = m.extent_axes("a")  # the 100 x 10mm top, turned 30deg in the assembly
+    assert axis_close(long, (math.cos(t), math.sin(t), 0)) and axis_close(short, (-math.sin(t), math.cos(t), 0))
+    long, short = measure_of(Turned(), 1).extent_axes("a")  # the rounded plate: arcs in its outline
+    assert axis_close(long, (math.cos(t), math.sin(t), 0)) and axis_close(short, (-math.sin(t), math.cos(t), 0))
+
+
 def test_extent_of_a_sloped_face_is_in_its_plane():
     class Sloped(Part):
         def build(self):
@@ -535,6 +553,8 @@ def test_extent_of_a_sloped_face_is_in_its_plane():
 
     m = measure_of(Sloped())
     assert lengths(m.extent("a")) == pytest.approx([100, 10 * math.sqrt(2)], abs=1e-9)
+    long, short = m.extent_axes("a")  # along the edge, and up the slope (M2e Task 6 fix 2)
+    assert axis_close(long, (1, 0, 0)) and axis_close(short, (0, math.sqrt(0.5), math.sqrt(0.5)))
     assert lengths(m.bbox("a")["size"]) == pytest.approx([100, 10, 10])  # the box, by contrast
 
 
@@ -671,6 +691,8 @@ def test_extent_seen_from_a_face_is_the_projection_of_any_faces_or_a_feature_ont
     m = measure_of(Slotted())
     assert lengths(m.extent("cut", seen_from="front")) == pytest.approx([20, 8], abs=1e-9)  # the slot's walls
     assert lengths(m.extent("walls", seen_from="front")) == pytest.approx([20, 8], abs=1e-9)
+    long, short = m.extent_axes("cut", seen_from="front")
+    assert axis_close(long, (1, 0, 0)) and axis_close(short, (0, 1, 0))
     with pytest.raises(CardError) as info:
         m.extent("walls")  # on its own, a face set not in one plane has no extent
     assert info.value.code == "not-measurable"

@@ -34,7 +34,7 @@ from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import centroid, edges_of, faces_of
-from aicad.kernel.lint import _basis, _tight_bounds, _to_local
+from aicad.kernel.lint import _basis, _cross, _tight_bounds, _to_local
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
     AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,
@@ -132,6 +132,23 @@ class KernelMeasure:
             n = _one_plane(target.faces, path)
             sizes = _in_plane_extent(target.faces, target.shape, n)
         return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
+
+    def extent_axes(self, role: str, seen_from: str | None = None) -> tuple[tuple, tuple]:
+        """The directions of `extent`'s two sides (M2e Task 6 fix 2): `(long_dir, short_dir)`, unit vectors in world
+        coordinates along the larger and the smaller extent of the same smallest rectangle, each up to its sign
+        (a square's first is the first side found). `seen_from` as for `extent`."""
+        path = self.path(role)
+        if seen_from is not None:
+            n = self._plane_of(seen_from)
+            with _measuring(path):
+                target = self._faces_target(role)
+                _, axes = _in_plane_rectangle(target.faces, target.shape, n)
+        else:
+            n = self._plane_of(role)
+            with _measuring(path):
+                target = self._target(path)
+                _, axes = _in_plane_rectangle(target.faces, target.shape, n)
+        return tuple(tuple(round(c, 12) + 0.0 for c in d) for d in axes)
 
     def silhouette(self, role: str) -> tuple[Quantity, Quantity]:
         """The two extents, larger first, of the whole body of the part a planar face set belongs to, seen square
@@ -439,10 +456,17 @@ def _hull(points: list[tuple]) -> list[tuple]:
 
 def _in_plane_extent(faces: list, shape, n: tuple) -> tuple[float, float]:
     """The two sides (mm), larger first, of the smallest-area rectangle in the plane with normal `n` that holds
-    `faces`. The direction comes from the outline's convex hull in the plane's (u, v): the smallest rectangle has
-    a side along a hull edge (rotating calipers), and the first smallest wins a tie, so it is deterministic. The
-    sides are then the exact tight bounds of `shape` in that rectangle's frame, so a sampled arc never shortens
-    them."""
+    `faces` (`_in_plane_rectangle`)."""
+    return _in_plane_rectangle(faces, shape, n)[0]
+
+
+def _in_plane_rectangle(faces: list, shape, n: tuple) -> tuple[tuple[float, float], tuple[tuple, tuple]]:
+    """`((long, short), (long_dir, short_dir))`: the two sides (mm), larger first, of the smallest-area rectangle in
+    the plane with normal `n` that holds `faces`, and the unit world directions of those sides (each up to its sign;
+    a square's first is its first side found). The direction comes from the outline's convex hull in the plane's
+    (u, v): the smallest rectangle has a side along a hull edge (rotating calipers), and the first smallest wins a
+    tie, so it is deterministic. The sides are then the exact tight bounds of `shape` in that rectangle's frame, so
+    a sampled arc never shortens them."""
     u, v = _basis(n)
     hull = _hull([(_dot(p, u), _dot(p, v)) for p in _outline(faces)])
     best, direction = None, (1.0, 0.0)
@@ -457,9 +481,12 @@ def _in_plane_extent(faces: list, shape, n: tuple) -> tuple[float, float]:
         if best is None or area < best - 1e-9 * max(1.0, best):
             best, direction = area, ex
     x = tuple(direction[0] * cu + direction[1] * cv for cu, cv in zip(u, v))
+    y = _cross(n, x)  # `_to_local`'s second axis
     lo_hi = _tight_bounds(shape, _to_local(n, x))
-    sides = sorted((lo_hi[3] - lo_hi[0], lo_hi[4] - lo_hi[1]), reverse=True)
-    return sides[0], sides[1]
+    along_x, along_y = lo_hi[3] - lo_hi[0], lo_hi[4] - lo_hi[1]
+    if along_y > along_x:
+        return (along_y, along_x), (y, x)
+    return (along_x, along_y), (x, y)
 
 
 # --- running the rules -------------------------------------------------------------------------------------------

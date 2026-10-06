@@ -256,6 +256,12 @@ class Measure(Protocol):
         faces of any kind (a feature role: the faces it contributes, an opening's walls) seen square to that face,
         the extents of their projection onto its plane."""
 
+    def extent_axes(self, role: str, seen_from: str | None = None) -> tuple[tuple[float, float, float],
+                                                                              tuple[float, float, float]]:
+        """The directions of `extent`'s two sides: `(long_dir, short_dir)`, unit vectors in world coordinates
+        along the larger and the smaller extent of the same rectangle, each up to its sign. A face's own axes, as
+        placed and turned: take a part's long axis from here, never by probing. `seen_from` as for `extent`."""
+
     def silhouette(self, role: str) -> tuple[Quantity, Quantity]:
         """The two extents, larger first, of the whole body of the part a planar face role belongs to, seen square
         to that face: a plate's outline seen from its front, however its front edge is bevelled."""

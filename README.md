@@ -336,7 +336,7 @@ class Foot(Part):
 __main_part__ = Foot
 ```
 
-For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](docs/images/m2c/foot-iso.png)
+For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](docs/images/m2c/foot-iso.png) The `gridfinity` spec card has these sections with their sources (`gridfinity.bin(2, 1, 3).foot_profile()`, and `lip_profile()` and a baseplate's `socket_profile()`), and a bin that follows it has its outline, feet and height checked (`aicad card gridfinity`).
 
 <!-- features:start -->
 ## Features

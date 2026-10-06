@@ -21,7 +21,7 @@ ROOT = Path(__file__).parents[1]
 NAMES = ["designing-an-object", "designing-for-fdm", "fitting-parts", "housing-electronics", "machining-parts",
          "making-joints", "mounting-and-bracing", "working-to-a-standard"]
 # M2d Task 9: read by name for a standard with no card; the skills that point to it. M2e Task 4: also listed when a
-# part follows a spec card or names one (card-available), which its example (a NEMA 17 plate) does not yet
+# part follows a spec card or names one (card-available), as its own example (a NEMA 17 plate) does since M2e Task 10
 POINTED_TO = {"working-to-a-standard": ["designing-an-object", "designing-for-fdm", "machining-parts"]}
 WOODS = ["pine", "oak", "plywood", "mdf", "birch", "beech", "maple", "walnut", "ash"]
 
@@ -172,16 +172,10 @@ def test_each_examples_build_lists_its_own_skill(built, name):
     assert code == 0
     listed = [s["name"] for s in reply["skills"]]
     assert "designing-an-object" in listed
-    if name in POINTED_TO:  # its example follows no card yet: the skills it does list point to it
-        assert set(POINTED_TO[name]) & set(listed), listed
-        # Tripwire (M2e Task 4): today no card exists, so working-to-a-standard's own example (motor_plate, a NEMA 17
-        # plate) neither follows a card nor gets a card-available hint, and its build does not list the skill. The
-        # nema_motor card task must make that example follow the card (self.follows(nema_motor...)) and flip this
-        # assertion to `name in listed` (then drop it from POINTED_TO's special case).
-        assert name not in listed, (f"{name} is now listed by its own example ({listed}): if by follows, "
-                                    "flip this tripwire; if by a card-available hint, check which card fired")
-    else:
-        assert name in listed, listed
+    assert name in listed, listed
+    if name == "working-to-a-standard":  # M2e Task 10: listed because its motor plate follows the nema_motor card
+        [why] = [s["why"] for s in reply["skills"] if s["name"] == name]
+        assert why == ["follows nema_motor NEMA 17 on motor_plate"], why
 
 
 @pytest.mark.parametrize("name", sorted(POINTED_TO))
@@ -331,12 +325,12 @@ def test_the_machining_examples_recess_seats_a_foot_no_sharper_than_its_corners(
 def test_the_standard_example_takes_nema_17s_sizes(tmp_path):
     root = _example(tmp_path, "working-to-a-standard")
     code, out = _cli("measure", "parts/motor_plate.py", "motor_plate.pilot.wall.diameter",
-                     "motor_plate.motor_holes[0].center", "motor_plate.motor_holes[3].center", "--root", root)
+                     "motor_plate.motor_holes[0].center", "motor_plate.motor_holes[2].center", "--root", root)
     assert code == 0, out
     lines = out.splitlines()
     assert lines[0].startswith("motor_plate.pilot.wall.diameter = 22.3mm")  # the 22.0mm pilot plus 0.3mm
     assert lines[1].startswith("motor_plate.motor_holes[0].center = (-15.5mm, -15.5mm,")  # a 31.0mm square
-    assert lines[2].startswith("motor_plate.motor_holes[3].center = (15.5mm, 15.5mm,")
+    assert lines[2].startswith("motor_plate.motor_holes[2].center = (15.5mm, 15.5mm,")  # the card's pattern()
 
 
 def test_working_to_a_standard_gives_flange_values_to_use():
@@ -345,7 +339,9 @@ def test_working_to_a_standard_gives_flange_values_to_use():
     assert "verify against EN 1092-1 / ASME B16.5 before manufacture" in text
     assert "| 25 | 115 | 85 | 4 × 14 (M12) |" in text  # EN 1092-1 PN16 DN25
     assert "| 2 | 150 (6.00) | 120.7 (4.75) | 4 × 19 (⅝ in) |" in text  # ASME B16.5 class 150 NPS 2
-    assert "stacking lip" in text and "7mm" in text
+    # M2e Task 10: the NEMA motor and Gridfinity rows moved to their cards; numbers.md points to them
+    assert "`aicad card nema_motor`" in text and "`aicad card gridfinity`" in text and "stacking lip" in text
+    assert not [line for line in text.splitlines() if line.startswith(("| NEMA", "| Gridfinity"))]
     decisions = skills.resource_text("working-to-a-standard", "decisions.md")
     assert "never take it from memory" not in decisions and "ask the user to confirm" not in decisions
     assert "polar(n, K / 2, start=180*deg / n)" in decisions.split("## Flanges")[1]

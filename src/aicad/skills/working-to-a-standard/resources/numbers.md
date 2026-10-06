@@ -1,26 +1,21 @@
 # Numbers
 
-Values from published standards, as the named source gives them. Use
-these, or a value the user gives; when neither has the value you need, mark
-it typical with where it came from, and say so. Each is labelled typical
-where it is quoted second-hand; the flange tables are "from the standard":
-widely published standard values, to verify against EN 1092-1 / ASME B16.5
-before manufacture. "Research §N" is
+Values from published standards, as the named source gives them, for the
+standards that have no spec card. Use these, or a value the user gives; when
+neither has the value you need, mark it typical with where it came from, and
+say so. Each is labelled typical where it is quoted second-hand; the flange
+tables are "from the standard": widely published standard values, to verify
+against EN 1092-1 / ASME B16.5 before manufacture. "Research §N" is
 docs/superpowers/research/2026-10-01-construction-conventions.md.
+
+Moved to spec cards (M2e), with their sources, helpers and the rules the
+build checks: NEMA 17 and 23 stepper motor faces (`aicad card nema_motor`)
+and Gridfinity bins and baseplates, with the grid, the height units, the
+foot, the sockets and the stacking lip (`aicad card gridfinity`). Follow the
+card (`self.follows(spec, ...)`) rather than typing its values in.
 
 | value | size | source |
 |---|---|---|
-| NEMA 17 faceplate | 42.3mm square at most, typical | NEMA ICS 16, frame 17 (the motor's drawing) |
-| NEMA 17 screws | #4-40 UNC in the standard, M3 on metric motors (most hobby and printer motors), on a 31.0mm square, typical | NEMA ICS 16, frame 17; the motor's drawing |
-| NEMA 17 pilot boss | 22.0mm across, 2.0mm proud, typical | NEMA ICS 16, frame 17 |
-| NEMA 17 shaft | 5mm, typical | NEMA ICS 16, frame 17 |
-| Gridfinity grid | a 42mm pitch, typical | the Gridfinity specification |
-| Gridfinity height unit | 7mm, typical | the Gridfinity specification |
-| Gridfinity bin footprint | the grid less 0.5mm (41.5mm for one unit), typical | the Gridfinity specification |
-| Gridfinity foot | 4.75mm tall: 0.8mm at 45deg, 1.8mm upright, 2.15mm at 45deg, typical | the Gridfinity specification |
-| Gridfinity stacking lip | 4.4mm tall, from a sharp top edge on the wall's outside face, inward and down: 1.9mm at 45deg, 1.8mm upright, 0.7mm at 45deg; its upright is 1.9mm inside the outside face, 0.25mm outside the foot's upright (2.15mm in), so the next bin's foot seats | the Gridfinity specification (from the standard: gridfinity-rebuilt's `STACKING_LIP_LINE`) |
-| Gridfinity bin height | N units of 7mm ("Nu"), from the bottom of the feet to the top of the wall, the lip above, typical (generators differ: name yours) | the Gridfinity specification |
-| Gridfinity bin corner | 3.75mm radius at the foot's top, typical | the Gridfinity specification |
 | DIN rail | 35mm wide: TH35-7.5 7.5mm deep in 1mm steel, TH35-15 15mm deep in 1.5mm steel, typical | EN 60715 (TH35) |
 | D-shaft for potentiometers | 6mm with 4.5mm across the flat is common, typical (check the maker's drawing) | makers' drawings (typical) |
 | ISO coarse pitch | M3 0.5mm, M4 0.7mm, M5 0.8mm, M6 1mm, M8 1.25mm, typical | ISO 261 |
@@ -84,4 +79,3 @@ Sources:
 - https://www.texasflange.com/slip-on-flanges/
 - https://en.wikipedia.org/wiki/Flange
 - https://www.wermac.org/din/dim_wn_flg_pn16.html
-- https://github.com/kennetek/gridfinity-rebuilt-openscad (`src/core/standard.scad`)

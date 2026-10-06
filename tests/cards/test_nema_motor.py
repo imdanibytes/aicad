@@ -261,8 +261,8 @@ def _hints(tmp_path, capsys, text: str) -> list[dict]:
 def test_nema_17_hints_the_motor_card_alone_and_a_wall_plate_the_wall_plate_card_alone(tmp_path, capsys):
     [hint] = _hints(tmp_path, capsys, PART)
     assert hint["message"] == ("parts/mount.py:1 names NEMA 17: aicad has the card 'nema_motor' (aicad card "
-                               "nema_motor); follow it with self.follows(nema_motor.face(...), ...) so the build checks "
-                               "it")
+                               "nema_motor); follow it with self.follows(nema_motor.face(...), ...) so the build "
+                               "checks it")
     [hint] = _hints(tmp_path, capsys, PART.replace("mount for a NEMA 17 stepper", "NEMA WD 6 wall plate"))
     assert "aicad has the card 'nema_wd6'" in hint["message"]
     assert _hints(tmp_path, capsys, PART.replace("mount for a NEMA 17 stepper", "NEMA motor mount")) == []

@@ -49,18 +49,18 @@ checks and conventions to answer.
 
 | the standard | where its numbers are | in aicad |
 |---|---|---|
-| Gridfinity (bins, baseplates) | the Gridfinity specification: a 42mm grid, 7mm height units, the foot's profile and the stacking lip's (`resources/numbers.md`) | a ruled `Loft` of rounded sections (README, Modelling) |
+| Gridfinity (bins, baseplates) | the `gridfinity` card (`aicad card gridfinity`): the 42mm grid, 7mm height units, the foot's and the socket's profiles, the stacking lip | `gridfinity.bin(2, 1, 3)`: ruled `Loft`s from `foot_profile()`, `lip_profile()` (a baseplate's `socket_profile()`); `self.follows(spec, footprint=self.foot_0.start)` |
 | a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face (PN16 DN15 to DN50, class 150 ½ to 2 in), the weld neck's hub (EN 1092-1 PN16; ASME's is not tabled: say where yours comes from) (`resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
 | a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `Sketch.d_shape(d, across_flat)` with `fit()` |
-| a motor's face (NEMA 17, 23) | NEMA ICS 16 and the motor's drawing: the screw square (#4-40 UNC in the standard, M3 on metric motors), the pilot | the example |
+| a motor's face (NEMA 17, 23) | the `nema_motor` card (`aicad card nema_motor`): NEMA ICS 16 as makers draw it, the pilot and the screws' square (M3 or #4-40 UNC on a 17, M5 on a 23) | `nema_motor.face(17)`: `Holes(spec.pilot_hole())`, `Holes(clearance(spec.screw), at=spec.pattern())`, `self.follows(spec, pilot=..., holes=...)`; the example |
 | a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |
 | screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `clearance()`, `insert_hole()`, `fit()`, `Plug` (`fitting-parts`) |
 
-aicad's catalog has no tables for flanges, D-shafts or Gridfinity yet:
-`resources/numbers.md` has small flanges (EN 1092-1 PN16, ASME B16.5 class
-150), NEMA 17, Gridfinity and DIN rail values, with their sources. Use its
-table, or a value the user gives; when neither has the value, mark it
-typical and say so. Rules in `resources/decisions.md`.
+Flanges, D-shafts and DIN rails have no card yet: `resources/numbers.md`
+has small flanges (EN 1092-1 PN16, ASME B16.5 class 150) and DIN rail
+values, with their sources. Use its table, or a value the user gives; when
+neither has the value, mark it typical and say so. Rules in
+`resources/decisions.md`.
 
 ## Steps
 
@@ -70,8 +70,8 @@ typical and say so. Rules in `resources/decisions.md`.
    source you have (a maker's drawing, the catalog), mark the value typical
    with that source, and say so in the docstring and in your answer.
 2. **Write the constants first**, at the top of the part file, one per
-   line with its source (`NEMA17_BOLTS = 31.0 * mm  # NEMA ICS 16, frame 17`),
-   and build every standard feature from them.
+   line with its source (`DN25_K = 85 * mm  # EN 1092-1, PN16, DN25: the
+   bolt circle`), and build every standard feature from them.
 3. **Name the type and model that type** (a weld neck tapers; a slip-on
    does not).
 4. **Add the allowance on the mating side**: `clearance()` or `fit()` from
@@ -80,8 +80,8 @@ typical and say so. Rules in `resources/decisions.md`.
    range, the part covering what it must; a check that a param equals its
    own default proves nothing.
 6. **Measure** each mating size on the model (`aicad measure FILE
-   "plate.motor_holes[0].center"`, `"plate.pilot.wall.diameter"`) and quote
-   the standard's value beside it.
+   "flange.bolts[0].center"`, `"flange.bore.wall.diameter"`) and quote the
+   standard's value beside it.
 
 ## Sounds like
 
@@ -103,4 +103,4 @@ More in `resources/sounds-like.md`.
 - `resources/decisions.md`: finding the values, types, mating allowances, patterns, and each standard above.
 - `resources/numbers.md`: the values this skill gives, with their sources.
 - `resources/sounds-like.md`: a user's words, and the standard they point to.
-- `example/`: a printed plate for a NEMA 17 stepper, slotted to tension its belt.
+- `example/`: a printed plate for a NEMA 17 stepper, slotted to tension its belt, following the `nema_motor` card.

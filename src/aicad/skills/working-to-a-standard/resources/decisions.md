@@ -8,9 +8,11 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 ## Finding the values
 
-- Take each value from a table: `resources/numbers.md` (small flanges,
-  NEMA 17, Gridfinity, DIN rail, pipe diameters), the catalog, or the
-  standard's document if you have it. A maker's datasheet repeats the
+- Take each value from a spec card when the standard has one (`aicad
+  card`: NEMA 17 and 23 motor faces, Gridfinity, VESA and the rest), and
+  follow it; otherwise from a table: `resources/numbers.md` (small flanges,
+  DIN rail, pipe diameters), the catalog, or the standard's document if you
+  have it. A maker's datasheet repeats the
   standard's mating sizes for its own part and is as good.
 - Or from the user: a value they give (their drawing, their part, a
   measurement of the mating part) is the value, said so in the docstring.
@@ -24,9 +26,9 @@ with a straight hub labelled a weld neck both built and neither fitted.
 - One named constant per value, at the top of the part file, its source on
   its line, and every standard feature built from the constants:
 
-      # NEMA ICS 16, frame size 17 (the motor's datasheet repeats these)
-      NEMA17_BOLTS = 31.0 * mm  # the screws' square, centre to centre (M3 on a metric motor)
-      NEMA17_PILOT = 22.0 * mm  # the pilot boss, across
+      # EN 1092-1, PN16, DN25, type 11 (weld neck)
+      DN25_D = 115 * mm  # the outside diameter
+      DN25_K = 85 * mm  # the bolt circle: 4 x M12 in 14mm holes
 
 - The docstring names the standard, the part or table, the size and the
   class, so a reader can check the constants against the document.
@@ -77,27 +79,23 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 ## Gridfinity
 
-- A modular storage grid: baseplates with square pockets on a 42mm pitch,
-  and bins whose feet drop into them. Heights come in 7mm units.
+- A modular storage grid: baseplates with square sockets on a 42mm pitch,
+  and bins whose feet drop into them. Heights come in 7mm units. Every
+  value, with its source, is in the `gridfinity` card (`aicad card
+  gridfinity`): follow `gridfinity.bin(...)` or `gridfinity.baseplate(...)`
+  and the build checks the outline, the feet or sockets and the height.
 - A bin is a whole number of units each way, 0.5mm smaller than the grid
-  overall; one foot per unit, each with the specification's stepped,
-  tapered profile and rounded corners (the radius matters: a square foot
-  does not seat in a rounded pocket); a solid floor; and, to stack, a lip on
-  top with its own profile (4.4mm tall, from a sharp top edge on the
-  wall's outside face, inward and down: 1.9mm at 45deg, 1.8mm upright,
-  0.7mm at 45deg), so the next bin's feet drop into it. The lip's upright
-  sits 1.9mm inside the outside face, 0.25mm outside the foot's upright
-  (2.15mm in): put it at the foot's inset and the bins nest with no
-  clearance and stand high.
-- A bin's height is N units ("4u" or "Nu"): 7mm each, measured from the
-  bottom of the feet to the top of the wall, the stacking lip standing
-  above that (typical: generators differ on whether the lip counts, so
-  name the one you match).
-- Model the foot as a ruled `Loft` of rounded sections on `Datum.offsets`
-  levels (the README's Modelling section builds one) and pattern it per
-  unit; the lip as a revolve-like loft or a cut on the top.
-- The values are in the Gridfinity specification; `resources/numbers.md`
-  has the common ones, typical until checked against it.
+  overall (once, not per unit); one foot per unit, each with the stepped,
+  tapered profile and rounded corners (a square foot does not seat in a
+  rounded socket); a solid floor; and, to stack, the lip on top with its
+  own profile, so the next bin's feet drop into it.
+- A bin's height is N units ("4u"), measured from the bottom of the feet to
+  the top of the wall; the stacking lip stands above that.
+- Model each foot as a ruled `Loft` of the card's `foot_profile()` sections
+  on `Datum.offsets` levels, one per unit (`setattr(self, f"foot_{k}",
+  ...)` over `spec.unit_centres()`), after the body that joins them; cut
+  the lip with a ruled `Loft` of `lip_profile()`, and a baseplate's sockets
+  with `socket_profile()`.
 
 ## Flanges
 
@@ -129,11 +127,13 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 ## Motor faces, rails, bought-in parts
 
-- A stepper's face (NEMA 17, 23): the screw square and the pilot boss, from
-  NEMA ICS 16 and the motor's drawing. NEMA ICS 16 gives #4-40 UNC screws;
-  the metric motors sold for printers and most hobby kits take M3 on the
-  same 31.0mm square: name the one yours takes. The pilot boss locates the
-  motor: its hole is a clearance fit; the screws' holes are `clearance()`.
+- A stepper's face (NEMA 17, 23): the `nema_motor` card (`aicad card
+  nema_motor`) has the pilot and the screws' square from NEMA ICS 16 as
+  makers draw it. A 17 takes #4-40 UNC in the standard and M3 on the metric
+  motors sold for printers and most hobby kits, on the same 31.0mm square:
+  name the one yours takes. The pilot boss locates the motor: its hole is
+  `spec.pilot_hole()` (a clearance fit); the screws' holes are
+  `clearance(spec.screw)` at `spec.pattern()`; follow the spec with both.
 - A DIN rail (EN 60715): the 35mm top-hat rail, TH35-7.5 (7.5mm deep, 1mm
   steel) or TH35-15 (15mm deep, 1.5mm steel); a clip is sized from the
   rail.

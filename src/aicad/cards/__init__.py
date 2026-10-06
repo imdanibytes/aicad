@@ -22,4 +22,6 @@ __all__ = [
 def __getattr__(name: str):
     if name in CARD_MODULES and find_spec(f"aicad.cards.{name}") is not None:  # not written yet: no such attribute
         return import_module(f"aicad.cards.{name}")
-    raise AttributeError(f"module 'aicad.cards' has no attribute '{name}'")
+    from aicad.errors import UnknownRoleError  # also an AttributeError, so hasattr() works
+
+    raise UnknownRoleError(f"module 'aicad.cards' has no attribute '{name}'")

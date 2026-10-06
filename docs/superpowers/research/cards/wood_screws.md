@@ -194,3 +194,20 @@ as the maximum (Imperial Supplies' wood screws); ISO 10642's 90deg head is 90 to
 **A limit kept.** A screw by its diameter keeps the US gauge's head diameter (`head_d`, AFT): the metric heads are
 narrower (DIN 7983 ST4.2: 8.1mm against the #8's 8.43mm), so a countersink at least the US head wide still seats
 a metric head flush or a little below (0.2 to 0.9mm with the allowance and margin).
+
+### B2: the hole helpers
+
+The module docstring promised `Holes(spec.pilot("softwood"), depth)`, leaving the depth and the countersink to the
+author; the pilot's workbench agent drew every hole by hand. The spec now has helpers that return what `Holes` and a
+cut take, each from the card's own sourced values (no new value):
+
+| helper | returns | from |
+|---|---|---|
+| `spec.clearance_hole(allowance=None)` | the clearance hole's diameter: `shank` plus the build's `[fits] clearance` (= `clearance(spec.screw)`) | `SHANK` |
+| `spec.pilot_hole(carried, species="softwood")` | `(diameter, depth)`: the chart's pilot, as deep as the screw reaches into the holding piece, its length less the carried piece's thickness | `BLACKSMITH`; the reach as the `embedment` rule measures it |
+| `spec.countersink(face, at=..., allowance=None)` | the cut `Extrude`: the head plus the allowance across on `face`, a cone of the head's own angle (`countersink_taper`), down to the screw's diameter | `AFT` head, `ASPEN`/`FULLER_DIN` angle |
+
+`Holes` has no countersink option in aicad, and a `Chamfer` is always 90deg (B1), so the countersink is a tapered cut
+`Extrude`, as `nema_wd6`'s. `pilot_hole` refuses a carried piece as thick as the screw is long (`unknown-spec`); a screw
+too short or too long for the holding piece is the `embedment` rule's to say. Tested: a joint drawn only with the
+helpers passes every rule for a #6, #8, #12, a #8 pan head, the hardwood pilot and a 4mm metric screw.

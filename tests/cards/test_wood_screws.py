@@ -87,10 +87,11 @@ class Joint(Assembly):
     turn = 0 * deg
     gap = 0 * mm
     side_cls = None  # a Side subclass to draw the carried piece with
+    post_cls = None  # a Post subclass to draw the holding piece with
 
     def build(self):
         spec = self.spec
-        post = type("Post", (Post,), {"spec": spec, **self.post_attrs})()
+        post = type("Post", (self.post_cls or Post,), {"spec": spec, **self.post_attrs})()
         side = type("Side", (self.side_cls or Side,), {"spec": spec, **self.side_attrs})()
         self.post = post.at(0 * mm, 0 * mm, 0 * mm, turn=self.turn)
         self.side = side.at(0 * mm, 0 * mm, post.t + self.gap, turn=self.turn)
@@ -105,6 +106,37 @@ def joint(**attrs) -> Joint:
     return type("Joint", (Joint,), attrs)()
 
 
+class HelperSide(Part):
+    """The carried piece drawn with the card's hole helpers alone: the clearance holes and, for a flat head, the
+    countersinks."""
+
+    spec = SPEC
+    t = 19 * mm
+
+    def build(self):
+        s = self.spec
+        self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
+        self.holes = Holes(s.clearance_hole(), at=AT).through(self.board.end)
+        if s.head == "countersunk":
+            self.csk = s.countersink(self.board.end, at=AT)
+        self.port("top", self.board.end)
+        self.port("screws", self.holes)
+
+
+class HelperPost(Part):
+    """The holding piece drawn with the card's pilot helper: the pilots for `species`, as deep as the screw reaches
+    through the carried piece (19mm)."""
+
+    spec = SPEC
+    t = 38 * mm
+    species = "softwood"
+
+    def build(self):
+        self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
+        self.leads = Holes(*self.spec.pilot_hole(HelperSide.t, self.species), at=AT).through(self.board.end)
+        self.port("pilots", self.leads)
+
+
 # --- joints that follow the card ----------------------------------------------------------------------------------
 
 
@@ -116,6 +148,69 @@ def test_a_joint_made_with_the_helpers_passes_every_rule(spec):
     assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
     assert result.ok
     assert checks["embedment"].measured.startswith("pilots 32mm deep, the screw reaching")
+
+
+@pytest.mark.parametrize("spec, post", [
+    (SPEC, {}), (PAN, {}), (SPEC, {"species": "hardwood"}), (wood_screws.screw(4 * mm, 50 * mm), {}),
+    (wood_screws.screw(6, 1.75 * inch), {}), (wood_screws.screw(12, 2.5 * inch), {"t": 50 * mm}),
+], ids=lambda x: str(x) if not isinstance(x, dict) else ",".join(x) or "-")
+def test_a_joint_made_only_with_the_hole_helpers_passes_every_rule(spec, post):
+    result = build(joint(spec=spec, side_cls=HelperSide, post_cls=HelperPost, post_attrs=post))
+    checks = rules_of(result)
+    assert list(checks) == RULES
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert result.ok
+    reach = spec.length.value - HelperSide.t.value  # the pilots as deep as the screw reaches
+    assert checks["embedment"].measured.startswith(f"pilots {reach:g}mm deep, the screw reaching {reach:g}mm")
+
+
+def test_the_modules_example_with_the_helpers_passes():
+    class Carried(Part):  # the module docstring's carried piece, as written there
+        def build(self):
+            spec = wood_screws.screw(8, 2 * inch)
+            self.side = Extrude(Sketch.rect(100 * mm, 60 * mm), 19 * mm)
+            self.holes = Holes(spec.clearance_hole(), at=AT).through(self.side.end)
+            self.csk = spec.countersink(self.side.end, at=AT)
+            self.port("screws", self.holes)
+            self.port("top", self.side.end)
+
+    class Holding(Part):
+        def build(self):
+            spec = wood_screws.screw(8, 2 * inch)
+            self.post = Extrude(Sketch.rect(100 * mm, 60 * mm), 38 * mm)
+            self.leads = Holes(*spec.pilot_hole(19 * mm, "softwood"), at=AT).through(self.post.end)
+            self.port("pilots", self.leads)
+
+    for line in ("self.holes = Holes(spec.clearance_hole(), at=AT).through(self.side.end)",
+                 "self.csk = spec.countersink(self.side.end, at=AT)",
+                 'self.leads = Holes(*spec.pilot_hole(19 * mm, "softwood"), at=AT).through(self.post.end)'):
+        assert line in wood_screws.__doc__, line
+
+    class Example(Assembly):
+        def build(self):
+            spec = wood_screws.screw(8, 2 * inch)
+            self.post = Holding()
+            self.side = Carried().at(0 * mm, 0 * mm, 38 * mm)
+            self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
+                         holding_piece=self.post, seat=self.side.ports["top"])
+
+    result = build(Example())
+    assert list(rules_of(result)) == RULES and failed(result) == [] and result.ok
+
+
+def test_the_hole_helpers_give_the_research_notes_values():
+    profile = Profile(fits={"clearance": 0.5 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+    assert SPEC.clearance_hole() == clearance(WOOD_8) == 11 / 64 * inch + 0.3 * mm
+    assert SPEC.clearance_hole(0.5 * mm) == clearance(WOOD_8, profile=profile)
+    assert SPEC.pilot_hole(19 * mm) == (7 / 64 * inch, 31.8 * mm)  # 2in less 19mm
+    assert PAN.pilot_hole(19 * mm, "hardwood") == (1 / 8 * inch, 31.8 * mm)
+    with pytest.raises(CardError, match="the species is"):
+        SPEC.pilot_hole(19 * mm, "oak")
+    with pytest.raises(CardError, match="no longer than the screw") as info:
+        SPEC.pilot_hole(60 * mm)
+    assert info.value.code == "unknown-spec"
+    with pytest.raises(CardError, match="a pan head takes no countersink"):
+        PAN.countersink(None, at=AT)
 
 
 def test_the_measured_values_of_the_conforming_joint():
@@ -275,7 +370,7 @@ def test_pilots_outside_the_holding_piece_fail_the_embedment():
 
 @pytest.mark.parametrize("side, measured", [
     ({"seat": "none"}, "hole 1 has no cone: the head stands proud of the seat"),
-    ({"taper": 50 * deg}, "hole 1: a 100deg cone under the 82deg head (cut it with spec.countersink_taper)"),
+    ({"taper": 50 * deg}, "hole 1: a 100deg cone under the 82deg head (cut it with spec.countersink())"),
 ])
 def test_a_missing_or_wrong_countersink_fails_the_countersink(side, measured):
     check = assert_fails_alone(build(joint(side_attrs=side)), "countersink")
@@ -298,7 +393,7 @@ def test_a_45deg_chamfer_on_a_us_screw_fails_the_countersink():
     # the pilot's false pass: a 90deg cone under an 82deg #8 flat head passed, as the rule took either angle for any
     # screw; the head bears on the cone's rim alone
     check = assert_fails_alone(build(joint(side_attrs={"seat": "none"}, side_cls=Chamfered)), "countersink")
-    assert check.measured == "hole 1: a 90deg cone under the 82deg head (cut it with spec.countersink_taper)"
+    assert check.measured == "hole 1: a 90deg cone under the 82deg head (cut it with spec.countersink())"
 
 
 def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
@@ -306,7 +401,7 @@ def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
     assert metric.head_angle == 90 * deg and metric.countersink_taper == 45 * deg
     assert failed(build(joint(spec=metric, side_cls=Chamfered))) == []
     check = assert_fails_alone(build(joint(spec=metric, side_attrs={"taper": 41 * deg})), "countersink")
-    assert check.measured == "hole 1: a 82deg cone under the 90deg head (cut it with spec.countersink_taper)"
+    assert check.measured == "hole 1: a 82deg cone under the 90deg head (cut it with spec.countersink())"
 
 
 @pytest.mark.parametrize("taper, ok", [(40 * deg, True), (42 * deg, True), (39 * deg, False), (43 * deg, False)])

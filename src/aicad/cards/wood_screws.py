@@ -14,10 +14,17 @@ screw is a #8's). One spec constructor, `screw(size, length, head)`:
     self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
                  holding_piece=self.post, seat=self.side.ports["top"])
 
-The `clearance_hole`s pass the screw through the carried piece (`Holes(clearance(spec.screw), at=...)`); the
-`pilot_hole`s, under them in the `holding_piece`, take its thread (`Holes(spec.pilot("softwood"), depth)`); the
-optional `seat` is the carried piece's face the head bears on. Two parts, so an assembly follows the spec, binding the
-children's ports and the holding piece itself.
+The holes, with the spec's hole helpers (`AT` the screws' places, the same list for both pieces):
+
+    # Side (the carried piece, 19mm): the clearance holes, countersunk for a flat head
+    self.holes = Holes(spec.clearance_hole(), at=AT).through(self.side.end)
+    self.csk = spec.countersink(self.side.end, at=AT)
+    # Post (the holding piece): the pilots, as deep as the screw reaches through the 19mm side
+    self.leads = Holes(*spec.pilot_hole(19 * mm, "softwood"), at=AT).through(self.post.end)
+
+The `clearance_hole`s pass the screw through the carried piece; the `pilot_hole`s, under them in the `holding_piece`,
+take its thread; the optional `seat` is the carried piece's face the head bears on. Two parts, so an assembly follows
+the spec, binding the children's ports and the holding piece itself.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
 `docs/superpowers/research/cards/wood_screws.md`. ASME B18.6.1 is sold, not read: the screws' sizes come from AFT
@@ -49,6 +56,7 @@ from aicad.cards._core import plain
 from aicad.cards._geometry import dot, in_plane_distance, mm_text, scale, sub, xyz
 from aicad.catalog import (WOOD_6, WOOD_6_PAN, WOOD_8, WOOD_8_PAN, WOOD_10, WOOD_10_PAN, WOOD_12, WOOD_12_PAN,
                            WoodScrew)
+from aicad.core.features import Extrude
 from aicad.core.sketch import Sketch
 from aicad.core.units import Quantity, deg, inch, mm
 from aicad.profile import active_profile
@@ -321,7 +329,7 @@ def countersink(m, spec):
         found.append(f"{angle:g}deg, {mm_text(across)} across")
         if abs(angle - head) > tol + 1e-6:
             return Outcome(False, f"hole {i}: a {angle:g}deg cone under the {head:g}deg head (cut it with "
-                           "spec.countersink_taper)", want)
+                           "spec.countersink())", want)
         behind = abs(dot(sub(xyz(seat["mouth"]), on), n))
         if behind > _FLUSH:
             return Outcome(False, f"hole {i}: its cone opens {mm_text(behind)} off the seat (countersunk from the "
@@ -404,6 +412,32 @@ class Screw(Spec):
         if species not in ("softwood", "hardwood"):
             raise CardError(f"pilot({species!r}): the species is \"softwood\" or \"hardwood\"", code="unknown-spec")
         return plain(self.pilot_softwood if species == "softwood" else self.pilot_hardwood)
+
+    def clearance_hole(self, allowance: Quantity | None = None) -> Quantity:
+        """The clearance hole through the carried piece: `Holes(spec.clearance_hole(), at=...)`."""
+        # the shank hole plus `allowance`, by default the build's `[fits] clearance` (as `clearance(spec.screw)`)
+        return plain(self.shank) + (_allowance() if allowance is None else allowance)
+
+    def pilot_hole(self, carried: Quantity, species: str = "softwood") -> tuple[Quantity, Quantity]:
+        """The pilot `(diameter, depth)` for a carried piece `carried` thick: `Holes(*spec.pilot_hole(t), at=...)`."""
+        # the depth is how far the screw reaches into the holding piece: its length less the carried piece's
+        # thickness (a flat head's length is overall, sunk flush; a pan head's under the head, on the seat); the
+        # `embedment` rule checks it against `embed_min` and the holding piece's far face
+        d = self.pilot(species)
+        if not isinstance(carried, Quantity) or carried.dim != "length" or not (
+                0 < carried.value < self.length.value):
+            raise CardError(f"{self}.pilot_hole({carried!r}): the carried piece's thickness, a length more than 0 and "
+                            f"no longer than the screw ({self.length})", code="unknown-spec")
+        return d, Quantity(round(self.length.value - carried.value, 9), "length")
+
+    def countersink(self, face, at: list | None = None, allowance: Quantity | None = None) -> Extrude:
+        """The countersinks' cut into `face` (the seat) at each of `at`: `self.csk = spec.countersink(face, at=...)`."""
+        # a cone of the head's own angle (`countersink_taper`), its mouth the head plus `allowance` (default the
+        # build's `[fits] clearance`), down to the screw's diameter inside the clearance hole: the `countersink` rule's
+        self._countersunk()
+        places = at if at is not None else [(0 * mm, 0 * mm)]
+        return Extrude(self.countersink_sketch(allowance).on(face).at_each(places), self.countersink_depth(allowance),
+                       taper=self.countersink_taper, cut=True)
 
     def min_length(self, thickness: Quantity) -> Quantity:
         """The shortest screw through a carried piece `thickness` thick that still reaches `embed_min` into the

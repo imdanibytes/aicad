@@ -1,7 +1,8 @@
 """The `arca` card: the Arca-Swiss dovetail, the 38mm (1.5in) quick-release plate and rail most tripod heads and
-clamps take. Arca-Swiss never published a standard; the card rests on Really Right Stuff's published dovetail drawing
-(its "1.5in Dovetail Standard"), with Wimberley's plate instructions for the conventions. One spec constructor,
-`dovetail()`.
+clamps take. Arca-Swiss never published a standard; the card rests on makers' pages (Really Right Stuff's dovetail
+drawing, its "1.5in Dovetail Standard", for the bevels and the gauge line; Ulanzi's and others' 38mm and 45deg),
+AFX's cross reference of makers' plates and clamps for the range clamps take, and Wimberley's plate instructions for
+the conventions. One spec constructor, `dovetail()`.
 
     from aicad.cards import arca
     spec = arca.dovetail()
@@ -17,9 +18,12 @@ face the camera or load sits on; `bevel` and `other_bevel` are the two bevels, o
 load face (v=height); extrude it along the plate's length.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
-`docs/superpowers/research/cards/arca.md`. The dovetail is RRS's drawing: 1.500in wide from 0.075in above the clamp
-face (its edges rounded R0.063in), 45deg bevels above, 1.446 to 1.452in across them 0.100in above the clamp face.
-AFX's readers' measures across makers (`public`, in `PUBLIC_ONLY`) give the spread clamps take and the usual edge.
+`docs/superpowers/research/cards/arca.md`. `profile()` draws the makers' common shape: 38mm full width, 45deg bevels
+rising inward to a 32.8mm neck at a 5mm edge (2.4mm up from the clamp face), the clamp face's edges rounded R0.063in
+(RRS's). The `width` rule measures across the bevels' line at RRS's gauge line, 0.100in above the base, and passes
+what clamps take: wider than any clamp's jaws close to (34.6mm), no wider than the widest plate the clamps take
+(39.0mm), both from AFX's readers' measures (`public`, in `PUBLIC_ONLY`). RRS's own drawing, the reference geometry
+(1.500in wide from 0.075in up, 1.446 to 1.452in at the gauge line), lies inside that range too.
 
 How the rules measure: each bevel is a plane (`Measure.normal`, and `Measure.center` on it). The dovetail's base is
 the face its bevels face away from: the clamp face, or, on a plate drawn upside down, the load face. `widest-at-clamp`
@@ -35,6 +39,7 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced)
+from aicad.cards._core import plain
 from aicad.cards._geometry import cross, dot, mm_text, norm, scale, sub, xyz
 from aicad.catalog import M3, UNC1_4_20
 from aicad.core.sketch import Sketch
@@ -43,9 +48,9 @@ from aicad.core.units import Quantity, deg, inch, mm
 register_card(Card(
     name="arca",
     title="Arca-Swiss dovetail (the 38mm quick-release plate and rail)",
-    summary="The dovetail most tripod heads and clamps take: wide at the clamp face, 45deg bevels rising inward, "
-            "1.446 to 1.452in across them 0.100in up (RRS's drawing), reaching at least 0.190in; the section as a "
-            "sketch; stop screws at both ends, a slot for the camera screw, an anti-twist lip or pin.",
+    summary="The dovetail most tripod heads and clamps take: 38mm, wide at the clamp face, 45deg bevels rising "
+            "inward to a 32.8mm neck about 5mm up, within the range clamps take at RRS's gauge line; the section as "
+            "a sketch; stop screws at both ends, a slot for the camera screw, an anti-twist lip or pin.",
     keywords=("Arca", "Arca-Swiss", "Arca Swiss", "arca-type", "arca type", "arca plate", "arca rail",
               "quick release plate", "quick-release plate", "QR plate", "dovetail plate", "dovetail"),
     specs=("dovetail",),
@@ -63,23 +68,27 @@ RRS_DRAWING = Source("Really Right Stuff, What is the RRS-Dovetail Standard? (th
 WIMBERLEY = Source("Wimberley, P-35 Quick-release Lens Plate instructions", "installation steps 1 to 3; the additional "
                    "anti-twist feature; package contents and dimensions", "maker",
                    url="https://www.tripodhead.com/products/instructions-p-35.pdf")
-AFX = Source("AFX, Arca Swiss style plates and clamp cross reference (2015-11-21)", "plate width lower / upper edge "
-             "height, by vendor", "public", url="http://www.afximages.com/stuff/arca-plates-xref.html",
-             note="readers' caliper measures across makers (to about 0.5mm, by its own account); no maker publishes a "
-                  "spread across makers' plates and clamps")
+ULANZI = Source("Ulanzi, Using FALCAM plates on Arca-Swiss heads: a guide", "the Arca-Swiss dovetail", "maker",
+                url="https://www.ulanzi.com/blogs/knowledges/using-falcam-plates-on-arca-swiss-heads-guide")
+_AFX_URL = "http://www.afximages.com/stuff/arca-plates-xref.html"
+_AFX_NOTE = ("readers' caliper measures across makers (to about 0.5mm, by its own account); no maker publishes the "
+             "range of plates its clamps take, or other makers' plates' sizes")
+AFX = Source("AFX, Arca Swiss style plates and clamp cross reference (2015-11-21)", "plate width lower / upper, edge "
+             "height, by vendor", "public", url=_AFX_URL, note=_AFX_NOTE)
+AFX_CLAMPS = Source("AFX, Arca Swiss style plates and clamp cross reference (2015-11-21)", "clamp opening top / "
+                    "bottom / height, by vendor; the works / too narrow table", "public", url=_AFX_URL, note=_AFX_NOTE)
 
 # the values whose only source is a public summary (the meta-test's `PUBLIC_ONLY`): fields, rule and convention ids
-PUBLIC_ONLY = frozenset({"spread", "edge_h"})
+PUBLIC_ONLY = frozenset({"neck", "edge_h", "gauge_lo", "gauge_hi", "width"})
 
 # --- values, one per line ----------------------------------------------------------------------------------------
 
-WIDTH = sourced(1.500 * inch, RRS_DRAWING)         # 38.1mm: the dovetail's full width ...
-FOOT = sourced(0.075 * inch, RRS_DRAWING)          # ... reached this far above the clamp face, where the bevels start
-CORNER = sourced(0.063 * inch, RRS_DRAWING)        # the clamp face's two edges rounded: the face itself is 34.9mm
-GAUGE_H = sourced(0.100 * inch, RRS_DRAWING)       # the gauge line, above the clamp face (basic) ...
-GAUGE_MIN = sourced(1.446 * inch, RRS_DRAWING)     # ... the width across the bevels there, "post-finish"
-GAUGE_MAX = sourced(1.452 * inch, RRS_DRAWING)
-SPREAD = sourced(0.3 * mm, AFX, typical=True)      # makers' full widths 37.8 (PMG) to 38.1mm (Kirk), in each other's clamps
+FULL_W = sourced(38 * mm, ULANZI)                 # the dovetail's full width (RRS 1.5in, Leofoto, Arca-Swiss: 38)
+NECK = sourced(32.8 * mm, AFX, typical=True)       # its width at the top of the bevels: RRS, Kirk, PMG, Benro measure 32.8
+CORNER = sourced(0.063 * inch, RRS_DRAWING)        # the clamp face's two edges rounded R1.6mm (RRS's drawing)
+GAUGE_H = sourced(0.100 * inch, RRS_DRAWING)       # RRS's gauge line: the width across the bevels' line, this far up
+GAUGE_LO = sourced(34.6 * mm, AFX_CLAMPS)          # the most any listed clamp's jaws close to (Giottos'): wider passes
+GAUGE_HI = sourced(39.0 * mm, AFX)                 # the widest plate listed working in others' clamps (Giottos')
 BEVEL_ANGLE = sourced(45 * deg, RRS_DRAWING)       # each bevel to the clamp face ...
 BEVEL_TOL = sourced(0.5 * deg, RRS_DRAWING)        # ... +/- this
 EDGE_MIN = sourced(0.190 * inch, RRS_DRAWING)      # the bevels reach at least this far above the clamp face
@@ -96,10 +105,6 @@ def _mm(q: Quantity) -> str:
     """A length as a rule states it, to 0.01mm: `36.73mm`."""
     return mm_text(q.value)
 
-
-def _plain(q: Quantity) -> Quantity:
-    """A `Sourced` as the plain quantity geometry takes."""
-    return Quantity(q.value, q.dim)
 
 
 def _unit(v):
@@ -130,6 +135,10 @@ class _Section:
             s.append((dot(n, p) - dot(n, self.on) - h * dot(n, self.up)) / dot(n, self.across))
         return abs(s[0] - s[1])
 
+    def foot(self, m) -> float:
+        """How far above the base the bevels start."""
+        return min(m.span(r, self.up)[0].value for r in BEVELS) - dot(self.on, self.up)
+
     def reach(self, m) -> float:
         """How far the bevels reach from the base, into the plate."""
         return max(m.span(r, self.up)[1].value for r in BEVELS) - dot(self.on, self.up)
@@ -155,8 +164,8 @@ def _section(m) -> _Section | str:
         return "the bevels' line is not parallel to the base face: they do not run along the plate"
     across = cross(along, up)
     section = _Section(base, xyz(m.center(base)), up, across, planes)
-    h = 0.0
-    s = [(dot(n, p) - dot(n, section.on) - h * dot(n, up)) / dot(n, across) for p, n in planes]
+    h = sum(dot(sub(p, section.on), up) for p, _ in planes) / 2  # at the bevels' own height: two planes past their
+    s = [(dot(n, p) - dot(n, section.on) - h * dot(n, up)) / dot(n, across) for p, n in planes]  # apex look alike
     if any(dot(n, across) * (si - sj) <= 0 for (_, n), si, sj in zip(planes, s, reversed(s))):
         return "the bevels face each other (a groove, not a dovetail)"
     return section
@@ -195,17 +204,27 @@ def widest_at_clamp(m, spec):
                    "the bevels face the clamp face, the plate is upside down", want)
 
 
-@rule("width", f"{_mm(GAUGE_H)} above the dovetail's base, its width across the bevels is {_mm(GAUGE_MIN)} to "
-      f"{_mm(GAUGE_MAX)} (RRS's), give or take {SPREAD} (the spread of makers' plates clamps take)",
-      source=RRS_DRAWING, needs=("clamp_face", "load_face", "bevel", "other_bevel"))
+@rule("width", f"across the bevels' line, {_mm(GAUGE_H)} above the dovetail's base (RRS's gauge line), it is "
+      f"{_mm(GAUGE_LO)} to {_mm(GAUGE_HI)}: wider than any clamp's jaws close to, no wider than the widest plate "
+      "the clamps take (AFX's measures of makers' clamps and plates)", source=AFX_CLAMPS,
+      needs=("clamp_face", "load_face", "bevel", "other_bevel"))
 def width(m, spec):
-    lo, hi = spec.gauge_min.value - spec.spread.value, spec.gauge_max.value + spec.spread.value
-    want = f"{mm_text(lo)} to {mm_text(hi)}, {_mm(spec.gauge_h)} above the clamp face"
+    """The distance between the bevel planes at the gauge line. On a failure, the cause: where the bevels start
+    above the base and the full width there, against the makers' (a plate bevelled from its clamp face is too
+    narrow, one whose bevels start high on a thick block too wide)."""
+    lo, hi = spec.gauge_lo.value, spec.gauge_hi.value
+    want = f"{mm_text(lo)} to {mm_text(hi)}, {_mm(spec.gauge_h)} above its base"
     section = _section(m)
     if isinstance(section, str):
         return Outcome(False, section, want)
     g = section.width_at(spec.gauge_h.value)
-    return Outcome(lo - 1e-9 <= g <= hi + 1e-9, f"{mm_text(g)}, {_mm(spec.gauge_h)} above {_base_text(section)}", want)
+    measured = f"{mm_text(g)}, {_mm(spec.gauge_h)} above {_base_text(section)}"
+    if lo - 1e-9 <= g <= hi + 1e-9:
+        return Outcome(True, measured, want)
+    foot = section.foot(m)
+    return Outcome(False, f"{measured}: its bevels start {mm_text(foot)} above it, from a full width of "
+                   f"{mm_text(section.width_at(foot))}, where the makers' start {mm_text(spec.foot.value)} up from "
+                   f"{spec.full_w} (draw the section with arca.dovetail().profile())", want)
 
 
 @rule("bevel-angle", f"each bevel is at {BEVEL_ANGLE} +/- {BEVEL_TOL} to the clamp face", source=RRS_DRAWING,
@@ -222,7 +241,7 @@ def bevel_angle(m, spec):
 @rule("edge-height", f"the bevels reach at least {_mm(EDGE_MIN)} from the dovetail's base, past the clamp's jaws",
       source=RRS_DRAWING, needs=("clamp_face", "load_face", "bevel", "other_bevel"))
 def edge_height(m, spec):
-    want = f">= {_mm(spec.edge_min)} from the clamp face"
+    want = f">= {_mm(spec.edge_min)} from its base"
     section = _section(m)
     if isinstance(section, str):
         return Outcome(False, section, want)
@@ -251,10 +270,10 @@ JAWS = Convention("jaws", f"Nothing beside the dovetail, up to {_mm(EDGE_MIN)} a
 
 @dataclass(frozen=True)
 class Dovetail(Spec):
-    """The Arca-Swiss dovetail: `width` across from `foot` above the clamp face (its edges rounded `corner`), bevels
-    at `bevel_angle` +/- `bevel_tol` rising inward to at least `edge_min`, `gauge_min` to `gauge_max` across them
-    `gauge_h` above the clamp face (give or take `spread`). `profile(height)` draws the section, the bevels to
-    `edge_h`."""
+    """The Arca-Swiss dovetail: bevels at `bevel_angle` +/- `bevel_tol` to the clamp face, rising inward to at
+    least `edge_min`, `gauge_lo` to `gauge_hi` across their line `gauge_h` above the clamp face (the range clamps
+    take). `profile(height)` draws the makers' shape: `full_w` wide, its bevels from `foot` up to a `neck` at
+    `edge_h`, the clamp face's edges rounded `corner`."""
 
     card: ClassVar[str] = "arca"
     roles: ClassVar[tuple[Role, ...]] = (
@@ -266,36 +285,41 @@ class Dovetail(Spec):
     rules: ClassVar[tuple[Rule, ...]] = (widest_at_clamp, width, bevel_angle, edge_height)
     conventions: ClassVar[tuple[Convention, ...]] = (STOPS, SLOT, ANTI_TWIST, JAWS)
 
-    width: Sourced
-    foot: Sourced
+    full_w: Sourced
+    neck: Sourced
     corner: Sourced
     gauge_h: Sourced
-    gauge_min: Sourced
-    gauge_max: Sourced
-    spread: Sourced
+    gauge_lo: Sourced
+    gauge_hi: Sourced
     bevel_angle: Sourced
     bevel_tol: Sourced
     edge_min: Sourced
     edge_h: Sourced
     plate_h: Sourced
 
+    @property
+    def foot(self) -> Quantity:
+        """How far above the clamp face the makers' bevels start: `edge_h` less the bevels' rise from `full_w` in
+        to `neck` (2.4mm)."""
+        rise = (self.full_w.value - self.neck.value) / 2 * math.tan(math.radians(self.bevel_angle.value))
+        return Quantity(round(self.edge_h.value - rise, 9) + 0.0, "length")
+
     def profile(self, height: Quantity | None = None) -> Sketch:
         """The plate's section, the right way up: u across, v up from the clamp face (v=0, keyed `clamp`, its edges
-        rounded `corner`) to the load face (v=`height`, keyed `load`, default `plate_h`). Each side is `width`/2
+        rounded `corner`) to the load face (v=`height`, keyed `load`, default `plate_h`). Each side is `full_w`/2
         out from `foot` down to the clamp face (`edge`, `other_edge`), then a 45deg bevel (`bevel`, `other_bevel`)
-        rising inward to `edge_h`, then straight up (`side`, `other_side`). Extrude it along the plate's length:
+        rising inward to the `neck` at `edge_h`, then straight up (`side`, `other_side`). Extrude it along the plate's length:
         `Extrude(spec.profile().on(Datum.frame(normal="+y")), 90 * mm)` (the datum assigned first)."""
-        h = _plain(self.plate_h) if height is None else height
+        h = plain(self.plate_h) if height is None else height
         if not isinstance(h, Quantity) or h.dim != "length" or h.value <= self.edge_h.value:
             raise CardError(f"arca.dovetail().profile({h}): the height is a length over the bevels' {self.edge_h}",
                             code="unknown-spec")
-        w, foot, edge = self.width.value / 2, self.foot.value, self.edge_h.value
-        top = w - (edge - foot) / math.tan(math.radians(self.bevel_angle.value))
+        w, foot, edge, top = self.full_w.value / 2, self.foot.value, self.edge_h.value, self.neck.value / 2
 
         def p(u, v):
             return (u * mm, v * mm)
 
-        r = _plain(self.corner)
+        r = plain(self.corner)
         return (Sketch.path(start=p(-w, 0)).line_to(p(w, 0), key="clamp").fillet(r)
                 .line_to(p(w, foot), key="edge").line_to(p(top, edge), key="bevel")
                 .line_to((top * mm, h), key="side").line_to((-top * mm, h), key="load")
@@ -304,10 +328,10 @@ class Dovetail(Spec):
 
 
 def dovetail() -> Dovetail:
-    """The Arca-Swiss dovetail, as RRS draws it: 38.1mm (1.500in) wide, 45deg bevels."""
-    return Dovetail("dovetail", width=WIDTH, foot=FOOT, corner=CORNER, gauge_h=GAUGE_H, gauge_min=GAUGE_MIN,
-                    gauge_max=GAUGE_MAX, spread=SPREAD, bevel_angle=BEVEL_ANGLE, bevel_tol=BEVEL_TOL,
-                    edge_min=EDGE_MIN, edge_h=EDGE_H, plate_h=PLATE_H)
+    """The Arca-Swiss dovetail: 38mm wide, 45deg bevels to a 32.8mm neck, as the makers' plates are."""
+    return Dovetail("dovetail", full_w=FULL_W, neck=NECK, corner=CORNER, gauge_h=GAUGE_H, gauge_lo=GAUGE_LO,
+                    gauge_hi=GAUGE_HI, bevel_angle=BEVEL_ANGLE, bevel_tol=BEVEL_TOL, edge_min=EDGE_MIN,
+                    edge_h=EDGE_H, plate_h=PLATE_H)
 
 
 EXAMPLES = (dovetail(),)

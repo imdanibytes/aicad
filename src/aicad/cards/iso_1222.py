@@ -16,7 +16,7 @@ ports); with it the build checks the screw's protrusion. The optional `pin` is t
 (ISO 1222's stabilizing lock).
 
 Every value is sourced; where each comes from is in `docs/superpowers/research/cards/iso_1222.md`: ISO 1222:2010's
-figures and clause 4, as the publisher's free preview shows them (the standard itself, not a third party's copy),
+figures and clause 4, as iTeh Standards' free sample shows them (an ISO distributor's; not a third party's copy),
 and Wimberley's plate instructions for the conventions.
 
 How the rules measure: the screw's axis is the middle of the seat's bounding box, moved into the bearing face's
@@ -34,6 +34,7 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced, within)
+from aicad.cards._core import plain
 from aicad.cards._geometry import add, box_middle, dot, in_plane_distance, mm_text, onto_plane, scale, xyz
 from aicad.catalog import UNC1_4_20, UNC3_8_16, Bolt
 from aicad.core.sketch import Sketch
@@ -56,7 +57,7 @@ WEAK_KEYWORDS = ("1/4-20", "3/8-16", "1/4in-20", "camera mount")
 
 # --- sources (docs/superpowers/research/cards/iso_1222.md, read 2026-10-06) ----------------------------------------
 
-_ISO = "ISO 1222:2010, Photography: Tripod connections (the publisher's free preview)"
+_ISO = "ISO 1222:2010, Photography: Tripod connections (iTeh Standards' free sample, an ISO distributor)"
 _PREVIEW = "https://cdn.standards.iteh.ai/samples/55918/c73a7958dcef45ada49bf2fdcc959786/ISO-1222-2010.pdf"
 
 ISO_BOLT = Source(_ISO, "figure 1 b), the bolt", "standard", url=_PREVIEW)
@@ -71,8 +72,8 @@ WIMBERLEY = Source("Wimberley, P-35 Quick-release Lens Plate instructions", "ins
 
 # --- values, one per line ----------------------------------------------------------------------------------------
 
-PROTRUSION = sourced(4.5 * mm, ISO_BOLT, tolerance=(-0.2 * mm, 0.2 * mm))  # the screw over the bearing face
-PROTRUSION_TOL = sourced(0.2 * mm, ISO_BOLT)
+PROTRUSION = sourced(4.5 * mm, ISO_BOLT)          # the screw over the bearing face ...
+PROTRUSION_TOL = sourced(0.2 * mm, ISO_BOLT)      # ... +/- this (the one place its tolerance is kept)
 SCREW_THREAD = sourced(3.5 * mm, ISO_BOLT)        # at least this much full thread in the protrusion
 TIP_CHAMFER = sourced(1.3 * mm, ISO_BOLT)         # the screw's tip chamfered at most this
 SOCKET_DEPTH = sourced(5.5 * mm, ISO_NUT)         # the camera's socket at least this deep ...
@@ -102,10 +103,6 @@ def _q(x: float) -> Quantity:
     return Quantity(round(x, 6) + 0.0, "length")
 
 
-def _plain(q: Quantity) -> Quantity:
-    """A `Sourced` as the plain quantity geometry takes."""
-    return Quantity(q.value, q.dim)
-
 
 # --- measuring ---------------------------------------------------------------------------------------------------
 
@@ -127,6 +124,8 @@ def _on_face(m, p) -> bool:
       f"face, short of the camera's socket ({SOCKET_DEPTH} deep at least)", source=ISO_BOLT,
       needs=("bearing_face", "screw_seat", "screw"))
 def protrusion(m, spec):
+    """The screw's tip past the bearing face's plane, once the screw touches its seat. "Seated" is contact only
+    (`Measure.distance` at most 0.01mm): a screw drawn sunk into its seat, overlapping the plate, reads as seated."""
     want = (f"{spec.protrusion} +/- {spec.protrusion_tol} over the bearing face, the screw's head on its seat (the "
             f"{spec.size} screw x {mm_text(spec.screw_length(0 * mm).value)} plus the seat's depth under the face)")
     off = m.distance("screw", "screw_seat").value
@@ -235,9 +234,12 @@ class CameraScrew(Spec):
     roles: ClassVar[tuple[Role, ...]] = (
         Role("bearing_face", "face", "the face the camera's base sits on"),
         Role("screw_seat", "face", "the face round the screw its head bears on (a counterbore's or a slot's floor), "
-                                   "centred on the screw"),
-        Role("screw", "part", "a modelled screw, its head on the seat (an assembly's child)", optional=True),
-        Role("pin", "face", "the round side of the anti-twist pin", optional=True),
+                                   "centred on the screw: its middle is the screw's axis (with a slotted seat, "
+                                   "pin-offset measures from the slot's middle)"),
+        Role("screw", "part", "a modelled screw, its head on the seat (an assembly's child): binding it turns on the "
+                              "protrusion check", optional=True),
+        Role("pin", "face", "the round side of the anti-twist pin: its height is read to the top of that side",
+             optional=True),
     )
     rules: ClassVar[tuple[Rule, ...]] = (protrusion, bearing_face, pin_offset, pin_size)
     conventions: ClassVar[tuple[Convention, ...]] = (CAPTIVE, SLOT, NO_PROTRUSIONS, SCREW, PIN)
@@ -270,17 +272,17 @@ class CameraScrew(Spec):
     def screw_length(self, seat_depth: Quantity) -> Quantity:
         """The screw's length under its head that protrudes `protrusion`, with its seat `seat_depth` under the
         bearing face: the length to buy (or the nearest shorter, within `protrusion_tol`)."""
-        return seat_depth + _plain(self.protrusion)
+        return seat_depth + plain(self.protrusion)
 
     def pin_point(self, screw_at: tuple[Quantity, Quantity] = (0 * mm, 0 * mm)) -> tuple[Quantity, Quantity]:
         """The anti-twist pin's centre, `pin_offset` along v from the screw at `screw_at` (u, v) on the bearing
         face (place it the other way round when the camera's hole is on the other side)."""
-        return screw_at[0], screw_at[1] + _plain(self.pin_offset)
+        return screw_at[0], screw_at[1] + plain(self.pin_offset)
 
     def pin_sketch(self) -> Sketch:
         """The pin's section, `pin_d` across: `Extrude(spec.pin_sketch().on(face, offset=spec.pin_point()),
         spec.pin_h)`."""
-        return Sketch.circle(_plain(self.pin_d) / 2)
+        return Sketch.circle(plain(self.pin_d) / 2)
 
 
 def camera_screw(size: str = "1/4-20") -> CameraScrew:

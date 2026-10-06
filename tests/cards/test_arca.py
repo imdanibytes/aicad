@@ -16,7 +16,7 @@ SPEC = arca.dovetail()
 RULES = ["widest-at-clamp", "width", "bevel-angle", "edge-height"]
 
 
-def section(width=38.1, foot=1.905, edge=5.0, angle=45.0, height=10.16) -> Sketch:
+def section(width=38.0, foot=2.4, edge=5.0, angle=45.0, height=10.16) -> Sketch:
     """A dovetail section drawn by hand, keyed as `profile()`'s, with square clamp-face corners: `width` from the
     clamp face up to `foot`, bevels at `angle` to the clamp face up to `edge`, straight up to `height` (mm)."""
     w = width / 2
@@ -33,6 +33,12 @@ def section(width=38.1, foot=1.905, edge=5.0, angle=45.0, height=10.16) -> Sketc
     if foot:
         return path.line_to(p(-w, foot), key="other_bevel").close(key="other_edge")
     return path.close(key="other_bevel")
+
+
+def row(width, neck, edge) -> Sketch:
+    """An AFX row (plate width lower / upper, edge height) as a section: 45deg bevels from `width` to `neck`, up to
+    `edge`."""
+    return section(width=width, foot=edge - (width - neck) / 2, edge=edge)
 
 
 class Plate(Part):
@@ -72,9 +78,9 @@ def test_a_plate_extruded_from_the_profile_passes_every_rule():
     assert list(checks) == RULES
     assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
     assert result.ok
-    assert checks["widest-at-clamp"].measured == ("narrowing from 38.1mm near the clamp face to 31.91mm toward the "
+    assert checks["widest-at-clamp"].measured == ("narrowing from 38mm near the clamp face to 32.8mm toward the "
                                                   "load face")
-    assert checks["width"].measured == "36.83mm, 2.54mm above the clamp face"
+    assert checks["width"].measured == "37.72mm, 2.54mm above the clamp face"
     assert checks["bevel-angle"].measured == "45deg and 45deg"
     assert checks["edge-height"].measured == "5mm from the clamp face"
 
@@ -83,9 +89,9 @@ def test_the_same_profile_flipped_fails_widest_at_clamp_alone():
     # 1e's plates: the dovetail upside down, its narrow side on the clamp. Its own sizes still measure right.
     result = build(plate(flip=True))
     check = assert_fails_alone(result, "widest-at-clamp")
-    assert check.measured == ("widening from 31.91mm near the clamp face to 38.1mm toward the load face: the bevels "
+    assert check.measured == ("widening from 32.8mm near the clamp face to 38mm toward the load face: the bevels "
                               "face the clamp face, the plate is upside down")
-    assert rules_of(result)["width"].measured == "36.83mm, 2.54mm above the load face (the plate is upside down)"
+    assert rules_of(result)["width"].measured == "37.72mm, 2.54mm above the load face (the plate is upside down)"
 
 
 def test_the_modules_example_passes():
@@ -132,16 +138,42 @@ def test_a_slotted_arca_plate_follows_both_cards():
 # --- each rule broken alone ------------------------------------------------------------------------------------------
 
 
-def test_a_bevel_from_the_clamp_faces_edge_fails_the_width():
+def test_a_bevel_from_the_clamp_faces_edge_fails_the_width_naming_the_cause():
     # 38mm at the clamp face, bevelled from there: FLM's plate, "about 1mm too narrow/thin for most other clamps"
     check = assert_fails_alone(build(plate(profile=lambda self: section(width=38.0, foot=0.0))), "width")
-    assert check.measured == "32.92mm, 2.54mm above the clamp face"
-    assert check.expected == "36.43mm to 37.18mm, 2.54mm above the clamp face"
+    assert check.measured == ("32.92mm, 2.54mm above the clamp face: its bevels start 0mm above it, from a full width "
+                              "of 38mm, where the makers' start 2.4mm up from 38mm (draw the section with "
+                              "arca.dovetail().profile())")
+    assert check.expected == "34.6mm to 39mm, 2.54mm above its base"
+
+
+def test_bevels_started_high_on_a_thick_block_fail_the_width_naming_the_cause():
+    check = assert_fails_alone(build(plate(profile=lambda self: section(foot=8.0, edge=11.0, height=20.0))), "width")
+    assert check.measured.startswith("48.92mm, 2.54mm above the clamp face: its bevels start 8mm above it, from a "
+                                     "full width of 38mm,")
 
 
 def test_a_dovetail_too_wide_fails_the_width():
-    check = assert_fails_alone(build(plate(profile=lambda self: section(width=39.0))), "width")
-    assert check.measured == "37.73mm, 2.54mm above the clamp face"
+    check = assert_fails_alone(build(plate(profile=lambda self: section(width=41.0))), "width")
+    assert check.measured.startswith("40.72mm, 2.54mm above the clamp face: its bevels start 2.4mm above it")
+
+
+@pytest.mark.parametrize("width, neck, edge", [
+    (38.0, 32.8, 5.0),  # RRS and Benro, as AFX measures them: the brief's 38 / 32.8 at 5mm
+    (38.1, 32.8, 5.2),  # Kirk
+    (37.8, 32.8, 5.5),  # Pro Media Gear
+    (37.6, 32.2, 5.5),  # Pro Media Gear's generic L plate
+    (38.7, 32.3, 5.0),  # Foba
+    (39.0, 34.2, 4.9),  # Giottos: about 39mm, working in other makers' clamps
+], ids=["rrs-benro", "kirk", "pmg", "pmg-l", "foba", "giottos"])
+def test_the_makers_plates_as_afx_measures_them_pass_the_width(width, neck, edge):
+    assert failed(build(plate(profile=lambda self: row(width, neck, edge)))) == []
+
+
+def test_rrs_s_own_drawing_passes():
+    # 1.500in wide from 0.075in above the clamp face: 1.45in (36.83mm) at the gauge line
+    result = build(plate(profile=lambda self: section(width=38.1, foot=1.905)))
+    assert failed(result) == [] and rules_of(result)["width"].measured == "36.83mm, 2.54mm above the clamp face"
 
 
 def test_a_bevel_at_50deg_fails_the_bevel_angle():
@@ -152,7 +184,7 @@ def test_a_bevel_at_50deg_fails_the_bevel_angle():
 
 def test_a_short_edge_fails_the_edge_height():
     check = assert_fails_alone(build(plate(profile=lambda self: section(edge=4.5))), "edge-height")
-    assert check.measured == "4.5mm from the clamp face" and check.expected == ">= 4.83mm from the clamp face"
+    assert check.measured == "4.5mm from the clamp face" and check.expected == ">= 4.83mm from its base"
 
 
 def test_a_load_face_that_is_not_opposite_fails_widest_at_clamp():
@@ -176,17 +208,73 @@ def test_a_bevel_bound_to_a_square_face_is_no_dovetail():
     assert rules_of(result)["width"].measured == "a bevel stands square to the clamp face: no dovetail"
 
 
+def test_bevels_facing_different_ways_are_no_dovetail():
+    def leaning(self):  # the right bevel rises inward, the left one leans out over the clamp face
+        def p(u, v):
+            return (u * mm, v * mm)
+
+        return (Sketch.path(start=p(-16, 0)).line_to(p(19, 0), key="clamp").line_to(p(19, 2), key="edge")
+                .line_to(p(16, 5), key="bevel").line_to(p(16, 10), key="side").line_to(p(-19, 10), key="load")
+                .line_to(p(-19, 5), key="other_side").line_to(p(-16, 2), key="other_bevel")
+                .close(key="other_edge"))
+
+    result = build(plate(profile=leaning))
+    assert failed(result) == ["widest-at-clamp", "width", "edge-height"]
+    assert rules_of(result)["width"].measured == ("the bevels face different ways, one toward the clamp face and one "
+                                                  "away: no dovetail")
+
+
+def test_one_bevel_bound_twice_is_no_dovetail():
+    class Twice(Plate):
+        def bind(self):
+            self.follows(SPEC, clamp_face=self.ports["clamp_face"], load_face=self.ports["load_face"],
+                         bevel=self.ports["bevel"], other_bevel=self.ports["bevel"])
+
+    result = build(Twice())
+    assert failed(result) == ["widest-at-clamp", "width", "edge-height"]
+    assert rules_of(result)["width"].measured == "the two bevels are parallel faces: no dovetail"
+
+
+def test_a_groove_is_no_dovetail():
+    def notched(self):  # a 45deg V notch along the load face
+        top, h = 16.4, 10.16
+
+        def p(u, v):
+            return (u * mm, v * mm)
+
+        return (Sketch.path(start=p(-19, 0)).line_to(p(19, 0), key="clamp").line_to(p(19, 2.4), key="edge")
+                .line_to(p(top, 5), key="bevel").line_to(p(top, h), key="side").line_to(p(4, h), key="load")
+                .line_to(p(0, h - 4), key="notch").line_to(p(-4, h), key="other_notch")
+                .line_to(p(-top, h), key="load_2").line_to(p(-top, 5), key="other_side")
+                .line_to(p(-19, 2.4), key="other_bevel").close(key="other_edge"))
+
+    class Grooved(Plate):
+        def profile(self):
+            return notched(self)
+
+        def bind(self):
+            self.follows(SPEC, clamp_face=self.ports["clamp_face"], load_face=self.ports["load_face"],
+                         bevel=self.plate.side["notch"], other_bevel=self.plate.side["other_notch"])
+
+    result = build(Grooved())
+    assert failed(result) == ["widest-at-clamp", "width", "edge-height"]
+    assert rules_of(result)["width"].measured == "the bevels face each other (a groove, not a dovetail)"
+
+
 # --- the helpers give the research note's values ------------------------------------------------------------------
 
 
 def test_the_values():
-    assert (SPEC.width, SPEC.foot, SPEC.corner) == (1.5 * inch, 0.075 * inch, 0.063 * inch)
-    assert (SPEC.gauge_h, SPEC.gauge_min, SPEC.gauge_max, SPEC.spread) == (
-        0.1 * inch, 1.446 * inch, 1.452 * inch, 0.3 * mm)
+    assert (SPEC.full_w, SPEC.neck, SPEC.corner, SPEC.foot) == (38 * mm, 32.8 * mm, 0.063 * inch, 2.4 * mm)
+    assert (SPEC.gauge_h, SPEC.gauge_lo, SPEC.gauge_hi) == (0.1 * inch, 34.6 * mm, 39 * mm)
     assert (SPEC.bevel_angle, SPEC.bevel_tol, SPEC.edge_min, SPEC.edge_h, SPEC.plate_h) == (
         45 * deg, 0.5 * deg, 0.19 * inch, 5 * mm, 0.4 * inch)
-    assert SPEC.spread.typical and SPEC.edge_h.typical and SPEC.spread.source.kind == "public"
-    assert str(SPEC) == "arca dovetail" and arca.PUBLIC_ONLY == {"spread", "edge_h"}
+    assert SPEC.neck.typical and SPEC.edge_h.typical
+    assert {SPEC.gauge_lo.source.kind, SPEC.gauge_hi.source.kind, SPEC.neck.source.kind} == {"public"}
+    assert SPEC.full_w.source.kind == "maker"
+    assert 32.5 <= SPEC.neck.value <= 35  # 1e's must-have: about 32.8mm (32.5 to 35)
+    assert str(SPEC) == "arca dovetail"
+    assert arca.PUBLIC_ONLY == {"neck", "edge_h", "gauge_lo", "gauge_hi", "width"}
 
 
 def test_the_profile():
@@ -196,8 +284,7 @@ def test_the_profile():
     segments = {s[0]: s[2] for s in sketch.dims["segments"] if s[1] == "line"}
     (a, b) = segments["bevel"]
     ends = sorted([a, b], key=lambda q: q[1])
-    assert ends[0][0] == pytest.approx(19.05) and ends[0][1] == pytest.approx(1.905)
-    assert ends[1][1] == pytest.approx(5.0) and ends[0][0] - ends[1][0] == pytest.approx(5.0 - 1.905)
+    assert ends[0] == pytest.approx((19.0, 2.4)) and ends[1] == pytest.approx((16.4, 5.0))  # 38mm in to 32.8mm
     assert max(q[1] for s in segments.values() for q in s) == pytest.approx(10.16)  # plate_h
     assert max(q[1] for s in SPEC.profile(12 * mm).dims["segments"] for q in s[2]) == pytest.approx(12)
 
@@ -215,9 +302,8 @@ def test_the_rule_and_convention_text_is_the_specs_values():
 
     for spec in arca.EXAMPLES:
         text = {r.id: r.text for r in type(spec).rules}
-        assert (f"{text_mm(spec.gauge_h)} above the dovetail's base, its width across the bevels is "
-                f"{text_mm(spec.gauge_min)} to {text_mm(spec.gauge_max)} (RRS's), give or take {spec.spread}") in \
-            text["width"]
+        assert (f"across the bevels' line, {text_mm(spec.gauge_h)} above the dovetail's base (RRS's gauge line), it is "
+                f"{text_mm(spec.gauge_lo)} to {text_mm(spec.gauge_hi)}:") in text["width"]
         assert f"at {spec.bevel_angle} +/- {spec.bevel_tol} to the clamp face" in text["bevel-angle"]
         assert f"at least {text_mm(spec.edge_min)} from the dovetail's base" in text["edge-height"]
         conventions = {c.id: c.text for c in type(spec).conventions}
@@ -237,7 +323,7 @@ def test_aicad_card_arca_shows_the_specs_values_rules_and_conventions(capsys):
                  "other_bevel=<face>)",
                  "  example arca dovetail"):
         assert line in out.splitlines(), line
-    assert "    width = 38.1mm" in out and "the RRS 1.5in Dovetail Standard drawing" in out
+    assert "    full_w = 38mm" in out and "the RRS 1.5in Dovetail Standard drawing" in out
     for item in RULES + ["stops", "slot", "anti-twist", "jaws"]:
         assert f"    {item}: " in out, item
     assert main(["card", "arca", "--json"]) == 0

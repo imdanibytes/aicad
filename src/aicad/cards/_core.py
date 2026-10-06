@@ -79,6 +79,12 @@ def sourced(q: Quantity, source: Source, tolerance: tuple[Quantity, Quantity] | 
     return Sourced(q.value, q.dim, source=source, tolerance=tolerance, typical=typical)
 
 
+def plain(q: Quantity) -> Quantity:
+    """`q` as the plain quantity geometry takes: a `Sourced`'s value and dimension, its source dropped (a sketch or
+    a hole keeps no source)."""
+    return Quantity(q.value, q.dim)
+
+
 @dataclass(frozen=True)
 class Role:
     """A feature or face a spec constrains. `kind` is one of `ROLE_KINDS`; an `optional` role may stay unbound."""
@@ -273,7 +279,8 @@ class Measure(Protocol):
 
     def span(self, role: str, axis: tuple[float, float, float]) -> tuple[Quantity, Quantity]:
         """The least and the greatest position along the world direction `axis` (made a unit vector) of a role's
-        faces, a feature role's contribution, or a part role's placed body: exact, however it is turned. A plane's
+        faces, a feature role's contribution, or a part role's placed body, however it is turned: tight bounds,
+        exact for planes, cylinders and cones, perhaps slightly loose on a freeform surface. A plane's
         position on the same line is `dot(point on it, axis)`, so `span(screw, n)[1] - dot(face centre, n)` is how
         far a screw reaches past a face with normal `n`."""
 

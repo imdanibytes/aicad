@@ -164,7 +164,9 @@ from aicad.catalog.data import (  # noqa: E402
 
 def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -> Quantity:
     """The clearance-hole diameter for `bolt`, following ISO 273's
-    fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`), plus
+    fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`; the
+    inch camera screws `1/4-20` and `3/8-16` take ASME B18.2.8's inch
+    close/normal/loose instead, and `6-32` ISO 273's M3.5 row), plus
     the printing clearance allowance `profile.fits["clearance"]`. `profile`
     defaults to the active one: the profile passed to `aicad.build()` inside
     a build, `Profile()` outside. A bolt of your own uses its `clearances`,

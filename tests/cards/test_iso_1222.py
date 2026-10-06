@@ -245,7 +245,7 @@ def test_the_values():
             14 * mm, 0.4 * mm, 4 * mm, 3.9 * mm, 4.6 * mm)
         assert (spec.pin_h, spec.pin_h_min, spec.pin_h_max, spec.pin_hole_d, spec.pin_hole_depth) == (
             4.5 * mm, 3.5 * mm, 5 * mm, 4.8 * mm, 4.5 * mm)
-        assert spec.protrusion.tolerance == (-0.2 * mm, 0.2 * mm)
+        assert spec.protrusion.tolerance is None  # its tolerance is protrusion_tol alone
     assert (QUARTER.recess_max, THREE_EIGHTHS.recess_max) == (12 * mm, 20 * mm)
     assert (QUARTER.screw, THREE_EIGHTHS.screw) == (UNC1_4_20, UNC3_8_16)
     assert str(QUARTER) == "iso_1222 1/4-20" and QUARTER.size == "1/4-20"

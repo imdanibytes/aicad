@@ -200,8 +200,9 @@ class KernelMeasure:
     def span(self, role: str, axis: tuple) -> tuple[Quantity, Quantity]:
         """The least and the greatest position, along the world direction `axis` (three numbers, made a unit
         vector), of a role's faces (a face role's; a feature role's contribution, as `bbox()` reads it) or of a
-        part role's placed body (M2e Task 7): the exact tight bounds of the shape projected onto the line through
-        the world origin along `axis`, so a screw's tip or a bevel's top is found however the part is turned.
+        part role's placed body (M2e Task 7): the tight bounds (`BRepBndLib.AddOptimal`) of the shape in a frame
+        whose z is `axis`, so a screw's tip or a bevel's top is found however the part is turned. Exact for planes,
+        cylinders and cones; on a freeform surface the bound can be slightly loose.
         `dot(point, axis)` of a point on a plane gives that plane's position on the same line."""
         path = self.path(role)
         if len(axis) != 3 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis):

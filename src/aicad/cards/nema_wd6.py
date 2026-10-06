@@ -41,6 +41,7 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced, within)
+from aicad.cards._core import plain
 from aicad.cards._geometry import (add, box_middle, cross, dot, in_plane_distance, mean, mm_text, norm, onto_plane,
                                    scale, sub, xyz)
 from aicad.catalog import UNC6_32, Bolt
@@ -194,10 +195,6 @@ def _q(x: float) -> Quantity:
     return Quantity(round(x, 6) + 0.0, "length")
 
 
-def _plain(q: Quantity) -> Quantity:
-    """A `Sourced` as the plain quantity geometry takes."""
-    return Quantity(q.value, q.dim)
-
 
 def _allowance() -> Quantity:
     """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
@@ -286,7 +283,7 @@ def screw_centres(m, spec):
       f"{HOLE_MIN}, at most its coarse, {HOLE_MAX}, plus the project's clearance allowance", source=ISO_273,
       needs=("screws",))
 def screw_hole(m, spec):
-    return within(m.diameter("screws"), _plain(spec.hole_min), _plain(spec.hole_max) + _allowance())
+    return within(m.diameter("screws"), plain(spec.hole_min), plain(spec.hole_max) + _allowance())
 
 
 @rule("opening", "the device opening, seen from the front, is at least NEMA WD 6's least opening plus the project's "
@@ -373,7 +370,7 @@ def depth(m, spec):
     if dot(m.normal("back_rim"), n) > -1 + 1e-6:
         return Outcome(False, "the rim is not parallel to the front face", f"{spec.depth_min} to {spec.depth_max}")
     behind = -dot(sub(xyz(m.center("back_rim")), xyz(m.center("outline"))), n)
-    return within(_q(behind), _plain(spec.depth_min), _plain(spec.depth_max))
+    return within(_q(behind), plain(spec.depth_min), plain(spec.depth_max))
 
 
 # --- conventions ---------------------------------------------------------------------------------------------------
@@ -454,7 +451,7 @@ class SingleGang(Spec):
     def outline_sketch(self, corner: Quantity | None = None) -> Sketch:
         """The plate's outline, `width` x `height` about the middle (height along v), its corners rounded `corner`
         when given (no source fixes a plate's corner radius): `Extrude(spec.outline_sketch(), depth)`."""
-        w, h = _plain(self.width), _plain(self.height)
+        w, h = plain(self.width), plain(self.height)
         if corner is None:
             return Sketch.rect(w, h)
         u, v = w / 2, h / 2
@@ -466,14 +463,14 @@ class SingleGang(Spec):
         and the countersinks' `at_each`: two on the centre line, or a duplex plate's one in the middle."""
         if self.screw_centres is None:
             return [(0 * mm, 0 * mm)]
-        half = _plain(self.screw_centres) / 2
+        half = plain(self.screw_centres) / 2
         return [(0 * mm, -half), (0 * mm, half)]
 
     def opening_points(self) -> list[tuple[Quantity, Quantity]]:
         """Where `opening_sketch()` goes, for `at_each`: the middle, or a duplex plate's two openings."""
         if self.opening_pitch is None:
             return [(0 * mm, 0 * mm)]
-        half = _plain(self.opening_pitch) / 2
+        half = plain(self.opening_pitch) / 2
         return [(0 * mm, -half), (0 * mm, half)]
 
     def opening_sketch(self, allowance: Quantity | None = None) -> Sketch:
@@ -485,7 +482,7 @@ class SingleGang(Spec):
         `clearance()` adds. Give another only for a printer that needs a little more: the `opening` rule allows
         the project's allowance plus `opening_margin` over the makers' largest opening."""
         a = _allowance() if allowance is None else allowance
-        w, h = _plain(self.opening_w) + a, _plain(self.opening_h) + a
+        w, h = plain(self.opening_w) + a, plain(self.opening_h) + a
         if self.opening_pitch is not None:  # a circle `w` across, flats `h` apart
             r = w / 2
             x = Quantity(math.sqrt(r.value ** 2 - (h.value / 2) ** 2), "length")
@@ -494,7 +491,7 @@ class SingleGang(Spec):
                     .line_to((-x, y)).arc_to((-x, -y), center=(0 * mm, 0 * mm)).close())
         if self.opening_corner is None:
             return Sketch.rect(w, h)
-        r, u, v = _plain(self.opening_corner), w / 2, h / 2
+        r, u, v = plain(self.opening_corner), w / 2, h / 2
         return (Sketch.path(start=(-u, -v)).line_to((u, -v)).fillet(r).line_to((u, v)).fillet(r)
                 .line_to((-u, v)).fillet(r).close(fillet=r))
 
@@ -502,13 +499,13 @@ class SingleGang(Spec):
         """The countersink's mouth on the front face, the head's `head_d` plus `allowance` (default: the build's
         `[fits] clearance`): cut it `countersink_depth()` deep with `taper=spec.countersink_taper`."""
         a = _allowance() if allowance is None else allowance
-        return Sketch.circle((_plain(self.head_d) + a) / 2)
+        return Sketch.circle((plain(self.head_d) + a) / 2)
 
     def countersink_depth(self, allowance: Quantity | None = None) -> Quantity:
         """How deep the countersink cut goes: until its cone narrows to the screw's own diameter, inside the hole,
         so the cone meets the hole's wall."""
         a = _allowance() if allowance is None else allowance
-        across = _plain(self.head_d) + a - self.screw.d
+        across = plain(self.head_d) + a - self.screw.d
         return across / 2 / math.tan(math.radians(self.countersink_taper.value))
 
 

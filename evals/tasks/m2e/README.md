@@ -31,6 +31,10 @@ The fence holds from the moment the first m2e task is written, and after M2e too
 
 If anyone outside the list above has read an m2e task (a card author who opened `conventions.md`, an agent that listed this directory), say so to the controller. The controller decides whether that task is replaced, and records the decision in the M2e spec. A replacement gets its own leak check (`LEAK-CHECK.md` gains its row), and every run on this set runs it again.
 
+## What touched the set
+
+- **2026-10-06, the cards-arm pilot** (`evals/runs/2026-10-06-cards/`). One attempt each on the four carded tasks, at 39b9c28, with no baseline and no scoring. The user then asked for the card gaps the pilot's agents reported to be fixed (`PILOT-NOTES.md`, "What it shows"). Those fixes were made by implementers who read only `PILOT-NOTES.md`, never the tasks. But they answer friction met on these tasks, so the four carded tasks no longer measure the cards cold. A later comparison on this set measures the cards after that tuning, and its report says so. `bike_light_mount` and `cable_chain` were not run.
+
 ## What is here
 
 | File | What it is |

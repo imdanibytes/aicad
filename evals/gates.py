@@ -58,12 +58,23 @@ def _follows(tree) -> list[dict]:
     return out
 
 
-def _follows_checks(checks: list[dict]) -> dict:
-    """The card rules' checks (code `follows-rule`), `"<path>: <name>"` as the trace names a check."""
+def _card_rule_prefixes(tree) -> set[tuple[str, str]]:
+    """`(part path, "<spec>: ")` for every `follows` record of the tree: a card rule's check is named
+    `"<spec>: <rule>"` on the path of the part that called `follows()` (`aicad.kernel.cards`)."""
+    return {(node.get("path"), f"{record.get('spec')}: ") for node in _tree_nodes(tree)
+            for record in node.get("follows") or () if isinstance(record, dict) and record.get("spec")}
+
+
+def _follows_checks(checks: list[dict], tree) -> dict:
+    """The card rules' checks, passed and failed, `"<path>: <name>"` as the trace names a check. A check is a card
+    rule when its code is `follows-rule` or when its name starts with `"<spec>: "` for a spec its part follows, so a
+    rule that raised (its error's code, `not-measurable` or `bad-card`, or none) is still known as one."""
+    prefixes = _card_rule_prefixes(tree)
     out = {"passed": [], "failed": []}
     for c in checks:
-        if c.get("code") == FOLLOWS_RULE:
-            out["passed" if c.get("status") == "pass" else "failed"].append(f"{c.get('path')}: {c.get('name')}")
+        path, name = c.get("path"), c.get("name") or ""
+        if c.get("code") == FOLLOWS_RULE or any(path == p and name.startswith(s) for p, s in prefixes):
+            out["passed" if c.get("status") == "pass" else "failed"].append(f"{path}: {name}")
     return out
 
 
@@ -83,7 +94,7 @@ def build_gate(reply: dict | None, done: Completed | None = None) -> dict:
               for s in reply.get("skills", [])]
     return {"passed": errors == 0 and deprecated == 0, "errors": errors, "deprecated": deprecated,
             "checks": len(checks), "failed_checks": sum(1 for c in checks if c.get("status") != "pass"),
-            "skills": skills, "follows": _follows(reply.get("tree")), "follows_checks": _follows_checks(checks)}
+            "skills": skills, "follows": _follows(reply.get("tree")), "follows_checks": _follows_checks(checks, reply.get("tree"))}
 
 
 def tests_gate(reply: dict | None, done: Completed | None = None) -> dict:

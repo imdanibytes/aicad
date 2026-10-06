@@ -59,7 +59,8 @@ def canned_run(runs, checkout, task_root, *, set_="held-out", task="plate", atte
         (sdir / "gates.json").write_text(json.dumps({
             "gates": 1, "passed": True, "keeps": keeps or {}, "strict": None,
             "build": {"passed": True, "errors": 0, "deprecated": 0, "checks": 1, "failed_checks": 0,
-                      "skills": skills},
+                      "skills": skills, "follows": [{"card": "vesa", "spec": "vesa MIS-D 100"}],
+                      "follows_checks": {"passed": ["plate: vesa MIS-D 100: holes"], "failed": []}},
             "export": {"passed": True, "files": [str(sdir / "gates" / "export" / "plate.step")]},
             "test": {"passed": True}, "determinism": {"passed": True, "findings": 0}}, indent=2))
         entry.state = (states or {}).get(entry.id, "gated")
@@ -175,6 +176,8 @@ def test_a_packet_holds_the_documented_files(canned):
     assert (packet / "project" / "parts" / "plate.py").is_file() and (packet / "project" / "project.toml").is_file()
     gates_json = json.loads((packet / "gates.json").read_text())
     assert gates_json["build"]["skills"] == SKILLS and gates_json["passed"] is True
+    # the card measures' keys are the harness's, not the scorer's (M2e Task 12)
+    assert "follows" not in gates_json["build"] and "follows_checks" not in gates_json["build"]
     assert manifest.entry(SESSION).blind == {"primary": bid_}
     assert Manifest.load(rd / "manifest.json").entry(SESSION).blind == {"primary": bid_}  # the manifest keeps the map
 

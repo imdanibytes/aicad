@@ -9,6 +9,7 @@ import re
 import tomllib
 from pathlib import Path
 
+from evals.gates import FOLLOWS_RULE
 from evals.model import HarnessError, SessionEntry
 from evals.tasks import Signal, Task
 
@@ -245,24 +246,26 @@ def check_quality(gates: dict) -> dict | None:
 
 # -- the cards (M2e Task 12) ------------------------------------------------------------------------------
 
-FOLLOWS_RULE = "follows-rule"  # the code of a card rule's own check (M2e)
-_SEES_RULES = ("build", "test")  # the records whose card-rule failures count as seen
-
-
-def follows_failures(records: list[dict]) -> list[str]:
-    """The card rules seen failing in the trace: the names of the failed checks of `build` and `test` records whose
-    code (`checks.codes`, since M2e Task 12) is `follows-rule`, each once, in the order first seen. A check is named
-    by its name alone (`"<spec>: <rule>"`), not its part path, so a rule that failed in a part built alone is the
-    same rule in the assembly it sits in. A trace from a checkout with no cards has none."""
+def follows_failures(records: list[dict], build: dict | None = None) -> list[str]:
+    """The card rules seen failing in the trace: the names of the failed checks of every record that carries checks
+    (each command that builds, and `test`), each once, in the order first seen. A failed check is a card rule's when
+    its code (`checks.codes`, since M2e Task 12) is `follows-rule`, or, for a rule that raised (its error's code,
+    or none), when its name is one of the final build's card rules (`build.follows_checks`, passed or failed) or
+    starts with `"<spec>: "` for a spec the final build follows (`build.follows`). A check is named by its name
+    alone (`"<spec>: <rule>"`), not its part path, so a rule that failed in a part built alone is the same rule in
+    the assembly it sits in. A trace from a checkout with no cards has none."""
+    build = build or {}
+    final = build.get("follows_checks") or {}
+    known = {_check_name(e) for key in ("passed", "failed") for e in final.get(key, ())}
+    prefixes = tuple(f"{f['spec']}: " for f in build.get("follows") or () if isinstance(f, dict) and f.get("spec"))
     seen: dict[str, None] = {}
     for record in records:
-        if record.get("command") not in _SEES_RULES:
-            continue
         checks = record.get("checks") or {}
         codes = checks.get("codes") or {}
         for entry in checks.get("failed", ()):
-            if codes.get(entry) == FOLLOWS_RULE:
-                seen.setdefault(_check_name(entry), None)
+            name = _check_name(entry)
+            if codes.get(entry) == FOLLOWS_RULE or name in known or (prefixes and name.startswith(prefixes)):
+                seen.setdefault(name, None)
     return list(seen)
 
 
@@ -278,7 +281,7 @@ def card_measures(task: Task, gates: dict, records: list[dict]) -> dict:
     final = build.get("follows_checks") or {}
     failed_last = list(dict.fromkeys(_check_name(e) for e in final.get("failed", ())))
     passed_last = {_check_name(e) for e in final.get("passed", ())}
-    seen = follows_failures(records)
+    seen = follows_failures(records, build)
     return {"cards_applicable": list(task.cards), "cards_followed": followed, "follows_failed_last": failed_last,
             "follows_failed_seen": seen,
             "follows_fixed": [n for n in seen if n in passed_last and n not in failed_last]}

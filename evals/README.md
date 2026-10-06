@@ -65,7 +65,7 @@ cards = []                    # optional, default []; the standards cards that a
 
 ### A run
 
-`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`, `web`, `cards`):
+`evals/runs/<date>-<arm>/` (`date` as `YYYY-MM-DD`, given or today; the arm is one of `pilot`, `baseline`, `review`, `strict`, `reviewer`, `combined`, `web`, `cards`; the card measures need gates made at or after M2e Task 12, whose `gates.json` holds `build.follows` and `build.follows_checks`, so a session gated before it is gated again with `gate --force --session ID`, which puts a scored session back to `gated` and clears its scoring (verdicts, rulings, packets): it is scored again):
 
 ```
 manifest.json                      what was meant to run, and each session's state
@@ -121,7 +121,7 @@ Each is re-run by the harness with the session's checkout, never taken from the 
 
 | Gate | Command | Passes when |
 |---|---|---|
-| `build` | `aicad build <main> --root P --json --timeout 600` | no unsuppressed error and no `deprecated` diagnostic. Also records the check count and `skills` (each skill the build listed, with its Check items), for the scorer, and for the card measures (M2e) `follows` (each `{card, spec}` the reply's tree follows, once, in tree order; empty on a checkout with no cards) and `follows_checks` (`passed` and `failed`: the checks with code `follows-rule`, named `"<part path>: <check name>"` as in the trace). |
+| `build` | `aicad build <main> --root P --json --timeout 600` | no unsuppressed error and no `deprecated` diagnostic. Also records the check count and `skills` (each skill the build listed, with its Check items), for the scorer, and for the card measures (M2e) `follows` (each `{card, spec}` the reply's tree follows, once, in tree order; empty on a checkout with no cards) and `follows_checks` (`passed` and `failed`: the card rules' checks: code `follows-rule`, or a name starting `"<spec>: "` on a part whose tree node follows that spec, so a rule that raised is one too; named `"<part path>: <check name>"` as in the trace). Neither key goes into a scorer's packet. |
 | `test` | `aicad test P --json --timeout 600` | `ok`. |
 | `export` | `aicad export <main> --format step --root P --out <session>/gates/export --json --timeout 600` | no `error`, and every file it lists exists. |
 | `determinism` | `aicad test P --determinism --json --timeout 600` | `ok` and no determinism finding. |
@@ -202,8 +202,8 @@ A session is scored by an agent that is fresh, strict and blind, and nothing it 
 | `cards_applicable` | The task's `task.toml` `cards` (M2e): the cards that apply; `[]` for an uncarded task. |
 | `cards_followed` | The cards the final gated build's tree follows (`gates.json`'s `build.follows`), sorted. |
 | `follows_failed_last` | The card rules (checks with code `follows-rule`) failing in the final gated build (`build.follows_checks`). |
-| `follows_failed_seen` | The card rules seen failing in the trace's `build` and `test` records (a failed check whose `checks.codes` entry is `follows-rule`), each once, in the order first seen. |
-| `follows_fixed` | Those seen failing that pass in the final gated build (not those whose rule is gone from it). A card rule is named by its check name alone, `"<spec>: <rule>"`, not its part path, so a rule that failed in a part built alone is the same rule in its assembly. A baseline's checkout has no cards, so all but `cards_applicable` are empty; a failed session has them null (it followed and fixed nothing). |
+| `follows_failed_seen` | The card rules seen failing in the trace, in every record that carries checks (each command that builds, and `test`), each once, in the order first seen. A failed check is a card rule's when its `checks.codes` entry is `follows-rule`, or, for a rule that raised (its error's code, `not-measurable` or `bad-card`, or none), when its name is one of the final build's card rules or starts with `"<spec>: "` for a spec the final build follows. |
+| `follows_fixed` | Those seen failing that pass in the final gated build (not those whose rule is gone from it). A card rule is named by its check name alone, `"<spec>: <rule>"`, not its part path, so a rule that failed in a part built alone is the same rule in its assembly; the same rule on two parts, or the same spec followed twice on one part, merges into one, which can only undercount fixes. A baseline's checkout has no cards, so all but `cards_applicable` are empty; a failed session has them null (it followed and fixed nothing). |
 
 **What points at an item.** A Check item `check/S/I` is pointed at by its skill `S` being listed in a build, and by its entry `S/I` in `evals/signals.toml` (`codes`: an unallowed diagnostic with that code; `checks`: a failed check whose name starts with the prefix, `*` for any; `warnings`: any unallowed warning). A must-have is pointed at by its reference's `Signals:` line (`code X`, `check P`, `skill S` or `skill S/I`). A keep has none (the harness measures it).
 
@@ -298,4 +298,4 @@ A record that cannot be made or written (the path is a directory, its folder is 
 
 The worker never writes the trace. The front ends do: the CLI around each command (the supervising parent for a build it stopped or saw crash, so a call always has exactly one record) and the MCP server around each worker call and skill read.
 
-The format changes only with a new `"trace"` number; a reader should refuse a number it does not know.
+The format changes only with a new `"trace"` number; a reader should refuse a number it does not know. A key added inside an existing key (such as `checks.codes`) keeps the number, as the reply schema's rule for additive keys does; a reader takes it as absent in older records.

@@ -100,27 +100,36 @@ def test_a_failed_check_is_counted_and_a_deprecated_diagnostic_fails_the_build()
     assert gates.build_gate(None)["passed"] is False
 
 
-def _rule(name, status, path="bracket", code="follows-rule"):
+def _rule(name, status, path="kit.bracket", code="follows-rule"):
     return {"name": name, "status": status, "path": path, "code": code}
 
 
 def test_the_build_gate_records_the_cards_the_tree_follows_and_the_card_rules_checks():
-    tree = {"name": "kit", "follows": [{"card": "vesa", "spec": "vesa MIS-D 100", "roles": {}, "source": "k.py:9"}],
-            "children": [{"name": "bracket", "children": [], "follows": [
+    tree = {"name": "kit", "path": "kit",
+            "follows": [{"card": "vesa", "spec": "vesa MIS-D 100", "roles": {}, "source": "k.py:9"}],
+            "children": [{"name": "bracket", "path": "kit.bracket", "children": [], "follows": [
                 {"card": "vesa", "spec": "vesa MIS-D 100", "roles": {}, "source": "b.py:7"},
                 {"card": "wood_screws", "spec": "wood_screws No. 8", "roles": {}, "source": "b.py:8"}]},
-                {"name": "plain", "children": []}]}
+                {"name": "plain", "path": "kit.plain", "children": []}]}
     build = gates.build_gate({"diagnostics": [], "skills": [], "tree": tree, "checks": [
         _rule("vesa MIS-D 100: holes on a 100mm square", "pass"),
         _rule("vesa MIS-D 100: holes clear an M4 screw", "fail"),
-        _rule("vesa MIS-D 100: screw reach", "fail", code="not-measurable"),  # a rule that raised: not a rule's own
-        {"name": "width at least 30mm", "status": "fail", "path": "bracket", "code": None}]})
+        # a rule that raised fails with its error's code, or none (`on_error`): known by its name on its part
+        _rule("vesa MIS-D 100: screw reach", "fail", code="not-measurable"),
+        _rule("wood_screws No. 8: pilot hole", "fail", code="bad-card"),
+        _rule("wood_screws No. 8: head clears", "fail", code=None),
+        _rule("vesa MIS-D 100: on the root", "pass", path="kit", code=None),
+        # a part that follows nothing, and an ordinary check: not card rules
+        _rule("wood_screws No. 8: elsewhere", "fail", path="kit.plain", code=None),
+        _rule("width at least 30mm", "fail", code=None)]})
     # each card and spec once, in tree order (the root first)
     assert build["follows"] == [{"card": "vesa", "spec": "vesa MIS-D 100"},
                                 {"card": "wood_screws", "spec": "wood_screws No. 8"}]
-    assert build["follows_checks"] == {"passed": ["bracket: vesa MIS-D 100: holes on a 100mm square"],
-                                       "failed": ["bracket: vesa MIS-D 100: holes clear an M4 screw"]}
-    assert build["checks"] == 4 and build["failed_checks"] == 3  # the counts are unchanged
+    assert build["follows_checks"] == {
+        "passed": ["kit.bracket: vesa MIS-D 100: holes on a 100mm square", "kit: vesa MIS-D 100: on the root"],
+        "failed": ["kit.bracket: vesa MIS-D 100: holes clear an M4 screw", "kit.bracket: vesa MIS-D 100: screw reach",
+                   "kit.bracket: wood_screws No. 8: pilot hole", "kit.bracket: wood_screws No. 8: head clears"]}
+    assert build["checks"] == 8 and build["failed_checks"] == 6  # the counts are unchanged
 
 
 def test_a_build_with_no_tree_or_no_reply_follows_nothing():

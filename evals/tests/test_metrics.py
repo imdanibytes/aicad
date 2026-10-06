@@ -422,6 +422,7 @@ HOLES = "vesa MIS-D 100: holes on a 100mm square"
 CLEAR = "vesa MIS-D 100: holes clear an M4 screw"
 REACH = "vesa MIS-D 100: screws reach 6mm"
 PITCH = "nema_motor NEMA 17: bolt circle 31mm"
+SPECS = {"vesa": "vesa MIS-D 100", "nema_motor": "nema_motor NEMA 17"}
 
 
 def failing(*names, path="bracket", command="build", digest=A, code=RULE):
@@ -433,7 +434,7 @@ def failing(*names, path="bracket", command="build", digest=A, code=RULE):
 def gates_with(follows=(), passed=(), failed=(), path="bracket"):
     """`gates.json` as `gate` writes it since M2e Task 12: the cards the final build's tree follows, and its card
     rules' checks."""
-    return {"build": {"passed": True, "follows": [{"card": c, "spec": f"{c} spec"} for c in follows],
+    return {"build": {"passed": True, "follows": [{"card": c, "spec": SPECS.get(c, f"{c} spec")} for c in follows],
                       "follows_checks": {"passed": [f"{path}: {n}" for n in passed],
                                          "failed": [f"{path}: {n}" for n in failed]}}}
 
@@ -458,13 +459,39 @@ def test_a_failure_whose_rule_is_gone_from_the_final_build_is_not_fixed(carded):
     assert out["cards_followed"] == []
 
 
-def test_only_a_card_rules_own_failure_in_a_build_or_test_record_is_seen(carded):
-    records = [failing(HOLES, code="not-measurable"),  # a rule that raised: not a follows-rule failure
-               rec(failed=["bracket: width at least 30mm"], codes={}),  # an ordinary check
-               failing(CLEAR, command="measure"),  # not a build or a test
-               failing(REACH, command="test", path="kit.bracket")]  # a test record counts
+def test_a_rule_that_raised_is_known_by_its_name_and_counts_when_fixed(carded):
+    # a rule that raised fails with its error's code (or none, through `on_error`): it is the final build's rule
+    records = [failing(HOLES, code="not-measurable"), failing(CLEAR, code="bad-card", digest=B),
+               failing(REACH, code=None, digest=C)]
     out = card_measures(carded, gates_with(["vesa"], passed=[HOLES, CLEAR, REACH]), records)
-    assert out["follows_failed_seen"] == [REACH] and out["follows_fixed"] == [REACH]
+    assert out["follows_failed_seen"] == [HOLES, CLEAR, REACH] and out["follows_fixed"] == [HOLES, CLEAR, REACH]
+
+
+def test_a_rule_that_raised_and_still_fails_is_seen_and_not_fixed(carded):
+    records = [failing(HOLES, code="not-measurable"), failing(HOLES, code="not-measurable", digest=B)]
+    out = card_measures(carded, gates_with(["vesa"], failed=[HOLES]), records)
+    assert out["follows_failed_seen"] == [HOLES] and out["follows_failed_last"] == [HOLES]
+    assert out["follows_fixed"] == []
+
+
+def test_a_rule_of_a_followed_spec_is_known_by_its_prefix_though_gone_from_the_final_build(carded):
+    # the final build follows vesa MIS-D 100 but no longer has this rule's check: seen, not fixed
+    out = card_measures(carded, gates_with(["vesa"]), [failing(REACH, code="not-measurable")])
+    assert out["follows_failed_seen"] == [REACH] and out["follows_fixed"] == []
+
+
+def test_an_ordinary_failed_check_is_not_a_card_rule(carded):
+    records = [rec(failed=["bracket: width at least 30mm"], codes={}), rec(failed=["bracket: vesa-ish: x"])]
+    out = card_measures(carded, gates_with(["vesa"], passed=[HOLES]), records)
+    assert out["follows_failed_seen"] == []
+
+
+def test_every_record_that_carries_checks_counts(carded):
+    records = [failing(HOLES, command=command, digest=d) for command, d in
+               (("measure", A), ("render", B), ("export", C), ("inspect", A), ("query", B), ("test", C))]
+    records.append(failing(CLEAR, command="query", path="kit.bracket"))
+    out = card_measures(carded, gates_with(["vesa"], passed=[HOLES, CLEAR]), records)
+    assert out["follows_failed_seen"] == [HOLES, CLEAR] and out["follows_fixed"] == [HOLES, CLEAR]
 
 
 def test_a_check_is_identified_by_its_name_whatever_part_path_it_was_built_under(carded):

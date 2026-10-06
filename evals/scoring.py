@@ -123,6 +123,23 @@ def _scrub(text: str, pairs: list[tuple[str, str]]) -> str:
     return text
 
 
+_HARNESS_ONLY = ("follows", "follows_checks")  # the build gate's keys for the card measures (M2e Task 12)
+
+
+def _packet_gates(text: str) -> str:
+    """`gates.json` as a scorer gets it: without the build gate's card-measure keys, which no scorer reads. Text
+    that is not a gates object is passed on as it is."""
+    try:
+        gates = json.loads(text)
+    except ValueError:
+        return text
+    build = gates.get("build") if isinstance(gates, dict) else None
+    if not isinstance(build, dict) or not any(k in build for k in _HARNESS_ONLY):
+        return text
+    gates["build"] = {k: v for k, v in build.items() if k not in _HARNESS_ONLY}
+    return json.dumps(gates, indent=2) + "\n"
+
+
 def _copy_project(source: Path, dest: Path) -> None:
     def skip(directory, names):
         return {n for n in names if (Path(directory) == source and n in _COPY_SKIP_TOP) or n == "__pycache__"}
@@ -165,7 +182,7 @@ def make_packet(manifest: Manifest, run_dir: Path, entry: SessionEntry, task: Ta
         encoding="utf-8")
     shutil.copyfile(task.path / "reference.md", tmp / "reference.md")
     shutil.copyfile(task.path / "task.md", tmp / "task.md")
-    (tmp / "gates.json").write_text(_scrub((sdir / "gates.json").read_text(encoding="utf-8"), pairs),
+    (tmp / "gates.json").write_text(_scrub(_packet_gates((sdir / "gates.json").read_text(encoding="utf-8")), pairs),
                                     encoding="utf-8")
     _write_json(tmp / "items.json", {"packet": bid, "scorer": scorer, "items": items})
     wrapper = tmp / "bin" / "aicad"

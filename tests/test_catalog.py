@@ -1,5 +1,6 @@
 """Catalog data, clearance/fit helpers, hardware params, and typed ports."""
 import json
+import re
 
 import pytest
 
@@ -405,3 +406,72 @@ def test_a_custom_bolts_clearances_are_checked():
     with pytest.raises(CatalogError, match="clearances"):
         Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2 * mm, nut_af=4 * mm, nut_h=1.6 * mm,
              clearances={"snug": 2.2 * mm})
+
+
+# --- battery contacts (M2e Task 8) -----------------------------------------------------------------------------------
+
+
+def test_the_keystone_contacts_are_in_the_catalog(capsys):
+    # Keystone's catalog M65: the snap-on contacts (p. 14), the spring and button contacts (p. 18), their layouts
+    # (pp. 36, 37); each reach from the contact's seat (docs/superpowers/research/cards/cells.md)
+    import aicad
+    from aicad.catalog import (KEYSTONE_204, KEYSTONE_209, KEYSTONE_228, KEYSTONE_238, KEYSTONE_290, KEYSTONE_291,
+                               KEYSTONE_5240, KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251, Contact)
+    from aicad.cli import main
+    from aicad.core.units import inch
+
+    contacts = [KEYSTONE_209, KEYSTONE_228, KEYSTONE_290, KEYSTONE_291, KEYSTONE_204, KEYSTONE_238, KEYSTONE_5240,
+                KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251]
+    assert all(isinstance(c, Contact) and c.kind == "contact" for c in contacts)
+    assert aicad.KEYSTONE_209 is KEYSTONE_209 and aicad.Contact is Contact
+    assert lookup("contact") == contacts and lookup("battery") == contacts
+    assert lookup("aaa spring") == [KEYSTONE_204] and lookup("aa dual") == [KEYSTONE_290, KEYSTONE_291]
+    assert lookup("keystone 5241") == [KEYSTONE_5241]
+    assert (KEYSTONE_209.style, KEYSTONE_209.cell, KEYSTONE_209.spring_free) == ("spring", "AA", 0.254 * inch)
+    assert (KEYSTONE_209.panel_min, KEYSTONE_209.panel_max) == (0.060 * inch, 0.070 * inch)
+    assert KEYSTONE_209.spring_working.value == pytest.approx(2.13 * 25.4 - 50.5 - 0.027 * 25.4, abs=1e-4)
+    assert (KEYSTONE_228.button_reach, KEYSTONE_228.mate) == (0.025 * inch, "KEYSTONE_209")
+    assert (KEYSTONE_290.pitch, KEYSTONE_290.spring_free, KEYSTONE_290.button_reach) == (
+        0.570 * inch, 0.250 * inch, 0.027 * inch)
+    assert KEYSTONE_204.spring_working.value == pytest.approx(1.87 * 25.4 - 44.5 - 0.011 * 25.4, abs=1e-4)
+    assert KEYSTONE_5241.spring_working.value == pytest.approx(2.25 * 25.4 - 50.0 - 0.062 * 25.4, abs=1e-4)
+    assert KEYSTONE_5251.spring_working.value == pytest.approx(2.75 * 25.4 - 61.5 - 0.059 * 25.4, abs=1e-4)
+    assert KEYSTONE_5240.panel_min is None and KEYSTONE_5250.button_reach == 0.059 * inch  # plates, on a wall
+    assert main(["catalog", "contact"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("contact KEYSTONE_209  maker=Keystone 209 style=spring cell=AA spring_free=6.4516mm")
+    assert any(line.startswith('your own: Contact(name="MY_SPRING"') for line in out)
+    assert main(["catalog", "KEYSTONE_5240", "--json"]) == 0
+    [item] = json.loads(capsys.readouterr().out)["items"]
+    assert item["kind"] == "contact" and item["style"] == "button" and item["mate"] == "KEYSTONE_5241"
+    assert item["button_reach"] == {"value": 1.5748, "unit": "mm"} and "spring_free" not in item
+    assert "panel_min" not in item and item["source"].startswith("Keystone Electronics catalog M65, p. 18")
+
+
+@pytest.mark.parametrize("args, message", [
+    (dict(style="coil"), "style must be one of spring, button, dual"),
+    (dict(spring_free=None), "a spring contact gives spring_free"),
+    (dict(button_reach=1 * mm), "a spring contact has no button_reach"),
+    (dict(spring_working=7 * mm), "spring_working (7mm) must be less than spring_free (6mm)"),
+    (dict(panel_min=1.5 * mm), "give both panel_min and panel_max"),
+    (dict(width=0 * mm), "Contact width must be positive"),
+])
+def test_a_contact_of_your_own_is_checked(args, message):
+    from aicad.catalog import Contact
+
+    given = dict(name="MY_SPRING", maker="mine", style="spring", cell="AA", spring_free=6 * mm,
+                 spring_working=3 * mm, width=8 * mm, height=12 * mm, source="the maker's drawing")
+    with pytest.raises(CatalogError, match=re.escape(message)):
+        Contact(**{**given, **args})
+
+
+def test_a_contact_param_takes_a_catalog_contact_by_name():
+    from aicad.catalog import KEYSTONE_209, KEYSTONE_5241, Contact
+
+    class Bay(Part):
+        contact: Contact = KEYSTONE_209
+
+        def build(self):
+            self.base = Box(20 * mm, 60 * mm, 5 * mm)
+
+    assert Bay().contact is KEYSTONE_209 and Bay(contact=KEYSTONE_5241).contact is KEYSTONE_5241

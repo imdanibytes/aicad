@@ -1,6 +1,6 @@
-"""Hardware catalog: bolts, heat-set inserts, bearings, and the clearance /
-insert-hole / fit helpers that turn a catalog item plus a printer
-`Profile` into a dimension to model.
+"""Hardware catalog: bolts, heat-set inserts, bearings, connectors and
+battery contacts, and the clearance / insert-hole / fit helpers that turn
+a catalog item plus a printer `Profile` into a dimension to model.
 
 Pure Python: never imports OCP or `aicad.kernel` (see `.superpowers/sdd/m1b-constraints.md`)."""
 from dataclasses import dataclass, field
@@ -140,6 +140,97 @@ class Connector:
         return f"Connector({self.name})"
 
 
+CONTACT_STYLES = ("spring", "button", "dual")
+
+
+@dataclass(frozen=True)
+class Contact:
+    """A battery contact (M2e Task 8), from its maker's drawing: `style`
+    `"spring"` (the cell's negative end presses it), `"button"` (the flat
+    contact the cell's positive button touches) or `"dual"` (a button and a
+    spring side by side, `pitch` apart, joining two cells in series), for
+    `cell` (`"AA"`, `"AAA"`, `"C"`, `"D"`).
+
+    Every reach is measured from the contact's seat, the face it mounts on,
+    facing the cell: a snap-on contact's panel's inner face, a plate
+    contact's wall. `spring_free` is how far the spring's face stands from
+    its seat at rest, `spring_working` the least it is pressed to in use (the
+    maker's own layout, holding the longest standard cell), `button_reach`
+    how far a button's face stands. `width` x `height` is its outline on
+    the seat. A snap-on contact clips over a panel `panel_min` to
+    `panel_max` thick (None: a plate contact, on a wall); `mate` names the
+    contact the maker's layout pairs it with, `layout` that layout's
+    seat-to-seat length. `source` cites the drawing. One the catalog lacks
+    is your own: `Contact(name="MY_SPRING", maker="...", style="spring",
+    cell="AA", spring_free=6*mm, spring_working=3*mm, width=8*mm,
+    height=12*mm, source="the maker's drawing")`; the `cells` card
+    (`aicad.cards.cells.holder`) sizes a bay from it."""
+
+    name: str
+    maker: str
+    style: str
+    cell: str
+    width: Quantity
+    height: Quantity
+    source: str
+    spring_free: Quantity | None = None
+    spring_working: Quantity | None = None
+    button_reach: Quantity | None = None
+    pitch: Quantity | None = None
+    panel_min: Quantity | None = None
+    panel_max: Quantity | None = None
+    mate: str | None = None
+    layout: Quantity | None = None
+    url: str | None = None
+    kind: str = field(default="contact", init=False, repr=False)
+    # Words `lookup()` also matches (with each contact's own `words`: its cell, style and maker).
+    aliases: ClassVar[tuple[str, ...]] = ("contact", "battery contact", "battery", "cell contact")
+
+    def __post_init__(self):
+        if self.style not in CONTACT_STYLES:
+            raise CatalogError(f"Contact {self.name} style must be one of {', '.join(CONTACT_STYLES)}, got "
+                               f"{value_text(self.style)}", code="bad-feature-args")
+        spring, button = self.style in ("spring", "dual"), self.style in ("button", "dual")
+        wanted = {"spring_free": spring, "spring_working": spring, "button_reach": button,
+                  "pitch": self.style == "dual"}
+        for name, needed in wanted.items():
+            if needed and getattr(self, name) is None:
+                raise CatalogError(f"Contact {self.name}: a {self.style} contact gives {name}", code="bad-feature-args")
+            if not needed and getattr(self, name) is not None:
+                raise CatalogError(f"Contact {self.name}: a {self.style} contact has no {name}",
+                                   code="bad-feature-args")
+        if (self.panel_min is None) != (self.panel_max is None):
+            raise CatalogError(f"Contact {self.name}: give both panel_min and panel_max (a snap-on contact) or "
+                               "neither (a plate contact)", code="bad-feature-args")
+        for name in ("width", "height", "spring_free", "spring_working", "button_reach", "pitch", "panel_min",
+                     "panel_max", "layout"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            value = require(value, "length", f"Contact {name}")
+            if value.value < 0 or (value.value == 0 and name != "button_reach"):
+                raise CatalogError(f"Contact {name} must be positive, got {value}", code="bad-feature-args")
+        if spring and self.spring_working.value >= self.spring_free.value:
+            raise CatalogError(f"Contact {self.name}: spring_working ({self.spring_working}) must be less than "
+                               f"spring_free ({self.spring_free}): the spring is pressed from its free reach",
+                               code="bad-feature-args")
+        if self.panel_min is not None and self.panel_min.value > self.panel_max.value:
+            raise CatalogError(f"Contact {self.name}: panel_min is over panel_max", code="bad-feature-args")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Its own words for `lookup()`: its cell, its maker, and what it has, a spring, a button (a flat
+        contact) or both (`"aaa spring"` finds the AAA spring, `"aa dual"` the AA duals)."""
+        has = {"spring": ("spring",), "button": ("button", "flat"), "dual": ("dual", "spring", "button", "flat")}
+        return self.cell, self.maker, *has[self.style]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"Contact({self.name})"
+
+
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.
 from aicad.catalog.data import (  # noqa: E402
@@ -153,6 +244,16 @@ from aicad.catalog.data import (  # noqa: E402
     M4,
     M4_HEATSET,
     M5,
+    KEYSTONE_204,
+    KEYSTONE_209,
+    KEYSTONE_228,
+    KEYSTONE_238,
+    KEYSTONE_290,
+    KEYSTONE_291,
+    KEYSTONE_5240,
+    KEYSTONE_5241,
+    KEYSTONE_5250,
+    KEYSTONE_5251,
     M6,
     OVERMOLD_RANGES,
     UNC1_4_20,
@@ -238,21 +339,24 @@ def lookup(query: str) -> list[object]:
     whitespace-separated word in it is (so `"m3 heat"` finds `M3_HEATSET`,
     and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
     leading `#` on a word is the US gauge mark: `"#6-32"` finds `6-32`, as
-    `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`)."""
+    `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`). A battery
+    contact also matches its own `words` (its cell, style and maker), so
+    `"aaa spring"` finds the AAA spring contact."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
     for item in ITEMS:
         # `M2_5` is also found as "m2.5"
         haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
-                             *item.aliases)).lower()
+                             *item.aliases, *getattr(item, "words", ()))).lower()
         if q in haystack or (words and all(w in haystack for w in words)):
             results.append(item)
     return results
 
 
 __all__ = [
-    "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20",
-    "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
+    "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
+    "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20",
+    "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError", "Connector", "Contact", "Insert",
     "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
 ]

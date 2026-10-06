@@ -12,10 +12,14 @@ screws (ISO 1222), are ASME B18.3 socket head cap screws with ASME B18.2.2
 hex nuts, and their clearances ASME B18.2.8's close/normal/loose (the inch
 series ISO 273's fine/medium/coarse mirror; no metric row is near enough).
 Inserts: typical ruthex-style heat-set inserts, values as given by the brief.
-Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size."""
+Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size.
+Battery contacts (M2e Task 8): Keystone's, from its catalog M65's drawings
+(the snap-on and the spring and button contacts) and its contact layout
+tables; the derivation of each value is in
+docs/superpowers/research/cards/cells.md."""
 from aicad.core.units import inch, mm
 
-from aicad.catalog import Bearing, Bolt, Connector, Insert
+from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert
 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
 M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm)
@@ -82,4 +86,62 @@ USB_C = Connector(name="USB_C", socket_w=8.94 * mm, socket_h=3.26 * mm, tip_w=8.
 # same research. The `opening-too-small` lint names the range when an overmold must enter a wall.
 OVERMOLD_RANGES = {"USB_C": ((11 * mm, 13 * mm), (6 * mm, 8 * mm))}
 
-ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C]
+# Battery contacts (M2e Task 8, the `cells` card, `aicad.cards.cells`): Keystone Electronics' catalog M65 (Keystone
+# Europe's copy, _KEYSTONE), its drawings in inches. Each reach is from the contact's seat, the face it mounts on
+# facing the cell: a snap-on contact's panel's inner face, a plate contact's wall (the seats Keystone's layout tables
+# measure 'L' between). A spring's free reach is its drawing's; its working reach the least Keystone's own layouts
+# (pp. 36 and 37, "L dimensions reflect initial insertion deflection") press it to, holding the longest standard cell
+# (AA 50.5mm, AAA 44.5mm, C 50.0mm, D 61.5mm: Energizer's, Duracell's and Panasonic's datasheets): the layout's 'L'
+# less that cell and the reach of the button opposite. Keystone publishes no contact force.
+_KEYSTONE = "https://keystone-europe.com/wp-content/uploads/catalog-keystone-europe.pdf"
+_SNAP_ON = "Keystone Electronics catalog M65, p. 14 (snap-on contacts) and p. 36 (layout & mounting details)"
+_PLATE = "Keystone Electronics catalog M65, p. 18 (spring & button contacts) and p. 37 (layout & mounting details)"
+_PANEL = dict(panel_min=0.060 * inch, panel_max=0.070 * inch)  # "clips easily onto .060 (1.52) to .070 (1.78) wall"
+# AA: 209 with 228 (and with the duals 290, 291), 'L' 2.13in; the least working reach is the leaf's opposite the
+# duals' 0.027in button: 2.13in - 50.5mm - 0.027in = 2.92mm (209 with 209, 2.27in, presses each to 3.58mm)
+_AA_WORKING = round((2.13 * inch - 50.5 * mm - 0.027 * inch).value, 4) * mm
+KEYSTONE_209 = Contact(name="KEYSTONE_209", maker="Keystone 209", style="spring", cell="AA", width=0.312 * inch,
+                       height=0.476 * inch, spring_free=0.254 * inch, spring_working=_AA_WORKING, mate="KEYSTONE_228",
+                       layout=2.13 * inch, source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
+KEYSTONE_228 = Contact(name="KEYSTONE_228", maker="Keystone 228", style="button", cell="AA", width=0.312 * inch,
+                       height=0.450 * inch, button_reach=0.025 * inch, mate="KEYSTONE_209", layout=2.13 * inch,
+                       source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
+# the dual, left (290) and right (291) handed: a 0.027in button and a 0.250in leaf, 0.570in (14.5mm) apart
+KEYSTONE_290 = Contact(name="KEYSTONE_290", maker="Keystone 290", style="dual", cell="AA", width=0.820 * inch,
+                       height=0.450 * inch, spring_free=0.250 * inch, spring_working=_AA_WORKING,
+                       button_reach=0.027 * inch, pitch=0.570 * inch, layout=2.13 * inch, source=_SNAP_ON,
+                       url=_KEYSTONE, **_PANEL)
+KEYSTONE_291 = Contact(name="KEYSTONE_291", maker="Keystone 291", style="dual", cell="AA", width=0.820 * inch,
+                       height=0.450 * inch, spring_free=0.250 * inch, spring_working=_AA_WORKING,
+                       button_reach=0.027 * inch, pitch=0.570 * inch, layout=2.13 * inch, source=_SNAP_ON,
+                       url=_KEYSTONE, **_PANEL)
+# AAA: 204 with 238, 'L' 1.87in: 1.87in - 44.5mm - 0.011in = 2.72mm (204 with 204, 1.97in, presses each to 2.77mm)
+KEYSTONE_204 = Contact(name="KEYSTONE_204", maker="Keystone 204", style="spring", cell="AAA", width=0.250 * inch,
+                       height=0.358 * inch, spring_free=0.195 * inch,
+                       spring_working=round((1.87 * inch - 44.5 * mm - 0.011 * inch).value, 4) * mm, mate="KEYSTONE_238",
+                       layout=1.87 * inch, source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
+KEYSTONE_238 = Contact(name="KEYSTONE_238", maker="Keystone 238", style="button", cell="AAA", width=0.234 * inch,
+                       height=0.338 * inch, button_reach=0.011 * inch, mate="KEYSTONE_204", layout=1.87 * inch,
+                       source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
+# C: 5240 with 5241, 'L' 2.25in between the plates' backs: 2.25in - 50.0mm - 0.062in = 5.58mm
+KEYSTONE_5240 = Contact(name="KEYSTONE_5240", maker="Keystone 5240", style="button", cell="C", width=0.750 * inch,
+                        height=0.750 * inch, button_reach=0.062 * inch, mate="KEYSTONE_5241", layout=2.25 * inch,
+                        source=_PLATE, url=_KEYSTONE)
+KEYSTONE_5241 = Contact(name="KEYSTONE_5241", maker="Keystone 5241", style="spring", cell="C", width=0.750 * inch,
+                        height=0.750 * inch, spring_free=0.646 * inch,
+                        spring_working=round((2.25 * inch - 50.0 * mm - 0.062 * inch).value, 4) * mm, mate="KEYSTONE_5240",
+                        layout=2.25 * inch, source=_PLATE, url=_KEYSTONE)
+# D: 5250 with 5251, 'L' 2.75in: 2.75in - 61.5mm - 0.059in = 6.85mm (Keystone's table gives the D cell as 2.24in,
+# 56.9mm: a transposition of 2.42in, 61.5mm, the makers' longest D; with 56.9mm the spring would be pressed to 11.5mm)
+KEYSTONE_5250 = Contact(name="KEYSTONE_5250", maker="Keystone 5250", style="button", cell="D", width=0.728 * inch,
+                        height=1.260 * inch, button_reach=0.059 * inch, mate="KEYSTONE_5251", layout=2.75 * inch,
+                        source=_PLATE, url=_KEYSTONE)
+KEYSTONE_5251 = Contact(name="KEYSTONE_5251", maker="Keystone 5251", style="spring", cell="D", width=0.728 * inch,
+                        height=1.260 * inch, spring_free=0.847 * inch,
+                        spring_working=round((2.75 * inch - 61.5 * mm - 0.059 * inch).value, 4) * mm, mate="KEYSTONE_5250",
+                        layout=2.75 * inch, source=_PLATE, url=_KEYSTONE)
+CONTACTS = [KEYSTONE_209, KEYSTONE_228, KEYSTONE_290, KEYSTONE_291, KEYSTONE_204, KEYSTONE_238, KEYSTONE_5240,
+            KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251]
+
+ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C,
+         *CONTACTS]

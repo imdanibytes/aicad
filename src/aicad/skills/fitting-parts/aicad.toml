@@ -1,4 +1,4 @@
 [match]
-hardware = ["bolt", "insert", "bearing", "connector"]
+hardware = ["bolt", "insert", "bearing", "connector", "contact"]
 approach_tools = true
 lints = ["opening-too-small"]

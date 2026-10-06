@@ -52,7 +52,7 @@ MATCHES = {
                                   kits=("wood",), min_parts=2),
     "mounting-and-bracing": skills.Match(wall_loads=True,
                                          lints=("port-obstructed", "load-on-brace", "load-across-layers")),
-    "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector"), approach_tools=True,
+    "fitting-parts": skills.Match(hardware=("bolt", "insert", "bearing", "connector", "contact"), approach_tools=True,
                                   lints=("opening-too-small",)),
     "housing-electronics": skills.Match(materials=("fr4",), hardware=("connector",), lints=("opening-too-small",)),
     # M2d Task 9

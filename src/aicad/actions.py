@@ -351,9 +351,11 @@ def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
     insert's hole, a bearing's housing bore per fit (`fit()`); a
-    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d);
-    `import`, the name to import it by, when that is not its `name`."""
-    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, clearance_table, fit, import_name
+    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d); a
+    battery contact's maker, style, cell, sizes and source (M2e Task 8: those
+    it has, a spring's reaches, a button's, a dual's pitch, a snap-on's
+    panel); `import`, the name to import it by, when that is not its `name`."""
+    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, clearance, clearance_table, fit, import_name
 
     out = {"kind": item.kind, "name": item.name}
     imported = import_name(item)
@@ -371,6 +373,14 @@ def catalog_item(item, profile) -> dict:
         out.update({k: _plain(getattr(item, k)) for k in ("socket_w", "socket_h", "tip_w", "tip_h", "tip_length",
                                                           "overmold_w", "overmold_h", "overmold_length", "max_recess")})
         out["values"] = "typical" if item.typical else "datasheet"
+    elif isinstance(item, Contact):
+        out.update({k: getattr(item, k) for k in ("maker", "style", "cell")})
+        out.update({k: _plain(getattr(item, k)) for k in ("spring_free", "spring_working", "button_reach", "pitch",
+                                                          "width", "height", "panel_min", "panel_max", "layout")
+                    if getattr(item, k) is not None})
+        if item.mate is not None:
+            out["mate"] = item.mate
+        out["source"] = item.source
     return out
 
 

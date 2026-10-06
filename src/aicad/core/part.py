@@ -346,7 +346,7 @@ class Part(Node):
             else:
                 what = "a bool, int, str or tuple option is a plain class attribute, not a parameter"
             hint = (f"; {what}: a parameter is annotated Length, Angle or a catalog type (Bolt, Insert, Bearing, "
-                    f"Connector); vary a plain attribute with a subclass (class Other({type(self).__name__}): "
+                    f"Connector, Contact); vary a plain attribute with a subclass (class Other({type(self).__name__}): "
                     f"{(plain or sorted(unknown))[0]} = ...)")
             raise ParamError(
                 f"{type(self).__name__}: unknown parameter(s) {sorted(unknown)} (parameters: {valid}){hint}",

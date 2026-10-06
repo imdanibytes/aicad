@@ -43,8 +43,10 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
 
 1. **Name the mating part** from the catalog (`aicad catalog`): `M2_5` to
    `M6`, `UNC6_32` (#6-32), `UNC1_4_20` and `UNC3_8_16` (the camera
-   screws), `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`; or
-   your own `Bolt(...)`, `Insert(...)` or `Connector(...)` with a
+   screws), `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`,
+   Keystone's battery contacts (`KEYSTONE_209` and the rest: `aicad
+   catalog contact`; the `cells` card sizes their bay); or your own
+   `Bolt(...)`, `Insert(...)`, `Connector(...)` or `Contact(...)` with a
    datasheet's numbers (`aicad catalog bolt` shows the constructors; a
    bolt of your own gives `clearances=` so `clearance()` takes it).
 2. **Size the hole from it** (the table above). Give the port its hardware:

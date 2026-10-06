@@ -429,6 +429,12 @@ CUSTOM_HARDWARE = [
     '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
     'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
 ]
+# How to declare a battery contact the catalog lacks (M2e Task 8): shown under any contact.
+CUSTOM_CONTACT = [
+    'your own: Contact(name="MY_SPRING", maker="...", style="spring", cell="AA", spring_free=6*mm, '
+    'spring_working=3*mm, width=8*mm, height=12*mm, source="the maker\'s drawing")',
+    '  (reaches from the contact\'s seat, the face it mounts on; aicad card cells sizes a bay from it)',
+]
 
 
 def catalog_text(out: dict) -> list[str]:
@@ -459,6 +465,8 @@ def catalog_text(out: dict) -> list[str]:
                      "a part read its own project's: run aicad catalog in that project, or give --root")
     if any(item["kind"] in ("bolt", "insert") for item in out["items"]):
         lines += CUSTOM_HARDWARE
+    if any(item["kind"] == "contact" for item in out["items"]):
+        lines += CUSTOM_CONTACT
     return lines + cards
 
 

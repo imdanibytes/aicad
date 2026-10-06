@@ -11,8 +11,8 @@
                                               two or more options side by side: one sheet of
                                               renders, numbers, checks, lints and differences
     aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
-    aicad card    [NAME]                      the spec cards' index, or a card: its specs, values with
-                                              sources, roles, rules and conventions (M2e)
+    aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
+                                              values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR]                       every parts/*.py main part, a line each
     aicad help    features|frames|lints       every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, or every lint (what it measures,
@@ -78,8 +78,9 @@ unchanged (`aicad.supervise`). `main(argv)` with arguments runs in-process, unli
 Exit codes: 0 ok; 1 when the build has errors or failed checks, or the
 action reports an error (`action.error`: printed as `error: <code>:
 <message>`), or the build hit its time limit, or `aicad guide` or `aicad
-skill` meets a guide or skill that does not load, or `aicad card` a card
-module that does not; 2 for a usage error
+skill` meets a guide or skill that does not load, or `aicad card NAME` a
+card module that does not import or a card that cannot be described (the
+index lists a broken card module and still exits 0); 2 for a usage error
 (argparse's own, a bad `--timeout` or `AICAD_TIMEOUT`, a missing `mcp`
 extra, `aicad guide` of a name no guide has, `aicad skill` of a skill,
 resource or example that does not exist, or `aicad card` of a name no card
@@ -368,7 +369,9 @@ def cmd_catalog(args) -> int:
 def cmd_card(args) -> int:
     """The spec cards (M2e Task 4): the index, or the card NAME; `--json`
     their data. A name no card has is bad usage (2), its message naming the
-    close matches; a card module that does not load is 1."""
+    close matches; a card module that does not import is listed as broken in
+    the index (0), and asking for it, or for a card that cannot be described,
+    is 1."""
     out = run(ACTIONS["card"], {"name": args.name}, None)
     _attach(args, out=out)
     error = out.get("error")
@@ -629,8 +632,8 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--root", help="the project whose profile sets the fits (default: the working directory)")
 
     cmd = add("card", cmd_card, "the spec cards (VESA, NEMA, ...): their index, or the card NAME with its specs, "
-              "values and their sources, roles, rules and conventions; follow one with self.follows(spec, ...)",
-              [output])
+              "their helpers (the methods that make holes and outlines), values and their sources, roles, rules and "
+              "conventions; follow one with self.follows(spec, ...)", [output])
     cmd.add_argument("name", nargs="?", help="a card's name (aicad card lists them)")
 
     cmd = add("test", cmd_test, "build every parts/*.py main part (CI: exits 1 on any failure; --timeout "

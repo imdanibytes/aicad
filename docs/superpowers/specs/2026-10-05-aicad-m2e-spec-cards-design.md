@@ -105,10 +105,10 @@ def pad_size(m, spec):
   - the measured and expected values, and the rule's source.
 
   A failed rule is a failed check, so the build counts it, `aicad test` fails on it, and the existing reply and text forms carry it unchanged.
-- **Text form,** for example:
+- **Text form,** as main spec §4.3 has it (the path, the part, the status, the check's name, which ends with the rule's sentence, then what was measured and expected and the rule's source; the sentence is not repeated), for example:
 
   ```
-  parts/bracket.py:41  vesa MIS-D 100: the pad is no larger than 115 x 115mm  FAIL  measured 129 x 244mm (VESA FDMI MIS-D, the mounting pad; via Ergotron and Dell drawings)
+  parts/bracket.py:41  bracket  FAIL  vesa MIS-D 100: the pad is no larger than 115 x 115mm  measured 129mm, expected <= 115mm (VESA FDMI, MIS-D)
   ```
 - **Rules cover what a spec fixes, not taste.** Each rule must rest on a cited value. A preference with no source is a convention item, not a rule.
 
@@ -116,7 +116,7 @@ def pad_size(m, spec):
 
 The agent must learn a card exists, before it recalls a number.
 
-- **`aicad card`** lists the cards with their keywords. `aicad card vesa` shows a card's specs, values with sources, roles, rules and conventions. Over MCP, these are the resources `aicad://cards` and `aicad://cards/<name>`. `aicad catalog QUERY` also searches card keywords, and names the card in its reply.
+- **`aicad card`** lists the cards with their keywords. `aicad card vesa` shows a card's specs, their helpers (methods with their signatures, and properties such as `spec.pitch` and `spec.pad_max`, listed as `pitch: Sourced (= width)`), values with sources, roles, rules and conventions. Over MCP, these are the resources `aicad://cards` and `aicad://cards/<name>`. `aicad catalog QUERY` also searches card keywords, and names the card in its reply.
 - **The build lists the card.** When a part follows a spec, the build's reply lists the card the way it lists skills, and adds the card's conventions as Check items. Those items join the skill Check items the agent's report answers.
 - **A hint when a standard is named but not followed.** The info diagnostic `card-available` fires when a part file's docstring, comments or constants name a card's keyword, and nothing in the build follows that card. Example: a docstring says "VESA 100" with no `follows(vesa...)`. The hint names the card and the `follows()` line to add. It reads only the part file's text, never the model.
 - **Skill routing.** `working-to-a-standard` is listed when a build follows any spec, or emits `card-available`. Today no build lists it. Its text gains a section on cards and `follows()`, and keeps the research method for standards that have no card.
@@ -170,6 +170,8 @@ M2e is measured with 1e's harness, on a new held-out set.
    - how often agents followed a card when one applied;
    - how often a `follows-rule` failure was fixed before the end of the session.
 5. **No regression in the suite.**
+
+**A departure from plan Decision 3, made after the pilot.** Decision 3 of the plan kept the cards arm's brief the baseline's, so the cards had to be found through the product (the hint, the skill, the catalog). The Task 13 pilot found every agent reaching `aicad card` within its first 7 to 13 commands, but the brief's list of allowed sources did not name it, so a strict reading forbade the command the hint points to (`evals/runs/2026-10-06-cards/PILOT-NOTES.md`). Card gaps A3 changed the shared practice brief (`evals/briefs/base.md`, every arm) to allow the output of any aicad command, naming `aicad card`, and to map `aicad://cards` to it. The effect is small, since the README, already an allowed source, documents `aicad card`, but it may raise the follow rate the report publishes, and a baseline agent meets a command its checkout lacks (argparse refuses it as an unknown command). The report should say so beside the follow rate.
 
 ## Decisions
 

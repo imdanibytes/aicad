@@ -543,12 +543,15 @@ The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`,
 src/aicad/
   core/          Part, Assembly, params and units, sketches, features, datums, patterns (pure Python)
   refs/          face tags and face sets (pure Python)
-  kernel/        the only code that imports OpenCascade: evaluation, lints, checks, measure, query, render, export
+  kernel/        the only code that imports OpenCascade: evaluation, lints, checks, card rules, measure, query, render,
+                 export
   catalog/       bolts, heat-set inserts, bearings, connectors, battery contacts, wood screws; clearance(), insert_hole(), fit()
+  cards/         the spec cards (VESA, NEMA WD 6, ISO 1222, Arca, cells, wood screws, timber, NEMA motors, Gridfinity):
+                 sourced values, helpers, rules and conventions, and the machinery under them (pure Python)
   kits/          the wood kit and Plug: joints and openings recorded as cuts (pure Python)
   skills/        the skills (SKILL.md, aicad.toml, resources, an example each) and their loader (pure Python)
   guides/        the M2c design guides, deprecated (pure Python)
-  _build.py      aicad.build(): record, evaluate, lint, check
+  _build.py      aicad.build(): record, evaluate, lint, check, run the card rules
   project.py     loading part files, overrides
   profile.py     project.toml; process.py: the processes, their lints, the materials
   cache.py       the build cache

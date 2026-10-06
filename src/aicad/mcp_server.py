@@ -740,7 +740,8 @@ def _skill_example(name: str) -> str:
 
 
 class CardResourceError(CardError, ResourceError):
-    """A card module that does not load, as the SDK's anticipated resource error."""
+    """A card that cannot be served (a card module that does not import, or a card that cannot be described), as the
+    SDK's anticipated resource error."""
 
 
 class UnknownCardResourceError(CardResourceError, ResourceNotFoundError):

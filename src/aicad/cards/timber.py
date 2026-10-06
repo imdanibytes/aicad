@@ -16,7 +16,8 @@
 
 `board` is the board itself, a part. Its sizes are measured along its own axes (`Measure.flat_axes`: the normal of its
 largest set of flat faces, the next set's, and the line square to both) with `Measure.span`, so a board turned in an
-assembly, a leg whose ends are cut at a splay and an offcut shorter than it is wide all measure true. The `section`
+assembly, a leg whose ends are cut at a splay, a knee brace cut at 45deg and an offcut shorter than it is wide all
+measure true. The `section`
 rule asks that two of those three sizes be the stock's actual thickness and width, within a modelling tolerance (a
 block t x w x L is that stock whichever way its grain runs), and says so when a board is drawn at its nominal size
 (2 x 4in) instead. A plywood part's thickness is its size along its largest flat faces' normal, whatever its outline
@@ -245,14 +246,19 @@ def _board_section(m, spec) -> Outcome:
     return Outcome(False, measured, want)
 
 
-@rule("section", "two of the board's sizes, along its own axes, are PS 20's dry dressed thickness and width for its "
-      f"nominal size, within {SECTION_TOL}", source=PS20, needs=("board",))
+_AXES = ("the board's three sizes along its own axes (square to its largest flat faces, square to the next largest set, "
+         "and along both)")
+_THIRD = "the third is its length, so a board laid flat or on edge, turned, or with angled ends (a brace) passes"
+
+
+@rule("section", f"{_AXES}: two of them are PS 20's dry dressed thickness and width for its nominal size, within "
+      f"{SECTION_TOL}; {_THIRD}", source=PS20, needs=("board",))
 def dimensional_section(m, spec):
     return _board_section(m, spec)
 
 
-@rule("section", f"two of the board's sizes, along its own axes, are its EN 336 target thickness and width, within "
-      f"{SECTION_TOL}", source=UK_STOCK, needs=("board",))
+@rule("section", f"{_AXES}: two of them are its EN 336 target thickness and width, within {SECTION_TOL}; {_THIRD}",
+      source=UK_STOCK, needs=("board",))
 def metric_section(m, spec):
     return _board_section(m, spec)
 
@@ -329,7 +335,9 @@ class Dimensional(Spec):
 
     card: ClassVar[str] = "timber"
     roles: ClassVar[tuple[Role, ...]] = (
-        Role("board", "part", "the board itself (self, or an assembly's child): its sizes along its own axes"),)
+        Role("board", "part", "the board itself (self, or an assembly's child), measured along its own axes: its "
+                              "thickness square to its largest flat faces, its width square to the next largest set "
+                              "(its edges), its length along both, however it lies or its ends are cut"),)
     rules: ClassVar[tuple[Rule, ...]] = (dimensional_section,)
     conventions: ClassVar[tuple[Convention, ...]] = (CUT_LIST, BEARING, BRACING, US_BENDING, HANDLE, TIPPING)
 

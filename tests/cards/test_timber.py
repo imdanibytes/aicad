@@ -83,6 +83,57 @@ def test_a_leg_with_slanted_ends_and_boards_turned_in_an_assembly_pass():
     assert len(checks) == 3 and all(c.passed for c in checks), [c.message for c in checks]
 
 
+class Brace(Part):
+    """A knee brace from a 2x4, laid flat: `length` along its long edge, both ends cut at 45deg toward each other (a
+    trapezoid, its short edge the width twice shorter), or parallel (`parallel`)."""
+
+    spec = TWO_BY_FOUR
+    drawn = None  # the stock it is cut from, by default the spec's
+    length = 400 * mm
+    parallel = False
+
+    def build(self):
+        stock = self.drawn or self.spec
+        w, t, n = stock.width, stock.thickness, self.length
+        far = (n + w, w) if self.parallel else (n - w, w)
+        outline = Sketch.path(start=(0 * mm, 0 * mm)).line_to((n, 0 * mm)).line_to(far).line_to((w, w)).close()
+        self.body = Extrude(outline, t)
+        self.follows(self.spec, board=self)
+
+
+@pytest.mark.parametrize("length, parallel", [(400 * mm, False), (400 * mm, True), (200 * mm, False),
+                                              (200 * mm, True)])
+def test_an_angled_brace_is_its_stock_and_passes(length, parallel):
+    # the pilot's knee brace passed, and should: a 2x4 cut at 45deg is still a 2x4 section, its length along its
+    # edges; even a short one, whose two angled ends outweigh its edges, reads its axes from its broad faces and edges
+    check = passes(build(type("B", (Brace,), {"length": length, "parallel": parallel})()))
+    long = length.value + (88.9 if parallel else 0)
+    assert check.measured == f"88.9mm x 38.1mm, {long:g}mm long"
+
+
+def test_an_angled_brace_of_another_stock_fails():
+    # a brace cut from a 2x6 is no 2x4, however it lies
+    check = assert_fails_alone(build(type("B", (Brace,), {"drawn": timber.dimensional("2x6")})()), "section")
+    assert check.measured == "400mm x 139.7mm x 38.1mm"
+
+
+def test_the_section_rule_says_what_it_measures(capsys):
+    # the pilot's agent could not tell what `section` measures: the rule and the role say it
+    explain = ("the board's three sizes along its own axes (square to its largest flat faces, square to the next "
+               "largest set, and along both)")
+    for cls in (timber.Dimensional, timber.Metric):
+        [section] = cls.rules
+        assert section.text.startswith(explain), section.text
+        assert "the third is its length, so a board laid flat or on edge, turned, or with angled ends (a brace) " \
+               "passes" in section.text
+        [role] = cls.roles
+        assert "its thickness square to its largest flat faces, its width square to the next largest set" in role.doc
+    assert main(["card", "timber"]) == 0
+    out = capsys.readouterr().out
+    assert f"    section: {timber.Dimensional.rules[0].text}  (" in out
+    assert "its thickness square to its largest flat faces" in out
+
+
 def test_the_modules_example_passes():
     class Example(Part):  # the module docstring's example, as written there
         def build(self):

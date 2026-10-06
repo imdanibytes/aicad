@@ -151,3 +151,24 @@ thickness and width (a block t x w x L is that stock whichever way its grain run
 cleat 200mm long, a 2x4 block 80mm long and an offcut 30mm long, turned or not, all pass. Plywood's thickness is the
 size along n1, any outline (a disc). Limits: a plywood strip narrower than it is thick reads its width as its
 thickness; a round body has no width.
+
+## Card gaps (M2e follow-up, 2026-10-06)
+
+### B3: what `section` measures
+
+The cards-arm pilot's workbench agent could not tell what `section` measures, and its angled knee brace passed.
+
+**The pass is correct.** A brace cut from a 2x4 at 45deg is a 2x4 section: `flat_axes` takes n1 from its broad faces
+(the thickness), n2 from its edges (the width), and the length along both, so its sizes are 88.9 x 38.1mm and its
+length along the edge. Checked with braces 400 and 200mm long, both ends cut toward each other (a trapezoid) or
+parallel: all pass, with the length along the long edge. In the 200mm trapezoid the two angled ends together outweigh
+the edges (about 9,550 against 8,440mm2), but they lie in two directions, so neither set alone outweighs the edges
+and n2 stays square to them. A brace cut from a 2x6 fails (139.7mm wide). No value changed.
+
+**Said in the card.** The `section` rule's text (Dimensional, Metric) now begins "the board's three sizes along its
+own axes (square to its largest flat faces, square to the next largest set, and along both)", says two of them are
+the stock's thickness and width and the third its length, so a board laid flat or on edge, turned, or with angled ends
+passes. The `board` role's doc says which axis gives which size. `aicad card timber` prints both.
+
+**The limit kept.** A short piece whose angled ends all lie in one direction and outweigh its edges (a parallelogram
+offcut shorter than about its width) would take n2 from the ends: the module docstring's limit, unchanged.

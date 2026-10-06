@@ -65,9 +65,12 @@ class Post(Part):
     depth = 32 * mm
     points = AT
     from_below = False  # the pilots drilled from the bottom face
+    upstand = False  # a 19mm upstand beside the side (the post 140mm wide): the side sits in a rebate
 
     def build(self):
-        self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
+        self.board = Extrude(Sketch.rect(140 * mm if self.upstand else 100 * mm, 60 * mm), self.t)
+        if self.upstand:
+            self.stand = Extrude(Sketch.rect(20 * mm, 60 * mm).on(self.board.end, offset=(60 * mm, 0 * mm)), 19 * mm)
         face = self.board.start if self.from_below else self.board.end
         self.leads = Holes(self.pilot_d or self.spec.pilot("softwood"), self.depth, at=self.points).through(face)
         self.port("pilots", self.leads)
@@ -204,20 +207,29 @@ def test_a_screw_through_the_far_side_fails_the_embedment():
 
 def test_a_blind_clearance_hole_fails_the_embedment():
     check = assert_fails_alone(build(joint(side_attrs={"hole_depth": 10 * mm})), "embedment")
-    assert check.measured == ("the clearance holes stop 9mm short of the holding piece: blind, the shank threads the "
-                              "carried piece")
+    assert check.measured == ("the clearance holes end 9mm before the pilots begin: a blind clearance hole or a gap "
+                              "between the pieces (the shank threads the carried piece, or the joint never closes), or "
+                              "pilots drilled from the holding piece's far face")
 
 
 def test_pilots_drilled_from_the_far_face_fail_the_embedment():
     check = assert_fails_alone(build(joint(post_attrs={"from_below": True})), "embedment")
-    assert check.measured == ("the pilots start 6mm inside the holding piece, not at its face under the clearance "
-                              "holes (drilled from the far face?)")
+    assert check.measured.startswith("the clearance holes end 6mm before the pilots begin")
 
 
 def test_a_gap_between_the_pieces_fails_the_embedment():
     # the carried piece's thickness is its own (19mm, as the conforming joint reads), never the gap with it
     check = assert_fails_alone(build(joint(gap=1 * mm)), "embedment")
-    assert check.measured.startswith("the clearance holes stop 1mm short of the holding piece")
+    assert check.measured.startswith("the clearance holes end 1mm before the pilots begin")
+
+
+def test_a_carried_piece_set_in_a_rebate_passes():
+    # the holding piece's material stands 19mm up beside the carried piece, as a notched leg's does round its beam
+    result = build(joint(post_attrs={"upstand": True}))
+    checks = rules_of(result)
+    assert list(checks) == RULES and failed(result) == [], {k: c.message for k, c in checks.items()}
+    assert checks["embedment"].measured == ("pilots 32mm deep, the screw reaching 31.8mm into the holding piece "
+                                            "(through 19mm of the carried piece)")
 
 
 def test_a_countersink_too_wide_fails_the_countersink():

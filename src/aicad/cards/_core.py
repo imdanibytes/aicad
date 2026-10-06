@@ -301,7 +301,8 @@ class Measure(Protocol):
         `n1` the normal of its largest set of parallel flat faces (their areas summed), `n2` the next set's made square
         to it, and `n1 x n2`. A board's or panel's `n1` is its thickness; its width and length lie along the other two
         (which way round depends on their faces' areas). `span` along each gives its three sizes, however it is turned
-        or its ends are cut. A body with one set of flat faces (a disc) gives `(n1,)` alone."""
+        or its ends are cut. A body with one set of flat faces (a disc) gives `(n1,)` alone. An oblique second set of
+        faces (a steeply tapered leg's sloping edges) skews `n2`, and so the width read along it."""
 
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""

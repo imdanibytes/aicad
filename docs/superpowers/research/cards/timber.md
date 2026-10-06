@@ -14,30 +14,34 @@ them (kind `standard`).
 
 | key in the card | source | where | kind | URL | read |
 |---|---|---|---|---|---|
-| `SFPA_SIZES` | Southern Forest Products Association, *Standard Sizing* | boards dressed S4S dry; dimension lumber dressed S4S | maker (an association's table of PS 20's table 3) | https://www.southernpine.com/resources/specifying-southern-pine-lumber/standard-sizing/ | 2026-10-06 (read directly) |
+| `PS20` | NIST, Voluntary Product Standard PS 20-25, *American Softwood Lumber Standard* | table 3, nominal and minimum-dressed sizes of boards, dimension and timbers (dry); 5.3.1 lengths | standard | https://www.nist.gov/system/files/documents/2024/12/11/PS%2020-25%20Final.pdf | 2026-10-06 (read with pdftotext, fix round 1) |
 | `SFPA_LENGTHS` | SFPA, *Specification Guidelines* | standard lengths 8 to 20ft in 2ft steps | maker | https://www.southernpine.com/resources/specifying-southern-pine-lumber/specification-guidelines/ | 2026-10-06 |
-| (not used: PDF unreadable) | NIST, PS 20-25 *American Softwood Lumber Standard* | table 3, nominal and minimum dressed sizes; lengths in multiples of 1 or 2ft (search excerpt) | standard | https://www.nist.gov/system/files/documents/2024/12/11/PS%2020-25%20Final.pdf | 2026-10-06 |
-| `NLGA_FB` | NLGA *Standard Grading Rules*, section 16, U.S. lumber design values (NDS supplement table 4A) | paras 900 to 910: Spruce-Pine-Fir No.1/No.2, Fb 875psi, E 1,400,000psi | maker (search excerpt of the PDF) | https://nlga.org/wp-content/uploads/2016/02/NLGA-GR-2017-Section-16-U.S.-Lumber-Design-Values-Paras.-900-910-pgs.-261-286.pdf | 2026-10-06 |
-| (corroboration of `NLGA_FB`) | STRUCTURE magazine, *Robust Lumber Specifications on Construction Documents* | a 2x4 No.2 SPF specification: Fb 875, E 1,400,000psi, G 0.42 | public | https://www.structuremag.org/article/robust-lumber-specifications-on-construction-documents/ | 2026-10-06 |
-| `SIZE_FACTOR` | Hansen Pole Buildings, *NDS Size Factor (Cf) for Lumber* | CF for Fb, 2in thick: 1.5 (2 to 4in wide), 1.3, 1.2, 1.1, 1.0 (6, 8, 10, 12in) | public | https://www.hansenpolebuildings.com/2024/02/nds-size-factor-cf-for-lumber/ | 2026-10-06 |
+| `NDS_4A` | AWC, *NDS Supplement* (2024), *Design Values for Wood Construction*, chapter 4 | table 4A, Spruce-Pine-Fir No.1/No.2: Fb 875psi, E 1,400,000psi | standard | https://awc.org/wp-content/uploads/2026/08/AWC_NDS2024-Supplement_20240719_Chapter-4-Reference-Design-Values_Website-1.pdf | 2026-10-06 (read with pdftotext, fix round 1) |
+| `NDS_CF` | the same | table 4A adjustment factors: size factor CF for Fb (2"&3" and 4" thick columns) | standard | (as above) | 2026-10-06 |
 | `POLARLOG` | Polarlog, *C24 timber: strength classes and grading* | C16: fm,k 16N/mm2, E0,mean 8kN/mm2, density 310kg/m3 | maker | https://www.polarlog.fi/en-gb/knowledge-base/c24-timber-strength-classes-grading | 2026-10-06 |
-| (corroboration) | TDUK (formerly TRADA), *C16 and C24 timber: your questions answered*; Roy Mech, *Timber* | the class number is fm,k; the same table | public | https://timberdevelopment.uk/c16-c24-timber-your-questions-answered/ | 2026-10-06 |
 | `EC5` | Roy Mech, *Timber* (EN 1995-1-1) | kmod for solid timber (table 3.1), gamma_M 1.3, kh = (150/h)^0.2 at most 1.3 | public | https://roymech.org/Related/Construction/Timber | 2026-10-06 |
-| (corroboration of `EC5`) | Structville, *Design of Timber Beams* | kmod 0.8 medium-term SC2; gamma_M 1.3 (UK NA table NA.3) | public | https://structville.com/2020/04/structural-design-of-timber-beams.html | 2026-10-06 |
-| `NAPIER` | Edinburgh Napier CWST (D. Ridley-Ellis), *EN 336 and UK customary sizes* (2016) | tolerance classes T1, T2; reference moisture 20%; customary sizes; CLS 38 x 63 to 38 x 285 | public | https://blogs.napier.ac.uk/cwst/en336-customary-sizes/ | 2026-10-06 |
+| `STRUCTVILLE` | Structville, *Design of Timber Beams* | 3, partial safety factors: permanent 1.35, variable 1.5 (UK NA to BS EN 1990 table NA.A1.2(B)), gamma_M 1.3 (UK NA to EC5 table NA.3); 5, kmod 0.8 (EC5 table 3.1) | public | https://structville.com/2020/04/structural-design-of-timber-beams.html | 2026-10-06 (fix round 2) |
 | `TIMBERLINK` | Timberlink, *strength graded kiln dried carcassing* (C24, regularised) | 47 x 75 to 47 x 300mm, 75 x 100 to 75 x 225mm; lengths 1.8 to 7.2m in 0.6m steps | maker | https://www.timberlink.co.uk/timber-sheet-materials/sawn-timber/building-carcassing-timber/strength-graded-kiln-dried-joists | 2026-10-06 |
-| (in `METRIC_SIZES`) | Jewson, *carcassing timber* | regularised finished 45 x 45 to 45 x 220mm | maker | https://www.jewson.co.uk/timber/sawn-carcassing-timber/carcassing-timber | 2026-10-06 |
+| `JEWSON` | Jewson, *carcassing timber* | regularised finished 45 x 45 to 45 x 220mm | maker | https://www.jewson.co.uk/timber/sawn-carcassing-timber/carcassing-timber | 2026-10-06 |
 | `CLS_MERCHANTS` | Timberonline (and Screwfix, MKM listings), CLS stud timber | 38 x 63, 38 x 89, 38 x 140mm | maker | https://www.timberonline.co.uk/collections/stud-wall-timber | 2026-10-06 |
-| `UK_STOCK` | the merchants above together | the EN 336 target sizes stocked | maker | (as above) | 2026-10-06 |
-| `APA` | APA, *How to Read an APA Trademark Stamp*; *Plywood* | Performance Category; the nominal 48 x 96in panel | maker | https://www.apawood.org/guides-tools-training/how-to-read-an-apa-trademark-stamp/ | 2026-10-06 |
-| `ROYOMARTIN` | RoyOMartin, plywood products | stamped categories 1/4 (0.234in), 11/32, 15/32, 19/32, 23/32 (sanded 0.703in; sheathing 0.719in) | maker | https://royomartin.com/rom_product_tags/plywood/ | 2026-10-06 |
+| `UK_STOCK` | the merchants above together | the EN 336 target sizes stocked (the metric `section` rule's source) | maker | (as above) | 2026-10-06 |
+| `PS1` | NIST, Voluntary Product Standard PS 1-22, *Structural Plywood* | table 10, thickness requirements by Performance Category; 5.4, the 1220 x 2440mm (48 x 96in) panel | standard | https://www.nist.gov/document/ps-1-22-final-clean-10-02-2023 | 2026-10-06 (read with pdftotext, fix round 1) |
+| `APA` | APA, *How to Read an APA Trademark Stamp* | Performance Category; a 3/4in panel is the 23/32 category, 1/2in 15/32 | maker | https://www.apawood.org/guides-tools-training/how-to-read-an-apa-trademark-stamp/ | 2026-10-06 |
 | `RIGA_PLY` | Latvijas Finieris, *Riga Ply* | birch thicknesses 4, 6.5, 9, 12, 15, 18, 21, 24, 27, 30mm and more; 1220/1250 x 2440/2500mm | maker | https://www.finieris.com/products/riga-ply/ | 2026-10-06 |
-| `PLY_THICKNESS` | RoyOMartin and Riga Ply together | the plywood rule's source | maker | (as above) | 2026-10-06 |
-| `MODEL_TOL` | the makers' tolerances | EN 336 T2 +/-1mm; EN 315 sanded -(0.4+0.03t)/+(0.2+0.03t)mm (Better Plywood); PS 1 sanded +/-1/64in (search excerpt) | typical | https://www.betterplywood.com/knowledge/tolerance/ | 2026-10-06 |
+| `PLY_THICKNESS` | PS 1-22 table 10 and Riga Ply together | the plywood rule's source | standard | (as above) | 2026-10-06 |
+| `MODEL_TOL` | the makers' tolerances | EN 336 T2 +/-1mm; EN 315 sanded -(0.4+0.03t)/+(0.2+0.03t)mm (Better Plywood); PS 1-22 table 10 sanded +/-1/64in | typical | https://www.betterplywood.com/knowledge/tolerance/ | 2026-10-06 |
 | `E1_SAWHORSE`, `E1_TOTE` | aicad 1e research, the sawhorse and tool tote references; AWC DCA 6 (Pittdes' summary: a beam bears on its post through a notch or cap, not side-fastened); Woodsmith, *Making Your Own Cutting Diagrams*; 30 Minute Woodshop's and Crafted Workshop's totes | conventions | typical | evals/tasks/fresh/sawhorse/reference.md ; evals/tasks/fresh/tool_tote/reference.md ; https://www.pittdes.com/post/deck-s-requirements ; https://www.woodsmith.com/article/making-your-own-cutting-diagrams/ | 2026-10-06 |
 | `STATICS` | Baker and Haynes, *Engineering Statics: Open and Interactive*, 9.2 | slipping vs. tipping | public | https://engineeringstatics.org/Chapter_09-slipping-vs--tipping.html | 2026-10-06 |
+| (corroboration of `PS20`; the first round's source) | SFPA, *Standard Sizing* | boards and dimension lumber dressed S4S, dry | maker | https://www.southernpine.com/resources/specifying-southern-pine-lumber/standard-sizing/ | 2026-10-06 |
+| (corroboration of `NDS_4A`, `NDS_CF`; the first round's sources) | NLGA *Standard Grading Rules* sec. 16; STRUCTURE magazine, *Robust Lumber Specifications*; Hansen Pole Buildings, *NDS Size Factor (Cf)* | SPF No.1/No.2 Fb 875psi, E 1.4e6psi; CF | maker / public | https://nlga.org/wp-content/uploads/2016/02/NLGA-GR-2017-Section-16-U.S.-Lumber-Design-Values-Paras.-900-910-pgs.-261-286.pdf ; https://www.structuremag.org/article/robust-lumber-specifications-on-construction-documents/ ; https://www.hansenpolebuildings.com/2024/02/nds-size-factor-cf-for-lumber/ | 2026-10-06 |
+| (corroboration of `POLARLOG`) | TDUK (formerly TRADA), *C16 and C24 timber: your questions answered* | the class number is fm,k | public | https://timberdevelopment.uk/c16-c24-timber-your-questions-answered/ | 2026-10-06 |
+| (context, not a card key) | Edinburgh Napier CWST (D. Ridley-Ellis), *EN 336 and UK customary sizes* (2016) | tolerance classes T1, T2; reference moisture 20%; customary sizes | public | https://blogs.napier.ac.uk/cwst/en336-customary-sizes/ | 2026-10-06 |
+| (corroboration of `APA`) | RoyOMartin, plywood products | stamped categories 1/4 (0.234in), 11/32, 15/32, 19/32, 23/32 (sanded 0.703in) | maker | https://royomartin.com/rom_product_tags/plywood/ | 2026-10-06 |
 
 ## Values
+
+(The first round's values below are kept as researched; where fix round 1 re-sourced them to the standards, the
+source table above and the fix round sections give the keys the module now uses.)
 
 ### Dimensional lumber (`dimensional`)
 
@@ -47,12 +51,11 @@ Dry dressed sizes, PS 20 table 3 as SFPA tables them: thickness 1 -> 3/4in, 2 ->
 24ft, merchants stock 8 to 16ft: SFPA's range is the maker's).
 
 **Design values (brief: "SPF No.2 bending from the NDS supplement").** Fb = 875psi (6.03MPa) for SPF No.1/No.2, E =
-1,400,000psi (9653MPa): **confirmed**, from the NLGA rules (the NDS supplement's table 4A values), STRUCTURE and CECalc
-agreeing; AWC's own table could not be read (free view, no form). `fb` is Fb times the size factor CF for 2in-thick
-stock (1.5 for 2x2 to 2x4, 1.3 for 2x6, 1.2 for 2x8, 1.1 for 2x10, 1.0 for 2x12; `SIZE_FACTOR`, a public summary, so
-`fb` is in `PUBLIC_ONLY`): a 2x4's fb is 9.05MPa. It is an allowable stress (ASD): normal load duration, dry service,
-a single member (the repetitive-member factor 1.15 is not applied). 1x boards are not stress-graded this way, and CF
-for 3in and 4in stock was not confirmed: their `fb` is None.
+1,400,000psi (9653MPa): **confirmed**, from NDS Supplement (2024) table 4A itself (`NDS_4A`, read in fix round 1; the
+NLGA rules, STRUCTURE and CECalc agree). `fb` is Fb times table 4A's size factor CF (`NDS_CF`): 2in and 3in thick 1.5
+(2 to 4in wide), 1.3 (6in), 1.2 (8in), 1.1 (10in), 1.0 (12in); 4in thick 1.5, 1.3, 1.3, 1.2, 1.1. A 2x4's fb is
+9.05MPa. It is an allowable stress (ASD): normal load duration, dry service, a single member (the repetitive-member
+factor 1.15 is not applied). 1x boards are not graded in table 4A: their `fb` is None.
 
 ### Metric sections (`metric`)
 
@@ -101,7 +104,8 @@ for C16, from a merchant's page, is not used: the standard is withdrawn.)
 | `cut-list` | a cut list in stock lengths (or on sheets), kerf and end trim, boards to buy | `E1_SAWHORSE` (and Woodsmith) |
 | `bearing` | a beam bears on wood, never on screws or bolts in shear alone | `E1_SAWHORSE` (and AWC DCA 6) |
 | `bracing` | a frame on legs braced in both planes | `E1_SAWHORSE` (NC residential code AM109.1.4's two directions for a freestanding deck; Fine Woodworking's sawhorse) |
-| `bending` | a beam's bending worked out against `spec.fb` | `NLGA_FB` |
+| `bending` (Dimensional) | a beam's bending by allowable stress, unfactored load, against `spec.fb` | `NDS_4A` |
+| `bending` (Metric) | a beam's bending by EC5's limit states, factored load (1.35 permanent, 1.5 imposed), against `spec.fm_d` | `STRUCTVILLE` (public: in `PUBLIC_ONLY`) |
 | `handle` | a hardwood dowel, glued and pinned, its bending worked out | `E1_TOTE` |
 | `tipping` | the side force that tips a free-standing object: weight x half the base over the push's height | `STATICS` (public: in `PUBLIC_ONLY`) |
 

@@ -82,6 +82,11 @@ EC5 = Source("Roy Mech, Timber (after EN 1995-1-1)", "kmod for solid timber (med
              "0.8), gamma_M 1.3, kh = (150/h)^0.2 at most 1.3", "public",
              url="https://roymech.org/Related/Construction/Timber",
              note="EN 1995-1-1 is sold, not read; Structville (citing the UK National Annex) gives the same factors")
+STRUCTVILLE = Source("Structville, Design of Timber Beams (to EC5 and the UK National Annexes)", "3, partial safety "
+                     "factors: permanent actions 1.35, variable 1.5 (UK NA to BS EN 1990, table NA.A1.2(B)); gamma_M "
+                     "1.3 (UK NA to EC5, table NA.3); 5, kmod 0.8 (EC5 table 3.1)", "public",
+                     url="https://structville.com/2020/04/structural-design-of-timber-beams.html",
+                     note="EN 1990 and EN 1995-1-1 are sold, not read")
 TIMBERLINK = Source("Timberlink, strength graded kiln dried carcassing (C24, regularised)", "sizes 47 x 75 to "
                     "47 x 300mm, 75 x 100 to 75 x 225mm; lengths 1.8 to 7.2m in 0.6m steps", "maker",
                     url="https://www.timberlink.co.uk/timber-sheet-materials/sawn-timber/building-carcassing-timber/"
@@ -163,6 +168,8 @@ KMOD = 0.8      # EN 1995-1-1 table 3.1, solid timber, medium-term, service clas
 GAMMA_M = 1.3   # the UK National Annex's partial factor for solid timber (`EC5`)
 KH_DEPTH = sourced(150 * mm, EC5)  # kh = (150/h)^0.2 for a depth h under this ...
 KH_MAX = 1.3    # ... at most this (`EC5`)
+GAMMA_G = 1.35  # the ULS partial factor on permanent actions (UK NA to BS EN 1990 table NA.A1.2(B), `STRUCTVILLE`)
+GAMMA_Q = 1.5   # ... on variable (imposed) actions
 METRIC_MIN = sourced(1800 * mm, TIMBERLINK)  # stock lengths from 1.8m ...
 METRIC_MAX = sourced(7200 * mm, TIMBERLINK)  # ... to 7.2m ...
 METRIC_STEP = sourced(600 * mm, TIMBERLINK)  # ... in 0.6m steps
@@ -253,6 +260,8 @@ def metric_section(m, spec):
 @rule("section", "the panel's thickness, across its largest flat faces, is the sheet's actual thickness, within "
       f"{SECTION_TOL}", source=PLY_THICKNESS, needs=("board",))
 def plywood_section(m, spec):
+    """The panel's size along its largest flat faces' normal (`Measure.flat_axes`' first): any outline, a disc too.
+    A strip narrower than it is thick has its edges as its largest faces, so it reads its width as its thickness."""
     t, tol = spec.thickness.value, spec.tolerance.value
     want = f"{spec.thickness} +/- {spec.tolerance} thick (the {spec.label} sheet's actual thickness)"
     sizes = _sizes(m)
@@ -297,10 +306,11 @@ US_BENDING = Convention("bending", "A beam's bending is worked out by allowable 
                         "width^2 / 6), and the stress against spec.fb, SPF No.2's "
                         f"{FB_SPF2} times the size factor (a 2x4's {FB_SIZED[(2, 4)]}).", NDS_4A)
 METRIC_BENDING = Convention("bending", "A beam's bending is worked out by EN 1995-1-1's limit states: the "
-                            "factored load (the UK National Annex's 1.35 x permanent plus 1.5 x imposed), the span, "
+                            f"factored load (the UK National Annex's {GAMMA_G:g} x permanent plus {GAMMA_Q:g} x "
+                            "imposed), the span, "
                             "the section modulus of the board as it stands (thickness x width^2 / 6), and the stress "
-                            f"against spec.fm_d, C16's {FM_K_C16} with kmod, kh and gamma_M (medium-term, service "
-                            "class 1 or 2); never against the unfactored load.", EC5)
+                            f"against spec.fm_d, C16's {FM_K_C16} with kmod {KMOD:g}, kh and gamma_M {GAMMA_M:g} "
+                            "(medium-term, service class 1 or 2); never against the unfactored load.", STRUCTVILLE)
 
 
 # --- the specs -----------------------------------------------------------------------------------------------------

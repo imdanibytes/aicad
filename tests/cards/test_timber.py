@@ -252,6 +252,8 @@ def test_the_rule_and_convention_text_is_the_specs_values():
     assert "unfactored load" in conventions["bending"]
     metric_bending = {c.id: c.text for c in timber.Metric.conventions}["bending"]
     assert f"C16's {timber.metric().fm_k}" in metric_bending and "factored load" in metric_bending
+    assert f"{timber.GAMMA_G:g} x permanent plus {timber.GAMMA_Q:g} x imposed" in metric_bending
+    assert {c.id: c.source for c in timber.Metric.conventions}["bending"] is timber.STRUCTVILLE
     assert "1.8 to 7.2m in 0.6m steps" in {c.id: c.text for c in timber.Metric.conventions}["cut-list"]
     assert "48 x 96mm" not in {c.id: c.text for c in timber.Plywood.conventions}["cut-list"]
 

@@ -266,7 +266,8 @@ class KernelMeasure:
         (parallel, either way round, within 1e-9 as a cosine), each group's area summed; `n1` the largest group's
         normal, `n2` the next's made square to `n1`, and `n1 x n2`: a box's three axes, a board's thickness, then (as
         its faces' areas go) its width or length, however it is turned or its ends are cut. A body with one group
-        (a disc) gives `(n1,)`; none, `not-measurable`."""
+        (a disc) gives `(n1,)`; none, `not-measurable`. An oblique second set (a steeply tapered leg's sloping
+        edges outweighing its square ones) skews `n2`, and the width read along it."""
         path = self.path(role)
         if not isinstance(self.follows.roles[role], Part):
             raise not_measurable(f"{path} is not a part, so it has no body to take flat axes of")

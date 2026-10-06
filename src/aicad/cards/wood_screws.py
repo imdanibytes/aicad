@@ -28,11 +28,11 @@ Wood Handbook (FPL-GTR-282, chapter 8).
 How the rules measure: the clearance and pilot holes' diameters are their walls' (`Measure.diameter`); pilots and
 clearance holes pair one to one, each pilot on its clearance hole's axis (`Measure.points`, compared square to the
 pilots' axis). The embedment runs along the pilots' axis (`Measure.axis`), turned to point from the carried piece into
-the holding piece, with `Measure.span`: the holding piece starts where its body does along it (its face under the
-screws); the clearance holes must run through the carried piece to that face, and the pilots start there; the pilots'
-depth is their run into the holding piece, the carried piece's thickness the clearance holes' run from where the heads
-sit (a countersink's mouth, else the holes' top: a counterbore's floor), and the screw's reach its length less the run
-from there to the holding piece. The countersinks are the cones the clearance holes open into
+the holding piece, with `Measure.span`: the holding piece's face under the screws is where the pilots enter it (so a
+piece seated in a notch, rebate or housing measures true); the clearance holes must run through the carried piece to
+that face; the pilots' depth is their run into the holding piece, the carried piece's thickness the clearance holes'
+run from where the heads sit (a countersink's mouth, else the holes' top: a counterbore's floor), and the screw's
+reach its length less the run from there to the holding piece. The countersinks are the cones the clearance holes open into
 (`Measure.countersinks`), their mouths on the seat, no wider than the head plus the allowance and a little.
 The allowance added to the clearance holes is the build's own (`[fits] clearance`, as `clearance()`).
 
@@ -246,10 +246,12 @@ def pilot_rule(m, spec):
       "less its run to the holding piece, reaches as far, its tip still inside", source=HANDBOOK_LATERAL,
       needs=("clearance_hole", "pilot_hole", "holding_piece"))
 def embedment(m, spec):
-    """Along the pilots' axis, from the carried piece into the holding piece (`_axis_of`), the holding piece starting
-    where its body does. The cause first: pilots outside the holding piece; clearance holes that stop short of it
-    (blind) or run on into it; pilots that start inside it (drilled from its far face); then too shallow a pilot, a
-    screw too short, a screw through the far face."""
+    """Along the pilots' axis, from the carried piece into the holding piece (`_axis_of`). The holding piece's face
+    under the screws is where the pilots enter it, so a carried piece set in a notch, rebate or housing (the holding
+    piece's material standing beside it) measures true. The cause first: pilots outside the holding piece; clearance
+    holes that end before the pilots begin (a blind hole, a gap between the pieces, or pilots drilled from the far
+    face) or run on past where they begin; then too shallow a pilot, a screw too short, a screw through the far
+    face."""
     need = spec.embed_min.value
     want = (f"at least {mm_text(need)} ({EMBED_DIAMETERS} x the {spec.name}'s {mm_text(spec.d.value)}) into the "
             f"holding piece, for the pilots and the {spec.length} screw, its tip inside")
@@ -257,18 +259,16 @@ def embedment(m, spec):
     if isinstance(found, str):
         return Outcome(False, found, want)
     _, top, c, p, h = found
-    face = h[0]
     if min(p[1], h[1]) - max(p[0], h[0]) <= 1e-9:
         return Outcome(False, "the pilot holes are not in the holding piece", want)
+    face = max(p[0], h[0])
     if c[1] < face - _TOUCH:
-        return Outcome(False, f"the clearance holes stop {mm_text(face - c[1])} short of the holding piece: blind, "
-                       "the shank threads the carried piece", want)
+        return Outcome(False, f"the clearance holes end {mm_text(face - c[1])} before the pilots begin: a blind "
+                       "clearance hole or a gap between the pieces (the shank threads the carried piece, or the "
+                       "joint never closes), or pilots drilled from the holding piece's far face", want)
     if c[1] > face + _TOUCH:
-        return Outcome(False, f"the clearance holes run {mm_text(c[1] - face)} on into the holding piece: the thread "
-                       "has nothing to bite there", want)
-    if p[0] > face + _TOUCH:
-        return Outcome(False, f"the pilots start {mm_text(p[0] - face)} inside the holding piece, not at its face "
-                       "under the clearance holes (drilled from the far face?)", want)
+        return Outcome(False, f"the clearance holes run {mm_text(c[1] - face)} on past where the pilots begin: the "
+                       "thread has nothing to bite there", want)
     depth = min(p[1], h[1]) - face
     reach = spec.length.value - (face - top)
     room = h[1] - face

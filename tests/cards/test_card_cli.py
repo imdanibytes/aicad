@@ -1,6 +1,7 @@
 """Finding cards (M2e Task 4): `aicad card` prints the index, `aicad card NAME` a card (its specs, their helpers,
 values with their sources, roles, rules and conventions), `--json` the same as data; the MCP resources
-`aicad://cards` and `aicad://cards/{name}` serve the same text; `aicad catalog QUERY` names the cards whose keywords match."""
+`aicad://cards` and `aicad://cards/{name}` serve the same text; `aicad catalog QUERY` names the cards whose keywords
+match."""
 import json
 
 import pytest
@@ -44,12 +45,18 @@ spec Plate(size: int = 100) -> PlateSpec
 spec Rail(length: int = 200) -> RailSpec
   The TOY rail of `length`.
   follow: self.follows(toy.Rail(...), rail=<part>)
+  helpers:
+    cut_length(kerf: float = 0.0) -> Quantity  The length to cut, `kerf` mm over the rail's.
   example toy R 200
     length = 200mm  (Toyco plate drawing, sheet 1)
   roles:
     rail  part  the rail the plates hang on
   conventions:
     deburr: the rail's cut ends are deburred  (Toyco plate drawing, sheet 1)"""
+
+
+CUT_LENGTH = {"name": "cut_length", "signature": "cut_length(kerf: float = 0.0) -> Quantity",
+              "doc": "The length to cut, `kerf` mm over the rail's."}
 
 
 @pytest.fixture
@@ -117,7 +124,7 @@ def test_aicad_card_json_is_structured(toy_only, capsys):
     assert rail == {
         "name": "Rail", "signature": "Rail(length: int = 200) -> RailSpec", "doc": "The TOY rail of `length`.",
         "follow": "self.follows(toy.Rail(...), rail=<part>)",
-        "helpers": [],
+        "helpers": [CUT_LENGTH],
         "examples": [{"spec": "toy R 200", "values": [{
             "name": "length", "value": {"value": 200.0, "unit": "mm"}, "source": "Toyco plate drawing, sheet 1",
             "kind": "maker", "typical": False, "tolerance": None}]}],
@@ -181,8 +188,28 @@ def test_a_helper_inherited_from_a_base_spec_is_listed_once_under_each_construct
     monkeypatch.setattr(toy, "EXAMPLES", (*toy.EXAMPLES, Long(900)))
     CARDS["toy"] = replace(get_card("toy"), specs=("Plate", "Rail", "Long"))  # the toy fixture restores the registry
     helpers = {s["name"]: s["helpers"] for s in card_data(get_card("toy"))["specs"]}
-    assert helpers["Rail"] == []
-    assert helpers["Long"] == [{"name": "ends", "signature": "ends() -> int", "doc": "How many ends the rail has."}]
+    assert helpers["Rail"] == [CUT_LENGTH]
+    assert helpers["Long"] == [CUT_LENGTH, {"name": "ends", "signature": "ends() -> int",
+                                            "doc": "How many ends the rail has."}]
+
+
+@pytest.mark.parametrize("doc, first", [
+    ("The holes. The rest.", "The holes."),
+    ("Pads, e.g. VESA's. The rest.", "Pads, e.g. VESA's."),
+    ("Pads, e.g. The display's own. The rest.", "Pads, e.g. The display's own."),
+    ("The side, i.e. The display's, as Fig. A shows. The rest.", "The side, i.e. The display's, as Fig. A shows."),
+    ("See fig. B of it.\n\nA second paragraph.", "See fig. B of it."),
+    ("Wrapped over\n    two lines. Then more.", "Wrapped over two lines."),
+    ("", ""),
+])
+def test_a_docstrings_first_sentence_never_ends_at_an_abbreviation(doc, first):
+    from aicad.cards._describe import _summary
+
+    def helper():
+        pass
+
+    helper.__doc__ = doc or None
+    assert _summary(helper) == first
 
 
 def test_spec_call_names_the_constructor_of_the_first_example(toy, monkeypatch):

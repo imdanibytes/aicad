@@ -28,7 +28,8 @@ from aicad.errors import _plain
 
 _SPEC_MEMBERS = frozenset({"card", "roles", "rules", "conventions", "label", "values"})  # Spec's own: no helper
 _DOTTED = re.compile(r"\b(?:[A-Za-z_]\w*\.)+(?=[A-Za-z_])")  # a type's module path, `aicad.core.units.`
-_SENTENCE_END = re.compile(r"\.(?=\s+[A-Z`(\"'])")  # a full stop before the next sentence's start
+# a full stop before the next sentence's start, never an abbreviation's ("e.g.", "i.e.", "Fig.")
+_SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<!\b[Ff]ig)\.(?=\s+[A-Z`(\"'])")
 
 
 class Helper(NamedTuple):

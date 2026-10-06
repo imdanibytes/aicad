@@ -1,7 +1,7 @@
 """`Part.follows(spec, **roles)` (M2e Task 2): the roles a part binds to a spec card are checked as they are recorded
 (`bad-follows`, at the `follows()` line) and written to the tree. Running the rules is Task 3. M2e card gaps: an
-assembly binds a direct child's `Holes` feature for a pattern role, as it binds the child's hole-pattern port (A4),
-and a port bound to a role of any `follows()` counts as used (`unused-port`, A2)."""
+assembly binds a direct child's `Holes` feature for a pattern role and its face for a face role, as it binds the
+child's ports of them (A4), and a port bound to a role of any `follows()` counts as used (`unused-port`, A2)."""
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -294,11 +294,34 @@ def test_an_assembly_binds_its_own_port():
     assert result.tree["follows"][0]["roles"]["pad"] == "rack.up"
 
 
-def test_an_assembly_may_not_bind_a_childs_face_ref():
-    err = refusal(rack("face"))
-    assert err.code == "bad-follows" and "rack.mount.base.top" in err.message and "ports (top, pattern)" in err.message
-    assert "its Holes feature for a pattern role" in err.message
-    assert err.source == f"{HERE}:{line_of('marker: assembly child face')}"
+def test_an_assembly_binds_a_childs_face_ref_for_a_face_role():
+    # M2e card gaps fix 1: the counterpart of a child's Holes for a pattern role
+    result = build(rack("face"))
+    assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
+    [f] = result.tree["follows"]
+    assert f["roles"] == {"pad": "rack.mount.base.top", "holes": "rack.mount.pattern"}
+    assert f["source"] == f"{HERE}:{line_of('marker: assembly child face')}"
+
+
+def test_an_assembly_may_not_bind_a_childs_holes_for_a_face_role():
+    class Stand(Assembly):
+        def build(self):
+            self.mount = Mount()
+            self.follows(TOY, pad=self.mount.holes, holes=self.mount.pattern)
+
+    err = refusal(Stand())
+    assert err.code == "bad-follows" and "role 'pad'" in err.message and "is a face role" in err.message
+
+
+def test_an_assembly_may_not_bind_a_grandchilds_face_ref():
+    class Hall(Assembly):
+        def build(self):
+            self.bay = Bay()
+            self.follows(TOY, pad=self.bay.mount.base.top, holes=self.bay.pattern)  # marker: grandchild face
+
+    d = only_error(Hall())
+    assert d.code == "bad-follows" and "role 'pad'" in d.message and "belongs to hall.bay.mount" in d.message
+    assert d.source == f"{HERE}:{line_of('marker: grandchild face')}"
 
 
 def test_an_assembly_may_not_bind_a_part_that_is_not_its_child():
@@ -414,16 +437,17 @@ class Patterned(Part):
 
 
 def test_an_assembly_binds_a_childs_holes_feature_for_a_pattern_role():
-    class Bench(Assembly):
+    class Workbench(Assembly):
         def build(self):
             self.mount = Mount()
             self.posts = Patterned()
-            self.follows(Toy("a"), pad=self.mount.top, holes=self.mount.holes)  # marker: child holes
+            self.follows(Toy("a"), pad=self.mount.top, holes=self.mount.holes)
             self.follows(Toy("b"), pad=self.posts.top, holes=self.posts.holes[1])
 
-    result = build(Bench())
+    result = build(Workbench())
     assert not [d for d in result.diagnostics if d.level == "error"], result.diagnostics
-    assert [f["roles"]["holes"] for f in result.tree["follows"]] == ["bench.mount.holes", "bench.posts.holes[1]"]
+    assert [f["roles"]["holes"] for f in result.tree["follows"]] == ["workbench.mount.holes",
+                                                                     "workbench.posts.holes[1]"]
 
 
 def test_an_assembly_may_not_bind_a_grandchilds_holes():
@@ -438,10 +462,11 @@ def test_an_assembly_may_not_bind_a_grandchilds_holes():
     assert d.source == f"{HERE}:{line_of('marker: grandchild holes')}"
 
 
-def test_a_childs_holes_measure_as_its_hole_pattern_port_does():
-    """The wood_screws card's rules (the seat left unbound, so no countersink) read a child's Holes bound directly
-    exactly as they read its hole-pattern port."""
-    from aicad import Extrude, Sketch, clearance, inch
+def _wood_joint(holes: str = "feature", seat: str | None = None) -> Assembly:
+    """A wood_screws joint whose assembly binds its children's things: the side (the carried piece, placed on the
+    post and turned) countersunk with the card's helpers; `holes` binds the clearance and pilot holes as the children's
+    `"feature"`s or their `"port"`s, `seat` the side's top as its face `"ref"` or its face `"port"` (None: unbound)."""
+    from aicad import Extrude, Sketch, clearance, deg, inch
     from aicad.cards import wood_screws
 
     spec = wood_screws.screw(8, 2 * inch)
@@ -451,7 +476,10 @@ def test_a_childs_holes_measure_as_its_hole_pattern_port_does():
         def build(self):
             self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), 19 * mm)
             self.holes = Holes(clearance(spec.screw), at=at).through(self.board.end)
+            self.csk = Extrude(spec.countersink_sketch().on(self.board.end).at_each(at), spec.countersink_depth(),
+                               taper=spec.countersink_taper, cut=True)
             self.port("screws", self.holes)
+            self.port("top", self.board.end)
 
     class Post(Part):
         def build(self):
@@ -460,26 +488,39 @@ def test_a_childs_holes_measure_as_its_hole_pattern_port_does():
             self.port("pilots", self.leads)
 
     class Joint(Assembly):
-        by_port = False
-
         def build(self):
-            self.post = Post()
-            self.side = Side().at(0 * mm, 0 * mm, 38 * mm)
-            if self.by_port:
-                self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
-                             holding_piece=self.post)
-            else:
-                self.follows(spec, clearance_hole=self.side.holes, pilot_hole=self.post.leads,
-                             holding_piece=self.post)
+            self.post = Post().at(0 * mm, 0 * mm, 0 * mm, turn=30 * deg)
+            self.side = Side().at(0 * mm, 0 * mm, 38 * mm, turn=30 * deg)
+            roles = (dict(clearance_hole=self.side.holes, pilot_hole=self.post.leads) if holes == "feature" else
+                     dict(clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"]))
+            if seat is not None:
+                roles["seat"] = self.side.board.end if seat == "ref" else self.side.ports["top"]
+            self.follows(spec, holding_piece=self.post, **roles)
 
-    def checks(joint):
-        result = build(joint)
-        assert result.ok, result.diagnostics
-        return {c.name.split(": ", 1)[1]: (c.passed, c.measured) for c in result.checks if c.code == "follows-rule"}
+    return Joint()
 
-    by_holes = checks(Joint())
-    assert len(by_holes) == 3 and all(passed for passed, _ in by_holes.values()), by_holes
-    assert by_holes == checks(type("Joint", (Joint,), {"by_port": True})())
+
+def wood_checks(joint) -> dict:
+    """The follows-rule checks of `joint`'s build, by rule text: `(passed, measured)`."""
+    result = build(joint)
+    assert result.ok, result.diagnostics
+    return {c.name.split(": ", 1)[1]: (c.passed, c.measured) for c in result.checks if c.code == "follows-rule"}
+
+
+def test_a_childs_holes_measure_as_its_hole_pattern_port_does():
+    """The wood_screws card's rules read a child's Holes bound directly exactly as they read its hole-pattern port."""
+    by_holes = wood_checks(_wood_joint("feature"))
+    assert by_holes and all(passed for passed, _ in by_holes.values()), by_holes
+    assert by_holes == wood_checks(_wood_joint("port"))
+
+
+def test_a_childs_face_measures_as_its_face_port_does():
+    """M2e card gaps fix 1: wood_screws' printed `seat=<face, optional>`, bound by the assembly to the placed side's
+    face, reads as the side's face port does, and the rules that read the seat run."""
+    by_ref = wood_checks(_wood_joint(seat="ref"))
+    assert by_ref and all(passed for passed, _ in by_ref.values()), by_ref
+    assert by_ref == wood_checks(_wood_joint(seat="port"))
+    assert set(by_ref) > set(wood_checks(_wood_joint()))  # the seat was measured, not skipped
 
 
 # --- M2e card gaps A2: a port bound only by follows() is used -------------------------------------------------------

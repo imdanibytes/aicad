@@ -85,6 +85,10 @@ class RailSpec(Spec):
 
     length: Sourced = sourced(200 * mm, TOY_MAKER)
 
+    def cut_length(self, kerf: float = 0.0) -> Quantity:
+        """The length to cut, `kerf` mm over the rail's."""
+        return self.length + kerf * mm
+
 
 def Rail(length: int = 200) -> RailSpec:
     """The TOY rail of `length`."""

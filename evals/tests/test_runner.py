@@ -367,10 +367,12 @@ def test_the_base_brief_allows_any_aicad_commands_output_naming_aicad_card():
     sources = text.split("## Sources\n", 1)[1].split("You may **not**", 1)[0]
     assert "- the output of any `{{aicad}}` command, for example:\n" in sources
     assert "`{{aicad}} card` (the index of the spec cards) and `{{aicad}} card NAME` (a card)" in sources
-    for named in ("`{{aicad}} --help`", "`{{aicad}} skill NAME`", "`{{aicad}} help lints`", "`{{aicad}} catalog QUERY`"):
+    for named in ("`{{aicad}} --help`", "`{{aicad}} skill NAME`", "`{{aicad}} help lints`",
+                  "`{{aicad}} catalog QUERY`"):
         assert named in sources, named
     table = text.split("## MCP resources and the CLI\n", 1)[1].split("## The project", 1)[0]
-    assert "| `aicad://cards` | `{{aicad}} card` |" in table and "| `aicad://cards/NAME` | `{{aicad}} card NAME` |" in table
+    assert "| `aicad://cards` | `{{aicad}} card` |" in table
+    assert "| `aicad://cards/NAME` | `{{aicad}} card NAME` |" in table
 
 
 # -- collect and status -----------------------------------------------------------------------------------

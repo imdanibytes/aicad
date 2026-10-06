@@ -442,6 +442,45 @@ def test_a_lead_chamfer_starts_the_thread_below_it():
     assert 7.4 < run < 7.7, check.measured
 
 
+def _runs(result) -> list[float]:
+    """Each tapped hole's threaded run (mm), as the `thread` rule measures it."""
+    from aicad.cards._geometry import xyz
+
+    m = KernelMeasure(result.built, result.profile, result.built.part.follows_records[0])
+    axis, r = m.axis("holes"), m.diameter("holes").value / 2
+    lo, hi = m.span("holes", axis)
+    return [vesa._thread_run(m, xyz(p), axis, r, D100T.thread_min.value, hi.value - lo.value)
+            for p in m.points("holes")]
+
+
+class Relieved(TappedPlate):
+    """A tapped plate whose holes' mouths are relieved: a `chamfer` on each, or a `counterbore` (6mm across) that
+    deep."""
+
+    chamfer = None
+    counterbore = None
+
+    def build(self):
+        self.plate = Extrude(self.spec.flat_outline(), self.t)
+        if self.counterbore:
+            self.bores = Holes(6 * mm, self.counterbore, at=self.spec.pattern()).through(self.plate.end)
+        self.taps = Holes(self.spec.hole, at=self.spec.pattern()).through(self.plate.end)
+        if self.chamfer:
+            self.lead = Chamfer(self.chamfer, edges_between=(self.plate.end, self.taps.wall))
+        self.follows(self.spec, pad=self.plate.end, holes=self.taps)
+
+
+@pytest.mark.parametrize("attrs, run", [
+    ({"chamfer": 1 * mm, "t": 12 * mm}, 11.1), ({"counterbore": 2 * mm, "t": 12 * mm}, 10.0),
+    ({"chamfer": 1 * mm, "t": 9.5 * mm}, 8.6), ({"chamfer": 0.75 * mm, "t": 20 * mm}, 19.35),
+])
+def test_the_thread_run_is_measured_from_below_the_mouth_relief(attrs, run):
+    # the run starts below the relief and is followed as far as it goes, not to a window fixed from the face
+    result = tapped(cls=Relieved, **attrs)
+    assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+    assert all(abs(x - run) < 0.1 for x in _runs(result)), _runs(result)
+
+
 def test_holes_in_another_part_than_the_pad_say_so():
     class Plate(Part):
         def build(self):

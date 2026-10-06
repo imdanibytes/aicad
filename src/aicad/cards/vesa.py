@@ -358,12 +358,14 @@ def _q(p) -> tuple[Quantity, Quantity, Quantity]:
     return tuple(Quantity(c, "length") for c in p)
 
 
-def _thread_run(m, centre, axis, r: float, need: float) -> float | None:
+def _thread_run(m, centre, axis, r: float, need: float, deep: float = 0.0) -> float | None:
     """How far (mm) the hole whose axis pierces its face at `centre` is threaded: the run, from where it first is
     down the hole away from that face, over which its axis is open (no floor: a blind hole's ends there) and the
-    body stands just outside its wall all round (it ends where the hole leaves the body). A lead chamfer at the mouth
-    starts the run below it. Probed every `_STEP`, its ends bisected; at most `need` plus a step is looked at. None
-    when no material stands round the hole either way along it: the hole is not in the body of the pad's part."""
+    body stands just outside its wall all round (it ends where the hole leaves the body). Mouth relief (a lead chamfer,
+    a counterbore) starts the run below it, and the run is measured from there. Probed every `_STEP`, its ends
+    bisected: the start looked for within `need` and two steps of the face, the run followed from its start until it
+    ends, at most the more of `need` and `deep` (the holes' own span along the axis) and two steps. None when no
+    material stands round the hole either way along it: the hole is not in the body of the pad's part."""
     a = axis
     side = cross(a, (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0))
     u = scale(side, 1.0 / math.sqrt(dot(side, side)))
@@ -392,6 +394,11 @@ def _thread_run(m, centre, axis, r: float, need: float) -> float | None:
     if True not in flags:
         return 0.0
     i = flags.index(True)
+    # follow the run from where it starts, past any mouth relief, until it ends: as far past its start as `need` or the
+    # holes' own span, whichever is the more, and two steps
+    while flags[-1] and samples[-1] < samples[i] + max(need, deep) + 2 * _STEP - 1e-9:
+        samples.append(len(samples) * _STEP)
+        flags.append(threaded(samples[-1], down))
     j = next((k for k in range(i, len(flags)) if not flags[k]), None)
     if j is None:
         return samples[-1] - samples[i]
@@ -419,7 +426,8 @@ def thread(m, spec):
     axis = m.axis("holes")
     r = m.diameter("holes").value / 2
     points = _holes(m)
-    runs = [_thread_run(m, p, axis, r, need) for p in points]
+    lo, hi = m.span("holes", axis)
+    runs = [_thread_run(m, p, axis, r, need, hi.value - lo.value) for p in points]
     lost = [k for k, run in enumerate(runs, start=1) if run is None]
     if lost:
         return Outcome(False, f"hole {lost[0]} at {_point_text(points[lost[0] - 1])}: no material round it in the "

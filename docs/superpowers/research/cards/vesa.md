@@ -202,8 +202,17 @@ threaded when the hole's axis is open there (no floor: a blind hole ends where i
 0.1mm outside its wall in four directions (it ends where the hole leaves the body). Probed every 0.25mm, the run's
 ends bisected to well under a micrometre. Which way is "down the hole" is the way the body stands round it over the
 whole run looked at (every other probe depth, both ways along the axis; fix round 2: the first round looked 0.25mm in
-only, and a 0.5mm lead chamfer left that empty both ways, so a correct plate read 0mm). A lead chamfer at the mouth
-starts the run below it: a 0.5mm chamfer on an 8mm plate reads about 7.6mm and fails, on a 9mm plate passes (tested).
+only, and a 0.5mm lead chamfer left that empty both ways, so a correct plate read 0mm). Mouth relief (a lead
+chamfer, a counterbore) starts the run below it, and the run is followed from its start until it ends (at most the
+more of `thread_min` and the holes' own span along the axis, past the start; fix round 3: the first window ran a fixed
+8.5mm from the face, so a run starting below relief was capped short). Tested, each hole's run: a 0.5mm chamfer on an
+8mm plate about 7.6mm (fails), on 9mm passes; a 1mm chamfer on 12mm 11.1mm, on 9.5mm 8.6mm; a 0.75mm chamfer on 20mm
+19.35mm; a 2mm-deep, 6mm counterbore on 12mm 10mm (all pass).
+
+**A limit: which way is down.** Down the hole is chosen by counting where material stands round the wall, both ways
+along the axis from the face's centre point. A hole whose face has material on both sides along its axis (drilled
+into a thin web, say, or from a face inside a pocket) reads "down" toward the side with more material, which may not
+be the side it was drilled toward.
 The shortest hole is named: "hole 1 at (-50.0, -50.0, 8.0)mm: threaded 3mm deep". A hole with no material round it
 either way (the holes in another part than the `pad`'s) says so and names the fix. The rule needs `pad` and `holes`.
 Tested: the strip under two holes fails at 4mm; a hole filled from below to leave 3mm fails at 3mm; holes drilled in

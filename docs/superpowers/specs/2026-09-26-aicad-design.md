@@ -1232,7 +1232,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **M2b Shape vocabulary** | **first**, a spike on the remaining OCCT histories of §5.2 (the tapered prism, revol, `ThruSections`, `BOPAlgo_Splitter`, `DraftAngle`) with M0's kill criterion; then `Extrude(taper=)`, `Revolve`, `Loft` (§3.4), `Split` and `Draft`, and their §5.5 causes | the rest of the vocabulary: revolves, lofts, tapers |
 | **M2c Guides and practice** | the design guides, MCP resources and prompts, and guide pointers in build replies (§6); README and every example rewritten in the M2 vocabulary; a practice re-run | evidence the vocabulary expresses conventional designs |
 | **M2d The AI-facing surface** | `docs/superpowers/specs/2026-10-01-aicad-m2d-ai-facing-surface-design.md`: cross-part booleans (`Cut`, `Tool`, `meeting`) and a transparent `aicad.kits.wood`; `load=` on ports with measurable lints; eight human-competency skills served over MCP and as a plugin; `aicad compare`; a friction sweep; a proof loop and a twelve-part re-run | closes the gaps M2c's practice re-run left: the structure and orientation an agent gets wrong with a correct language |
-| **M2e Spec cards** | `docs/superpowers/specs/2026-10-05-aicad-m2e-spec-cards-design.md`: cards of sourced values, helpers, measurable rules and convention Check items for common standards (VESA, NEMA WD 6, ISO 1222, Arca, cells and contacts, wood screws, timber, NEMA motors, Gridfinity); `follows()`, which binds a part's or assembly's features to a card so the build checks its rules; `aicad card`; measured on a new held-out set against a fresh baseline | the standards' numbers and conventions 1e found missing, checked on every build |
+| **M2e Spec cards** | `docs/superpowers/specs/2026-10-05-aicad-m2e-spec-cards-design.md`: cards of sourced values, helpers, measurable rules and convention Check items for common standards (VESA, NEMA WD 6, ISO 1222, Arca, cells and contacts, wood screws, timber, NEMA motors, Gridfinity); `follows()`, which binds a part's or assembly's features to a card so the build checks its rules; `aicad card`; measured on a new held-out set against a fresh baseline | the standards' numbers and conventions 1e found missing, checked on every build. **Done** (2026-10-06; "Milestone M2e: done", below) |
 | **M2f The findings' lints and skills** | `evals/findings/2026-10-05/FINDINGS.md`, "Suggested next round" items 1 and 2: the cross-task lints (load-unstated for carried parts, a load lying in its face, the load-across-layers false positive, edge breaks, wall thickness, never-failing checks) and the skill text (loads template, intake, options include the convention, mating parts as context, tool list, PETG snaps); to be designed | the checks and prompts that catch the convention misses cards cannot |
 
 **M2a success criteria:**
@@ -1403,6 +1403,59 @@ What the runs found is `evals/findings/2026-10-05/FINDINGS.md`: half the must-ha
 - **M2f, the findings' lints and skills** (to be designed): the cross-task lints and the skill changes of FINDINGS' "Suggested next round". Friction 146 to 150, 153, 155 and 157 point there, each with its FINDINGS opportunity.
 - **Later:** a wider catalog of bought parts' datasheet values beyond the cards (friction 151's catalog half, 152), a height-to-foot lint (156), the Agent SDK adapter and scheduled eval runs (1e spec "Out of scope"), evals without skills (above).
 - **The roadmap:** every milestone ships its eval task in 1e's harness (`evals/README.md`, "The 1e record, and a later milestone's runs"); M3a compares with `report --against 2026-10-04-baseline`, its bar `evals/bars/m3a.json`.
+
+**Milestone M2e: done** (2026-10-06, branch `m2e`; spec `docs/superpowers/specs/2026-10-05-aicad-m2e-spec-cards-design.md`, its "Outcome"). Nine spec cards are in `aicad.cards`: vesa, nema_wd6, iso_1222, arca, cells (with Keystone contacts), wood_screws, timber, nema_motor and gridfinity. Each holds sourced values, helpers, measurable rules and convention Check items, with a research note per card in `docs/superpowers/research/cards/`. `follows()` binds a part's or an assembly's features to a spec, and the build runs its rules as `follows-rule` checks citing their sources. Cards are found through:
+- `aicad card` and `aicad://cards`;
+- the catalog;
+- the `card-available` hint;
+- `working-to-a-standard`.
+
+The criteria (M2e spec §7):
+1. The machinery works: met.
+2. Every value is sourced: met.
+3. The new held-out set: met. `evals/tasks/m2e`, leak-checked.
+4. The fresh baseline and arm: reduced to a four-session cards-arm pilot at the user's request. There is no adoption decision. The pilot's follow rate was 4 of 4 and no rule failed at the end (`evals/runs/2026-10-06-cards/PILOT-NOTES.md`).
+5. No regression: met.
+
+**The pilot found card gaps, fixed before the close:**
+- `aicad card` lists each spec's helpers;
+- an assembly binds a child's face or `Holes`;
+- ports read only by `follows()` count as used;
+- the brief names `aicad card`;
+- the wood_screws countersink angle, its hole helpers and metric heads;
+- gridfinity padded baseplates;
+- VESA tapped sides for adapters (`MIS_D_TAPPED`, `MIS_E_TAPPED`), with per-hole thread depth.
+
+**The final review's fixes:**
+- unknown roles in a card fail as `bad-card`;
+- vesa reads `[fits] clearance`;
+- vesa holes must open on the pad;
+- stock sizes and "wall plate" are weak keywords;
+- gridfinity's height rule proves the stacking lip;
+- the helpers shared across cards live in `_core` and `_geometry`.
+
+**Milestone M2e carry-overs:**
+- **The scored comparison** (M2e spec §7.4), when wanted. The harness is ready: run a baseline at master `8e312da` and the `cards` arm on `evals/tasks/m2e`, then `report --against`. The carded tasks now measure the cards after the pilot's fixes (`evals/tasks/m2e/README.md`, "What touched the set").
+- **The user's policy call:** an ISO distributor's free sample (iTeh: ISO 1222, ISO 15065) is cited as `standard`.
+- **Left and recorded:**
+  - vesa:
+    - `max_mass` prints in grams, because aicad has no kg;
+    - FDMI was unread (registration form), so its values are `public`;
+    - a hole with material on both sides of its face;
+    - a relief deeper than 8.5mm reads as no thread.
+  - nema_wd6:
+    - `opening` passes turns under about 4°;
+    - square faces' axes are arbitrary.
+  - arca: the width band's lower bound is necessary-only by design.
+  - cells: the AAA least length is corroborated by a sheet hosted by a retailer.
+  - wood_screws:
+    - pilots drilled from the far face get a general message;
+    - a wood screw into an unmodelled wall can't follow the card (`holding_piece` is required), which goes to M2f.
+  - gridfinity: two message refinements.
+  - Dimensionless factors (EC5 kmod and gamma_M, 7D) are plain constants, because the units have no ratio quantity.
+  - Machinery: a misshapen `follows()` call reads as `user-code-error`; a failed build's partial tree lacks `follows`; `points` needs its drilled face to survive.
+- **Friction** 151 is partly resolved (see the log) and 154 moves to M2f.
+- **The direction set by the user** (2026-10-06): an agent designs a planetary gearbox without getting stuck. That is roadmap slice G1, Gears I.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

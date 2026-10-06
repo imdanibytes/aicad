@@ -1,6 +1,6 @@
 # M2e: spec cards and `follows()` — design
 
-Status: approved (2026-10-05, branch `m2e`). This replaces the full brainstorm with the discussion the user and Claude had on 2026-10-05 after 1e's findings. The user proposed the cards ("those compact computer cards from before the internet … a bunch of tables for different specs") and the declaration ("some imperative way of saying this feature should follow this spec, so the aicad software can ensure it does based on the cards"). The decisions below are Claude's. The user approved them, with the three questions settled as "Settled with the user" records (2026-10-05).
+Status: **done** (2026-10-06, branch `m2e`), with criterion 4 reduced to a pilot at the user's request (see "Outcome" at the end). Approved 2026-10-05. This replaces the full brainstorm with the discussion the user and Claude had on 2026-10-05 after 1e's findings. The user proposed the cards ("those compact computer cards from before the internet … a bunch of tables for different specs") and the declaration ("some imperative way of saying this feature should follow this spec, so the aicad software can ensure it does based on the cards"). The decisions below are Claude's. The user approved them, with the three questions settled as "Settled with the user" records (2026-10-05).
 
 ## Why
 
@@ -185,3 +185,30 @@ M2e is measured with 1e's harness, on a new held-out set.
 7. **M2e is cards and `follows()` only.** The lints and skill text of FINDINGS' next round are M2f (settled with the user, 2026-10-05). The cards are a large, self-contained design, and measuring them alone shows what they buy.
 8. **The first cards are section 5's full list** (settled with the user, 2026-10-05): `vesa`, `nema_wd6`, `iso_1222`, `arca`, `cells` with catalog contacts, `wood_screws`, `timber`, and `nema_motor` and `gridfinity` moved from `working-to-a-standard`'s tables.
 9. **`follows()` works on assemblies too,** for rules across parts, such as the VESA screw reach and the battery bay length from contact to contact (settled with the user, 2026-10-05).
+
+## Outcome
+
+*(M2e close-out, 2026-10-06.)* Each success criterion of section 7, with its evidence:
+
+1. **The machinery works: met.**
+   - `follows()` binds and refuses as section 2 says. An assembly may also bind a direct child's face or `Holes`; this is recorded in the main spec §3.2.
+   - Rules run as `follows-rule` checks citing their sources, through `KernelMeasure`.
+   - `aicad card` (with each spec's helpers), the MCP resources, `cards` in the reply, `card-available` and the skill routing are tested in `tests/cards/`.
+   - Every rule of every card has a passing model and a failing model, many of them turned in an assembly.
+2. **Every card value has a source: met.** The `tests/test_cards_sources.py` meta-test checks it. `public` is used only where the research note records that no `standard` or `maker` source was open. One policy call is left to the user: free samples from an ISO distributor (iTeh, for ISO 1222 and ISO 15065) are cited as `standard`.
+3. **The new held-out set: met.** `evals/tasks/m2e/` holds six tasks:
+   - four carded: `vesa_adapter`, `stepper_mount`, `gridfinity_baseplate` and `workbench`;
+   - two uncarded: `bike_light_mount` and `cable_chain`.
+
+   Agents fenced from the cards wrote them, and the set passed the leak check (`LEAK-CHECK.md`). Two first choices were replaced as near copies, a Gridfinity bin (a dev task) and a step stool (a held-out task), and the stepper task's words were corrected.
+4. **The fresh baseline and the arm: not met as specified.** The user chose the minimum: one cards-arm attempt on each carded task, with no baseline and no scoring (`evals/runs/2026-10-06-cards/`, `PILOT-NOTES.md`). So there is no adoption decision.
+   - **Follow rate:** 4 of 4 sessions followed every card that applied.
+   - **Rules at the end:** no card rule was failing in any session.
+   - **Fix rate:** 4 of 4 rule failures seen were fixed, all in one session.
+   - **Discovery:** agents found the cards through the skills and the catalog, not the `card-available` hint.
+
+   The pilot found card gaps. The user had them fixed (card gaps A and B), and the m2e set's fence records that its carded tasks now measure the cards after that tuning. The harness for a scored comparison is built: the `cards` arm, the card measures, and `report --against` with the §7.4 lines.
+5. **No regression: met.** The full suite passed at each task's end, and at the close.
+
+The minors left are listed in the main spec's "Milestone M2e: done".
+

@@ -81,10 +81,12 @@ More in `resources/sounds-like.md`.
 
 Stud positions, the screws' and anchors' ratings, bracket spacing along a
 shelf and creep are not modelled: state them in the docstring and a
-`check()`. There is no wood screw, plasterboard anchor or lid stay in the
-catalog yet (M7a): name the one you mean in the docstring, and size its hole
-from a custom `Bolt(...)` with the maker's numbers (`aicad catalog M4`
-shows the constructor), never a bare number. The lints read the loads you state; a port without `load=` is not
+`check()`. Wood screws (#6 to #12) are in the catalog (`WOOD_8`, `aicad
+catalog wood screw`) and the `wood_screws` card sizes their holes; there is no
+plasterboard anchor or lid stay in the catalog yet (M7a): name the one you
+mean in the docstring, and size its hole from a custom `Bolt(...)` with the
+maker's numbers (`aicad catalog M4` shows the constructor), never a bare
+number. The lints read the loads you state; a port without `load=` is not
 checked, and a load on a face nothing bears on (a cleat's wall-side face
 loaded "down") is `load-unsupported`. A load is read in its part's own
 axes: a bracket mounted upside down in an assembly is not re-checked

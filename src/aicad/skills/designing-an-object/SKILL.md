@@ -80,7 +80,7 @@ names one; otherwise read it by name).
    `gap()` or `aicad measure` where aicad can measure it. A trivially true
    `check("...", True)` proves nothing: bought-in hardware (hinges, a lid
    stay, anchors, screws) is named in the docstring's bill of materials,
-   not checked. A fastener the catalog lacks (a wood screw, a bed bolt) is
+   not checked. A fastener the catalog lacks (a bed bolt, an anchor) is
    still modelled as its holes, as well as named: size them from a custom
    `Bolt(..., clearances=...)` and `clearance()` of it, or `fit(d,
    "clearance")`, so the joint has its holes. The build's reply ends with

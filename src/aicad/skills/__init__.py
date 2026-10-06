@@ -406,7 +406,7 @@ def _check_match_values(folder: Path, match: Match) -> None:
     never matches, so each `lints` value must be a registered lint
     (`aicad.lints.LINTS`) or a hint (`HINTS`) and each `hardware` value a
     hardware kind or item name of the catalog (`bolt`, `M3`)."""
-    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert  # pure, as this module
+    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew  # pure, as this module
     from aicad.catalog.data import ITEMS
     from aicad.lints import LINTS
 
@@ -414,7 +414,8 @@ def _check_match_values(folder: Path, match: Match) -> None:
     if unknown:
         raise SkillError(f"{MATCH_FILE} [match] lints names {', '.join(unknown)}, not a lint (lints: "
                          f"{', '.join([*LINTS, *HINTS])})", path=str(folder))
-    kinds = list(dict.fromkeys([cls.kind for cls in (Bolt, Insert, Bearing, Connector, Contact)] + [i.kind for i in ITEMS]))
+    kinds = list(dict.fromkeys([cls.kind for cls in (Bolt, Insert, Bearing, Connector, Contact, WoodScrew)]
+                               + [i.kind for i in ITEMS]))
     names = [item.name for item in ITEMS]
     unknown = [h for h in match.hardware if h not in kinds and h not in names]
     if unknown:

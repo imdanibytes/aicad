@@ -1,0 +1,367 @@
+"""The `wood_screws` card (M2e Task 9): #6 to #12 wood screws through a carried piece into a holding piece. A joint made
+with the card's helpers passes every rule; a joint that breaks one rule fails that rule alone, citing its source; the
+helpers give the research note's values (docs/superpowers/research/cards/wood_screws.md); `aicad card wood_screws`
+shows them."""
+import json
+import math
+
+import pytest
+
+from aicad import Assembly, Extrude, Holes, Part, Sketch, build, clearance, deg, inch, mm
+from aicad.cards import CardError, find_cards, get_card, spec_call, wood_screws
+from aicad.catalog import WOOD_6, WOOD_8, WOOD_8_PAN, WOOD_10, WOOD_12, WoodScrew
+from aicad.cli import main
+from aicad.core.units import Quantity
+from aicad.profile import Profile
+from tests.cards._helpers import assert_fails_alone, failed, rules_of
+
+SPEC = wood_screws.screw(8, 2 * inch)
+PAN = wood_screws.screw(8, 2 * inch, "pan")
+RULES = ["clearance", "pilot", "embedment", "countersink"]
+AT = [(-30 * mm, 0 * mm), (30 * mm, 0 * mm)]
+
+
+class Side(Part):
+    """The carried piece: 100 x 60mm, `t` thick (z 0..t), the clearance holes through it from its top (`hole_d`,
+    default `clearance(spec.screw)`), countersunk from the top with the card's helpers (`seat`: "cone", "none", or
+    `taper`, a cone of another angle)."""
+
+    spec = SPEC
+    t = 19 * mm
+    hole_d = None
+    seat = "cone"
+    taper = None
+
+    def build(self):
+        s = self.spec
+        self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
+        self.holes = Holes(self.hole_d or clearance(s.screw), at=AT).through(self.board.end)
+        if self.seat == "cone":
+            if self.taper is None:  # the card's helpers
+                mouth, depth, taper = s.countersink_sketch(), s.countersink_depth(), s.countersink_taper
+            else:  # a cone of another angle, as wide at the top
+                mouth, taper = Sketch.circle((s.head_d + 0.3 * mm) / 2), self.taper
+                depth = (s.head_d + 0.3 * mm - s.d) / 2 / math.tan(math.radians(taper.value))
+            self.csk = Extrude(mouth.on(self.board.end).at_each(AT), depth, taper=taper, cut=True)
+        self.port("top", self.board.end)
+        self.port("screws", self.holes)
+
+
+class Post(Part):
+    """The holding piece: 100 x 60mm, `t` thick (z 0..t), the pilots `pilot_d` (default the softwood's) `depth` deep
+    from its top at `points`."""
+
+    spec = SPEC
+    t = 38 * mm
+    pilot_d = None
+    depth = 32 * mm
+    points = AT
+
+    def build(self):
+        self.board = Extrude(Sketch.rect(100 * mm, 60 * mm), self.t)
+        self.leads = Holes(self.pilot_d or self.spec.pilot("softwood"), self.depth, at=self.points).through(
+            self.board.end)
+        self.port("pilots", self.leads)
+
+
+class Joint(Assembly):
+    """The side screwed down onto the post's top; the assembly follows the spec (`spec`, made for the side's and
+    the post's attributes `side_attrs` and `post_attrs`), the seat bound unless `bind_seat` is False."""
+
+    spec = SPEC
+    side_attrs = {}
+    post_attrs = {}
+    bind_seat = True
+    turn = 0 * deg
+
+    def build(self):
+        spec = self.spec
+        post = type("Post", (Post,), {"spec": spec, **self.post_attrs})()
+        side = type("Side", (Side,), {"spec": spec, **self.side_attrs})()
+        self.post = post.at(0 * mm, 0 * mm, 0 * mm, turn=self.turn)
+        self.side = side.at(0 * mm, 0 * mm, post.t, turn=self.turn)
+        roles = dict(clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
+                     holding_piece=self.post)
+        if self.bind_seat:
+            roles["seat"] = self.side.ports["top"]
+        self.follows(spec, **roles)
+
+
+def joint(**attrs) -> Joint:
+    return type("Joint", (Joint,), attrs)()
+
+
+# --- joints that follow the card ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("spec", [SPEC, PAN, wood_screws.screw(4 * mm, 50 * mm)], ids=str)
+def test_a_joint_made_with_the_helpers_passes_every_rule(spec):
+    result = build(joint(spec=spec, side_attrs={"seat": "cone" if spec.head == "countersunk" else "none"}))
+    checks = rules_of(result)
+    assert list(checks) == RULES
+    assert all(c.passed for c in checks.values()), {k: c.message for k, c in checks.items()}
+    assert result.ok
+    assert checks["embedment"].measured.startswith("pilots 32mm deep, the screw reaching")
+
+
+def test_the_measured_values_of_the_conforming_joint():
+    checks = rules_of(build(joint()))
+    assert checks["clearance"].measured == "4.67mm"  # 11/64in plus the 0.3mm allowance
+    assert checks["pilot"].measured == "2.78mm across"  # 7/64in
+    assert checks["embedment"].measured == ("pilots 32mm deep, the screw reaching 31.8mm into the holding piece "
+                                            "(through 19mm of the carried piece)")
+    assert checks["countersink"].measured == "82deg, 8.73mm across; 82deg, 8.73mm across"
+
+
+def test_a_joint_turned_in_an_assembly_passes():
+    result = build(joint(turn=35 * deg))
+    assert list(rules_of(result)) == RULES and failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
+
+
+def test_the_hardwood_pilot_and_a_moderately_larger_allowance_pass():
+    assert failed(build(joint(post_attrs={"pilot_d": SPEC.pilot("hardwood")}))) == []
+    profile = Profile(fits={"clearance": 0.5 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+    result = build(joint(side_attrs={"hole_d": clearance(WOOD_8, profile=profile)}), profile)
+    assert failed(result) == []
+
+
+def test_without_a_seat_the_countersink_is_skipped():
+    result = build(joint(bind_seat=False))
+    assert list(rules_of(result)) == RULES[:3] and failed(result) == []
+
+
+class Example(Assembly):  # the module docstring's example, as written there
+    def build(self):
+        spec = wood_screws.screw(8, 2 * inch)
+        self.post = Post()                                # 38mm, holds the points: pilots 32mm deep
+        self.side = Side().at(0 * mm, 0 * mm, 38 * mm)    # 19mm on it: clearance holes, countersunk
+        self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],
+                     holding_piece=self.post, seat=self.side.ports["top"])
+
+
+def test_the_modules_example_passes():
+    assert ('self.follows(spec, clearance_hole=self.side.ports["screws"], pilot_hole=self.post.ports["pilots"],'
+            in wood_screws.__doc__)
+    result = build(Example())
+    assert list(rules_of(result)) == RULES and failed(result) == [] and result.ok
+
+
+# --- each rule broken alone ------------------------------------------------------------------------------------------
+
+
+def test_a_clearance_hole_too_wide_fails_the_clearance():
+    check = assert_fails_alone(build(joint(side_attrs={"hole_d": 6 * mm})), "clearance")
+    assert check.measured == "6mm"
+    assert check.expected == "4.37mm to 5.06mm (the #8's 4.37mm shank hole, 0.3mm allowance)"
+
+
+def test_a_clearance_hole_under_the_screw_says_the_thread_bites():
+    check = assert_fails_alone(build(joint(spec=PAN, side_attrs={"hole_d": 3.5 * mm, "seat": "none"})), "clearance")
+    assert check.measured == ("3.5mm: under the screw's 4.17mm, the thread bites the carried piece and the joint "
+                              "never pulls tight")
+
+
+@pytest.mark.parametrize("post, measured", [
+    ({"pilot_d": 4 * mm}, "4mm across: over the thread's 2.84mm root, the thread barely bites"),
+    ({"pilot_d": 2 * mm}, "2mm across"),
+    ({"points": [(-30 * mm, 1 * mm), (30 * mm, 0 * mm)]}, "2.78mm across, but pilot 1 is 1mm off the nearest clearance "
+                                                      "hole's axis: the screw cannot pass both"),
+])
+def test_a_pilot_of_the_wrong_size_or_place_fails_the_pilot(post, measured):
+    check = assert_fails_alone(build(joint(post_attrs=post)), "pilot")
+    assert check.measured == measured
+
+
+def test_a_shallow_pilot_fails_the_embedment():
+    check = assert_fails_alone(build(joint(post_attrs={"depth": 20 * mm})), "embedment")
+    assert check.measured == ("pilots 20mm deep, the screw reaching 31.8mm into the holding piece (through 19mm of the "
+                              "carried piece): the pilots stop short")
+    assert check.expected == ("at least 29.16mm (7 x the #8's 4.17mm) into the holding piece, for the pilots and the "
+                              "50.8mm screw, its tip inside")
+
+
+def test_a_screw_too_short_fails_the_embedment():
+    check = assert_fails_alone(build(joint(spec=wood_screws.screw(8, 1.25 * inch))), "embedment")
+    assert check.measured.endswith(": the screw is too short, at least 48.16mm long")
+
+
+def test_a_screw_through_the_far_side_fails_the_embedment():
+    check = assert_fails_alone(build(joint(spec=wood_screws.screw(8, 2.5 * inch))), "embedment")
+    assert check.measured.endswith(": its tip comes 6.5mm out of the holding piece's far side (38mm deep there)")
+
+
+def test_pilots_outside_the_holding_piece_fail_the_embedment():
+    class Wrong(Joint):
+        def build(self):
+            super().build()
+
+        def follows(self, spec, **roles):  # the holding piece bound to the side, which the pilots are not in
+            return super().follows(spec, **{**roles, "holding_piece": self.side})
+
+    check = assert_fails_alone(build(Wrong()), "embedment")
+    assert check.measured == "the pilot holes are not in the holding piece"
+
+
+@pytest.mark.parametrize("side, measured", [
+    ({"seat": "none"}, "hole 1 has no cone: the head stands proud of the seat"),
+    ({"taper": 50 * deg}, "hole 1: a 100deg cone (cut it with spec.countersink_taper)"),
+])
+def test_a_missing_or_wrong_countersink_fails_the_countersink(side, measured):
+    check = assert_fails_alone(build(joint(side_attrs=side)), "countersink")
+    assert check.measured == measured
+
+
+def test_a_metric_90deg_countersink_passes():
+    assert failed(build(joint(side_attrs={"taper": 45 * deg}))) == []
+
+
+def test_a_pan_head_in_a_countersink_fails_the_countersink():
+    check = assert_fails_alone(build(joint(spec=PAN, side_attrs={"taper": 41 * deg})), "countersink")
+    assert check.measured == "hole 1 is countersunk: the pan head bears on the cone's edge alone"
+
+
+# --- the helpers give the research note's values ------------------------------------------------------------------
+
+
+def test_the_values():
+    expect = {  # gauge: d, root, flat head, pan head, shank hole, pilots (in)
+        6: (0.138, 0.092, 0.279, 0.270, 9 / 64, 3 / 32, 7 / 64),
+        8: (0.164, 0.112, 0.332, 0.322, 11 / 64, 7 / 64, 1 / 8),
+        10: (0.190, 0.130, 0.385, 0.373, 3 / 16, 1 / 8, 9 / 64),
+        12: (0.216, 0.148, 0.438, 0.425, 7 / 32, 9 / 64, 5 / 32),
+    }
+    for gauge, (d, root, flat, pan, shank, soft, hard) in expect.items():
+        spec, pan_spec = wood_screws.screw(gauge, 3 * inch), wood_screws.screw(gauge, 3 * inch, "pan")
+        assert (spec.d, spec.root_d, spec.head_d, pan_spec.head_d) == (d * inch, root * inch, flat * inch, pan * inch)
+        assert (spec.shank, spec.pilot("softwood"), spec.pilot("hardwood")) == (shank * inch, soft * inch, hard * inch)
+        assert spec.embed_min.value == pytest.approx(7 * d * 25.4)
+        assert spec.head_angle == 82 * deg and spec.metric_angle == 90 * deg and pan_spec.head_angle is None
+        assert spec.iso == {6: "ST3.5", 8: "ST4.2", 10: "ST4.8", 12: "ST5.5"}[gauge]
+    assert SPEC.clear_margin == inch / 64 and SPEC.withdrawal_coef == Quantity(108.25, "stress")
+
+
+def test_the_helpers():
+    assert SPEC.screw is WOOD_8 and PAN.screw is WOOD_8_PAN
+    assert SPEC.min_length(19 * mm).value == pytest.approx(19 + 7 * 0.164 * 25.4)  # a #8 about 48mm through 19mm
+    assert SPEC.countersink_taper == 41 * deg
+    p = SPEC.withdrawal(0.42)  # SPF: 108.25 x 0.42^2 x 4.1656 x 29.159mm
+    assert p.dim == "force" and p.value == pytest.approx(108.25 * 0.42 ** 2 * 0.164 * 25.4 * 7 * 0.164 * 25.4, rel=1e-6)
+    assert SPEC.withdrawal(0.42, 20 * mm).value == pytest.approx(108.25 * 0.1764 * 4.1656 * 20, rel=1e-6)
+    with pytest.raises(CardError):
+        SPEC.pilot("oak")
+    with pytest.raises(CardError):
+        SPEC.withdrawal(42)
+    with pytest.raises(CardError, match="a pan head takes no countersink"):
+        PAN.countersink_depth()
+
+
+@pytest.mark.parametrize("size, gauge", [(4 * mm, 8), (4.2 * mm, 8), (3.5 * mm, 6), (4.8 * mm, 10), (5.5 * mm, 12),
+                                         (8.0, 8)])
+def test_a_screw_by_its_diameter_is_its_gauges(size, gauge):
+    spec = wood_screws.screw(size, 40 * mm)
+    assert spec.gauge == gauge and spec.d == wood_screws.screw(gauge, 40 * mm).d
+
+
+@pytest.mark.parametrize("args", [(7,), (4.5 * mm,), ("#8",), (True,), (8, 40), (8, 0 * mm), (8, 40 * mm, "round")])
+def test_a_screw_the_card_lacks_is_refused(args):
+    with pytest.raises(CardError) as info:
+        wood_screws.screw(*args)
+    assert info.value.code == "unknown-spec"
+
+
+def test_the_catalog_wood_screws(capsys):
+    import aicad
+    from aicad.catalog import lookup
+
+    assert all(isinstance(s, WoodScrew) and s.kind == "wood_screw" for s in (WOOD_6, WOOD_8, WOOD_10, WOOD_12))
+    assert aicad.WOOD_8 is WOOD_8 and aicad.WoodScrew is WoodScrew
+    assert clearance(WOOD_8) == 11 / 64 * inch + Profile().fits["clearance"]
+    assert [s.name for s in lookup("#8 wood screw")] == ["WOOD_8", "WOOD_8_PAN"]
+    assert [s.name for s in lookup("8 pan")] == ["WOOD_8_PAN"] and len(lookup("wood screw")) == 8
+    assert all(s.kind == "bolt" for s in lookup("nut")) and all(s.kind == "bolt" for s in lookup("bolt"))
+    assert main(["catalog", "#8 wood screw"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("wood_screw WOOD_8  gauge=8 head=countersunk d=4.1656mm root_d=2.8448mm")
+    assert any(line.startswith('your own: WoodScrew(name="MY_4MM"') for line in out)
+    assert main(["catalog", "wood screw"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "cards: wood_screws (aicad card wood_screws)"
+    assert main(["catalog", "WOOD_12_PAN", "--json"]) == 0
+    [item] = json.loads(capsys.readouterr().out)["items"]
+    assert item["head"] == "pan" and "head_angle" not in item and item["clearance"]["normal"]["unit"] == "mm"
+
+
+@pytest.mark.parametrize("args, message", [
+    (dict(head="round"), "head must be one of countersunk, pan"),
+    (dict(head_angle=None), "a countersunk head gives head_angle"),
+    (dict(root_d=5 * mm), "root_d (5mm) must be less than d"),
+    (dict(pilot_softwood=3 * mm), "pilot_softwood is over pilot_hardwood"),
+    (dict(clearances={"snug": 4 * mm}), "clearances= takes a dict of fits"),
+])
+def test_a_wood_screw_of_your_own_is_checked(args, message):
+    from aicad.catalog import CatalogError
+
+    given = dict(name="MY_4MM", gauge=8, d=4 * mm, root_d=2.6 * mm, head="countersunk", head_d=8 * mm,
+                 head_h=2.8 * mm, head_angle=90 * deg, pilot_softwood=2 * mm, pilot_hardwood=2.5 * mm,
+                 clearances={"normal": 4.5 * mm}, source="the maker's drawing")
+    WoodScrew(**given)
+    with pytest.raises(CatalogError, match=message.replace("(", r"\(").replace(")", r"\)")):
+        WoodScrew(**{**given, **args})
+
+
+def test_the_rule_and_convention_text_is_the_specs_values():
+    text = {r.id: r.text for r in wood_screws.Screw.rules}
+    assert f"plus the project's clearance allowance and {SPEC.clear_margin}" in text["clearance"]
+    assert f"a cone of {SPEC.head_angle} (a US flat head's) or {SPEC.metric_angle}" in text["countersink"]
+    assert f"at least {wood_screws.EMBED_DIAMETERS} shank diameters" in text["embedment"]
+    conventions = {c.id: c.text for c in wood_screws.Screw.conventions}
+    assert f"{SPEC.withdrawal_coef.value:g}G^2 D L newtons" in conventions["named"]
+
+
+# --- discovery -----------------------------------------------------------------------------------------------------
+
+
+def test_aicad_card_wood_screws_shows_the_specs_values_rules_and_conventions(capsys):
+    assert main(["card", "wood_screws"]) == 0
+    out = capsys.readouterr().out
+    assert ("  follow: self.follows(wood_screws.screw(...), clearance_hole=<pattern>, pilot_hole=<pattern>, "
+            "holding_piece=<part>, seat=<face, optional>)") in out.splitlines()
+    assert "  example wood_screws #8 x 50.8mm countersunk" not in out  # the examples are 1.25in
+    assert "  example wood_screws #8 x 31.75mm countersunk" in out.splitlines()
+    assert "    embed_min = 29.1592mm  (USDA Forest Products Laboratory, Wood Handbook" in out
+    for item in RULES + ["flush", "pilot-ends", "end-grain", "named"]:
+        assert f"    {item}: " in out, item
+    assert main(["card", "wood_screws", "--json"]) == 0
+    card = json.loads(capsys.readouterr().out)["card"]
+    assert [r["id"] for r in card["specs"][0]["rules"]] == RULES
+
+
+def test_the_card_is_found_by_its_keywords(capsys):
+    for query in ("wood screw", "#8 screw", "pilot hole", "ASME B18.6.1"):
+        assert get_card("wood_screws") in find_cards(query), query
+    assert spec_call(get_card("wood_screws")) == "wood_screws.screw(...)"
+    assert "pilot hole" in wood_screws.WEAK_KEYWORDS
+
+
+PART = '''"""A shelf held up with #8 wood screws."""
+from aicad import Box, Part, mm
+
+
+class Shelf(Part):
+    def build(self):
+        self.board = Box(400 * mm, 200 * mm, 19 * mm)
+'''
+
+
+def test_a_part_naming_wood_screws_gets_the_hint_and_a_bare_pilot_hole_does_not(tmp_path, capsys):
+    root = tmp_path / "proj"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("")
+    (root / "parts" / "shelf.py").write_text(PART)
+    assert main(["build", str(root / "parts" / "shelf.py"), "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    [hint] = [d for d in reply["diagnostics"] if d["code"] == "card-available"]
+    assert hint["message"].startswith("parts/shelf.py:1 names wood screws: aicad has the card 'wood_screws'")
+    (root / "parts" / "shelf.py").write_text(PART.replace("#8 wood screws", "a pilot hole"))
+    assert main(["build", str(root / "parts" / "shelf.py"), "--json"]) == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert [d for d in reply["diagnostics"] if d["code"] == "card-available"] == []

@@ -45,8 +45,11 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
    `M6`, `UNC6_32` (#6-32), `UNC1_4_20` and `UNC3_8_16` (the camera
    screws), `M2_5_HEATSET` to `M4_HEATSET`, `BEARING_608`, `USB_C`,
    Keystone's battery contacts (`KEYSTONE_209` and the rest: `aicad
-   catalog contact`; the `cells` card sizes their bay); or your own
-   `Bolt(...)`, `Insert(...)`, `Connector(...)` or `Contact(...)` with a
+   catalog contact`; the `cells` card sizes their bay), wood screws #6
+   to #12 (`WOOD_8`, `WOOD_8_PAN` and the rest: `aicad catalog wood
+   screw`; the `wood_screws` card sizes their pilots); or your own
+   `Bolt(...)`, `Insert(...)`, `Connector(...)`, `Contact(...)` or
+   `WoodScrew(...)` with a
    datasheet's numbers (`aicad catalog bolt` shows the constructors; a
    bolt of your own gives `clearances=` so `clearance()` takes it).
 2. **Size the hole from it** (the table above). Give the port its hardware:

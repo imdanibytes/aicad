@@ -28,6 +28,7 @@ from aicad.catalog import (
 )
 from aicad.core.graph import ModelError
 from aicad.core.part import ParamError, mate
+from aicad.catalog.data import WOOD_SCREWS
 from aicad.core.units import UnitError
 from aicad.kernel.faces import bounds
 from aicad.profile import Profile
@@ -293,7 +294,7 @@ def test_forwarded_port_hardware_can_be_overridden():
 
 @pytest.mark.parametrize("query, expected", [
     ("nut", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
-    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
+    ("screw", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, *WOOD_SCREWS]),  # M2e Task 9: and wood screws
     ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),

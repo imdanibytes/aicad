@@ -440,6 +440,15 @@ CUSTOM_CONTACT = [
 ]
 
 
+# How to declare a wood screw the catalog lacks (M2e Task 9): shown under any wood screw.
+CUSTOM_WOOD_SCREW = [
+    'your own: WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm, head="countersunk", head_d=8*mm, '
+    'head_h=2.8*mm, head_angle=90*deg, pilot_softwood=2*mm, pilot_hardwood=2.5*mm, clearances={"close": 4.2*mm, '
+    '"normal": 4.5*mm, "loose": 5*mm}, source="the maker\'s drawing")',
+    '  (the wood_screws card sizes and checks its holes: aicad card wood_screws)',
+]
+
+
 def catalog_text(out: dict) -> list[str]:
     """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card; no item
     and no card: how to declare your own bolt or insert."""
@@ -460,7 +469,7 @@ def catalog_text(out: dict) -> list[str]:
         lines.append("  ".join(cells))
     fits = out.get("fits")
     # said when it matters (M2d Task 8, friction 74): no project here, or a project whose [fits] are its own
-    if fits and any(item["kind"] in ("bolt", "bearing") for item in out["items"]) and (
+    if fits and any(item["kind"] in ("bolt", "bearing", "wood_screw") for item in out["items"]) and (
             fits["from"] == "defaults" or fits.get("custom")):
         allowances = ", ".join(f"{k} {fmt(v)}" for k, v in fits.items() if k not in ("from", "custom"))
         where = "aicad's defaults (no project.toml here)" if fits["from"] == "defaults" else fits["from"]
@@ -470,6 +479,8 @@ def catalog_text(out: dict) -> list[str]:
         lines += CUSTOM_HARDWARE
     if any(item["kind"] == "contact" for item in out["items"]):
         lines += CUSTOM_CONTACT
+    if any(item["kind"] == "wood_screw" for item in out["items"]):
+        lines += CUSTOM_WOOD_SCREW
     return lines + cards
 
 

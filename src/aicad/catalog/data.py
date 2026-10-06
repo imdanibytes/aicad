@@ -16,10 +16,14 @@ Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size.
 Battery contacts (M2e Task 8): Keystone's, from its catalog M65's drawings
 (the snap-on and the spring and button contacts) and its contact layout
 tables; the derivation of each value is in
-docs/superpowers/research/cards/cells.md."""
-from aicad.core.units import inch, mm
+docs/superpowers/research/cards/cells.md.
+Wood screws (M2e Task 9): ASME B18.6.1's #6 to #12, countersunk (flat) and
+pan heads, as AFT Fasteners' and Engineers Edge's tables give them, their
+shank and pilot holes from the makers' drill charts; the derivation is in
+docs/superpowers/research/cards/wood_screws.md."""
+from aicad.core.units import deg, inch, mm
 
-from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert
+from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew
 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
 M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm)
@@ -151,5 +155,34 @@ KEYSTONE_5251 = Contact(name="KEYSTONE_5251", maker="Keystone", style="spring", 
 CONTACTS = [KEYSTONE_209, KEYSTONE_228, KEYSTONE_290, KEYSTONE_291, KEYSTONE_204, KEYSTONE_238, KEYSTONE_5240,
             KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251]
 
+# Wood screws (M2e Task 9, the `wood_screws` card, `aicad.cards.wood_screws`): ASME B18.6.1, per AFT Fasteners' table
+# (Engineers Edge's the same). d is the basic diameter; the flat head's head_d its largest (A, edge sharp), head_h its
+# height (H, reference), its cone 82deg (Aspen Fasteners' #8); the pan head's head_d and head_h its largest (B, K).
+# root_d is Bolt Depot's chart's root (as Ray Girling copies it; NDS table L3's run about 0.02in larger). The shank
+# (clearance) hole is every chart's alike (Engineering ToolBox, WorkshopCalc, Popular Woodworking's); the pilots are
+# Blacksmith Bolt's straight-bit chart (Bolt Depot's the same): one fit, "normal", as the charts give one hole.
+_WOOD = "AFT Fasteners, wood screw sizes (ASME B18.6.1); Blacksmith Bolt, pilot hole chart for wood screws"
+_AFT = "https://www.aftfasteners.com/wood-screws-dimensions-mechanical-specs/"
+_GAUGES = {  # gauge: (d, root, flat head A max, H, pan head B max, K max, shank hole, pilot softwood, hardwood), in
+    6: (0.138, 0.092, 0.279, 0.083, 0.270, 0.082, 9 / 64, 3 / 32, 7 / 64),
+    8: (0.164, 0.112, 0.332, 0.100, 0.322, 0.096, 11 / 64, 7 / 64, 1 / 8),
+    10: (0.190, 0.130, 0.385, 0.116, 0.373, 0.110, 3 / 16, 1 / 8, 9 / 64),
+    12: (0.216, 0.148, 0.438, 0.132, 0.425, 0.125, 7 / 32, 9 / 64, 5 / 32),
+}
+
+
+def _wood_screw(gauge: int, head: str) -> WoodScrew:
+    d, root, flat_d, flat_h, pan_d, pan_h, shank, soft, hard = _GAUGES[gauge]
+    flat = head == "countersunk"
+    return WoodScrew(name=f"WOOD_{gauge}" + ("" if flat else "_PAN"), gauge=gauge, d=d * inch, root_d=root * inch,
+                     head=head, head_d=(flat_d if flat else pan_d) * inch, head_h=(flat_h if flat else pan_h) * inch,
+                     head_angle=82 * deg if flat else None, pilot_softwood=soft * inch, pilot_hardwood=hard * inch,
+                     clearances={"normal": shank * inch}, source=_WOOD, url=_AFT)
+
+
+WOOD_6, WOOD_8, WOOD_10, WOOD_12 = (_wood_screw(g, "countersunk") for g in _GAUGES)
+WOOD_6_PAN, WOOD_8_PAN, WOOD_10_PAN, WOOD_12_PAN = (_wood_screw(g, "pan") for g in _GAUGES)
+WOOD_SCREWS = [WOOD_6, WOOD_8, WOOD_10, WOOD_12, WOOD_6_PAN, WOOD_8_PAN, WOOD_10_PAN, WOOD_12_PAN]
+
 ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C,
-         *CONTACTS]
+         *CONTACTS, *WOOD_SCREWS]

@@ -872,3 +872,69 @@ def test_axis_is_a_round_face_sets_or_a_hole_patterns():
     turned = KernelMeasure(built, Profile(), built.children["block"].part.follows_records[1])
     t = math.radians(30)
     assert [abs(c) for c in turned.axis("seat")] == pytest.approx([math.cos(t), math.sin(t), 0], abs=1e-9)
+
+
+# --- M2e Task 9: a part's long axis and its section square to it ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Boarded(Spec):
+    card: ClassVar[str] = "boardcard"
+    roles: ClassVar[tuple[Role, ...]] = (
+        Role("board", "part", "a board"),
+        Role("face", "face", "a face", optional=True),
+    )
+
+
+class Leg(Part):
+    """A 38mm board 89mm wide and 700mm long along y, both ends cut on the same slant (24mm over its width), as a
+    sawhorse leg's are."""
+
+    def build(self):
+        outline = (Sketch.path(start=(0 * mm, 0 * mm)).line_to((89 * mm, 24 * mm)).line_to((89 * mm, 724 * mm))
+                   .line_to((0 * mm, 700 * mm)).close())
+        self.body = Extrude(outline, 38 * mm)
+        self.port("top", self.body.end)
+        self.follows(Boarded("B"), board=self, face=self.body.end)
+
+
+def test_the_long_axis_and_section_of_a_board_with_slanted_ends():
+    m = measure_of(Leg())
+    assert [abs(c) for c in m.long_axis("board")] == pytest.approx([0, 1, 0], abs=1e-12)
+    assert lengths(m.section("board")) == pytest.approx([89, 38], abs=1e-9)  # not the 724mm the slant spans
+
+
+def test_the_long_axis_and_section_of_a_board_turned_in_an_assembly():
+    class Post(Part):
+        def build(self):
+            self.body = Box(89 * mm, 89 * mm, 900 * mm)
+
+    class Rig(Assembly):
+        def build(self):
+            self.leg = Leg().at(10 * mm, 20 * mm, 30 * mm, turn=35 * deg)
+            self.post = Post().at(300 * mm, 0 * mm, 0 * mm)
+            self.follows(Boarded("B"), board=self.leg, face=self.leg.ports["top"])
+            self.follows(Boarded("B"), board=self.post)
+
+    m = measure_of(Rig())
+    t = math.radians(35)
+    assert [abs(c) for c in m.long_axis("board")] == pytest.approx([math.sin(t), math.cos(t), 0], abs=1e-9)
+    assert lengths(m.section("board")) == pytest.approx([89, 38], abs=1e-9)
+    post = measure_of(Rig(), 1)  # a square post: its four long faces, two sets of equal area
+    assert [abs(c) for c in post.long_axis("board")] == pytest.approx([0, 0, 1], abs=1e-12)
+    assert lengths(post.section("board")) == pytest.approx([89, 89], abs=1e-9)
+
+
+def test_the_long_axis_of_a_face_or_a_body_with_one_set_of_flat_faces_is_not_measurable():
+    class Dowel(Part):
+        def build(self):
+            self.body = Extrude(Sketch.circle(12 * mm), 300 * mm)
+            self.follows(Boarded("B"), board=self, face=self.body.end)
+
+    m = measure_of(Dowel())
+    with pytest.raises(CardError) as info:
+        m.section("board")
+    assert info.value.code == "not-measurable" and "has one set of flat faces, not two" in info.value.message
+    with pytest.raises(CardError) as info:
+        m.long_axis("face")
+    assert info.value.code == "not-measurable" and "is not a part" in info.value.message

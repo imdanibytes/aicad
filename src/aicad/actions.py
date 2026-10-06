@@ -354,8 +354,11 @@ def catalog_item(item, profile) -> dict:
     connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d); a
     battery contact's maker, style, cell, sizes and source (M2e Task 8: those
     it has, a spring's reaches, a button's, a dual's pitch, a snap-on's
-    panel); `import`, the name to import it by, when that is not its `name`."""
-    from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, clearance, clearance_table, fit, import_name
+    panel); a wood screw's gauge, sizes, head, pilot holes, shank (clearance)
+    holes per fit (`clearance()`) and source (M2e Task 9); `import`, the
+    name to import it by, when that is not its `name`."""
+    from aicad.catalog import (Bearing, Bolt, Connector, Contact, Insert, WoodScrew, clearance, clearance_table, fit,
+                               import_name)
 
     out = {"kind": item.kind, "name": item.name}
     imported = import_name(item)
@@ -380,6 +383,13 @@ def catalog_item(item, profile) -> dict:
                     if getattr(item, k) is not None})
         if item.mate is not None:
             out["mate"] = item.mate
+        out["source"] = item.source
+    elif isinstance(item, WoodScrew):
+        out.update({"gauge": item.gauge, "head": item.head})
+        out.update({k: _plain(getattr(item, k)) for k in ("d", "root_d", "head_d", "head_h", "head_angle",
+                                                          "pilot_softwood", "pilot_hardwood")
+                    if getattr(item, k) is not None})
+        out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
         out["source"] = item.source
     return out
 

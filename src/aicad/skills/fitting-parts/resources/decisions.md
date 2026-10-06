@@ -23,11 +23,12 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   2.5mm head, so leave it proud (and say so), use a low head, or thicken
   the plate locally. `Holes(counterbore=...)` as one option comes with the
   hole vocabulary (M6a).
-- **Into wood**: a pilot hole or the screw's own; through the part, an M4
-  clearance hole takes a 4mm wood screw. The catalog has no wood screws yet
-  (M7a): `Bolt(name="WOOD4", d=4*mm, head_d=8*mm, head_h=3*mm, ...)` with
-  the maker's numbers makes `clearance()` and the bill of materials honest
-  (`aicad catalog M4` prints the constructor).
+- **Into wood**: the catalog's wood screws, #6 to #12 (`WOOD_8`, a #8
+  countersunk; `WOOD_8_PAN`, its pan head: `aicad catalog wood screw`),
+  give `clearance()` the shank hole through the part; the `wood_screws`
+  card gives the pilot into the wood, the countersink and the length, and
+  checks them (`self.follows(wood_screws.screw(8, 1.25 * inch), ...)`). A
+  screw it lacks is your own `WoodScrew(...)` with the maker's numbers.
 - **Under the project's `[fits]`**: `clearance()` adds the project's
   `[fits] clearance` allowance to every drilled hole, 0.3mm by default (set
   for a printer). A woodwork or machined project, where nothing prints

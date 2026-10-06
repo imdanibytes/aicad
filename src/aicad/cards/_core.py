@@ -295,6 +295,17 @@ class Measure(Protocol):
         """The direction, a world unit vector up to its sign, of the axis of a role's round faces (its cylinders,
         all parallel: a bore's wall, a curved floor) or of a hole pattern's holes (M2e Task 8 fix 1)."""
 
+    def long_axis(self, role: str) -> tuple[float, float, float]:
+        """The long axis of a part role's body, a board's, a beam's or a panel's (M2e Task 9): the line its two
+        largest sets of flat faces run along (the faces' areas summed over each set of parallel planes; the cross
+        product of the two sets' normals), a world unit vector up to its sign, as placed and turned. Ends cut at an
+        angle, notches and chamfers leave it on the board's length. A body with fewer than two sets of flat faces (a
+        dowel, a disc) has none."""
+
+    def section(self, role: str) -> tuple[Quantity, Quantity]:
+        """The two extents, larger first, of a part role's body seen along its `long_axis` (M2e Task 9): a board's
+        cross-section, its width and thickness, however it is turned and however its ends are cut."""
+
     def bbox(self, role: str) -> dict:
         """`{"min", "max", "size"}`, each a tuple of three `Quantity`."""
 

@@ -3,7 +3,9 @@ degrees, areas in mm², volumes in mm³ and masses in grams (the last three
 are measured, never parameters); a material density is in g/cm³ (the
 profile's `density`, which `measure`'s `mass()` uses). Bare numbers are
 never silently treated as lengths: `40` is an error where a length is
-expected, `40*mm` is not.
+expected, `40*mm` is not. A stress is in MPa (N/mm²) and a force in newtons
+(M2e Task 9: a spec card's design values, `timber`'s bending stress and
+`wood_screws`' withdrawal load), never parameters either.
 
 Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
@@ -23,19 +25,22 @@ class UnitError(AicadError, TypeError):
     code = "unit-mismatch"
 
 
-_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³", "mass": "g", "density": "g/cm³"}
+_SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³", "mass": "g", "density": "g/cm³",
+           "stress": "MPa", "force": "N"}
 # the unit in structured output (`to_plain()`): ASCII, so a client can match it
-_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass": "g", "density": "g/cm3"}
+_UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass": "g", "density": "g/cm3",
+         "stress": "MPa", "force": "N"}
 
 
 @dataclass(frozen=True)
 class Quantity:
     """`str()` reads `3mm`, `1000mm³`, `12.5g`; `to_plain()` gives the
     structured form `{"value": 3.0, "unit": "mm"}` (units `mm`, `deg`,
-    `mm2`, `mm3`, `g`, and `g/cm3` for a density)."""
+    `mm2`, `mm3`, `g`, `g/cm3` for a density, `MPa` for a stress and `N` for a
+    force)."""
 
     value: float
-    dim: str  # "length" | "angle" | "area" | "volume" | "mass" | "density"
+    dim: str  # "length" | "angle" | "area" | "volume" | "mass" | "density" | "stress" | "force"
 
     def _same(self, other: object, op: str) -> "Quantity":
         if not isinstance(other, Quantity) or other.dim != self.dim:

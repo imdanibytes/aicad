@@ -33,7 +33,7 @@ from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import centroid, edges_of, faces_of
+from aicad.kernel.faces import area as face_area, centroid, edges_of, faces_of, is_planar, plane_normal
 from aicad.kernel.lint import _basis, _cross, _tight_bounds, _to_local
 from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutions, _walk, aicad_errors_only
 from aicad.kernel.measure_expr import (
@@ -216,7 +216,8 @@ class KernelMeasure:
         vector), of a role's faces (a face role's; a feature role's contribution, as `bbox()` reads it) or of a
         part role's placed body (M2e Task 7): the tight bounds (`BRepBndLib.AddOptimal`) of the shape in a frame
         whose z is `axis`, so a screw's tip or a bevel's top is found however the part is turned. Exact for planes,
-        cylinders and cones; on a freeform surface the bound can be slightly loose.
+        cylinders and cones; on a freeform surface the bound can be slightly loose. A hole-pattern role (a `Holes`,
+        one hole of it, or a port of either) spans its holes' faces (M2e Task 9).
         `dot(point, axis)` of a point on a plane gives that plane's position on the same line."""
         path = self.path(role)
         if len(axis) != 3 or not all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in axis):
@@ -225,6 +226,14 @@ class KernelMeasure:
         if length < 1e-12:
             raise CardError("span() takes a non-zero direction", code="bad-card")
         n = tuple(c / length for c in axis)
+        if self._pattern(role) is not None:  # M2e Task 9: a hole pattern's walls (a port of one has no faces)
+            with _measuring(path):
+                frame = _to_local(n, _basis(n)[0])
+                bounds = [_tight_bounds(f, frame) for _, hole in self._holes(role) for f in hole.faces]
+                if not bounds:
+                    raise not_measurable(f"{path} has no hole wall left, so it has no span")
+            lo, hi = min(b[2] for b in bounds), max(b[5] for b in bounds)
+            return Quantity(round(lo, 9) + 0.0, "length"), Quantity(round(hi, 9) + 0.0, "length")
         with _measuring(path):
             target = self._evaluator.target(parse(path), whole=True)
             if target.shape is None:
@@ -251,6 +260,50 @@ class KernelMeasure:
                     raise not_measurable(f"{path} has round faces on different axes ({_vector_text(d)} and "
                                          f"{_vector_text(other)}), so it has no one axis")
         return tuple(round(c, 12) + 0.0 for c in d)
+
+    def long_axis(self, role: str) -> tuple:
+        """The long axis of a part role's body (M2e Task 9): the body's planar faces grouped by their planes'
+        direction (parallel, either way round, within 1e-9 as a cosine), each group's area summed; the cross product
+        of the two largest groups' normals, a world unit vector up to its sign. A board's broad faces and its edges
+        are those two, however its ends are cut. Fewer than two groups is `not-measurable`."""
+        return self._long_axis(role)[0]
+
+    def section(self, role: str) -> tuple[Quantity, Quantity]:
+        """The two extents, larger first, of a part role's body seen along its `long_axis` (M2e Task 9): the
+        smallest-area rectangle round the body's projection onto the plane square to the axis (as `silhouette`)."""
+        axis, shape = self._long_axis(role)
+        with _measuring(self.path(role)):
+            sizes = _in_plane_extent(faces_of(shape), shape, axis)
+        return tuple(Quantity(round(v, 9) + 0.0, "length") for v in sizes)
+
+    def _long_axis(self, role: str) -> tuple[tuple, object]:
+        """`(the long axis, the body's shape)` of a part role."""
+        path = self.path(role)
+        if not isinstance(self.follows.roles[role], Part):
+            raise not_measurable(f"{path} is not a part, so it has no body to take a long axis or a section of")
+        with _measuring(path):
+            target = self._evaluator.target(parse(path), whole=True)
+            if target.shape is None:
+                raise not_measurable(f"{path} has no body, so it has no long axis")
+            groups: list[list] = []  # [normal, summed area]
+            for face in faces_of(target.shape):
+                if not is_planar(face):
+                    continue
+                n = plane_normal(face)
+                for group in groups:
+                    if abs(abs(_dot(group[0], n)) - 1) <= 1e-9:
+                        group[1] += face_area(face)
+                        break
+                else:
+                    groups.append([n, face_area(face)])
+            if len(groups) < 2:
+                raise not_measurable(f"{path} has {'one set' if groups else 'no set'} of flat faces, not two (a "
+                                     "board's broad faces and its edges), so it has no long axis")
+            groups.sort(key=lambda g: -g[1])
+            d = _cross(groups[0][0], groups[1][0])
+            length = math.sqrt(sum(c * c for c in d))
+            axis = tuple(round(c / length, 12) + 0.0 for c in d)
+        return axis, target.shape
 
     def _plane_of(self, role: str) -> tuple:
         """The unit normal of a planar face set role all in one plane, else `not-measurable`."""

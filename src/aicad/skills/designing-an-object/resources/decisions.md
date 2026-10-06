@@ -60,7 +60,7 @@ and reads as evidence it is not. A `check()` computes its result from the
 model's numbers (a hinge's distance from the end, a mortise's depth
 against the leaf's thickness).
 
-A fastener the catalog lacks (a wood screw, a bed bolt) is still modelled as
+A fastener the catalog lacks (a bed bolt, an anchor) is still modelled as
 its holes: the bill of materials names it, and the parts carry the holes it
 needs, sized from a custom `Bolt(..., clearances=...)` and `clearance()` of
 it, or `fit(d, "clearance")` (`fitting-parts`). Leaving the holes out

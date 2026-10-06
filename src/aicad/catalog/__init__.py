@@ -237,6 +237,85 @@ class Contact:
         return f"Contact({self.name})"
 
 
+WOOD_SCREW_HEADS = ("countersunk", "pan")
+
+
+@dataclass(frozen=True)
+class WoodScrew:
+    """A wood screw (M2e Task 9), a US gauge (`gauge` 6, 8, 10 or 12) of
+    ASME B18.6.1: `d` its body (major thread) diameter, `root_d` its thread's
+    root; `head` `"countersunk"` (a flat head, its cone `head_angle`
+    included, `head_d` across at the top and `head_h` deep) or `"pan"` (a
+    flat underside, `head_d` across, `head_h` high). `clearances` are its
+    shank (clearance) holes per fit, as a bolt's, so `clearance()` takes it;
+    `pilot_softwood` and `pilot_hardwood` its pilot (lead) holes for the
+    thread. `source` cites the tables. One the catalog lacks is your own:
+    `WoodScrew(name="MY_4MM", gauge=8, d=4*mm, root_d=2.6*mm,
+    head="countersunk", head_d=8*mm, head_h=2.8*mm, head_angle=90*deg,
+    pilot_softwood=2*mm, pilot_hardwood=2.5*mm, clearances={"close":
+    4.2*mm, "normal": 4.5*mm, "loose": 5*mm}, source="the maker's
+    drawing")`. The `wood_screws` card sizes its holes and checks them."""
+
+    name: str
+    gauge: int
+    d: Quantity
+    root_d: Quantity
+    head: str
+    head_d: Quantity
+    head_h: Quantity
+    pilot_softwood: Quantity
+    pilot_hardwood: Quantity
+    source: str
+    head_angle: Quantity | None = None
+    clearances: dict | None = field(default=None, compare=False, hash=False, repr=False)
+    url: str | None = None
+    kind: str = field(default="wood_screw", init=False, repr=False)
+    # Words `lookup()` also matches (with each screw's own `words`, whole: its gauge and its head).
+    aliases: ClassVar[tuple[str, ...]] = ("wood screw", "woodscrew", "wood_screw")
+
+    def __post_init__(self):
+        if self.head not in WOOD_SCREW_HEADS:
+            raise CatalogError(f"WoodScrew {self.name} head must be one of {', '.join(WOOD_SCREW_HEADS)}, got "
+                               f"{value_text(self.head)}", code="bad-feature-args")
+        if (self.head_angle is None) != (self.head == "pan"):
+            raise CatalogError(f"WoodScrew {self.name}: a countersunk head gives head_angle (its cone, 82*deg for a "
+                               "US flat head), a pan head none", code="bad-feature-args")
+        if isinstance(self.gauge, bool) or not isinstance(self.gauge, int) or self.gauge < 0:
+            raise CatalogError(f"WoodScrew {self.name} gauge must be a whole number (8 for #8), got "
+                               f"{value_text(self.gauge)}", code="bad-feature-args")
+        for name in ("d", "root_d", "head_d", "head_h", "pilot_softwood", "pilot_hardwood"):
+            value = require(getattr(self, name), "length", f"WoodScrew {name}")
+            if value.value <= 0:
+                raise CatalogError(f"WoodScrew {name} must be positive, got {value}", code="bad-feature-args")
+        if self.head_angle is not None:
+            require(self.head_angle, "angle", "WoodScrew head_angle")
+        if not self.root_d.value < self.d.value:
+            raise CatalogError(f"WoodScrew {self.name}: root_d ({self.root_d}) must be less than d ({self.d})",
+                               code="bad-feature-args")
+        if self.pilot_softwood.value > self.pilot_hardwood.value:
+            raise CatalogError(f"WoodScrew {self.name}: pilot_softwood is over pilot_hardwood (a softwood's pilot "
+                               "is the smaller)", code="bad-feature-args")
+        if self.clearances is not None:
+            if not isinstance(self.clearances, dict) or not self.clearances or not set(self.clearances) <= set(FITS):
+                raise CatalogError(f"WoodScrew {self.name} clearances= takes a dict of fits {', '.join(FITS)} to "
+                                   f"hole diameters, like {{\"normal\": 4.5*mm}}, got {value_text(self.clearances)}",
+                                   code="bad-feature-args")
+            for f, d in self.clearances.items():
+                require(d, "length", f"WoodScrew {self.name} clearances[{value_text(f)}]")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Its own words for `lookup()`, each matched whole: its gauge and its head (`"#8 pan"` finds the #8 pan
+        head, `"10 flat"` the #10 countersunk)."""
+        return str(self.gauge), *(("countersunk", "flat", "csk") if self.head == "countersunk" else ("pan",))
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"WoodScrew({self.name})"
+
+
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.
 from aicad.catalog.data import (  # noqa: E402
@@ -266,6 +345,14 @@ from aicad.catalog.data import (  # noqa: E402
     UNC3_8_16,
     UNC6_32,
     USB_C,
+    WOOD_6,
+    WOOD_6_PAN,
+    WOOD_8,
+    WOOD_8_PAN,
+    WOOD_10,
+    WOOD_10_PAN,
+    WOOD_12,
+    WOOD_12_PAN,
 )
 
 
@@ -273,7 +360,8 @@ def clearance(bolt: Bolt, fit: str = "normal", profile: Profile | None = None) -
     """The clearance-hole diameter for `bolt`, following ISO 273's
     fine/medium/coarse series (`fit` is `"close" | "normal" | "loose"`; the
     inch camera screws `1/4-20` and `3/8-16` take ASME B18.2.8's inch
-    close/normal/loose instead, and `6-32` ISO 273's M3.5 row), plus
+    close/normal/loose instead, and `6-32` ISO 273's M3.5 row; a wood
+    screw, `WOOD_8`, its shank hole, the makers' one "normal" fit), plus
     the printing clearance allowance `profile.fits["clearance"]`. `profile`
     defaults to the active one: the profile passed to `aicad.build()` inside
     a build, `Profile()` outside. A bolt of your own uses its `clearances`,
@@ -348,7 +436,9 @@ def lookup(query: str) -> list[object]:
     `UNC6_32` does (and `UNC1_4_20` the camera screw `1/4-20`). A battery
     contact's query words also match its own `words` (its cell, maker and
     style), each whole: `"aa spring"` finds the AA spring contacts, not
-    the AAA one, `"d contact"` the D contacts."""
+    the AAA one, `"d contact"` the D contacts. A wood screw's own words are
+    its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
+    `"8 pan"` the pan head."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
@@ -366,6 +456,7 @@ def lookup(query: str) -> list[object]:
 __all__ = [
     "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
     "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET",
-    "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError",
-    "Connector", "Contact", "Insert", "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
+    "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
+    "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "CatalogError", "Connector",
+    "Contact", "Insert", "WoodScrew", "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
 ]

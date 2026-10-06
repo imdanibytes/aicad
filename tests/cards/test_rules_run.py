@@ -648,6 +648,10 @@ class Slotted(Part):
         depth = (8 - 3.5) / 2 / math.tan(math.radians(41)) * mm
         if self.seat == "cone":
             self.csk = Extrude(Sketch.circle(4 * mm).on(self.base.top).at_each(at), depth, taper=41 * deg, cut=True)
+        elif self.seat == "both":  # 82deg 8mm on the top, a wider 10mm one on the bottom
+            self.csk = Extrude(Sketch.circle(4 * mm).on(self.base.top).at_each(at), depth, taper=41 * deg, cut=True)
+            self.under = Extrude(Sketch.circle(5 * mm).on(self.base.bottom).at_each(at), depth, taper=41 * deg,
+                                 cut=True)
         elif self.seat == "back":
             self.csk = Extrude(Sketch.circle(4 * mm).on(self.base.bottom).at_each(at), depth, taper=41 * deg,
                                cut=True)
@@ -708,7 +712,7 @@ def test_silhouette_of_a_face_that_is_not_planar_is_not_measurable():
                                   "square to it")
 
 
-@pytest.mark.parametrize("seat, angle, across", [("cone", 82, 8), ("back", 82, 8), ("chamfer", 90, 6)])
+@pytest.mark.parametrize("seat, angle, across", [("cone", 82, 8), ("back", 82, 8), ("chamfer", 90, 6), ("both", 82, 8)])
 def test_countersinks_are_the_cones_the_holes_open_into(seat, angle, across):
     m = measure_of(seated(seat))
     seats = m.countersinks("holes")

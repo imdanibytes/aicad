@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Chamfer, Extrude, Holes, Part, Sketch, build, clearance, deg, inch, mm
+from aicad import Assembly, Chamfer, Extrude, Holes, Part, Pose, Sketch, build, clearance, deg, inch, mm
 from aicad.cards import CardError, find_cards, get_card, nema_wd6, spec_call
 from aicad.catalog import UNC6_32
 from aicad.cli import main
@@ -169,8 +169,31 @@ def test_box_mount_centres_fail_screw_centres_naming_the_trap():
 def test_screws_across_the_plate_fail_screw_centres():
     across = [(-TOGGLE.screw_centres / 2, 0 * mm), (TOGGLE.screw_centres / 2, 0 * mm)]
     check = assert_fails_alone(build(plate(screw_places=lambda self: across)), "screw-centres")
-    assert check.measured.endswith("but across the plate: the front face ends within 46.04mm of the middle along "
-                                   "their line")
+    assert check.measured == ("2 holes 60.33mm (2.375in) apart, their middle 0mm from the plate's, but their line is "
+                              "90deg off the plate's long axis: the front face's long edge, 33.42mm from its middle, "
+                              "does not reach 46.15mm along their line")
+
+
+@pytest.mark.parametrize("degrees", [2, 10])
+def test_a_screw_pair_turned_off_the_long_axis_fails_screw_centres(degrees):
+    # turned about the plate's middle: the spacing and the middle are right, the line is not the long axis
+    t = math.radians(degrees)
+    half = TOGGLE.screw_centres.value / 2
+    turned = [(-half * math.sin(t) * mm, -half * math.cos(t) * mm), (half * math.sin(t) * mm, half * math.cos(t) * mm)]
+    check = assert_fails_alone(build(plate(screw_places=lambda self: turned)), "screw-centres")
+    assert f"their middle 0mm from the plate's, but their line is {degrees}deg off the plate's long axis" in \
+        check.measured
+
+
+def test_a_label_recessed_beside_the_screw_line_does_not_trip_screw_centres():
+    class Labelled(WallPlate):
+        def bind(self):
+            self.label = Extrude(Sketch.rect(10 * mm, 6 * mm).on(self.plate.start, offset=(8 * mm, 46 * mm)), 0.5 * mm,
+                                 cut=True)
+            super().bind()
+
+    result = build(Labelled())
+    assert failed(result) == [] and result.ok
 
 
 def test_off_centre_screws_fail_screw_centres():
@@ -200,8 +223,26 @@ def test_an_opening_drawn_at_wd6_s_least_without_the_allowance_fails_the_opening
     least = Sketch.rect(TOGGLE.opening_min_w, TOGGLE.opening_min_h)
     check = assert_fails_alone(build(plate(opening_sketch=lambda self: least.on(self.plate.start))), "opening")
     assert check.measured == "10.19mm x 23.5mm, its middle 0mm from the plate's"
-    assert check.expected == ("10.49mm to 10.61mm wide and 23.8mm to 24.23mm high (the toggle opening, 0.3mm "
-                              "allowance included), its middle within 0.2mm of the plate's")
+    assert check.expected == ("10.49mm to 11.11mm wide and 23.8mm to 24.73mm high (the toggle opening, 0.3mm "
+                              "allowance included), its long side along the plate's, its middle within 0.2mm of the "
+                              "plate's")
+
+
+def test_an_opening_drawn_with_a_larger_allowance_still_passes():
+    # the project's allowance is 0.3mm; an author who draws the opening 0.5mm over stays inside the headroom
+    result = build(plate(opening_sketch=lambda self: TOGGLE.opening_sketch(0.5 * mm).on(self.plate.start)))
+    assert failed(result) == []
+    assert rules_of(result)["opening"].measured.startswith("10.81mm x 24.33mm")
+
+
+@pytest.mark.parametrize("device", ["toggle", "decora"])
+def test_an_opening_turned_across_the_plate_fails_the_opening(device):
+    spec = nema_wd6.single_gang(device)
+    a = 0.3 * mm
+    turned = Sketch.rect(spec.opening_h + a, spec.opening_w + a)  # the right sizes, its long side across the plate
+    check = assert_fails_alone(build(plate(spec=spec, opening_sketch=lambda self: turned.on(self.plate.start))),
+                               "opening", spec)
+    assert "but turned across the plate: the front face is solid" in check.measured
 
 
 def test_an_opening_too_large_or_off_centre_fails_the_opening():
@@ -221,6 +262,28 @@ def test_a_duplex_opening_is_both_openings():
     check = assert_fails_alone(build(plate(spec=duplex, opening_sketch=lambda self: one.on(self.plate.start,
                                                                                          offset=upper))), "opening")
     assert check.measured == "28.88mm x 34.44mm, its middle 19.43mm from the plate's"  # the shorter side first
+
+
+def test_one_opening_spanning_a_duplex_plates_two_fails_the_opening():
+    # one rectangle the size of both openings: no bridge between them for the screw (moved off it, so it fails too)
+    duplex = nema_wd6.single_gang("duplex")
+    a = 0.3 * mm
+    span = Sketch.rect(duplex.opening_w + a, duplex.opening_pitch + duplex.opening_h + a)
+    result = build(plate(spec=duplex, opening_sketch=lambda self: span.on(self.plate.start),
+                         screw_places=lambda self: [(0 * mm, 50 * mm)]))
+    assert failed(result) == ["screw-centres", "opening"]
+    assert rules_of(result)["opening"].measured == ("34.44mm x 67.74mm, its middle 0mm from the plate's, but no "
+                                                    "bridge between the two openings: the front face is open 15.22mm "
+                                                    "from the middle across the plate")
+
+
+def test_duplex_openings_turned_across_the_plate_fail_the_opening():
+    duplex = nema_wd6.single_gang("duplex")
+    half = duplex.opening_pitch / 2
+    turned = [Pose(-half, 0 * mm, 0 * mm, 90 * deg), Pose(half, 0 * mm, 0 * mm, 90 * deg)]
+    check = assert_fails_alone(build(plate(spec=duplex, opening_sketch=lambda self: duplex.opening_sketch().on(
+        self.plate.start).at_each(turned))), "opening", duplex)
+    assert "but turned across the plate" in check.measured
 
 
 def test_a_90deg_chamfer_fails_the_countersink_naming_the_fix():
@@ -273,6 +336,7 @@ def test_the_device_values():
         1.31 * inch, 2.63 * inch, 1.32 * inch, 2.64 * inch)
     assert (duplex.opening_w, duplex.opening_h, duplex.opening_pitch) == (1.344 * inch, 1.125 * inch, 1.53 * inch)
     assert duplex.opening_min_h == 1.53 * inch + 1.125 * inch and duplex.opening_max_h == 2.66 * inch
+    assert TOGGLE.opening_margin == 0.5 * mm and TOGGLE.opening_margin.typical
     assert (TOGGLE.hole_min, TOGGLE.hole_max) == (3.7 * mm, 4.2 * mm)
     assert TOGGLE.hole_min <= clearance(UNC6_32) <= TOGGLE.hole_max + Profile().fits["clearance"]
     assert (TOGGLE.head_d, TOGGLE.head_angle, TOGGLE.head_angle_min, TOGGLE.head_angle_max) == (
@@ -311,6 +375,7 @@ def test_the_rule_and_convention_text_is_the_specs_values():
         assert f"each within {spec.position} of its place" in text["screw-centres"]
         assert f"{spec.hole_min}, at most its coarse, {spec.hole_max}," in text["screw-hole"]
         assert f"its middle within {spec.position} of the plate's" in text["opening"]
+        assert f"at most the makers' largest plus it and {spec.opening_margin}," in text["opening"]
         assert (f"a cone of {spec.head_angle_min.value:g} to {spec.head_angle_max} (the head's), at least the "
                 f"head's {spec.head_d} across") in text["countersink"]
         assert f"lies {spec.depth_min.value:g} to {spec.depth_max} behind" in text["depth"]

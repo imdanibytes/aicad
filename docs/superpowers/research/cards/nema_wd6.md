@@ -9,11 +9,11 @@ standard's text is copied: values only, with their places.
 | key in the card | source | where | kind | URL | read |
 |---|---|---|---|---|---|
 | `LEVITON` | Leviton, *Wallplate Size Guide* (Q-1289, 2021) | single-gang standard, midway and oversize plates: outline, toggle and Decora screw centres, depth | maker | https://leviton.com/content/dam/leviton/commercial-industrial/product_documents/solution_sheets/Wallplate%20Size%20Guide%20Q-1289.pdf | 2026-10-06 |
-| `LEVITON_80701` | Leviton 80701 toggle wallplate, product data as listed by Butler Supply (the same figures on Leviton 84001 at Standard Electric Supply) | toggle switch cutout, 0.942 x 0.406in | maker | https://www.butlersupply.com/levitonr-80701-w-1-gang-toggle-switch-wall-plate-white | 2026-10-06 (search result text) |
+| `LEVITON_84001` | Leviton 84001-40 toggle wallplate, product data as Standard Electric Supply lists it ("0.942 in H x 0.406 in W Toggle Switch Cutout"; a search result gives the same for Leviton 80701 at Butler Supply, whose page refused the fetch) | toggle switch cutout, 0.942 x 0.406in | maker | https://www.standardelectricsupply.com/LEVITON-84001-40-Wallplate | 2026-10-06 (fetched; fix round 1) |
 | `AH_HOLES`, `AH_OPENINGS`, `AH_SIZES` | Eaton Arrow Hart, *Wallplate Dimensional Information* | p. J-2: mounting holes ("normally countersunk for oval head #6-32 screws"), 2.37in device, 3.28in box, 3.81in decorator; common opening configurations (toggle 0.40 x .93in, decorator 1.31 x 2.64in, duplex 1.31 x 2.65in overall, 0.76in centre to each opening); p. J-3: wallplate sizes (standard 2.75 x 4.50, mid-size 3.12 x 4.87, oversize 3.50 x 5.25in) | maker | https://www.elliottelectric.com/Media/68-EWD-1045-1-Other | 2026-10-06 |
 | `HUB_SIZES`, `HUB_CONFIG` | Hubbell Wiring, *Wall Plates* catalog section K | p. K-28: product dimensions (standard 4.5 x 2.78in, mid-size 4.88 x 3.13in, jumbo 5.25 x 3.50in), "#6-32 oval head screws typical", device mounting 2.38in, box 3.28in, rectangular 3.81in; p. K-31: configuration 001 toggle .406 x .925in, 008 duplex 1.34in dia, .56in to each flat, 1.53in centres, 2.66in overall, 026 GFI/rectangular 1.32 x 2.64in with R .09 | maker | https://www.womackelectric.com/wp-content/uploads/2011/05/Hubbell-Wall-Plates-Catalog.pdf | 2026-10-06 |
-| `KYLE` | Kyle Switch Plates, *switch plate size reference* | toggle opening 13/32 x 15/16in; Decora 1-5/16 x 2-5/8in; duplex 1-1/8in high x 1-11/32in across; screws 2-3/8in toggle, 3-13/16in Decora, 3-9/32in blank; duplex one centre screw; jumbo 3-1/2 x 5-1/2in; depth 5/32in | maker (a plate maker and seller publishing its own reference) | https://www.kyleswitchplates.com/switch-plate-size-reference-information/ | 2026-10-06 |
-| `KYLE_SCREWS` | Kyle Switch Plates, *switch plate screw size and spacing* | 6-32 oval heads; 1/2in for toggle, duplex and blank plates, 5/16in for rocker plates | maker | https://www.kyleswitchplates.com/switch-plate-screw-size-spacing-length-options/ | 2026-10-06 |
+| `KYLE` | Kyle Switch Plates, *switch plate size reference* | toggle opening 13/32 x 15/16in; Decora 1-5/16 x 2-5/8in; duplex 1-1/8in high x 1-11/32in across; screws 2-3/8in toggle, 3-13/16in Decora, 3-9/32in blank; duplex one centre screw; jumbo 3-1/2 x 5-1/2in; depth 5/32in | public (fix round 1: a retailer and authorised distributor, not a maker) | https://www.kyleswitchplates.com/switch-plate-size-reference-information/ | 2026-10-06 |
+| `KYLE_SCREWS` | Kyle Switch Plates, *switch plate screw size and spacing* | 6-32 oval heads; 1/2in for toggle, duplex and blank plates, 5/16in for rocker plates | public | https://www.kyleswitchplates.com/switch-plate-screw-size-spacing-length-options/ | 2026-10-06 |
 | `ARCHTOOLBOX` | Archtoolbox, *Electrical Faceplate Types and Dimensions*, citing ANSI/NEMA WD 6 | standard plates 4.490in high; openings: receptacle 1.343 x 1.125in, toggle 0.401 x 0.925in, Decora 1.310 x 2.630in; jumbo 5.50in high | public | https://www.archtoolbox.com/electrical-faceplate-types-and-dimensions/ | 2026-10-06 |
 | `TORQBOLT` | Torqbolt, *ASME B18.6.3 Slotted Oval Countersunk Head Machine Screws* | nominal size 6 (0.1380): head A 0.279 max (edge sharp), 0.244 min; side height H 0.083; total O 0.128 to 0.105 | maker (a fastener maker's table of the standard) | https://torqbolt.com/asme-b18-6-3-slotted-oval-countersunk-head-machine-screws-dimensions-standards-specifications | 2026-10-06 |
 | `AMES` | AMESweb, *Slotted Flat Countersunk Head Machine Screw Dimensions* (ASME B18.6.3) | an 82deg head's angle is 80 to 82deg | public | https://amesweb.info/Fasteners/Machine-Screws/Slotted-Flat-Countersunk-Head.aspx | 2026-10-06 |
@@ -21,6 +21,7 @@ standard's text is copied: values only, with their places.
 | `NEC` | NFPA 70 (NEC) 404.9(C), as UpCodes publishes it | faceplates of insulating material: noncombustible, at least 2.54mm (0.100in) thick unless formed or reinforced | public | https://up.codes/s/faceplates-of-insulating-material | 2026-10-06 (search result text) |
 | `E1` | aicad 1e's researched reference for the switch plate task, `evals/tasks/fresh/switch_plate/reference.md` | must-haves `standard-outline` (WD 6's 2.740 x 4.490in minimum), `screw-holes` (60.33mm, ±0.2mm) | typical | — | 2026-10-06 |
 | `DEPTHS` | the makers' plate depths above | Leviton plastic 0.22in, midway and oversize 0.26in, metal 0.19in; Kyle 5/32in | typical | — | 2026-10-06 |
+| `HEADROOM` | the makers' own spread above WD 6's least opening | toggle height 0.925 (WD 6, Hubbell) to 0.942in (Leviton), 0.43mm; Decora width 1.310 (WD 6) to 1.32in (Hubbell), 0.25mm; rounded up to 0.5mm | typical | — | 2026-10-06 (fix round 1) |
 | `FDM` | aicad's `designing-for-fdm` skill and 1e's reference, must-have `face-down` | print orientation | typical | — | (code) |
 | (corroboration only) | AMESweb, *Bolt Clearance Hole Size Chart (Inch)* (ASME B18.2.8) | #6: close 0.154 to 0.159, normal 0.170 to 0.177, loose 0.185 to 0.197in | public | https://amesweb.info/screws/Clearance-Hole-Chart.aspx | 2026-10-06 |
 | (corroboration only) | ASME B18.6.3 hex machine screw nuts, per the search summary of torqbolt.com and accu-components.com | #6: 5/16in across flats (0.302 to 0.312), 0.102 to 0.114in thick | public | https://torqbolt.com/asme-b18-6-3-square-and-hexagon-machine-screw-nuts-dimensions-standards-specifications | 2026-10-06 |
@@ -33,7 +34,12 @@ San Lupe Project's size guides (2.75 x 4.5, 3.125 x 4.875 and 3.5 x 5.25in, unso
 Leviton's size guide PDF was fetched and read with `pdftotext`; so were the Arrow Hart and Hubbell catalogs.
 
 **Why some values are `public`.** WD 6 was not read, and no maker states its minimum sizes; Archtoolbox's summary
-does, citing WD 6, so the minimum openings and the 0.010in under-size of the outline rest on it (`PUBLIC_ONLY`). The
+does, citing WD 6, so the minimum openings and the 0.010in under-size of the outline rest on it (`PUBLIC_ONLY`).
+Kyle Switch Plates is a retailer and authorised distributor, so its reference is `public` too (fix round 1). Four
+values rest on it alone: the duplex opening's 1.344in circle and its 1.125in flats (`opening_w`, `opening_h`), the
+duplex `opening_max_w`, and the screws' lengths (`screw_length`, and the `screws` convention). No maker found states
+1.344in: Hubbell's 1.34in is coarser than WD 6's least, 1.343in. The toggle's nominal 0.938in height (`opening_h`)
+rests on Kyle's 15/16in and is marked typical besides. The
 oval head's angle tolerance (80 to 82deg) has no maker source found; AMESweb's ASME B18.6.3 page gives it. The NEC
 section is quoted from UpCodes.
 
@@ -73,9 +79,15 @@ section is quoted from UpCodes.
 |---|---|---|---|---|
 | nominal, drawn by `opening_sketch()` | 0.406 x 0.938in | two circles 1.344in across with flats 1.125in apart, on 1.53in centres | 1.31 x 2.64in, R 0.09in corners | toggle: width `HUB_CONFIG` (Hubbell, Kyle, Leviton agree), height `KYLE` 15/16in (typical: see conflict 2); duplex `KYLE` and `HUB_CONFIG`; Decora `AH_OPENINGS`, corners `HUB_CONFIG` |
 | least (WD 6) | 0.401 x 0.925in | 1.343in wide, 1.53 + 1.125in high overall | 1.310 x 2.630in | `ARCHTOOLBOX` (duplex: its 1.343 x 1.125in opening, twice, at the makers' 1.53in pitch) |
-| largest (makers) | 0.406 x 0.942in | 1.344 x 2.66in | 1.32 x 2.64in | `LEVITON_80701`; `KYLE`, `HUB_CONFIG`; `HUB_CONFIG` |
+| largest (makers) | 0.406 x 0.942in | 1.344 x 2.66in | 1.32 x 2.64in | `LEVITON_84001`; `KYLE`, `HUB_CONFIG`; `HUB_CONFIG` |
+| headroom over the largest | 0.5mm | 0.5mm | 0.5mm | `HEADROOM` (typical, `opening_margin`) |
 
-The rule adds the project's clearance allowance to both bounds; `opening_sketch()` adds it to the nominal.
+The rule adds the project's clearance allowance to both bounds, and `opening_margin` (0.5mm, typical) to the
+upper one; `opening_sketch()` adds the allowance to the nominal. The margin is there because the helper takes an
+`allowance` argument: the first version's upper bound was exactly the makers' largest plus the project's allowance,
+so `opening_sketch(0.5 * mm)` under a 0.3mm project drew a plate the rule failed (fix round 1). An upper bound is
+kept at all because a sloppy opening exposes the box round the device. The margin is the makers' own spread over
+WD 6's least (0.43mm on the toggle's height, 0.25mm on the Decora's width), rounded up.
 
 Brief: "toggle opening 0.406 x 0.938in nominal": **confirmed as the nominal**, with WD 6's 0.401 x 0.925in as the
 least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
@@ -110,17 +122,27 @@ least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
   `front-edge` convention asks for one.
 - **`screw-centres`** reads the holes' centres (`Measure.points`) in the front's plane: their spacing, their middle
   against the plate's middle (the middle of the front face's bounding box, which no cut-out moves), then whether
-  their line is the plate's long axis: two probe points `(width + height) / 4` along the line each way, 8mm to one
-  side (clear of the countersinks and the opening), must lie on the front face (`Measure.inside`). Screws across the
-  plate fail there. A spacing of 3.281in names the box-mount trap.
+  their line is the plate's long axis. Four probe points, 10mm short of the front face's ends along the screws' line
+  and 0.5mm inside its long edges across it (the face's own size, `Measure.extent("outline")`), must lie on the
+  front face (`Measure.inside`). A line turned by t moves them about 46mm x sin t across, so a pair turned 1deg or
+  more fails, while the 0.2mm position tolerance turns it at most about 0.4deg. Screws across the plate fail there.
+  The probes sit at the face's long edges, away from a label or other recess beside the screw line. A spacing of
+  3.281in names the box-mount trap. (Fix round 1: the first version probed once each way, 8mm to one side of the
+  line, and passed a pair turned 10deg.)
 - **`screw-hole`** reads the pattern's diameter (`Measure.diameter`).
 - **`opening`** reads the opening feature's walls seen square to the front (`Measure.extent(role, seen_from=)`, new
   in this task): the shorter side is its width. A tapered or drafted opening is judged at its widest, not its
-  throat, and a turned opening (its long side across the plate) is not caught; the rule then measures the right
-  sizes in the wrong direction. A duplex plate's two openings are measured together: their overall size and
-  middle, not each one's shape.
+  throat. A duplex plate's two openings are measured together: their overall size and middle, not each one's shape.
+  Then its direction (fix round 1): the plate's long axis is found from the front face alone, as the mean axis of
+  72 directions whose point halfway between the face's half-width and half-height lies on the face (a rectangle
+  has such points only near its long axis; a countersink on the way leaves them symmetric). Points 0.5mm inside the
+  opening's least height, along that axis from its middle, must lie in the opening: a toggle or Decora opening
+  drawn turned 90deg fails. A duplex plate's points 2mm inside its width, across the middle, must lie on the face:
+  one opening spanning both receptacles fails (no bridge for the screw). A duplex plate whose openings are turned
+  across the plate fails the first probe.
 - **`countersink`** reads `Measure.countersinks("screws")` (new in this task): the cone each hole's wall opens into,
-  coaxial with it and meeting it. No cone (a counterbore's flat floor, a plain hole) fails; so does a cone outside 80
+  coaxial with it and meeting it; of a hole's cones, the one whose mouth is nearest the face the hole is drilled
+  through (fix round 1: the first version took the widest, so a wider cone on the back hid the front one). No cone (a counterbore's flat floor, a plain hole) fails; so does a cone outside 80
   to 82deg (a `Chamfer` cuts 90deg, and the message says to use `countersink_sketch()` with `countersink_taper`), a
   cone whose mouth is off the front face (cut from the back), or a mouth narrower than the head.
 - **`depth`** (with `back_rim`) is the rim's offset behind the front along the front's normal, the rim parallel to it.

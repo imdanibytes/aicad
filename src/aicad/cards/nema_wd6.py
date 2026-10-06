@@ -22,13 +22,15 @@ edge that seats on the wall.
 
 Every value is sourced; where each comes from, and which values the research corrected, is in
 `docs/superpowers/research/cards/nema_wd6.md`. WD 6 itself is sold, not read: its minimum sizes come from a public
-summary (Archtoolbox, named in `PUBLIC_ONLY`), the rest from makers' drawings (Leviton, Eaton Arrow Hart, Hubbell,
-Kyle), where Decision 4 settles their differences.
+summary (Archtoolbox), a few more from a retailer's reference (Kyle), all named in `PUBLIC_ONLY`; the rest from
+makers' drawings (Leviton, Eaton Arrow Hart, Hubbell), where Decision 4 settles their differences.
 
 How the rules measure: the plate's outline is its whole body seen square to the front face
 (`Measure.silhouette`), so a bevelled or rounded front edge does not shrink it; the opening is its walls seen square
 to the front (`Measure.extent(..., seen_from=)`); the countersinks are the cones the screw holes open into
 (`Measure.countersinks`). The plate's middle is the middle of the front face's bounding box, which no cut-out moves.
+Directions are probed on the front face (`Measure.inside`): the screws' line against the face's long edges, the
+opening against the face's long axis, so a feature drawn turned fails even when its sizes are right.
 The allowance added to the opening and the screw holes is the build's own (`[fits] clearance`, as `clearance()`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -71,9 +73,9 @@ _NOT_READ = ("ANSI/NEMA WD 6 is sold by NEMA and its resellers; not bought, and 
 LEVITON = Source("Leviton, Wallplate Size Guide (Q-1289, 2021)", "single-gang standard, midway and oversize plates",
                  "maker", url="https://leviton.com/content/dam/leviton/commercial-industrial/product_documents/"
                  "solution_sheets/Wallplate%20Size%20Guide%20Q-1289.pdf")
-LEVITON_80701 = Source("Leviton 80701 toggle wallplate, product data as listed by Butler Supply",
-                       "toggle switch cutout", "maker",
-                       url="https://www.butlersupply.com/levitonr-80701-w-1-gang-toggle-switch-wall-plate-white")
+LEVITON_84001 = Source("Leviton 84001-40 toggle wallplate, product data as Standard Electric Supply lists it",
+                       "toggle switch cutout, 0.942in H x 0.406in W", "maker",
+                       url="https://www.standardelectricsupply.com/LEVITON-84001-40-Wallplate")
 AH_HOLES = Source("Eaton Arrow Hart, Wallplate Dimensional Information", "p. J-2, mounting holes", "maker", url=_AH)
 AH_OPENINGS = Source("Eaton Arrow Hart, Wallplate Dimensional Information", "p. J-2, common opening configurations",
                      "maker", url=_AH)
@@ -82,11 +84,13 @@ HUB_SIZES = Source("Hubbell Wiring, Wall Plates (catalog section K)", "p. K-28, 
                    "mounting dimensions", "maker", url=_HUB)
 HUB_CONFIG = Source("Hubbell Wiring, Wall Plates (catalog section K)", "p. K-31, configuration selector (001 toggle, "
                     "008 duplex, 026 GFI/rectangular)", "maker", url=_HUB)
-KYLE = Source("Kyle Switch Plates, switch plate size reference", "opening sizes; screw hole spacing", "maker",
-              url="https://www.kyleswitchplates.com/switch-plate-size-reference-information/")
+_RETAILER = ("a retailer's reference, not a maker's drawing; no maker found states these (Hubbell's duplex 1.34in is "
+             "coarser than WD 6's least, 1.343in)")
+KYLE = Source("Kyle Switch Plates, switch plate size reference", "opening sizes; screw hole spacing", "public",
+              url="https://www.kyleswitchplates.com/switch-plate-size-reference-information/", note=_RETAILER)
 KYLE_SCREWS = Source("Kyle Switch Plates, switch plate screw size and spacing", "standard screws; 6-32 oval heads",
-                     "maker",
-                     url="https://www.kyleswitchplates.com/switch-plate-screw-size-spacing-length-options/")
+                     "public", url="https://www.kyleswitchplates.com/switch-plate-screw-size-spacing-length-options/",
+                     note="a retailer's reference; no maker found states the screws' lengths")
 ARCHTOOLBOX = Source("Archtoolbox, Electrical Faceplate Types and Dimensions (citing ANSI/NEMA WD 6)",
                      "standard faceplates; device opening sizes", "public",
                      url="https://www.archtoolbox.com/electrical-faceplate-types-and-dimensions/", note=_NOT_READ)
@@ -105,18 +109,23 @@ E1 = Source("aicad 1e research, the switch plate reference", "must-haves standar
             note="evals/tasks/fresh/switch_plate/reference.md: WD 6's 2.740in minimum width, screws within 0.2mm")
 DEPTHS = Source("makers' plate depths", "Leviton Q-1289 (plastic 0.22in, midway and oversize 0.26in), Kyle (5/32in)",
                 "typical", note="the shallowest and deepest single-gang plates the makers above publish")
+HEADROOM = Source("the makers' own spread above WD 6's least opening", "toggle height 0.925 to 0.942in (0.43mm); "
+                  "Decora width 1.310 to 1.32in (0.25mm)", "typical",
+                  note="rounded up to 0.5mm: room for an author's allowance a little over the project's, while the "
+                       "plate still covers the box round the device")
 FDM = Source("aicad designing-for-fdm and 1e's switch plate reference", "print orientation; must-have face-down",
              "typical", note="a cover plate prints face down for its finish (M2e spec, conventions)")
 
 # the values whose only source is a public summary (the meta-test's `PUBLIC_ONLY`): fields, rule and convention ids
 PUBLIC_ONLY = frozenset({
     "outline_minus", "opening_min_w", "opening_min_h", "head_angle", "head_angle_min", "head_angle_max",
-    "face_min", "countersink_taper", "opening", "not-listed",
+    "face_min", "countersink_taper", "opening_w", "opening_h", "opening_max_w", "screw_length", "opening",
+    "not-listed", "screws",
 })
 
 # --- values, one per line ----------------------------------------------------------------------------------------
 
-STANDARD_W = sourced(2.75 * inch, LEVITON)        # 69.8mm; Arrow Hart, Hubbell's catalog, Kyle the same
+STANDARD_W = sourced(2.75 * inch, LEVITON)        # 69.8mm; Arrow Hart, Hubbell's catalog (and Kyle) the same
 STANDARD_H = sourced(4.50 * inch, LEVITON)        # 114.3mm
 MIDWAY_STEP = sourced(0.375 * inch, LEVITON)      # midway: "a full 0.375in" taller and wider than standard
 JUMBO_STEP = sourced(0.75 * inch, LEVITON)        # oversize: "a full 0.75in" taller and wider (Hubbell's "jumbo")
@@ -132,12 +141,12 @@ HEAD_D = sourced(0.279 * inch, TORQBOLT)          # the #6 oval head's largest (
 HEAD_ANGLE = sourced(82 * deg, AMES)              # the oval head's cone, "approximately 82deg"
 HEAD_ANGLE_MIN = sourced(80 * deg, AMES)          # an 82deg head is 80 to 82deg
 HEAD_ANGLE_MAX = sourced(82 * deg, AMES)
-TOGGLE_W = sourced(0.406 * inch, HUB_CONFIG)      # 13/32in: Hubbell, Kyle, Leviton agree
+TOGGLE_W = sourced(0.406 * inch, HUB_CONFIG)      # 13/32in: Hubbell and Leviton agree (Kyle too)
 TOGGLE_H = sourced(0.938 * inch, KYLE, typical=True)  # 15/16in: the middle of the makers' 0.925 to 0.942in
 TOGGLE_MIN_W = sourced(0.401 * inch, ARCHTOOLBOX)  # WD 6's least toggle opening
 TOGGLE_MIN_H = sourced(0.925 * inch, ARCHTOOLBOX)
-TOGGLE_MAX_W = sourced(0.406 * inch, LEVITON_80701)  # the makers' largest
-TOGGLE_MAX_H = sourced(0.942 * inch, LEVITON_80701)
+TOGGLE_MAX_W = sourced(0.406 * inch, LEVITON_84001)  # the makers' largest
+TOGGLE_MAX_H = sourced(0.942 * inch, LEVITON_84001)
 DECORA_W = sourced(1.31 * inch, AH_OPENINGS)      # Arrow Hart's 1.31 x 2.64in decorator opening
 DECORA_H = sourced(2.64 * inch, AH_OPENINGS)
 DECORA_CORNER = sourced(0.09 * inch, HUB_CONFIG)  # Hubbell's R .09 corners
@@ -149,9 +158,11 @@ DUPLEX_D = sourced(1.344 * inch, KYLE)            # each opening a 1-11/32in cir
 DUPLEX_FLATS = sourced(1.125 * inch, KYLE)        # ... cut by flats 1-1/8in apart (Hubbell 2 x 0.56in)
 DUPLEX_PITCH = sourced(1.53 * inch, HUB_CONFIG)   # the two openings' centres (Arrow Hart: 0.76in each side)
 DUPLEX_MIN_W = sourced(1.343 * inch, ARCHTOOLBOX)  # WD 6's least receptacle opening, 1.343 x 1.125in, ...
-DUPLEX_MIN_H = sourced(DUPLEX_PITCH + 1.125 * inch, ARCHTOOLBOX)  # ... two of them at the makers' pitch
+DUPLEX_MIN_FLATS = sourced(1.125 * inch, ARCHTOOLBOX)  # ... its flats 1.125in apart ...
+DUPLEX_MIN_H = sourced(DUPLEX_PITCH + DUPLEX_MIN_FLATS, ARCHTOOLBOX)  # ... two of them at the makers' pitch
 DUPLEX_MAX_W = sourced(1.344 * inch, KYLE)        # the makers' largest
 DUPLEX_MAX_H = sourced(2.66 * inch, HUB_CONFIG)   # Hubbell's 2.66in overall
+OPENING_MARGIN = sourced(0.5 * mm, HEADROOM, typical=True)  # an opening may exceed the makers' largest by this
 DEPTH_MIN = sourced(3.97 * mm, DEPTHS, typical=True)  # 5/32in
 DEPTH_MAX = sourced(6.6 * mm, DEPTHS, typical=True)    # 0.26in
 FACE_MIN = sourced(0.100 * inch, NEC)             # an insulating faceplate at least 2.54mm thick, unless reinforced
@@ -160,7 +171,11 @@ DECORA_SCREW_LENGTH = sourced(5 / 16 * inch, KYLE_SCREWS)  # Decora: 5/16in, lon
 CSK_TAPER = sourced(HEAD_ANGLE / 2, AMES)         # the countersink cut's taper: half the head's angle
 
 _FLUSH = 0.01  # mm: a countersink's mouth this close to the front face's plane opens on it
-_PROBE_SIDE = 8.0  # mm off the screws' line, clear of the countersinks, where screw-centres probes the front face
+_EDGE = 0.5  # mm inside the front face's long edges, where screw-centres probes them (a turn shifts the edge past it)
+_END = 10.0  # mm short of the front face's ends, clear of its corners' rounding, where those probes sit
+_INSET = 0.5  # mm inside an opening's least size, where opening probes that it runs along the plate
+_BRIDGE = 2.0  # mm inside a duplex opening's width, where opening probes the bridge between its two openings
+_TURNS = 72  # directions probed round the plate's middle to find its long axis
 
 
 # --- text from the values: every number a rule or convention states is formatted from the Sourced it rests on ------
@@ -187,6 +202,39 @@ def _plain(q: Quantity) -> Quantity:
 def _allowance() -> Quantity:
     """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
     return active_profile().fits["clearance"]
+
+
+# --- probing the front face ---------------------------------------------------------------------------------------
+
+def _on_face(m, p, on, n) -> bool:
+    """Whether the point `p`, moved into the front face's plane, lies on the front face (in no cut-out)."""
+    q = onto_plane(p, on, n)
+    return m.inside("outline", tuple(Quantity(c, "length") for c in q))
+
+
+def _unit(v):
+    return scale(v, 1 / norm(v))
+
+
+def _long_axis(m, middle, n, on):
+    """The front face's long axis through `middle`, a unit vector (up to its sign), or None: the mean direction, as
+    an axis, of `_TURNS` directions whose point halfway between the face's half-width and half-height lies on the
+    face. Such a point is on a rectangle only within about 50deg of its long axis, and a cut-out on the way (a
+    countersink) leaves the directions symmetric about it."""
+    long, short = (q.value for q in m.extent("outline"))
+    reach = (long + short) / 4
+    u = _unit(cross(n, (1.0, 0.0, 0.0)) if abs(n[0]) < 0.9 else cross(n, (0.0, 1.0, 0.0)))
+    v = cross(n, u)
+    c2 = s2 = 0.0
+    for i in range(_TURNS):
+        t = 2 * math.pi * i / _TURNS
+        d = add(scale(u, math.cos(t)), scale(v, math.sin(t)))
+        if _on_face(m, add(middle, scale(d, reach)), on, n):
+            c2, s2 = c2 + math.cos(2 * t), s2 + math.sin(2 * t)
+    if math.hypot(c2, s2) < 1e-9:
+        return None
+    t = math.atan2(s2, c2) / 2
+    return add(scale(u, math.cos(t)), scale(v, math.sin(t)))
 
 
 # --- rules ---------------------------------------------------------------------------------------------------------
@@ -234,17 +282,19 @@ def screw_centres(m, spec):
         return Outcome(False, measured, want)
     if off > tol + 1e-9:
         return Outcome(False, measured, want)
-    along = sub(b, a)
-    along = sub(along, scale(n, dot(along, n)))
-    along = scale(along, 1 / norm(along))
+    # their line is the plate's long axis: points just inside the front face's long edges, near its ends, measured
+    # along and across that line from the middle, are on the face; a line turned by t moves them L sin t off it
+    along = _unit(sub(sub(b, a), scale(n, dot(sub(b, a), n))))
     side = cross(n, along)
-    reach = (spec.width.value + spec.height.value) / 4  # past the plate's half-width, short of its half-height
+    long, short = (q.value for q in m.extent("outline"))
+    reach, edge = long / 2 - _END, short / 2 - _EDGE
     on = xyz(m.center("outline"))
-    for sign in (1, -1):
-        probe = onto_plane(add(add(middle, scale(along, sign * reach)), scale(side, _PROBE_SIDE)), on, n)
-        if not m.inside("outline", tuple(Quantity(c, "length") for c in probe)):
-            return Outcome(False, f"{measured}, but across the plate: the front face ends within {mm_text(reach)} "
-                           "of the middle along their line", want)
+    for x, y in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        if not _on_face(m, add(middle, add(scale(along, x * reach), scale(side, y * edge))), on, n):
+            turn = math.degrees(math.acos(min(1.0, abs(dot(along, _long_axis(m, middle, n, on) or along)))))
+            return Outcome(False, f"{measured}, but their line is {round(turn, 1) + 0.0:g}deg off the plate's "
+                           f"long axis: the front face's long edge, {mm_text(edge)} from its middle, does not reach "
+                           f"{mm_text(reach)} along their line", want)
     return Outcome(True, measured, want)
 
 
@@ -256,22 +306,44 @@ def screw_hole(m, spec):
 
 
 @rule("opening", "the device opening, seen from the front, is at least NEMA WD 6's least opening plus the project's "
-      f"clearance allowance, at most the makers' largest plus it, its middle within {POSITION} of the plate's",
+      f"clearance allowance, at most the makers' largest plus it and {OPENING_MARGIN}, its long side along the "
+      f"plate's (a duplex plate's two openings bridged in the middle), its middle within {POSITION} of the plate's",
       source=ARCHTOOLBOX, needs=("outline", "opening"))
 def opening(m, spec):
     """The opening's walls seen square to the front: its shorter side is its width, its longer its height (a
-    duplex plate's two openings together); then its middle, the middle of its walls' box, against the plate's."""
+    duplex plate's two openings together); then its middle, the middle of its walls' box, against the plate's; then
+    its direction, probed on the front face against the plate's long axis (`_long_axis`): points just inside its
+    least height along that axis lie in the opening, and a duplex plate's points across the middle, just inside its
+    width, on the bridge between the two."""
     a = _allowance().value
     high, wide = (q.value for q in m.extent("opening", seen_from="outline"))
     lo_w, lo_h = spec.opening_min_w.value + a, spec.opening_min_h.value + a
-    hi_w, hi_h = spec.opening_max_w.value + a, spec.opening_max_h.value + a
+    extra = a + spec.opening_margin.value
+    hi_w, hi_h = spec.opening_max_w.value + extra, spec.opening_max_h.value + extra
     want = (f"{mm_text(lo_w)} to {mm_text(hi_w)} wide and {mm_text(lo_h)} to {mm_text(hi_h)} high (the {spec.device} "
-            f"opening, {mm_text(a)} allowance included), its middle within {spec.position} of the plate's")
-    off = in_plane_distance(box_middle(m.bbox("opening")), box_middle(m.bbox("outline")), m.normal("outline"))
+            f"opening, {mm_text(a)} allowance included), its long side along the plate's, its middle within "
+            f"{spec.position} of the plate's")
+    n, on = m.normal("outline"), xyz(m.center("outline"))
+    middle, hole = box_middle(m.bbox("outline")), box_middle(m.bbox("opening"))
+    off = in_plane_distance(hole, middle, n)
     measured = f"{mm_text(wide)} x {mm_text(high)}, its middle {mm_text(off)} from the plate's"
     ok = (lo_w - 1e-9 <= wide <= hi_w + 1e-9 and lo_h - 1e-9 <= high <= hi_h + 1e-9
           and off <= spec.position.value + 1e-9)
-    return Outcome(ok, measured, want)
+    if not ok:
+        return Outcome(False, measured, want)
+    along = _long_axis(m, middle, n, on)
+    if along is None:
+        return Outcome(False, f"{measured}, but the front face has no long axis to orient it by", want)
+    reach = spec.opening_min_h.value / 2 - _INSET
+    if any(_on_face(m, add(hole, scale(along, sign * reach)), on, n) for sign in (1, -1)):
+        return Outcome(False, f"{measured}, but turned across the plate: the front face is solid "
+                       f"{mm_text(reach)} from its middle along the plate's long axis", want)
+    if spec.opening_pitch is not None:
+        side, bridge = cross(n, along), wide / 2 - _BRIDGE
+        if not all(_on_face(m, add(hole, scale(side, sign * bridge)), on, n) for sign in (1, -1)):
+            return Outcome(False, f"{measured}, but no bridge between the two openings: the front face is open "
+                           f"{mm_text(bridge)} from the middle across the plate", want)
+    return Outcome(True, measured, want)
 
 
 @rule("countersink", "each screw hole is countersunk from the front for the oval head: a cone of "
@@ -382,6 +454,7 @@ class SingleGang(Spec):
     opening_min_h: Sourced
     opening_max_w: Sourced
     opening_max_h: Sourced
+    opening_margin: Sourced
     depth_min: Sourced
     depth_max: Sourced
     face_min: Sourced
@@ -413,10 +486,13 @@ class SingleGang(Spec):
         return [(0 * mm, -half), (0 * mm, half)]
 
     def opening_sketch(self, allowance: Quantity | None = None) -> Sketch:
-        """One device opening, `opening_w` x `opening_h` plus `allowance` (default: the build's `[fits] clearance`,
-        as `clearance()`), its long side along v: a toggle's square-cornered slot, a Decora's rectangle with
-        `opening_corner` corners, a duplex receptacle's round-and-flat opening (place it at each of
-        `opening_points()`)."""
+        """One device opening, `opening_w` x `opening_h` plus `allowance`, its long side along v: a toggle's
+        square-cornered slot, a Decora's rectangle with `opening_corner` corners, a duplex receptacle's
+        round-and-flat opening (place it at each of `opening_points()`).
+
+        `allowance` should normally be the project's, the default: the build's `[fits] clearance`, as
+        `clearance()` adds. Give another only for a printer that needs a little more: the `opening` rule allows
+        the project's allowance plus `opening_margin` over the makers' largest opening."""
         a = _allowance() if allowance is None else allowance
         w, h = _plain(self.opening_w) + a, _plain(self.opening_h) + a
         if self.opening_pitch is not None:  # a circle `w` across, flats `h` apart
@@ -472,7 +548,8 @@ def single_gang(device: str = "toggle", size: str = "standard") -> SingleGang:
                       outline_minus=OUTLINE_MINUS, outline_plus=OUTLINE_PLUS, box_centres=BOX_CENTRES,
                       position=POSITION, hole_min=HOLE_MIN, hole_max=HOLE_MAX, head_d=HEAD_D, head_angle=HEAD_ANGLE,
                       head_angle_min=HEAD_ANGLE_MIN, head_angle_max=HEAD_ANGLE_MAX, countersink_taper=CSK_TAPER,
-                      depth_min=DEPTH_MIN, depth_max=DEPTH_MAX, face_min=FACE_MIN, **opening)
+                      opening_margin=OPENING_MARGIN, depth_min=DEPTH_MIN, depth_max=DEPTH_MAX, face_min=FACE_MIN,
+                      **opening)
 
 
 EXAMPLES = (single_gang("toggle"), single_gang("duplex"), single_gang("decora"), single_gang("toggle", "midway"),

@@ -1,4 +1,6 @@
 """Catalog data, clearance/fit helpers, hardware params, and typed ports."""
+import json
+
 import pytest
 
 from aicad import Box, Holes, Part, build, evaluate, mm
@@ -292,6 +294,7 @@ def test_forwarded_port_hardware_can_be_overridden():
     ("bolt", [M2_5, M3, M4, M5, M6, UNC6_32]),
     ("6-32", [UNC6_32]),
     ("#6-32", [UNC6_32]),
+    ("UNC6_32", [UNC6_32]),
     ("m4 nut", [M4]),
     ("insert", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
     ("heat-set", [M2_5_HEATSET, M3_HEATSET, M4_HEATSET]),
@@ -339,10 +342,15 @@ def test_the_6_32_wall_plate_screw_is_in_the_catalog(capsys):
     assert clearance(UNC6_32, "close") == 3.7 * mm + allowance  # ISO 273's M3.5, the metric size nearest #6
     assert clearance(UNC6_32) == 3.9 * mm + allowance
     assert clearance(UNC6_32, "loose") == 4.2 * mm + allowance
-    assert main(["catalog", "6-32"]) == 0
-    assert capsys.readouterr().out.splitlines()[0].startswith("bolt 6-32  d=3.5052mm head_d=7.0866mm")
-    assert main(["catalog", "#6-32"]) == 0
-    assert capsys.readouterr().out.splitlines()[0].startswith("bolt 6-32")
+    for query in ("6-32", "#6-32", "UNC6_32", "unc6_32"):  # its name, the gauge mark, its import name
+        assert main(["catalog", query]) == 0
+        assert capsys.readouterr().out.splitlines()[0].startswith(
+            "bolt 6-32 (from aicad import UNC6_32)  d=3.5052mm head_d=7.0866mm"), query
+    assert main(["catalog", "6-32", "--json"]) == 0
+    [item] = json.loads(capsys.readouterr().out)["items"]
+    assert item["name"] == "6-32" and item["import"] == "UNC6_32"
+    assert main(["catalog", "M3", "--json"]) == 0
+    assert "import" not in json.loads(capsys.readouterr().out)["items"][0]  # a name that is its import name
 
 
 def test_clearance_takes_a_custom_bolts_own_clearances():

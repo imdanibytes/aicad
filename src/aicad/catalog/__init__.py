@@ -220,18 +220,28 @@ def fit(item: "Bearing | Quantity", mode: str, profile: Profile | None = None) -
     return d + p.fits[mode]
 
 
+def import_name(item: object) -> str | None:
+    """The name `item` is imported by (`from aicad import UNC6_32`), when it is a catalog item: its `name`
+    unless that is no Python name (the bolt `6-32`)."""
+    from aicad.catalog import data
+
+    return next((k for k, v in vars(data).items() if v is item and k.isupper()), None)
+
+
 def lookup(query: str) -> list[object]:
-    """Items whose name, kind or aliases match `query`, case-insensitively:
-    either the whole query is a substring, or every whitespace-separated
-    word in it is (so `"m3 heat"` finds `M3_HEATSET`, and `"m4 nut"` the M4
-    bolt, which carries its nut's dimensions). A leading `#` on a word is
-    the US gauge mark: `"#6-32"` finds `6-32`."""
+    """Items whose name, import name, kind or aliases match `query`,
+    case-insensitively: either the whole query is a substring, or every
+    whitespace-separated word in it is (so `"m3 heat"` finds `M3_HEATSET`,
+    and `"m4 nut"` the M4 bolt, which carries its nut's dimensions). A
+    leading `#` on a word is the US gauge mark: `"#6-32"` finds `6-32`, as
+    `UNC6_32` does."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
     for item in ITEMS:
         # `M2_5` is also found as "m2.5"
-        haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), *item.aliases)).lower()
+        haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
+                             *item.aliases)).lower()
         if q in haystack or (words and all(w in haystack for w in words)):
             results.append(item)
     return results
@@ -240,5 +250,5 @@ def lookup(query: str) -> list[object]:
 __all__ = [
     "BEARING_608", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC6_32", "USB_C",
     "Bearing", "Bolt", "CatalogError", "Connector", "Insert",
-    "clearance", "clearance_table", "fit", "insert_hole", "lookup",
+    "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
 ]

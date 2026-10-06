@@ -3,7 +3,10 @@
 Bolts: ISO 4762 socket-head cap screw head dimensions (head diameter, head
 height), ISO 4032 hex nut dimensions (width across flats, nut height).
 Clearance-hole diameters follow ISO 273's fine/medium/coarse series (mapped
-here to close/normal/loose).
+here to close/normal/loose). One exception: `UNC6_32` (named "6-32"), the
+US wall plate screw, is an inch oval countersunk head (ASME B18.6.3): its
+head_d and head_h are the countersunk head's, its nut a hex machine screw
+nut, and its clearances ISO 273's for M3.5, the nearest metric size.
 Inserts: typical ruthex-style heat-set inserts, values as given by the brief.
 Bearing: standard 608 (8 x 22 x 7 mm), the common skateboard-bearing size."""
 from aicad.core.units import inch, mm

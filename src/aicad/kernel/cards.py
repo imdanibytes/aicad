@@ -150,9 +150,9 @@ class KernelMeasure:
     def countersinks(self, role: str) -> list[dict | None]:
         """For each hole of a hole-pattern role, in `points` order (M2e Task 6): the cone its wall opens into,
         coaxial with the wall and meeting it (a countersink, a `Chamfer` on the hole's edge or a tapered cut alike),
-        as `{"angle": its included angle, "diameter": its widest, "mouth": the centre of its widest circle}`, the
-        widest such cone when there are several; None where no cone meets the wall (a plain hole, or a
-        counterbore's flat floor)."""
+        as `{"angle": its included angle, "diameter": its widest, "mouth": the centre of its widest circle}`; of
+        several such cones (a hole countersunk on both sides), the one whose mouth is nearest the face the hole is
+        drilled through; None where no cone meets the wall (a plain hole, or a counterbore's flat floor)."""
         path = self.path(role)
         found = self._pattern(role)
         if found is None:
@@ -163,14 +163,19 @@ class KernelMeasure:
             if owner.body is None:
                 raise not_measurable(f"{path} was not drilled")
             cones = [key.face for key in owner.body.table.faces if _surface_type(key.face) == GeomAbs_Cone]
-            for name, hole in self._holes(role):
+            planes = {}
+            for (name, hole), face in zip(self._holes(role), self._hole_faces(role)):
+                if id(face) not in planes:  # each instance's face once
+                    planes[id(face)] = self._plane(face)
+                origin, n = planes[id(face)]
                 axis = _axis(hole.faces, name)
                 walls = [f for f in hole.faces if _surface_type(f) == GeomAbs_Cylinder]
                 seats = [_cone(f) for f in cones if _coaxial(f, axis) and _touches(f, walls)]
                 if not seats:
                     out.append(None)
                     continue
-                angle, diameter, mouth = max(seats, key=lambda s: s[1])
+                angle, diameter, mouth = min(seats, key=lambda seat: abs(sum(
+                    (a - b) * c for a, b, c in zip(seat[2], origin, n))))
                 out.append({"angle": Quantity(round(angle, 9) + 0.0, "angle"),
                             "diameter": Quantity(round(diameter, 9) + 0.0, "length"), "mouth": _point(mouth)})
         return out

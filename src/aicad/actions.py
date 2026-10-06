@@ -351,10 +351,14 @@ def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
     under `profile`: a bolt's clearance hole per fit (`clearance()`), an
     insert's hole, a bearing's housing bore per fit (`fit()`); a
-    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d)."""
-    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, clearance_table, fit
+    connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d);
+    `import`, the name to import it by, when that is not its `name`."""
+    from aicad.catalog import Bearing, Bolt, Connector, Insert, clearance, clearance_table, fit, import_name
 
     out = {"kind": item.kind, "name": item.name}
+    imported = import_name(item)
+    if imported is not None and imported != item.name:  # M2e Task 6: the bolt "6-32" is UNC6_32 in Python
+        out["import"] = imported
     if isinstance(item, Bolt):
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}

@@ -440,10 +440,11 @@ def catalog_text(out: dict) -> list[str]:
         return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
     lines = []
     for item in out["items"]:
-        flat = {k: v for k, v in item.items() if k not in ("kind", "name") and not (
+        flat = {k: v for k, v in item.items() if k not in ("kind", "name", "import") and not (
             isinstance(v, dict) and not _is_quantity(v))}
         nested = {k: v for k, v in item.items() if isinstance(v, dict) and not _is_quantity(v) and v}
-        cells = [f"{item['kind']} {item['name']}"]
+        cells = [f"{item['kind']} {item['name']}" + (f" (from aicad import {item['import']})"
+                                                       if item.get("import") else "")]
         if flat:
             cells.append(_params(flat))
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]

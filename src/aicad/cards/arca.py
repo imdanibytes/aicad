@@ -21,7 +21,8 @@ Every value is sourced; where each comes from, and which values the research cor
 `docs/superpowers/research/cards/arca.md`. `profile()` draws the makers' common shape: 38mm full width, 45deg bevels
 rising inward to a 32.8mm neck at a 5mm edge (2.4mm up from the clamp face), the clamp face's edges rounded R0.063in
 (RRS's). The `width` rule measures across the bevels' line at RRS's gauge line, 0.100in above the base, and passes
-what clamps take: wider than any clamp's jaws close to (34.6mm), no wider than the widest plate the clamps take
+what clamps take: at least the most any listed clamp's jaws close to (34.6mm; the jaws close higher up, so
+this rejects only a clearly narrow plate, FLM's), no wider than the widest plate the clamps take
 (39.0mm), both from AFX's readers' measures (`public`, in `PUBLIC_ONLY`). RRS's own drawing, the reference geometry
 (1.500in wide from 0.075in up, 1.446 to 1.452in at the gauge line), lies inside that range too.
 
@@ -104,7 +105,6 @@ _PARALLEL = 1e-6  # the bevels' line within this (as a cosine) of square to the 
 def _mm(q: Quantity) -> str:
     """A length as a rule states it, to 0.01mm: `36.73mm`."""
     return mm_text(q.value)
-
 
 
 def _unit(v):
@@ -205,8 +205,9 @@ def widest_at_clamp(m, spec):
 
 
 @rule("width", f"across the bevels' line, {_mm(GAUGE_H)} above the dovetail's base (RRS's gauge line), it is "
-      f"{_mm(GAUGE_LO)} to {_mm(GAUGE_HI)}: wider than any clamp's jaws close to, no wider than the widest plate "
-      "the clamps take (AFX's measures of makers' clamps and plates)", source=AFX_CLAMPS,
+      f"{_mm(GAUGE_LO)} to {_mm(GAUGE_HI)}: at least the most any listed clamp's jaws close to (read at the "
+      "gauge line, so it rejects only a clearly narrow plate), no wider than the widest plate the clamps take "
+      "(AFX's measures of makers' clamps and plates)", source=AFX_CLAMPS,
       needs=("clamp_face", "load_face", "bevel", "other_bevel"))
 def width(m, spec):
     """The distance between the bevel planes at the gauge line. On a failure, the cause: where the bevels start

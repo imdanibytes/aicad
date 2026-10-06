@@ -195,7 +195,6 @@ def _q(x: float) -> Quantity:
     return Quantity(round(x, 6) + 0.0, "length")
 
 
-
 def _allowance() -> Quantity:
     """The build's own clearance allowance (`[fits] clearance`), as `clearance()` adds it."""
     return active_profile().fits["clearance"]

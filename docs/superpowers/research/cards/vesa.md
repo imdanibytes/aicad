@@ -18,7 +18,7 @@ text is copied: values only, with their places.
 | (corroboration of `FULLER_TAP`) | Engineers Edge, *ISO metric tapping and clearance drills, coarse thread series* | M4 x 0.7: tapping drill 3.30mm (80% engagement) | public | https://www.engineersedge.com/hardware/iso_metric_tap_14585.htm | 2026-10-06 |
 | `OPTIMAS` | Optimas, *ISO Metric Thread Dimensions* (card gaps B5) | coarse thread, M4 x 0.7: female minor diameter D1 3.242mm | maker | https://optimas.com/technical-resources/metric-thread-dimensions/ | 2026-10-06 |
 | (corroboration of `OPTIMAS`) | RoyMech, *Screw Thread Tolerances & Profiles* | D1 = D - 1.08254P = 3.242mm for M4, the 6H band starting there (fundamental deviation 0) | public | https://www.roymech.co.uk/Useful_Tables/Screws/Thread_tol.html | 2026-10-06 |
-| `ADAPTERS` | VESA adapter plates: aicad's reading of FDMI for an adapter, with Ergomart's 75/100 adaptor plate (`ERGOMART`) | each side follows its own part of the standard | typical | https://www.ergomart.com/components-guide/vesa-adaptors | 2026-10-06 |
+| `ADAPTERS` | aicad's own reading of FDMI for an adapter plate (no maker or standard states it) | each side follows its own part of the standard: the side bolted to the display as a bracket, the side a mount bolts to as a display's back. Ergomart's guide shows 75/100 plates carrying both patterns, without saying how either side is drilled | typical | — | 2026-10-06 |
 | `ISO_273` | ISO 273, clearance holes for bolts and screws, medium series (aicad's catalog, `aicad.catalog.data.CLEARANCE`, "normal") | M4 4.5mm, M6 6.6mm | standard | — | (catalog) |
 | `PRINT_ALLOWANCE` | aicad's `Profile` default `fits.clearance` (0.3mm), the allowance `clearance()` adds | `aicad.profile.Profile.fits` | typical | — | (code) |
 | `E1` | aicad 1e's researched reference for the VESA bracket task, `evals/tasks/fresh/vesa_bracket/reference.md` | must-have `m4-screws`: "the stated screw length equals the plate's thickness there plus 7 to 8mm", a pad "about 2.5 to 3mm thick at the holes" with 10mm screws | typical | — | 2026-10-06 |
@@ -170,33 +170,54 @@ finds the card by them, but a part file naming only "100x100" (a box) gets no hi
 The cards-arm pilot's adapter (a 75 monitor on a 100 arm) had its 100 side tapped, the arm's screws threading into
 it. The `hole` rule wants a clearance hole (4.5 to 5.3mm), so the agent could follow only the 75 side.
 
-**The card.** `MIS_D(pitch, holes="tapped")` and `MIS_E(w, h, holes="tapped")` give the display's side of the
-interface (`MisDTapped`, `MisETapped`, subclasses of `MisD`/`MisE`, so `MIS_D` still names one class). `holes` is
-`"clearance"` by default (the bracket's side, unchanged); anything else is `unknown-spec`, and `MIS_F(..., holes=
-"tapped")` is refused (Part F's tapped M6 side is not carded). A tapped spec's roles are `pad` (the face the mount's
-bracket bears on: the display's back, or an adapter's tapped side) and `holes` (the tapped holes); its rules, as FDMI
-sets them for the display's side:
+**The card (as revised in fix round 1).** Two constructors give the display's side of the interface:
+`MIS_D_TAPPED(pitch)` (`MisDTapped`) and `MIS_E_TAPPED(w, h)` (`MisETapped`, `(100, 200)` turned). They are their own
+spec classes (`_Tapped`, a `VesaMount`), not subclasses of the bracket's, so `aicad card vesa` lists each with its own
+roles, rules, values and examples, and the bracket's values that do not apply to the display's side (`pad_w`,
+`pad_h`, `pad_margin`, `pad_corner`, `plate`, `reach`, `centring`) are not on it. Part F's tapped M6 side is not
+carded. First round (superseded): `MIS_D(pitch, holes="tapped")`, a subclass of `MisD`, which mixed the tapped
+side's rules and roles into `MIS_D`'s card entry.
+
+A tapped spec's roles are `pad` (the face the mount's bracket bears on: the display's back, or an adapter's tapped
+side) and `holes` (the tapped holes); its values the pattern, `hole` (the tap drill) with `hole_min`/`hole_max`, the
+display's flat area (`flat_margin`, `flat_corner`, `flat_w`, `flat_h`), the screw (`screw_length`, `reach_min`,
+`reach_max`) and `thread_min`; its rules, as FDMI sets them for the display's side:
 
 | rule | what | values and source |
 |---|---|---|
 | `pattern` | the holes on the pattern, each within 0.25mm of its place (the display's holes carry the same tolerance as the bracket's) | `W_NOTES`, as the bracket's |
 | `tapped` | the hole is the M4 tap drill: at least the female thread's minor diameter, at most the tap drill plus the printing allowance; a clearance-sized hole says so and names the bracket side's spec | `M4_MINOR` 3.242mm (`OPTIMAS`), `M4_TAP` 3.3mm (`FULLER_TAP`), + `ALLOWANCE` 0.3mm: 3.242 to 3.6mm |
 | `flat-face` | the face is flat at least the pattern plus 8.5mm all round, its corners rounded at most R7: the display's flat area (117 x 117mm for 100), which takes the largest pad (pattern plus 7.5mm) and its 1mm centring | `FLAT_MARGIN`, `FLAT_CORNER` (`W_NOTES`); probed just inside the area's sides and round its corners with `Measure.inside` |
-| `thread` | the tapped holes threaded at least 8mm deep (their walls' span along their axis) | `thread_min` = `M4_REACH_MAX`: the M4 x 10 screw through a 2 to 3mm bracket reaches 7 to 8mm (`W_PARTS`' 7.4mm, `E1`'s band), so it neither bottoms out nor comes through |
+| `thread` | each tapped hole threaded at least 8mm, hole by hole | `thread_min` = `M4_REACH_MAX`, 8mm (`E1`, typical, as the bracket's `reach` band is): the M4 x 10 screw through a 2 to 3mm bracket reaches 7 to 8mm (`W_PARTS`' 7.4mm), so it neither bottoms out nor comes through. The rule's own source is `W_PARTS` |
 
-The bracket's `centred`, `pad-size` and `reach` do not apply to the display's side: it is the bracket that must lie
-within the envelope and be thin enough at its holes. `spec.hole` is the tap drill, so `Holes(spec.hole,
-at=spec.pattern())` drills either side; `spec.flat_outline()` (on every Parts B to E spec) draws the least flat area.
+**`flat-face` is strict by design.** It holds the tapped side to FDMI's display-side flat area, the pattern plus 8.5mm
+all round, the same as a display's back: a mount's largest pad (the pattern plus 7.5mm) with its 1mm centring fits on
+it. A smaller tapped plate fails, even if a given mount's pad would fit.
+
+**How `thread` measures (fix round 1).** First round: the span of all the holes' walls together along their axis, so
+a 4mm plate with an 8mm strip under two of its holes, or one blind 3mm hole among 8mm through holes, passed (the
+review's probes). Now each hole is probed on its own (`vesa._thread_run`), in the body of the part the `pad` face
+belongs to (`Measure.in_body`), from where its axis pierces its face (`Measure.points`) down the hole: a point is
+threaded when the hole's axis is open there (no floor: a blind hole ends where its floor is) and the body stands
+0.1mm outside its wall in four directions (it ends where the hole leaves the body). Probed every 0.25mm, the run's
+ends bisected to well under a micrometre, so a lead chamfer at the mouth starts the run below it rather than failing
+it. The shortest hole is named: "hole 1 at (-50.0, -50.0, 8.0)mm: threaded 3mm deep". The rule needs `pad` and
+`holes`. Tested: the strip under two holes fails at 4mm; a hole filled from below to leave 3mm fails at 3mm.
+
+`spec.hole` is the tap drill, so `Holes(spec.hole, at=spec.pattern())` drills either side; `spec.flat_outline()` (on
+the bracket's Parts B to E specs too) draws the least flat area, and `spec.bracket` names the bracket side's
+constructor (`MIS_D(100)`).
 
 **An adapter follows both** (the card's summary and module docstring say so): its clearance side as the bracket
-(`MIS_D(75)`, its pad bearing on the monitor) and its tapped side as the display's interface (`MIS_D(100,
-holes="tapped")`, the face the arm's bracket bears on). Conventions on a tapped spec: `adapter` (the clearance side's
-screw heads below the face the mount bears on, counterbored or countersunk), `tapped-screws` (the mount's M4 x 10, or
-its bracket's thickness plus at most the thread; tapped 6H after the 3.3mm drill) and `install-order`. Tested: an
-adapter plate (117mm square, 8mm thick, a 90mm pad 2mm proud on the monitor's side, the 75 holes counterbored from
-the arm's side to leave 2.6mm, the 100 holes tapped through) passes both specs' every rule.
+(`MIS_D(75)`, its pad bearing on the monitor) and its tapped side as the display's interface (`MIS_D_TAPPED(100)`,
+the face the arm's bracket bears on). Conventions on a tapped spec: `adapter` (the clearance side's screw heads below
+the face the mount bears on, counterbored or countersunk), `tapped-screws` (the mount's M4 x 10, or its bracket's
+thickness plus at most the thread; tapped 6H after the 3.3mm drill) and `install-order`. Tested: an adapter plate
+(117mm square, 8mm thick, a 90mm pad 2mm proud on the monitor's side, the 75 holes counterbored from the arm's side to
+leave 2.6mm, the 100 holes tapped through) passes both specs' every rule.
 
-**Conflicts.** Ergomart's combined 75/100 plate is 114.3mm square, under the 117mm flat area; it carries both patterns
-as a bracket (clearance holes), not a tapped display side, so it does not bear on `flat-face`. The card holds the
-tapped side to the display's flat area, as FDMI does a display's back. The printed tapped hole's upper bound (3.6mm)
-follows the clearance side's reasoning (the standard's hole plus aicad's printing allowance), typical.
+**Conflicts.** No source says how an adapter's sides are drilled: `ADAPTERS` is aicad's own reading of FDMI (each
+side follows its own part of the standard). Ergomart's combined 75/100 plate is 114.3mm square, under the 117mm flat
+area; its guide does not say either side is tapped, so it is no evidence for or against `flat-face`. The printed
+tapped hole's upper bound (3.6mm) follows the clearance side's reasoning (the standard's hole plus aicad's printing
+allowance), typical.

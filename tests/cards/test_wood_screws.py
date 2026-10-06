@@ -331,7 +331,7 @@ def test_a_carried_piece_set_in_a_rebate_passes():
 def test_a_countersink_too_wide_fails_the_countersink():
     check = assert_fails_alone(build(joint(side_attrs={"mouth": 16 * mm})), "countersink")
     assert check.measured == "hole 1: the cone is 16mm across, the head sinks 4.35mm below the seat"
-    assert check.expected == "a 82deg cone (80 to 84deg) at each hole, opening on the seat, 8.43mm to 9.73mm across"
+    assert check.expected == "a 80 to 82deg cone at each hole, opening on the seat, 8.43mm to 9.73mm across"
 
 
 def test_a_countersink_from_the_other_face_fails_the_countersink():
@@ -393,7 +393,8 @@ def test_a_45deg_chamfer_on_a_us_screw_fails_the_countersink():
     # the pilot's false pass: a 90deg cone under an 82deg #8 flat head passed, as the rule took either angle for any
     # screw; the head bears on the cone's rim alone
     check = assert_fails_alone(build(joint(side_attrs={"seat": "none"}, side_cls=Chamfered)), "countersink")
-    assert check.measured == "hole 1: a 90deg cone under the 82deg head (cut it with spec.countersink())"
+    assert check.measured == ("hole 1: a 90deg cone under the 82deg head (cut it with spec.countersink()); a metric "
+                              "screw? give its diameter: screw(4.2 * mm, ...)")
 
 
 def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
@@ -404,10 +405,30 @@ def test_a_metric_screw_takes_a_90deg_countersink_and_refuses_an_82deg_one():
     assert check.measured == "hole 1: a 82deg cone under the 90deg head (cut it with spec.countersink())"
 
 
-@pytest.mark.parametrize("taper, ok", [(40 * deg, True), (42 * deg, True), (39 * deg, False), (43 * deg, False)])
-def test_a_cone_within_the_heads_angle_tolerance_passes(taper, ok):
-    # 82deg +/- 2deg: the head's own band (ASME B18.6.3's 80 to 82deg, ISO 10642's 90 to 92deg)
+@pytest.mark.parametrize("taper, ok", [(40 * deg, True), (40.5 * deg, True), (41 * deg, True), (39.5 * deg, False),
+                                       (41.5 * deg, False), (42 * deg, False)])
+def test_a_us_cone_in_the_heads_band_passes(taper, ok):
+    # a US flat head is 80 to 82deg (ASME B18.6.3 table 1): the cone in that band, the 82deg cutter at its top
     assert (failed(build(joint(side_attrs={"taper": taper}))) == []) is ok
+
+
+@pytest.mark.parametrize("taper, ok", [(44.5 * deg, True), (45 * deg, True), (45.5 * deg, True), (44 * deg, False),
+                                       (46 * deg, False)])
+def test_a_metric_cone_in_iso_15065s_band_passes(taper, ok):
+    # a metric screw's countersink is 90deg +/-1deg (ISO 15065)
+    spec = wood_screws.screw(4 * mm, 50 * mm)
+    assert (failed(build(joint(spec=spec, side_attrs={"taper": taper}))) == []) is ok
+
+
+def test_a_metric_screw_has_a_metric_head():
+    # a screw by its diameter is DIN 7983's head (dk), not the #8's US one: an 8.4mm 90deg cone seats it
+    spec = wood_screws.screw(4 * mm, 50 * mm)
+    assert spec.head_d == 8.1 * mm and spec.head_d.source is wood_screws.FULLER_DIN
+    assert [wood_screws.screw(d * mm, 50 * mm).head_d.value for d in (3.5, 4.2, 4.8, 5.5)] == [6.8, 8.1, 9.5, 10.8]
+    assert wood_screws.screw(4 * mm, 50 * mm, "pan").head_d == wood_screws.screw(8, 50 * mm, "pan").head_d
+    result = build(joint(spec=spec, side_attrs={"mouth": 8.4 * mm, "taper": 45 * deg}))
+    assert failed(result) == []
+    assert rules_of(result)["countersink"].measured == "90deg, 8.4mm across; 90deg, 8.4mm across"
 
 
 def test_a_pan_head_in_a_countersink_fails_the_countersink():
@@ -430,7 +451,8 @@ def test_the_values():
         assert (spec.d, spec.root_d, spec.head_d, pan_spec.head_d) == (d * inch, root * inch, flat * inch, pan * inch)
         assert (spec.shank, spec.pilot("softwood"), spec.pilot("hardwood")) == (shank * inch, soft * inch, hard * inch)
         assert spec.embed_min.value == pytest.approx(7 * d * 25.4)
-        assert spec.head_angle == 82 * deg and spec.angle_tol == 2 * deg and pan_spec.head_angle is None
+        assert spec.head_angle == 82 * deg and (spec.angle_min, spec.angle_max) == (80 * deg, 82 * deg)
+        assert pan_spec.head_angle is None and pan_spec.angle_min is None
         assert spec.iso == {6: "ST3.5", 8: "ST4.2", 10: "ST4.8", 12: "ST5.5"}[gauge]
     assert SPEC.clear_margin == inch / 64 and SPEC.withdrawal_coef == Quantity(108.25, "stress")
 
@@ -512,8 +534,9 @@ def test_the_rule_and_convention_text_is_the_specs_values():
     text = {r.id: r.text for r in wood_screws.Screw.rules}
     assert f"plus the project's clearance allowance and {SPEC.clear_margin}" in text["clearance"]
     metric = wood_screws.screw(4 * mm, 50 * mm)
-    assert (f"a cone of the head's own angle within {SPEC.angle_tol}: {SPEC.head_angle} for a US flat head (a screw "
-            f"by its gauge), {metric.head_angle} for a metric one (a screw by its diameter)") in text["countersink"]
+    assert (f"a cone in the head's own band, {SPEC.angle_min.value:g} to {SPEC.angle_max} for a US flat head (a screw "
+            f"by its gauge, ASME B18.6.3's head), {metric.angle_min.value:g} to {metric.angle_max} for a metric one (a "
+            "screw by its diameter, ISO 15065's countersink)") in text["countersink"]
     assert f"at least {wood_screws.EMBED_DIAMETERS} shank diameters" in text["embedment"]
     conventions = {c.id: c.text for c in wood_screws.Screw.conventions}
     assert f"{SPEC.withdrawal_coef.value:g}G^2 D L newtons" in conventions["named"]

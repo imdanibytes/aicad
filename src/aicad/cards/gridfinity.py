@@ -4,7 +4,7 @@ as the community's drawings dimension them). Two spec constructors, each its own
 - `bin(units_x, units_y, units_z, lip=True)`: a bin `units_x` x `units_y` grid units of 42mm, less 0.5mm overall,
   `units_z` height units of 7mm from the bottom of its feet to the top of its wall, the 4.4mm stacking lip above
   (`lip=False`: a bin with none); one foot per unit with the standard's stepped, rounded profile;
-- `baseplate(units_x, units_y, pad=0 * mm)`: a baseplate exactly `units_x` x `units_y` units of 42mm, one socket per
+- `baseplate(units_x, units_y, pad=None)`: a baseplate exactly `units_x` x `units_y` units of 42mm, one socket per
   unit that takes a bin's foot: the foot's profile 0.25mm larger, 4.65mm deep, then straight down 0.35mm more, so a
   foot bottoms 5mm below the top (a floor, if any, at least that deep). `pad` casts solid padding into the plate's
   edges to fit a drawer, as gridfinity-rebuilt's and Gridfinity Extended's generators do: one length all round, or

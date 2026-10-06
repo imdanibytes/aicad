@@ -433,8 +433,8 @@ def test_aicad_card_gridfinity_shows_the_specs_values_rules_and_conventions(caps
     assert main(["card", "gridfinity"]) == 0
     out = capsys.readouterr().out
     for line in ("spec bin(units_x: int = 1, units_y: int = 1, units_z: int = 3, lip: bool = True) -> GridfinityBin",
-                 "spec baseplate(units_x: int = 1, units_y: int = 1, pad: tuple | aicad.core.units.Quantity | None = "
-                 "None) -> GridfinityBaseplate",
+                 "spec baseplate(units_x: int = 1, units_y: int = 1, pad: tuple | Quantity | None = None) -> "
+                 "GridfinityBaseplate",
                  "  follow: self.follows(gridfinity.bin(...), footprint=<face>)",
                  "  follow: self.follows(gridfinity.baseplate(...), footprint=<face>)",
                  "  example gridfinity bin 1 x 1 x 3u", "  example gridfinity baseplate 3 x 2",

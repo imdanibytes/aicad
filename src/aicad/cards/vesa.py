@@ -1,20 +1,22 @@
 """The `vesa` card: VESA's Flat Display Mounting Interface (FDMI), the hole patterns on the back of a display and the
-bracket pad that bears on them. Three specs:
+bracket pad that bears on them. Five specs, the bracket's side first:
 
 - `MIS_D(75)`, `MIS_D(100)`: FDMI Part D, four M4 holes on a 75 or 100mm square (displays 12 to 22.9in);
 - `MIS_E(200, 100)`: Part E, six M4 holes on a 200 x 100mm rectangle (23 to 30.9in);
-- `MIS_F(w, h)`: Part F, M6 holes on a 200 x 200mm pattern and up, in 100mm steps (31in and up).
+- `MIS_F(w, h)`: Part F, M6 holes on a 200 x 200mm pattern and up, in 100mm steps (31in and up);
+- `MIS_D_TAPPED(100)`, `MIS_E_TAPPED(200, 100)`: the display's side of Parts D and E, tapped M4 holes the mount's
+  screws thread into, on a face at least the display's flat area.
 
-`MIS_D(100, holes="tapped")` (and `MIS_E(..., holes="tapped")`) is the display's side of the interface: tapped M4
-holes the mount's screws thread into, on a face at least the display's flat area. An adapter between two patterns
-(a 75 monitor on a 100 arm) follows both: its clearance side as the bracket, `MIS_D(75)`, and its tapped side as the
-display's interface, `MIS_D(100, holes="tapped")`:
+An adapter between two patterns (a 75 monitor on a 100 arm) follows both: its clearance side as the bracket,
+`MIS_D(75)`, and its tapped side as the display's interface, `MIS_D_TAPPED(100)`:
 
-    self.plate = Extrude(d100.flat_outline(), 8 * mm)                   # d100 = vesa.MIS_D(100, holes="tapped")
+    self.plate = Extrude(d100.flat_outline(), 8 * mm)                   # d100 = vesa.MIS_D_TAPPED(100)
     self.pad = Extrude(d75.pad_outline().on(self.plate.start), 2 * mm)  # d75 = vesa.MIS_D(75): bears on the monitor
     self.taps = Holes(d100.hole, at=d100.pattern()).through(self.plate.end)
     self.follows(d75, pad=self.pad.end, holes=..., screw_seat=...)      # the 75 screws' heads counterbored below
     self.follows(d100, pad=self.plate.end, holes=self.taps)             # the face the arm's bracket bears on
+
+A bracket:
 
     from aicad.cards import vesa
     spec = vesa.MIS_D(100)
@@ -40,7 +42,8 @@ from typing import ClassVar
 
 from aicad.cards import (Card, CardError, Convention, Outcome, Role, Rule, Source, Sourced, Spec, register_card,
                          rule, sourced, within)
-from aicad.cards._geometry import (RectangleFit, box_middle, fit_rectangle, in_plane_distance, mean, mm_text,
+from aicad.cards._geometry import (RectangleFit, add, box_middle, cross, dot, fit_rectangle, in_plane_distance, mean,
+                                   mm_text, scale,
                                    onto_plane, rectangle_corners, xyz)
 from aicad.catalog import M4, M6, Bolt
 from aicad.core.sketch import Sketch
@@ -51,12 +54,13 @@ register_card(Card(
     title="VESA display mounts (FDMI MIS-D, MIS-E, MIS-F)",
     summary="The hole patterns on a display's back and the bracket pad that bears on them: 75 and 100mm squares "
             "(M4), 200 x 100mm (M4), 200 x 200mm and up (M6); the pad's limit, the holes and the screws' reach. "
-            "holes=\"tapped\" is the display's side: tapped M4 holes on its flat area. An adapter (a 75 monitor on a "
-            "100 arm) follows both patterns: the clearance side as the bracket (MIS_D(75), its pad on the monitor), "
-            "the tapped side as the display's interface (MIS_D(100, holes=\"tapped\"), the face the arm bears on).",
+            "MIS_D_TAPPED and MIS_E_TAPPED are the display's side: tapped M4 holes on its flat area. An adapter (a 75 "
+            "monitor on a 100 arm) follows both patterns: the clearance side as the bracket (MIS_D(75), its pad on "
+            "the monitor), the tapped side as the display's interface (MIS_D_TAPPED(100), the face the arm bears "
+            "on).",
     keywords=("VESA", "FDMI", "MIS-D", "MIS-E", "MIS-F", "VESA 75", "VESA 100", "VESA 200", "75x75", "100x100",
               "200x100", "200x200", "monitor mount"),
-    specs=("MIS_D", "MIS_E", "MIS_F"),
+    specs=("MIS_D", "MIS_E", "MIS_F", "MIS_D_TAPPED", "MIS_E_TAPPED"),
     module="aicad.cards.vesa",
 ))
 
@@ -95,9 +99,10 @@ OPTIMAS = Source("Optimas, ISO Metric Thread Dimensions", "coarse thread, M4 x 0
                  "D1 3.242mm", "maker", url="https://optimas.com/technical-resources/metric-thread-dimensions/",
                  note="D1 = D - 1.0825P (ISO 724), the least a 6H minor diameter may be; RoyMech's tolerance tables "
                       "the same")
-ADAPTERS = Source("VESA adapter plates", "Ergomart's 75/100 adaptor plate; the display's side tapped, the bracket's "
-                  "side clear", "typical", url="https://www.ergomart.com/components-guide/vesa-adaptors",
-                  note="aicad's reading of FDMI for an adapter: each side follows its own part of the standard")
+ADAPTERS = Source("aicad's reading of FDMI for an adapter plate", "each side follows its own part of the standard: "
+                  "the side bolted to the display as a bracket, the side a mount bolts to as a display's back",
+                  "typical", note="no maker or standard states it; Ergomart's adaptor guide shows 75/100 plates "
+                  "carrying both patterns, without saying how either side is drilled")
 F_HOLE = Source("aicad, from FDMI's Part F tolerance", "M6 + 4 x 0.5mm, as B to E's 5mm is M4 + 4 x 0.25mm",
                 "typical", note="the summary gives no Part F bracket hole; this is the same reasoning, inferred")
 
@@ -344,15 +349,73 @@ def flat_face(m, spec):
     return Outcome(True, size, want)
 
 
-@rule("thread", f"the tapped holes are threaded at least {M4_REACH_MAX} deep, so the {M4} x {M4_SCREW_LENGTH} screw "
+_STEP = 0.25  # mm between probes down a tapped hole
+_WALL = 0.1  # mm outside a tapped hole's wall where its thread's material is probed
+_BISECT = 12  # halvings of a step where a thread starts or ends: to about 0.06 micrometres
+
+
+def _q(p) -> tuple[Quantity, Quantity, Quantity]:
+    return tuple(Quantity(c, "length") for c in p)
+
+
+def _thread_run(m, centre, axis, r: float, need: float) -> float:
+    """How far (mm) the hole whose axis pierces its face at `centre` is threaded: the run, from where it first is
+    down the hole away from that face, over which its axis is open (no floor: a blind hole's ends there) and the
+    body stands just outside its wall all round (it ends where the hole leaves the body). Probed every `_STEP`, its
+    ends bisected; at most `need` plus a step is looked at."""
+    a = axis
+    side = cross(a, (1.0, 0.0, 0.0) if abs(a[0]) < 0.9 else (0.0, 1.0, 0.0))
+    u = scale(side, 1.0 / math.sqrt(dot(side, side)))
+    v = cross(a, u)
+    walls = (u, v, scale(u, -1.0), scale(v, -1.0))
+
+    def threaded(d: float, down) -> bool:
+        c = add(centre, scale(down, d))
+        if m.in_body("pad", _q(c)):
+            return False
+        return all(m.in_body("pad", _q(add(c, scale(w, r + _WALL)))) for w in walls)
+
+    # down the hole is where the body stands round it just past the face
+    down = a if any(m.in_body("pad", _q(add(add(centre, scale(a, _STEP)), scale(w, r + _WALL)))) for w in walls) \
+        else scale(a, -1.0)
+    samples = [k * _STEP for k in range(int((need + 2 * _STEP) / _STEP) + 1)]
+    flags = [threaded(d, down) for d in samples]
+    if True not in flags:
+        return 0.0
+    i = flags.index(True)
+    j = next((k for k in range(i, len(flags)) if not flags[k]), None)
+    if j is None:
+        return samples[-1] - samples[i]
+
+    def edge(good: float, bad: float) -> float:
+        for _ in range(_BISECT):
+            mid = (good + bad) / 2
+            good, bad = (mid, bad) if threaded(mid, down) else (good, mid)
+        return good
+
+    start = samples[i] if i == 0 else edge(samples[i], samples[i - 1])
+    return edge(samples[j - 1], samples[j]) - start
+
+
+@rule("thread", f"each tapped hole is threaded at least {M4_REACH_MAX} deep, so the {M4} x {M4_SCREW_LENGTH} screw "
       f"through a bracket {_range(M4_SCREW_LENGTH - M4_REACH_MAX, M4_SCREW_LENGTH - M4_REACH_MIN)} thick, reaching "
-      f"{_range(M4_REACH_MIN, M4_REACH_MAX)}, neither bottoms out nor comes through", source=W_PARTS, needs=("holes",))
+      f"{_range(M4_REACH_MIN, M4_REACH_MAX)}, neither bottoms out nor comes through", source=W_PARTS,
+      needs=("holes", "pad"))
 def thread(m, spec):
-    lo, hi = m.span("holes", m.axis("holes"))
-    deep = Quantity(round(hi.value - lo.value, 6) + 0.0, "length")
-    return Outcome(deep.value >= spec.thread_min.value - 1e-9, deep,
-                   f">= {spec.thread_min} (the {spec.screw} x {spec.screw_length} screw reaching {spec.reach_min} to "
-                   f"{spec.reach_max} past its bracket)")
+    """Each hole on its own (`_thread_run`), probed in the body of the part the face belongs to: a strip under some
+    holes, or one blind hole among through holes, leaves the others short."""
+    need = spec.thread_min.value
+    want = (f">= {spec.thread_min} each (the {spec.screw} x {spec.screw_length} screw reaching {spec.reach_min} to "
+            f"{spec.reach_max} past its bracket)")
+    axis = m.axis("holes")
+    r = m.diameter("holes").value / 2
+    points = _holes(m)
+    runs = [_thread_run(m, p, axis, r, need) for p in points]
+    short = [(k, run) for k, run in enumerate(runs, start=1) if run < need - 1e-6]
+    if short:
+        k, run = min(short, key=lambda s: s[1])
+        return Outcome(False, f"hole {k} at {_point_text(points[k - 1])}: threaded {mm_text(run)} deep", want)
+    return Outcome(True, f"{len(runs)} holes, each threaded at least {spec.thread_min}", want)
 
 
 # --- conventions ---------------------------------------------------------------------------------------------------
@@ -372,8 +435,9 @@ SCREWS = Convention("screws", f"The screws are named, one in each hole: {M4} x {
                     "display maker's own, when it supplies them.", DELL)
 ADAPTER = Convention("adapter", "An adapter between two patterns follows both: the side bolted to the display as the "
                      "bracket (its clearance holes, its pad on the display), the side the mount bolts to as the "
-                     "display's interface (holes=\"tapped\"); the first side's screw heads sit below the face the "
-                     "mount bears on (counterbored or countersunk), so nothing stands in its flat area.", ADAPTERS)
+                     "display's interface (MIS_D_TAPPED, MIS_E_TAPPED); the first side's screw heads sit below the "
+                     "face the mount bears on (counterbored or countersunk), so nothing stands in its flat area.",
+                     ADAPTERS)
 TAPPED_SCREWS = Convention("tapped-screws", f"The mount's screws are named: {M4} x {M4_SCREW_LENGTH} through the "
                            f"standard's {PLATE} bracket, or the bracket's thickness plus at most the holes' thread; "
                            f"the holes tapped {M4} (6H) after the {M4_TAP} drill.", FULLER_TAP)
@@ -396,7 +460,6 @@ class VesaMount(Spec):
     card: ClassVar[str] = "vesa"
     screw: ClassVar[Bolt] = M4
     family: ClassVar[str] = ""
-    holes: ClassVar[str] = "clearance"  # the bracket's side; "tapped" for the display's (`_Tapped`)
 
     width: Sourced
     height: Sourced
@@ -465,8 +528,8 @@ class _CentreMount(VesaMount):
     reach_max: Sourced
 
     def flat_outline(self) -> Sketch:
-        """The display's least flat area, `flat_w` x `flat_h` about the pattern's centre with its corners rounded
-        `flat_corner`: a tapped side's face, `Extrude(spec.flat_outline(), t)`."""
+        """The display's least flat area round the pattern, the face the pad bears on."""
+        # `flat_w` x `flat_h` about the pattern's centre, its corners rounded `flat_corner`
         return _rounded(self.flat_w, self.flat_h, self.flat_corner)
 
     def pad_outline(self) -> Sketch:
@@ -523,16 +586,21 @@ class MisE(_CentreMount):
 
     def _extra_places(self, w, h):
         """The middle of each long side: `MIS_E(100, 200)` is the spec itself turned, its long sides its height."""
-        return [(0.0, -h / 2), (0.0, h / 2)] if w >= h else [(-w / 2, 0.0), (w / 2, 0.0)]
+        return _e_places(w, h)
+
+
+def _e_places(w: float, h: float) -> list[tuple[float, float]]:
+    """Part E's holes besides the corners: the middle of each long side."""
+    return [(0.0, -h / 2), (0.0, h / 2)] if w >= h else [(-w / 2, 0.0), (w / 2, 0.0)]
 
 
 @dataclass(frozen=True)
-class _Tapped(_CentreMount):
+class _Tapped(VesaMount):
     """The display's side of a Parts B to E interface: tapped holes (`hole` the tap drill, `hole_min` to `hole_max`)
-    the mount's M4 screws thread into, at least `thread_min` deep, on a face at least the display's flat area
-    (`flat_w` x `flat_h`, corners at most `flat_corner`)."""
+    the mount's M4 x `screw_length` screws thread into, reaching `reach_min` to `reach_max` past the bracket, each
+    hole threaded at least `thread_min`, on a face at least the display's flat area (`flat_w` x `flat_h`, the pattern
+    plus `flat_margin` all round, corners at most `flat_corner`)."""
 
-    holes: ClassVar[str] = "tapped"
     roles: ClassVar[tuple[Role, ...]] = (
         Role("pad", "face", "the face the mount's bracket bears on: the display's back, or an adapter's tapped side"),
         Role("holes", "pattern", "the tapped holes the mount's screws thread into"),
@@ -540,23 +608,44 @@ class _Tapped(_CentreMount):
     rules: ClassVar[tuple[Rule, ...]] = (pattern, tapped_hole, flat_face, thread)
     conventions: ClassVar[tuple[Convention, ...]] = (ADAPTER, TAPPED_SCREWS, INSTALL)
 
+    hole: Sourced
+    flat_margin: Sourced
+    flat_corner: Sourced
+    flat_w: Sourced
+    flat_h: Sourced
+    screw_length: Sourced
+    reach_min: Sourced
+    reach_max: Sourced
     thread_min: Sourced
+
+    def flat_outline(self) -> Sketch:
+        """The display's least flat area round the pattern, the tapped side's face."""
+        # `flat_w` x `flat_h` about the pattern's centre, its corners rounded `flat_corner`: `Extrude(..., t)`
+        return _rounded(self.flat_w, self.flat_h, self.flat_corner)
 
     @property
     def bracket(self) -> str:
-        """The constructor call of the bracket's side of the same pattern: `MIS_D(100)`."""
+        """The constructor call of the bracket's side of the same pattern, as `MIS_D(100)`."""
         size = ", ".join(f"{v:g}" for v in dict.fromkeys((self.width.value, self.height.value)))
         return f"MIS_{type(self).__name__[3]}({size})"
 
 
 @dataclass(frozen=True)
-class MisDTapped(_Tapped, MisD):
+class MisDTapped(_Tapped):
     """FDMI Part D's display side: four tapped M4 holes on a 75 or 100mm square."""
+
+    family: ClassVar[str] = "square"
 
 
 @dataclass(frozen=True)
-class MisETapped(_Tapped, MisE):
+class MisETapped(_Tapped):
     """FDMI Part E's display side: six tapped M4 holes on 200 x 100mm."""
+
+    family: ClassVar[str] = "rectangle"
+
+    def _extra_places(self, w, h):
+        """The middle of each long side, as `MisE`'s."""
+        return _e_places(w, h)
 
 
 @dataclass(frozen=True)
@@ -621,61 +710,69 @@ def _size(n) -> int | None:
     return None
 
 
-_HOLES = ("clearance", "tapped")
-
-
-def _tapped_values() -> dict:
-    """What a tapped side changes: its holes the M4 tap drill, threaded at least `thread_min` deep."""
+def _tapped_values(width: int, height: int, max_mass: Sourced) -> dict:
+    """The values of a Parts B to E display side of `width` x `height` (mm): the pattern, the M4 tap drill, the
+    display's flat area and the screw's reach, each thread at least `thread_min`."""
     hole_max = Quantity(round(M4_TAP.value + ALLOWANCE.value, 9), "length")
-    return dict(hole=M4_TAP, hole_min=M4_MINOR, hole_max=sourced(hole_max, PRINT_ALLOWANCE, typical=True),
-                thread_min=M4_REACH_MAX)
+    return dict(
+        width=sourced(width * mm, W_CENTRE), height=sourced(height * mm, W_CENTRE), position_tol=M4_POSITION,
+        hole_min=M4_MINOR, hole_max=sourced(hole_max, PRINT_ALLOWANCE, typical=True), max_mass=max_mass, hole=M4_TAP,
+        flat_margin=FLAT_MARGIN, flat_corner=FLAT_CORNER, flat_w=sourced((width * mm) + 2 * FLAT_MARGIN, W_NOTES),
+        flat_h=sourced((height * mm) + 2 * FLAT_MARGIN, W_NOTES), screw_length=M4_SCREW_LENGTH,
+        reach_min=M4_REACH_MIN, reach_max=M4_REACH_MAX, thread_min=M4_REACH_MAX,
+    )
 
 
-def _holes_kind(call: str, holes) -> str:
-    if holes not in _HOLES:
-        raise CardError(f"vesa.{call}: holes is \"clearance\" (the bracket's side, the default) or \"tapped\" (the "
-                        f"display's side, the mount's screws threading in), got {holes!r}", code="unknown-spec")
-    return holes
-
-
-def MIS_D(pitch: int = 100, holes: str = "clearance") -> MisD:
+def MIS_D(pitch: int = 100) -> MisD:
     """VESA MIS-D 75 or 100: four M4 holes on the square, the pad, screws and holes (FDMI Part D).
 
-    Displays 12 to 22.9in. A plate drilled for both squares is a MIS-D 100 bracket: follow MIS_D(100). holes="tapped"
-    is the display's side (an adapter's tapped side): tapped M4 holes on the display's flat area."""
+    Displays 12 to 22.9in. A plate drilled for both squares is a MIS-D 100 bracket: follow MIS_D(100). The display's
+    side, tapped (an adapter's tapped side), is MIS_D_TAPPED(pitch)."""
     size = _size(pitch)
     if size not in D_SIZES:
         raise CardError(f"vesa.MIS_D({pitch!r}): MIS-D is a 75 or 100mm square: MIS_D(75) or MIS_D(100); 200 x 100 "
                         "is MIS_E(200, 100), 200 x 200 and up MIS_F(w, h)", code="unknown-spec")
-    values = _centre_values(size, size, D75_MASS if size == 75 else D100_MASS)
-    if _holes_kind(f"MIS_D({pitch!r}, holes={holes!r})", holes) == "tapped":
-        return MisDTapped(f"MIS-D {size} tapped", **{**values, **_tapped_values()})
-    return MisD(f"MIS-D {size}", **values)
+    return MisD(f"MIS-D {size}", **_centre_values(size, size, D75_MASS if size == 75 else D100_MASS))
 
 
-def MIS_E(w: int = 200, h: int = 100, holes: str = "clearance") -> MisE:
+def MIS_E(w: int = 200, h: int = 100) -> MisE:
     """VESA MIS-E 200 x 100: six M4 holes, the pad, screws and holes (FDMI Part E).
 
-    Displays 23 to 30.9in. MIS_E(100, 200) is the same pattern turned. holes="tapped" is the display's side."""
+    Displays 23 to 30.9in. MIS_E(100, 200) is the same pattern turned. The display's side is MIS_E_TAPPED(w, h)."""
     size = (_size(w), _size(h))
     if size not in E_SIZES:
         raise CardError(f"vesa.MIS_E({w!r}, {h!r}): MIS-E is 200 x 100mm: MIS_E(200, 100), or MIS_E(100, 200) "
                         "turned; 75 and 100 squares are MIS_D, 200 x 200 and up MIS_F(w, h)", code="unknown-spec")
-    values = _centre_values(*size, E_MASS)
-    if _holes_kind(f"MIS_E({w!r}, {h!r}, holes={holes!r})", holes) == "tapped":
-        return MisETapped(f"MIS-E {size[0]} x {size[1]} tapped", **{**values, **_tapped_values()})
-    return MisE(f"MIS-E {size[0]} x {size[1]}", **values)
+    return MisE(f"MIS-E {size[0]} x {size[1]}", **_centre_values(*size, E_MASS))
 
 
-def MIS_F(w: int = 200, h: int = 200, holes: str = "clearance") -> MisF:
+def MIS_D_TAPPED(pitch: int = 100) -> MisDTapped:
+    """VESA MIS-D 75 or 100, the display's side: four tapped M4 holes on the display's flat area.
+
+    An adapter's tapped side, the face a mount's MIS_D bracket bolts to, follows it."""
+    size = _size(pitch)
+    if size not in D_SIZES:
+        raise CardError(f"vesa.MIS_D_TAPPED({pitch!r}): MIS-D is a 75 or 100mm square: MIS_D_TAPPED(75) or "
+                        "MIS_D_TAPPED(100); 200 x 100 is MIS_E_TAPPED(200, 100)", code="unknown-spec")
+    return MisDTapped(f"MIS-D {size} tapped", **_tapped_values(size, size, D75_MASS if size == 75 else D100_MASS))
+
+
+def MIS_E_TAPPED(w: int = 200, h: int = 100) -> MisETapped:
+    """VESA MIS-E 200 x 100, the display's side: six tapped M4 holes on the display's flat area.
+
+    MIS_E_TAPPED(100, 200) is the same pattern turned. Part F's tapped M6 side is not carded."""
+    size = (_size(w), _size(h))
+    if size not in E_SIZES:
+        raise CardError(f"vesa.MIS_E_TAPPED({w!r}, {h!r}): MIS-E is 200 x 100mm: MIS_E_TAPPED(200, 100), or "
+                        "MIS_E_TAPPED(100, 200) turned; 75 and 100 squares are MIS_D_TAPPED", code="unknown-spec")
+    return MisETapped(f"MIS-E {size[0]} x {size[1]} tapped", **_tapped_values(*size, E_MASS))
+
+
+def MIS_F(w: int = 200, h: int = 200) -> MisF:
     """VESA MIS-F w x h with M6: the corners, 200 to 1000mm in 100mm steps, and the holes (FDMI Part F).
 
     Displays 31in and up. The 2006 standard's patterns are square; non-square ones (400 x 200) are makers' common
-    practice. Only the bracket's side is carded (holes="clearance")."""
-    if _holes_kind(f"MIS_F({w!r}, {h!r}, holes={holes!r})", holes) == "tapped":
-        raise CardError(f"vesa.MIS_F({w!r}, {h!r}, holes={holes!r}): Part F's display side (tapped M6) is not carded; "
-                        "the bracket's side is MIS_F(w, h), a tapped M4 side MIS_D(..., holes=\"tapped\") or "
-                        "MIS_E(..., holes=\"tapped\")", code="unknown-spec")
+    practice. Only the bracket's side is carded."""
     sw, sh = _size(w), _size(h)
     if sw not in F_SIZES or sh not in F_SIZES:
         raise CardError(f"vesa.MIS_F({w!r}, {h!r}): MIS-F sides are 200 to 1000mm in {F_STEP} steps "
@@ -689,4 +786,4 @@ def MIS_F(w: int = 200, h: int = 200, holes: str = "clearance") -> MisF:
                 contact_min=F_CONTACT, grip_min=F_GRIP, step=F_STEP)
 
 
-EXAMPLES = (MIS_D(100), MIS_D(75), MIS_E(200, 100), MIS_F(200, 200), MIS_D(100, holes="tapped"))
+EXAMPLES = (MIS_D(100), MIS_D(75), MIS_E(200, 100), MIS_F(200, 200), MIS_D_TAPPED(100), MIS_E_TAPPED(200, 100))

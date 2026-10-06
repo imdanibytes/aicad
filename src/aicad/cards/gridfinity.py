@@ -36,8 +36,8 @@ gridfinity-rebuilt's filleted 3.55mm to the sharp profile's 4.4mm above them. Th
 body (`Measure.in_body`), unit by unit on the 42mm grid in the footprint's own axes (`Measure.extent_axes`): at three
 levels of the profile, material must be just inside each foot's profile and none just outside it (for a socket, the
 other way round), on its four sides and its four rounded corners, so a foot of the wrong size, a square corner or one
-foot under several units each fail (a socket's seat is probed on its sides too). A corner's radius passes within about 0.34mm of the profile's (a probe 0.1mm off the
-arc, along each axis, is 0.1 / (1 - 1/sqrt(2)) of radius).
+foot under several units each fail (a socket's seat is probed on its sides too). A corner's radius passes within
+about 0.34mm of the profile's (a probe 0.1mm off the arc, along each axis, is 0.1 / (1 - 1/sqrt(2)) of radius).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 import math

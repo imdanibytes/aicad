@@ -33,7 +33,9 @@ piece seated in a notch, rebate or housing measures true); the clearance holes m
 that face; the pilots' depth is their run into the holding piece, the carried piece's thickness the clearance holes'
 run from where the heads sit (a countersink's mouth, else the holes' top: a counterbore's floor), and the screw's
 reach its length less the run from there to the holding piece. The countersinks are the cones the clearance holes open into
-(`Measure.countersinks`), their mouths on the seat, no wider than the head plus the allowance and a little.
+(`Measure.countersinks`), their mouths on the seat, no wider than the head plus the allowance and a little, each cone's
+included angle the screw's own head's (82deg for a US flat head, a screw by its gauge; 90deg for a metric one, a screw by
+its diameter; a `WoodScrew` of your own, its `head_angle`) within 2deg: an equal-distance `Chamfer` is a 90deg cone.
 The allowance added to the clearance holes is the build's own (`[fits] clearance`, as `clearance()`).
 
 Pure Python: never imports OCP or `aicad.kernel`."""
@@ -55,7 +57,7 @@ register_card(Card(
     name="wood_screws",
     title="Wood screws (US gauges #6 to #12, ASME B18.6.1; ISO 1478's ST3.5 to ST5.5 threads): holes and embedment",
     summary="A wood screw through a carried piece into the piece that holds its point: the shank (clearance) hole, "
-            "the pilot for softwood and hardwood, the 82deg countersink for a flat head, at least 7 shank diameters "
+            "the pilot for softwood and hardwood, the countersink at the head's angle (82deg US, 90deg metric), at least 7 shank diameters "
             "into the holding piece (the Wood Handbook) with the tip inside it, and the withdrawal load; countersunk "
             "flush on a carried object, a pilot in every hole near an end, nothing pulled from end grain.",
     keywords=("wood screw", "wood screws", "woodscrew", "woodscrews", "#6 screw", "#8 screw", "#10 screw",
@@ -108,6 +110,12 @@ HANDBOOK_WITHDRAWAL = Source(_HANDBOOK, "wood screws, withdrawal resistance (p. 
 TIP = Source("the screw inside its holding piece", "a tip through the far face splits it and catches hands", "typical",
              note="1e's tool tote and sawhorse references: a #8 about 29mm into the second piece, a 50mm screw through "
                   "a 19mm side; the makers' length charts pick the length so")
+HEAD_BAND = Source("the countersunk heads' angle bands", "ASME B18.6.3 table 1, an 82deg flat head 80 to 82deg; "
+                   "ISO 10642, a 90deg head 90 to 92deg (M20 and under)", "typical",
+                   url="https://www.globalfastener.com/standards/detail_4972.html",
+                   note="ASME B18.6.1 (wood screws) gives 82deg as a maximum (Imperial Supplies' listings); ISO 10642's "
+                        "band from Fastener Insight's DIN 7991 / ISO 10642 comparison: either head's angle spans 2deg, "
+                        "so a cone within 2deg of the head's angle seats it on its cone, not its rim alone")
 FLUSH = Source("woodworkers' guides on countersinking", "Woodcraft (Sam Allen), Guide to Sizes of Screws; Popular "
                "Woodworking (Shanesy, 2013), pilot holes, clearance holes and countersinks", "typical",
                note="flush or a little below: a cone 1mm over the head sinks an 82deg head 0.58mm, a 90deg one 0.5mm; "
@@ -131,7 +139,8 @@ MAJOR = {6: (sourced(0.131 * inch, AFT), sourced(0.142 * inch, AFT)),
          12: (sourced(0.209 * inch, AFT), sourced(0.220 * inch, AFT))}
 ST = {6: "ST3.5", 8: "ST4.2", 10: "ST4.8", 12: "ST5.5"}  # ISO 1478's thread of each gauge (`ISO_1478`)
 HEAD_ANGLE = sourced(82 * deg, ASPEN)            # a US flat head's cone
-METRIC_ANGLE = sourced(90 * deg, FULLER_DIN)     # a metric countersunk head's
+METRIC_ANGLE = sourced(90 * deg, FULLER_DIN)     # a metric countersunk head's (a screw given by its diameter)
+ANGLE_TOL = sourced(2 * deg, HEAD_BAND, typical=True)  # a countersink's cone within this of its head's angle
 CLEAR_MARGIN = sourced(inch / 64, DRILL_STEP, typical=True)  # a shank hole may be one drill size over the charts'
 CSK_MARGIN = sourced(1 * mm, FLUSH, typical=True)  # a countersink may be this much wider than the head and allowance
 EMBED_DIAMETERS = 7  # the Wood Handbook's penetration into the member holding the point, in shank diameters (8-11)
@@ -146,7 +155,6 @@ TABLE_8_8 = {0.5: (1, 6), 0.75: (2, 11), 1: (3, 12), 1.5: (5, 14), 2: (7, 16), 2
 _ON_AXIS = 0.05  # mm: a pilot this close to a clearance hole's axis lies on it (holes drawn from one list of points)
 _TOUCH = 0.05  # mm: a clearance hole ending, or a pilot starting, this close to the holding piece's face is at it
 _FLUSH = 0.01  # mm: a countersink's mouth this close to the seat's plane opens on it
-_ANGLE = 1e-6  # deg: a cone's angle this close to a head's is it
 
 
 def _allowance() -> Quantity:
@@ -284,9 +292,10 @@ def embedment(m, spec):
     return Outcome(True, measured, want)
 
 
-@rule("countersink", f"a countersunk head's clearance holes are countersunk from the seat: a cone of {HEAD_ANGLE} (a "
-      f"US flat head's) or {METRIC_ANGLE} (a metric head's), from the head's width to it plus the project's clearance "
-      f"allowance and {CSK_MARGIN}, so the head sits flush; a pan head's seat is flat, with no cone", source=AFT,
+@rule("countersink", "a countersunk head's clearance holes are countersunk from the seat: a cone of the head's own "
+      f"angle within {ANGLE_TOL}: {HEAD_ANGLE} for a US flat head (a screw by its gauge), {METRIC_ANGLE} for a metric "
+      f"one (a screw by its diameter), from the head's width to it plus the project's clearance allowance and "
+      f"{CSK_MARGIN}, so the head sits flush; a pan head's seat is flat, with no cone", source=AFT,
       needs=("clearance_hole", "seat"))
 def countersink(m, spec):
     seats = m.countersinks("clearance_hole")
@@ -298,8 +307,9 @@ def countersink(m, spec):
         return Outcome(True, "a flat seat round each hole", want)
     lo = spec.head_d.value
     hi = lo + _allowance().value + spec.csk_margin.value
-    want = (f"a {spec.head_angle} or {spec.metric_angle} cone at each hole, opening on the seat, {mm_text(lo)} to "
-            f"{mm_text(hi)} across")
+    head, tol = spec.head_angle.value, spec.angle_tol.value
+    want = (f"a {spec.head_angle} cone ({head - tol:g} to {head + tol:g}deg) at each hole, opening on the seat, "
+            f"{mm_text(lo)} to {mm_text(hi)} across")
     if not seats:
         return Outcome(False, "no clearance holes", want)
     n, on = m.normal("seat"), xyz(m.center("seat"))
@@ -309,8 +319,9 @@ def countersink(m, spec):
             return Outcome(False, f"hole {i} has no cone: the head stands proud of the seat", want)
         angle, across = seat["angle"].value, seat["diameter"].value
         found.append(f"{angle:g}deg, {mm_text(across)} across")
-        if not any(abs(angle - a.value) <= _ANGLE for a in (spec.head_angle, spec.metric_angle)):
-            return Outcome(False, f"hole {i}: a {angle:g}deg cone (cut it with spec.countersink_taper)", want)
+        if abs(angle - head) > tol + 1e-6:
+            return Outcome(False, f"hole {i}: a {angle:g}deg cone under the {head:g}deg head (cut it with "
+                           "spec.countersink_taper)", want)
         behind = abs(dot(sub(xyz(seat["mouth"]), on), n))
         if behind > _FLUSH:
             return Outcome(False, f"hole {i}: its cone opens {mm_text(behind)} off the seat (countersunk from the "
@@ -347,7 +358,7 @@ NAMED = Convention("named", "The screws are named in the bill of materials (gaug
 @dataclass(frozen=True)
 class Screw(Spec):
     """A wood screw `name` (`#8`, or yours), gauge `gauge` (`d_given`: its diameter, when made from one), `length`
-    long, its `head` countersunk (`head_angle`, `head_d` across) or pan: `d` its major diameter and `root_d` its
+    long, its `head` countersunk (`head_angle`, its countersink's cone within `angle_tol`; `head_d` across) or pan: `d` its major diameter and `root_d` its
     thread's root; the clearance hole `shank` (up to `clear_margin` over, with the allowance), the countersink up to
     `csk_margin` over the head, the pilot `pilot_softwood` to `pilot_hardwood`, at least `embed_min` into the holding
     piece; withdrawal `withdrawal_coef` G^2 D L."""
@@ -374,7 +385,7 @@ class Screw(Spec):
     head_d: Sourced
     head_h: Sourced
     head_angle: Sourced | None
-    metric_angle: Sourced | None
+    angle_tol: Sourced
     shank: Sourced
     clear_margin: Sourced
     csk_margin: Sourced
@@ -466,7 +477,7 @@ def _own(item: WoodScrew, length: Quantity) -> Screw:
                  d=sourced(item.d, own), d_given=None, root_d=sourced(item.root_d, own),
                  head_d=sourced(item.head_d, own), head_h=sourced(item.head_h, own),
                  head_angle=sourced(item.head_angle, own) if flat else None,
-                 metric_angle=METRIC_ANGLE if flat else None, shank=sourced(item.clearances["normal"], own),
+                 angle_tol=ANGLE_TOL, shank=sourced(item.clearances["normal"], own),
                  clear_margin=CLEAR_MARGIN, csk_margin=CSK_MARGIN, pilot_softwood=sourced(item.pilot_softwood, own),
                  pilot_hardwood=sourced(item.pilot_hardwood, own),
                  embed_min=sourced(EMBED_DIAMETERS * item.d, HANDBOOK_LATERAL), withdrawal_coef=WITHDRAWAL)
@@ -500,8 +511,9 @@ def screw(size: int | Quantity | WoodScrew = 8, length: Quantity = 1.25 * inch, 
     return Screw(f"{name} x {mm_text(length.value)} {head}", name=f"#{gauge}", gauge=gauge, head=head,
                  length=Quantity(length.value, "length"), iso=ST[gauge], item=item, d=d, d_given=given,
                  root_d=sourced(item.root_d, ROOT), head_d=sourced(item.head_d, AFT),
-                 head_h=sourced(item.head_h, AFT), head_angle=HEAD_ANGLE if flat else None,
-                 metric_angle=METRIC_ANGLE if flat else None, shank=sourced(item.clearances["normal"], SHANK),
+                 head_h=sourced(item.head_h, AFT),
+                 head_angle=(HEAD_ANGLE if given is None else METRIC_ANGLE) if flat else None, angle_tol=ANGLE_TOL,
+                 shank=sourced(item.clearances["normal"], SHANK),
                  clear_margin=CLEAR_MARGIN, csk_margin=CSK_MARGIN,
                  pilot_softwood=sourced(item.pilot_softwood, BLACKSMITH),
                  pilot_hardwood=sourced(item.pilot_hardwood, BLACKSMITH),

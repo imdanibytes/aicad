@@ -27,6 +27,9 @@ Blacksmith Bolt's identical page give. NDS section numbers are from public summa
 | `DRILL_STEP` | the woodworker's fractional drill set | 1/64in steps | typical | (common practice) | — |
 | `HANDBOOK_SHANK`, `HANDBOOK_LATERAL`, `HANDBOOK_WITHDRAWAL` | USDA FPL, *Wood Handbook* (FPL-GTR-282, 2021), chapter 8, *Fastenings* (Rammer) | table 8-9, shank diameters; wood screws, withdrawal resistance (p. 8-10: eq. 8-10a/b, lead holes, table 8-8, end grain); lateral resistance, pre-1991 (p. 8-11: 7 shank diameters, end and edge distances) | standard (a free government publication) | https://research.fs.usda.gov/download/treesearch/62253.pdf | 2026-10-06 (read with pdftotext, fix round 1) |
 | `TIP` | the screw inside its holding piece | 1e's tool tote and sawhorse references | typical | evals/tasks/fresh/tool_tote/reference.md, evals/tasks/fresh/sawhorse/reference.md | 2026-10-06 |
+| `HEAD_BAND` | Global Fastener, *ASME B18.6.3 (T1) 2013, 82deg slotted flat countersunk head machine screws, table 1* | head angle 80deg min, 82deg max, every size | typical (a distributor's table of the standard; the band applied to wood screws, see below) | https://www.globalfastener.com/standards/detail_4972.html | 2026-10-06 |
+| (corroboration of `HEAD_BAND`) | Imperial Supplies, #8 flat Phillips wood screw, ASME B18.6.1 | "82deg max head angle" | maker | https://www.imperialsupplies.com/item/9157958 | 2026-10-06 |
+| (corroboration of `HEAD_BAND`) | Fastener Insight, *DIN 7991 vs ISO 10642* (search excerpt) | ISO 10642's head angle 90 to 92deg up to M20 | public | https://blog.fastenerinsight.com/din-7991-vs-iso-10642-the-countersunk-socket-screw-comparison-that-isnt-simple/ | 2026-10-06 |
 | `FLUSH` | Woodcraft (Sam Allen), *Guide to Sizes of Screws*; Popular Woodworking (Shanesy 2013) | countersink flat heads flush or below | typical | https://www.woodcraft.com/blogs/shop-knowledge-guides/wood-screw-sizes | 2026-10-06 |
 | (first round only; not a card key since fix round 1) | NDS commentary table C12.1.6.6 (search excerpts); This Old House, *Drilling Pilot Holes* | prebored end distances for small screws as nails'; pilots near ends and edges | typical | https://www.thisoldhouse.com/woodworking/drilling-pilot-holes | 2026-10-06 |
 
@@ -86,6 +89,9 @@ The shank hole is every chart's (`SHANK`); it is the catalog screw's one fit, `c
   European screw is a #8 by its diameter, and woodworkers outside the US countersink at 90deg, so the `countersink`
   rule takes either cone; `spec.countersink_taper` cuts the US 82deg. The metric heads' diameters (DIN 7983 ST4.2:
   8.1mm) are under the US head's (8.43mm), so a countersink as wide as the US head seats either.
+
+- **Since the card gaps fix (2026-10-06): the cone must be the screw's own head's, within 2deg.** See "Card gaps B1"
+  below. The rule no longer takes either cone for every screw.
 
 ## Conflicts and how they were settled
 
@@ -155,3 +161,36 @@ read with `pdftotext`. Confirmed, and the card re-cited to it (`HANDBOOK_SHANK`,
   `typical`). The catalog reply prints the example, tested end to end.
 - Lookups: a bare number matches a wood screw's (or contact's) tokens whole: "#2 wood screw" finds nothing, "#1" no
   wood screw; "#12 wood screw" finds WOOD_12 and WOOD_12_PAN.
+
+## Card gaps (M2e follow-up, 2026-10-06)
+
+The cards-arm pilot (`evals/runs/2026-10-06-cards/PILOT-NOTES.md`) built a workbench whose countersinks were a 45deg
+`Chamfer` on the clearance holes' edges, and the `countersink` rule passed it.
+
+### B1: the countersink's angle is the screw's head's
+
+**The false pass.** `Chamfer(d, edges_between=(face, holes.wall))` is an equal-distance chamfer, so its cone is always
+90deg included. The rule accepted an 82deg or a 90deg cone for every screw (first round: "the `countersink` rule takes
+either cone"), so a #8's 82deg flat head in a 90deg cone passed. It bears on the cone's rim alone. Reproduced by
+`test_a_45deg_chamfer_on_a_us_screw_fails_the_countersink` before the fix (the joint passed every rule).
+
+**The fix.** The cone must be the screw's own head's angle (`spec.head_angle`), within `angle_tol`:
+- a screw by its gauge (`screw(8, ...)`, a US flat head, ASME B18.6.1): 82deg (`ASPEN`);
+- a screw by its diameter (`screw(4 * mm, ...)`, a metric countersunk wood or chipboard screw, DIN 7997 / ISO 7050):
+  90deg (`FULLER_DIN`), as the first round's note says woodworkers outside the US countersink;
+- a `WoodScrew` of your own: its `head_angle`.
+
+`metric_angle` is gone from the spec; `angle_tol` replaces it, and `countersink_taper` (and the helpers below) cut
+the screw's own head.
+
+**The tolerance, `ANGLE_TOL` = 2deg (typical, `HEAD_BAND`).** No source gives a tolerance on the countersink itself
+(countersink cutters are sold by nominal angle; their makers state none found). The heads' own angle bands are 2deg
+wide: ASME B18.6.3's 82deg flat head is 80 to 82deg (Global Fastener's table 1, every size); ASME B18.6.1 lists 82deg
+as the maximum (Imperial Supplies' wood screws); ISO 10642's 90deg head is 90 to 92deg (a public excerpt). A cone within
+2deg of the head's nominal angle meets any head in its band on its cone face, not its rim. The US band lies under
+82deg and the metric over 90deg, so the card takes the band symmetric about the nominal: 80 to 84deg for a US head,
+88 to 92deg for a metric one. A 90deg cone under an 82deg head (8deg off) fails, as the pilot's chamfer should have.
+
+**A limit kept.** A screw by its diameter keeps the US gauge's head diameter (`head_d`, AFT): the metric heads are
+narrower (DIN 7983 ST4.2: 8.1mm against the #8's 8.43mm), so a countersink at least the US head wide still seats
+a metric head flush or a little below (0.2 to 0.9mm with the allowance and margin).

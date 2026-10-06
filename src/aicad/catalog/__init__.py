@@ -356,7 +356,7 @@ def lookup(query: str) -> list[object]:
 
 __all__ = [
     "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
-    "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET", "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20",
-    "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError", "Connector", "Contact", "Insert",
-    "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
+    "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET",
+    "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "Bearing", "Bolt", "CatalogError",
+    "Connector", "Contact", "Insert", "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
 ]

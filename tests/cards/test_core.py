@@ -60,6 +60,16 @@ def test_role_kinds_are_checked():
     assert e.value.code == "bad-card"
 
 
+def test_a_role_may_take_several_kinds():
+    # M2e Task 8: "face or part", each a known kind
+    assert Role("seat", "face or part", "a seat").kinds == ("face", "part")
+    assert Role("pad", "face", "the pad").kinds == ("face",)
+    for kind in ("face or wall", "face or", "face, part"):
+        with pytest.raises(CardError) as e:
+            Role("seat", kind, "a seat")
+        assert e.value.code == "bad-card", kind
+
+
 PITCH = Sourced(100, "length", source=S)
 LIMIT = Sourced(115, "length", source=S)
 

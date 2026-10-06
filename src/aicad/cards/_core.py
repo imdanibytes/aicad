@@ -87,7 +87,9 @@ def plain(q: Quantity) -> Quantity:
 
 @dataclass(frozen=True)
 class Role:
-    """A feature or face a spec constrains. `kind` is one of `ROLE_KINDS`; an `optional` role may stay unbound."""
+    """A feature or face a spec constrains. `kind` is one of `ROLE_KINDS`, or several joined by " or " (M2e Task 8:
+    `"face or part"`, a role that takes either, as a battery contact's seat or the modelled contact); an `optional`
+    role may stay unbound."""
 
     name: str
     kind: str
@@ -95,9 +97,14 @@ class Role:
     optional: bool = False
 
     def __post_init__(self):
-        if self.kind not in ROLE_KINDS:
-            raise CardError(f"role {self.name!r} has kind {self.kind!r}, not one of {', '.join(ROLE_KINDS)}",
-                            code="bad-card")
+        if not self.kinds or any(k not in ROLE_KINDS for k in self.kinds):
+            raise CardError(f"role {self.name!r} has kind {self.kind!r}, not one of {', '.join(ROLE_KINDS)} (or "
+                            "several joined by \" or \")", code="bad-card")
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """The kinds the role takes: `("face", "part")` for `"face or part"`."""
+        return tuple(self.kind.split(" or ")) if isinstance(self.kind, str) else ()
 
 
 @dataclass(frozen=True)
@@ -308,6 +315,11 @@ class Measure(Protocol):
         """Whether `point` lies on the face set as cut. A hole's centre is in the hole, so it is never on the face
         the hole pierces: for "the pattern lies within the pad", compare the points against the pad's `extent` or
         outline, not `inside` on the hole centres."""
+
+    def kind(self, role: str) -> str:
+        """What a role was bound to, one of `ROLE_KINDS`: `"face"` (a face or a face port), `"pattern"` (a `Holes`
+        feature, one hole of it, or a hole-pattern port), `"feature"` or `"part"`; for a role that takes several kinds
+        (`"face or part"`), which it got."""
 
     def bound(self, role: str) -> bool:
         """Whether an optional role was bound."""

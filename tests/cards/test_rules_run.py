@@ -815,3 +815,34 @@ def test_span_takes_a_direction_of_three_numbers(axis):
     with pytest.raises(CardError) as info:
         measure_of(Slotted()).span("front", axis)
     assert info.value.code == "bad-card" and "span() takes" in info.value.message
+
+
+@dataclass(frozen=True)
+class Kinded(Spec):
+    card: ClassVar[str] = "kindcard"
+    roles: ClassVar[tuple[Role, ...]] = (
+        Role("seat", "face or part", "a face or a part"),
+        Role("holes", "pattern", "holes", optional=True),
+        Role("cut", "face or feature", "a cut", optional=True),
+    )
+
+
+def test_kind_says_what_a_role_was_bound_to():
+    # M2e Task 8: a role that takes several kinds tells the rule which it got
+    class Kinds(Slotted):
+        def build(self):
+            super().build()
+            self.port("top", self.base.top)
+            self.port("mount", self.holes)
+            self.follows(Kinded("K"), seat=self.base.top, holes=self.holes, cut=self.slot)
+            self.follows(Kinded("K"), seat=self, holes=self.ports["mount"], cut=self.slot.side)
+            self.follows(Kinded("K"), seat=self.ports["top"])
+
+    # Slotted's own follows() is record 0
+    assert [measure_of(Kinds(), 1).kind(r) for r in ("seat", "holes", "cut")] == ["face", "pattern", "feature"]
+    assert [measure_of(Kinds(), 2).kind(r) for r in ("seat", "holes", "cut")] == ["part", "pattern", "face"]
+    m = measure_of(Kinds(), 3)
+    assert m.kind("seat") == "face"
+    with pytest.raises(CardError) as info:
+        m.kind("cut")
+    assert info.value.code == "not-measurable"

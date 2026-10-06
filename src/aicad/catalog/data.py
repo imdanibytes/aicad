@@ -97,9 +97,16 @@ _KEYSTONE = "https://keystone-europe.com/wp-content/uploads/catalog-keystone-eur
 _SNAP_ON = "Keystone Electronics catalog M65, p. 14 (snap-on contacts) and p. 36 (layout & mounting details)"
 _PLATE = "Keystone Electronics catalog M65, p. 18 (spring & button contacts) and p. 37 (layout & mounting details)"
 _PANEL = dict(panel_min=0.060 * inch, panel_max=0.070 * inch)  # "clips easily onto .060 (1.52) to .070 (1.78) wall"
+
+
+def _working(layout, cell, button):
+    """A spring's working reach: the layout's 'L', less the cell and the button opposite (to 0.1um)."""
+    return round((layout - cell - button).value, 4) * mm
+
+
 # AA: 209 with 228 (and with the duals 290, 291), 'L' 2.13in; the least working reach is the leaf's opposite the
 # duals' 0.027in button: 2.13in - 50.5mm - 0.027in = 2.92mm (209 with 209, 2.27in, presses each to 3.58mm)
-_AA_WORKING = round((2.13 * inch - 50.5 * mm - 0.027 * inch).value, 4) * mm
+_AA_WORKING = _working(2.13 * inch, 50.5 * mm, 0.027 * inch)
 KEYSTONE_209 = Contact(name="KEYSTONE_209", maker="Keystone 209", style="spring", cell="AA", width=0.312 * inch,
                        height=0.476 * inch, spring_free=0.254 * inch, spring_working=_AA_WORKING, mate="KEYSTONE_228",
                        layout=2.13 * inch, source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
@@ -118,7 +125,7 @@ KEYSTONE_291 = Contact(name="KEYSTONE_291", maker="Keystone 291", style="dual", 
 # AAA: 204 with 238, 'L' 1.87in: 1.87in - 44.5mm - 0.011in = 2.72mm (204 with 204, 1.97in, presses each to 2.77mm)
 KEYSTONE_204 = Contact(name="KEYSTONE_204", maker="Keystone 204", style="spring", cell="AAA", width=0.250 * inch,
                        height=0.358 * inch, spring_free=0.195 * inch,
-                       spring_working=round((1.87 * inch - 44.5 * mm - 0.011 * inch).value, 4) * mm, mate="KEYSTONE_238",
+                       spring_working=_working(1.87 * inch, 44.5 * mm, 0.011 * inch), mate="KEYSTONE_238",
                        layout=1.87 * inch, source=_SNAP_ON, url=_KEYSTONE, **_PANEL)
 KEYSTONE_238 = Contact(name="KEYSTONE_238", maker="Keystone 238", style="button", cell="AAA", width=0.234 * inch,
                        height=0.338 * inch, button_reach=0.011 * inch, mate="KEYSTONE_204", layout=1.87 * inch,
@@ -129,7 +136,7 @@ KEYSTONE_5240 = Contact(name="KEYSTONE_5240", maker="Keystone 5240", style="butt
                         source=_PLATE, url=_KEYSTONE)
 KEYSTONE_5241 = Contact(name="KEYSTONE_5241", maker="Keystone 5241", style="spring", cell="C", width=0.750 * inch,
                         height=0.750 * inch, spring_free=0.646 * inch,
-                        spring_working=round((2.25 * inch - 50.0 * mm - 0.062 * inch).value, 4) * mm, mate="KEYSTONE_5240",
+                        spring_working=_working(2.25 * inch, 50.0 * mm, 0.062 * inch), mate="KEYSTONE_5240",
                         layout=2.25 * inch, source=_PLATE, url=_KEYSTONE)
 # D: 5250 with 5251, 'L' 2.75in: 2.75in - 61.5mm - 0.059in = 6.85mm (Keystone's table gives the D cell as 2.24in,
 # 56.9mm: a transposition of 2.42in, 61.5mm, the makers' longest D; with 56.9mm the spring would be pressed to 11.5mm)
@@ -138,7 +145,7 @@ KEYSTONE_5250 = Contact(name="KEYSTONE_5250", maker="Keystone 5250", style="butt
                         source=_PLATE, url=_KEYSTONE)
 KEYSTONE_5251 = Contact(name="KEYSTONE_5251", maker="Keystone 5251", style="spring", cell="D", width=0.728 * inch,
                         height=1.260 * inch, spring_free=0.847 * inch,
-                        spring_working=round((2.75 * inch - 61.5 * mm - 0.059 * inch).value, 4) * mm, mate="KEYSTONE_5250",
+                        spring_working=_working(2.75 * inch, 61.5 * mm, 0.059 * inch), mate="KEYSTONE_5250",
                         layout=2.75 * inch, source=_PLATE, url=_KEYSTONE)
 CONTACTS = [KEYSTONE_209, KEYSTONE_228, KEYSTONE_290, KEYSTONE_291, KEYSTONE_204, KEYSTONE_238, KEYSTONE_5240,
             KEYSTONE_5241, KEYSTONE_5250, KEYSTONE_5251]

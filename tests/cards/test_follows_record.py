@@ -372,3 +372,27 @@ def test_a_plain_part_is_refused_a_stranger_part_for_a_part_role():
     d = only_error(plate(bind))
     assert d.code == "bad-follows" and "role 'stem'" in d.message
     assert d.source == f"{HERE}:{line_of('marker: stranger part')}"
+
+
+@dataclass(frozen=True)
+class Either(Spec):
+    card: ClassVar[str] = "eithercard"
+    roles: ClassVar[tuple[Role, ...]] = (Role("seat", "face or part", "a seat face, or the part on it"),)
+
+
+@pytest.mark.parametrize("seat", [lambda self: self.base.top, lambda self: self.ports["top"], lambda self: self])
+def test_a_role_of_two_kinds_takes_either(seat):
+    # M2e Task 8: "face or part", as the cells card's contacts
+    def bind(self):
+        self.follows(Either("E"), seat=seat(self))
+
+    assert plate(bind).record().follows_records[0].roles["seat"] is not None
+
+
+def test_a_role_of_two_kinds_refuses_anything_else_naming_both():
+    def bind(self):
+        self.follows(Either("E"), seat=self.holes)
+
+    error = refusal(plate(bind))
+    assert error.code == "bad-follows" and "is a face or part role and takes a face (self.base.top) or a face port; " \
+        "or a part: this one, or a child of this assembly, got" in error.message

@@ -1266,19 +1266,20 @@ class Part(Node):
         from aicad.core.features import Holes  # features imports this module
 
         name, kind = role.name, role.kind
-        if kind == "face":
-            ok = isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face")
-            wants = "a face (self.base.top) or a face port"
-        elif kind == "pattern":
-            ok = (isinstance(value, Holes) or (isinstance(value, FeatureInstance) and isinstance(value.feature, Holes))
-                  or (isinstance(value, Port) and value.kind == "pattern"))
-            wants = "a Holes feature (or one hole of the pattern, self.holes[1]) or a hole-pattern port"
-        elif kind == "feature":
-            ok = isinstance(value, (Feature, FeatureInstance))
-            wants = "a feature (self.rib) or one instance of a feature pattern"
-        else:
-            ok = isinstance(value, Part)
-            wants = "a part: this one, or a child of this assembly"
+        takes = {
+            "face": (isinstance(value, Ref) or (isinstance(value, Port) and value.kind == "face"),
+                     "a face (self.base.top) or a face port"),
+            "pattern": ((isinstance(value, Holes) or (isinstance(value, FeatureInstance)
+                                                       and isinstance(value.feature, Holes))
+                         or (isinstance(value, Port) and value.kind == "pattern")),
+                        "a Holes feature (or one hole of the pattern, self.holes[1]) or a hole-pattern port"),
+            "feature": (isinstance(value, (Feature, FeatureInstance)),
+                        "a feature (self.rib) or one instance of a feature pattern"),
+            "part": (isinstance(value, Part), "a part: this one, or a child of this assembly"),
+        }
+        # a role may take several kinds (M2e Task 8: "face or part"): any of them
+        ok = any(takes[k][0] for k in role.kinds)
+        wants = "; or ".join(takes[k][1] for k in role.kinds)
         if not ok:
             raise bad(f"{spec}: role '{name}' ({role.doc}) is a {kind} role and takes {wants}, got {_what(value)}")
         if isinstance(value, Part):

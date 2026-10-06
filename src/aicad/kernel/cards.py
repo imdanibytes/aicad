@@ -27,8 +27,8 @@ from OCP.gp import gp_Pnt
 from aicad.cards import CardError, Outcome, Spec
 from aicad.checks import FAIL, PASS, CheckResult
 from aicad.core.features import Hole, Holes
-from aicad.core.graph import FeatureInstance, Ref
-from aicad.core.part import Follows, Port, _stage
+from aicad.core.graph import Feature, FeatureInstance, Ref
+from aicad.core.part import Follows, Part, Port, _stage
 from aicad.core.units import _UNIT, Quantity
 from aicad.diagnostics import INTERNAL
 from aicad.errors import AicadError, _text
@@ -89,6 +89,20 @@ class KernelMeasure:
 
     def bound(self, role: str) -> bool:
         return role in self.follows.roles
+
+    def kind(self, role: str) -> str:
+        """What `role` was bound to (M2e Task 8), as `follows()` judged it: `"face"` (a face ref or a face port),
+        `"pattern"` (a `Holes` feature, one hole of it, or a hole-pattern port), `"feature"` (any other feature or
+        feature instance) or `"part"`."""
+        self.path(role)  # unbound: not-measurable
+        value = self.follows.roles[role]
+        if self._pattern(role) is not None:
+            return "pattern"
+        if isinstance(value, Part):
+            return "part"
+        if isinstance(value, (Feature, FeatureInstance)):
+            return "feature"
+        return "face"  # a face ref or a face port: what follows() lets through
 
     def path(self, role: str) -> str:
         if role not in self.follows.roles:

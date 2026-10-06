@@ -128,7 +128,11 @@ takes `W_F`'s figures.
   pad's plane, must not lie on the pad (`Measure.inside`), since a hole's centre is in the hole on the face it opens
   on. A hole drilled blind from the far face leaves the pad solid there, and no screw reaches the display through it:
   "hole 1 at (-50.0, -50.0, 6.0)mm does not open on the pad: drilled from the far face?". Tested: 4mm blind holes
-  from the back of a 6mm plate, with every other rule passing.
+  from the back of a 6mm plate, with every other rule passing. A hole whose centre is off the pad may also lie beside
+  it (a bound pad smaller than the pattern, a boss, passed every rule: `pad-size` is an upper bound), so at least one
+  of 8 points 1mm beyond the hole's wall, in the pad's plane, must lie on the pad (one, not all: a hole breaking an
+  off-centre pad's edge is `centred`'s distance fault). Tested: a 60mm boss bound as the pad, the holes through the
+  plate round it.
 - **`centred` then compares the pattern's centre with the pad's middle, taken as the middle of the pad's bounding box,
   not `Measure.center`.** `center` is the area centroid as cut, which a cut-out (a cable slot, a lightening hole)
   moves. The middle of the bounding box is unaffected by anything inside the outline, and for a centrally symmetric

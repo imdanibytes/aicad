@@ -57,7 +57,8 @@ register_card(Card(
             "82deg countersink for the oval head; the skirt, printing face down and the NEC 404.9 caveat.",
     keywords=("wall plate", "wallplate", "switch plate", "switchplate", "outlet cover", "outlet plate", "WD 6",
               "WD-6", "decora", "duplex receptacle", "toggle plate", "cover plate", "faceplate", "single-gang",
-              "NEMA"),
+              "NEMA", "single-gang wall plate", "single gang wall plate", "switch wall plate", "outlet wall plate",
+              "toggle wall plate", "decora wall plate", "blank wall plate"),
     specs=("single_gang",),
     module="aicad.cards.nema_wd6",
 ))
@@ -185,7 +186,8 @@ _EDGE = 0.5  # mm inside the front face's long edges, where screw-centres probes
 _END = 10.0  # mm short of the front face's ends, clear of its corners' rounding, where those probes sit
 _INSET = 0.5  # mm inside an opening's least size, where opening probes its corners (or a duplex plate's axis)
 _BRIDGE = 2.0  # mm inside a duplex opening's width, where opening probes the bridge between its two openings
-_SQUARE = 1.0  # deg: an opening turned less is square to the plate (a turn under about 2.5deg moves no probe off it)
+_SQUARE = 0.8  # deg: an opening turned less is square to the plate: every probe sits at least _INSET inside the least
+#                opening and within 36mm of its middle (the Decora's corners), so a turn under asin(0.5 / 36) moves none
 
 
 # --- text from the values: every number a rule or convention states is formatted from the Sourced it rests on ------

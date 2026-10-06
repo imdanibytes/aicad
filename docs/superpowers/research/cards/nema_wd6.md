@@ -140,7 +140,7 @@ least (1e's reference agrees) and Leviton's 0.406 x 0.942in as the largest.
   corners of its least size, inset 0.5mm (and by r(1 - 1/sqrt 2) more for the Decora's R 0.09in corners, so a
   rounded corner never reads as solid), must lie in the opening, laid out along that axis: a slot drawn at its nominal size turned about 4deg
   or more fails (25deg and 90deg are tested), and the failure names its angle (the opening's own `extent_axes`
-  seen from the front). An opening square to the plate (turned under 1deg, which moves no probe) whose corners still
+  seen from the front). An opening square to the plate (turned under 0.8deg, asin(0.5mm / 36mm): no probe moves) whose corners still
   read solid has corners rounder than the least opening's (an obround slot at the makers' size): the failure says so,
   not "turned 0deg" (M2e final review). A duplex plate's points 0.5mm inside its least height, along the axis, must lie in its
   openings, and its points 2mm inside its width, across the middle, on the face: one opening spanning both
@@ -168,4 +168,6 @@ The brief's rules were `outline`, `screw-centres`, `opening` and `countersink`. 
 `faceplate`, `single-gang`, `wall plate` and `wallplate` are `WEAK_KEYWORDS`: `aicad catalog` finds the card by them,
 but a part file naming only "NEMA 17" gets no hint. `wall plate` became weak in the M2e final review: it is also
 carpentry's name for the top plate of a framed wall ("studs on a sole plate, a wall plate on top"), so it named this
-card in a timber frame.
+card in a timber frame. The compounds a wall plate's own description uses are strong instead (the re-review found
+"a single-gang wall plate" had lost the hint): `single-gang wall plate`, `single gang wall plate`, `switch wall plate`,
+`outlet wall plate`, `toggle wall plate`, `decora wall plate` and `blank wall plate`.

@@ -180,6 +180,14 @@ class Thing(Part):
     ("A frame of dimensional lumber, 2x3 studs", ["timber"]),
     ("A switch plate for a toggle", ["nema_wd6"]),
     ("An outlet cover, WD 6 standard size", ["nema_wd6"]),
+    # and with none of those words: a stock size beside a wood word, a wall plate named for its gang or device
+    ("A sawhorse: 2x4 legs, a 2x6 top rail.", ["timber"]),
+    ("Four 2x4 studs and a 3/4in plywood top.", ["timber"]),
+    ("A shelf on 2x4s", ["timber"]),
+    ("A 4x4 post cap", ["timber"]),
+    ("A single-gang wall plate for a toggle switch.", ["nema_wd6"]),
+    ("A blank wall plate, single gang.", ["nema_wd6"]),
+    ("A duplex outlet wall plate.", ["nema_wd6"]),
 ])
 def test_a_misleading_keyword_names_no_wrong_card(doc, cards, tmp_path, capsys):
     reply = built(tmp_path, PLAIN.format(doc=doc), capsys)

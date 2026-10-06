@@ -330,18 +330,21 @@ def feet(m, spec):
 
 
 def _lip_fault(m, spec) -> str | None:
-    """Where the body shows no stacking lip, as text, or None: probed (`Measure.in_body`) at the middle of each side
-    of the outline, at the middle of the lip's 45deg foot (material just outside its face) and of its upright
-    (material just outside its face, none just inside: the lip's opening). The lip's filleted top (gridfinity-rebuilt's)
-    is never probed, so both styles pass; a body solid above the wall, or straight walls to the top, thick or thin,
-    fail."""
+    """Where the body shows no stacking lip, as text, or None: probed (`Measure.in_body`) on each side of the outline,
+    at the middle of the lip's 45deg foot (material just outside its face) and of its upright (material just outside
+    its face, none just inside: the lip's opening). Each side is probed at two stations a quarter of a unit in from
+    the first unit's boundaries, never on a unit boundary, where a divider goes; a side fails only when both stations
+    miss. The lip's filleted top (gridfinity-rebuilt's) is never probed, so both styles pass; a body solid above the
+    wall, or straight walls to the top, thick or thin, fail."""
     frame = _frame(m, spec)
     if frame.lo < frame.base - 1e-3:  # the footprint is not the bin's bottom: `feet` names that
-
         return None
-    tol, wall = spec.grid_tol.value, spec.height.value
+    tol, wall, g = spec.grid_tol.value, spec.height.value, spec.grid.value
     low, mid, top = spec.lip_low.value, spec.lip_mid.value, spec.lip_top.value
     half_w, half_d = spec.width.value / 2, spec.depth.value / 2
+    # along u and along v: the first unit's middle, less and more a quarter of a unit
+    along_u = [-(spec.units_x - 1) / 2 * g + k * g / 4 for k in (-1, 1)]
+    along_v = [-(spec.units_y - 1) / 2 * g + k * g / 4 for k in (-1, 1)]
     probes = (  # (above the wall, inside the outline, material there?, what)
         (low / 2, spec.lip_inset.value - low / 2 - tol, True, "where the lip's foot stands"),
         (low + mid / 2, top - tol, True, "where the lip's upright stands"),
@@ -349,8 +352,9 @@ def _lip_fault(m, spec) -> str | None:
     )
     for h, inset, solid, what in probes:
         for (su, sv), side in (((1, 0), "+u"), ((-1, 0), "-u"), ((0, 1), "+v"), ((0, -1), "-v")):
-            x, y = su * (half_w - inset), sv * (half_d - inset)
-            if m.in_body("footprint", frame.point(x, y, wall + h)) != solid:
+            stations = ([(su * (half_w - inset), y) for y in along_v] if su else
+                        [(x, sv * (half_d - inset)) for x in along_u])
+            if all(m.in_body("footprint", frame.point(x, y, wall + h)) != solid for x, y in stations):
                 return (f"{'no material' if solid else 'material'} {mm_text(inset)} inside the outline, "
                         f"{mm_text(h)} above the wall, {what}, on its {side} side")
     return None

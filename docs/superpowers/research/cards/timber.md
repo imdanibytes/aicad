@@ -119,8 +119,10 @@ for C16, from a merchant's page, is not used: the standard is withdrawn.)
 `lumber`, `dimensional lumber`, `PS 20`, `EN 336`, `EN 338` and `spruce-pine-fir` raise the `card-available` hint.
 The bare stock sizes (`2x4`, `2x3`, `4x4`, `1x2` and the rest) are `WEAK_KEYWORDS` since the M2e final review, with
 `timber`, `plywood`, `stud`, `CLS`, `C16`, `C24`, `SPF` and `PS 1`: `aicad catalog 2x4` still finds the card, but a
-size alone names no card, since a Gridfinity bin is "2x3", a battery holder "1x2" and a brick "2x4". "2x4 lumber"
-still names it, by `lumber`.
+size alone names no card, since a Gridfinity bin is "2x3", a battery holder "1x2" and a brick "2x4". A size beside a
+wood word does (the re-review found "2x4 legs" and "2x4 studs" had lost the hint): `HINT_KEYWORDS`, generated from
+the stock sizes, holds each size followed by lumber, timber, stud(s), board(s), leg(s) or post(s), and each size's
+plural ("2x4s"). They count for the hint alone, so the card's keyword list stays short.
 
 ## Fix round 1 (review, 2026-10-06)
 

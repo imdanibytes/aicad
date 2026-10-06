@@ -61,6 +61,10 @@ register_card(Card(
 # layout or a brick's studs: "lumber", "dimensional lumber", "PS 20" and "EN 336" carry the card)
 _STOCK = ("2x2", "2x3", "2x4", "2x6", "2x8", "2x10", "2x12", "1x2", "1x3", "1x4", "1x6", "1x8", "1x10", "1x12", "4x4")
 WEAK_KEYWORDS = ("timber", "plywood", "stud", "CLS", "C16", "C24", "SPF", "PS 1", *_STOCK)
+# strong compounds for the `card-available` hint alone (too many for the card's keywords): a stock size beside a wood
+# word ("2x4 legs", "4x4 post"), or its plural ("2x4s"), which no Gridfinity bin, battery holder or brick uses
+_WOOD_WORDS = ("lumber", "timber", "stud", "studs", "board", "boards", "leg", "legs", "post", "posts")
+HINT_KEYWORDS = (*(f"{size} {word}" for size in _STOCK for word in _WOOD_WORDS), *(f"{size}s" for size in _STOCK))
 
 # --- sources (docs/superpowers/research/cards/timber.md, read 2026-10-06) ------------------------------------------
 

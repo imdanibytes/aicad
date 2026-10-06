@@ -380,7 +380,9 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
     registers, not followed, whose keyword
     `segments` name: its path the root part, its source the first place a
     keyword appears. Keywords shorter than 3 characters and the module's
-    `WEAK_KEYWORDS` (generic words) do not count."""
+    `WEAK_KEYWORDS` (generic words) do not count; the module's
+    `HINT_KEYWORDS` (strong compounds of weak words, `2x4 studs`, too many
+    to list among the card's keywords) count too (M2e final review)."""
     import importlib
 
     from aicad.cards import CARDS, spec_call
@@ -393,7 +395,8 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
     for card in sorted((c for c in CARDS.values() if c.module == dotted), key=lambda c: c.name):
         if card.name in followed:
             continue
-        found = _first_keyword([k for k in card.keywords if len(k) >= 3 and k.lower() not in weak], segments)
+        strong = [k for k in card.keywords if len(k) >= 3 and k.lower() not in weak]
+        found = _first_keyword(strong + list(getattr(module, "HINT_KEYWORDS", ())), segments)
         if found is None:
             continue
         file, line, named = found

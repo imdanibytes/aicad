@@ -150,6 +150,8 @@ _SAMPLES = range(10, 81, 10)  # degrees round each envelope corner where pad-siz
 _SIDE_STEPS = tuple(i / 4 for i in range(-4, 5))  # along each envelope side, -1 to 1 of its straight half-length
 _ARC = range(0, 91, 10)  # degrees round each flat-area corner, its ends with it, where flat-face probes the face
 _PROBE = 0.05  # mm beyond the envelope
+_RING = 1.0  # mm beyond a bracket hole's wall where centred probes the pad round it (past a small mouth chamfer)
+_RING_STEPS = 8  # directions round each hole where it probes
 
 
 # --- every number a rule or convention states is formatted from the Sourced it rests on (`range_text`, `by_text`) --
@@ -197,10 +199,28 @@ pattern_f = rule("pattern", f"the holes are on the pattern, each within {M6_POSI
                  f"others only every {F_STEP} along the edges", source=W_F, needs=("holes",))(_pattern)
 
 
+def _unringed(m, points) -> str | None:
+    """The first hole the pad does not stand round, as a message, or None: of the points `_RING` beyond its wall, in
+    `_RING_STEPS` directions in the pad's plane, at least one must lie on the pad. A hole whose centre is off the pad
+    (`_shut` passes it) may lie beside the pad rather than in it: a pad smaller than the pattern. One, not all: a hole
+    breaking the pad's edge (a pad off centre, or cut small) is the `centred` or `pad-size` fault, not this one."""
+    n, on = m.normal("pad"), xyz(m.center("pad"))
+    r = m.diameter("holes").value / 2 + _RING
+    u, v = perpendiculars(n)
+    for k, p in enumerate(points, start=1):
+        ring = [add(p, add(scale(u, r * math.cos(t)), scale(v, r * math.sin(t))))
+                for t in (2 * math.pi * i / _RING_STEPS for i in range(_RING_STEPS))]
+        on_pad = sum(m.inside("pad", as_point(onto_plane(q, on, n))) for q in ring)
+        if not on_pad:
+            return (f"hole {k} at {point_text(p)}: the pad does not stand round it (a pad smaller than the "
+                    "pattern?)")
+    return None
+
+
 def _centred(m, spec):
     points = _holes(m)
     want = f"<= {spec.centring} from the pad's middle"
-    shut = _shut(m, points)
+    shut = _shut(m, points) or _unringed(m, points)
     if shut is not None:
         return Outcome(False, shut, f"each hole opening on the pad, {want}")
     corners = rectangle_corners(points)
@@ -210,8 +230,8 @@ def _centred(m, spec):
     return Outcome(off <= spec.centring.value + 1e-9, Quantity(round(off, 6) + 0.0, "length"), want)
 
 
-centred = rule("centred", "each hole opens on the pad, and the pattern is centred on it, within "
-               f"{CENTRING} of the middle of its outline", source=W_NOTES, needs=("pad", "holes"))(_centred)
+centred = rule("centred", "each hole opens on the pad (in it, not beside it), and the pattern is centred on it, "
+               f"within {CENTRING} of the middle of its outline", source=W_NOTES, needs=("pad", "holes"))(_centred)
 
 
 @rule("pad-size", f"the pad lies within the pattern plus {PAD_MARGIN} all round, its corners rounded at least "

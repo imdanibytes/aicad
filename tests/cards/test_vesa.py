@@ -304,6 +304,22 @@ def test_the_mis_f_hole_rule_reads_the_projects_allowance():
     assert check.expected == "6.6mm to 8.3mm (8mm plus the project's 0.3mm allowance)"
 
 
+def test_a_pad_smaller_than_the_pattern_fails_centred():
+    # the bound pad is a 60mm boss on the plate, the holes through the plate outside it: no hole's centre is on the
+    # pad, yet the pad stands round none of them
+    class Boss(Bracket):
+        def build(self):
+            self.plate = Extrude(self.outline(), 3 * mm)
+            self.boss = Extrude(rounded(60 * mm, 60 * mm, 6 * mm).on(self.plate.start), 2 * mm)
+            self.holes = Holes(self.hole_d, at=self.places()).through(self.plate.start)
+            self.follows(self.spec, pad=self.boss.end, holes=self.holes)
+
+    check = assert_fails_alone(build(Boss()), "centred")
+    assert check.measured.startswith("hole 1 at (") and check.measured.endswith(
+        "the pad does not stand round it (a pad smaller than the pattern?)")
+    assert check.expected == "each hole opening on the pad, <= 1mm from the pad's middle"
+
+
 def test_holes_drilled_blind_from_the_far_face_fail_centred():
     # 4mm deep from the back of a 6mm plate: the pattern, the pad and the holes' size are all right, but no screw
     # reaches the display through the pad

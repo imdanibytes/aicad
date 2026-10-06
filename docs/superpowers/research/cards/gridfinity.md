@@ -113,8 +113,10 @@ corners") and the willtree8 drawing.
   (`Measure.in_body`) at the middle of each side of the outline: at the middle of the lip's 0.7mm 45° foot, material
   0.1mm outside its face (2.15mm inside the outline, 0.35mm above the wall); at the middle of its 1.8mm upright,
   material 0.1mm outside its face (1.8mm in) and none 0.1mm inside it (2mm in, the lip's opening), 1.6mm above the
-  wall. The lip's top segment, which gridfinity-rebuilt's 0.6mm fillet changes, is never probed, so both lip styles
-  pass. A body solid above the wall, and straight walls to the top (1.2mm thin or 2.2mm thick), fail: "25.4mm, but no
+  wall. Each side is probed at two stations a quarter of a unit in from the first unit's boundaries, and fails only
+  when both miss: a 2xN bin's mid-side is a unit boundary, where a centre divider rising above the wall stood in the
+  lip's opening (re-review; tested with a 2x1 bin's divider 2mm above the wall and to the top). The lip's top segment,
+  which gridfinity-rebuilt's 0.6mm fillet changes, is never probed, so both lip styles pass. A body solid above the wall, and straight walls to the top (1.2mm thin or 2.2mm thick), fail: "25.4mm, but no
   stacking lip: material 2mm inside the outline, 1.6mm above the wall, in the lip's opening, on its +u side (cut
   spec.lip_profile())". A footprint that is not the bin's bottom skips the probe (`feet` names it).
 - **Conventions:** the stacking lip's profile (and its thin top, checked with `min_wall(t, on=)`); magnets optional;

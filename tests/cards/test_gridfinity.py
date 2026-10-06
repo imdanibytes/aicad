@@ -27,7 +27,8 @@ class Bin(Part):
     draws one foot under the whole bin; `outline_size` replaces the body's outline; `extra` stands the body that much
     taller; `magnets` adds the magnets' pockets; `on_top` binds the pocket's floor as the footprint; `trim` takes that
     much off the lip's top (a filleted lip's height); `lip_cut=False` leaves the lip uncut, the body solid above the
-    wall; `walls` cuts the pocket from the very top instead, that far inside the outline, with no lip."""
+    wall; `walls` cuts the pocket from the very top instead, that far inside the outline, with no lip; `divider` stands
+    a 1.2mm wall across the bin at its middle (along v), from the pocket's floor up to that height above the feet."""
 
     spec = gridfinity.bin(1, 1, 3)
     drawn = None
@@ -40,6 +41,7 @@ class Bin(Part):
     trim = 0 * mm
     lip_cut = True
     walls = None
+    divider = None
 
     def sections(self, spec):
         """The feet's sections: the card's, or drawn square-cornered, or one foot as wide as the bin."""
@@ -78,6 +80,9 @@ class Bin(Part):
             lip = spec.lip_profile()
             self.lip_levels = Datum.offsets(self.origin, [h + self.extra for h, _ in lip])
             self.lip = Loft([s.on(self.lip_levels[i]) for i, (_, s) in enumerate(lip)], ruled=True, cut=True)
+        if self.divider is not None:
+            self.floor = Datum.offset(self.origin, 7 * mm)
+            self.wall = Extrude(Sketch.rect(1.2 * mm, spec.depth - 2 * mm).on(self.floor), self.divider - 7 * mm)
         if self.magnets:
             self.pockets = Holes(spec.magnet_hole, spec.magnet_depth, at=spec.magnet_points()).through(
                 self.foot_0.start)
@@ -323,6 +328,14 @@ def test_a_bin_drawn_to_full_height_with_no_lip_fails_height(attrs, fault):
     # its height is the lip's, so only the lip's profile, probed in the body, tells it has none
     check = assert_fails_alone(made(**attrs), "height")
     assert check.measured == f"25.4mm, but no stacking lip: {fault} (cut spec.lip_profile())"
+
+
+@pytest.mark.parametrize("height", [23 * mm, 25.4 * mm], ids=["2mm-above-the-wall", "to-the-top"])
+def test_a_centre_divider_above_the_wall_leaves_the_lip_found(height):
+    # a 2x1 bin's middle is a unit boundary, where a divider goes: the lip is probed away from it (M2e final re-review)
+    spec = gridfinity.bin(2, 1, 3)
+    result = made(spec=spec, divider=height)
+    assert failed(result) == [], {k: c.message for k, c in rules_of(result).items()}
 
 
 def test_both_lip_styles_pass_the_lip_probes_turned_in_an_assembly():

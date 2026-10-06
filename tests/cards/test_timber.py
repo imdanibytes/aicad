@@ -359,8 +359,9 @@ def test_a_part_naming_2x4_lumber_gets_the_hint_and_bare_plywood_does_not(tmp_pa
     assert main(["build", str(root / "parts" / "bench.py"), "--json"]) == 0
     reply = json.loads(capsys.readouterr().out)
     [hint] = [d for d in reply["diagnostics"] if d["code"] == "card-available"]
-    # a bare stock size is weak (a Gridfinity bin is 2x3 too): "lumber" carries the card
-    assert hint["message"].startswith("parts/bench.py:1 names lumber: aicad has the card 'timber'")
+    # a bare stock size is weak (a Gridfinity bin is 2x3 too): beside a wood word it carries the card
+    assert hint["message"].startswith("parts/bench.py:1 names 2x4 lumber: aicad has the card 'timber'")
+    assert "2x4 studs" in timber.HINT_KEYWORDS and "2x4s" in timber.HINT_KEYWORDS
     for words in ("plywood", "a 2x4"):
         (root / "parts" / "bench.py").write_text(PART.replace("2x4 lumber", words))
         assert main(["build", str(root / "parts" / "bench.py"), "--json"]) == 0

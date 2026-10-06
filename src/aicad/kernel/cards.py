@@ -14,8 +14,9 @@ that raises an `AicadError` (`not-measurable`, say) fails with that error's code
 `(<rule source>)` added when the card's own code raised it (not the measuring) or it is `bad-card`, and the other rules
 still run. A role the spec does not have, asked of `KernelMeasure` (a misspelt or non-string role) or named in a rule's
 `needs`, is the card's bug: `bad-card`, that rule only. Any other exception raised in the card's rule (a card is
-data-like code, and its bug is not the build's) fails that rule with `bad-card`: `<rule sentence>: the card's rule raised <type>: <text> (<rule source>)`. One raised
-in measuring (`aicad.kernel`, an aicad bug) goes to `on_error`, as `run_checks` does."""
+data-like code, and its bug is not the build's) fails that rule with `bad-card`: `<rule sentence>: the card's rule
+raised <type>: <text> (<rule source>)`. One raised in measuring (`aicad.kernel`, an aicad bug) goes to `on_error`, as
+`run_checks` does."""
 import math
 import os
 from contextlib import contextmanager

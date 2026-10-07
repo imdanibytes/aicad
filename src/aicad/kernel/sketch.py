@@ -21,9 +21,11 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace,
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from OCP.GC import GC_MakeArcOfCircle, GC_MakeSegment
 from OCP.GeomAbs import GeomAbs_Arc, GeomAbs_Intersection
+from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.TopAbs import TopAbs_WIRE
 from OCP.TopExp import TopExp_Explorer
-from OCP.gp import gp_Circ, gp_Pln, gp_Pnt
+from OCP.collections import Array1_gp_Vec, HArray1_bool, HArray1_gp_Pnt
+from OCP.gp import gp_Circ, gp_Pln, gp_Pnt, gp_Vec
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Edge, TopoDS_Face
 
@@ -164,11 +166,53 @@ def _arc(frame: Frame, a: Point2, mid: Point2, b: Point2) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, a), _pnt(frame, mid), _pnt(frame, b)).Value()).Edge()
 
 
+_INTERPOLATE_TOL = 1e-7  # mm: points closer than this are one to GeomAPI_Interpolate (the DSL refuses repeats)
+
+
+def _vec(frame: Frame, d: Point2) -> gp_Vec:
+    """An in-plane direction (u, v) as a world vector."""
+    return gp_Vec(*(d[0] * a + d[1] * b for a, b in zip(frame.u, frame.v)))
+
+
+def _spline_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
+    """A `"spline"` path segment, `(key, "spline", points, t0, t1)`: the
+    B-spline `GeomAPI_Interpolate` makes through its points, with the end
+    tangents given (both at once with `Load(t0, t1)`; one alone through the
+    per-point form, the other ends unconstrained). The tangents are unit
+    and not rescaled (`Scale=False`): the parameters are chord lengths, so
+    unit is already their size, and `Scale=True` lengthens one end's
+    unevenly, bulging the curve off its points' path (OCCT-040)."""
+    key, _, points, t0, t1 = entry
+    pts = HArray1_gp_Pnt(1, len(points))
+    for i, p in enumerate(points):
+        pts.SetValue(i + 1, _pnt(frame, p))
+    interp = GeomAPI_Interpolate(pts, False, _INTERPOLATE_TOL)
+    if t0 is not None and t1 is not None:
+        interp.Load(_vec(frame, t0), _vec(frame, t1), False)
+    elif t0 is not None or t1 is not None:
+        tangents, given = Array1_gp_Vec(1, len(points)), HArray1_bool(1, len(points))
+        for i in range(1, len(points) + 1):
+            tangents.SetValue(i, gp_Vec(0, 0, 0))
+            given.SetValue(i, False)
+        for i, t in ((1, t0), (len(points), t1)):
+            if t is not None:
+                tangents.SetValue(i, _vec(frame, t))
+                given.SetValue(i, True)
+        interp.Load(tangents, given, False)
+    interp.Perform()
+    if not interp.IsDone():
+        raise AicadError(f"{owner}.side[{key}]: the kernel could not interpolate this spline", code="feature-failed")
+    return BRepBuilderAPI_MakeEdge(interp.Curve()).Edge()
+
+
 def _path_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     """One segment of a `path` sketch (`core.sketch_path`: `(key, "line",
-    (a, b))` or `(key, "arc", (a, mid, b), centre, radius, ccw)`), as
-    `GC_MakeSegment` or a three-point `GC_MakeArcOfCircle`; a failure is
-    named by the side the segment sweeps (`owner.side[key]`)."""
+    (a, b))`, `(key, "arc", (a, mid, b), centre, radius, ccw)` or `(key,
+    "spline", points, t0, t1)`), as `GC_MakeSegment`, a three-point
+    `GC_MakeArcOfCircle` or a `GeomAPI_Interpolate` B-spline (`_spline_edge`);
+    a failure is named by the side the segment sweeps (`owner.side[key]`)."""
+    if entry[1] == "spline":
+        return _spline_edge(frame, entry, owner)
     points = [_pnt(frame, p) for p in entry[2]]
     curve = GC_MakeSegment(*points) if entry[1] == "line" else GC_MakeArcOfCircle(*points)
     if not curve.IsDone():

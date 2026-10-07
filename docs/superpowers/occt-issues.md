@@ -546,6 +546,20 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Found:** slat bed practice article, 2026-10-03.
 - **Upstream:** no.
 
+## H. Curves
+
+### OCCT-040: `GeomAPI_Interpolate::Load(..., Scale=True)` rescales unit end tangents unevenly
+
+- **Operation / API:** `GeomAPI_Interpolate::Load(InitialTangent, FinalTangent, Scale)` and `Load(Tangents, TangentFlags, Scale)`, through `Sketch.path(...).spline_through(..., start_tangent=, end_tangent=)`.
+- **Class:** wrong geometry (silent).
+- **Symptom:** with `Scale=True`, unit end tangents come out with very different magnitudes on a symmetric input: through 17 points of a quarter circle (radius 20mm, `start_tangent=(0, 1)`, `end_tangent=(-1, 0)`), the curve's first derivative is 1.004 at the start and 2.41 at the end. The over-long end tangent bulges the curve 0.026mm off the circle; the extruded quarter disc loses 1.5mm³ of 3141.6mm³. Both forms of `Load` behave the same. With no tangents the error is 7.4e-5mm.
+- **Trigger:** `tests/kernel/test_sketch_spline.py::test_the_spline_follows_its_circle` and `test_the_volume_is_the_quarter_discs` fail with `True` passed to `Load` (the G1 plan's first draft). Probe (G1 Task 1, not kept): the points above, default chord-length parameters, `Load(gp_Vec(0, 1, 0), gp_Vec(-1, 0, 0), True)`, then `curve.DN(first, 1)` and `curve.DN(last, 1)`.
+- **Cause:** unknown; `Scale=True` is meant to scale the tangents to the parametrisation, and the result is not symmetric under reversal.
+- **aicad's handling:** `kernel/sketch.py` `_spline_edge` passes unit tangents with `Scale=False`. The parameters are chord lengths, close to arc length, so a unit tangent is already the right magnitude: the quarter circle is then within 1.1e-5mm of the circle, and the volume within 1e-5 relative.
+- **Status:** handled.
+- **Found:** G1 Task 1 (`g1-task-1-report.md`).
+- **Upstream:** candidate for upstream report (minimal repro above).
+
 ---
 
 ## Quirks that are handled and not defects
@@ -597,3 +611,4 @@ Behaviours that read like bugs but are documented OCCT semantics aicad had to le
 | OCCT-037 | STEP writer process-wide state and counters | nondeterminism | handled |
 | OCCT-038 | Cut with a coincident face leaves slivers | misleading error | open |
 | OCCT-039 | `Common` does not finish on coincident faces | misleading error | open |
+| OCCT-040 | `GeomAPI_Interpolate` `Scale=True` rescales end tangents unevenly | wrong geometry (silent) | handled |

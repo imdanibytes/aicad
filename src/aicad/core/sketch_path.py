@@ -1,5 +1,6 @@
 """`Sketch.path` (spec §3.4, M2b Task 2b): an outline of lines, arcs,
-tangent arcs and fillets, built one segment at a time from a start point.
+tangent arcs, splines (G1 Task 1) and fillets, built one segment at a time
+from a start point.
 
     Sketch.path(start=(0*mm, 0*mm))
         .line_to((20*mm, 0*mm), key="foot")
@@ -28,7 +29,16 @@ and `mirror()` return the `Sketch` (kind `"path"`).
   (10, 0) to (0, 10) about the origin it is the quarter turn, but from
   (0, 10) to (10, 0) it is three quarters; pass `ccw=False` for the quarter.
   `radius=` is always the minor arc, `ccw=` only choosing its side.
-- `tangent_arc_to(p)` draws the arc to `p` tangent to the segment before.
+- `tangent_arc_to(p)` draws the arc to `p` tangent to the segment before
+  (after a spline, only one given an `end_tangent`).
+- `spline_through([p1, p2, ...], start_tangent=None, end_tangent=None)`
+  draws a B-spline from the current point through at least 2 more points,
+  ending at the last; the tangents are optional (u, v) directions (plain
+  numbers, normalised), and without them the kernel's interpolation
+  (`GeomAPI_Interpolate`) sets the ends. It is one smooth edge (one face
+  when swept). No fillet may round a corner next to it. It is checked as
+  its polyline: fewer than 2 points, a repeated point, a non-finite value,
+  or a polyline crossing itself or another segment is `invalid-sketch`.
 - `fillet(r)` rounds the corner at the current point, between the segment
   before and the one after (the closing line, or segment 0 when the path
   is already back at its start).
@@ -54,16 +64,18 @@ a duplicated key. A clockwise outline is kept: its segments are stored
 counterclockwise (each reversed) for the kernel, with the same keys.
 
 Every geometric value is resolved here, in pure Python: `dims["segments"]`
-holds, in counterclockwise order, `(key, "line", (a, b))` and `(key,
-"arc", (a, mid, b), centre, radius, ccw)`, which `kernel.sketch` builds
-edge by edge."""
+holds, in counterclockwise order, `(key, "line", (a, b))`, `(key,
+"arc", (a, mid, b), centre, radius, ccw)` and `(key, "spline", points, t0,
+t1)` (`points` from its start to its end, `t0`/`t1` unit (u, v) or None; a
+clockwise outline's spline is stored reversed: its points reversed, `t0,
+t1 = -t1, -t0`), which `kernel.sketch` builds edge by edge."""
 import dataclasses
 import math
 import re
 from dataclasses import dataclass
 
 from aicad.core.graph import ModelError
-from aicad.core.sketch import InvalidSketchError, Sketch, _mm, _segments_meet
+from aicad.core.sketch import InvalidSketchError, Sketch, _arc_span, _mm, _segments_meet
 from aicad.core.units import to_mm, value_text
 from aicad.errors import caller_source
 
@@ -107,6 +119,10 @@ def _left(a: Point) -> Point:
     return (-a[1], a[0])
 
 
+def _neg(a: Point | None) -> Point | None:
+    return None if a is None else (-a[0], -a[1])
+
+
 def _angle(p: Point, c: Point) -> float:
     return math.atan2(p[1] - c[1], p[0] - c[0])
 
@@ -128,7 +144,9 @@ def _args(message: str, source: str | None) -> ModelError:
 class _Seg:
     """A resolved segment: a line from `a` to `b`, or (with a `centre`)
     the arc from `a` to `b` of `radius` about `centre`, turning `ccw`
-    (counterclockwise) or not through `sweep` radians, in (0, 2pi).
+    (counterclockwise) or not through `sweep` radians, in (0, 2pi), or
+    (with `points`) the spline from `a` through `points` to `b`, leaving
+    along `t0` and arriving along `t1` when given.
     `name` is how messages call it (`segment foot`, `fillet[0]`)."""
 
     key: object
@@ -140,10 +158,18 @@ class _Seg:
     radius: float = 0.0
     ccw: bool = True
     sweep: float = 0.0
+    # a spline (G1 Task 1): the points it passes through, `a` first and `b` last, and its end tangents (None: free)
+    points: tuple[Point, ...] | None = None
+    t0: Point | None = None
+    t1: Point | None = None
 
     @property
     def is_arc(self) -> bool:
         return self.centre is not None
+
+    @property
+    def is_spline(self) -> bool:
+        return self.points is not None
 
     @property
     def label(self) -> str:
@@ -156,7 +182,12 @@ class _Seg:
         return (d if self.ccw else -d) % TAU
 
     def tangent(self, p: Point) -> Point:
-        """The unit direction of travel at `p` (on the segment)."""
+        """The unit direction of travel at `p` (on the segment; a spline is
+        only asked at its ends: its end tangent, else its end chord's)."""
+        if self.is_spline:
+            if math.dist(p, self.a) <= math.dist(p, self.b):
+                return self.t0 or _unit(_sub(self.points[1], self.points[0]))
+            return self.t1 or _unit(_sub(self.points[-1], self.points[-2]))
         if not self.is_arc:
             return _unit(_sub(self.b, self.a))
         r = _unit(_sub(p, self.centre))
@@ -164,6 +195,8 @@ class _Seg:
 
     @property
     def length(self) -> float:
+        if self.is_spline:  # its polyline's
+            return sum(math.dist(p, q) for p, q in zip(self.points, self.points[1:]))
         return self.radius * self.sweep if self.is_arc else math.dist(self.a, self.b)
 
     def on_arc(self, p: Point, eps: float) -> bool:
@@ -181,21 +214,33 @@ class _Seg:
                 self.centre[1] + self.radius * math.sin(start + half))
 
     def reversed(self) -> "_Seg":
+        if self.is_spline:
+            return dataclasses.replace(self, a=self.b, b=self.a, points=self.points[::-1],
+                                       t0=_neg(self.t1), t1=_neg(self.t0))
         return dataclasses.replace(self, a=self.b, b=self.a, ccw=not self.ccw)
 
     def mirrored(self, axis: int, key, name: str) -> "_Seg":
         """Its mirror image across the line where coordinate `axis` is 0,
         traced backwards (the mirror half runs the other way): an arc keeps
-        its turning sense (mirroring flips it, reversing flips it back)."""
+        its turning sense (mirroring flips it, reversing flips it back); a
+        spline's points are mirrored and reversed, and its end tangents
+        swapped, mirrored and turned round."""
         def m(p):
             return (-p[0], p[1]) if axis == 0 else (p[0], -p[1])
 
+        if self.is_spline:
+            return dataclasses.replace(
+                self, key=key, name=name, a=m(self.b), b=m(self.a), points=tuple(m(p) for p in reversed(self.points)),
+                t0=_neg(None if self.t1 is None else m(self.t1)), t1=_neg(None if self.t0 is None else m(self.t0)))
         return dataclasses.replace(
             self, key=key, name=name, a=m(self.b), b=m(self.a), centre=None if self.centre is None else m(self.centre),
         )
 
     def with_ends(self, a: Point, b: Point) -> "_Seg":
-        """The same line or circle, from `a` to `b` (both on it)."""
+        """The same line or circle, from `a` to `b` (both on it); a spline
+        with its first and last points replaced."""
+        if self.is_spline:
+            return dataclasses.replace(self, a=a, b=b, points=(a, *self.points[1:-1], b))
         if not self.is_arc:
             return dataclasses.replace(self, a=a, b=b)
         moved = dataclasses.replace(self, a=a, b=b)
@@ -203,6 +248,8 @@ class _Seg:
 
     def entry(self) -> tuple:
         """The stored form (`dims["segments"]`)."""
+        if self.is_spline:
+            return (self.key, "spline", self.points, self.t0, self.t1)
         if not self.is_arc:
             return (self.key, "line", (self.a, self.b))
         return (self.key, "arc", (self.a, self.mid(), self.b), self.centre, self.radius, self.ccw)
@@ -213,7 +260,10 @@ def _crosses_square(s: _Seg, i: int, tol: float, line: str) -> bool:
     line, where coordinate `i` is 0) meets its mirror image with no corner:
     a line square to the line, or an arc centred on it (which must turn
     less than half a circle, else it meets its image). Both within 1e-9
-    of the segment's size, so float noise (`0.1 + 0.2`) still merges."""
+    of the segment's size, so float noise (`0.1 + 0.2`) still merges. A
+    spline never merges: its end always makes a seam with its image."""
+    if s.is_spline:
+        return False
     if not s.is_arc:
         return abs(s.b[1 - i] - s.a[1 - i]) <= _SEAM * s.length
     if abs(s.centre[i]) > _SEAM * max(s.radius, s.length):
@@ -333,6 +383,10 @@ class SketchPath:
                                      source=source)
         self._nonzero(a, b, name, source)
         before = self.segs[-1]
+        if before.is_spline and before.t1 is None:
+            raise InvalidSketchError(
+                f"path {name}: tangent_arc_to after the spline {before.label} needs its end direction: give the "
+                "spline end_tangent=(u, v)", source=source)
         t = before.tangent(a)
         n, w = _left(t), _sub(b, a)
         off = _dot(n, w)  # how far b lies off the tangent line
@@ -344,6 +398,38 @@ class SketchPath:
             )
         s = _dot(w, w) / (2 * off)  # signed radius: the centre is s along the left normal
         return self._with(_arc(key, name, source, a, b, _add(a, _mul(n, s)), s > 0))
+
+    def spline_through(self, points, *, start_tangent=None, end_tangent=None, key: str | None = None) -> "SketchPath":
+        """A B-spline from the current point through `points` [(u, v), ...]
+        (at least 2), ending at the last, which becomes the current point.
+        `start_tangent`/`end_tangent`: optional (u, v) directions (plain
+        numbers, normalised); without them the kernel's interpolation
+        (`GeomAPI_Interpolate`) sets the ends. A fillet next to a spline is
+        refused; so is a tangent arc after one with no `end_tangent`."""
+        source = caller_source()
+        key, name = self._key(key, source)
+        if not isinstance(points, (list, tuple)):
+            raise _args(f"path {name}: spline_through needs a list of points [(u, v), ...], got {value_text(points)}",
+                        source)
+        if len(points) < 2:
+            raise InvalidSketchError(
+                f"path {name}: spline_through needs at least 2 points after the current one, got {len(points)}; "
+                "a spline to one point is a line: use line_to", source=source)
+        pts = [self._current]
+        for i, p in enumerate(points):
+            q = self._point(p, "spline_through", name, source, f"point {i}")
+            if not all(math.isfinite(c) for c in q):
+                raise InvalidSketchError(f"path {name}: spline point {i} is not a finite number: {value_text(p)}",
+                                         source=source)
+            if math.dist(pts[-1], q) <= self._eps(pts[-1], q):
+                before = "the current point" if i == 0 else f"point {i - 1}"
+                raise InvalidSketchError(f"path {name}: spline point {i} {_pt(q)} repeats {before}; drop it",
+                                         source=source)
+            pts.append(q)
+        t0 = _direction(start_tangent, "start_tangent", name, source)
+        t1 = _direction(end_tangent, "end_tangent", name, source)
+        _own_crossing(pts, name, source)
+        return self._with(_Seg(key, name, source, pts[0], pts[-1], points=tuple(pts), t0=t0, t1=t1))
 
     def fillet(self, r, *, key: str | None = None) -> "SketchPath":
         """Round the corner at the current point with an arc of radius `r`
@@ -425,7 +511,7 @@ class SketchPath:
             raise InvalidSketchError(f"{head}: {last.name} ends at {_pt(last.b)}, off the mirror line {line}",
                                      source=last.source)
         for s in self.segs:
-            if not s.is_arc and abs(s.a[i]) <= tol and abs(s.b[i]) <= tol:
+            if not s.is_arc and not s.is_spline and abs(s.a[i]) <= tol and abs(s.b[i]) <= tol:
                 raise InvalidSketchError(
                     f'path {s.name} lies on the mirror line {line}, where mirror("{axis}") would fold it back onto '
                     "itself", source=s.source)
@@ -586,6 +672,46 @@ def _circumcentre(a: Point, m: Point, b: Point) -> Point:
     return (ax + ux, ay + uy)
 
 
+def _direction(value, what: str, name: str, source: str | None) -> Point | None:
+    """A spline's end tangent `value`, a direction (u, v) of plain numbers,
+    as a unit pair; None for None."""
+    if value is None:
+        return None
+    if not (isinstance(value, (tuple, list)) and len(value) == 2
+            and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in value)):
+        raise _args(f"path {name}: {what} is a direction (u, v) of plain numbers, like (1, 0), got "
+                    f"{value_text(value)}", source)
+    d = (float(value[0]), float(value[1]))
+    n = math.hypot(*d)
+    if not (math.isfinite(n) and n > 0):
+        raise InvalidSketchError(f"path {name}: {what} ({value[0]:g}, {value[1]:g}) has no direction", source=source)
+    return (d[0] / n, d[1] / n)
+
+
+def _own_crossing(pts: list[Point], name: str, source: str | None) -> None:
+    """`invalid-sketch` when a spline's polyline (the current point, then
+    its points) crosses itself: two pieces that are not neighbours meet, or
+    two neighbours fold straight back along each other. The message names
+    the stretch of points the loop lies between."""
+    eps = 1e-9 * max(1.0, *(abs(c) for p in pts for c in p))
+
+    def where(i: int) -> str:  # piece i runs from pts[i] (point i-1; pts[0] is the current point) to pts[i + 1]
+        return "the current point" if i == 0 else f"point {i - 1}"
+
+    for j in range(1, len(pts) - 1):
+        for i in range(j):
+            a, b, c, d = pts[i], pts[i + 1], pts[j], pts[j + 1]
+            if j == i + 1:  # neighbours, sharing b == c: they meet elsewhere only by folding straight back
+                u, v = _sub(a, b), _sub(d, b)
+                meets = abs(_cross(_unit(u), _unit(v))) <= _PARALLEL and _dot(u, v) > 0
+            else:
+                meets = _segments_meet(a, b, c, d, eps, eps * eps)
+            if meets:
+                raise InvalidSketchError(
+                    f"path {name} crosses itself between {where(i)} and point {j}: a spline through its points in "
+                    "this order loops; reorder or move them", source=source)
+
+
 def path(start=None) -> SketchPath:
     """`Sketch.path(start=(u, v))`: a new path builder at `start`."""
     source = caller_source()
@@ -681,6 +807,11 @@ def _fold(a: _Seg, b: _Seg) -> InvalidSketchError:
 def _round(f: _Fillet, a: _Seg, b: _Seg, eps: float) -> tuple[_Seg, float, float]:
     """The fillet `f` between `a` (ending at the corner) and `b` (starting
     there): its arc, and how much of `a` and of `b` it takes (mm)."""
+    for s in (a, b):
+        if s.is_spline:
+            raise InvalidSketchError(
+                f"path {f.name}: segment {s.label} is a spline; a fillet rounds only lines and arcs: draw the round "
+                "with arc_to(..., center=), or end the spline where the round starts", source=f.source)
     ta, tb = a.tangent(a.b), b.tangent(b.a)
     turn = _cross(ta, tb)
     if abs(turn) <= _PARALLEL:
@@ -713,7 +844,7 @@ def _finish(outline: list[_Seg], fillets: list[_Fillet], source: str | None) -> 
     """The `Sketch` of a closed outline: fillets applied, every segment
     checked, stored counterclockwise."""
     n = len(outline)
-    scale = max(1.0, *(abs(c) for s in outline for p in (s.a, s.b) for c in p))
+    scale = max(1.0, *(abs(c) for s in outline for p in (s.points or (s.a, s.b)) for c in p))
     eps = 1e-9 * scale
     at_corner = {f.corner % n: f for f in fillets}
     rounded: dict[int, tuple[_Fillet, _Seg, float, float]] = {}
@@ -743,11 +874,20 @@ def _finish(outline: list[_Seg], fillets: list[_Fillet], source: str | None) -> 
             final.append(rounded[i][1])
     _check_simple(final, eps)
     keys = tuple(s.key for s in final)
-    area = sum(_cross(s.a, s.b) / 2 + (
-        (1 if s.ccw else -1) * s.radius ** 2 / 2 * (s.sweep - math.sin(s.sweep)) if s.is_arc else 0.0) for s in final)
+    area = sum(_area_term(s) for s in final)
     stored = final if area > 0 else [s.reversed() for s in reversed(final)]
     dims = {"segments": tuple(s.entry() for s in stored), "fillets": tuple(r[1].key for r in rounded.values())}
     return Sketch("path", dims, keys, source=source)
+
+
+def _area_term(s: _Seg) -> float:
+    """`s`'s share of the outline's signed area (the shoelace term of its
+    chord, plus an arc's segment of circle; a spline's polyline's terms)."""
+    if s.is_spline:
+        return sum(_cross(p, q) / 2 for p, q in zip(s.points, s.points[1:]))
+    if s.is_arc:
+        return _cross(s.a, s.b) / 2 + (1 if s.ccw else -1) * s.radius ** 2 / 2 * (s.sweep - math.sin(s.sweep))
+    return _cross(s.a, s.b) / 2
 
 
 # --- simple: no segment folds back or meets another -----------------------------------------------------
@@ -785,10 +925,55 @@ def _meet(s: _Seg, t: _Seg, shared: list[Point], eps: float) -> bool:
     return any(all(math.dist(p, v) > near for v in shared) for p in _hits(s, t, eps))
 
 
+def _pieces(s: _Seg) -> list[_Seg]:
+    """A spline as the lines of its polyline; any other segment as itself."""
+    if not s.is_spline:
+        return [s]
+    return [_Seg(s.key, s.name, s.source, p, q) for p, q in zip(s.points, s.points[1:])]
+
+
+def _meet_any(s: _Seg, t: _Seg, shared: list[Point], eps: float) -> bool:
+    """`_meet`, a spline taken as its polyline (the kernel's curve passes
+    through the same points; a curve that strays across another segment
+    between them is not caught here). Two lines of it through a shared
+    vertex meet when one runs back along the other (for whole segments the
+    corner check finds that first; a spline's end chord is not its end
+    tangent, so it is checked here)."""
+    if not (s.is_spline or t.is_spline):
+        return _meet(s, t, shared, eps)
+    for p in _pieces(s):
+        for q in _pieces(t):
+            here = [v for v in shared if v in (p.a, p.b) and v in (q.a, q.b)]
+            if here and not p.is_arc and not q.is_arc and len(here) == 1:
+                v = here[0]
+                u, w = _sub(p.b if p.a == v else p.a, v), _sub(q.b if q.a == v else q.a, v)
+                if abs(_cross(_unit(u), _unit(w))) <= _PARALLEL and _dot(u, w) > 0:
+                    return True
+            if _meet(p, q, here, eps):
+                return True
+    return False
+
+
+def _box(s: _Seg, eps: float) -> tuple[float, float, float, float]:
+    """`(u0, v0, u1, v1)` holding `s`, widened by `eps`: a line's ends, an
+    arc's ends and the extremes of its circle it passes (`_arc_span`), a
+    spline's points. (The arc's own box, not its whole circle's: a gear's
+    root and tip arcs about its centre would otherwise each box the
+    whole gear.)"""
+    if s.is_arc:
+        (u0, u1), (v0, v1) = (_arc_span(s.a, s.b, s.centre, s.radius, s.ccw, k) for k in (0, 1))
+        return u0 - eps, v0 - eps, u1 + eps, v1 + eps
+    pts = s.points or (s.a, s.b)
+    us, vs = [p[0] for p in pts], [p[1] for p in pts]
+    return min(us) - eps, min(vs) - eps, max(us) + eps, max(vs) + eps
+
+
 def _check_simple(segs: list[_Seg], eps: float) -> None:
     """`invalid-sketch` naming the later segment of the first pair that
-    folds back at a shared vertex or meets anywhere else."""
+    folds back at a shared vertex or meets anywhere else. A pair that is
+    not adjacent and whose boxes (`_box`) do not touch is skipped."""
     n = len(segs)
+    boxes = [_box(s, eps) for s in segs]
     for j in range(1, n):
         for i in range(j):
             s, t = segs[i], segs[j]
@@ -797,6 +982,10 @@ def _check_simple(segs: list[_Seg], eps: float) -> None:
                 joins.append((s, t, s.b))
             if i == 0 and j == n - 1:
                 joins.append((t, s, t.b))
+            if not joins:
+                (a0, b0, a1, b1), (c0, d0, c1, d1) = boxes[i], boxes[j]
+                if a1 < c0 or c1 < a0 or b1 < d0 or d1 < b0:
+                    continue
             smooth = False
             for before, after, _ in joins:
                 ta, tb = before.tangent(before.b), after.tangent(after.a)
@@ -804,7 +993,7 @@ def _check_simple(segs: list[_Seg], eps: float) -> None:
                     if _dot(ta, tb) < 0:
                         raise InvalidSketchError(f"path {t.name} folds back along {s.name}", source=t.source)
                     smooth = True
-            if smooth and not _same_circle(s, t, eps) and len(joins) == 1:
-                continue  # tangent at their one shared vertex: two different curves touch only there
-            if _meet(s, t, [v for _, _, v in joins], eps):
+            if smooth and not _same_circle(s, t, eps) and len(joins) == 1 and not (s.is_spline or t.is_spline):
+                continue  # tangent at their one shared vertex: two different lines or circles touch only there
+            if _meet_any(s, t, [v for _, _, v in joins], eps):
                 raise InvalidSketchError(f"path {t.name} meets {s.name}", source=t.source)

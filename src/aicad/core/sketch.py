@@ -12,7 +12,7 @@ through the operation that sweeps them (`pocket.side["+u"]`). Pure Python:
 | `Sketch.polygon(n, across_flats= \\| across_corners=)` | `0` … `n-1`, edge 0's outward normal +u |
 | `Sketch.polygon(points=[(u, v), …])` | `0` … `k-1`, edge i from point i to point i+1 |
 | `Sketch.d_shape(d, across_flat)` | `arc`, `flat` (the flat faces +v) |
-| `Sketch.path(start=(u, v))…close()` | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
+| `Sketch.path(start=(u, v))…close()` (lines, arcs, `spline_through`) | each segment's `key=`, else its index; `fillet[i]`; `mirror[<key>]` |
 
 A sketch that is not one simple closed region is `invalid-sketch` at the
 sketch's line; a size that is not a length is `unit-mismatch`. Placement
@@ -171,6 +171,8 @@ def _span_of(kind: str, dims, k: int) -> tuple[float, float]:
             if entry[1] == "line":
                 a, b = entry[2]
                 lo, hi = min(lo, a[k], b[k]), max(hi, a[k], b[k])
+            elif entry[1] == "spline":  # its points (the curve between them may bulge a little past them)
+                lo, hi = min(lo, *(p[k] for p in entry[2])), max(hi, *(p[k] for p in entry[2]))
             else:
                 (a, _, b), centre, radius, ccw = entry[2], entry[3], entry[4], entry[5]
                 s = _arc_span(a, b, centre, radius, ccw, k)
@@ -330,7 +332,7 @@ class Sketch(Placeable):
         """An outline of lines, arcs and fillets from `start` (u, v),
         relative to the sketch origin (not centred): a builder
         (`core.sketch_path.SketchPath`) whose `line_to`, `arc_to`,
-        `tangent_arc_to` and `fillet` add to it and whose `close()` or
+        `tangent_arc_to`, `spline_through` and `fillet` add to it and whose `close()` or
         `mirror("v")` returns the sketch. Keys: each segment's `key=`, else
         its index; `fillet[i]`; `mirror[<key>]` for a mirrored copy."""
         from aicad.core.sketch_path import path

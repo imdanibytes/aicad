@@ -196,6 +196,15 @@ All of them go in main spec §4.2.
 ## 6. Success criteria
 
 1. **The spline segment works.** It builds, names its face, measures, exports and booleans, with tests for each and the refusals. The benchmark is recorded.
+
+   *Benchmark (G1 Task 1, `tools/bench_gear_flanks.py`, 2026-10-07, Apple M4 Max, OCCT 8.0.1; median of 3 runs):*
+
+   | version | planet build s | ring build s | common s | distance s | distance mm |
+   |---|---|---|---|---|---|
+   | polygon (probe, 8 pts/flank) | 0.298 | 4.736 | 0.107 | 3.433 | 0.0442 |
+   | spline (12 pts/flank) | 0.084 | 5.527 | 0.539 | 2.040 | 0.0453 |
+
+   *Neither wins outright: the spline gear builds the planet 3.5x faster and measures the distance 1.7x faster, but builds the ring 17% slower and runs the common 5x slower, because the polygon ring's time is mostly aicad's tag bookkeeping over its 924 faces while the spline ring's (168 faces) is OCCT's booleans on B-spline faces.*
 2. **Gear geometry is exact.** Dimensions match KHK worked examples, and flank normals are tangent to the base circle. External and internal profiles render.
 3. **Meshing is proven.** For a set of external, internal and planetary pairs:
    - `meshes` measures the predicted flank gap within 0.02mm;

@@ -184,8 +184,10 @@ _KEY_NOTES = {
              ".arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the "
              "long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes "
              "the short arc, ccw= picks its side), "
-             '.tangent_arc_to(p), .fillet(r), then .close(fillet=None) or .mirror("v"); points relative to the '
-             "sketch origin"),
+             ".tangent_arc_to(p), .fillet(r), .spline_through(points, start_tangent=None, end_tangent=None, "
+             "key=) (a smooth curve through at least 2 points; tangents are (u, v) plain numbers; a spline is "
+             'one smooth face; no fillet next to it), then .close(fillet=None) or .mirror("v"); points relative '
+             "to the sketch origin"),
 }
 
 # The default-pose frame table (spec §3.3, §5.2): (feature, role, n, u, v), for a feature on its

@@ -415,13 +415,19 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
 
 # --- the gears-available hint (G1 Task 7) ---------------------------------------------------------
 
-GEAR_WORDS = ("gear", "gears", "gearbox", "planetary")
+GEAR_WORDS = ("gear", "gears", "gearbox", "planetary", "involute")
+# Generic alone (climbing gear, camping gear): as a card module's `WEAK_KEYWORDS`, never counted by itself, only in
+# the compounds of `GEAR_HINT_WORDS` (G1 Task 7, fix round 1)
+WEAK_GEAR_WORDS = ("gear",)
+GEAR_HINT_WORDS = ("spur gear", "ring gear", "sun gear", "planet gear", "gear ratio", "gear train", "gear teeth")
 
 
 def _gear_hints(tree: dict | None) -> list[Diagnostic]:
     """The `gears-available` hint (G1): an info at the first place the
-    user's part files (`_source_files`) name a gear word in prose, when none
-    of them imports aicad.kits.mech. Never breaks a build."""
+    user's part files (`_source_files`) name a gear word in prose (a strong
+    one of `GEAR_WORDS`, or a compound of `GEAR_HINT_WORDS`: `gear` alone is
+    weak), when none of them imports aicad.kits.mech. Never breaks a build.
+    Its skeleton is `_card_hints`'."""
     from aicad.profile import find_root
 
     if tree is None:
@@ -430,7 +436,8 @@ def _gear_hints(tree: dict | None) -> list[Diagnostic]:
         files = _source_files(tree)
         if any(_uses_mech(f) for f in files):
             return []
-        found = _first_keyword(list(GEAR_WORDS), [s for f in files for s in _text_segments(f)])
+        strong = [w for w in GEAR_WORDS if w not in WEAK_GEAR_WORDS] + list(GEAR_HINT_WORDS)
+        found = _first_keyword(strong, [s for f in files for s in _text_segments(f)])
     except Exception:  # builtin-ok: the hint is advice, never a fault of the build
         return []
     if found is None:

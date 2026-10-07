@@ -64,13 +64,33 @@ def test_a_ring_takes_a_rings_spec_and_a_rim_outside_its_root():
     assert "rim_d" in exc.value.message
 
 
-def test_a_ready_made_gears_diagnostics_name_the_line_that_made_it():
-    class One(Assembly):
+def test_a_square_bore_is_judged_by_its_corners():
+    class Square(Assembly):
         def build(self):
-            self.gear = mech.SpurGear(mech.GearSpec(12, 1 * mm), 3 * mm)  # the line its ports are reported at
+            self.gear = mech.SpurGear(mech.GearSpec(14, 1 * mm), 3 * mm, bore=Sketch.rect(8 * mm, 8 * mm))
 
-    result = build(One())
+    [check] = [c for c in build(Square()).checks if "bore" in c.name]
+    assert not check.passed  # its corners are 5.66mm out, past the 5.93mm root circle less min_wall
+
+
+def test_a_bore_off_the_axis_counts_its_offset_and_is_cut_there():
+    class Off(Assembly):
+        def build(self):
+            self.gear = mech.SpurGear(mech.GearSpec(30, 1 * mm), 3 * mm, bore=Sketch.circle(2 * mm).at(4 * mm, 0 * mm))
+
+    result = build(Off())
     assert result.ok, str(result)
-    ports = [d for d in result.diagnostics if d.code == "unused-port"]
-    line = next(i for i, text in enumerate(Path(__file__).read_text().splitlines(), 1) if "reported at" in text)
-    assert ports and {d.source for d in ports} == {f"{__file__}:{line}"}, [d.source for d in ports]
+    [check] = [c for c in result.checks if "bore" in c.name]
+    assert check.passed and check.measured.value == pytest.approx(6.0)
+    [hole] = [f for f in result.tree["children"][0]["features"] if f["name"] == "hole"]
+    assert hole
+
+
+def test_a_rim_too_thin_fails_its_check():
+    class Thin(Assembly):
+        def build(self):
+            ring = mech.GearSpec(42, 1 * mm, internal=True)
+            self.ring = mech.RingGear(ring, 3 * mm, rim_d=ring.root_d + 1 * mm)
+
+    [check] = [c for c in build(Thin()).checks if c.name.endswith("rim wall")]
+    assert not check.passed and "a larger rim_d" in check.message

@@ -14,5 +14,5 @@ appendix rows for §5 and §7, and the M2c fdm-enclosures guide).
 | "the clip snapped", "the snap broke first time" | a snap beam in the bed's plane, tapered, a root fillet, PETG or nylon |
 | "the bin is hollow underneath", "it fell through the bottom" | a pocket from the top that stops above the bed, not a Shell |
 | "it fits my grid" (a Gridfinity bin), "it fits the motor" | a standard: every dimension from it (working-to-a-standard) |
-| "the gears bind", "too tight", "they seize" | backlash: raise [fits] gear_backlash; check the flank gap with mech.meshes |
+| "the gears bind", "the gears are too tight", "they seize" | backlash: raise [fits] gear_backlash; check the flank gap with mech.meshes |
 | "the teeth skip", "it jumps a tooth" | contact ratio and centre distance: GB.checks(); a stiffer ring wall |

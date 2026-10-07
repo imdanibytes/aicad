@@ -19,7 +19,7 @@ from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
-from aicad.errors import UnknownRoleError, caller_source
+from aicad.errors import UnknownRoleError, caller_source, kit_recording
 from aicad.profile import active_profile, recording_reads
 
 if TYPE_CHECKING:
@@ -174,6 +174,14 @@ def _annotations(cls) -> dict[str, object]:
         return inspect.get_annotations(cls, eval_str=True)
     except Exception:
         return {n: _by_name(a) for n, a in inspect.get_annotations(cls).items()}
+
+
+def kit_class(cls) -> bool:
+    """Whether `cls` is defined in the aicad package: a kit's ready-made part (`mech.SpurGear`,
+    `wood.ButtHinge`, `electronics.Plug`), not a user's (whose modules load as `aicad_project_*`, `aicad.project`).
+    Its features name the line that constructed it (`Part.record`), and its ports are the kit's interface, which
+    `unused-port` skips (G1 Task 7, fix round 1)."""
+    return cls.__module__ == "aicad" or cls.__module__.startswith("aicad.")
 
 
 def _class_source(cls) -> str | None:
@@ -665,7 +673,12 @@ class Part(Node):
                 # The profile fields this part's own build() reads (a
                 # child's recording collects its own): its cache key holds
                 # only these.
-                with recording_reads() as reads:
+                # A kit's ready-made part names the line that constructed it for what it makes (its features,
+                # ports and errors); a user's part recording inside one names its own lines again.
+                kit = kit_class(type(self))
+                with recording_reads() as reads, kit_recording(
+                        sys._getframe() if kit else None,
+                        (self.__dict__.get("_call_source") or type(self)._source) if kit else None):
                     before = frozenset(vars(self))
                     self.build()
                 object.__setattr__(self, "_profile_reads", frozenset(reads))

@@ -61,5 +61,43 @@ def test_help_gears_covers_the_layers_conventions_checks_and_fixes():
     text = mech.gears_text()
     for words in ("Planetary.options", "GearSpec", "gear_sketch", "ring_sketch", "Mesh", "pose_b", "SpurGear",
                   "RingGear", "a tooth on +u", "a tooth space on +u", "gear_backlash", "meshes", "turns",
-                  "gear-mesh-gap", "gear-interference", "bad-gear", ".at(", "crank"):
+                  "gear-mesh-gap", "gear-interference", "bad-gear", ".at(", "crank",
+                  "a carrier of your own", "GB.carrier_pose(self.crank", "GB.planet_poses(0*deg) in its own frame",
+                  "turns them twice", 'fit(pin_d, "clearance")'):
         assert words in text, words
+
+
+BOX = "from aicad import Box, Part, mm\n\n\nclass Holder(Part):\n    def build(self):\n        self.body = Box(10 * mm, 10 * mm, 10 * mm)\n"
+
+
+@pytest.mark.parametrize("prose", ["A wall hook for hanging climbing gear.", "A camping gear holder."])
+def test_gear_alone_is_a_weak_word_and_gives_no_hint(tmp_path, prose):
+    result = _project(tmp_path, f'"""{prose}"""\n{BOX}')
+    assert result.ok, str(result)
+    assert not [d for d in result.diagnostics if d.code == "gears-available"]
+    assert "working-to-a-standard" not in [s["name"] for s in result.skills]
+
+
+def test_a_gear_word_beside_gear_gives_the_hint(tmp_path):
+    result = _project(tmp_path, f'"""A gear train for my clock."""\n{BOX}')
+    [hint] = [d for d in result.diagnostics if d.code == "gears-available"]
+    assert "names gear train:" in hint.message
+
+
+def test_mech_imported_in_another_part_file_silences_the_hint(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "drive.py").write_text(
+        '"""The drive."""\nfrom aicad import Extrude, Part, mm\nfrom aicad.kits import mech\n\n\n'
+        "class Drive(Part):\n    def build(self):\n"
+        "        self.teeth = Extrude(mech.gear_sketch(mech.GearSpec(20, 1.5 * mm)), 5 * mm)\n")
+    code = ('"""A housing for the gearbox."""\nfrom aicad import Assembly\nfrom parts.drive import Drive\n\n\n'
+            "class Housing(Assembly):\n    def build(self):\n        self.drive = Drive()\n")
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    (tmp_path / "parts" / "p.py").write_text(code)
+    result = build_file("parts/p.py", root=tmp_path)
+    assert result.ok, str(result)
+    assert not [d for d in result.diagnostics if d.code == "gears-available"]
+    # without the drive's file in the build, the same housing gets the hint
+    (tmp_path / "parts" / "q.py").write_text(f'"""A housing for the gearbox."""\n{BOX}')
+    other = build_file("parts/q.py", root=tmp_path)
+    assert [d for d in other.diagnostics if d.code == "gears-available"]

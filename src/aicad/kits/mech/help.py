@@ -37,6 +37,10 @@ _LINES = (
     "  place with .at(pose): self.sun = mech.SpurGear(GB.sun, 6*mm).at(GB.sun_pose(self.crank));",
     "    self.planets = mech.SpurGear(GB.planet, 6*mm).at_each(GB.planet_poses(self.crank)); a crank: Angle param "
     "turns the train (-o crank=3deg)",
+    "  a carrier of your own: an ordinary Part, placed .at(GB.carrier_pose(self.crank, n=-3.5*mm)), which already "
+    "turns it by the crank,",
+    "    so its pins go at GB.planet_poses(0*deg) in its own frame (planet_poses(self.crank) there turns them twice); "
+    "each planet's bore is fit(pin_d, \"clearance\") (examples/gearbox)",
     "",
     "Conventions",
     "  turn 0: an external gear has a tooth on +u (+x as placed), a ring a tooth space; every turn is about +z, "

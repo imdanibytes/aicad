@@ -61,7 +61,7 @@ from aicad.core.boolean import approach_of
 from aicad.core.datums import Datum
 from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance, Ref
-from aicad.core.part import Part, Port, _made_at, relative_name
+from aicad.core.part import Part, Port, _made_at, kit_class, relative_name
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, WARNING, Diagnostic
 from aicad.errors import AicadError
@@ -2641,7 +2641,11 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
     interface). A port that states a load (`load=`) is an interface to the
     world by intent (a wall face the wall holds up), so it is not reported
     (M2d Task 6), and neither is a hole-pattern port given its `hardware=`
-    (its screws bought in, listed for the bill of materials; M2d Task 8).
+    (its screws bought in, listed for the bill of materials; M2d Task 8),
+    nor a port of a kit's ready-made part (a Part class of the aicad
+    package, `core.part.kit_class`: `mech.SpurGear`'s `bottom`, `top` and
+    `axis` are the kit's interface, offered whether or not this design
+    joins by them; G1 Task 7, fix round 1).
     A port that is only forwarded is left to the forwarding port's own
     report, so one unused chain yields one diagnostic. A part placed with
     `.on()` hears that `joint()` would place it by the port."""
@@ -2669,6 +2673,8 @@ def _unused_ports(built: Built) -> list[Diagnostic]:
 
     diags = []
     for part in parts[1:]:
+        if kit_class(type(part)):
+            continue  # a kit's ready-made part: its ports are the kit's interface
         for name, port in part.ports.items():
             # a loaded port (`load=`) is an interface to the world by intent (a wall face, a shelf's seat); a
             # hole pattern given its hardware is there for the bill of materials, its screws bought in (M2d Task 8)

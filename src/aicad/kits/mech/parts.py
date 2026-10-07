@@ -10,11 +10,13 @@ axis). Place one at a gearbox's pose:
 
 A part that needs more (a hub, a flange, spokes) draws `gear_sketch` or
 `ring_sketch` itself. Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+
 from aicad.checks import Check
 from aicad.core.features import Extrude
 from aicad.core.part import Part
 from aicad.core.sketch import Sketch
-from aicad.core.units import Length, Quantity, mm, require, value_text
+from aicad.core.units import Length, Quantity, deg, mm, require, value_text
 from aicad.errors import caller_source
 from aicad.kits.mech.spec import GearError, GearSpec
 from aicad.kits.mech.tooth import gear_sketch, ring_sketch
@@ -27,7 +29,15 @@ RIM_FIX = "a larger rim_d (GB.rim_d keeps 2.4mm outside the root), or a smaller 
 
 def _bore(value: object, source: str | None) -> "Quantity | Sketch | None":
     """A SpurGear's bore: None, a diameter (a length above 0) or a `Sketch`; anything else is `bad-gear`."""
-    if value is None or isinstance(value, Sketch):
+    if value is None:
+        return value
+    if isinstance(value, Sketch):
+        placed = value.placement
+        if placed is not None and (placed.ref is not None or placed.poses is not None or placed.targets is not None
+                                   or placed.lift):
+            raise GearError("a bore Sketch is cut through the gear's top face: give it unplaced, or .at(x, y) off "
+                            "the gear's axis (+x along its tooth 0), not .on(), .at_each() or a lift",
+                            source=source)
         return value
     if isinstance(value, Quantity):
         bore = require(value, "length", "SpurGear bore", source)
@@ -39,20 +49,38 @@ def _bore(value: object, source: str | None) -> "Quantity | Sketch | None":
                     f"{value_text(value)}", source=source)
 
 
-def _made_here(part: Part) -> None:
-    """Attribute the features and ports a ready-made gear's `build()` declared to the line that constructed it
-    (`part._call_source`), as diagnostics name them: they are recorded after the user's `build()` returned, so their
-    own innermost user frame is aicad's caller (the CLI or a worker), not the user's file."""
-    for node in [*part._features, *part._ports.values()]:
-        object.__setattr__(node, "_source", part._call_source)
-
-
 def _largest_radius(bore: "Quantity | Sketch") -> float:
-    """The bore's largest radius in mm: half a diameter, or a sketch's farthest extent from its origin along u or v
-    (the ends of its `span`s)."""
+    """The bore's largest radius from the gear's axis in mm: half a diameter; a sketch's farthest point from its
+    own origin (a rect's or polygon's corner, a circle's, slot's or D's radius; a path's farthest span corner, an
+    upper bound) plus the distance its `.at()` offset moves it."""
     if isinstance(bore, Quantity):
         return bore.value / 2
-    return max(abs(end) for axis in ("u", "v") for end in bore.span(axis))
+    dims = bore.dims
+    if bore.kind == "rect":
+        r = math.hypot(dims["du"] / 2, dims["dv"] / 2)
+    elif bore.kind == "polygon":
+        r = max(math.hypot(u, v) for u, v in dims["points"])
+    elif bore.kind == "circle":
+        r = dims["r"]
+    elif bore.kind == "slot":
+        r = dims["length"] / 2
+    elif bore.kind == "d_shape":
+        r = dims["d"] / 2
+    else:
+        (u0, u1), (v0, v1) = bore.span("v"), bore.span("u")
+        r = math.hypot(max(abs(u0), abs(u1)), max(abs(v0), abs(v1)))
+    offset = bore.placement.offset if bore.placement is not None else (0.0, 0.0)
+    return r + math.hypot(*offset)
+
+
+def _bore_sketch(bore: "Quantity | Sketch", face) -> Sketch:
+    """The bore's section on `face` (the gear's top), at its `.at()` offset and turn."""
+    if isinstance(bore, Quantity):
+        return Sketch.circle(bore / 2).on(face)
+    placed = bore.placement
+    if placed is None:
+        return bore.on(face)
+    return bore.on(face, offset=(placed.offset[0] * mm, placed.offset[1] * mm), turn=placed.turn * deg)
 
 
 class SpurGear(Part):
@@ -63,10 +91,14 @@ class SpurGear(Part):
     axis). It follows the project's process and material. Place it at a
     gearbox's pose: `.at(gb.sun_pose(self.crank))`.
 
+    A Sketch bore may sit off the axis, `.at(x, y)`.
+
     Its check, with a bore: `bore inside the root`, the bore's largest radius
-    plus the profile's `min_wall` at most the root radius. An internal spec
-    (use `RingGear`), or a bore that is neither a diameter nor a Sketch, is
-    `bad-gear` at the constructing line."""
+    from the axis (a rect's or polygon's corners, its offset included) plus
+    the profile's `min_wall` at most the root radius. An internal spec (use
+    `RingGear`), or a bore that is neither a diameter nor a Sketch (or a
+    Sketch placed other than by `.at(x, y)`), is `bad-gear` at the
+    constructing line."""
 
     spec: GearSpec = GearSpec(20, 1.5 * mm)
     width: Length = 8 * mm
@@ -85,12 +117,10 @@ class SpurGear(Part):
     def build(self):
         self.teeth = Extrude(gear_sketch(self.spec), self.width)
         if self.bore is not None:
-            hole = Sketch.circle(self.bore / 2) if isinstance(self.bore, Quantity) else self.bore
-            self.hole = Extrude(hole.on(self.teeth.end), cut=True)
+            self.hole = Extrude(_bore_sketch(self.bore, self.teeth.end), cut=True)
         self.port("bottom", self.teeth.start)
         self.port("top", self.teeth.end)
         self.port("axis", self.origin)
-        _made_here(self)
 
     def checks(self):
         if self.bore is None:
@@ -149,7 +179,6 @@ class RingGear(Part):
         self.port("bottom", self.body.start)
         self.port("top", self.body.end)
         self.port("axis", self.origin)
-        _made_here(self)
 
     def checks(self):
         wall = active_profile().min_wall

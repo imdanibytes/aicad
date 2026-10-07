@@ -8,13 +8,12 @@ the reference circle), h_a and h_f the addendum and dedendum (in modules)."""
 import copy
 import dataclasses
 import math
-import sys
 from dataclasses import dataclass
 from typing import ClassVar
 
 from aicad.checks import Check
 from aicad.core.units import Quantity, deg, mm, require, value_text
-from aicad.errors import _PACKAGE, AicadError, caller_source
+from aicad.errors import AicadError, caller_source
 from aicad.profile import active_profile, gear_backlash_for
 
 # A shift this far (in modules) below the undercut limit is a slight undercut, accepted: 16 teeth unshifted at 20deg,
@@ -69,13 +68,7 @@ _REMAKERS = frozenset({dataclasses.__file__, copy.__file__})
 
 def _user_source() -> str | None:
     """`caller_source()`, skipping `dataclasses.replace` and `copy.replace` as well as aicad's own frames."""
-    frame = sys._getframe(1)
-    while frame is not None:
-        filename = frame.f_code.co_filename
-        if not filename.startswith(_PACKAGE) and not filename.startswith("<") and filename not in _REMAKERS:
-            return f"{filename}:{frame.f_lineno}"
-        frame = frame.f_back
-    return None
+    return caller_source(skip=_REMAKERS)
 
 
 def _top_land_mm(teeth: int, m: float, a: float, x: float, b: float, internal: bool, addendum: float) -> float:

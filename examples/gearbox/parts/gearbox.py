@@ -1,6 +1,16 @@
 """A planetary gearbox printed in PETG: the sun turns on a 5mm D-shaft, the ring is held, and the carrier turns
 4.4 times slower. mech.Planetary.options picks the tooth counts (aicad help gears), and every gear sits at its pose
-for the crank, so `aicad build parts/gearbox.py -o crank=3deg` turns the whole train."""
+for the crank, so `aicad build parts/gearbox.py -o crank=3deg` turns the whole train.
+
+Intake (all assumed: this is an example): about 4.5:1 from a 5mm D-shaft, inside 60mm across, light hand-turned
+loads (no strength rating: torque is not modelled), PETG on a 0.4mm nozzle.
+Options: Planetary.options ranks sun 15, planets 18, ring 51 (4.4:1) first; 14/19/52 (4.71:1) and 14/16/46 (4.29:1)
+are further from 4.5. Module 1mm is the floor (designing-for-fdm): a 1.25mm set needs a rim over 60mm.
+The standard: involute spur gears, 20deg pressure angle, module 1mm, KHK's dimensions, the ring's addendum cut to
+0.91 against internal interference; every size comes from GB, none by hand.
+Printing: each gear flat on its face (its axis along Z, the teeth along the layers); the carrier's plate on the bed,
+its pins up. No bed chamfer on the gears: at module 1mm a 0.4mm chamfer would take most of a tooth's top land (0.48mm
+at the smallest) at the first layer; tune the first layer, or raise [fits] gear_backlash if the bottom layer binds."""
 from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
 from aicad.kits import mech
 

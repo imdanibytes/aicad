@@ -3,21 +3,48 @@ carries a kebab-case `code`, the `path` of the thing at fault, and the
 `source` (`file.py:LINE`) in the user's part file that it came from.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
+import contextlib
 import math
 import os
 import sys
+from contextvars import ContextVar
 
 _PACKAGE = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
+# `(frame, source)` while a Part class of the aicad package records (a kit's ready-made part, `mech.SpurGear`,
+# `wood.ButtHinge`; `core.part.Part.record`): its `record()` frame and the user's line that constructed it. A part
+# records after the user's `build()` has returned, so below that frame the stack holds only aicad's caller (the CLI,
+# a worker, a test), never the user's file (G1 Task 7, fix round 1).
+_kit_record: ContextVar[tuple | None] = ContextVar("_kit_record", default=None)
 
-def caller_source() -> str | None:
+
+@contextlib.contextmanager
+def kit_recording(frame, source: str | None):
+    """While a kit's part records from `frame` (its `record()`), `caller_source()` answers `source` for anything
+    made there: None ends it (a user's part recording inside a kit's)."""
+    token = _kit_record.set(None if frame is None else (frame, source))
+    try:
+        yield
+    finally:
+        _kit_record.reset(token)
+
+
+def caller_source(skip: frozenset = frozenset()) -> str | None:
     """`file.py:LINE` of the innermost stack frame outside the aicad package
     (the user's part file). Frames without a real file (`<string>`, e.g. a
-    dataclass-generated `__init__`) are skipped too. Cheap: no `inspect.stack()`."""
+    dataclass-generated `__init__`) are skipped too, as are frames of the
+    files in `skip`. While a kit's ready-made part records (`kit_recording`),
+    a user frame above its `record()` (a user's subclass, a callback) still
+    wins; reaching that `record()` answers the line that constructed the
+    part. Cheap: no `inspect.stack()`."""
+    kit = _kit_record.get()
+    stop = kit[0] if kit is not None else None
     frame = sys._getframe(1)
     while frame is not None:
+        if frame is stop:
+            return kit[1]
         filename = frame.f_code.co_filename
-        if not filename.startswith(_PACKAGE) and not filename.startswith("<"):
+        if not filename.startswith(_PACKAGE) and not filename.startswith("<") and filename not in skip:
             return f"{filename}:{frame.f_lineno}"
         frame = frame.f_back
     return None

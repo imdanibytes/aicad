@@ -510,32 +510,55 @@ def _names(text: str, item) -> bool:
 
 
 def _hole_calls(d: float, text: str, profile: Profile) -> list[str]:
-    """The spec constructors whose number a bare diameter `d` (mm) is, among the catalog hardware the source `text`
-    names: a socket screw's ISO 273 clearance, any fit, with or without the profile's `[fits] clearance` (what
-    `clearance()` adds), or an insert's `hole_d`."""
+    """The spec constructors a bare diameter `d` (mm) on an FDM part may stand for, among the catalog hardware the
+    source `text` names (a socket screw's ISO 273 clearances, any fit; an insert's hole), each once, in this order:
+    the size the spec prints (nominal + `[fits] hole`: the call reproduces the hole); the unprinted nominal size,
+    saying what the spec prints instead; the old `clearance()` size (nominal + `[fits] clearance`)."""
     from aicad.catalog import Bolt, Insert, clearance_table, import_name
     from aicad.catalog.data import ITEMS
 
-    extra = profile.fits["clearance"].value
-    calls = []
+    printed, clearance = profile.hole_allowance.value, profile.fits["clearance"].value
+    found: dict[str, tuple[int, str]] = {}  # call -> (reading, its note)
+
+    def add(call: str, nominal: float, what: str) -> None:
+        for rank, extra in enumerate((printed, 0.0, clearance)):
+            if abs(d - (nominal + extra)) <= 1e-6:
+                note = "" if rank != 1 else (f" ({d:g}mm is {what}: the spec adds [fits] hole and prints "
+                                             f"{round(nominal + printed, 6):g}mm)")
+                if call not in found or rank < found[call][0]:
+                    found[call] = (rank, note)
+                return
+
     for item in ITEMS:
-        if isinstance(item, Bolt) and item.head == "socket" and _names(text, item):
-            name = import_name(item) or item.name
-            for fit, size in (clearance_table(item) or {}).items():
-                if any(abs(d - (size.value + a)) <= 1e-6 for a in (0.0, extra)):
-                    calls.append(f"hole.clearance({name})" if fit == "normal" else f"hole.clearance({name}, {fit!r})")
-        elif isinstance(item, Insert) and abs(d - item.hole_d.value) <= 1e-6 and _names(text, item):
-            calls.append(f"hole.insert({import_name(item) or item.name})")
-    return calls
+        if isinstance(item, Bolt) and item.head == "socket":
+            sizes = (clearance_table(item) or {}).items()
+            near = [(fit, s.value) for fit, s in sizes if any(abs(d - (s.value + e)) <= 1e-6
+                                                             for e in (printed, 0.0, clearance))]
+            if near and _names(text, item):
+                name = import_name(item) or item.name
+                for fit, nominal in near:
+                    add(f"hole.clearance({name})" if fit == "normal" else f"hole.clearance({name}, {fit!r})",
+                        nominal, "ISO 273's unprinted size")
+        elif isinstance(item, Insert) and any(abs(d - (item.hole_d.value + e)) <= 1e-6 for e in (printed, 0.0)) \
+                and _names(text, item):
+            add(f"hole.insert({import_name(item) or item.name})", item.hole_d.value, "the insert's unprinted hole")
+    # the readings in order (printed, nominal, old clearance), each call once; the catalog's order within a reading
+    ordered = sorted(found.items(), key=lambda kv: kv[1][0])
+    return [call + note for call, (_, note) in ordered]
 
 
 def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
     """The `holes-available` hint (M6a spec §6, Decision 22): an info at each `Holes(...)` line of a printed (FDM)
     part of the recorded tree that takes a bare diameter (a number literal, or one times a unit) equal to a
-    clearance or an insert hole of catalog hardware its file names, naming the spec constructors that know the
-    screw, the process and the checks. A literal is read from the source (AST), never guessed from words (G1's
-    lesson). Only FDM: there a bare diameter misses the printed-hole allowance and the teardrop; under any other
-    process it is already the spec's nominal size. Never breaks a build."""
+    clearance or an insert hole of catalog hardware its file names, printed or not (`_hole_calls`), naming the spec
+    constructors that know the screw, the process and the checks. A literal is read from the source (AST), never
+    guessed from words (G1's lesson). Never breaks a build.
+
+    Only FDM parts (M6a Task 8 decision): there a hand-typed diameter is wrong in a way the spec fixes (no `[fits]
+    hole`, no teardrop). A part that is not printed (a drilled board, a bought or machined plate) is left alone:
+    its bare diameters are the author's drilled sizes, which the spec would mostly reproduce (ISO 273's nominal
+    sizes), and hinting at them added noise to existing non-printed parts (a process-`none` M4 plate's 4.5mm holes);
+    the hint is skipped there even for the old `clearance()` size, which the spec would change."""
     from aicad.core.features import Holes
 
     p = profile if profile is not None else Profile()

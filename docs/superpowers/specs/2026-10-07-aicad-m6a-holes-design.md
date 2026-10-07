@@ -134,6 +134,7 @@ Its failure names the stock length that fits ("an M3x10 engages 6.1mm in the 6.7
 
 - `aicad help holes`: the vocabulary, the process rule, the checks and a worked enclosure snippet, written as `help gears` is.
 - **The `holes-available` hint** (info level) fires when a `Holes` takes a bare diameter that equals a catalog screw's ISO 273 clearance, with or without the old allowance, or an insert's `hole_d`. It names the spec constructor, e.g. "Holes(3.7mm): hole.clearance(M3) knows the screw, the process and its checks".
+- **FDM only** *(Task 8 decision)*: the hint fires on printed parts, matching the printed size (nominal + `[fits] hole`, the call that reproduces it first), then the unprinted ISO size (saying what the spec prints), then the old `clearance()` size. A non-printed part's bare diameters are drilled sizes the spec mostly reproduces, and hinting there added noise to existing parts.
 - The skill and the fdm-enclosures guide replace their hand rules (the "d − 0.25mm" pilot, the hand-cut countersink) with the vocabulary.
 - `examples/enclosure` (or the existing example closest to it) uses `hole.clearance(M3_FLAT, seat="countersink")`, `hole.insert`, `hole.bore(D_SHAFT_6)` and `export --each`.
 

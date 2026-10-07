@@ -28,6 +28,8 @@ def test_help_holes_covers_the_vocabulary_the_process_the_checks_and_an_example(
                   "unknown-hardware", "M3_FLAT", "D_SHAFT_6", "PANEL_M8"):
         assert words in text, words
     assert not text.endswith("\n")
+    assert 'recess=None' in text and "recess=0.2*mm" not in text  # the code's default: 0.2mm, with a seat only
+    assert "every circle and D but a bore's" in text
 
 
 def _project(tmp_path, body: str):
@@ -69,12 +71,54 @@ def test_no_hint_otherwise(tmp_path, body):
 
 
 def test_a_size_whose_screw_the_file_never_names_gets_no_hint(tmp_path):
-    (tmp_path / "project.toml").write_text("")
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    (tmp_path / "parts").mkdir()
+    code = ("from aicad import Box, Holes, Part, mm\n\n\nclass Plate(Part):\n    def build(self):\n"
+            "        self.body = Box(30 * mm, 30 * mm, 10 * mm)\n"
+            "        self.h = Holes(5.5 * mm).through(self.body.top)\n")
+    (tmp_path / "parts" / "p.py").write_text(code)
+    assert hints(build_file("parts/p.py", root=tmp_path)) == []  # M5's normal clearance, but no M5 in the file
+    (tmp_path / "parts" / "p.py").write_text(code.replace("import Box,", "import M5, Box,"))
+    [hint] = hints(build_file("parts/p.py", root=tmp_path))  # the same file naming M5 does
+    assert "hole.clearance(M5)" in hint.message
+
+
+def _message(tmp_path, imports: str, diameter: str) -> str:
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n')
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts" / "p.py").write_text(
-        "from aicad import Box, Holes, Part, mm\n\n\nclass Plate(Part):\n    def build(self):\n"
-        "        self.body = Box(30 * mm, 30 * mm, 10 * mm)\n        self.h = Holes(5.5 * mm).through(self.body.top)\n")
-    assert hints(build_file("parts/p.py", root=tmp_path)) == []  # M5's normal clearance, but no M5 in the file
+        f"from aicad import {imports}, Box, Holes, Part, mm\n\n\nclass Plate(Part):\n    def build(self):\n"
+        f"        self.body = Box(30 * mm, 30 * mm, 10 * mm)\n"
+        f"        self.h = Holes({diameter}).through(self.body.top)\n")
+    [hint] = hints(build_file("parts/p.py", root=tmp_path))
+    return hint.message
+
+
+def test_a_printed_size_names_first_the_call_that_prints_it(tmp_path):
+    # 3.6 is what hole.clearance(M3) prints on FDM (3.4 + [fits] hole), and also ISO 273's unprinted loose M3
+    assert _message(tmp_path, "M3", "3.6 * mm") == (
+        "Holes(3.6mm): hole.clearance(M3) or hole.clearance(M3, 'loose') (3.6mm is ISO 273's unprinted size: the "
+        "spec adds [fits] hole and prints 3.8mm) knows the screw, the process and its checks (aicad help holes, "
+        "aicad://reference/holes)")
+
+
+def test_an_unprinted_iso_size_says_what_the_spec_prints(tmp_path):
+    # 4.5 is M4's unprinted normal clearance; printed, it is also hole.clearance(M4, 'close') (4.3 + 0.2)
+    message = _message(tmp_path, "M4", "4.5 * mm")
+    assert message.startswith("Holes(4.5mm): hole.clearance(M4, 'close') or hole.clearance(M4) (4.5mm is ISO 273's "
+                              "unprinted size: the spec adds [fits] hole and prints 4.7mm) knows")
+
+
+def test_the_old_clearance_size_names_the_spec_plainly(tmp_path):
+    assert _message(tmp_path, "M3", "3.7 * mm").startswith("Holes(3.7mm): hole.clearance(M3) knows")
+
+
+def test_an_unprinted_insert_hole_says_what_the_spec_prints(tmp_path):
+    assert _message(tmp_path, "M3_HEATSET", "4 * mm").startswith(
+        "Holes(4mm): hole.insert(M3_HEATSET) (4mm is the insert's unprinted hole: the spec adds [fits] hole and "
+        "prints 4.2mm) knows")
+    (tmp_path / "b").mkdir()
+    assert _message(tmp_path / "b", "M3_HEATSET", "4.2 * mm").startswith("Holes(4.2mm): hole.insert(M3_HEATSET) knows")
 
 
 def test_a_part_not_printed_gets_no_hint(tmp_path):
@@ -89,7 +133,8 @@ def test_a_part_not_printed_gets_no_hint(tmp_path):
     assert result.ok and hints(result) == []
     (tmp_path / "parts" / "p.py").write_text((tmp_path / "parts" / "p.py").read_text().replace('"none"', '"fdm"'))
     [hint] = hints(build_file("parts/p.py", root=tmp_path))
-    assert hint.message.startswith("Holes(3.4mm): hole.clearance(M3) knows")
+    assert "hole.clearance(M3) (3.4mm is ISO 273's unprinted size: the spec adds [fits] hole and prints 3.6mm)" \
+        in hint.message
 
 
 # --- the help's snippets, built ----------------------------------------------------------------------------------
@@ -99,7 +144,7 @@ def test_a_part_not_printed_gets_no_hint(tmp_path):
 SNIPPETS = (
     'self.inserts = Holes(hole.insert(M3_HEATSET), at=corners).through(self.body.top)',
     'self.screws = Holes(hole.clearance(M3_FLAT, seat="countersink"), at=corners).through(self.plate.top)',
-    'self.bore = Holes(hole.bore(D_SHAFT_6, fit="press"), 10*mm).through(self.body.bottom)',
+    'self.bore = Holes(hole.bore(D_SHAFT_6, fit="press")).through(self.body.bottom)',
     'self.mounting = Holes(hole.clearance(M3, "close"), at=corners).through(self.board.top)',
     'yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)',
     'yield no_interference(self.knob, self.shaft)',
@@ -131,7 +176,7 @@ class Lid(Part):
 class Knob(Part):
     def build(self):
         self.body = Cylinder(8 * mm, 14 * mm)
-        self.bore = Holes(hole.bore(D_SHAFT_6, fit="press"), 10*mm).through(self.body.bottom)
+        self.bore = Holes(hole.bore(D_SHAFT_6, fit="press")).through(self.body.bottom)
 
 
 class PotShaft(Part):
@@ -216,9 +261,10 @@ def test_the_worked_case_builds_with_every_check_passing(worked):
     [fits] = [c for c in result.checks if c.name == "screw_fits(M3x8)"]
     assert fits.message.startswith("M3x8 engages 5.2mm in the 6.7mm insert hole")
     assert not hints(result)
+    assert not [d for d in result.diagnostics if d.level == "warning"], [d.message for d in result.diagnostics]
 
 
-def test_the_export_line_writes_each_part_in_its_print_pose(worked, monkeypatch, capsys):
+def test_the_export_line_writes_each_part_in_its_print_pose(worked, monkeypatch):
     root, _ = worked
     monkeypatch.chdir(root)
     assert main([*EXPORT.split()[1:]], supervise=False) == 0

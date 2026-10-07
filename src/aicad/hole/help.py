@@ -7,12 +7,13 @@ _LINES = (
     "(from aicad import hole)",
     "",
     "The vocabulary (each a HoleSpec; Holes(spec, at=...).through(face) cuts it at the size its part's process builds)",
-    "  hole.clearance(screw, fit=\"normal\", seat=None, recess=0.2*mm)  a screw passes: ISO 273's bore (fits "
+    "  hole.clearance(screw, fit=\"normal\", seat=None, recess=None)  a screw passes: ISO 273's bore (fits "
     "close|fine|H12, normal|medium|free|H13, loose|coarse|H14)",
     "    seat=\"counterbore\": a socket head (M3): DIN 974-1's diameter (M3 6.0mm), the head's height + recess deep",
     "    seat=\"countersink\": a flat head (M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT: ISO 10642, 90deg): a cone at the "
     "head's own angle, its mouth widened so the head sits recess below the surface",
-    "    recess: how far the head's top sits below the surface (0.2mm, just below flush); it needs a seat",
+    "    recess: how far the head's top sits below the surface, with a seat only (None: 0.2mm, just below flush; "
+    "recess=0.3*mm with seat=, else bad-hole)",
     "  hole.tapped(screw)  a thread in a machined part: the tap drill d - P (M3 2.5mm), the thread (M3x0.5) as "
     "metadata (aicad models no threads); refused on an FDM part",
     "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
@@ -29,10 +30,9 @@ _LINES = (
     "the catalog's: aicad catalog shaft, aicad catalog \"m3 flat\"",
     "",
     "The process is applied once, per part (its own process, else an ancestor's, else [project] process)",
-    "  fdm: every circle, D (its flat too) and countersink mouth + [fits] hole (0.2mm; 0mm for a slicer that "
-    "compensates holes); a pilot as printed, nothing added; a bore + its fit's own (press 0.1, snug 0.25, slide "
-    "0.4mm), "
-    "never smaller than the shaft",
+    "  fdm: every circle and D but a bore's (a D's flat too) and every countersink mouth + [fits] hole (0.2mm; 0mm "
+    "for a slicer that compensates holes); a bore, round or D, + its fit's own allowance instead (press 0.1, snug "
+    "0.25, slide 0.4mm, on the flat too), never smaller than the shaft; a pilot as printed, nothing added",
     "    a plain round hole (no seat, no flat) whose axis lies within 1deg of horizontal is cut as a teardrop: its "
     "sides at the profile's max_overhang, its point clipped 1.2·r above the centre; Holes(..., teardrop=False) keeps "
     "it round; seats and D-bores never are",
@@ -71,8 +71,8 @@ _LINES = (
     "  the case, printed: self.inserts = Holes(hole.insert(M3_HEATSET), at=corners).through(self.body.top)",
     "  the 3mm lid on it: self.screws = Holes(hole.clearance(M3_FLAT, seat=\"countersink\"), "
     "at=corners).through(self.plate.top)",
-    "  a knob on a pot's shaft: self.bore = Holes(hole.bore(D_SHAFT_6, fit=\"press\"), "
-    "10*mm).through(self.body.bottom)",
+    "  a knob on a pot's shaft: self.bore = Holes(hole.bore(D_SHAFT_6, fit=\"press\")).through(self.body.bottom) "
+    "(through: a blind bore printed opening down has a ceiling, which potential-overhang flags)",
     "  a board (process = \"none\", drilled FR4): self.mounting = Holes(hole.clearance(M3, \"close\"), "
     "at=corners).through(self.board.top)",
     "  the assembly's checks(): yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts) "

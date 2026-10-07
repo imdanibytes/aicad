@@ -119,8 +119,9 @@ STOPPING = frozenset({
 # weak, and none of the build's part files imports aicad.kits.mech: it points
 # to `aicad help gears` and `aicad://reference/gears`; `aicad._build`, G1);
 # and the info `holes-available` (a `Holes(...)` of an FDM part takes a bare
-# diameter that is the clearance of a catalog screw, with or without `[fits]
-# clearance`, or an insert's hole, of hardware its file names: it names the
+# diameter that is the clearance of a catalog screw, printed (+ `[fits] hole`),
+# unprinted or the old `clearance()` size (+ `[fits] clearance`), or an
+# insert's hole, printed or not, of hardware its file names: it names the
 # `aicad.hole` constructor; `aicad._build`, M6a).
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
                       "bad-skill", "card-available", "gears-available", "holes-available"})

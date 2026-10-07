@@ -197,6 +197,17 @@ class Mesh:
         of action touches the pinion's base circle (mm)."""
         return math.hypot(self.b.radii()[1], self._line())
 
+    def addendum_for_tip(self) -> float:
+        """An internal pair: the ring addendum (in modules) whose tip circle, r - (h_a - x) m, passes through the
+        pinion's interference point, where the line of action touches the pinion's base circle; a larger one puts
+        the ring's tip inside it (KHK's involute interference). The point does not move with the ring's own
+        addendum, only with the centre distance and working angle. `Planetary` cuts its ring's addendum from it,
+        and the ring tip check's fix names it. `bad-gear` for an external pair."""
+        if not self.internal:
+            raise GearError(f"{self.a.label} / {self.b.label} is an external pair: addendum_for_tip is a ring's, "
+                            f"Mesh(<pinion>, <ring>)", source=caller_source())
+        return self.b.shift + (self.b.radii()[0] - self._interference_radius()) / self.b.module.value
+
     def _ring_tip_check(self, label: str):
         """KHK's involute interference: the ring's tip circle must reach the pinion's interference point, where the
         line of action touches the pinion's base circle (z1/z2 >= 1 - tan a_a2 / tan a_w). Inside it, the ring's tip
@@ -207,8 +218,7 @@ class Mesh:
         ok = ra >= need - _TOL
         fix = None
         if not ok:
-            m = b.module.value
-            addendum = b.shift + (b.radii()[0] - need) / m  # the ring's tip r - (h_a - x) m at the need
+            addendum = self.addendum_for_tip()
             shift = self._ring_shift_for_tip()
             more = f"ring shift >= {math.ceil(shift * 1000) / 1000:.3f}" if shift is not None else "more ring shift"
             fix = (f"a smaller ring addendum (addendum <= {math.floor(addendum * 1000) / 1000:.3f}, the centre "
@@ -324,15 +334,16 @@ class Mesh:
         return fix if shift is None else f"{fix}, or more shift on {mate.label} (shift >= {shift:.2f})"
 
     def _interference_fix(self, gear: GearSpec, mate: GearSpec) -> str:
-        """The mate's tip passes `gear`'s interference point (no fillet helps): the least shift on `gear`, or the
-        most negative on the mate, that passes, their own checks passing too."""
+        """The mate's tip passes `gear`'s interference point (no fillet helps): the least raise of `gear`'s shift, or
+        of the mate's (it lowers the contact's start: the centre distance grows faster than the mate's tip), that
+        passes, their own checks passing too."""
         options = []
         up = self._shifted(gear, gear, +1)
         if up is not None:
             options.append(f"shift >= {up:.2f} on {gear.label}")
-        down = self._shifted(gear, mate, +1)
-        if down is not None:
-            options.append(f"shift >= {down:.2f} on {mate.label}")
+        mate_up = self._shifted(gear, mate, +1)
+        if mate_up is not None:
+            options.append(f"shift >= {mate_up:.2f} on {mate.label}")
         head = f"{mate.label}'s tip passes where the line of action touches {gear.label}'s base circle"
         if not options:
             return f"{head}: no shift within 1.00 clears it; more teeth on {gear.label}, or fewer on {mate.label}"

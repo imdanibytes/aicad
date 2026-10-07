@@ -121,13 +121,17 @@ def _check_spec(spec, internal: bool, name: str, other: str, source: str | None)
                         f"external gear's outline", source=source)
     land = spec.top_land
     if land.value <= 0:
-        # the spec's own advice (more teeth for an auto-shifted pinion, else less shift), which reads the backlash
-        # in force too
-        advice = spec._pointed_message(land.value, auto=spec.shift <= spec.min_shift)
-        whose = "given" if spec.given_backlash is not None else "[fits] gear_backlash or the process's default"
-        raise GearError(f"{spec.label} is pointed after the {spec.backlash} backlash in force ({whose}): less "
-                        f"backlash (backlash= or [fits] gear_backlash) keeps a tip; otherwise, {advice}",
-                        source=source)
+        # Only the project's backlash can point a tooth here: a spec pointed at its given backlash (or at none) is
+        # refused when it is made. The land falls linearly with the backlash, by r_a/r per mm (the tooth thins by
+        # b at the reference radius r and its tip is at r_a), so b + land·r/r_a is where it reaches 0.
+        b = spec.backlash.value
+        ref, _, ra, _ = spec.radii()
+        most = math.floor((b + land.value * ref / ra) * 1000 - 1e-9) / 1000
+        undercut, fix = spec._pointed_fix(auto=spec.shift <= spec.min_shift)
+        why = " (less shift would undercut)" if undercut else ""
+        raise GearError(f"{spec.label} is pointed after the {spec.backlash} backlash in force ([fits] "
+                        f"gear_backlash or the process's default): a backlash of at most {most:g}mm keeps a tip "
+                        f"([fits] gear_backlash, or backlash= on the spec); otherwise{why}, {fix}", source=source)
 
 
 def _bisect_max(fits, hi: float) -> float:

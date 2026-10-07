@@ -244,9 +244,9 @@ def test_a_mates_tip_past_the_interference_point_fails_with_computed_shifts(a, b
     assert not c.ok and c.measured.value < 0 and "root_fillet" not in c.fix
     assert gear_fix in c.fix and mate_fix in c.fix
     up = float(gear_fix.split()[2])
-    down = float(mate_fix.split()[2])
+    mate_up = float(mate_fix.split()[2])
     assert _named(mech.Mesh(a.with_shift(up), b), f"{a.label}'s involute reaches").ok
-    assert _named(mech.Mesh(a, b.with_shift(down)), f"{a.label}'s involute reaches").ok
+    assert _named(mech.Mesh(a, b.with_shift(mate_up)), f"{a.label}'s involute reaches").ok
     assert not _named(mech.Mesh(a.with_shift(up - 0.01), b), f"{a.label}'s involute reaches").ok
 
 

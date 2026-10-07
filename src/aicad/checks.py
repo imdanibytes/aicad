@@ -12,7 +12,8 @@ The helpers only record intent (and validate units): measuring happens in
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
 Kits add their own declarations, made by their helpers and not exported from
-`aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`).
+`aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
+`check_part()` to validate a check's parts and `short_name()` to name it.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -112,7 +113,9 @@ class MaxOverhang(Declaration):
         return "max_overhang"
 
 
-def _short(part: "Part | PartPattern") -> str:
+def short_name(part: "Part | PartPattern") -> str:
+    """A part as a check's default name shows it: its own name (`lid`), else its path. Kits name their checks with
+    it (`mech.meshes`)."""
     return part._name or part.path
 
 
@@ -122,7 +125,7 @@ class NoInterference(Declaration):
     b: Part = None
 
     def default_name(self) -> str:
-        return f"no_interference({_short(self.a)}, {_short(self.b)})"
+        return f"no_interference({short_name(self.a)}, {short_name(self.b)})"
 
 
 @dataclass(frozen=True, eq=False)
@@ -132,13 +135,13 @@ class Fits(Declaration):
     margin: Quantity = 0 * mm
 
     def default_name(self) -> str:
-        return f"fits({_short(self.x)}, {_short(self.inside)})"
+        return f"fits({short_name(self.x)}, {short_name(self.inside)})"
 
 
 def _face_name(face: "Port | Ref") -> str:
     """A gap end as its check's name shows it: `wheelset.left_flange`, `lug.top`."""
     if isinstance(face, Port):
-        return f"{_short(face.owner)}.{face.name}"
+        return f"{short_name(face.owner)}.{face.name}"
     prefix = f"{face.node.owner.path}."
     text = str(face)
     return text[len(prefix):] if text.startswith(prefix) else text
@@ -188,7 +191,7 @@ class PartDistance(Declaration):
     fix: str = ""
 
     def default_name(self) -> str:
-        return f"distance({_short(self.a)}, {_short(self.b)})"
+        return f"distance({short_name(self.a)}, {short_name(self.b)})"
 
 
 @dataclass(frozen=True, eq=False)
@@ -217,11 +220,12 @@ class RigidSweep(Declaration):
         return "sweep"
 
 
-def _part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
+def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
     """A part (an `Assembly` too: all its bodies) or a part pattern (every
     instance); anything else is `not-a-child`, and a `Tool` (or a pattern
     of one) is `bad-check-args` (spec M2d §1) unless `tool` (no_interference
-    checks a tool's envelope)."""
+    checks a tool's envelope). Kits validate their checks' parts with it
+    (`mech.meshes`, `mech.turns`)."""
     if not isinstance(value, (Part, PartPattern)):
         raise ModelError(
             f"{what}: expected a child Part like self.lid (or a part pattern like self.posts), got {value_text(value)}",
@@ -287,7 +291,7 @@ def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterfere
     self.plug)`; round 2 revisions)."""
     source = caller_source()
     return NoInterference(
-        _part(a, "no_interference a", source, tool=True), _part(b, "no_interference b", source, tool=True),
+        check_part(a, "no_interference a", source, tool=True), check_part(b, "no_interference b", source, tool=True),
         name=name, source=source
     )
 
@@ -307,7 +311,7 @@ def fits(x: Part, inside: Part, margin: Quantity = 0 * mm, *, name: str | None =
     source = caller_source()
     require(margin, "length", "fits margin", source)
     return Fits(
-        _part(x, "fits x", source), _part(inside, "fits inside", source), margin, name=name, source=source
+        check_part(x, "fits x", source), check_part(inside, "fits inside", source), margin, name=name, source=source
     )
 
 

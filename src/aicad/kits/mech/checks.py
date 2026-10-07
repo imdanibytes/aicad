@@ -22,7 +22,7 @@ and `meshes` fails one that it does not: at zero backlash the expected gap
 is 0mm, which a touch and an overlap both measure."""
 import math
 
-from aicad.checks import PartDistance, RigidSweep, _part, _short
+from aicad.checks import PartDistance, RigidSweep, check_part, short_name
 from aicad.core.graph import ModelError
 from aicad.core.part import Part, PartPattern
 from aicad.core.units import Quantity, deg, mm, value_text
@@ -71,7 +71,7 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
     Name only gears that mesh (`a` is not `b`), as `gb.sun_planet` and
     `gb.planet_ring` pair them: two planets of one pattern do not."""
     source = caller_source()
-    a, b = _part(a, "meshes a", source), _part(b, "meshes b", source)
+    a, b = check_part(a, "meshes a", source), check_part(b, "meshes b", source)
     if a is b:
         raise _bad(f"meshes: a and b are both {getattr(a, 'path', a)}; give the two gears that mesh, as "
                    f"meshes(self.sun, self.planets, gb.sun_planet)", source)
@@ -82,7 +82,7 @@ def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
     return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack_for(mesh.a.module),
                         code="gear-mesh-gap", fix=MESHES_FIX,
-                        name=name if name is not None else f"meshes({_short(a)}, {_short(b)})", source=source)
+                        name=name if name is not None else f"meshes({short_name(a)}, {short_name(b)})", source=source)
 
 
 def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, name: str | None = None) -> RigidSweep:
@@ -101,12 +101,12 @@ def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, n
     if not isinstance(assembly, Part):
         raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
                    f"{value_text(assembly)}", source)
-    sun, ring = _part(sun, "turns sun", source), _part(ring, "turns ring", source)
+    sun, ring = check_part(sun, "turns sun", source), check_part(ring, "turns ring", source)
     for what, gear in (("sun", sun), ("ring", ring)):
         if isinstance(gear, PartPattern):
             raise _bad(f"turns {what}: expected the one {what} gear, a child Part like self.{what}, got the pattern "
                        f"{gear.path}", source)
-    planets = _part(planets, "turns planets", source)
+    planets = check_part(planets, "turns planets", source)
     if not isinstance(planets, PartPattern) or planets.count != gb.planets:
         got = (f"a pattern of {planets.count}" if isinstance(planets, PartPattern) else
                getattr(planets, "path", value_text(planets)))
@@ -132,4 +132,4 @@ def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, n
         run.append((f"crank {c:g}deg", motions))
     return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=slack_for(gb.module),
                       code="gear-interference", fix=TURNS_FIX, source=source,
-                      name=name if name is not None else f"turns({_short(sun)}, {_short(planets)}, {_short(ring)})")
+                      name=name if name is not None else f"turns({short_name(sun)}, {short_name(planets)}, {short_name(ring)})")

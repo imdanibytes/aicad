@@ -227,3 +227,19 @@ def test_a_refusals_nearest_sets_reach_past_the_sun_cap():
     with pytest.raises(mech.GearError) as exc:
         mech.Planetary(sun=50, planet=20, ring=95, module=1 * mm, planets=3)
     assert "nearest valid: sun 49, planet 20 ×3, ring 89" in exc.value.message
+
+
+def test_the_ring_addendum_cut_comes_from_the_mesh():
+    """G1 final fix M4: one source of truth. Mesh.addendum_for_tip() is the ring addendum whose tip passes through
+    the pinion's interference point; the ring tip check's fix names it, and Planetary cuts to it less the margin, in
+    0.01 steps."""
+    gb = mech.Planetary(sun=15, planet=18, ring=51, module=1 * mm, planets=3)
+    reach = gb.planet_ring.addendum_for_tip()
+    assert gb.ring.addendum == math.floor((reach - planetary.RING_ADDENDUM_MARGIN) * 100 + 1e-9) / 100
+    at = mech.GearSpec(51, 1 * mm, internal=True, shift=gb.ring.shift, addendum=reach)
+    assert _ring_tip(mech.Mesh(gb.planet, at)).ok
+    over = mech.GearSpec(51, 1 * mm, internal=True, shift=gb.ring.shift, addendum=reach + 0.001)
+    check = _ring_tip(mech.Mesh(gb.planet, over))
+    assert not check.ok and f"addendum <= {math.floor(reach * 1000) / 1000:.3f}" in check.fix
+    with pytest.raises(mech.GearError):
+        gb.sun_planet.addendum_for_tip()  # an external pair has no ring

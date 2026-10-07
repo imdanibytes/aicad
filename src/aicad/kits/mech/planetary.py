@@ -158,22 +158,21 @@ class Planetary:
         self.planet = GearSpec(z_p, module, pressure_angle, backlash=backlash)
         self.sun_planet = Mesh(self.sun, self.planet)
         x_r = self.sun.shift + 2 * self.planet.shift
-        self._ring_addendum_needed = self._ring_addendum(z_r, x_r)
+        self._ring_addendum_needed = self._ring_addendum(z_r, x_r, pressure_angle, backlash)
         addendum = min(1.0, max(RING_ADDENDUM_FLOOR, self._ring_addendum_needed))
         self.ring = GearSpec(z_r, module, pressure_angle, shift=x_r, backlash=backlash, internal=True,
                              addendum=addendum)
         self.planet_ring = Mesh(self.planet, self.ring)
 
-    def _ring_addendum(self, z_r: int, x_r: float) -> float:
+    def _ring_addendum(self, z_r: int, x_r: float, pressure_angle, backlash) -> float:
         """The largest ring addendum, in 0.01 steps and at most 1.0, whose tip clears the planet's interference
-        point (where the line of action touches the planet's base circle) by `RING_ADDENDUM_MARGIN` modules. The
-        point does not move with the addendum: the planet-ring pair shares the sun-planet pair's centre distance and
-        working angle (x_r = x_s + 2 x_p). Under `RING_ADDENDUM_FLOOR` when the floor does not clear it."""
-        m = self.module.value
-        a, aw = self.sun_planet.centre_distance.value, math.radians(self.sun_planet.working_pressure_angle.value)
-        r = z_r * m / 2
-        need = math.hypot(r * math.cos(math.radians(self.sun.pressure_angle.value)), a * math.sin(aw))
-        reach = x_r + (r - need) / m  # the addendum whose tip, r - (h_a - x) m, is at the point
+        point (where the line of action touches the planet's base circle) by `RING_ADDENDUM_MARGIN` modules: from
+        `Mesh.addendum_for_tip()` of a trial ring. The point does not move with the addendum, so the trial is made
+        at `RING_ADDENDUM_FLOOR`, which any ring this set can take also passes the spec's refusals at. Under the
+        floor when the floor does not clear it."""
+        trial = GearSpec(z_r, self.module, pressure_angle, shift=x_r, backlash=backlash, internal=True,
+                         addendum=RING_ADDENDUM_FLOOR)
+        reach = Mesh(self.planet, trial).addendum_for_tip()
         return min(1.0, math.floor((reach - RING_ADDENDUM_MARGIN) * 100 + 1e-9) / 100)
 
     # --- the set's numbers ----------------------------------------------------------------
@@ -329,9 +328,6 @@ class Planetary:
         if land < min_land.value:
             why = " (one extrusion width, typical)" if from_profile else ""
             return f"the {name}'s top land {_mm(land)} is under {min_land}{why}"
-        _, rb, ra, _ = self.ring.radii()
-        if ra < rb:
-            return "the ring's tips sit inside its base circle (involute interference)"
         zp, zr = self.planet.teeth, self.ring.teeth
         if self.sun.pressure_angle.value == 20 and self.sun.shift == 0 and self.planet.shift == 0 and (
                 zr <= KHK_RING_TEETH or zr - zp <= KHK_DIFFERENCE):

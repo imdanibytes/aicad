@@ -1,7 +1,7 @@
 """Tooth profiles (G1 Task 3, spec §2.2): a tooth on +u, a ring's space on +u,
 12 exact involute points per flank (checked against the tooth thickness, so
 the backlash's sign too), tangent fillets, the self-test, and the built
-splines within 0.005mm of the involute."""
+splines within 0.002 x module of the involute."""
 import math
 import re
 
@@ -133,8 +133,20 @@ def test_a_tooth_pointed_by_the_backlash_in_force_is_bad_gear_at_the_sketch_line
     with pytest.raises(mech.GearError) as exc:
         mech.gear_sketch(s)
     assert "pointed" in exc.value.message and "0.1mm backlash in force" in exc.value.message
-    assert "less backlash" in exc.value.message and exc.value.source.startswith(__file__)
+    assert exc.value.source.startswith(__file__)
     mech.gear_sketch(mech.GearSpec(12, 1 * mm, shift=0.7, backlash=0 * mm))  # draws at no backlash
+    _names_the_backlash_that_keeps_a_tip(exc.value.message, s)
+
+
+def _names_the_backlash_that_keeps_a_tip(message: str, spec):
+    """Final fix T3a: the refusal names the most backlash that keeps a tip, b + land·r/r_a (the land is linear in
+    the backlash), rounded down: a tip at it, none 0.002mm above; and the label once, not twice."""
+    most = float(re.search(r"a backlash of at most ([\d.]+)mm keeps a tip", message).group(1))
+    with using(Profile(gear_backlash=most * mm)):
+        assert spec.top_land.value > 0
+    with using(Profile(gear_backlash=(most + 0.002) * mm)):
+        assert spec.top_land.value <= 0
+    assert message.count(spec.label) == 1 and "otherwise" in message, message
 
 
 def test_an_auto_shifted_pinion_pointed_by_the_backlash_names_the_teeth_that_draw():
@@ -143,7 +155,8 @@ def test_an_auto_shifted_pinion_pointed_by_the_backlash_names_the_teeth_that_dra
     with pytest.raises(mech.GearError) as exc:
         mech.gear_sketch(mech.GearSpec(8, 1 * mm))
     message = exc.value.message
-    assert "less backlash" in message and "less shift" not in message and "process's default" in message
+    assert "keeps a tip" in message and "less shift," not in message and "process's default" in message
+    _names_the_backlash_that_keeps_a_tip(message, mech.GearSpec(8, 1 * mm))
     teeth = int(re.search(r"use (\d+)\+ teeth", message).group(1))
     assert teeth > 8
     mech.gear_sketch(mech.GearSpec(teeth, 1 * mm))
@@ -157,6 +170,7 @@ def test_a_ring_tooth_pointed_by_the_projects_backlash_is_bad_gear():
             mech.ring_sketch(s)
     assert "pointed" in exc.value.message and "[fits] gear_backlash" in exc.value.message
     assert exc.value.source.startswith(__file__)
+    _names_the_backlash_that_keeps_a_tip(exc.value.message, s)
 
 
 def test_a_ring_spec_given_to_gear_sketch_and_back_names_the_other_function():

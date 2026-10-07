@@ -68,7 +68,8 @@ _LINES = (
     "",
     "Refusals (bad-gear, at the line) and their fixes",
     "  undercut at an explicit shift: shift=\"auto\", or more teeth",
-    "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth",
+    "  pointed teeth (top land 0 or less): less shift, a smaller addendum, more teeth; pointed only after the "
+    "project's backlash: the sketch's refusal names the most backlash that keeps a tip",
     "  a Mesh of different modules or pressure angles, a ring as a, a ring no larger than its mate",
     "  counts that are not a planetary set: the ring is repaired to sun + 2·planet, or the sun by a tooth or two for "
     "(sun + ring)/planets; otherwise the nearest valid sets are listed",

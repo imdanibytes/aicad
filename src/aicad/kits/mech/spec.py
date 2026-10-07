@@ -269,12 +269,18 @@ class GearSpec:
                             self.internal, self.addendum)
 
     def _pointed_message(self, land: float, auto: bool) -> str:
-        """Pointed teeth, and the fix. When the shift is the auto one (or below it), less shift would undercut:
-        name the fewest teeth whose auto shift keeps a tip after the backlash in force, a higher pressure angle or a
-        smaller addendum."""
+        """Pointed teeth, and the fix (`_pointed_fix`)."""
         head = f"{self.label} has pointed teeth: its top land is {land:.3g}mm at shift {self.shift:.2f}"
+        undercut, fix = self._pointed_fix(auto)
+        return f"{head} (less would undercut): {fix}" if undercut else f"{head}; {fix}"
+
+    def _pointed_fix(self, auto: bool) -> tuple[bool, str]:
+        """(whether less shift would undercut, the fix) for pointed teeth. When the shift is the auto one (or below
+        it), less shift would undercut: name the fewest teeth whose auto shift keeps a tip after the backlash in
+        force, a higher pressure angle or a smaller addendum; otherwise less shift, a smaller addendum or more
+        teeth."""
         if self.internal or not (auto or self.shift <= self.min_shift):
-            return f"{head}; less shift, a smaller addendum, or more teeth"
+            return False, "less shift, a smaller addendum, or more teeth"
         # the advice keeps a tip after the backlash in force (the given one, else the project's), so it builds
         a, b = math.radians(self.pressure_angle.value), self.backlash
         enough = next((z for z in range(self.teeth + 1, self.teeth + 200)
@@ -284,7 +290,7 @@ class GearSpec:
                  if enough else "")
         angle = "a higher pressure_angle (25deg)" if self.pressure_angle.value < 25 else (
             f"a higher pressure_angle (up to {PRESSURE_ANGLES[1]:g}deg)")
-        return f"{head} (less would undercut): use {teeth}{angle}, or a smaller addendum"
+        return True, f"use {teeth}{angle}, or a smaller addendum"
 
     def _ring_tip_message(self) -> str:
         """A ring's tip inside its base circle, where its tooth has no involute: the shift that clears it,

@@ -116,3 +116,33 @@ def test_a_tangent_arc_follows_a_splines_end_tangent():
     nose = seg(s, "nose")
     # tangent to -u at (5, 10), ending at (0, 5): centre straight below, (5, 5), radius 5
     assert nose[3] == pytest.approx((5.0, 5.0)) and nose[4] == pytest.approx(5.0)
+
+
+# --- the refusals added in Task 1 beyond the brief, and its minors round ---------------------------------
+
+
+def test_a_polyline_hairpin_is_a_spline_crossing_itself():
+    # (30, 10) then back down to (30, 5): the polyline folds straight back on itself
+    err = _sketch_error(lambda: Sketch.path(start=P(0, 0)).line_to(P(30, 0))
+                        .spline_through([P(30, 10), P(30, 5)], key="pin"))
+    assert "segment pin crosses itself between the current point and point 1" in err.message, err.message
+
+
+def test_an_end_chord_running_back_along_the_segment_before_is_invalid_sketch():
+    # the start tangent leaves square to the base, but the first chord runs back along it to (20, 0)
+    err = _sketch_error(lambda: Sketch.path(start=P(0, 0)).line_to(P(30, 0), key="base")
+                        .spline_through([P(20, 0), P(10, 10)], start_tangent=(0, 1), key="s").close())
+    assert "segment s meets segment base" in err.message, err.message
+
+
+def test_a_spline_that_closes_on_itself_is_refused_by_name():
+    err = _sketch_error(lambda: Sketch.path(start=P(0, 0))
+                        .spline_through([P(20, 0), P(20, 20), P(0, 0)], key="blob").close())
+    assert "segment blob ends on its own start (0mm, 0mm)" in err.message, err.message
+    assert "a spline that closes on itself is not supported: end it short and close() with a line, or split it " \
+           "in two" in err.message
+
+
+def test_points_nearer_than_the_kernels_tolerance_are_a_repeat():
+    err = _sketch_error(lambda: base().spline_through([P(20, 12), P(20, 12 + 5e-8), P(0, 5)], key="crest"))
+    assert "segment crest" in err.message and "repeats point 0 (closer than 1e-06mm)" in err.message, err.message

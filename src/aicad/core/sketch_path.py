@@ -421,9 +421,10 @@ class SketchPath:
             if not all(math.isfinite(c) for c in q):
                 raise InvalidSketchError(f"path {name}: spline point {i} is not a finite number: {value_text(p)}",
                                          source=source)
-            if math.dist(pts[-1], q) <= self._eps(pts[-1], q):
+            if math.dist(pts[-1], q) <= max(self._eps(pts[-1], q), SPLINE_GAP):
                 before = "the current point" if i == 0 else f"point {i - 1}"
-                raise InvalidSketchError(f"path {name}: spline point {i} {_pt(q)} repeats {before}; drop it",
+                near = "" if math.dist(pts[-1], q) <= self._eps(pts[-1], q) else f" (closer than {SPLINE_GAP:g}mm)"
+                raise InvalidSketchError(f"path {name}: spline point {i} {_pt(q)} repeats {before}{near}; drop it",
                                          source=source)
             pts.append(q)
         t0 = _direction(start_tangent, "start_tangent", name, source)
@@ -659,6 +660,8 @@ class SketchPath:
         return _arc(key, name, source, a, b, centre, _cross(_sub(m, a), _sub(b, m)) > 0)
 
 
+# mm: consecutive spline points closer than this are a repeat (the kernel's interpolation, at 1e-7mm, would fail)
+SPLINE_GAP = 1e-6
 _ARC_TOL = 0.01  # mm: an `arc_to(center=)` end this near its circle is projected onto it (8um was the friction-10 case)
 
 
@@ -692,8 +695,13 @@ def _own_crossing(pts: list[Point], name: str, source: str | None) -> None:
     """`invalid-sketch` when a spline's polyline (the current point, then
     its points) crosses itself: two pieces that are not neighbours meet, or
     two neighbours fold straight back along each other. The message names
-    the stretch of points the loop lies between."""
+    the stretch of points the loop lies between. A spline ending on its
+    own start (closing on itself) is refused by name first."""
     eps = 1e-9 * max(1.0, *(abs(c) for p in pts for c in p))
+    if math.dist(pts[0], pts[-1]) <= max(eps, SPLINE_GAP):
+        raise InvalidSketchError(
+            f"path {name} ends on its own start {_pt(pts[0])}: a spline that closes on itself is not supported: end "
+            "it short and close() with a line, or split it in two", source=source)
 
     def where(i: int) -> str:  # piece i runs from pts[i] (point i-1; pts[0] is the current point) to pts[i + 1]
         return "the current point" if i == 0 else f"point {i - 1}"

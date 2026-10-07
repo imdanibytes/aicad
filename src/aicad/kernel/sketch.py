@@ -166,7 +166,9 @@ def _arc(frame: Frame, a: Point2, mid: Point2, b: Point2) -> TopoDS_Edge:
     return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(_pnt(frame, a), _pnt(frame, mid), _pnt(frame, b)).Value()).Edge()
 
 
-_INTERPOLATE_TOL = 1e-7  # mm: points closer than this are one to GeomAPI_Interpolate (the DSL refuses repeats)
+# mm: points closer than this are one to GeomAPI_Interpolate, whose constructor then throws; the DSL refuses
+# spline points closer than `core.sketch_path.SPLINE_GAP` (1e-6mm), so only a hand-made entry can reach that
+_INTERPOLATE_TOL = 1e-7
 
 
 def _vec(frame: Frame, d: Point2) -> gp_Vec:
@@ -183,6 +185,19 @@ def _spline_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
     unit is already their size, and `Scale=True` lengthens one end's
     unevenly, bulging the curve off its points' path (OCCT-040)."""
     key, _, points, t0, t1 = entry
+    try:
+        curve = _interpolate(frame, points, t0, t1)
+    except Exception as err:  # Standard_Failure from the constructor (points within _INTERPOLATE_TOL) or Perform
+        raise AicadError(f"{owner}.side[{key}]: the kernel could not interpolate this spline ({type(err).__name__}): "
+                         f"two of its points may be closer than {_INTERPOLATE_TOL:g}mm", code="feature-failed") from err
+    if curve is None:
+        raise AicadError(f"{owner}.side[{key}]: the kernel could not interpolate this spline", code="feature-failed")
+    return BRepBuilderAPI_MakeEdge(curve).Edge()
+
+
+def _interpolate(frame: Frame, points, t0, t1):
+    """`GeomAPI_Interpolate`'s curve through `points` with the end tangents
+    given (`_spline_edge`), or None when it is not done."""
     pts = HArray1_gp_Pnt(1, len(points))
     for i, p in enumerate(points):
         pts.SetValue(i + 1, _pnt(frame, p))
@@ -200,9 +215,7 @@ def _spline_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:
                 given.SetValue(i, True)
         interp.Load(tangents, given, False)
     interp.Perform()
-    if not interp.IsDone():
-        raise AicadError(f"{owner}.side[{key}]: the kernel could not interpolate this spline", code="feature-failed")
-    return BRepBuilderAPI_MakeEdge(interp.Curve()).Edge()
+    return interp.Curve() if interp.IsDone() else None
 
 
 def _path_edge(frame: Frame, entry: tuple, owner: str) -> TopoDS_Edge:

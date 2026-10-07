@@ -77,6 +77,8 @@ def test_planets_that_clash_are_refused():
     with pytest.raises(mech.GearError) as exc:
         mech.Planetary(sun=12, planet=30, ring=72, module=1 * mm, planets=4)
     assert "planets clash" in exc.value.message and "3 planets" in exc.value.message
+    nearest = exc.value.message.split("nearest valid: ", 1)[1]
+    assert "×3" in nearest and "×4" not in nearest  # searched at the planet count it suggests
 
 
 def test_the_poses_follow_willis():
@@ -109,12 +111,15 @@ def test_the_ring_addendum_is_cut_to_clear_involute_interference():
     more = mech.GearSpec(45, 2 * mm, internal=True, shift=gb.ring.shift, addendum=gb.ring.addendum + 0.02)
     assert not _ring_tip(mech.Mesh(gb.planet, more)).ok  # the largest, within the margin
     assert f"ring addendum {gb.ring.addendum:.2f} (internal interference)" in gb.summary
+    tip = next(c for c in gb.checks() if "involute interference" in c.label)  # an agent reading only the checks
+    assert tip.ok and tip.note == f"ring addendum cut to {gb.ring.addendum:.2f} (internal interference)"
     assert all(c.ok for c in gb.checks()), [c.label for c in gb.checks() if not c.ok]
 
 
 def test_a_ring_that_clears_at_full_addendum_keeps_it():
     gb = mech.Planetary(sun=12, planet=15, ring=42, module=1.2 * mm, planets=3)
     assert gb.ring.addendum == 1.0 and "ring addendum" not in gb.summary and _ring_tip(gb).ok
+    assert next(c for c in gb.checks() if "involute interference" in c.label).note is None
 
 
 def test_a_ring_that_needs_an_addendum_under_the_floor_is_skipped(monkeypatch):
@@ -141,9 +146,37 @@ def test_the_contact_ratio_is_judged_after_the_addendum_cut():
     assert "1.79 planet-ring" in gb.summary
 
 
+def test_a_contact_failure_after_the_cut_names_the_cut(monkeypatch):
+    """No real set fails contact after the cut, so the minimum is raised to 1.8 to see the branch: 15/18/51's cut
+    ring (0.91) gives the planet-ring pair 1.79."""
+    monkeypatch.setattr(planetary, "CONTACT_MIN", 1.8)
+    gb = mech.Planetary(sun=15, planet=18, ring=51, module=1 * mm, planets=3)
+    assert gb._fault(None, 0 * mm, False) == ("planet-ring contact ratio 1.79 is under 1.8 (ring addendum 0.91, cut "
+                                              "for internal interference)")
+
+
+def test_a_min_top_land_under_the_fdm_nozzle_is_refused():
+    with using(Profile(process="fdm")):
+        with pytest.raises(mech.GearError) as exc:
+            mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, min_top_land=0.3 * mm)
+        assert len(mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, min_top_land=0.4 * mm)) == 3
+    assert exc.value.message == ("min_top_land 0.3mm is under the FDM nozzle 0.4mm, which sets the floor for printed "
+                                 "teeth; set a smaller [fdm] nozzle in project.toml to go lower")
+    assert exc.value.source.startswith(__file__)
+    assert len(mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, min_top_land=0.3 * mm)) > 3  # not FDM
+
+
+def test_a_tooth_with_no_land_is_called_pointed():
+    with using(Profile(gear_backlash=0.3 * mm)):
+        opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, min_top_land=0 * mm, explain=True)
+    why = {(r.sun, r.planet, r.ring, r.module.value): r.reason for r in opts.rejected}
+    assert why[(9, 12, 33, 1.0)] == "the sun's teeth are pointed after the 0.3mm backlash (no top land)"
+
+
 # The poses built. A ring costs about 5.5s to evaluate, so one assembly stacks the three cranks along the axis
-# (`n`) inside one tall ring: each crank's sun and planets in their own layer, built once for the module.
-GB = mech.Planetary(sun=12, planet=15, ring=42, module=1.5 * mm, planets=3)
+# (`n`) inside one tall ring: each crank's sun and planets in their own layer, built once for the module. The
+# ring's addendum is cut (0.91), so the cut ring is built too.
+GB = mech.Planetary(sun=15, planet=18, ring=51, module=1 * mm, planets=3)
 CRANKS = (0 * deg, 3 * deg, 47 * deg)
 LAYER = 6 * mm  # gears 5mm wide, 1mm apart
 
@@ -168,6 +201,7 @@ def train():
 
 @pytest.mark.parametrize("k", range(len(CRANKS)), ids=[str(c) for c in CRANKS])
 def test_every_planet_meshes_the_sun_and_the_ring_at_any_crank(train, k):
+    assert GB.ring.addendum < 1.0
     gap = GB.sun_planet.flank_gap.value
     for i in range(3):
         assert distance(train, f"sun{k}", f"planets{k}[{i}]") == pytest.approx(gap, abs=0.02)

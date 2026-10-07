@@ -25,6 +25,7 @@ decision after Task 4).
     self.sun = Sun().at(gb.sun_pose(self.crank))
     self.planets = Planet().at_each(gb.planet_poses(self.crank))
     yield from gb.checks()"""
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -114,9 +115,9 @@ class Planetary:
         given = (sun, planet, ring)
         changes = []
 
-        def refuse(message: str):  # after a repair, the refusal says which counts it judged
+        def refuse(message: str, at: int = planets):  # after a repair, the refusal says which counts it judged
             done = f"after {'; '.join(changes)}: " if changes else ""
-            raise GearError(f"{done}{message}; {_nearest(given, module, planets, pressure_angle, backlash, ring_wall)}",
+            raise GearError(f"{done}{message}; {_nearest(given, module, at, pressure_angle, backlash, ring_wall)}",
                             source=source)
 
         want = sun + 2 * planet
@@ -137,9 +138,9 @@ class Planetary:
             changes.append(f"sun {sun} -> {sun + d} and ring {ring} -> {ring + d} so (sun + ring)/{planets} is whole")
             sun, ring = sun + d, ring + d
         self._setup(sun, planet, ring, module, planets, pressure_angle, backlash, ring_wall, None)
-        clash = self._clash()
+        clash, fewer = self._clash_and_fewer()
         if clash is not None:
-            refuse(clash)
+            refuse(clash, fewer or planets)  # the nearest sets at the planet count it suggests
         self.changes = tuple(changes)
 
     @classmethod
@@ -157,8 +158,8 @@ class Planetary:
         self.planet = GearSpec(z_p, module, pressure_angle, backlash=backlash)
         self.sun_planet = Mesh(self.sun, self.planet)
         x_r = self.sun.shift + 2 * self.planet.shift
-        self.ring_addendum_needed = self._ring_addendum(z_r, x_r)
-        addendum = min(1.0, max(RING_ADDENDUM_FLOOR, self.ring_addendum_needed))
+        self._ring_addendum_needed = self._ring_addendum(z_r, x_r)
+        addendum = min(1.0, max(RING_ADDENDUM_FLOOR, self._ring_addendum_needed))
         self.ring = GearSpec(z_r, module, pressure_angle, shift=x_r, backlash=backlash, internal=True,
                              addendum=addendum)
         self.planet_ring = Mesh(self.planet, self.ring)
@@ -267,15 +268,20 @@ class Planetary:
 
     def _clash(self) -> str | None:
         """The neighbour rule's refusal, naming the most planets that fit (and assemble), or None."""
+        return self._clash_and_fewer()[0]
+
+    def _clash_and_fewer(self) -> tuple[str | None, int | None]:
+        """(the neighbour rule's refusal, the most planets under `planets` that fit and assemble), or (None, None)
+        when the planets clear each other."""
         tips, gap = self._span()
         if tips < gap:
-            return None
+            return None, None
         zs, zr = self.sun.teeth, self.ring.teeth
         fits = [k for k in range(self.planets - 1, 1, -1)
                 if tips < 2 * self.centre_distance.value * math.sin(math.pi / k) and (zs + zr) % k == 0]
         fewer = f"use {fits[0]} planets" if fits else "use fewer planets"
         return (f"planets clash: each planet's tips span {_mm(tips)}, but neighbours' centres are {_mm(gap)} apart; "
-                f"{fewer}, a larger sun or smaller planets")
+                f"{fewer}, a larger sun or smaller planets"), (fits[0] if fits else None)
 
     def checks(self, name: str | None = None):
         """Every spec's checks (sun, planet, ring), both meshes' pair checks, then the set's: coaxial, assembly,
@@ -285,7 +291,12 @@ class Planetary:
         yield from self.planet.checks(f"{base} planet")
         yield from self.ring.checks(f"{base} ring")
         yield from self.sun_planet.pair_checks(f"{base} sun-planet")
-        yield from self.planet_ring.pair_checks(f"{base} planet-ring")
+        for check in self.planet_ring.pair_checks(f"{base} planet-ring"):
+            if self.ring.addendum < 1.0 and "involute interference" in check.label:
+                # an agent reading only the checks learns the ring's tooth was shortened
+                cut = f"ring addendum cut to {self.ring.addendum:.2f} (internal interference)"
+                check = dataclasses.replace(check, note=f"{cut}; {check.note}" if check.note else cut)
+            yield check
         zs, zp, zr, k = self.sun.teeth, self.planet.teeth, self.ring.teeth, self.planets
         yield check_of(f"{base}: coaxial (ring = sun + 2·planet)", zr == zs + 2 * zp, measured=zr,
                        expected=f"{zs} + 2·{zp} = {zs + 2 * zp}", fix=f"ring={zs + 2 * zp}")
@@ -308,10 +319,13 @@ class Planetary:
         clash = self._clash()
         if clash is not None:
             return clash
-        if self.ring_addendum_needed < RING_ADDENDUM_FLOOR:
+        if self._ring_addendum_needed < RING_ADDENDUM_FLOOR:
             return (f"the ring's tips sit inside the planet's interference point (involute interference): they "
-                    f"clear it only at addendum {self.ring_addendum_needed:.2f}, under {RING_ADDENDUM_FLOOR}")
+                    f"clear it only at addendum {self._ring_addendum_needed:.2f}, under {RING_ADDENDUM_FLOOR}")
         name, land = min(self._top_lands(), key=lambda t: t[1])
+        if land <= 0:
+            spec = getattr(self, name)
+            return f"the {name}'s teeth are pointed after the {spec.backlash} backlash (no top land)"
         if land < min_land.value:
             why = " (one extrusion width, typical)" if from_profile else ""
             return f"the {name}'s top land {_mm(land)} is under {min_land}{why}"
@@ -325,7 +339,8 @@ class Planetary:
                     f"over its planet (KHK)")
         if fits_in is not None and self.rim_d.value > fits_in.value:
             return f"rim {_mm(self.rim_d.value)} is wider than fits_in {fits_in}"
-        for pair, mesh in (("sun-planet", self.sun_planet), ("planet-ring", self.planet_ring)):
+        # planet-ring first: the one the ring's addendum cut lowers
+        for pair, mesh in (("planet-ring", self.planet_ring), ("sun-planet", self.sun_planet)):
             eps = mesh.contact_ratio
             if eps < CONTACT_MIN:
                 cut = (f" (ring addendum {self.ring.addendum:.2f}, cut for internal interference)"
@@ -373,9 +388,15 @@ class Planetary:
         if fits_in is not None:
             require(fits_in, "length", "Planetary.options fits_in", source)
         from_profile = min_top_land is None
+        profile = active_profile()
         if from_profile:
-            min_top_land = active_profile().nozzle
+            min_top_land = profile.nozzle
         require(min_top_land, "length", "Planetary.options min_top_land", source)
+        if profile.process == "fdm" and min_top_land.value < profile.nozzle.value:
+            # GearSpec's top land check holds an FDM land to the nozzle: a lower floor here would be overridden
+            raise GearError(f"min_top_land {min_top_land} is under the FDM nozzle {profile.nozzle}, which sets the "
+                            f"floor for printed teeth; set a smaller [fdm] nozzle in project.toml to go lower",
+                            source=source)
         GearSpec(20, modules[0], pressure_angle, backlash=backlash)  # the pressure angle and backlash, refused here
         lo, hi = ratio * (1 - ratio_tol), ratio * (1 + ratio_tol)
         good, rejected, smallest = [], [], None

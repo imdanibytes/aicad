@@ -1,0 +1,88 @@
+"""`aicad help holes` (M6a spec §6): the hole vocabulary's reference, the text the CLI prints and the MCP resource
+`aicad://reference/holes` serves. Every snippet in it is built by `tests/holes/test_discovery.py`. Pure Python: never
+imports OCP or `aicad.kernel`."""
+
+_LINES = (
+    "aicad holes: name the screw, insert, shaft or panel part and what the hole is for; aicad resolves every number "
+    "(from aicad import hole)",
+    "",
+    "The vocabulary (each a HoleSpec; Holes(spec, at=...).through(face) cuts it at the size its part's process builds)",
+    "  hole.clearance(screw, fit=\"normal\", seat=None, recess=0.2*mm)  a screw passes: ISO 273's bore (fits "
+    "close|fine|H12, normal|medium|free|H13, loose|coarse|H14)",
+    "    seat=\"counterbore\": a socket head (M3): DIN 974-1's diameter (M3 6.0mm), the head's height + recess deep",
+    "    seat=\"countersink\": a flat head (M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT: ISO 10642, 90deg): a cone at the "
+    "head's own angle, its mouth widened so the head sits recess below the surface",
+    "    recess: how far the head's top sits below the surface (0.2mm, just below flush); it needs a seat",
+    "  hole.tapped(screw)  a thread in a machined part: the tap drill d - P (M3 2.5mm), the thread (M3x0.5) as "
+    "metadata (aicad models no threads); refused on an FDM part",
+    "  hole.pilot(screw, kind)  a screw makes its own thread in a print: kind=\"forming\" 0.8·d (EJOT), "
+    "kind=\"machine\" the tap drill + 0.1mm",
+    "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
+    "  hole.bore(shaft, fit=\"snug\")  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a Bearing's OD or a "
+    "diameter (6*mm); fit press, snug or slide",
+    "  hole.panel(part)  a panel-mount part's hole, through (PANEL_M8 with its anti-rotation flat, PANEL_M12, "
+    "JACK_712A)",
+    "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
+    "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain())",
+    "  your own hardware: Bolt(..., head=\"flat\", head_angle=90*deg, pitch=0.5*mm), Insert(..., min_wall=1.6*mm), "
+    "Shaft(name, d, source, flat=None), PanelPart(name, thread, hole_d, panel_min, panel_max, source, flat=None); "
+    "the catalog's: aicad catalog shaft, aicad catalog \"m3 flat\"",
+    "",
+    "The process is applied once, per part (its own process, else an ancestor's, else [project] process)",
+    "  fdm: every circle, D (its flat too) and countersink mouth + [fits] hole (0.2mm; 0mm for a slicer that "
+    "compensates holes); a pilot as printed, nothing added; a bore + its fit's own (press 0.1, snug 0.25, slide "
+    "0.4mm), "
+    "never smaller than the shaft",
+    "    a plain round hole (no seat, no flat) whose axis lies within 1deg of horizontal is cut as a teardrop: its "
+    "sides at the profile's max_overhang, its point clipped 1.2·r above the centre; Holes(..., teardrop=False) keeps "
+    "it round; seats and D-bores never are",
+    "  none, cnc, sls: the nominal sizes, nothing added (a drilled board's M3 holes: 3.4mm normal, 3.2mm close); a "
+    "machined bore names its ISO 286 class (snug, slide: H7; press: give the interference on the drawing)",
+    "  fdm / nominal: M3 3.6 / 3.4; M3_FLAT mouth 7.32 / 7.12, 1.86 deep; M3 counterbore 6.2 x 3.2 / 6.0 x 3.2; "
+    "M3_HEATSET 4.2 x 6.7 / 4.0 x 6.7; D_SHAFT_6 snug 6.25, flat 4.75 / 6.0, flat 4.5",
+    "  depth: an insert's blind, everything else through; depth= is the whole hole's, seat included; faces wall, "
+    "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
+    "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
+    "",
+    "Checks: a spec-made Holes adds its own to its part's checks, named <feature>: <kind> (inserts: insert wall); a "
+    "failure names the hole by its path (enclosure.case.inserts hole 0 at (-11mm, -11mm)) and its fix",
+    "  insert wall  material round an insert's hole >= the insert's min_wall (Ruthex: M3 1.6mm)",
+    "  pilot wall  material round a pilot >= 0.5·d",
+    "  under seat  material under a counterbore or countersink >= the profile's min_wall",
+    "  panel  the wall at a panel part's hole within its panel_min to panel_max",
+    "  in an assembly's checks(), the holes of two direct children (or of a pattern's instance, self.lids[0].screws):",
+    "    yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)  coaxial within 0.2mm as "
+    "placed; engages at least the insert's length - 1mm (a pilot 2·d, a tapped hole 1·d); does not bottom out; a "
+    "failure names the stock length that fits",
+    "      the length is a socket head's under its head (ISO 4762), a flat head's overall (ISO 10642)",
+    "    yield no_interference(self.pin, self.hub, allow=8*mm3)  an intended overlap (a machined press fit modelled "
+    "with its interference) passes up to that volume; the overlap is always reported",
+    "",
+    "Refusals, at your line, naming the fix",
+    "  unknown-hardware: an unknown fit name (it lists them); a size with no table (no counterbore for an inch screw: "
+    "cut your own); a screw with no pitch for hole.tapped or a machine pilot (Bolt(..., pitch=0.5*mm))",
+    "  bad-hole: a seat that does not match the head (M3 is a socket head: M3_FLAT for a countersink); hole.tapped on "
+    "FDM (printed threads below M6 fail: hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')); a negative "
+    "recess, or one with no seat; a pilot kind or bore fit aicad has none of; a depth= no deeper than the seat",
+    "  bad-check-args: a screw_fits hole not for the screw's diameter, a seat not for its head, or not a clearance "
+    "(through=) or insert, pilot or tapped (into=) hole",
+    "",
+    "A worked case (examples/enclosure takes the same vocabulary)",
+    "  the case, printed: self.inserts = Holes(hole.insert(M3_HEATSET), at=corners).through(self.body.top)",
+    "  the 3mm lid on it: self.screws = Holes(hole.clearance(M3_FLAT, seat=\"countersink\"), "
+    "at=corners).through(self.plate.top)",
+    "  a knob on a pot's shaft: self.bore = Holes(hole.bore(D_SHAFT_6, fit=\"press\"), "
+    "10*mm).through(self.body.bottom)",
+    "  a board (process = \"none\", drilled FR4): self.mounting = Holes(hole.clearance(M3, \"close\"), "
+    "at=corners).through(self.board.top)",
+    "  the assembly's checks(): yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts) "
+    "(5.2mm into the 6.7mm hole); yield no_interference(self.knob, self.shaft)",
+    "  print files, export --each: aicad export parts/case.py --format stl --each writes each part in its print pose "
+    "(print_direction up, on z = 0) to out/print/<part path>.stl, a pattern's alike instances one file",
+)
+
+
+def holes_text() -> str:
+    """The text of `aicad help holes` and of `aicad://reference/holes` (no trailing newline): the vocabulary, the
+    process rule, the checks, the refusals and a worked case."""
+    return "\n".join(_LINES)

@@ -3,11 +3,12 @@
 `hole.panel(PANEL_M8)`: each a `HoleSpec`, which `Holes(spec, at=...).through(face)` cuts at the size the part's
 process builds, with its own checks. `spec.explain()` says how each number came about; `aicad help holes` has the
 rest. Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.hole.help import holes_text
 from aicad.hole.make import (DEFAULT_RECESS, FIT_ALIASES, PILOT_KINDS, bore, clearance, designation, insert, panel,
                              pilot, tap_drill, tapped)
 from aicad.hole.spec import (BORE_FITS, CheckSpec, HoleError, HoleSpec, Resolved, ResolvedSegment, Segment,
                              note_profile_reads)
 
 __all__ = ["BORE_FITS", "DEFAULT_RECESS", "FIT_ALIASES", "PILOT_KINDS", "CheckSpec", "HoleError", "HoleSpec",
-           "Resolved", "ResolvedSegment", "Segment", "bore", "clearance", "designation", "insert",
+           "Resolved", "ResolvedSegment", "Segment", "bore", "clearance", "designation", "holes_text", "insert",
            "note_profile_reads", "panel", "pilot", "tap_drill", "tapped"]

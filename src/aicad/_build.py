@@ -51,7 +51,7 @@ from aicad.kernel.evaluate import Built, evaluate
 from aicad.kernel.lint import lint
 from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import run_follows
-from aicad.process import check_parts
+from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
 from aicad.tree import evaluated_placements, part_tree
 
@@ -293,11 +293,12 @@ def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     `bad-skill` warning for each skill that does not load (M2d). And
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
-    (M2e Task 4), and the `gears-available` hint (G1 Task 7)."""
+    (M2e Task 4), the `gears-available` hint (G1 Task 7) and the `holes-available` hint (M6a Task 8)."""
     result.cards = card_entries(_followed(part))
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
         result.diagnostics += _gear_hints(result.tree)
+        result.diagnostics += _hole_hints(part, result.profile)
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
     found, skill_problems = _skills.pointers(result.tree, codes)
@@ -467,6 +468,114 @@ def _uses_mech(file: str) -> bool:
                 or (node.module == "aicad.kits" and any(a.name == "mech" for a in node.names))):
             return True
     return False
+
+
+# --- the holes-available hint (M6a Task 8) -------------------------------------------------------------------------
+
+_UNITS = ("mm", "cm", "inch")  # the unit names a diameter typed by hand multiplies
+
+
+def _bare_number(node) -> bool:
+    """Whether an expression is a number literal, or one times a unit name (`3.7 * mm`, `mm * 3.7`): what a
+    diameter typed by hand looks like."""
+    def number(n) -> bool:
+        return isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool)
+
+    if number(node):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+        sides = (node.left, node.right)
+        return any(number(s) for s in sides) and any(
+            (s.id if isinstance(s, ast.Name) else s.attr if isinstance(s, ast.Attribute) else None) in _UNITS
+            for s in sides)
+    return False
+
+
+def _bare_diameter(tree: ast.AST, line: int) -> bool:
+    """Whether the `Holes(...)` call on `line` of the module `tree` takes a bare diameter (its first argument, or
+    `diameter=`)."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and node.lineno == line and (
+                node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", None)) == "Holes":
+            first = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "diameter"), None)
+            return first is not None and _bare_number(first)
+    return False
+
+
+def _names(text: str, item) -> bool:
+    """Whether the source `text` names the catalog `item` as a whole word (its name or its import name)."""
+    from aicad.catalog import import_name
+
+    return any(re.search(rf"(?<![\w.]){re.escape(n)}(?!\w)", text) for n in {item.name, import_name(item) or item.name})
+
+
+def _hole_calls(d: float, text: str, profile: Profile) -> list[str]:
+    """The spec constructors whose number a bare diameter `d` (mm) is, among the catalog hardware the source `text`
+    names: a socket screw's ISO 273 clearance, any fit, with or without the profile's `[fits] clearance` (what
+    `clearance()` adds), or an insert's `hole_d`."""
+    from aicad.catalog import Bolt, Insert, clearance_table, import_name
+    from aicad.catalog.data import ITEMS
+
+    extra = profile.fits["clearance"].value
+    calls = []
+    for item in ITEMS:
+        if isinstance(item, Bolt) and item.head == "socket" and _names(text, item):
+            name = import_name(item) or item.name
+            for fit, size in (clearance_table(item) or {}).items():
+                if any(abs(d - (size.value + a)) <= 1e-6 for a in (0.0, extra)):
+                    calls.append(f"hole.clearance({name})" if fit == "normal" else f"hole.clearance({name}, {fit!r})")
+        elif isinstance(item, Insert) and abs(d - item.hole_d.value) <= 1e-6 and _names(text, item):
+            calls.append(f"hole.insert({import_name(item) or item.name})")
+    return calls
+
+
+def _hole_hints(part: Part, profile: Profile | None) -> list[Diagnostic]:
+    """The `holes-available` hint (M6a spec §6, Decision 22): an info at each `Holes(...)` line of a printed (FDM)
+    part of the recorded tree that takes a bare diameter (a number literal, or one times a unit) equal to a
+    clearance or an insert hole of catalog hardware its file names, naming the spec constructors that know the
+    screw, the process and the checks. A literal is read from the source (AST), never guessed from words (G1's
+    lesson). Only FDM: there a bare diameter misses the printed-hole allowance and the teardrop; under any other
+    process it is already the spec's nominal size. Never breaks a build."""
+    from aicad.core.features import Holes
+
+    p = profile if profile is not None else Profile()
+    out, seen, files = [], set(), {}
+    try:
+        for node in _recorded_parts(part):
+            if process_of(node, p, strict=False).value != "fdm":
+                continue
+            for feature in node.__dict__.get("_features", ()):
+                source = getattr(feature, "_source", None)
+                if not isinstance(feature, Holes) or feature.spec is not None or not source or source in seen:
+                    continue
+                seen.add(source)
+                file, _, line = source.rpartition(":")
+                if not line.isdigit() or _kind(file) != "user":
+                    continue
+                if file not in files:
+                    try:
+                        text = Path(file).read_text(encoding="utf-8")
+                        files[file] = (text, ast.parse(text))
+                    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+                        files[file] = None
+                if files[file] is None or not _bare_diameter(files[file][1], int(line)):
+                    continue
+                d = 2 * feature.r
+                calls = _hole_calls(d, files[file][0], p)
+                if calls:
+                    out.append(Diagnostic(INFO, "holes-available", node.path,
+                                          f"Holes({d:g}mm): {' or '.join(calls)} knows the screw, the process and its "
+                                          "checks (aicad help holes, aicad://reference/holes)", source=source))
+    except Exception:  # builtin-ok: the hint is advice, never a fault of the build
+        return []
+    return out
+
+
+def _recorded_parts(part: Part):
+    """`part` and every recorded part below it, parents first."""
+    yield part
+    for child in part.__dict__.get("_children", {}).values():
+        yield from _recorded_parts(child)
 
 
 def _tree_nodes(node: dict):

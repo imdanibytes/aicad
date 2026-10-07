@@ -55,8 +55,9 @@ stdout carries only the protocol.
 The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
-help lints` (`aicad.lints`, M2d) and `aicad://reference/gears` that of
-`aicad help gears` (`aicad.kits.mech.gears_text`, G1); all are `text/plain`. The skills (M2d,
+help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
+`aicad help gears` (`aicad.kits.mech.gears_text`, G1) and `aicad://reference/holes` that of
+`aicad help holes` (`aicad.hole.holes_text`, M6a); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -106,6 +107,7 @@ from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
+from aicad.hole import holes_text
 from aicad.kits.mech import gears_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
@@ -139,6 +141,8 @@ failure (`worker-error`); a failed build, failed checks or a crashed build is a 
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
 For gears (a gearbox, spur or ring gears), aicad://reference/gears is the kit: start at mech.Planetary.options.
+For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
+the rest.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -683,6 +687,7 @@ FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resou
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
 GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
+HOLES_URI = "aicad://reference/holes"  # aicad help holes (M6a)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -807,6 +812,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(GEARS_URI, name="gears", mime_type="text/plain",
                     description="the gear kit (aicad.kits.mech): the layers, conventions, checks and fixes (the text "
                                 "of aicad help gears)")(gears_text)
+    server.resource(HOLES_URI, name="holes", mime_type="text/plain",
+                    description="the hole vocabulary (aicad.hole): the specs, the process rule, the checks and "
+                                "refusals (the text of aicad help holes)")(holes_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

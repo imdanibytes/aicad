@@ -117,9 +117,13 @@ STOPPING = frozenset({
 # `gears-available` (a part file names a gear word in prose, gears, gearbox,
 # planetary, involute or a compound such as spur gear, `gear` alone being
 # weak, and none of the build's part files imports aicad.kits.mech: it points
-# to `aicad help gears` and `aicad://reference/gears`; `aicad._build`, G1).
+# to `aicad help gears` and `aicad://reference/gears`; `aicad._build`, G1);
+# and the info `holes-available` (a `Holes(...)` of an FDM part takes a bare
+# diameter that is the clearance of a catalog screw, with or without `[fits]
+# clearance`, or an insert's hole, of hardware its file names: it names the
+# `aicad.hole` constructor; `aicad._build`, M6a).
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
-                      "bad-skill", "card-available", "gears-available"})
+                      "bad-skill", "card-available", "gears-available", "holes-available"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

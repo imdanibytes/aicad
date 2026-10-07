@@ -38,7 +38,10 @@ mates are re-applied on every build, which is cheap. Entries are
 - `profile`: a canonical dump of the profile fields the part read while
   it recorded (`Part.record()` collects them with
   `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
-  `clearance()`), under the profile it was recorded under. A field only
+  `clearance()`), and those its source modules' top levels read while
+  they were imported under the project's profile (`build_file`: a
+  module-level `Planetary.options()` reads `nozzle` and `gear_backlash`),
+  under the profile it was recorded under. A field only
   the lints read (`min_wall`, `max_overhang`, `max_round_top`,
   `layer_height`, `print_direction`, `build_volume`) is not keyed, so changing it misses nothing; a child's
   reads are in its own key;
@@ -88,7 +91,7 @@ from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
 from aicad.profile import Profile
-from aicad.project import _file_data, _protected, _under, find_root
+from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 
 SUFFIX = ".aicb"
 MAX_MEMORY_BYTES = 256 * 1024 * 1024
@@ -260,11 +263,13 @@ class _Scan:
                     found += self.lookup(name, wanted + [alias], [base], False, here)
         return found
 
-    def sources(self, module) -> tuple[list[list[str]], dict[str, str]]:
+    def sources(self, module) -> tuple[list[list[str]], dict[str, str], set[str]]:
         """`[path, sha256]` of `module`'s file and every project file it
-        imports, transitively, and the data files those read at import."""
+        imports, transitively, the data files those read at import, and the
+        profile fields their top levels read at import."""
         digests: dict[Path, str] = {}
         data: dict[str, str] = {}
+        reads: set[str] = set()
         todo: list[tuple[Path, object]] = [(Path(module.__file__).resolve(), module)]
         while todo:
             file, mod = todo.pop()
@@ -280,8 +285,9 @@ class _Scan:
                 raise _Uncacheable(f"{file} changed on disk since it was executed")
             digests[file] = digest
             data.update(_file_data.get(os.path.realpath(file), {}))
+            reads |= _import_reads.get(os.path.realpath(file), frozenset())
             todo += [(f, m) for f, m in self.imports(file, text, mod) if f not in digests]
-        return sorted([_display(f, self.root), d] for f, d in digests.items()), data
+        return sorted([_display(f, self.root), d] for f, d in digests.items()), data, reads
 
 
 # --- the key -------------------------------------------------------------------------------------
@@ -444,10 +450,11 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     root_text = getattr(module, "__aicad_root__", None)
     root = Path(root_text).resolve() if root_text else find_root(file)
     try:
-        sources, data = _Scan(root).sources(module)
+        sources, data, import_reads = _Scan(root).sources(module)
     except _Uncacheable:
         return None
     data.update(dict(part.__dict__.get("_data_deps", ())))
+    reads = part.__dict__.get("_profile_reads")
     try:
         classes, params, external = _state(part, memo)
     except Unkeyable:
@@ -467,8 +474,8 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "params": params,
         "external": external,
         "data": sorted([path, digest] for path, digest in data.items()),
-        # only the fields its recording read (all of them if unknown)
-        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads")),
+        # only the fields its recording and its source modules' top levels read (all of them if unknown)
+        "profile": _profile_dump(profile, None if reads is None else reads | import_reads),
         "versions": _versions(),
         "children": children,
     }

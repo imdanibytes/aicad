@@ -1,6 +1,7 @@
 """SpurGear and RingGear (G1 Task 7, spec §2.5), and the README's planetary
 example, which is examples/gearbox verbatim."""
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from aicad import Assembly, Sketch, build, fit, mm
 from aicad.kernel.measure_expr import measure
 from aicad.kits import mech
+from aicad.project import build_file
 
 REPO = Path(__file__).parents[2]
 
@@ -96,3 +98,40 @@ def test_a_rim_too_thin_fails_its_check():
 
     [check] = [c for c in build(Thin()).checks if c.name.endswith("rim wall")]
     assert not check.passed and "a larger rim_d" in check.message
+
+
+
+def _example_under(tmp_path, fits_in: str | None = None) -> Path:
+    """A copy of examples/gearbox at a 0.6mm nozzle and 0.2mm gear_backlash (the final review's case), its envelope
+    widened to `fits_in` when given."""
+    root = tmp_path / "gearbox"
+    shutil.copytree(REPO / "examples" / "gearbox", root)
+    toml = root / "project.toml"
+    toml.write_text(toml.read_text(encoding="utf-8") + '\n[fdm]\nnozzle = "0.6mm"\n\n[fits]\ngear_backlash = "0.2mm"\n',
+                    encoding="utf-8")
+    if fits_in is not None:
+        part = root / "parts" / "gearbox.py"
+        text = part.read_text(encoding="utf-8")
+        assert "fits_in=60 * mm" in text
+        part.write_text(text.replace("fits_in=60 * mm", f"fits_in={fits_in}"), encoding="utf-8")
+    return root
+
+
+def test_the_example_picks_its_gears_under_the_projects_nozzle_and_backlash(tmp_path):
+    """G1 final fix I1, the final review's case: the example's module-level Planetary.options() runs under the
+    project's profile. At a 0.6mm nozzle and 0.2mm gear_backlash with the envelope widened, it picks a set whose
+    top lands pass (under the default profile it picked one that failed them)."""
+    result = build_file("parts/gearbox.py", root=_example_under(tmp_path, "100 * mm"))
+    assert result.ok, str(result)
+    lands = [c for c in result.checks if c.name.endswith("top land")]
+    assert len(lands) == 3 and all(c.passed for c in lands), [str(c) for c in lands]
+    assert all(c.passed for c in result.checks), [str(c) for c in result.checks if not c.passed]
+
+
+def test_the_example_inside_60mm_is_refused_at_its_line_under_a_coarse_nozzle(tmp_path):
+    """Inside 60mm no set keeps a 0.6mm top land after 0.2mm backlash: the solver says so at the example's line,
+    naming the project's nozzle and the fix, rather than offering a set the build then fails."""
+    result = build_file("parts/gearbox.py", root=_example_under(tmp_path))
+    [error] = [d for d in result.diagnostics if d.level == "error"]
+    assert error.code == "bad-gear" and error.source.endswith("parts/gearbox.py:17"), str(error)
+    assert "under 0.6mm" in error.message and "widen fits_in" in error.message

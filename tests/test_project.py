@@ -672,3 +672,51 @@ def test_kernel_never_reads_private_owner_or_name():
         if re.search(r"\._(owner|name)\b", line)
     ]
     assert offenders == []
+
+
+# --- G1 final fix I1: the part module is imported under the project's profile ------------------------------------
+
+NOZZLE_PART = """from aicad import Box, Part, mm
+from aicad.profile import active_profile
+
+NOZZLE = active_profile().nozzle  # module level, as a solver's call, fit() or clearance() there reads it
+
+
+class P(Part):
+    def build(self):
+        self.b = Box(NOZZLE * 10, 5 * mm, 5 * mm)
+"""
+
+
+def _nozzle_project(root: Path, nozzle: str) -> None:
+    (root / "project.toml").write_text(f'[project]\nprocess = "fdm"\n\n[fdm]\nnozzle = "{nozzle}"\n')
+
+
+def test_a_part_module_is_imported_under_the_projects_profile(tmp_path):
+    """Module-level code runs under the project's profile, in build_file and load_part_class alike (and so in
+    every command that builds: compare, render, export, measure, test and the worker go through build_file)."""
+    _nozzle_project(tmp_path, "0.6mm")
+    (tmp_path / "p.py").write_text(NOZZLE_PART)
+    result = build_file("p.py", root=tmp_path)
+    assert result.ok, str(result)
+    assert sys.modules[type(result.built.part).__module__].NOZZLE == 0.6 * mm
+    cls = load_part_class("p.py", root=tmp_path)
+    assert sys.modules[cls.__module__].NOZZLE == 0.6 * mm
+
+
+def test_a_changed_profile_re_imports_the_module_and_misses_the_cache(tmp_path):
+    """A profile field read at import is keyed like one read while recording: changing project.toml re-imports the
+    module and rebuilds the part, never reusing the body built under the old value."""
+    from aicad.cache import BuildCache
+    from aicad.kernel.faces import volume
+
+    _nozzle_project(tmp_path, "0.6mm")
+    (tmp_path / "p.py").write_text(NOZZLE_PART)
+    cache = BuildCache(None)
+    first = build_file("p.py", root=tmp_path, cache=cache)
+    assert first.ok and round(volume(first.built.body.shape), 6) == 150.0
+    again = build_file("p.py", root=tmp_path, cache=cache)
+    assert again.cache["hits"] == ["p"]  # unchanged: a hit
+    _nozzle_project(tmp_path, "0.4mm")
+    second = build_file("p.py", root=tmp_path, cache=cache)
+    assert second.cache["hits"] == [] and round(volume(second.built.body.shape), 6) == 100.0

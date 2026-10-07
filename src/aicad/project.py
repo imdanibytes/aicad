@@ -5,8 +5,9 @@
 - `load_part_class("parts/enclosure.py[:Enclosure]")`: import the file fresh
   (edits to it and to the project modules it imports are picked up within
   one process) and pick its part class.
-- `build_file(target, overrides=...)`: load, find the profile, apply the
-  overrides and `aicad.build()`. Never raises for an `AicadError`: a loading
+- `build_file(target, overrides=...)`: find the profile, load under it
+  (module-level code, a solver's call or `fit()`, reads the project's
+  profile), apply the overrides and `aicad.build()`. Never raises for an `AicadError`: a loading
   error is the single error diagnostic of the result.
 
 Import isolation: the target file is imported under a name of its own
@@ -54,7 +55,8 @@ from aicad.core.part import Assembly, ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
-from aicad.profile import PROJECT_FILE, Profile, expected_quantity, find_profile, find_root, parse_quantity
+from aicad.profile import (PROJECT_FILE, Profile, expected_quantity, find_profile, find_root, parse_quantity,
+                           recording_reads, using)
 
 
 class ProjectError(AicadError):
@@ -151,6 +153,7 @@ def _purge() -> None:
             del sys.modules[name]
     _loaded.clear()
     _file_data.clear()
+    _import_reads.clear()
 
 
 class _FreshLoader(importlib.machinery.SourceFileLoader):
@@ -169,7 +172,10 @@ class _FreshLoader(importlib.machinery.SourceFileLoader):
         module.__aicad_sha256__ = hashlib.sha256(data).hexdigest()
         if self.root is not None:
             module.__aicad_root__ = str(self.root)
-        exec(compile(data, self.path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102 - the user's module
+        # the profile fields its top level reads (a solver's call, fit(), clearance()), for the build cache
+        with recording_reads() as reads:
+            exec(compile(data, self.path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102 - the user's module
+        _import_reads[os.path.realpath(self.path)] = frozenset(reads)
 
 
 def _fresh_loader(name: str, path: str, root: Path) -> _FreshLoader:
@@ -308,13 +314,16 @@ def load_part_class(target: str, root: str | os.PathLike | None = None) -> type[
     """The part class `target` names: `"parts/enclosure.py:Enclosure"`, or
     `"parts/enclosure.py"` for its `__main_part__`, else the one `Part`
     subclass defined in that file. The file (and the project modules it
-    imports) is imported afresh on every call; `root` (default:
-    `find_root()` of the file) is on `sys.path` meanwhile.
+    imports) is imported afresh on every call, under the project's profile
+    (`find_profile(root)`), so module-level code reads it as the build
+    does; `root` (default: `find_root()` of the file) is on `sys.path`
+    meanwhile.
 
     Raises `ProjectError`: `bad-target`, `ambiguous-part`, `no-part`, or
-    `import-error` (a SyntaxError or ImportError, at the user's line)."""
+    `import-error` (a SyntaxError or ImportError, at the user's line); a
+    bad `project.toml` is `bad-profile`."""
     file, name, path, root = _resolve(target, root)
-    with _project_imports(root):
+    with _project_imports(root), using(find_profile(root)):
         return _load(file, name, path, root)
 
 
@@ -326,6 +335,12 @@ _project_root: ContextVar[Path | None] = ContextVar("project_root", default=None
 # Data files read at import time: `module file -> {path: sha256}`, for the
 # build cache to key on alongside that module's source. Cleared by `_purge()`.
 _file_data: dict[str, dict[str, str]] = {}
+
+# The profile fields a module's top level read while it was imported (under
+# the project's profile: `build_file`, `load_part_class`): `module file ->
+# field names`, keyed by the build cache with the fields a part reads while it
+# records, so a changed project.toml misses. Cleared by `_purge()`.
+_import_reads: dict[str, frozenset[str]] = {}
 
 
 class ProjectPathError(AicadError):
@@ -583,6 +598,17 @@ def _load_error(err: BaseException, file: str, debug: bool = False) -> Diagnosti
     return Diagnostic(ERROR, "user-code-error", file, _exception_text(err), source=user_source, detail=detail)
 
 
+def _construct(plan: "Overrides", cls: type[Part], call_source: str | None) -> Part:
+    try:
+        return plan.construct(cls)
+    except AicadError as err:
+        # A bad root override: there is no line of the user's that made it,
+        # but the call passing the overrides may be theirs.
+        if err.source is None:
+            err.source = call_source
+        raise
+
+
 def build_file(
     target: str,
     *,
@@ -610,17 +636,13 @@ def build_file(
     file, name, path, root = _resolve(target, root)
     with _project_imports(root):
         try:
-            cls = _load(file, name, path, root)
+            # the profile first: module-level code (a solver's call, fit(), clearance()) and the constructor run
+            # under it, as the build does
             profile = profile if profile is not None else find_profile(root)
-            plan = Overrides(overrides, _snake(cls.__name__))
-            try:
-                part = plan.construct(cls)
-            except AicadError as err:
-                # A bad root override: there is no line of the user's that
-                # made it, but the call passing the overrides may be theirs.
-                if err.source is None:
-                    err.source = call_source
-                raise
+            with using(profile):
+                cls = _load(file, name, path, root)
+                plan = Overrides(overrides, _snake(cls.__name__))
+                part = _construct(plan, cls, call_source)
         except (Exception, SystemExit) as err:  # not KeyboardInterrupt: Ctrl-C still stops it
             diagnostic = _load_error(err, file, debug)
             if diagnostic is None:

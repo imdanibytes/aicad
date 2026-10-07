@@ -20,34 +20,63 @@ docs/superpowers/research/cards/cells.md.
 Wood screws (M2e Task 9): ASME B18.6.1's #6 to #12, countersunk (flat) and
 pan heads, as AFT Fasteners' and Engineers Edge's tables give them, their
 shank and pilot holes from the makers' drill charts; the derivation is in
-docs/superpowers/research/cards/wood_screws.md."""
+docs/superpowers/research/cards/wood_screws.md.
+Pitches: ISO 261's coarse series (Optimas' tap-drill table), and the inch screws' threads per inch. Flat heads (M6a):
+ISO 10642's theoretical sharp dk and k max (Engineers Edge). Counterbores (M6a): DIN 974-1 as DIN 373 tooling cuts
+them (RUKO), M2.5 Machinery's Handbook's (AmesWeb). Inserts' minimum walls: Ruthex's (3DJake's listing). Shafts and
+panel parts (M6a): their makers' drawings, cited in `source`."""
 from aicad.core.units import deg, inch, mm
 
-from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, WoodScrew
+from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew
 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
-M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm)
-M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm)
-M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm)
-M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm)
+# coarse pitches: ISO 261's, as Optimas' tap-drill table lists them
+# (https://optimas.com/technical-resources/tapping-sizes/); the inch screws' threads per inch (32, 20, 16)
+M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm, pitch=0.45 * mm)
+M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm, pitch=0.5 * mm)
+M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm, pitch=0.7 * mm)
+M5 = Bolt(name="M5", d=5 * mm, head_d=8.5 * mm, head_h=5.0 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm, pitch=0.8 * mm)
 # M6 (M2e Task 5, the VESA MIS-F screw): ISO 4762 head 10mm across, 6mm high; ISO 4032 nut 10mm across flats, 5.2mm.
-M6 = Bolt(name="M6", d=6 * mm, head_d=10.0 * mm, head_h=6.0 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm)
+M6 = Bolt(name="M6", d=6 * mm, head_d=10.0 * mm, head_h=6.0 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm, pitch=1.0 * mm)
 # #6-32 UNC (M2e Task 6, the US wall plate screw, `aicad.cards.nema_wd6`): an oval countersunk head, not a cap
 # screw. d 0.138in; head_d the head's largest, 0.279in (edge sharp), and head_h its countersunk side, 0.083in (the
 # raised oval adds to 0.128in in all): ASME B18.6.3's #6 oval head, per Torqbolt's table
 # (https://torqbolt.com/asme-b18-6-3-slotted-oval-countersunk-head-machine-screws-dimensions-standards-specifications);
 # its hex machine screw nut 5/16in across flats, 7/64in thick (ASME B18.6.3, 0.102 to 0.114in).
 UNC6_32 = Bolt(name="6-32", d=0.138 * inch, head_d=0.279 * inch, head_h=0.083 * inch, nut_af=0.3125 * inch,
-               nut_h=7 / 64 * inch)
+               nut_h=7 / 64 * inch, pitch=inch / 32)
 # 1/4-20 and 3/8-16 UNC (M2e Task 7, the camera tripod screws of ISO 1222, `aicad.cards.iso_1222`): socket head cap
 # screws, head 0.375 x 0.250in and 0.562 x 0.375in (ASME B18.3, the largest, per Fuller Fasteners' table,
 # https://fullerfasteners.com/tech/ansi-asme-b18-3-specifications-hex-socket-head-cap-screws/); their hex nuts 7/16 x
 # 7/32in and 9/16 x 21/64in (ASME B18.2.2, per Torqbolt's table,
 # https://torqbolt.com/asme-b18-2-2-hex-nuts-dimensions-standards-specifications).
 UNC1_4_20 = Bolt(name="1/4-20", d=0.25 * inch, head_d=0.375 * inch, head_h=0.25 * inch, nut_af=0.4375 * inch,
-                 nut_h=7 / 32 * inch)
+                 nut_h=7 / 32 * inch, pitch=inch / 20)
 UNC3_8_16 = Bolt(name="3/8-16", d=0.375 * inch, head_d=0.5625 * inch, head_h=0.375 * inch, nut_af=0.5625 * inch,
-                 nut_h=21 / 64 * inch)
+                 nut_h=21 / 64 * inch, pitch=inch / 16)
+
+# ISO 10642 hexagon socket countersunk (flat) heads, 90deg: the theoretical sharp head diameter dk (2.24·d) and the
+# head height k max (0.62·d), per Engineers Edge's BS EN ISO 10642 table; their nuts are ISO 4032's, as the cap
+# screws'. ISO 10642 has no M2.5; ISO 7046's cross-recessed heads are not verified (M6a spec §2).
+_ISO_10642 = ("ISO 10642 socket countersunk head, theoretical sharp dk and k max (Engineers Edge): "
+              "https://engineersedge.com/hardware/bs_en_iso_10642_14583.htm")
+M3_FLAT = Bolt(name="M3_FLAT", d=3 * mm, head_d=6.72 * mm, head_h=1.86 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm,
+               head="flat", head_angle=90 * deg, pitch=0.5 * mm, source=_ISO_10642)
+M4_FLAT = Bolt(name="M4_FLAT", d=4 * mm, head_d=8.96 * mm, head_h=2.48 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm,
+               head="flat", head_angle=90 * deg, pitch=0.7 * mm, source=_ISO_10642)
+M5_FLAT = Bolt(name="M5_FLAT", d=5 * mm, head_d=11.2 * mm, head_h=3.1 * mm, nut_af=8.0 * mm, nut_h=4.7 * mm,
+               head="flat", head_angle=90 * deg, pitch=0.8 * mm, source=_ISO_10642)
+M6_FLAT = Bolt(name="M6_FLAT", d=6 * mm, head_d=13.44 * mm, head_h=3.72 * mm, nut_af=10.0 * mm, nut_h=5.2 * mm,
+               head="flat", head_angle=90 * deg, pitch=1.0 * mm, source=_ISO_10642)
+
+# Counterbores for ISO 4762 socket heads, by bolt name: (diameter, source). The depth is the head height k plus the
+# hole's recess (`hole.clearance`). No sourced inch table: an inch counterbore is refused.
+_DIN_974 = ("DIN 974-1 counterbore diameters, as DIN 373 counterbores cut them (RUKO): "
+            "https://ruko.de/de/produkte/senker/flachsenker-din373-hss-zylinderschaft-guetegrad-fein-dgl")
+_MH = ("Machinery's Handbook counterbore diameters (AmesWeb): "
+       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx")
+COUNTERBORE = {"M2_5": (5.4 * mm, _MH), "M3": (6.0 * mm, _DIN_974), "M4": (8.0 * mm, _DIN_974),
+               "M5": (10.0 * mm, _DIN_974), "M6": (11.0 * mm, _DIN_974)}
 
 # ISO 273 clearance-hole diameters, fine/medium/coarse series, mapped to
 # close/normal/loose. mm, keyed by bolt name.
@@ -70,9 +99,13 @@ CLEARANCE = {
 
 # Typical ruthex-style heat-set inserts (hole diameter x depth), as given by the brief. M2.5 (M2d Task 6):
 # typical, a short M2.5 insert's 3.5mm hole, 4mm deep (makers list about 3.5 to 3.6mm; check the datasheet).
-M2_5_HEATSET = Insert(name="M2_5_HEATSET", bolt=M2_5, hole_d=3.5 * mm, depth=4.0 * mm)
-M3_HEATSET = Insert(name="M3_HEATSET", bolt=M3, hole_d=4.0 * mm, depth=5.7 * mm)
-M4_HEATSET = Insert(name="M4_HEATSET", bolt=M4, hole_d=5.6 * mm, depth=8.1 * mm)
+_RUTHEX = ("Ruthex standard inserts (3DJake's listing): M3 hole 4.0mm, 5.7mm long, wall 1.6mm; M4 5.6mm, 8.1mm, "
+           "2.1mm: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten")
+M2_5_HEATSET = Insert(name="M2_5_HEATSET", bolt=M2_5, hole_d=3.5 * mm, depth=4.0 * mm, min_wall=1.6 * mm,
+                      source="typical: a short M2.5 insert's 3.5mm hole, 4mm deep; its wall M3's 1.6mm, "
+                             "conservatively (no M2.5 figure found); " + _RUTHEX)
+M3_HEATSET = Insert(name="M3_HEATSET", bolt=M3, hole_d=4.0 * mm, depth=5.7 * mm, min_wall=1.6 * mm, source=_RUTHEX)
+M4_HEATSET = Insert(name="M4_HEATSET", bolt=M4, hole_d=5.6 * mm, depth=8.1 * mm, min_wall=2.1 * mm, source=_RUTHEX)
 
 # Standard 608 bearing: 8mm bore, 22mm OD, 7mm width.
 BEARING_608 = Bearing(name="BEARING_608", bore=8 * mm, od=22 * mm, width=7 * mm)
@@ -184,5 +217,26 @@ WOOD_6, WOOD_8, WOOD_10, WOOD_12 = (_wood_screw(g, "countersunk") for g in _GAUG
 WOOD_6_PAN, WOOD_8_PAN, WOOD_10_PAN, WOOD_12_PAN = (_wood_screw(g, "pan") for g in _GAUGES)
 WOOD_SCREWS = [WOOD_6, WOOD_8, WOOD_10, WOOD_12, WOOD_6_PAN, WOOD_8_PAN, WOOD_10_PAN, WOOD_12_PAN]
 
-ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C,
-         *CONTACTS, *WOOD_SCREWS]
+# Shafts and panel-mount parts (M6a): the makers' drawings. Items whose limits the research only inferred (the M7
+# pot bushing) are left out.
+D_SHAFT_6 = Shaft(name="D_SHAFT_6", d=6 * mm, flat=4.5 * mm,
+                  source="Bourns PTV09 'F' shaft: 6.0mm, 4.5mm across the flat: "
+                         "https://www.bourns.com/docs/Product-Datasheets/PTV09.pdf")
+SHAFT_1_4 = Shaft(name="SHAFT_1_4", d=0.25 * inch,
+                  source="Alpha 16mm pots: a 1/4in (6.35mm) solid shaft (Amplified Parts): "
+                         "https://www.amplifiedparts.com/node/9608")
+_PF = "https://files.pepperl-fuchs.com/webcat/navi/productInfo/pds/124355_eng.pdf"
+PANEL_M8 = PanelPart(name="PANEL_M8", thread="M8x0.5", hole_d=8.2 * mm, flat=7.1 * mm, panel_min=2 * mm,
+                     panel_max=4 * mm, source=f"Pepperl+Fuchs panel cutout, M8x0.5 row: hole 8.2mm, 7.1mm across "
+                                              f"the anti-rotation flat, a 2 to 4mm wall: {_PF}")
+PANEL_M12 = PanelPart(name="PANEL_M12", thread="M12x1", hole_d=12.2 * mm, panel_min=0 * mm, panel_max=4.5 * mm,
+                      source=f"Pepperl+Fuchs panel cutout, M12x1 row: hole 12.2mm, a wall under 4.5mm (no minimum "
+                             f"given): {_PF}")
+JACK_712A = PanelPart(name="JACK_712A", thread=None, hole_d=0.313 * inch, panel_min=0 * mm, panel_max=0.125 * inch,
+                      also=("jack", "barrel", "dc", "switchcraft"),
+                      source="Switchcraft 712A barrel jack: a 0.313in hole, panels up to 0.125in (Digi-Key); its "
+                             "thread is unconfirmed: https://digikey.cn/en/products/detail/switchcraft-inc/712A/109407")
+
+ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT, M2_5_HEATSET,
+         M3_HEATSET, M4_HEATSET, BEARING_608, USB_C, *CONTACTS, *WOOD_SCREWS, D_SHAFT_6, SHAFT_1_4, PANEL_M8,
+         PANEL_M12, JACK_712A]

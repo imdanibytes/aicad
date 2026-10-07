@@ -1623,6 +1623,16 @@ def _bolt(hardware: object) -> object:
     return hardware.bolt if getattr(hardware, "kind", None) == "insert" else hardware
 
 
+def _same_hardware(a: object, b: object) -> bool:
+    """Whether two ports' hardware take the same bolt (`_bolt` of each): two bolts match by thread, their `d` and
+    `pitch` (a pitch of None matches any), so a flat head mates the insert its socket-head twin takes (M6a);
+    anything else by equality."""
+    a, b = _bolt(a), _bolt(b)
+    if getattr(a, "kind", None) == "bolt" and getattr(b, "kind", None) == "bolt":
+        return a.d == b.d and (a.pitch is None or b.pitch is None or a.pitch == b.pitch)
+    return a == b
+
+
 def _hardware_text(hardware: object) -> str:
     bolt = _bolt(hardware)
     return str(hardware) if bolt is hardware else f"{hardware}, for {bolt}"
@@ -1783,7 +1793,7 @@ def _joint(anchor: object, moving: object, offset, turn, flip, how: str, source:
             path=part.path, code="bad-joint", source=source,
         )
     anchor_hw = anchor.hardware if isinstance(anchor, Port) else None
-    if anchor_hw is not None and moving.hardware is not None and _bolt(anchor_hw) != _bolt(moving.hardware):
+    if anchor_hw is not None and moving.hardware is not None and not _same_hardware(anchor_hw, moving.hardware):
         raise ModelError(
             f"{anchor} ({_hardware_text(anchor_hw)}) {'mated' if verb == 'mate' else 'joined'} to {moving} "
             f"({_hardware_text(moving.hardware)})",

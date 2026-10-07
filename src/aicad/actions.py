@@ -355,10 +355,12 @@ def catalog_item(item, profile) -> dict:
     battery contact's maker, style, cell, sizes and source (M2e Task 8: those
     it has, a spring's reaches, a button's, a dual's pitch, a snap-on's
     panel); a wood screw's gauge, sizes, head, pilot holes, shank (clearance)
-    holes per fit (`clearance()`) and source (M2e Task 9); `import`, the
+    holes per fit (`clearance()`) and source (M2e Task 9); a flat head's head,
+    angle and source; a shaft's sizes and source; a panel part's thread, hole,
+    flat, panel range and source (M6a); `import`, the
     name to import it by, when that is not its `name`."""
-    from aicad.catalog import (Bearing, Bolt, Connector, Contact, Insert, WoodScrew, clearance, clearance_table, fit,
-                               import_name)
+    from aicad.catalog import (Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew, clearance,
+                               clearance_table, fit, import_name)
 
     out = {"kind": item.kind, "name": item.name}
     imported = import_name(item)
@@ -366,6 +368,11 @@ def catalog_item(item, profile) -> dict:
         out["import"] = imported
     if isinstance(item, Bolt):
         out.update({k: _plain(getattr(item, k)) for k in ("d", "head_d", "head_h", "nut_af", "nut_h")})
+        if item.head != "socket":  # M6a: a flat head says so; a socket head's line is as before
+            out["head"] = item.head
+            out["head_angle"] = _plain(item.head_angle)
+            if item.source is not None:
+                out["source"] = item.source
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
     elif isinstance(item, Insert):
         out.update({"bolt": item.bolt.name, "hole_d": _plain(item.hole_d), "depth": _plain(item.depth)})
@@ -390,6 +397,15 @@ def catalog_item(item, profile) -> dict:
                                                           "pilot_softwood", "pilot_hardwood")
                     if getattr(item, k) is not None})
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
+        out["source"] = item.source
+    elif isinstance(item, Shaft):
+        out.update({k: _plain(getattr(item, k)) for k in ("d", "flat", "length") if getattr(item, k) is not None})
+        out["source"] = item.source
+    elif isinstance(item, PanelPart):
+        if item.thread is not None:
+            out["thread"] = item.thread
+        out.update({k: _plain(getattr(item, k)) for k in ("hole_d", "flat", "panel_min", "panel_max")
+                    if getattr(item, k) is not None})
         out["source"] = item.source
     return out
 

@@ -13,6 +13,8 @@ from aicad.profile import Profile, active_profile
 
 
 FITS = ("close", "normal", "loose")  # ISO 273's fine, medium and coarse series
+BOLT_HEADS = ("socket", "flat")
+FLAT_WORDS = ("flat", "countersunk", "csk", "10642")  # the words that find a flat head (M6a)
 
 
 class CatalogError(AicadError):
@@ -28,7 +30,12 @@ class Bolt:
     `Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm,
     nut_h=1.6*mm, clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose":
     2.6*mm})`; `clearances` (its ISO 273 holes per fit) is optional when a
-    catalog bolt has the same `d`, whose holes `clearance()` then uses."""
+    catalog bolt has the same `d`, whose holes `clearance()` then uses.
+    `head` is `"socket"` (ISO 4762, every bolt before M6a) or `"flat"` (a countersunk head, ISO 10642's for the
+    catalog's `M3_FLAT` to `M6_FLAT`), `head_angle` a flat head's cone (included), `pitch` its coarse thread pitch (a
+    tapped hole's drill is d - P), `source` the head's table. A flat head of your own: `Bolt(name="M3_FLAT_MINE",
+    d=3*mm, head_d=6.72*mm, head_h=1.86*mm, nut_af=5.5*mm, nut_h=2.4*mm, head="flat", head_angle=90*deg,
+    pitch=0.5*mm)`."""
 
     name: str
     d: Quantity
@@ -37,11 +44,30 @@ class Bolt:
     nut_af: Quantity
     nut_h: Quantity
     clearances: dict | None = field(default=None, compare=False, hash=False, repr=False)
+    head: str = "socket"
+    head_angle: Quantity | None = None
+    pitch: Quantity | None = None
+    source: str | None = field(default=None, compare=False)
     kind: str = field(default="bolt", init=False, repr=False)
     # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
     aliases: ClassVar[tuple[str, ...]] = ("bolt", "screw", "cap screw", "nut", "hex nut")
 
     def __post_init__(self):
+        if self.head not in BOLT_HEADS:
+            raise CatalogError(f"Bolt {self.name} head must be one of {', '.join(BOLT_HEADS)}, got "
+                               f"{value_text(self.head)}", code="bad-feature-args")
+        if (self.head_angle is None) == (self.head == "flat"):
+            raise CatalogError(f"Bolt {self.name}: a flat head gives head_angle (its cone, 90*deg for ISO 10642), "
+                               "a socket head none", code="bad-feature-args")
+        if self.head_angle is not None:
+            angle = require(self.head_angle, "angle", f"Bolt {self.name} head_angle")
+            if not 0 < angle.value < 180:
+                raise CatalogError(f"Bolt {self.name} head_angle must be between 0 and 180deg, got {angle}",
+                                   code="bad-feature-args")
+        if self.pitch is not None:
+            pitch = require(self.pitch, "length", f"Bolt {self.name} pitch")
+            if not pitch.value > 0:
+                raise CatalogError(f"Bolt {self.name} pitch must be positive, got {pitch}", code="bad-feature-args")
         if self.clearances is None:
             return
         if not isinstance(self.clearances, dict) or not self.clearances or not set(self.clearances) <= set(FITS):
@@ -50,6 +76,12 @@ class Bolt:
                                code="bad-feature-args")
         for f, d in self.clearances.items():
             require(d, "length", f"Bolt {self.name} clearances[{value_text(f)}]")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Its own words for `lookup()`: a flat head's (`FLAT_WORDS`), which a query must name to find it; a socket
+        head has none."""
+        return FLAT_WORDS if self.head == "flat" else ()
 
     def __str__(self) -> str:
         return self.name
@@ -63,12 +95,15 @@ class Insert:
     """A heat-set threaded insert: the hole it needs (diameter x depth) and
     the bolt it takes. One the catalog lacks is your own:
     `Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)` (the
-    maker's recommended hole)."""
+    maker's recommended hole). `min_wall` is the least wall round its hole (the maker's; the `insert wall` check of
+    `hole.insert`), `source` its datasheet."""
 
     name: str
     bolt: Bolt
     hole_d: Quantity
     depth: Quantity
+    min_wall: Quantity | None = None
+    source: str | None = field(default=None, compare=False)
     kind: str = field(default="insert", init=False, repr=False)
     # Words `lookup()` also matches ("nut" finds the bolts, whose nuts they list).
     aliases: ClassVar[tuple[str, ...]] = ("insert", "heat-set insert", "heatset", "threaded insert")
@@ -319,19 +354,117 @@ class WoodScrew:
         return f"WoodScrew({self.name})"
 
 
+@dataclass(frozen=True)
+class Shaft:
+    """A shaft a hole fits round (M6a): `d` its diameter, `flat` the size across a D-shaft's flat (from the flat to
+    the far side; None: round), `length` its length where the maker gives one, `source` its drawing. One the
+    catalog lacks is your own, which `hole.bore()` takes: `Shaft(name="MY_SHAFT", d=5*mm, flat=4.5*mm,
+    source="the motor's datasheet")`."""
+
+    name: str
+    d: Quantity
+    source: str
+    flat: Quantity | None = None
+    length: Quantity | None = None
+    kind: str = field(default="shaft", init=False, repr=False)
+    # Words `lookup()` also matches (with each shaft's own `words`: a D's "d", a round one's "round").
+    aliases: ClassVar[tuple[str, ...]] = ("shaft", "pot shaft", "knob shaft")
+
+    def __post_init__(self):
+        d = require(self.d, "length", f"Shaft {self.name} d")
+        if not d.value > 0:
+            raise CatalogError(f"Shaft {self.name} d must be positive, got {d}", code="bad-feature-args")
+        if self.flat is not None:
+            flat = require(self.flat, "length", f"Shaft {self.name} flat")
+            if not 0 < flat.value < d.value:
+                raise CatalogError(f"Shaft {self.name} flat must be between 0 and d ({d}), got {flat}",
+                                   code="bad-feature-args")
+        if self.length is not None and not require(self.length, "length", f"Shaft {self.name} length").value > 0:
+            raise CatalogError(f"Shaft {self.name} length must be positive, got {self.length}", code="bad-feature-args")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        """Its own words for `lookup()`, each matched whole: `"d shaft"` finds a D-shaft, not a round one."""
+        return ("d", "d-shaft", "flatted") if self.flat is not None else ("round",)
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"Shaft({self.name})"
+
+
+@dataclass(frozen=True)
+class PanelPart:
+    """A panel-mount part (M6a): its `thread` (a designation; None where no source confirms it), the panel hole
+    `hole_d` its maker draws, `flat` the width across its anti-rotation flat (None: a round hole), and the panel it
+    clamps, `panel_min` to `panel_max` thick. `source` cites the drawing; `also` are more words `lookup()` matches
+    (`"jack"`). Your own, which `hole.panel()` takes: `PanelPart(name="MY_JACK", thread="M8x0.75",
+    hole_d=8.2*mm, panel_min=1*mm, panel_max=3*mm, source="the jack's datasheet")`."""
+
+    name: str
+    thread: str | None
+    hole_d: Quantity
+    panel_min: Quantity
+    panel_max: Quantity
+    source: str
+    flat: Quantity | None = None
+    also: tuple[str, ...] = ()
+    kind: str = field(default="panel_part", init=False, repr=False)
+    # Words `lookup()` also matches (with each part's `also`).
+    aliases: ClassVar[tuple[str, ...]] = ("panel", "panel mount", "panel-mount", "bushing")
+
+    def __post_init__(self):
+        hole = require(self.hole_d, "length", f"PanelPart {self.name} hole_d")
+        if not hole.value > 0:
+            raise CatalogError(f"PanelPart {self.name} hole_d must be positive, got {hole}", code="bad-feature-args")
+        if self.flat is not None:
+            flat = require(self.flat, "length", f"PanelPart {self.name} flat")
+            if not 0 < flat.value < hole.value:
+                raise CatalogError(f"PanelPart {self.name} flat must be between 0 and hole_d ({hole}), got {flat}",
+                                   code="bad-feature-args")
+        lo = require(self.panel_min, "length", f"PanelPart {self.name} panel_min")
+        hi = require(self.panel_max, "length", f"PanelPart {self.name} panel_max")
+        if lo.value < 0 or not hi.value > 0:
+            raise CatalogError(f"PanelPart {self.name}: panel_min is 0mm or more and panel_max over 0mm, got {lo} "
+                               f"and {hi}", code="bad-feature-args")
+        if lo.value > hi.value:
+            raise CatalogError(f"PanelPart {self.name}: panel_min is over panel_max", code="bad-feature-args")
+
+    @property
+    def words(self) -> tuple[str, ...]:
+        return tuple(self.also)
+
+    def __str__(self) -> str:
+        return self.name
+
+    def __repr__(self) -> str:
+        return f"PanelPart({self.name})"
+
+
 # `data` defines the actual catalog values; it imports the classes above back
 # from this (still-initializing) module, so it must come after them.
 from aicad.catalog.data import (  # noqa: E402
     BEARING_608,
     CLEARANCE,
+    COUNTERBORE,
+    D_SHAFT_6,
     ITEMS,
+    JACK_712A,
     M2_5,
     M2_5_HEATSET,
     M3,
+    M3_FLAT,
     M3_HEATSET,
     M4,
+    M4_FLAT,
     M4_HEATSET,
     M5,
+    M5_FLAT,
+    M6_FLAT,
+    PANEL_M8,
+    PANEL_M12,
+    SHAFT_1_4,
     KEYSTONE_204,
     KEYSTONE_209,
     KEYSTONE_228,
@@ -394,6 +527,18 @@ def clearance_table(bolt: Bolt) -> dict | None:
     return CLEARANCE[same.name] if same is not None else None
 
 
+def counterbore(bolt: Bolt) -> tuple[Quantity, str] | None:
+    """The counterbore diameter for a socket head and its source (DIN 974-1, M2.5 Machinery's Handbook): by the
+    bolt's name, else a catalog socket bolt's of the same `d`; None for a flat head or a size with no table."""
+    if bolt.head != "socket":
+        return None
+    if bolt.name in COUNTERBORE:
+        return COUNTERBORE[bolt.name]
+    same = next((b for b in ITEMS if isinstance(b, Bolt) and b.head == "socket" and b.d == bolt.d
+                 and b.name in COUNTERBORE), None)
+    return COUNTERBORE[same.name] if same is not None else None
+
+
 def insert_hole(insert: Insert, allowance: Quantity = 0 * mm) -> tuple[Quantity, Quantity]:
     """The hole `(diameter, depth)` to print for `insert`. The catalog's
     `hole_d` is already the designed melt-in size (undersized on purpose, so
@@ -443,11 +588,15 @@ def lookup(query: str) -> list[object]:
     ones (a one-letter word, like a bare number, is whole for an item
     with its own words). A wood screw's own words are
     its gauge and head: `"#8 wood screw"` finds `WOOD_8` and `WOOD_8_PAN`,
-    `"8 pan"` the pan head."""
+    `"8 pan"` the pan head. A flat-head bolt (`M3_FLAT`) is found only when a query word names its head (`flat`,
+    `countersunk`, `csk`, `10642`): `"m3"` stays the socket head. A shaft's own words are `d` for a D-shaft
+    (`"d shaft"`), a panel part's its `also` (`"jack"`)."""
     words = [w.lstrip("#") for w in query.strip().lower().split()]
     q = " ".join(words)
     results = []
     for item in ITEMS:
+        if getattr(item, "head", None) == "flat" and not any(f in w for w in words for f in FLAT_WORDS):
+            continue  # M6a: a flat head is found by naming its head; a bare size or "bolt" means the socket head
         # `M2_5` is also found as "m2.5"
         haystack = " ".join((item.kind, item.name, item.name.replace("_", "."), import_name(item) or "",
                              *item.aliases)).lower()
@@ -455,25 +604,28 @@ def lookup(query: str) -> list[object]:
         # takes a bare number whole too, a token of its haystack or one of its words ("#2" is not WOOD_12)
         own = {t for w in getattr(item, "words", ()) for t in w.lower().split()}
         tokens = set(re.split(r"[^a-z0-9.]+", haystack)) | own
+        # a panel part takes bare numbers whole too, with or without words of its own ("8 pan" is not PANEL_M8)
+        strict = bool(own) or item.kind == "panel_part"
 
         def short(w: str) -> bool:  # a bare number or one letter: never part of a longer word ("c" in "contact")
             return w.isdigit() or len(w) == 1
 
         def hit(w: str) -> bool:
-            if own and short(w):
+            if strict and short(w):
                 return w in tokens
             return w in haystack or w in own
 
-        whole = q in haystack and not (own and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
+        whole = q in haystack and not (strict and any(short(w) for w in words))  # "2 wood screw" in "wood_12 wood .."
         if whole or (words and all(hit(w) for w in words)):
             results.append(item)
     return results
 
 
 __all__ = [
+    "D_SHAFT_6", "JACK_712A", "M3_FLAT", "M4_FLAT", "M5_FLAT", "M6_FLAT", "PANEL_M8", "PANEL_M12", "SHAFT_1_4",
     "BEARING_608", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238", "KEYSTONE_290", "KEYSTONE_291",
     "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "M2_5", "M2_5_HEATSET", "M3", "M3_HEATSET",
     "M4", "M4_HEATSET", "M5", "M6", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_6", "WOOD_6_PAN", "WOOD_8",
     "WOOD_8_PAN", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "Bearing", "Bolt", "CatalogError", "Connector",
-    "Contact", "Insert", "WoodScrew", "clearance", "clearance_table", "fit", "import_name", "insert_hole", "lookup",
+    "Contact", "Insert", "PanelPart", "Shaft", "WoodScrew", "clearance", "clearance_table", "counterbore", "fit", "import_name", "insert_hole", "lookup",
 ]

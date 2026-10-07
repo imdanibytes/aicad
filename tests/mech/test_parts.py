@@ -121,7 +121,7 @@ def test_the_example_picks_its_gears_under_the_projects_nozzle_and_backlash(tmp_
     """G1 final fix I1, the final review's case: the example's module-level Planetary.options() runs under the
     project's profile. At a 0.6mm nozzle and 0.2mm gear_backlash with the envelope widened, it picks a set whose
     top lands pass (under the default profile it picked one that failed them)."""
-    result = build_file("parts/gearbox.py", root=_example_under(tmp_path, "100 * mm"))
+    result = build_file("parts/gearbox.py", root=_example_under(tmp_path, "90 * mm"))
     assert result.ok, str(result)
     lands = [c for c in result.checks if c.name.endswith("top land")]
     assert len(lands) == 3 and all(c.passed for c in lands), [str(c) for c in lands]

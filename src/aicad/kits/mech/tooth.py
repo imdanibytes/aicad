@@ -41,7 +41,8 @@ FLANK_POINTS = 12
 FILLET_FIT = 0.9  # a defaulted root fillet too big for the space is cut to this share of the largest that fits
 SELF_TEST_TOL = 1e-6  # mm: how near the base radius every flank point's normal must pass the centre
 _RADIAL_MIN = 1e-6  # mm: a radial line shorter than this is not drawn (the flank starts where the fillet ends)
-_BISECT = 80  # bisection steps: (hi - lo) / 2^80 is far below float resolution
+_BISECT = 80  # bisection steps at most: (hi - lo) / 2^80 is far below float resolution; each loop stops sooner,
+# when the midpoint is an end (the float interval cannot shrink: what the remaining steps would return)
 
 
 def involute(rb: float, t: float, centre: float, base_half: float, side: int) -> tuple[float, float]:
@@ -136,6 +137,8 @@ def _bisect_max(fits, hi: float) -> float:
         return hi
     for _ in range(_BISECT):
         mid = (lo + hi) / 2
+        if mid in (lo, hi):
+            break
         if fits(mid):
             lo = mid
         else:
@@ -180,6 +183,8 @@ def _touch(rb: float, lo: float, hi: float, base_half: float, rho: float, reach:
         return None
     for _ in range(_BISECT):
         mid = (lo + hi) / 2
+        if mid in (lo, hi):
+            break
         if over(mid) < 0:
             lo = mid
         else:

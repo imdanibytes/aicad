@@ -111,7 +111,7 @@ gb.sun_pose(crank), gb.planet_poses(crank), gb.ring_pose(), gb.carrier_pose(cran
 gb.sun_planet, gb.planet_ring       # Meshes
 ```
 
-**`options()`** enumerates suns from 9 teeth upward, every ring within the ratio tolerance (default ±5%), and modules from 1.0 to 2.0 in 0.25mm steps. It filters on these conditions:
+**`options()`** enumerates suns from 9 teeth upward (to 40 without `fits_in`), every ring within the ratio tolerance (default ±5%), and modules from 1.0 to 2.0 in 0.25mm steps. It filters on these conditions:
 - coaxial;
 - assembly: (z_s + z_r) mod N = 0;
 - neighbour, using the shifted planet tip;
@@ -120,7 +120,7 @@ gb.sun_planet, gb.planet_ring       # Meshes
 - the envelope;
 - contact ratio.
 
-It ranks the survivors by ratio error, then size, then contact ratio, then top land. Each option carries its numbers; `options(..., explain=True)` also lists the rejected sets near the target, each with its reason.
+It ranks the survivors by ratio error, then module (larger first), then rim (smaller first), then contact ratio, then top land. Each option carries its numbers; `options(..., explain=True)` also lists the rejected sets near the target, each with its reason.
 
 **`Planetary(sun=, planet=, ring=, ...)`** validates explicit counts. It repairs a small fault and says what it changed, for example "ring 41 → 42 so ring = sun + 2·planet". Anything it can't repair is refused, with the nearest valid options listed.
 

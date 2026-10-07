@@ -39,7 +39,7 @@ from aicad.profile import active_profile
 MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better
 REPAIR = 2  # teeth: a ring or sun this near a valid set is repaired, and the repair said
 SUN_FIRST = 9  # options() tries suns from here up
-SUN_LAST = 60  # ... to here without fits_in
+SUN_LAST = 40  # ... to here without fits_in (a refusal's nearest sets reach past it, round the given sun)
 RING_ADDENDUM_FLOOR = 0.6  # FreeCAD's internal addendum; below it the contact ratio falls under 1.2 (Task 4 review)
 RING_ADDENDUM_MARGIN = 0.005  # modules the cut ring tip keeps beyond the interference point (the spline is ~0.002m)
 NEAREST = 3  # sets a refusal names
@@ -352,8 +352,11 @@ class Planetary:
         return None
 
     def _rank(self) -> tuple:
+        """Ratio error, then module (larger first: bigger teeth print better), then rim (smaller first: without
+        fits_in the largest set would otherwise win on contact ratio), then the smaller contact ratio and the
+        smallest top land (larger first)."""
         error = 0.0 if self.target is None else abs(self.ratio - self.target) / self.target
-        return (round(error, 9), -self.module.value,
+        return (round(error, 9), -self.module.value, round(self.rim_d.value, 6),
                 -min(self.sun_planet.contact_ratio, self.planet_ring.contact_ratio),
                 -min(v for _, v in self._top_lands()))
 
@@ -361,10 +364,12 @@ class Planetary:
     def options(cls, ratio, planets, fits_in=None, *, ring_wall=2.4 * mm, ratio_tol=0.05, modules=MODULES,
                 pressure_angle=20 * deg, backlash=None, min_top_land=None, explain=False) -> Options:
         """The valid tooth sets for `ratio` (within `ratio_tol`, a share) with `planets` planets, each module in
-        `modules`, the rim (`rim_d`) inside `fits_in` when given; ranked by ratio error, then module (larger
-        first), then the smaller contact ratio (larger first), then the smallest top land (larger first). Each
-        explains itself (`summary`); `explain=True` also fills `rejected`. None valid is `bad-gear`, naming the
-        nearest failures. `min_top_land` None is the active profile's nozzle (one extrusion width, typical)."""
+        `modules`, suns from 9 teeth (to 40 without `fits_in`), the rim (`rim_d`) inside `fits_in` when given;
+        ranked by ratio error, then module (larger first), then rim (smaller first), then the smaller contact
+        ratio (larger first), then the smallest top land (larger first). Each explains itself (`summary`);
+        `explain=True` also fills `rejected`. None valid is `bad-gear`, naming the nearest failures. `min_top_land`
+        None is the active profile's nozzle (one extrusion width, typical); the backlash None is the project's
+        `[fits] gear_backlash`, as the specs read it."""
         source = caller_source()
         if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio)
                 and ratio > 2):
@@ -398,10 +403,21 @@ class Planetary:
                             f"floor for printed teeth; set a smaller [fdm] nozzle in project.toml to go lower",
                             source=source)
         GearSpec(20, modules[0], pressure_angle, backlash=backlash)  # the pressure angle and backlash, refused here
+        good, rejected, smallest = cls._search(ratio, planets, fits_in, ring_wall, ratio_tol, modules, pressure_angle,
+                                               backlash, min_top_land, from_profile, SUN_LAST)
+        if not good:
+            raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest), source=source)
+        return Options(good, rejected if explain else ())
+
+    @classmethod
+    def _search(cls, ratio, planets, fits_in, ring_wall, ratio_tol, modules, pressure_angle, backlash, min_top_land,
+                from_profile, sun_last) -> tuple[list, list, tuple | None]:
+        """(the valid sets ranked, the rejected sorted by ratio error, the smallest bound when even the first sun
+        is too wide) for arguments `options()` has checked; suns to `sun_last` without `fits_in`."""
         lo, hi = ratio * (1 - ratio_tol), ratio * (1 + ratio_tol)
         good, rejected, smallest = [], [], None
         for m in modules:
-            for zs in range(SUN_FIRST, SUN_LAST + 1 if fits_in is None else 10 ** 6):
+            for zs in range(SUN_FIRST, sun_last + 1 if fits_in is None else 10 ** 6):
                 first = math.ceil(zs * (lo - 1) - 1e-9)
                 bound = (first + 2.5) * m.value + 2 * ring_wall.value
                 if fits_in is not None and bound > fits_in.value:
@@ -418,10 +434,8 @@ class Planetary:
                         zp = (zr - zs) // 2 if (zr - zs) % 2 == 0 else None
                         rejected.append(Rejected(zs, zp, zr, m, r, reason))
         rejected.sort(key=lambda j: (round(abs(j.ratio - ratio) / ratio, 9), j.module.value))
-        if not good:
-            raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest), source=source)
         good.sort(key=cls._rank)
-        return Options(good, rejected if explain else ())
+        return good, rejected, smallest
 
     @classmethod
     def _try(cls, zs, zr, m, planets, pressure_angle, backlash, ring_wall, target, fits_in, min_land,
@@ -457,10 +471,10 @@ def _nearest(given: tuple[int, int, int], module, planets, pressure_angle, backl
     imply, nearest the given counts first (|d sun| + |d planet|, then |d ring|, then the ratio error)."""
     sun, planet, ring = given
     target = 1 + (sun + 2 * planet) / sun
-    try:
-        found = Planetary.options(target, planets, modules=(module,), ratio_tol=0.1, pressure_angle=pressure_angle,
-                                  backlash=backlash, ring_wall=ring_wall)
-    except GearError:
+    nozzle = active_profile().nozzle  # options()' own floor: one extrusion width
+    found, _, _ = Planetary._search(target, planets, None, ring_wall, 0.1, (module,), pressure_angle, backlash, nozzle,
+                                    True, max(SUN_LAST, sun + 2 * REPAIR))
+    if not found:
         return f"none within 10% at module {module}"
     found = sorted(found, key=lambda gb: (abs(gb.sun.teeth - sun) + abs(gb.planet.teeth - planet),
                                           abs(gb.ring.teeth - ring), abs(gb.ratio - target)))

@@ -19,7 +19,8 @@ def test_options_for_the_probe_brief_are_ranked_valid_sets():
     with using(Profile(process="fdm")):
         opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)
         got = [(g.sun.teeth, g.planet.teeth, g.ring.teeth, g.module.value) for g in opts]
-        assert got == [(15, 18, 51, 1.0), (14, 19, 52, 1.0), (14, 16, 46, 1.0)]
+        # 14/16/46 and 14/19/52 are equally far from 4.5 (-4.8%, +4.8%): the smaller rim ranks first (final fix I2)
+        assert got == [(15, 18, 51, 1.0), (14, 16, 46, 1.0), (14, 19, 52, 1.0)]
         for gb in opts:
             assert abs(gb.ratio - 4.5) / 4.5 <= 0.05 and gb.rim_d <= 60 * mm
             assert all(c.ok for c in gb.checks()), [c.label for c in gb.checks() if not c.ok]
@@ -206,3 +207,23 @@ def test_every_planet_meshes_the_sun_and_the_ring_at_any_crank(train, k):
     for i in range(3):
         assert distance(train, f"sun{k}", f"planets{k}[{i}]") == pytest.approx(gap, abs=0.02)
         assert distance(train, f"planets{k}[{i}]", "ring") == pytest.approx(gap, abs=0.02)
+
+
+def test_options_without_fits_in_rank_a_small_set_first():
+    """G1 final fix I2: after the ratio error and the module, the smaller rim ranks first, so without fits_in [0] is
+    the 12/15/42 class of set, not the largest that keeps the ratio (sun 60, rim 430mm before the fix); and the
+    suns stop at SUN_LAST, 40 teeth (T5a: the search took 3.2s to 60)."""
+    opts = mech.Planetary.options(ratio=4.5, planets=3)
+    best = opts[0]
+    assert (best.sun.teeth, best.planet.teeth, best.ring.teeth) == (12, 15, 42), best.summary
+    assert best.rim_d < 100 * mm and best.ratio == 4.5
+    assert max(gb.sun.teeth for gb in opts) <= planetary.SUN_LAST == 40
+    exact = [gb for gb in opts if gb.ratio == 4.5 and gb.module == best.module]
+    assert [gb.rim_d.value for gb in exact] == sorted(gb.rim_d.value for gb in exact)
+
+
+def test_a_refusals_nearest_sets_reach_past_the_sun_cap():
+    """_nearest searches round the given sun, past SUN_LAST: a 50-tooth sun's refusal names sets of about 50."""
+    with pytest.raises(mech.GearError) as exc:
+        mech.Planetary(sun=50, planet=20, ring=95, module=1 * mm, planets=3)
+    assert "nearest valid: sun 49, planet 20 ×3, ring 89" in exc.value.message

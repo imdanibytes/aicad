@@ -28,6 +28,7 @@ propagate instead of becoming `user-code-error`.
 
 This is the orchestration layer, so unlike `aicad.core` it may import the
 kernel. It is `aicad._build` so that `aicad.build` is only the function."""
+import ast
 import os
 import re
 import sysconfig
@@ -35,6 +36,7 @@ import tokenize
 import traceback
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
+from pathlib import Path
 
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError, Ref
@@ -291,10 +293,11 @@ def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     `bad-skill` warning for each skill that does not load (M2d). And
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
-    (M2e Task 4)."""
+    (M2e Task 4), and the `gears-available` hint (G1 Task 7)."""
     result.cards = card_entries(_followed(part))
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
+        result.diagnostics += _gear_hints(result.tree)
     codes = [d.code for d in result.diagnostics]
     result.guides, problems = pointers(result.tree)
     found, skill_problems = _skills.pointers(result.tree, codes)
@@ -408,6 +411,55 @@ def _card_available(module_name: str, tree: dict, followed: set, segments) -> li
             source=source,
         )))
     return out
+
+
+# --- the gears-available hint (G1 Task 7) ---------------------------------------------------------
+
+GEAR_WORDS = ("gear", "gears", "gearbox", "planetary")
+
+
+def _gear_hints(tree: dict | None) -> list[Diagnostic]:
+    """The `gears-available` hint (G1): an info at the first place the
+    user's part files (`_source_files`) name a gear word in prose, when none
+    of them imports aicad.kits.mech. Never breaks a build."""
+    from aicad.profile import find_root
+
+    if tree is None:
+        return []
+    try:
+        files = _source_files(tree)
+        if any(_uses_mech(f) for f in files):
+            return []
+        found = _first_keyword(list(GEAR_WORDS), [s for f in files for s in _text_segments(f)])
+    except Exception:  # builtin-ok: the hint is advice, never a fault of the build
+        return []
+    if found is None:
+        return []
+    file, line, named = found
+    source = f"{file}:{line}"
+    return [Diagnostic(INFO, "gears-available", tree["path"],
+                       f"{display_source(source, find_root(file))} names {named}: aicad has involute gears (aicad help "
+                       "gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
+                       "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes and mech.turns prove they mesh "
+                       "and turn", source=source)]
+
+
+def _uses_mech(file: str) -> bool:
+    """Whether `file` imports aicad.kits.mech (`import aicad.kits.mech`, `from aicad.kits.mech import ...`, `from
+    aicad.kits import mech`); False when it does not parse."""
+    try:
+        module = ast.parse(Path(file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError, ValueError):
+        return False
+    for node in ast.walk(module):
+        if isinstance(node, ast.Import) and any(a.name == "aicad.kits.mech" or a.name.startswith("aicad.kits.mech.")
+                                                for a in node.names):
+            return True
+        if isinstance(node, ast.ImportFrom) and node.module and (
+                node.module == "aicad.kits.mech" or node.module.startswith("aicad.kits.mech.")
+                or (node.module == "aicad.kits" and any(a.name == "mech" for a in node.names))):
+            return True
+    return False
 
 
 def _tree_nodes(node: dict):

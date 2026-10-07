@@ -25,6 +25,10 @@ guide" is the M2c fdm-enclosures guide, whose rules these replace.
 | snap root fillet | half the beam's thickness or more, typical | research §7 |
 | snap strain allowed | PLA about 0.5 to 0.8%, nylon 3 to 4.5%, typical (single source; sources disagree) | research §7 |
 | strength from walls | 4 to 6 perimeters before more infill, typical | research §7 |
+| gear module for a 0.4mm nozzle | 1.5 to 2mm; 1mm the floor for a well-calibrated printer | https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips |
+| gear backlash | 0.1 to 0.2mm per gear, 0.2 to 0.4mm per mesh | https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips |
+| gear root fillet | 0.3 to 0.5 times the module | https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips (Sovol) |
+| gear top land | at least the nozzle's width, 0.4mm, typical | aicad's rule (one extrusion width) |
 
 Sources:
 - https://www.printables.com/model/567068-wall-hook-strong-print-orientation
@@ -32,3 +36,4 @@ Sources:
 - https://3dbite.com/print-orientation-for-strength-parts-that-dont-snap/
 - https://www.core77.com/posts/65318/how-to-design-snap-fit-components
 - https://www.sovol3d.com/blogs/news/3d-printed-snap-fit-joints-how-to-design-clips-that-work
+- https://www.sovol3d.com/blogs/news/3d-printing-gears-that-actually-work-backlash-orientation-and-material-tips

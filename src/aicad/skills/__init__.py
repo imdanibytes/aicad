@@ -55,7 +55,8 @@ build's diagnostic codes): a skill matches when `always`; or a node of kind
 `"part"` has an effective process in `processes` (when not empty) and an
 effective material in `materials` (when not empty), at least one of the
 two given (an assembly's own never matches); or an assembly's `kit_calls`
-names a kit in `kits` (`wood` of `wood.finger_joint`); or a port's
+names a kit in `kits` (`wood` of `wood.finger_joint`), or a feature's
+`kit` does (`mech` of an `Extrude` of `mech.gear_sketch`, G1); or a port's
 hardware, by its kind (the tree's `hardware_kind`, so a custom `Bolt(...)`
 is a `bolt`; else the catalog's, `connector` for `USB_C`) or its name, is in
 `hardware`; or `tools` and the tree has a tool; or `loads` and a port has a
@@ -74,7 +75,7 @@ while a bookshelf modelled as one pine Part still does). M2e Task 4 adds
 `follows` (a node's `follows()` of a spec card, the tree's `follows`:
 `follows vesa MIS-D 100 on bracket`); and `lints` may also name the hint
 `card-available` (`HINTS`), which is no lint but a diagnostic code all the
-same.
+same; G1 adds the hint `gears-available`.
 
 Pure Python: never imports OCP or `aicad.kernel` (the meta-test checks)."""
 import os
@@ -165,7 +166,7 @@ class Match:
 MATCH_KEYS = tuple(f.name for f in fields(Match))
 _BOOLS = ("always", "tools", "loads", "approach_tools", "wall_loads", "follows")
 # The diagnostic codes `lints` may name beyond the registered lints: build hints that are no lint (M2e)
-HINTS = ("card-available",)
+HINTS = ("card-available", "gears-available")
 _INTS = ("min_parts",)
 
 
@@ -717,6 +718,9 @@ def _facts(tree, codes) -> _Facts:
             name = call.get("call")
             if isinstance(name, str) and "." in name:
                 kits.append(name.split(".", 1)[0])
+        for feature in _list_of_dicts(node.get("features")):  # G1 Task 7: a kit's sketch (mech.gear_sketch)
+            if isinstance(feature.get("kit"), str):
+                kits.append(feature["kit"])
         node_ports = _list_of_dicts(node.get("ports"))
         loaded = any(port.get("load") is not None for port in node_ports)
         for port in node_ports:

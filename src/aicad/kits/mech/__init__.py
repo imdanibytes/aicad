@@ -50,12 +50,26 @@ evaluated gears rigidly through one mesh period and fails where two touch
     yield mech.meshes(self.planets, self.ring, gb.planet_ring)
     yield mech.turns(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
 
+Ready-made parts (§2.5) for a plain gear: `SpurGear(spec, width, bore=None)`
+(a bore: a diameter, or `Sketch.d_shape(...)` for a D-shaft) and
+`RingGear(spec, width, rim_d)`, with ports `bottom`, `top` and `axis`:
+
+    self.sun = mech.SpurGear(gb.sun, 6 * mm, bore=5 * mm).at(gb.sun_pose(self.crank))
+    self.ring = mech.RingGear(gb.ring, 6 * mm, gb.rim_d).at(gb.ring_pose())
+
+`aicad help gears` (`gears_text()`, the MCP resource
+`aicad://reference/gears`) is the kit's reference; examples/gearbox the
+whole planetary gearbox.
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech.checks import meshes, turns
+from aicad.kits.mech.help import gears_text
 from aicad.kits.mech.mesh import Mesh, planar_motion
+from aicad.kits.mech.parts import RingGear, SpurGear
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 
-__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "check_of", "flank_start",
-           "gear_sketch", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]
+__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "RingGear", "SpurGear",
+           "check_of", "flank_start", "gear_sketch", "gears_text", "inv", "inv_inverse", "meshes", "planar_motion",
+           "ring_sketch", "turns"]

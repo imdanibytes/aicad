@@ -55,7 +55,8 @@ stdout carries only the protocol.
 The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
-help lints` (`aicad.lints`, M2d); all are `text/plain`. The skills (M2d,
+help lints` (`aicad.lints`, M2d) and `aicad://reference/gears` that of
+`aicad help gears` (`aicad.kits.mech.gears_text`, G1); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -105,6 +106,7 @@ from aicad.guides import GuideError, UnknownGuideError, guide_text, index_text
 from aicad.skills import SkillError, UnknownSkillError, example_text, resource_text, skill_text
 from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
+from aicad.kits.mech import gears_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -671,6 +673,7 @@ TOOLS = ("build", "test", "inspect", "measure", "query", "render", "export", "ca
 FEATURES_URI = "aicad://reference/features"  # `aicad help features`, as a resource (spec §6)
 FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
+GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -792,6 +795,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(LINTS_URI, name="lints", mime_type="text/plain",
                     description="every lint: its level, the processes it runs for, what it measures and its fix "
                                 "(the text of aicad help lints)")(lints_text)
+    server.resource(GEARS_URI, name="gears", mime_type="text/plain",
+                    description="the gear kit (aicad.kits.mech): the layers, conventions, checks and fixes (the text "
+                                "of aicad help gears)")(gears_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

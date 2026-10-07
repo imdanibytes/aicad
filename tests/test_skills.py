@@ -58,7 +58,8 @@ MATCHES = {
     # M2d Task 9
     "designing-for-fdm": skills.Match(processes=("fdm",)),
     "machining-parts": skills.Match(processes=("cnc",)),
-    "working-to-a-standard": skills.Match(follows=True, lints=("card-available",)),  # M2e Task 4
+    # M2e Task 4; G1 Task 7: gears (kit mech, the gears-available hint)
+    "working-to-a-standard": skills.Match(follows=True, kits=("mech",), lints=("card-available", "gears-available")),
 }
 
 # a number with a unit: 6mm, 0.25 mm, 45deg, 30%, 10kg, 55 to 60°C, 25µm, 1/4 in

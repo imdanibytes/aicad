@@ -449,7 +449,9 @@ def cmd_help(args) -> int:
     from aicad.lints import lints_text
     from aicad.reference import features_text, frames_text
 
-    texts = {"features": features_text, "frames": frames_text, "lints": lints_text}
+    from aicad.kits.mech import gears_text
+
+    texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text}
     print(texts[args.topic]())
     return 0
 
@@ -644,8 +646,8 @@ def parser() -> argparse.ArgumentParser:
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
-              "lint, what it measures and its fix", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints"))
+              "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

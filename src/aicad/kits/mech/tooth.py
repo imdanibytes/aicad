@@ -21,7 +21,12 @@ the base circle), `flank_k_cw`, `tip_k`, `flank_k_ccw`, `radial_k_ccw`,
 `fillet_k_ccw`. Per space k of `ring_sketch`: `tip_k` (the ring tooth's tip
 on the space's clockwise side), `radial_k_cw` (only when the tip is inside
 the base circle), `flank_k_cw`, `fillet_k_cw`, `root_k` (the space's floor),
-`fillet_k_ccw`, `flank_k_ccw`, `radial_k_ccw`."""
+`fillet_k_ccw`, `flank_k_ccw`, `radial_k_ccw`.
+
+Both sketches carry `kit="mech"` (`Sketch.kit`): the tree records it on the
+feature that uses them, and a build that draws gears is routed to the
+working-to-a-standard skill (G1 Task 7)."""
+import dataclasses
 import functools
 import math
 
@@ -345,7 +350,7 @@ def gear_sketch(spec: GearSpec) -> Sketch:
             path = path.line_to(_q(end), key=f"radial_{k}_ccw")
         if centre is not None:
             path = path.arc_to(_q(foot), center=_q(centre), ccw=False, key=f"fillet_{k}_ccw")
-    return path.close()
+    return dataclasses.replace(path.close(), kit="mech")  # the tree records it, skill matching reads it
 
 
 # --- the ring ----------------------------------------------------------------------------------------------------
@@ -392,4 +397,4 @@ def ring_sketch(spec: GearSpec) -> Sketch:
                                    end_tangent=(-u0[0], -u0[1]), key=f"flank_{k}_ccw")
         if radial:
             path = path.line_to(_q(_polar(ri, phi + eta)), key=f"radial_{k}_ccw")
-    return path.close()
+    return dataclasses.replace(path.close(), kit="mech")  # the tree records it, skill matching reads it

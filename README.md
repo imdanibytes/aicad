@@ -60,7 +60,7 @@ FAILED — 1 failed check, 1 check passed, 2 warnings
 
 ## An assembly
 
-A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`.
+A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`. `.at()` also takes one `Pose(u, v, n, turn)`: `Peg().at(Pose(20*mm, 5*mm, turn=90*deg))`; `turn=` turns a child about +z (`.at(x, y, z, turn=)`), which is how a gear is phased.
 
 ```toml project.toml
 [project]
@@ -131,6 +131,7 @@ Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_example
 - [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`). Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
+- [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
 
 Each skill's example builds a piece of its own, none of them one of these (`aicad skill NAME --example`): a printed wall hook (`designing-an-object`), a pine drawer (`making-joints`), a headphone hanger (`mounting-and-bracing`), a flange block for a 608 bearing (`fitting-parts`), a sensor box with a USB-C socket (`housing-electronics`), a phone stand printed on its side (`designing-for-fdm`), an aluminium adapter plate (`machining-parts`) and a plate for a NEMA 17 stepper (`working-to-a-standard`). [renders](docs/images/m2d/skills/)
 
@@ -337,6 +338,61 @@ __main_part__ = Foot
 ```
 
 For a bin of several cells, build the body that joins the feet first (a loft that touches nothing yet is refused, `invalid-solid`), then one loft per cell, its sections `.on(self.levels[i], offset=(x, y))`, each assigned to `self` in a loop (`setattr(self, f"foot_{k}", Loft(...))`); a `Loft` takes no `.at_each()`, though a part holding one does. `aicad measure parts/foot.py "foot.foot.start"` gives the bottom's area, 1266.81mm², a 35.6mm square with 0.8mm corners. [iso](docs/images/m2c/foot-iso.png) The `gridfinity` spec card has these sections with their sources (`gridfinity.bin(2, 1, 3).foot_profile()`, and `lip_profile()` and a baseplate's `socket_profile()`), and a bin that follows it has its outline, feet and height checked (`aicad card gridfinity`).
+
+## Gears
+
+An agent never draws a tooth by hand. It starts at the top, `mech.Planetary.options(ratio=, planets=, fits_in=)` (`from aicad.kits import mech`), which picks tooth counts that mesh, fit and assemble, ranked and explained. The kit returns the gears' specs and their poses for any turn of the carrier (`crank`); the agent designs the carrier, the hubs and the bores itself, as ordinary parts. `mech.SpurGear` and `mech.RingGear` are ready-made gears, and `mech.gear_sketch` and `mech.ring_sketch` the outlines for a gear of your own. This is [examples/gearbox/](examples/gearbox/):
+
+```toml project.toml
+[project]
+process = "fdm"
+material = "petg"
+```
+
+```python
+"""A planetary gearbox printed in PETG: the sun turns on a 5mm D-shaft, the ring is held, and the carrier turns
+4.4 times slower. mech.Planetary.options picks the tooth counts (aicad help gears), and every gear sits at its pose
+for the crank, so `aicad build parts/gearbox.py -o crank=3deg` turns the whole train."""
+from aicad import Angle, Assembly, Extrude, Part, Sketch, deg, fit, mm, no_interference
+from aicad.kits import mech
+
+GB = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)[0]  # sun 15, planets 18, ring 51, module 1mm
+WIDTH = 6 * mm
+PIN = 3 * mm
+
+
+class Carrier(Part):
+    """A plate under the gears, a pin up through each planet, and a hole for the sun's shaft."""
+
+    def build(self):
+        self.plate = Extrude(Sketch.circle(GB.centre_distance + 5 * mm), 3 * mm)
+        self.shaft_hole = Extrude(Sketch.circle(4 * mm).on(self.plate.end), cut=True)
+        pins = [(p.u, p.v) for p in GB.planet_poses(0 * deg)]
+        self.pins = Extrude(Sketch.circle(PIN / 2).on(self.plate.end).at_each(pins), WIDTH + 0.5 * mm)
+
+
+class Gearbox(Assembly):
+    crank: Angle = 0 * deg  # the carrier's turn: every pose follows it
+
+    def build(self):
+        shaft = Sketch.d_shape(fit(5 * mm, "clearance"), 4.5 * mm)
+        self.sun = mech.SpurGear(GB.sun, WIDTH, bore=shaft).at(GB.sun_pose(self.crank))
+        self.planets = mech.SpurGear(GB.planet, WIDTH, bore=fit(PIN, "clearance")).at_each(GB.planet_poses(self.crank))
+        self.ring = mech.RingGear(GB.ring, WIDTH, GB.rim_d).at(GB.ring_pose())
+        self.carrier = Carrier().at(GB.carrier_pose(self.crank, n=-3.5 * mm))
+
+    def checks(self):
+        yield from GB.checks()
+        yield mech.meshes(self.sun, self.planets, GB.sun_planet)
+        yield mech.meshes(self.planets, self.ring, GB.planet_ring)
+        yield mech.turns(self, GB, sun=self.sun, planets=self.planets, ring=self.ring)
+        yield no_interference(self.carrier, self.planets)
+
+
+__main_part__ = Gearbox
+```
+
+Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: undercut, top land, contact ratio and the planetary conditions. `mech.meshes` measures each meshing pair's gap against the mesh's flank gap (`gear-mesh-gap`: a gear misplaced or misphased). `mech.turns` moves the built gears rigidly through one mesh period and fails where two touch (`gear-interference`, naming the crank and the pair). Backlash is one project setting, `[fits] gear_backlash` (0.1mm per gear by default, each tooth's thinning); raise it if printed gears bind. `aicad help gears` has the rest. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
 
 <!-- features:start -->
 ## Features

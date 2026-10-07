@@ -1,5 +1,6 @@
 """The examples and the README in M2 spellings (M2c Task 6): `examples/` holds
-the wall bracket, the enclosure, the bookshelf and the revolved knob, and
+the wall bracket, the enclosure, the bookshelf, the revolved knob and (G1
+Task 7) the planetary gearbox, and
 none of them, nor any building block of the README or of a guide, reports a
 `deprecated` diagnostic (M2c success criterion 2). Every project is copied to
 `tmp_path` first, so no build cache lands in the repo. The 1d examples are
@@ -27,7 +28,7 @@ REPO = Path(__file__).parent.parent
 EXAMPLES = REPO / "examples"
 README = REPO / "README.md"
 QUIET = REPO / "tools" / "quiet.py"
-PROJECTS = ["enclosure", "bookshelf", "knob"]
+PROJECTS = ["enclosure", "bookshelf", "knob", "gearbox"]
 IGNORE = shutil.ignore_patterns("out", ".aicad", "__pycache__")
 
 
@@ -70,11 +71,11 @@ def _readme() -> str:
 # --- what examples/ holds ---------------------------------------------------------------------------
 
 
-def test_the_examples_are_exactly_the_four():
+def test_the_examples_are_exactly_these():
     tracked = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "examples"], cwd=REPO,
                              capture_output=True, text=True, check=True)  # what a commit would hold
     tops = {Path(p).parts[1] for p in tracked.stdout.split()}
-    assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob"}
+    assert tops == {"wall_bracket.py", "enclosure", "bookshelf", "knob", "gearbox"}  # G1 Task 7: the gearbox
     for name in PROJECTS:
         assert (EXAMPLES / name / "project.toml").is_file() and (EXAMPLES / name / ".gitignore").is_file()
         assert (EXAMPLES / name / ".gitignore").read_text() == "out/\n.aicad/\n"

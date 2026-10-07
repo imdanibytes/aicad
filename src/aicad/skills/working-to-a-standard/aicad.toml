@@ -1,7 +1,10 @@
 # Listed when a part follows a spec card (follows()), or a part file names a
-# card's standard without following it (the card-available hint, M2e). For a
-# standard with no card, designing-for-fdm, machining-parts and
-# designing-an-object point here; read it by name.
+# card's standard without following it (the card-available hint, M2e); when a
+# part draws gears with aicad.kits.mech, or a part file names gears without it
+# (the gears-available hint, G1). For a standard with no card,
+# designing-for-fdm, machining-parts and designing-an-object point here; read
+# it by name.
 [match]
 follows = true
-lints = ["card-available"]
+kits = ["mech"]
+lints = ["card-available", "gears-available"]

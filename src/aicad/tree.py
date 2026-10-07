@@ -125,15 +125,18 @@ def feature_args(feature: Feature) -> dict:
     its `angle`; a `Loft`'s `sections` (the count) and its effective `ruled`
     (a two-section loft is always built ruled, so it reads true); a `Split`'s
     plane `at` and a `Draft`'s `angle` and `neutral` (paths). Angles and
-    lengths are quantities; `{}` for any other feature."""
+    lengths are quantities; `{}` for any other feature. An `Extrude` or
+    `Revolve` whose sketch a kit drew (`Sketch.kit`: `mech.gear_sketch`,
+    G1) also has its `kit` (`"mech"`), which skill matching reads."""
     if isinstance(feature, Extrude):
-        return {"taper": _q(feature.taper, "deg")} if feature.taper else {}
+        out = {"taper": _q(feature.taper, "deg")} if feature.taper else {}
+        return _with_kit(out, feature.sketch)
     if isinstance(feature, Revolve):
         out = {"axis": feature.axis}
         if feature.offset:
             out["offset"] = _q(feature.offset)
         out["angle"] = _q(feature.angle, "deg")
-        return out
+        return _with_kit(out, feature.sketch)
     if isinstance(feature, Loft):
         return {"sections": len(feature.sections), "ruled": feature.ruled or len(feature.sections) == 2}
     if isinstance(feature, Split):
@@ -141,6 +144,14 @@ def feature_args(feature: Feature) -> dict:
     if isinstance(feature, Draft):
         return {"angle": _q(feature.angle, "deg"), "neutral": str(feature.neutral)}
     return {}
+
+
+def _with_kit(out: dict, sketch) -> dict:
+    """`out` with the sketch's `kit` (G1), when a kit drew it."""
+    kit = getattr(sketch, "kit", None)
+    if kit is not None:
+        out["kit"] = kit
+    return out
 
 
 def cut_record(cut: Cut, removed: dict | None = None) -> dict:

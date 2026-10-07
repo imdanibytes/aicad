@@ -81,6 +81,15 @@ Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
 
 More in `resources/sounds-like.md`.
 
+## Gears
+
+- **Start from the solver**, never from involute maths: `mech.Planetary.options(ratio=, planets=, fits_in=)` for a gearbox, `mech.GearSpec` for one gear (`aicad help gears`).
+- **Module** 1.5mm suits a 0.4mm nozzle; 1mm is the floor (`resources/numbers.md`). Every top land at least one extrusion width.
+- **Backlash** is `[fits] gear_backlash`, each tooth's thinning (0.1mm on FDM); raise it toward 0.2mm if printed gears bind.
+- **Print flat**, the gear's face on the bed (its axis along Z).
+- **Shafts** go in a D-shaft bore (`Sketch.d_shape` with `fit()`), not a round press fit, for torque.
+- **Planets slide in axially:** a ring traps its planets radially, so leave the ring open on one side.
+
 ## Known limits
 
 - No bridge-length rule and no per-part print direction yet (M3a): see Steps 2 and 3.

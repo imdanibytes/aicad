@@ -12,3 +12,4 @@ What a user says about a part made to a standard, and what it points to.
 | "the motor won't bolt on", "the motor doesn't sit flat" | the `nema_motor` card: the motor face's screw square and pilot, and the pilot's recess |
 | "it clips on a DIN rail" | EN 60715's 35mm rail |
 | "it's a standard size" | find which standard, name it, and take every value from it |
+| "a 4:1 gearbox", "planetary", "sun and planets" | mech.Planetary.options(ratio=4, planets=3, fits_in=...) |

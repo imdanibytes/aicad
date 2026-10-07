@@ -110,9 +110,12 @@ STOPPING = frozenset({
 # `aicad.guides`, M2c); and `bad-skill` (a skill folder or directory that
 # could not be read, which the build skipped: `aicad.skills`, M2d); and the
 # info `card-available` (a part file names a spec card's keyword and the build
-# follows no spec of that card: `aicad._build`, M2e).
+# follows no spec of that card: `aicad._build`, M2e); and the info
+# `gears-available` (a part file names a gear word, gear, gears, gearbox or
+# planetary, in prose and none of the build's part files imports
+# aicad.kits.mech: it points to `aicad help gears`; `aicad._build`, G1).
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
-                      "bad-skill", "card-available"})
+                      "bad-skill", "card-available", "gears-available"})
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

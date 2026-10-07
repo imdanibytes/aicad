@@ -228,3 +228,53 @@ def test_planar_motion_takes_one_pose_to_another():
     u, v = p0.u.value, p0.v.value
     assert (c * u - s * v + du, s * u + c * v + dv) == pytest.approx((p1.u.value, p1.v.value))
     assert (p0.turn.value + turn) % 360 == pytest.approx(p1.turn.value % 360)
+
+
+@pytest.mark.parametrize("a, b, gear_fix, mate_fix", [
+    (mech.GearSpec(12, 1 * mm, shift=0.24), mech.GearSpec(100, 1 * mm), "shift >= 0.25 on 12T",
+     "shift >= 0.02 on 100T"),
+    (mech.GearSpec(14, 1 * mm, shift=0.12), mech.GearSpec(80, 1 * mm, shift=-0.6), "shift >= 0.20 on 14T",
+     "shift >= -0.12 on 80T"),
+])
+def test_a_mates_tip_past_the_interference_point_fails_with_computed_shifts(a, b, gear_fix, mate_fix):
+    """An external mate's tip passing the small gear's interference point: no fillet helps. The fix names the least
+    shift on the small gear, and the least raise of the mate's (it lowers the contact's start: the centre distance
+    grows faster than the tip); each, applied, passes."""
+    c = _named(mech.Mesh(a, b), f"{a.label}'s involute reaches")
+    assert not c.ok and c.measured.value < 0 and "root_fillet" not in c.fix
+    assert gear_fix in c.fix and mate_fix in c.fix
+    up = float(gear_fix.split()[2])
+    down = float(mate_fix.split()[2])
+    assert _named(mech.Mesh(a.with_shift(up), b), f"{a.label}'s involute reaches").ok
+    assert _named(mech.Mesh(a, b.with_shift(down)), f"{a.label}'s involute reaches").ok
+    assert not _named(mech.Mesh(a.with_shift(up - 0.01), b), f"{a.label}'s involute reaches").ok
+
+
+def test_the_contact_ratio_is_clipped_at_the_interference_point():
+    """18/42 m1.5 unshifted: the ring's tip is inside the pinion's interference point, so contact starts there, not
+    at the ring's tip (2.096 unclipped)."""
+    a, b = mech.GearSpec(18, 1.5 * mm), mech.GearSpec(42, 1.5 * mm, internal=True)
+    m = mech.Mesh(a, b)
+    (_, rb1, ra1, _), (_, rb2, ra2, _) = a.radii(), b.radii()
+    aw, line = math.radians(m.working_pressure_angle.value), m.centre_distance.value
+    line *= math.sin(aw)
+    s1, s2 = math.sqrt(ra1 ** 2 - rb1 ** 2), math.sqrt(ra2 ** 2 - rb2 ** 2)
+    assert s2 < line and not _named(m, "involute interference").ok
+    assert contact(ra1, rb1, ra2, rb2, m.centre_distance.value, aw, 1.5, True) == pytest.approx(2.096, abs=1e-3)
+    assert m.contact_ratio == pytest.approx(s1 / (math.pi * 1.5 * math.cos(A20)))
+    assert m.contact_ratio == pytest.approx(1.808, abs=1e-3)
+
+
+def test_a_mate_shift_that_fails_the_mates_own_checks_is_not_proposed():
+    """120T m1 against a 120T addendum-1.24 mate: on FDM, the mate's top land fails before any shift clears the
+    flank start (0.9 already does), so only the fillet is proposed; with no process, 1.00 passes the mate's
+    checks and is proposed."""
+    from aicad.profile import Profile, using
+
+    gear, mate = mech.GearSpec(120, 1 * mm), mech.GearSpec(120, 1 * mm, addendum=1.24, dedendum=1.5)
+    with using(Profile(process="fdm")):
+        c = _named(mech.Mesh(gear, mate), "involute reaches")
+        assert not c.ok and c.fix.startswith("root_fillet <=") and "shift" not in c.fix
+        assert not all(x.ok for x in mate.with_shift(0.9).checks())
+    c = _named(mech.Mesh(gear, mate), "involute reaches")
+    assert "shift >= 1.00" in c.fix and all(x.ok for x in mate.with_shift(1.0).checks())

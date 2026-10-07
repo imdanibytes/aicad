@@ -25,8 +25,8 @@ working pressure angle, ratio, contact ratio, flank gap, where b goes so the
 teeth interlock, and the pair's checks:
 
     mesh = mech.Mesh(sun, planet)              # b may be a ring: an internal pair
-    self.sun = Gear(spec=sun).at(0 * mm, 0 * mm, turn=self.crank)
-    self.planet = Gear(spec=planet).at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
+    self.sun = Sun().at(0 * mm, 0 * mm, turn=self.crank)        # Sun, Planet: Parts of Extrude(gear_sketch(spec), w)
+    self.planet = Planet().at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
     yield from mesh.checks()                     # both gears' checks, then the pair's
 
 Pure Python: never imports OCP or `aicad.kernel`."""

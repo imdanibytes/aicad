@@ -36,7 +36,7 @@ class Mesh:
 
         mesh = mech.Mesh(sun, planet)
         mesh.centre_distance                      # Quantity, mm
-        self.b = SpurGear(planet).at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
+        self.b = Planet().at(mesh.pose_b(angle_a=self.crank, at=30 * deg))  # a Part extruding gear_sketch(planet)
         yield from mesh.checks()                  # both gears' checks, then the pair's
 
     A pair that cannot mesh is refused at its line (`bad-gear`), naming
@@ -105,12 +105,18 @@ class Mesh:
     def contact_ratio(self) -> float:
         """The teeth in contact on average: the line of action's working length over the base pitch, pi m cos a
         (external: s1 + s2 - a sin a_w; internal: s1 - s2 + a sin a_w; s = sqrt(r_a^2 - r_b^2), each gear's own
-        tip)."""
+        tip). A tip that passes a mate's interference point (where the line of action touches its base circle) is
+        clipped there: no involute takes contact past it (the ring tip and flank checks fail those pairs)."""
         (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
         alpha = math.radians(self.a.pressure_angle.value)
         s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
-        line = s1 - s2 + self._a * math.sin(self._aw) if self.internal else s1 + s2 - self._a * math.sin(self._aw)
-        return line / (math.pi * self.a.module.value * math.cos(alpha))
+        line = self._line()
+        # positions along the line of action from a's base tangency: contact runs from the mate's tip to a's
+        if self.internal:  # the ring's tip at s2 - line, a's tip at s1
+            length = s1 - max(s2 - line, 0.0)
+        else:  # b's tip at line - s2, a's tip at s1; b's base tangency at line
+            length = min(s1, line) - max(line - s2, 0.0)
+        return length / (math.pi * self.a.module.value * math.cos(alpha))
 
     @property
     def flank_gap(self) -> Quantity:
@@ -259,6 +265,18 @@ class Mesh:
         yield self._flank_check(label, self.a, self.b)
         yield self._flank_check(label, self.b, self.a)
 
+    def _flank_ok(self, gear: GearSpec) -> bool:
+        """`gear`'s involute reaches its mate's contact (`gear` is this pair's a or b); False for a mate's tip past
+        `gear`'s interference point or a fillet too big to draw."""
+        try:
+            start = flank_start(gear).value
+        except GearError:
+            return False
+        along, contact = self._contact(gear)
+        if along < 0:
+            return False
+        return start >= contact - _TOL if gear.internal else start <= contact + _TOL
+
     def _flank_check(self, label: str, gear: GearSpec, mate: GearSpec):
         what = f"{label}: {gear.label}'s involute reaches {mate.label}'s contact"
         try:
@@ -267,10 +285,9 @@ class Mesh:
             return check_of(what, False, fix=exc.message)
         along, contact = self._contact(gear)
         if along < 0:
-            return check_of(what, False, measured=round(start, 4) * mm,
-                            expected=f"{mate.label}'s tip inside {gear.label}'s interference point",
-                            fix=f"{mate.label}'s tip passes where the line of action touches {gear.label}'s base "
-                                f"circle: more shift on {gear.label}, or less on {mate.label}")
+            return check_of(what, False, measured=round(along, 4) * mm,
+                            expected=f">= 0mm ({mate.label}'s tip, along the line of action from where it touches "
+                                     f"{gear.label}'s base circle)", fix=self._interference_fix(gear, mate))
         if gear.internal:
             ok = start >= contact - _TOL
             expected = f">= {contact:.4f}mm (the deepest {mate.label}'s tip reaches in the ring)"
@@ -280,22 +297,46 @@ class Mesh:
         return check_of(what, ok, measured=round(start, 4) * mm, expected=expected,
                         fix=None if ok else self._flank_fix(gear, mate, contact))
 
-    def _flank_fix(self, gear: GearSpec, mate: GearSpec, contact: float) -> str:
-        """A smaller fillet on `gear` (the largest whose involute reaches the contact), or more shift on the mate
-        (the least, in steps of 0.01, that moves the contact onto the involute in force); measured, both."""
-        rho = math.floor(fillet_for_start(gear, contact) * 1000) / 1000
-        fix = f"root_fillet <= {rho:.3f}mm on {gear.label}"
-        start = flank_start(gear).value
+    def _shifted(self, gear: GearSpec, spec: GearSpec, sign: int) -> float | None:
+        """The least change of `spec`'s shift (one of this pair's gears), in steps of 0.01 up to 1.00 in the
+        direction `sign`, after which `gear`'s involute reaches its mate's contact; each shifted spec must pass its
+        own checks first, and the search stops at the first that does not (or that cannot be made or meshed). The
+        new shift, or None."""
+        first = gear is self.a
         for step in range(1, 101):
             try:
-                moved = mate.with_shift(mate.shift + step / 100)
-                pair = Mesh(*((gear, moved) if gear is self.a else (moved, gear)))
+                moved = spec.with_shift(spec.shift + sign * step / 100)
+                if not all(c.ok for c in moved.checks()):
+                    return None
+                pair = Mesh(moved, self.b) if spec is self.a else Mesh(self.a, moved)
             except GearError:
-                continue
-            along, reach = pair._contact(gear)
-            if along >= 0 and (start >= reach - _TOL if gear.internal else start <= reach + _TOL):
-                return f"{fix}, or more shift on {mate.label} (shift >= {moved.shift:.2f})"
-        return fix
+                return None
+            if pair._flank_ok(pair.a if first else pair.b):
+                return moved.shift
+        return None
+
+    def _flank_fix(self, gear: GearSpec, mate: GearSpec, contact: float) -> str:
+        """A smaller fillet on `gear` (the largest whose involute reaches the contact), or more shift on the mate
+        (the least that passes, its own checks passing too); each computed."""
+        rho = math.floor(fillet_for_start(gear, contact) * 1000) / 1000
+        fix = f"root_fillet <= {rho:.3f}mm on {gear.label}"
+        shift = self._shifted(gear, mate, +1)
+        return fix if shift is None else f"{fix}, or more shift on {mate.label} (shift >= {shift:.2f})"
+
+    def _interference_fix(self, gear: GearSpec, mate: GearSpec) -> str:
+        """The mate's tip passes `gear`'s interference point (no fillet helps): the least shift on `gear`, or the
+        most negative on the mate, that passes, their own checks passing too."""
+        options = []
+        up = self._shifted(gear, gear, +1)
+        if up is not None:
+            options.append(f"shift >= {up:.2f} on {gear.label}")
+        down = self._shifted(gear, mate, +1)
+        if down is not None:
+            options.append(f"shift >= {down:.2f} on {mate.label}")
+        head = f"{mate.label}'s tip passes where the line of action touches {gear.label}'s base circle"
+        if not options:
+            return f"{head}: no shift within 1.00 clears it; more teeth on {gear.label}, or fewer on {mate.label}"
+        return f"{head}: {' or '.join(options)}"
 
 
 def planar_motion(p0: Pose, p1: Pose) -> tuple[float, float, float]:

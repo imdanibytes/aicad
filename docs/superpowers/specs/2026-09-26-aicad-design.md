@@ -1241,7 +1241,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **M2d The AI-facing surface** | `docs/superpowers/specs/2026-10-01-aicad-m2d-ai-facing-surface-design.md`: cross-part booleans (`Cut`, `Tool`, `meeting`) and a transparent `aicad.kits.wood`; `load=` on ports with measurable lints; eight human-competency skills served over MCP and as a plugin; `aicad compare`; a friction sweep; a proof loop and a twelve-part re-run | closes the gaps M2c's practice re-run left: the structure and orientation an agent gets wrong with a correct language |
 | **M2e Spec cards** | `docs/superpowers/specs/2026-10-05-aicad-m2e-spec-cards-design.md`: cards of sourced values, helpers, measurable rules and convention Check items for common standards (VESA, NEMA WD 6, ISO 1222, Arca, cells and contacts, wood screws, timber, NEMA motors, Gridfinity); `follows()`, which binds a part's or assembly's features to a card so the build checks its rules; `aicad card`; measured on a new held-out set against a fresh baseline | the standards' numbers and conventions 1e found missing, checked on every build. **Done** (2026-10-06; "Milestone M2e: done", below) |
 | **M2f The findings' lints and skills** | `evals/findings/2026-10-05/FINDINGS.md`, "Suggested next round" items 1 and 2: the cross-task lints (load-unstated for carried parts, a load lying in its face, the load-across-layers false positive, edge breaks, wall thickness, never-failing checks) and the skill text (loads template, intake, options include the convention, mating parts as context, tool list, PETG snaps); to be designed | the checks and prompts that catch the convention misses cards cannot |
-| **G1 Gears I** | `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`: `Sketch.path(...).spline_through` in the core; `aicad.kits.mech`: `GearSpec`, `gear_sketch`/`ring_sketch`, `Mesh`, the `Planetary` solver, `SpurGear`/`RingGear`, the `meshes` and `turns` checks, `[fits] gear_backlash` | an agent designs a printed planetary gearbox that provably meshes and turns |
+| **G1 Gears I** | `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`: `Sketch.path(...).spline_through` in the core; `aicad.kits.mech`: `GearSpec`, `gear_sketch`/`ring_sketch`, `Mesh`, the `Planetary` solver, `SpurGear`/`RingGear`, the `meshes` and `turns` checks, `[fits] gear_backlash` | an agent designs a printed planetary gearbox that provably meshes and turns. **Done** (2026-10-07; "Milestone G1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1464,6 +1464,35 @@ The criteria (M2e spec §7):
   - Machinery: a misshapen `follows()` call reads as `user-code-error`; a failed build's partial tree lacks `follows`; `points` needs its drilled face to survive.
 - **Friction** 151: the standards it names are fixed by the cards; what is left of it (an unsourced-constant lint, uncarded parts) moves to M2f, as does 154.
 - **The direction set by the user** (2026-10-06): an agent designs a planetary gearbox without getting stuck. That is roadmap slice G1, Gears I.
+
+**Milestone G1: done** (2026-10-07, branch `g1`; spec `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`, its "Outcome"). aicad draws exact involute gears with a new general core segment, `Sketch.path(...).spline_through`. The pure-Python kit `aicad.kits.mech` adds:
+- `GearSpec`;
+- the `gear_sketch` and `ring_sketch` profiles;
+- the `Mesh` pair, with phase and checks;
+- the `Planetary` solver, from a ratio and an envelope to ranked, valid, explained tooth sets, with Willis poses;
+- the `meshes` and `turns` checks, which prove a train meshes and turns by rigid sweeps of the built solids;
+- `SpurGear` and `RingGear`;
+- `[fits] gear_backlash`, `aicad help gears`, the `gears-available` hint, and `examples/gearbox`.
+
+A fresh agent given the first probe's brief built a 4.4:1 printed planetary gearbox. It passed every mesh and turn check, with no gear maths of its own. The first probe had stalled after hand-writing about 1,000 polygon points (`docs/superpowers/practice/g1-probe-after/REPORT.md`).
+
+**Milestone G1 carry-overs:**
+- **G2, Gears II:** helical and herringbone gears, racks, worm and bevel gears, pulleys, and other planetary arrangements, as the roadmap plans.
+- **From the after-probe:**
+  - a per-piece print export (`export --each`): M3/M2f;
+  - a carrier helper, and a checked press fit (`fit("press")` is nominal): G2;
+  - ring mounting inside a tight envelope: G2;
+  - measuring D faces, and a clearer error cascade after a bad `--root`: M2f;
+  - about 35 lines of Check text per build: M2f;
+  - a per-part print flip (first probe, stuck point 5): M3a.
+- **Left and recorded:**
+  - A spline that bulges between its points gives an unnamed `feature-failed`, and `span` reads only its points.
+  - A ring takes about 5.5s per evaluation (`ops._require_sound`'s two `Common`s), and `turns` takes about 3s.
+  - `turns` samples 5 steps per mesh period. That is checked at 40 steps with no change, but a very brief tip clash is not specifically probed.
+  - `meshes`' tolerance is along the flank normal, about 0.049mm along the line of centres.
+  - The project's process, not a part's own, sets the FDM checks and the backlash default.
+  - Fields read at import are tracked per module, which causes conservative cache misses.
+  - `_gear_hints` repeats `_card_hints`' skeleton.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

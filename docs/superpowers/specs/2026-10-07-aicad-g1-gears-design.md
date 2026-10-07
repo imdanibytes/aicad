@@ -1,6 +1,6 @@
 # G1: Gears I, involute gears an agent can use without getting stuck
 
-**Status:** approved (2026-10-07, branch `g1`). The user chose this milestone ("lets do G1"). They chose its success criterion: the model proves the gears mesh and turn, with no physical print loop. They chose the abstraction: a real gear abstraction an agent uses directly, built on a general smooth-curve segment in the core. They left the rest to Claude ("dont need to wait on me"). Every technical decision below rests on `docs/superpowers/research/2026-10-07-gears-in-cad.md` (the survey) and on `docs/superpowers/practice/g1-probe/` (an agent's attempt with today's aicad).
+**Status:** done (2026-10-07, branch `g1`; see "Outcome" at the end). Approved 2026-10-07. The user chose this milestone ("lets do G1"). They chose its success criterion: the model proves the gears mesh and turn, with no physical print loop. They chose the abstraction: a real gear abstraction an agent uses directly, built on a general smooth-curve segment in the core. They left the rest to Claude ("dont need to wait on me"). Every technical decision below rests on `docs/superpowers/research/2026-10-07-gears-in-cad.md` (the survey) and on `docs/superpowers/practice/g1-probe/` (an agent's attempt with today's aicad).
 
 **Roadmap:** slice G1, Gears I (`docs/superpowers/roadmap-backcast-cnc-router.md`), toward the user's north star: an agent designs a printed planetary gearbox without getting stuck.
 
@@ -227,3 +227,39 @@ All of them go in main spec §4.2.
 5. **Backlash is one project setting in mm per gear.** That ends the four-convention trap the survey found.
 6. **`turns` is a sampled rigid-transform check over one mesh period,** not a joint system. It is cheap and deterministic, and it is what criterion B asks for.
 7. **Evaluation is one probe session,** not a scored harness (user preference, 2026-10-07).
+
+## Outcome
+
+*(G1 close, 2026-10-07.)* Each success criterion of section 6, with its evidence:
+
+1. **The spline segment works: met.** See `tests/core/test_sketch_spline.py` and `tests/kernel/test_sketch_spline.py`, with OCCT-040 (`Scale=False`). The benchmark is above.
+2. **Gear geometry is exact: met.**
+   - Dimensions match KHK's worked examples (`tests/mech/test_spec.py`; reviewers recomputed them independently).
+   - Built flanks lie within about 0.002·module of the involute (`test_tooth.py`).
+   - The fillets are tangent.
+   - Renders are in `docs/superpowers/practice/g1-renders/`.
+3. **Meshing is proven: met.** See `test_mesh.py`, `test_turns.py` and `test_rigid_sweep.py`.
+   - Built pairs meet the flank gap within about 2µm.
+   - `turns` catches misphase down to 0.05° and overlaps of 0.015mm.
+   - The period claim holds to 3e-14mm over 2.5 periods.
+4. **The solver works: met** (`test_planetary.py`).
+   - `options(ratio=4.5, planets=3, fits_in=60mm)` returns 15/18/51, 14/16/46 and 14/19/52 at module 1mm, with ring addenda cut to clear internal interference.
+   - Reviewers re-derived 3,529 options independently and found no violations.
+   - Explicit counts are repaired or refused, naming the nearest valid sets.
+5. **An agent doesn't get stuck: met.** The report is `docs/superpowers/practice/g1-probe-after/REPORT.md`.
+   - A fresh sonnet agent, given the first probe's brief, built a 4.4:1 gearbox: 39 checks passed, including `gb.checks()`, `meshes` and `turns`, with no gear maths of its own.
+   - It took 42 tool calls, against the first probe's 60 and a stop.
+   - Of the first probe's nine stuck points, six are gone, two are reduced, and one (a per-part print flip) is out of scope.
+   - Its two G1-relevant new findings were fixed in the final round: the D-bore recipe interfered, and `options()` ignored the project's backlash because modules were imported before the profile was loaded.
+6. **No regression: met.** The full suite passes at the close.
+
+**Decisions made while building.** These go beyond section 2. Each was taken from a review's evidence and recorded in the plan's Decisions.
+- **Internal interference.** Ring-tip (involute) interference is fixed by cutting the ring's addendum, floor 0.6, with the contact ratio re-run. It is not fixed with extra ring shift, which would break the coaxial condition.
+- **Flank gap.** It uses cos α.
+- **Ring sketch.** `ring_sketch(spec)` returns the toothed hole; `RingGear` cuts it from a disc.
+- **Fixes name the mate.** The flank-start check's fix names the mate's shift.
+- **Kit parts in diagnostics.** A kit part names the user's constructing line, and its own ports skip `unused-port`.
+- **Project settings at import.** Project modules are imported under the project's profile, and profile fields read at import are keyed in the build cache.
+
+Carry-overs are in the main spec's "Milestone G1: done".
+

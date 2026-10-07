@@ -366,3 +366,37 @@ def test_a_lead_in_chamfer_on_a_through_pilot_or_a_panel_hole_is_not_an_opening(
 
     [c] = checks(build(Panel()), "panel")
     assert c.passed and c.measured.value == pytest.approx(3, abs=2e-3)
+
+
+@pytest.mark.parametrize("wall, chamfer", [(3, 1.0), (3, 1.2), (2, 0.6)])
+def test_a_lead_in_chamfer_on_a_pilot_through_a_thin_wall_is_not_an_opening(wall, chamfer):
+    """A through hole's slices scale with the wall, so a lead-in reaches two of them in a thin one; a slice where
+    most rays land past the outline is the mouth's flare, not a void."""
+    class Wall(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(20 * mm, 20 * mm, wall * mm)
+            self.pilot = Holes(hole.pilot(M3, kind="forming")).through(self.plate.top)
+            self.lead_in = Chamfer(chamfer * mm, edges_between=(self.plate.top, self.pilot.wall))
+
+    [c] = checks(build(Wall()), "pilot wall")
+    assert c.passed and c.measured.value == pytest.approx(10 - 1.2, abs=1e-2)
+
+
+@pytest.mark.parametrize("depth", [0.8, 1.2])
+def test_a_shallow_notch_opening_an_inserts_mouth_fails(depth):
+    """A 2mm-wide notch from the axis outward, only `depth` deep (the shallowest slice): a few bearings land past
+    the outline, a minority of the slice: they face a void, the hole breaks out there."""
+    class Notched(Part):
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(30 * mm, 30 * mm, 30 * mm)
+            self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.block.top)
+            self.notch = Extrude(Sketch.rect(8 * mm, 2 * mm).on(self.block.top, offset=(4 * mm, 0 * mm)),
+                                 depth * mm, cut=True)
+
+    [c] = checks(build(Notched()), "insert wall")
+    assert not c.passed and c.measured.value == 0
+    assert "the hole breaks out of the material (facing +x)" in c.message

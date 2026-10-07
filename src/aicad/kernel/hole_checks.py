@@ -187,28 +187,26 @@ NO_MATERIAL = "no material round the hole: move it onto the part, or add materia
 
 def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline) -> Reading:
     """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS`. A slice whose every ray
-    leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. A ray
-    is an opening (the hole breaks out there, 0mm) when it leaves the body with no crossing while its slice meets
-    material, or when its bearing finds no side within the hole's outline at two or more slices (a void beside
-    the hole). A side past the outline at one slice only is the hole's own mouth (a lead-in chamfer, a flare) and
-    that ray is not read."""
+    leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. In a
+    slice that meets material, a ray that leaves the body with no crossing is an opening (the hole breaks out
+    there, 0mm). A ray whose first side lies past the hole's outline is judged by its slice: where most rays do,
+    the whole section is wider there (a lead-in chamfer, a flare at the mouth) and those rays are not read; where
+    only some do, they face a void beside the hole, an opening."""
     angles = [2 * math.pi * k / RAY_ANGLES for k in range(RAY_ANGLES)]
     extents = [outline.extent(t) + OFF for t in angles]
-    slices = []
+    best = None
     for share in RAY_DEPTHS:
         centre = a.at(depth * share)
         found = [rays.params(centre, a.radial(t)) for t in angles]
-        if any(len(f) >= 2 for f in found):
-            slices.append((share, centre, found))
-    past = [sum(1 for _, _, found in slices if len(found[k]) >= 2 and found[k][0] > extents[k])
-            for k in range(RAY_ANGLES)]
-    best = None
-    for share, centre, found in slices:
-        k = next((k for k in range(RAY_ANGLES) if len(found[k]) < 2 or past[k] >= 2), None)
+        if all(len(f) < 2 for f in found):
+            continue
+        past = [len(f) >= 2 and f[0] > extents[k] for k, f in enumerate(found)]
+        flare = 2 * sum(past) > RAY_ANGLES
+        k = next((k for k, f in enumerate(found) if len(f) < 2 or (past[k] and not flare)), None)
         if k is not None:
             return Reading(0.0, a.at(depth * share, outline.extent(angles[k]), angles[k]), a,
                            "the hole breaks out of the material", facing=a.radial(angles[k]))
-        walls = [(f[1] - f[0], f[0]) if f[0] <= extents[k] else None for k, f in enumerate(found)]
+        walls = [None if past[k] else (f[1] - f[0], f[0]) for k, f in enumerate(found)]
         read = [k for k in range(RAY_ANGLES) if walls[k] is not None]
         if not read:
             continue

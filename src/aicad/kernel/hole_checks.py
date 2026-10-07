@@ -3,9 +3,10 @@ part's body as modelled, and `screw_fits` (`ScrewFits`, Task 6) on the placed as
 (`IntCurvesFace_ShapeIntersector`, Decision 15), never by a boolean: `insert wall` and `pilot wall` from the hole's
 axis outward, 36 rays at 10, 25, 50 and 75% of its depth, the thinnest run of material outside the hole; `under seat`
 along the axis from the seat's floor, 8 rays just outside the bore; `panel` along the axis from the drilled face, 8
-rays just outside the hole's widest radius. Each hole is judged on its own and the worst is reported: a hole whose
-rays find no material where its wall or seat floor should be (it opens into a void, or lies off the part) reads 0mm
-and fails on its own, whatever its siblings measured."""
+rays just outside the hole's widest radius. The hole's outline is the one cut (`Outline`: a circle, or on FDM across
+a horizontal axis the teardrop of the profile's `max_overhang`). Each hole is judged on its own and the worst is
+reported: a hole whose rays find no material where its wall or seat floor should be (it opens into a void, or lies
+off the part) reads 0mm and fails on its own, whatever its siblings measured."""
 import math
 from dataclasses import dataclass
 
@@ -16,6 +17,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
 
 from aicad.checks import FAIL, PASS
 from aicad.core.units import Bound, mm
+from aicad.hole.spec import TEARDROP_CLIP
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.process import process_of
 
@@ -23,7 +25,7 @@ RAY_ANGLES = 36  # radial rays round a hole, every 10deg
 RAY_DEPTHS = (0.1, 0.25, 0.5, 0.75)  # of its depth (0.1: the mouth, where an insert's knurl starts)
 ACROSS = 8  # axial rays round a hole
 OFF = 0.05  # mm: how far outside the bore an axial ray starts
-WIDEST = 1.25  # a hole's widest radius, as a share of its bore's (a clipped teardrop reaches 1.22·r)
+RING = 1.25  # an axial ray's ring at least this share of the bore's radius out (clear of a small mouth chamfer)
 STEP = 1e-3  # mm: how far past a face an axial ray starts, so it starts in the material
 
 
@@ -126,35 +128,98 @@ class Reading:
     widest: float = 0.0
 
 
+@dataclass(frozen=True)
+class Outline:
+    """A hole's section as cut, round its axis (mm): its bore radius `r` and, for a teardrop, the unit (u, v)
+    toward its `point` and the profile's `overhang` (deg) its sides rise at, clipped `TEARDROP_CLIP`·r out."""
+
+    r: float
+    point: tuple | None = None
+    overhang: float = 45.0
+
+    def extent(self, angle: float) -> float:
+        """How far the hole's side lies from the axis at `angle` (rad from u). A teardrop is convex: past its
+        tangent points its circle, before them the nearer of its side and its clip."""
+        if self.point is None:
+            return self.r
+        alpha = math.radians(self.overhang)
+        beta = math.acos(max(-1.0, min(1.0, math.cos(angle) * self.point[0] + math.sin(angle) * self.point[1])))
+        tangent = math.pi / 2 - alpha  # the tangent points, off the point's direction
+        if beta >= tangent:
+            return self.r
+        side = self.r / math.cos(tangent - beta)
+        h = TEARDROP_CLIP * self.r
+        return min(side, h / math.cos(beta)) if self.r / math.sin(alpha) > h + 1e-9 else side
+
+    @property
+    def rings(self) -> tuple[float, float]:
+        """The radii axial rays are read at beside the hole: just outside its widest side and at least `RING`·r
+        (clear of a small lead-in chamfer), then twice its widest (clear of a larger one)."""
+        return max(RING * self.r, self.widest) + OFF, 2 * self.widest + OFF
+
+    @property
+    def widest(self) -> float:
+        """The farthest its side lies from the axis: the clip's corners, or an unclipped apex."""
+        if self.point is None:
+            return self.r
+        alpha = math.radians(self.overhang)
+        apex, h = self.r / math.sin(alpha), TEARDROP_CLIP * self.r
+        return apex if apex <= h + 1e-9 else math.hypot(h, (apex - h) * math.tan(alpha))
+
+
+def _outline(a: HoleAxis, holes, resolved, profile) -> Outline:
+    """Hole `a`'s outline as `kernel.holes` cut it: a teardrop when the resolved spec is one (a plain round bore
+    on FDM), the feature keeps `teardrop=True` and the axis lies horizontal to the print direction."""
+    r = resolved.segments[-1].d / 2
+    if not (resolved.teardrop and holes.teardrop):
+        return Outline(r)
+    from types import SimpleNamespace
+
+    from aicad.kernel.holes import _teardrop_toward
+
+    frame = SimpleNamespace(n=tuple(-c for c in a.direction), u=a.u, v=a.v)
+    point = _teardrop_toward(frame, profile.print_direction)
+    return Outline(r) if point is None else Outline(r, point, resolved.max_overhang)
+
+
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
 
 
-def _radial_wall(rays: Rays, a: HoleAxis, depth: float, r: float) -> Reading:
-    """The thinnest material run outward from hole `a` (bore radius `r`) over `RAY_ANGLES` × `RAY_DEPTHS`. A ray
-    that finds no side within the hole's widest radius looks through an opening: the hole breaks out there (0mm),
-    unless every ray of its slice does (the slice is past the material: a hole drilled beyond the part)."""
-    reach = WIDEST * r + OFF
-    best = None
+def _radial_wall(rays: Rays, a: HoleAxis, depth: float, outline: Outline) -> Reading:
+    """The thinnest material run outward from hole `a` over `RAY_ANGLES` × `RAY_DEPTHS`. A slice whose every ray
+    leaves the body without a crossing is past the material (a hole drilled beyond the part) and is skipped. A ray
+    is an opening (the hole breaks out there, 0mm) when it leaves the body with no crossing while its slice meets
+    material, or when its bearing finds no side within the hole's outline at two or more slices (a void beside
+    the hole). A side past the outline at one slice only is the hole's own mouth (a lead-in chamfer, a flare) and
+    that ray is not read."""
+    angles = [2 * math.pi * k / RAY_ANGLES for k in range(RAY_ANGLES)]
+    extents = [outline.extent(t) + OFF for t in angles]
+    slices = []
     for share in RAY_DEPTHS:
         centre = a.at(depth * share)
-        walls = []
-        for k in range(RAY_ANGLES):
-            d = a.radial(2 * math.pi * k / RAY_ANGLES)
-            found = rays.params(centre, d)
-            walls.append((found[1] - found[0], found[0], d) if len(found) >= 2 and found[0] <= reach else None)
-        if all(w is None for w in walls):
-            continue
-        k = next((k for k, w in enumerate(walls) if w is None), None)
+        found = [rays.params(centre, a.radial(t)) for t in angles]
+        if any(len(f) >= 2 for f in found):
+            slices.append((share, centre, found))
+    past = [sum(1 for _, _, found in slices if len(found[k]) >= 2 and found[k][0] > extents[k])
+            for k in range(RAY_ANGLES)]
+    best = None
+    for share, centre, found in slices:
+        k = next((k for k in range(RAY_ANGLES) if len(found[k]) < 2 or past[k] >= 2), None)
         if k is not None:
-            d = a.radial(2 * math.pi * k / RAY_ANGLES)
-            return Reading(0.0, a.at(depth * share, r, 2 * math.pi * k / RAY_ANGLES), a,
-                           "the hole breaks out of the material", facing=d)
-        k = min(range(RAY_ANGLES), key=lambda k: walls[k][0])
-        wall, extent, d = walls[k]
+            return Reading(0.0, a.at(depth * share, outline.extent(angles[k]), angles[k]), a,
+                           "the hole breaks out of the material", facing=a.radial(angles[k]))
+        walls = [(f[1] - f[0], f[0]) if f[0] <= extents[k] else None for k, f in enumerate(found)]
+        read = [k for k in range(RAY_ANGLES) if walls[k] is not None]
+        if not read:
+            continue
+        k = min(read, key=lambda k: walls[k][0])
+        wall, extent = walls[k]
         if best is None or wall < best.value:
+            d = a.radial(angles[k])
             mid = tuple(c + (extent + wall / 2) * x for c, x in zip(centre, d))
-            best = Reading(wall, mid, a, facing=d, extent=extent, room=walls[(k + RAY_ANGLES // 2) % RAY_ANGLES][0],
-                           widest=max(w[1] for w in walls))
+            opposite = walls[(k + RAY_ANGLES // 2) % RAY_ANGLES]
+            best = Reading(wall, mid, a, facing=d, extent=extent, room=0.0 if opposite is None else opposite[0],
+                           widest=max(walls[j][1] for j in read))
     return best if best is not None else Reading(0.0, a.point, a, NO_MATERIAL)
 
 
@@ -169,11 +234,12 @@ def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float) -> list[tu
     return out
 
 
-def _through_depth(rays: Rays, a: HoleAxis, r: float) -> float:
-    """A through hole's depth in the part: the thinnest material run beside it, along its axis, read just outside
-    its widest radius, else (a boss thinner than that) just outside its bore; 0 when neither ring starts in the
-    material."""
-    for radius in (WIDEST * r + OFF, r + OFF):
+def _through_depth(rays: Rays, a: HoleAxis, outline: Outline) -> float:
+    """A through hole's depth in the part: the thinnest material run beside it, along its axis, read on its first
+    ring (`Outline.rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
+    than both) on its outer ring; 0 when no ring starts in the material."""
+    near, far = outline.rings
+    for radius in (near, outline.r + OFF, far):
         runs = [run for run, _ in _axial_runs(rays, a, 0.0, radius) if run is not None]
         if runs:
             return min(runs)
@@ -195,17 +261,36 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     if decl.kind in ("insert wall", "pilot wall"):
         readings = []
         for a in axes:
-            depth = holes.depth if holes.depth is not None else _through_depth(rays, a, r)
+            outline = _outline(a, holes, resolved, profile)
+            depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
-            readings.append(_radial_wall(rays, a, depth, r) if depth > 0 else Reading(0.0, a.point, a, NO_MATERIAL))
+            readings.append(_radial_wall(rays, a, depth, outline) if depth > 0
+                            else Reading(0.0, a.point, a, NO_MATERIAL))
         worst = min(readings, key=lambda x: x.value)
         return _wall_outcome(node, decl, spec, worst, holes, several, r, process, profile)
     if decl.kind == "under seat":
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several)
-    reach = WIDEST * r + OFF
-    return _panel_outcome(node, spec, [_axial_runs(rays, a, 0.0, reach) for a in axes], axes, holes, several, reach)
+    rings = [_outline(a, holes, resolved, profile).rings for a in axes]
+    return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
+                          several, [near for near, _ in rings])
+
+
+def _panel_runs(rays: Rays, a: HoleAxis, near: float, far: float) -> list[tuple[float | None, tuple]]:
+    """A panel hole's wall along its axis on its `near` ring; a ray that starts in a void there (a lead-in
+    chamfer) is read again on the `far` ring, and is None only when both miss (an edge or an opening)."""
+    out = []
+    for k in range(ACROSS):
+        angle = 2 * math.pi * k / ACROSS
+        start = a.at(STEP, near, angle)
+        run = rays.run(start, a.direction)
+        if run is None:
+            again = a.at(STEP, far, angle)
+            run = rays.run(again, a.direction)
+            start = start if run is None else again
+        out.append((None if run is None else run + STEP, start))
+    return out
 
 
 def _under_seat(rays: Rays, a: HoleAxis, seat: float, r: float, what: str) -> Reading:
@@ -307,11 +392,11 @@ def _under_seat_outcome(node, profile, seat, worst: Reading, holes, several) -> 
 def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome:
     lo, hi = spec.minimum, spec.maximum
     expected = f"{lo} to {hi}"
-    for runs, a in zip(per_hole, axes):  # a hole without a wall all round it fails first
+    for runs, a, x in zip(per_hole, axes, reach):  # a hole without a wall all round it fails first
         opening = next((start for run, start in runs if run is None), None)
         if opening is not None:
             fix = NO_MATERIAL if all(run is None for run, _ in runs) else (
-                f"the hole is too near an edge or an opening (no wall {round(reach, 2):g}mm from its centre): move it "
+                f"the hole is too near an edge or an opening (no wall {round(x, 2):g}mm from its centre): move it "
                 f"so material surrounds it")
             return Outcome(FAIL, f"panel 0mm < {lo} ({spec.why}, {expected}){_where(a, holes, several)}: {fix}",
                            0 * mm, expected, node.to_world(opening))

@@ -5,8 +5,9 @@ import re
 
 import pytest
 
-from aicad import (M3, M3_FLAT, M3_HEATSET, PANEL_M8, PANEL_M12, Box, Cylinder, Extrude, Holes, Length, Part,
-                   Sketch, build, hole, joint, mm)
+from aicad import (M3, M3_FLAT, M3_HEATSET, M4_HEATSET, PANEL_M8, PANEL_M12, Box, Chamfer, Cylinder, Extrude, Holes,
+                   Length, Part, Sketch, build, deg, hole, joint, mm)
+from aicad.profile import Profile
 
 
 def checks(result, kind) -> list:
@@ -290,3 +291,78 @@ def test_a_panel_hole_too_near_an_edge_fails_though_its_sibling_measures():
     assert not c.passed and c.measured.value == 0
     assert c.message.startswith("panel 0mm < 2mm (PANEL_M8's panel, 2mm to 4mm) (in panel.mount hole 1 at (17mm, "
                                 "0mm)): the hole is too near an edge or an opening (no wall 5.3mm from its centre)")
+
+
+def side_insert(insert, chamfer=None):
+    """An insert drilled sideways (a horizontal axis: a teardrop on FDM) into a solid 30mm block, its mouth
+    optionally given a lead-in chamfer."""
+    class Block(Part):
+        process = "fdm"
+
+        def build(self):
+            self.block = Box(30 * mm, 30 * mm, 30 * mm)
+            self.inserts = Holes(hole.insert(insert)).through(self.block.right)
+            if chamfer is not None:
+                self.lead_in = Chamfer(chamfer * mm, edges_between=(self.block.right, self.inserts.wall))
+
+    return Block()
+
+
+@pytest.mark.parametrize("chamfer", [0.5, 0.8, 1.0, 1.5])
+def test_a_lead_in_chamfer_on_a_teardropped_insert_is_not_an_opening(chamfer):
+    """The chamfer flares the mouth past the teardrop's outline at the shallowest slice; that is the hole's own
+    mouth, not a breakout: the wall is the block's, 15 − 1.2·2.1 = 12.48mm toward the clip."""
+    [c] = checks(build(side_insert(M3_HEATSET, chamfer)), "insert wall")
+    assert c.passed and c.measured.value == pytest.approx(12.48, abs=1e-2)
+
+
+@pytest.mark.parametrize("insert", [M3_HEATSET, M4_HEATSET])
+@pytest.mark.parametrize("overhang", [45, 30, 25])
+def test_a_teardrop_cut_for_a_stricter_overhang_is_read_to_its_own_outline(insert, overhang):
+    """At 30deg the clip's corners reach about 1.285·r, past a 45deg teardrop's; the outline is the one cut."""
+    [c] = checks(build(side_insert(insert), Profile(max_overhang=overhang * deg)), "insert wall")
+    r = (insert.hole_d.value + 0.2) / 2
+    assert c.passed and c.measured.value == pytest.approx(15 - 1.2 * r, abs=1e-2)
+
+
+def test_a_hole_that_opens_into_a_pocket_beside_it_still_fails():
+    """A slot 2 to 4mm from the hole's axis, deeper than the hole: the rays toward it cross the hole and the slot
+    and meet material beyond, past the hole's outline at every depth: an opening, not a 26mm wall."""
+    class Slotted(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 10 * mm)
+            self.inserts = Holes(hole.insert(M3_HEATSET)).through(self.plate.top)
+            self.slot = Extrude(Sketch.rect(2 * mm, 10 * mm).on(self.plate.top, offset=(3 * mm, 0 * mm)), 8 * mm,
+                                cut=True)
+
+    [c] = checks(build(Slotted()), "insert wall")
+    assert not c.passed and c.measured.value == 0
+    assert "the hole breaks out of the material (facing +x)" in c.message
+
+
+def test_a_lead_in_chamfer_on_a_through_pilot_or_a_panel_hole_is_not_an_opening():
+    """A through hole's depth and a panel's wall are read along its axis from a ring beside it; a 1mm lead-in
+    chamfer puts the rings nearest the bore in the mouth's void, so the ring is read farther out."""
+    class Plate(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 10 * mm)
+            self.pilot = Holes(hole.pilot(M3, kind="forming"), at=[(-8 * mm, 0 * mm)]).through(self.plate.top)
+            self.lead_in = Chamfer(1 * mm, edges_between=(self.plate.top, self.pilot.wall))
+
+    [c] = checks(build(Plate()), "pilot wall")
+    assert c.passed and 3 < c.location[2] < 10
+
+    class Panel(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(40 * mm, 40 * mm, 3 * mm)
+            self.mount = Holes(hole.panel(PANEL_M12)).through(self.plate.top)
+            self.lead_in = Chamfer(1.5 * mm, edges_between=(self.plate.top, self.mount.wall))
+
+    [c] = checks(build(Panel()), "panel")
+    assert c.passed and c.measured.value == pytest.approx(3, abs=2e-3)

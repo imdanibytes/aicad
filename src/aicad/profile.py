@@ -11,7 +11,9 @@ FDM printer's settings, the fit allowances and the materials.
 - `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
 - `[fits]`: the catalog's fit allowances, shared by every process, and
   `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
-  per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1).
+  per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1) and
+  `hole`, the printed-hole allowance the hole vocabulary adds on FDM (default
+  0.2mm; M6a).
 - `[materials.<name>]`: a named material, whose one key is `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
 - `[material]`: the anonymous default material, whose one key is
@@ -82,6 +84,10 @@ class Profile:
     # `[fits] gear_backlash` (a length >= 0), or None for the process's default (`gear_backlash_for`); not in
     # `fits`, whose keys are `fit()` modes
     gear_backlash: Quantity | None = None
+    # `[fits] hole` (M6a): the printed-hole allowance a spec-made hole (`aicad.hole`) adds on FDM to every circle,
+    # D and countersink mouth (CNC Kitchen: printed holes come out ~0.25mm small); 0mm for a slicer that
+    # compensates holes itself. Not in `fits`, whose keys are fit() modes.
+    hole_allowance: Quantity = 0.2 * mm
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
@@ -100,6 +106,9 @@ class Profile:
         problem = _bad_gear_backlash(get("gear_backlash"))
         if problem is not None:
             raise ProfileError(problem, path="fits.gear_backlash")
+        problem = _bad_hole_allowance(get("hole_allowance"))
+        if problem is not None:
+            raise ProfileError(problem, path="fits.hole")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -159,8 +168,8 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "density", "process", "material",
-                                                            "materials"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "hole_allowance", "density",
+                                                            "process", "material", "materials"}
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -201,6 +210,16 @@ def _bad_gear_backlash(backlash: object) -> str | None:
     if backlash.value >= 0 and math.isfinite(backlash.value):
         return None
     return f"a gear's backlash is 0mm or more (0.1mm suits FDM), got {backlash}"
+
+
+def _bad_hole_allowance(allowance: object) -> str | None:
+    """Why `allowance` is not a printed-hole allowance (a length of 0mm or more), or None."""
+    if not isinstance(allowance, Quantity) or allowance.dim != "length":
+        return f"expected a length like 0.2mm, got {allowance!r}"
+    if allowance.value >= 0 and math.isfinite(allowance.value):
+        return None
+    return f"the printed-hole allowance is 0mm or more (0.2mm suits FDM; 0mm when the slicer compensates holes), " \
+           f"got {allowance}"
 
 
 def _unknown_process(kind: object) -> str:
@@ -362,8 +381,15 @@ def load_profile(path: Path | None) -> Profile:
                     raise _bad(filename, "fits.gear_backlash", problem)
                 kwargs["gear_backlash"] = backlash
                 continue
+            if key == "hole":
+                allowance = _parse_quantity(raw, "length", filename, "fits.hole")
+                problem = _bad_hole_allowance(allowance)
+                if problem is not None:
+                    raise _bad(filename, "fits.hole", problem)
+                kwargs["hole_allowance"] = allowance
+                continue
             if key not in defaults:
-                keys = ", ".join(sorted([*defaults, "gear_backlash"]))
+                keys = ", ".join(sorted([*defaults, "gear_backlash", "hole"]))
                 raise _bad(filename, f"fits.{key}", f"unknown key (keys: {keys})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits

@@ -564,10 +564,12 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
 
 def _check(node: Built, decl: Check) -> CheckResult:
     if decl.ok:
-        return _result(node, decl, PASS, "passed", decl.measured, decl.expected)
+        return _result(node, decl, PASS, decl.note or "passed", decl.measured, decl.expected)
     parts = []
     if decl.measured is not None:
         parts.append(f"measured {_text(decl.measured)}")
     if decl.expected is not None:
         parts.append(f"expected {_text(decl.expected)}")
-    return _result(node, decl, FAIL, ", ".join(parts) or "failed", decl.measured, decl.expected)
+    message = ", ".join(parts) or "failed"
+    return _result(node, decl, FAIL, f"{message}: {decl.fix}" if decl.fix else message, decl.measured,
+                   decl.expected)

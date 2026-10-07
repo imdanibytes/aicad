@@ -7,7 +7,7 @@ import pytest
 
 from aicad.core.units import Quantity, cm, deg, mm
 from aicad.errors import AicadError
-from aicad.profile import Profile, find_profile, load_profile
+from aicad.profile import Profile, ProfileError, find_profile, load_profile
 
 
 def test_defaults_suit_a_generic_0_4mm_fdm_printer():
@@ -284,7 +284,7 @@ def test_unknown_fits_key_is_bad_profile_listing_the_valid_ones(tmp_path):
         _load(tmp_path, '[fits]\nclearence = "0.3mm"\n')
     assert exc.value.code == "bad-profile"
     assert exc.value.path == "fits.clearence"
-    assert exc.value.message == "unknown key (keys: clearance, close, press)"
+    assert exc.value.message == "unknown key (keys: clearance, close, gear_backlash, press)"
 
 
 @pytest.mark.parametrize(
@@ -506,3 +506,22 @@ def test_a_layer_height_up_to_the_nozzle_is_accepted(tmp_path):
     with pytest.raises(AicadError) as exc:
         Profile(layer_height=0 * mm)
     assert (exc.value.code, exc.value.path) == ("bad-profile", "fdm.layer_height")
+
+
+def test_gear_backlash_defaults_by_process_and_reads_from_fits(tmp_path):
+    from aicad.profile import gear_backlash_for
+
+    assert gear_backlash_for(Profile()) == 0.1 * mm
+    assert gear_backlash_for(Profile(process="fdm")) == 0.1 * mm
+    assert gear_backlash_for(Profile(process="cnc")) == 0.05 * mm
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n[fits]\ngear_backlash = "0.15mm"\n')
+    p = load_profile(tmp_path / "project.toml")
+    assert p.gear_backlash == 0.15 * mm and gear_backlash_for(p) == 0.15 * mm
+    assert "gear_backlash" not in p.fits  # the fits are fit() modes
+
+
+def test_a_negative_gear_backlash_is_bad_profile(tmp_path):
+    (tmp_path / "project.toml").write_text('[fits]\ngear_backlash = "-0.1mm"\n')
+    with pytest.raises(ProfileError) as exc:
+        load_profile(tmp_path / "project.toml")
+    assert exc.value.path == "fits.gear_backlash"

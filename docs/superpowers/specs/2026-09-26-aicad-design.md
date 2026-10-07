@@ -501,6 +501,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `allow-needs-reason` (error): `allow()` without a reason
 - `cannot-allow` (error): `allow()` of a code that is not a lint
 - `bad-allow` (error): `allow()` called outside `build()`, or on a part other than the one being built, or `allow(..., on=x)` of an `x` that is not a feature, instance, face ref, port or direct child of this part, or `allow(code, on=x)` of a code whose diagnostics flag nothing narrower than their part (`exceeds-build-volume`, `fragile-reference`, `uncacheable-part`, `draft-reduces`: allow them whole) *(M2 decision, 2026-10-02, M2d Task 3)*
+- `bad-gear` (error): a `GearSpec`, `Mesh` or `Planetary` (`aicad.kits.mech`) refused at its line, naming the fix: a tooth count under 6 or not whole, a module of 0 or less, a pressure angle outside 14.5deg to 30deg, undercut at an explicit shift, pointed teeth, two gears that cannot mesh, tooth counts that cannot form a planetary set (with the nearest valid sets) *(G1)*
 
 *Errors from checks* (a failed check carries the code):
 - `not-a-child` (error): a check helper (`no_interference`, `fits`) given something that is not a `Part`
@@ -609,6 +610,7 @@ build_volume = ["220mm", "220mm", "250mm"]
 
 [fits]                   # the catalog's fit allowances, shared by every process
 clearance = "0.3mm"
+gear_backlash = "0.1mm"   # per gear, thinned at the pitch circle (G1)
 
 [materials.walnut]       # a named material; overrides a built-in one of that name
 density = "0.65g/cm3"
@@ -621,6 +623,7 @@ density = "1.24g/cm3"
 - `[fdm]`: nozzle diameter, layer height (> 0 and at most the nozzle, else `bad-profile`; the overhang lint's first layer and the mesh tolerance), min wall, max overhang angle, max round top (the widest round top, or round underside reaching the plate with its steep part within its radius of it, that prints without support: a hole's diameter, a fillet's radius, a rounded box corner's radius; a round underside off the plate or steep any higher warns at any width; default 5mm, §4.2 `potential-overhang`), print direction (default +Z) and build volume. `[printer]` is the same section under its old name; having both is `bad-profile`. Missing keys default to a generic 0.4 mm FDM printer.
 - `[sls]`, `[cnc]`: those processes' settings. They have no keys yet (any key is `bad-profile`); keys arrive with their lints.
 - `[fits]`: the default fit tolerances used by the catalog, whatever the process.
+- `gear_backlash` is each gear's tooth thinning at the pitch circle, summed per mesh; default 0.1mm, 0.05mm for `cnc` *(G1)*
 - `[materials.<name>]`: a named material, whose one key is `density`.
 - `[material] density`: the anonymous material, used by a part with no material named anywhere (default PLA's 1.24g/cm³). It is named `"default"`, and a part or `[project] material` may name it explicitly.
 

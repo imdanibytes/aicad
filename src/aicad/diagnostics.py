@@ -93,6 +93,8 @@ STOPPING = frozenset({
     "bad-card", "unknown-card", "unknown-spec",
     # a card rule's check (`aicad.kernel.cards.run_follows`, M2e): a failed one fails the build, as a failed check()
     "follows-rule",
+    # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
+    "bad-gear",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

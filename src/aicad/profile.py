@@ -9,7 +9,9 @@ FDM printer's settings, the fit allowances and the materials.
   overhang, max round top, print direction, build volume). `[printer]` is
   its old name, still read; both at once is `bad-profile`.
 - `[sls]`, `[cnc]`: those processes' settings; they have no keys yet.
-- `[fits]`: the catalog's fit allowances, shared by every process.
+- `[fits]`: the catalog's fit allowances, shared by every process, and
+  `gear_backlash`, each gear's tooth thinning at the pitch circle (summed
+  per mesh; default 0.1mm, 0.05mm for `cnc`: `gear_backlash_for()`, G1).
 - `[materials.<name>]`: a named material, whose one key is `density`; it
   overrides a built-in material (`aicad.process.MATERIALS`) of that name.
 - `[material]`: the anonymous default material, whose one key is
@@ -77,6 +79,9 @@ class Profile:
     print_direction: tuple = (0, 0, 1)
     build_volume: tuple = (220 * mm, 220 * mm, 250 * mm)
     fits: dict = field(default_factory=lambda: {"clearance": 0.3 * mm, "close": 0.15 * mm, "press": -0.1 * mm})
+    # `[fits] gear_backlash` (a length >= 0), or None for the process's default (`gear_backlash_for`); not in
+    # `fits`, whose keys are `fit()` modes
+    gear_backlash: Quantity | None = None
     density: Quantity = Quantity(1.24, "density")  # g/cm³, `[material] density`; PLA
     process: str = "none"  # `[project] process`, one of `PROCESSES`
     material: str | None = None  # `[project] material`
@@ -151,7 +156,8 @@ def using(profile: Profile):
 
 _LENGTH_FIELDS = {"nozzle", "layer_height", "min_wall", "max_round_top"}
 _ANGLE_FIELDS = {"max_overhang"}
-_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "density", "process", "material", "materials"}
+_KNOWN_PRINTER_KEYS = {f.name for f in fields(Profile)} - {"fits", "gear_backlash", "density", "process", "material",
+                                                            "materials"}
 _PROJECT_KEYS = ("process", "material")
 _SECTIONS = ("project", "fdm", "printer", "sls", "cnc", "fits", "materials", "material")
 _MATERIAL_KEYS = ("density",)
@@ -196,6 +202,18 @@ def _known_material(name: object, materials: dict) -> bool:
 def _unknown_material(name: object, materials: dict) -> str:
     names = sorted(set(MATERIALS) | set(materials) | {ANONYMOUS})
     return f"unknown material {name!r} (materials: {', '.join(names)})"
+
+
+def gear_backlash_for(profile: "Profile | None" = None) -> Quantity:
+    """The per-gear backlash (tooth thinning at the pitch circle, summed per
+    mesh; G1 spec §2.7): `[fits] gear_backlash`, else 0.1mm (FDM: Sovol 0.1 to
+    0.2 per gear, Product Design Online 0.15) or 0.05mm for CNC (typical).
+    aicad has no resin process; SLS and "none" take the FDM value. Reading
+    it through the profile records the read, so a part's cache key holds it."""
+    p = profile if profile is not None else active_profile()
+    if p.gear_backlash is not None:
+        return p.gear_backlash
+    return 0.05 * mm if p.process == "cnc" else 0.1 * mm
 
 
 def parse_quantity(text: str) -> Quantity | None:
@@ -323,8 +341,16 @@ def load_profile(path: Path | None) -> Profile:
         defaults = Profile().fits
         fits = dict(defaults)
         for key, raw in fits_raw.items():
+            if key == "gear_backlash":
+                backlash = _parse_quantity(raw, "length", filename, "fits.gear_backlash")
+                if not (backlash.value >= 0 and math.isfinite(backlash.value)):
+                    raise _bad(filename, "fits.gear_backlash",
+                               f"a gear's backlash is 0mm or more (0.1mm suits FDM), got {backlash}")
+                kwargs["gear_backlash"] = backlash
+                continue
             if key not in defaults:
-                raise _bad(filename, f"fits.{key}", f"unknown key (keys: {', '.join(sorted(defaults))})")
+                keys = ", ".join(sorted([*defaults, "gear_backlash"]))
+                raise _bad(filename, f"fits.{key}", f"unknown key (keys: {keys})")
             fits[key] = _parse_quantity(raw, "length", filename, f"fits.{key}")
         kwargs["fits"] = fits
 

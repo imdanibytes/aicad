@@ -1,0 +1,301 @@
+"""`GearSpec` (G1 spec §2.1): one gear as a value, no geometry. Pure Python.
+
+The formulas are KHK's ("Calculation of gear dimensions", khkgears.net),
+gathered in docs/superpowers/research/research_notes/Gears in CAD systems/
+engineering_and_printing.md. Notation: z teeth, m module (mm), a pressure
+angle, x profile shift (in modules), b backlash (mm, the tooth thinning at
+the reference circle), h_a and h_f the addendum and dedendum (in modules)."""
+import math
+from dataclasses import dataclass
+from typing import ClassVar
+
+from aicad.checks import Check
+from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.errors import AicadError, caller_source
+from aicad.profile import active_profile, gear_backlash_for
+
+# A shift this far (in modules) below the undercut limit is a slight undercut, accepted: 16 teeth unshifted at 20deg,
+# as KHK's own internal-pair example uses (Gear Solutions: "16 teeth or less can be usable").
+UNDERCUT_SLACK = 0.07
+ROOT_FILLET = 0.38  # of the module, the default root fillet (FreeCAD; Sovol 0.3 to 0.5m)
+MIN_TEETH = 6
+PRESSURE_ANGLES = (14.5, 30.0)  # deg, the range accepted (20deg is the standard)
+TOP_LAND_FIX = "fewer, larger teeth (a larger module), or less shift; the top land is the tip's width after the backlash"
+
+
+class GearError(AicadError):
+    """A GearSpec, Mesh or Planetary refused at its line, with the fix (`bad-gear`)."""
+
+    code = "bad-gear"
+
+
+def inv(a: float) -> float:
+    """The involute function, tan a - a (radians)."""
+    return math.tan(a) - a
+
+
+def inv_inverse(v: float) -> float:
+    """The angle a in [0, pi/2) with inv(a) = v >= 0, by Newton's method from (3v)^(1/3)."""
+    if not (v >= 0 and math.isfinite(v)):
+        raise GearError(f"inv_inverse takes an involute value of 0 or more, got {value_text(v)}",
+                        source=caller_source())
+    if v == 0:
+        return 0.0
+    a = (3 * v) ** (1 / 3)
+    for _ in range(60):
+        step = (math.tan(a) - a - v) / math.tan(a) ** 2
+        a -= step
+        if abs(step) < 1e-15:
+            break
+    return a
+
+
+def check_of(name: str, ok: bool, measured=None, expected=None, fix: str | None = None,
+             note: str | None = None) -> Check:
+    """A kit's analytic check at the user's line (`yield from gb.checks()`)."""
+    return Check(bool(ok), measured, expected, name=name, source=caller_source(), fix=fix, note=note)
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+@dataclass(frozen=True, init=False)
+class GearSpec:
+    """One involute spur gear: teeth, module, pressure angle, profile shift,
+    backlash, internal or not, and the tooth-depth coefficients. KHK's
+    dimensions (spec §2.1); every geometry, placement and check reads it.
+
+    `shift="auto"` applies the least shift that avoids undercut on an
+    external gear (x = h_a - z sin^2(a) / 2, at least 0) and none on an
+    internal one. `backlash=None` uses the project's `[fits] gear_backlash`,
+    read when used (`backlash`), so the same spec follows the project.
+    `root_fillet=None` is 0.38 x module, cut to fit by the profile."""
+
+    kind: ClassVar[str] = "gear"  # a Part param type, as catalog items are (`core.part` reads `kind`)
+
+    teeth: int
+    module: Quantity
+    pressure_angle: Quantity
+    shift: float
+    given_backlash: Quantity | None
+    internal: bool
+    addendum: float
+    dedendum: float
+    root_fillet: Quantity | None
+
+    def __init__(self, teeth, module, pressure_angle=20 * deg, shift="auto", backlash=None, internal=False,
+                 addendum=1.0, dedendum=1.25, root_fillet=None):
+        source = caller_source()
+        if isinstance(teeth, bool) or not isinstance(teeth, int):
+            raise GearError(f"teeth must be a whole number like 12, got {value_text(teeth)}", source=source)
+        if teeth < MIN_TEETH:
+            raise GearError(f"a gear has at least {MIN_TEETH} teeth, got {teeth}: give teeth={MIN_TEETH} or more",
+                            source=source)
+        require(module, "length", "GearSpec module", source)
+        if not (module.value > 0 and math.isfinite(module.value)):
+            raise GearError(f"module must be more than 0mm, got {module}: give a module like 1.5*mm", source=source)
+        require(pressure_angle, "angle", "GearSpec pressure_angle", source)
+        low, high = PRESSURE_ANGLES
+        if not low <= pressure_angle.value <= high:
+            raise GearError(f"pressure_angle must be {low:g}deg to {high:g}deg, got {pressure_angle}: "
+                            f"20deg is the standard", source=source)
+        if backlash is not None:
+            require(backlash, "length", "GearSpec backlash", source)
+            if not (backlash.value >= 0 and math.isfinite(backlash.value)):
+                raise GearError(f"backlash must be 0mm or more, got {backlash}: leave it out for the project's "
+                                f"[fits] gear_backlash", source=source)
+        if not _number(addendum) or addendum <= 0:
+            raise GearError(f"addendum must be a number of modules more than 0, got {value_text(addendum)}: "
+                            f"1.0 is the standard", source=source)
+        if not _number(dedendum) or dedendum <= addendum:
+            raise GearError(f"dedendum must be a number of modules more than the addendum ({addendum:g}), so the "
+                            f"mating tip clears the root, got {value_text(dedendum)}: 1.25 is the standard",
+                            source=source)
+        if root_fillet is not None:
+            require(root_fillet, "length", "GearSpec root_fillet", source)
+            if not (root_fillet.value >= 0 and math.isfinite(root_fillet.value)):
+                raise GearError(f"root_fillet must be 0mm or more, got {root_fillet}: leave it out for "
+                                f"{ROOT_FILLET:g} x module", source=source)
+        if shift == "auto":
+            x = 0.0 if internal else self._min_shift(teeth, float(addendum), pressure_angle)
+        elif _number(shift):
+            x = float(shift)
+        else:
+            raise GearError(f'shift must be "auto" or a number of modules like 0.3, got {value_text(shift)}',
+                            source=source)
+        for name, value in (("teeth", teeth), ("module", module), ("pressure_angle", pressure_angle), ("shift", x),
+                            ("given_backlash", backlash), ("internal", bool(internal)),
+                            ("addendum", float(addendum)), ("dedendum", float(dedendum)),
+                            ("root_fillet", root_fillet)):
+            object.__setattr__(self, name, value)
+        if not internal and self.radii()[3] <= 0:
+            raise GearError(f"{self.label}'s root circle is at or below its centre (dedendum {self.dedendum:g}, "
+                            f"shift {self.shift:g}): a smaller dedendum (1.25 is the standard), or more teeth",
+                            source=source)
+        if self.undercut:
+            raise GearError(self._undercut_message(), source=source)
+        if self.top_land.value <= 0:
+            raise GearError(f"{self.label} has pointed teeth: its top land is {self.top_land}; less shift "
+                            f"(shift={self.shift:.2f} now), a smaller addendum, or more teeth", source=source)
+
+    @staticmethod
+    def _undercut_limit(teeth: int, addendum: float, pressure_angle: Quantity) -> float:
+        """The shift at which an external gear's undercut starts, h_a - z sin^2(a) / 2 (negative for many teeth:
+        a negative shift is then fine down to it)."""
+        a = math.radians(pressure_angle.value)
+        return addendum - teeth * math.sin(a) ** 2 / 2
+
+    @classmethod
+    def _min_shift(cls, teeth: int, addendum: float, pressure_angle: Quantity) -> float:
+        return max(0.0, cls._undercut_limit(teeth, addendum, pressure_angle))
+
+    # --- dimensions ---------------------------------------------------------------------
+
+    def radii(self) -> tuple[float, float, float, float]:
+        """(reference, base, tip, root) radii in mm."""
+        m, a = self.module.value, math.radians(self.pressure_angle.value)
+        r = self.teeth * m / 2
+        if self.internal:
+            return r, r * math.cos(a), r - (self.addendum - self.shift) * m, r + (self.dedendum + self.shift) * m
+        return r, r * math.cos(a), r + (self.addendum + self.shift) * m, r - (self.dedendum - self.shift) * m
+
+    @property
+    def pitch_d(self) -> Quantity:
+        """The reference (pitch) diameter, z m."""
+        return 2 * self.radii()[0] * mm
+
+    @property
+    def base_d(self) -> Quantity:
+        return 2 * self.radii()[1] * mm
+
+    @property
+    def tip_d(self) -> Quantity:
+        """The tip diameter: external d + 2(h_a + x)m; internal d - 2(h_a - x)m (this gear's own, not a pair's
+        shortened tip)."""
+        return 2 * self.radii()[2] * mm
+
+    @property
+    def root_d(self) -> Quantity:
+        """The root diameter: external d - 2(h_f - x)m; internal d + 2(h_f + x)m."""
+        return 2 * self.radii()[3] * mm
+
+    @property
+    def backlash(self) -> Quantity:
+        """The tooth thinning in force: the one given, else the project's `[fits] gear_backlash` (read now)."""
+        return self.given_backlash if self.given_backlash is not None else gear_backlash_for()
+
+    @property
+    def tooth_thickness(self) -> Quantity:
+        """The tooth's arc thickness at the reference circle: pi m / 2 + 2 x m tan a - b (a ring's tooth:
+        pi m / 2 - 2 x m tan a - b)."""
+        m, a = self.module.value, math.radians(self.pressure_angle.value)
+        sign = -1 if self.internal else 1
+        return (math.pi * m / 2 + sign * 2 * self.shift * m * math.tan(a) - self.backlash.value) * mm
+
+    @property
+    def space_width(self) -> Quantity:
+        """The space's arc width at the reference circle: the pitch, pi m, less the tooth."""
+        return math.pi * self.module.value * mm - self.tooth_thickness
+
+    def tooth_half_angle(self, r: float) -> float:
+        """Half the angle a tooth spans at radius r mm (radians); r at least the base radius."""
+        if self.internal:
+            return math.pi / self.teeth - self.space_half_angle(r)
+        ref, rb, _, _ = self.radii()
+        a = math.radians(self.pressure_angle.value)
+        return self.tooth_thickness.value / (2 * ref) + inv(a) - inv(math.acos(min(1.0, rb / r)))
+
+    def space_half_angle(self, r: float) -> float:
+        """Half the angle a space spans at radius r mm (radians); r at least the base radius."""
+        if not self.internal:
+            return math.pi / self.teeth - self.tooth_half_angle(r)
+        ref, rb, _, _ = self.radii()
+        a = math.radians(self.pressure_angle.value)
+        return self.space_width.value / (2 * ref) + inv(a) - inv(math.acos(min(1.0, rb / r)))
+
+    @property
+    def top_land(self) -> Quantity:
+        """The tooth's width across its tip (a chord's arc, after the backlash); 0 or less is a pointed tooth."""
+        _, rb, ra, _ = self.radii()
+        return 2 * ra * self.tooth_half_angle(max(ra, rb)) * mm
+
+    # --- undercut -----------------------------------------------------------------------
+
+    @property
+    def min_shift(self) -> float:
+        """The least shift without undercut: h_a - z sin^2(a) / 2, at least 0; 0 for an internal gear."""
+        return 0.0 if self.internal else self._min_shift(self.teeth, self.addendum, self.pressure_angle)
+
+    @property
+    def undercut(self) -> bool:
+        """An external gear shifted more than `UNDERCUT_SLACK` below its undercut limit, h_a - z sin^2(a) / 2
+        (`min_shift` for any shift of 0 or more; unclamped, so a large gear's negative shift is not undercut)."""
+        return not self.internal and self.shift < self._shift_floor()
+
+    def _shift_floor(self) -> float:
+        return self._undercut_limit(self.teeth, self.addendum, self.pressure_angle) - UNDERCUT_SLACK
+
+    def _undercut_message(self) -> str:
+        sin2 = math.sin(math.radians(self.pressure_angle.value)) ** 2
+        # the teeth that do not undercut at this shift (any shift >= 0 for a positive one)
+        enough = max(MIN_TEETH, math.ceil(2 * (self.addendum - UNDERCUT_SLACK - min(self.shift, 0.0)) / sin2))
+        least = self.min_shift
+        return (f'a {self.teeth}-tooth gear at module {self.module} undercuts at shift {self.shift:g}: '
+                f'shift="auto" applies {least:.2f} (or give shift >= {least:.2f}), or use {enough}+ teeth')
+
+    # --- naming, copies, the tree -------------------------------------------------------
+
+    @property
+    def label(self) -> str:
+        """`"12T m1.5mm"`, `" internal"` appended for a ring."""
+        return f"{self.teeth}T m{self.module}" + (" internal" if self.internal else "")
+
+    def with_shift(self, x) -> "GearSpec":
+        """This gear with shift `x` (a number, or `"auto"`)."""
+        return GearSpec(self.teeth, self.module, self.pressure_angle, x, self.given_backlash, self.internal,
+                        self.addendum, self.dedendum, self.root_fillet)
+
+    def to_plain(self) -> dict:
+        """The spec as the tree shows it: the backlash in force and where it came from (`"given"`, or
+        `"project"`: `[fits] gear_backlash` or the process's default), the root fillet in force."""
+        fillet = self.root_fillet if self.root_fillet is not None else ROOT_FILLET * self.module
+        return {
+            "teeth": self.teeth,
+            "module": self.module.to_plain(),
+            "pressure_angle": self.pressure_angle.to_plain(),
+            "shift": self.shift,
+            "backlash": self.backlash.to_plain(),
+            "backlash_from": "given" if self.given_backlash is not None else "project",
+            "internal": self.internal,
+            "addendum": self.addendum,
+            "dedendum": self.dedendum,
+            "root_fillet": fillet.to_plain(),
+        }
+
+    # --- checks -------------------------------------------------------------------------
+
+    def checks(self, name: str | None = None):
+        """The spec's own checks, at the user's line (`yield from spec.checks()` in a part's `checks()`): no
+        undercut; the top land (at least the nozzle on an FDM project, else more than 0mm); on FDM, the module
+        at least 1mm (a warning note only: it always passes)."""
+        label = name or self.label
+        profile = active_profile()
+        fdm = profile.process == "fdm"
+        floor = None if self.internal else self._shift_floor()
+        yield check_of(f"{label}: no undercut", not self.undercut, measured=None if self.internal else self.shift,
+                       expected=None if floor is None else f">= {floor:.2f}",
+                       fix=self._undercut_message() if self.undercut else None)
+        land = self.top_land
+        if fdm:
+            nozzle = profile.nozzle
+            yield check_of(f"{label}: top land", land.value >= nozzle.value, measured=land,
+                           expected=f">= {nozzle} (one extrusion width, typical)", fix=TOP_LAND_FIX)
+        else:
+            yield check_of(f"{label}: top land", land.value > 0, measured=land, expected="> 0mm", fix=TOP_LAND_FIX)
+        if fdm:
+            note = None
+            if self.module.value < 1:
+                note = (f"warning: module {self.module} is under 1mm, the FDM floor for a well-calibrated printer "
+                        f"(Sovol); 1.5 to 2mm suits a 0.4mm nozzle")
+            yield check_of(f"{label}: module at least 1mm", True, measured=self.module, expected=">= 1mm", note=note)

@@ -97,6 +97,9 @@ class Profile:
         problem = _bad_layer_height(get("layer_height"), get("nozzle"))
         if problem is not None:
             raise ProfileError(problem, path="fdm.layer_height")
+        problem = _bad_gear_backlash(get("gear_backlash"))
+        if problem is not None:
+            raise ProfileError(problem, path="fits.gear_backlash")
 
     def __getattribute__(self, name):
         # Note which field was read, for the build cache (`recording_reads`).
@@ -187,6 +190,17 @@ def _bad_layer_height(layer_height: Quantity, nozzle: Quantity) -> str | None:
     if 0 < layer_height.value <= nozzle.value and math.isfinite(layer_height.value):
         return None
     return f"must be > 0 and at most the nozzle ({nozzle}), got {layer_height}"
+
+
+def _bad_gear_backlash(backlash: object) -> str | None:
+    """Why `backlash` is not a gear backlash (None, or a length of 0mm or more), or None."""
+    if backlash is None:
+        return None
+    if not isinstance(backlash, Quantity) or backlash.dim != "length":
+        return f"expected a length like 0.1mm, got {backlash!r}"
+    if backlash.value >= 0 and math.isfinite(backlash.value):
+        return None
+    return f"a gear's backlash is 0mm or more (0.1mm suits FDM), got {backlash}"
 
 
 def _unknown_process(kind: object) -> str:
@@ -343,9 +357,9 @@ def load_profile(path: Path | None) -> Profile:
         for key, raw in fits_raw.items():
             if key == "gear_backlash":
                 backlash = _parse_quantity(raw, "length", filename, "fits.gear_backlash")
-                if not (backlash.value >= 0 and math.isfinite(backlash.value)):
-                    raise _bad(filename, "fits.gear_backlash",
-                               f"a gear's backlash is 0mm or more (0.1mm suits FDM), got {backlash}")
+                problem = _bad_gear_backlash(backlash)
+                if problem is not None:
+                    raise _bad(filename, "fits.gear_backlash", problem)
                 kwargs["gear_backlash"] = backlash
                 continue
             if key not in defaults:

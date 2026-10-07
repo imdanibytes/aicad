@@ -623,7 +623,7 @@ density = "1.24g/cm3"
 - `[fdm]`: nozzle diameter, layer height (> 0 and at most the nozzle, else `bad-profile`; the overhang lint's first layer and the mesh tolerance), min wall, max overhang angle, max round top (the widest round top, or round underside reaching the plate with its steep part within its radius of it, that prints without support: a hole's diameter, a fillet's radius, a rounded box corner's radius; a round underside off the plate or steep any higher warns at any width; default 5mm, §4.2 `potential-overhang`), print direction (default +Z) and build volume. `[printer]` is the same section under its old name; having both is `bad-profile`. Missing keys default to a generic 0.4 mm FDM printer.
 - `[sls]`, `[cnc]`: those processes' settings. They have no keys yet (any key is `bad-profile`); keys arrive with their lints.
 - `[fits]`: the default fit tolerances used by the catalog, whatever the process.
-- `gear_backlash` is each gear's tooth thinning at the pitch circle, summed per mesh; default 0.1mm, 0.05mm for `cnc` *(G1)*
+  - `gear_backlash` is each gear's tooth thinning at the pitch circle, summed per mesh; default 0.1mm, 0.05mm for `cnc` (0mm or more, else `bad-profile`) *(G1)*
 - `[materials.<name>]`: a named material, whose one key is `density`.
 - `[material] density`: the anonymous material, used by a part with no material named anywhere (default PLA's 1.24g/cm³). It is named `"default"`, and a part or `[project] material` may name it explicitly.
 

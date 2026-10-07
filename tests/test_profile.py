@@ -525,3 +525,11 @@ def test_a_negative_gear_backlash_is_bad_profile(tmp_path):
     with pytest.raises(ProfileError) as exc:
         load_profile(tmp_path / "project.toml")
     assert exc.value.path == "fits.gear_backlash"
+
+
+def test_a_profile_refuses_a_gear_backlash_that_is_negative_or_not_a_length():
+    for bad in (-0.1 * mm, 0.1):
+        with pytest.raises(ProfileError) as exc:
+            Profile(gear_backlash=bad)
+        assert exc.value.path == "fits.gear_backlash"
+    assert Profile(gear_backlash=0 * mm).gear_backlash == 0 * mm

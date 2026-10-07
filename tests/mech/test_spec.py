@@ -180,3 +180,124 @@ def test_a_failed_checks_message_ends_with_its_fix_and_a_passed_one_reads_its_no
     assert land.source.startswith(__file__)
     assert by_name["pinion: module at least 1mm"].message.startswith("warning: module 0.8mm is under 1mm")
     assert by_name["pinion: no undercut"].message == "passed"
+
+
+# --- minors round ---------------------------------------------------------------------------------------------------
+
+
+def test_pointedness_at_construction_is_geometry_not_the_backlash_in_force():
+    """A spec is refused as pointed on its geometry (its given backlash, else none); the project's backlash is the
+    `top land` check's. 12 teeth at shift 0.7: 0.11mm of tip at no backlash, none at 0.1mm."""
+    with using(Profile(gear_backlash=0.3 * mm)):
+        s = mech.GearSpec(12, 1 * mm, shift=0.7)
+    assert s.top_land.value < 0  # 0.1mm, the default profile's, in force here
+    land = next(c for c in s.checks() if "top land" in c.label)
+    assert not land.ok and "fewer, larger teeth" in land.fix
+    with pytest.raises(mech.GearError, match="pointed"):
+        mech.GearSpec(12, 1 * mm, shift=0.7, backlash=0.1 * mm)
+
+
+def test_a_small_auto_shifted_gear_that_is_pointed_names_more_teeth_not_less_shift():
+    """At 20deg, 6 and 7 teeth on their auto shift are pointed on geometry alone; 8 keeps 0.04mm of tip, which the
+    0.1mm backlash takes, so the advice is 9+, the fewest that keep a tip after the backlash in force."""
+    for teeth, backlash in ((7, None), (8, 0.1 * mm)):
+        with pytest.raises(mech.GearError) as exc:
+            mech.GearSpec(teeth, 1 * mm, backlash=backlash)
+        message = exc.value.message
+        assert "pointed" in message and "less shift" not in message, message
+        assert "9+ teeth" in message and "pressure_angle" in message and "addendum" in message, message
+    assert mech.GearSpec(8, 1 * mm).top_land.value < 0  # accepted on geometry; the top land check fails it
+    assert mech.GearSpec(9, 1 * mm).top_land.value > 0
+    with pytest.raises(mech.GearError) as exc:
+        mech.GearSpec(12, 1 * mm, shift=1.2)  # an explicit shift past the auto one: less of it is the fix
+    assert "less shift" in exc.value.message
+
+
+def test_a_ring_whose_tip_is_inside_its_base_circle_is_bad_gear_naming_the_shift_or_the_teeth():
+    """Ring 30 at m 1, x 0: tip radius 14.0 inside the base radius 14.095, where the ring's tooth has no involute;
+    x >= h_a - z(1 - cos a)/2 = 0.095 clears it, as does 34+ teeth unshifted."""
+    with pytest.raises(mech.GearError) as exc:
+        mech.GearSpec(30, 1 * mm, internal=True)
+    message = exc.value.message
+    assert exc.value.code == "bad-gear" and exc.value.source.startswith(__file__)
+    assert "base circle" in message and "shift >= 0.096" in message and "34+ teeth" in message, message
+    assert mech.GearSpec(30, 1 * mm, shift=0.1, internal=True).radii()[2] > mech.GearSpec(
+        30, 1 * mm, shift=0.1, internal=True).radii()[1]
+    mech.GearSpec(34, 1 * mm, internal=True)
+
+
+def test_the_undercut_floor_is_one_number_in_the_message_and_the_check():
+    """The floor is the undercut limit h_a - z sin^2(a)/2, unclamped: -0.46 for 25 teeth (a slight undercut, 0.07
+    below it, is accepted)."""
+    with pytest.raises(mech.GearError) as exc:
+        mech.GearSpec(25, 1 * mm, shift=-0.8)
+    assert 'shift="auto" applies 0.00 (or give shift >= -0.46)' in exc.value.message
+    check = next(c for c in mech.GearSpec(25, 1 * mm, shift=-0.5).checks() if "undercut" in c.label)
+    assert check.ok and check.expected.startswith(">= -0.46")
+    check = next(c for c in mech.GearSpec(12, 1 * mm).checks() if "undercut" in c.label)
+    assert check.expected.startswith(">= 0.30")
+
+
+def test_dataclasses_replace_remakes_the_spec_through_its_refusals():
+    import dataclasses
+
+    s = mech.GearSpec(20, 1 * mm, backlash=0.05 * mm)
+    t = dataclasses.replace(s, shift=0.1)
+    assert t == s.with_shift(0.1) and t.given_backlash == 0.05 * mm
+    assert dataclasses.replace(s, backlash=0.2 * mm).given_backlash == 0.2 * mm
+    with pytest.raises(mech.GearError) as exc:
+        dataclasses.replace(mech.GearSpec(12, 1 * mm), shift=0)
+    assert exc.value.source.startswith(__file__)
+
+
+@pytest.mark.parametrize("a", [0.1, 0.35, 0.5, 0.9, math.radians(80)])
+def test_inv_inverse_inverts_inv(a):
+    assert mech.inv_inverse(mech.inv(a)) == pytest.approx(a, abs=1e-12)
+
+
+@pytest.mark.parametrize("v", [-0.1, inv(math.radians(80.5)), float("nan")])
+def test_inv_inverse_refuses_values_outside_0_to_inv_80deg(v):
+    with pytest.raises(mech.GearError):
+        mech.inv_inverse(v)
+
+
+def test_with_shift_keeps_everything_else():
+    s = mech.GearSpec(20, 1.5 * mm, 25 * deg, backlash=0.05 * mm, addendum=0.9, dedendum=1.2,
+                      root_fillet=0.4 * mm)
+    t = s.with_shift(0.25)
+    assert t.shift == 0.25 and t.with_shift(s.shift) == s
+    assert mech.GearSpec(12, 1 * mm, shift=0.5).with_shift("auto").shift == pytest.approx(mech.GearSpec(12, 1 * mm).shift)
+
+
+def test_label_and_the_root_fillet_default():
+    assert mech.GearSpec(12, 1.5 * mm).label == "12T m1.5mm"
+    ring = mech.GearSpec(42, 1.5 * mm, internal=True)
+    assert ring.label == "42T m1.5mm internal"
+    assert ring.to_plain()["root_fillet"] == {"value": pytest.approx(0.38 * 1.5), "unit": "mm"}
+    assert mech.GearSpec(42, 1.5 * mm, root_fillet=0.2 * mm).to_plain()["root_fillet"] == {"value": 0.2, "unit": "mm"}
+
+
+def test_a_rings_tooth_and_space_half_angles():
+    """At the reference circle a ring's space is pi m/2 + 2 x m tan a + b wide and its tooth the rest of the pitch;
+    elsewhere the space follows the involute: eta(r) = e/(2r) + inv a - inv acos(r_b/r)."""
+    ring = mech.GearSpec(42, 1.5 * mm, shift=0.3, internal=True, backlash=0.1 * mm)
+    r, rb, _, _ = ring.radii()
+    e = math.pi * 1.5 / 2 + 2 * 0.3 * 1.5 * math.tan(A20) + 0.1
+    assert ring.space_half_angle(r) == pytest.approx(e / (2 * r))
+    assert ring.tooth_half_angle(r) == pytest.approx(math.pi / 42 - e / (2 * r))
+    r2 = r + 0.7
+    assert ring.space_half_angle(r2) == pytest.approx(e / (2 * r) + inv(A20) - inv(math.acos(rb / r2)))
+    assert ring.tooth_half_angle(r2) + ring.space_half_angle(r2) == pytest.approx(math.pi / 42)
+
+
+class Fixed(Part):
+    def build(self):
+        self.body = Extrude(Sketch.circle(5 * mm), 3 * mm)
+
+    def checks(self):
+        yield mech.check_of("bare", False, fix="do the thing")
+
+
+def test_a_failed_check_with_a_fix_and_nothing_measured_reads_failed_then_the_fix():
+    [result] = build(Fixed()).checks
+    assert result.status == "fail" and result.message == "failed: do the thing"

@@ -402,7 +402,8 @@ class Planetary:
         good, rejected, smallest = cls._search(ratio, planets, fits_in, ring_wall, ratio_tol, modules, pressure_angle,
                                                backlash, min_top_land, from_profile, SUN_LAST)
         if not good:
-            raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest), source=source)
+            raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest, from_profile),
+                            source=source)
         return Options(good, rejected if explain else ())
 
     @classmethod
@@ -477,7 +478,7 @@ def _nearest(given: tuple[int, int, int], module, planets, pressure_angle, backl
     return "nearest valid: " + "; ".join(gb.summary for gb in found[:NEAREST])
 
 
-def _none_message(ratio, tol, planets, fits_in, rejected, smallest) -> str:
+def _none_message(ratio, tol, planets, fits_in, rejected, smallest, from_profile=True) -> str:
     inside = f" inside fits_in {fits_in}" if fits_in is not None else ""
     head = f"no tooth set gives {ratio:g}:1 ±{tol * 100:g}% with {planets} planet{'s' if planets != 1 else ''}{inside}"
     # the nearest that fail on design (a whole, assembling set), else any
@@ -490,6 +491,24 @@ def _none_message(ratio, tol, planets, fits_in, rejected, smallest) -> str:
         tail = f"the smallest, sun {zs} and ring {zr} at module {m}, needs a rim of about {_mm(bound)}"
     else:
         tail = "none"
-    fix = "widen fits_in or ratio_tol, or allow a smaller module" if fits_in is not None else (
-        "widen ratio_tol, or try other modules")
-    return f"{head}; the nearest fail: {tail}; {fix}"
+    return f"{head}; the nearest fail: {tail}; {_none_fix(near, smallest, fits_in, from_profile)}"
+
+
+def _none_fix(near: list, smallest, fits_in, from_profile: bool) -> str:
+    """The no-survivor refusal's fix, by why the nearest sets fail: a top land (a smaller module would shrink it
+    further: room for a larger module, less backlash, a smaller nozzle or min_top_land), the envelope (a wider
+    fits_in, or a smaller module), else the ratio's tolerance or other modules."""
+    land = any("top land" in r.reason or "pointed" in r.reason for r in near)
+    envelope = any("wider than fits_in" in r.reason for r in near) or (not near and smallest is not None)
+    fixes = []
+    if land:
+        larger = "a wider fits_in, for a larger module" if fits_in is not None else "a larger module (modules=)"
+        floor = "a smaller [fdm] nozzle" if from_profile else "a smaller min_top_land"
+        fixes.append(f"{'for the top land: ' if envelope else ''}{larger} (bigger teeth keep wider top lands), less "
+                     f"backlash ([fits] gear_backlash, or backlash=), or {floor}")
+    if envelope:
+        fixes.append(f"{'for the rim: ' if land else ''}widen fits_in or ratio_tol, or allow a smaller module")
+    if not fixes:
+        fixes.append("widen fits_in or ratio_tol, or try other modules" if fits_in is not None else
+                     "widen ratio_tol, or try other modules")
+    return "; ".join(fixes)

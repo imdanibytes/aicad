@@ -720,3 +720,23 @@ def test_a_changed_profile_re_imports_the_module_and_misses_the_cache(tmp_path):
     _nozzle_project(tmp_path, "0.4mm")
     second = build_file("p.py", root=tmp_path, cache=cache)
     assert second.cache["hits"] == [] and round(volume(second.built.body.shape), 6) == 100.0
+
+
+def test_import_time_reads_are_keyed_at_the_values_the_module_saw(tmp_path):
+    """G1 final N1: a module imported under the toml's 0.4mm nozzle, then built through the Python API under an
+    explicit 0.6mm profile, is keyed at the 0.4mm it saw; a later build_file with the toml at 0.6mm (the module
+    re-imported, seeing 0.6mm) must not get the 0.4mm body back."""
+    from aicad.cache import BuildCache
+    from aicad.kernel.faces import volume
+
+    _nozzle_project(tmp_path, "0.4mm")
+    (tmp_path / "p.py").write_text(NOZZLE_PART)
+    cache = BuildCache(None)
+    cls = load_part_class("p.py", root=tmp_path)  # NOZZLE = 0.4mm
+    first = aicad.build(cls(), Profile(process="fdm", nozzle=0.6 * mm), cache=cache)
+    assert first.ok and round(volume(first.built.body.shape), 6) == 100.0
+    _nozzle_project(tmp_path, "0.6mm")
+    second = build_file("p.py", root=tmp_path, cache=cache)
+    assert second.cache["hits"] == [] and round(volume(second.built.body.shape), 6) == 150.0
+    again = build_file("p.py", root=tmp_path, cache=cache)
+    assert again.cache["hits"] == ["p"]  # the same values seen: a hit

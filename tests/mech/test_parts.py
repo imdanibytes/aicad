@@ -138,7 +138,7 @@ def test_the_example_inside_60mm_is_refused_at_its_line_under_a_coarse_nozzle(tm
     line = next(i for i, text in enumerate(lines, 1) if text.startswith("GB = mech.Planetary.options("))
     [error] = [d for d in result.diagnostics if d.level == "error"]
     assert error.code == "bad-gear" and error.source.endswith(f"parts/gearbox.py:{line}"), str(error)
-    assert "under 0.6mm" in error.message and "widen fits_in" in error.message
+    assert "under 0.6mm" in error.message and "a wider fits_in, for a larger module" in error.message
 
 
 SHAFT_D, SHAFT_FLAT = 5 * mm, 4.5 * mm

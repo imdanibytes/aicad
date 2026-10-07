@@ -55,8 +55,8 @@ from aicad.core.part import Assembly, ParamError, Part, _recording, _snake
 from aicad.core.units import UnitError
 from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
-from aicad.profile import (PROJECT_FILE, Profile, expected_quantity, find_profile, find_root, parse_quantity,
-                           recording_reads, using)
+from aicad.profile import (PROJECT_FILE, Profile, active_profile, expected_quantity, find_profile, find_root,
+                           parse_quantity, recording_reads, using)
 
 
 class ProjectError(AicadError):
@@ -172,10 +172,13 @@ class _FreshLoader(importlib.machinery.SourceFileLoader):
         module.__aicad_sha256__ = hashlib.sha256(data).hexdigest()
         if self.root is not None:
             module.__aicad_root__ = str(self.root)
-        # the profile fields its top level reads (a solver's call, fit(), clearance()), for the build cache
+        # the profile fields its top level reads (a solver's call, fit(), clearance()) and the values it saw, for
+        # the build cache: keyed at those values, not the build's (a build under another profile must not reuse it)
+        seen = active_profile()
         with recording_reads() as reads:
             exec(compile(data, self.path, "exec", dont_inherit=True), module.__dict__)  # noqa: S102 - the user's module
-        _import_reads[os.path.realpath(self.path)] = frozenset(reads)
+        # object.__getattribute__: not a read of an enclosing import's recording
+        _import_reads[os.path.realpath(self.path)] = {name: object.__getattribute__(seen, name) for name in reads}
 
 
 def _fresh_loader(name: str, path: str, root: Path) -> _FreshLoader:
@@ -337,10 +340,12 @@ _project_root: ContextVar[Path | None] = ContextVar("project_root", default=None
 _file_data: dict[str, dict[str, str]] = {}
 
 # The profile fields a module's top level read while it was imported (under
-# the project's profile: `build_file`, `load_part_class`): `module file ->
-# field names`, keyed by the build cache with the fields a part reads while it
-# records, so a changed project.toml misses. Cleared by `_purge()`.
-_import_reads: dict[str, frozenset[str]] = {}
+# the project's profile: `build_file`, `load_part_class`) and the values it
+# saw: `module file -> {field: value}`, keyed by the build cache at those
+# values, so a changed project.toml misses and a build under another profile
+# never stores a body under values its module did not see. Cleared by
+# `_purge()`.
+_import_reads: dict[str, dict[str, object]] = {}
 
 
 class ProjectPathError(AicadError):

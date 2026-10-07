@@ -38,10 +38,13 @@ mates are re-applied on every build, which is cheap. Entries are
 - `profile`: a canonical dump of the profile fields the part read while
   it recorded (`Part.record()` collects them with
   `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
-  `clearance()`), and those its source modules' top levels read while
-  they were imported under the project's profile (`build_file`: a
-  module-level `Planetary.options()` reads `nozzle` and `gear_backlash`),
-  under the profile it was recorded under. A field only
+  `clearance()`), under the profile it was recorded under;
+- `import_profile`: `[name, canonical value]` of the profile fields its
+  source modules' top levels read while they were imported (`build_file`
+  imports under the project's profile: a module-level
+  `Planetary.options()` reads `nozzle` and `gear_backlash`), at the values
+  they saw, not the build's: a module imported under one profile and built
+  under another is keyed at what it computed with. A field only
   the lints read (`min_wall`, `max_overhang`, `max_round_top`,
   `layer_height`, `print_direction`, `build_volume`) is not keyed, so changing it misses nothing; a child's
   reads are in its own key;
@@ -263,13 +266,14 @@ class _Scan:
                     found += self.lookup(name, wanted + [alias], [base], False, here)
         return found
 
-    def sources(self, module) -> tuple[list[list[str]], dict[str, str], set[str]]:
+    def sources(self, module) -> tuple[list[list[str]], dict[str, str], list[list[object]]]:
         """`[path, sha256]` of `module`'s file and every project file it
         imports, transitively, the data files those read at import, and the
-        profile fields their top levels read at import."""
+        profile fields their top levels read at import with the values they
+        saw (`[name, canonical value]`, sorted, each pair once)."""
         digests: dict[Path, str] = {}
         data: dict[str, str] = {}
-        reads: set[str] = set()
+        reads: set[tuple[str, str]] = set()
         todo: list[tuple[Path, object]] = [(Path(module.__file__).resolve(), module)]
         while todo:
             file, mod = todo.pop()
@@ -285,9 +289,11 @@ class _Scan:
                 raise _Uncacheable(f"{file} changed on disk since it was executed")
             digests[file] = digest
             data.update(_file_data.get(os.path.realpath(file), {}))
-            reads |= _import_reads.get(os.path.realpath(file), frozenset())
+            seen = _import_reads.get(os.path.realpath(file), {})
+            reads |= {(name, json.dumps(_canonical(value))) for name, value in seen.items()}
             todo += [(f, m) for f, m in self.imports(file, text, mod) if f not in digests]
-        return sorted([_display(f, self.root), d] for f, d in digests.items()), data, reads
+        imported = [[name, json.loads(value)] for name, value in sorted(reads)]
+        return sorted([_display(f, self.root), d] for f, d in digests.items()), data, imported
 
 
 # --- the key -------------------------------------------------------------------------------------
@@ -454,7 +460,6 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     except _Uncacheable:
         return None
     data.update(dict(part.__dict__.get("_data_deps", ())))
-    reads = part.__dict__.get("_profile_reads")
     try:
         classes, params, external = _state(part, memo)
     except Unkeyable:
@@ -474,8 +479,10 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "params": params,
         "external": external,
         "data": sorted([path, digest] for path, digest in data.items()),
-        # only the fields its recording and its source modules' top levels read (all of them if unknown)
-        "profile": _profile_dump(profile, None if reads is None else reads | import_reads),
+        # only the fields its recording read (all of them if unknown)
+        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads")),
+        # and those its source modules' top levels read at import, at the values they saw
+        "import_profile": import_reads,
         "versions": _versions(),
         "children": children,
     }

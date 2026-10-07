@@ -243,3 +243,24 @@ def test_the_ring_addendum_cut_comes_from_the_mesh():
     assert not check.ok and f"addendum <= {math.floor(reach * 1000) / 1000:.3f}" in check.fix
     with pytest.raises(mech.GearError):
         gb.sun_planet.addendum_for_tip()  # an external pair has no ring
+
+
+def test_a_no_survivor_refusal_on_top_land_names_a_larger_module_less_backlash_or_a_smaller_nozzle():
+    """G1 final N2: when the nearest sets fail on top land, a smaller module would shrink the lands further: the
+    advice is a wider fits_in (room for a larger module), less backlash or a smaller nozzle."""
+    with using(Profile(process="fdm", nozzle=0.6 * mm, gear_backlash=0.2 * mm)):
+        with pytest.raises(mech.GearError) as exc:
+            mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)
+    message = exc.value.message
+    assert "top land" in message and "smaller module" not in message, message
+    assert "wider fits_in" in message and "larger module" in message
+    assert "less backlash ([fits] gear_backlash" in message and "smaller [fdm] nozzle" in message
+    with pytest.raises(mech.GearError) as exc:  # a min_top_land given: lower it, not the nozzle
+        mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm, min_top_land=0.6 * mm)
+    assert "smaller min_top_land" in exc.value.message and "nozzle" not in exc.value.message, exc.value.message
+
+
+def test_a_no_survivor_refusal_on_the_envelope_keeps_a_smaller_module():
+    with pytest.raises(mech.GearError) as exc:
+        mech.Planetary.options(ratio=4.5, planets=3, fits_in=30 * mm)
+    assert "a smaller module" in exc.value.message and "top land" not in exc.value.message, exc.value.message

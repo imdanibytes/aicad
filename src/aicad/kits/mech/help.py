@@ -73,7 +73,9 @@ _LINES = (
     "  a Mesh of different modules or pressure angles, a ring as a, a ring no larger than its mate",
     "  counts that are not a planetary set: the ring is repaired to sun + 2·planet, or the sun by a tooth or two for "
     "(sun + ring)/planets; otherwise the nearest valid sets are listed",
-    "  options() with no survivor: the nearest rejected sets with their reasons; widen fits_in or ratio_tol",
+    "  options() with no survivor: the nearest rejected sets with their reasons, and the fix for those reasons: a top "
+    "land wants a wider fits_in (a larger module), less backlash or a smaller nozzle; a rim, a wider fits_in or a "
+    "smaller module",
     "",
     "Printing (designing-for-fdm, Gears): print gears flat; a D-shaft bore, not a round press fit; planets slide in "
     "axially; raise gear_backlash if they bind",

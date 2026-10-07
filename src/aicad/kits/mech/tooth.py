@@ -5,10 +5,11 @@ Pure Python, drawn with `Sketch.path`.
 Each flank is one `spline_through` through `FLANK_POINTS` exact involute
 points, evenly spaced in radius, with the involute's exact unit tangents at
 both ends; the tip and root are true arcs about the centre and the root
-fillet a true arc tangent to the root circle and to the flank (a ring) or
-the radial line below the base circle (an external gear). Every flank point
-is self-tested first: the involute's normal through it must pass at the
-base radius from the centre.
+fillet a true arc tangent to the root circle and to the involute itself
+(a ring; an external gear whose fillet meets its flank above the base
+circle) or to the radial line below it (an external gear with a root below
+its base circle). Every flank point is self-tested first: the involute's
+normal through it must pass at the base radius from the centre.
 
 A "lobe" is what the involute bounds: an external gear's tooth, a ring's
 tooth space. Lobe k is centred at 360k/z deg, lobe 0 on +u. Its flank on
@@ -28,11 +29,12 @@ from aicad.core.units import mm, value_text
 from aicad.errors import AicadError, caller_source
 from aicad.kits.mech.spec import ROOT_FILLET, GearError, GearSpec
 
-FLANK_POINTS = 12  # exact involute points per flank (planning: within 0.002mm of the involute at module 2)
+# exact involute points per flank: the built spline is within about 0.002 x module of the involute (2.1um at 15T m2,
+# 5.3um at 8T m3, the worst measured; even radius spacing)
+FLANK_POINTS = 12
 FILLET_FIT = 0.9  # a defaulted root fillet too big for the space is cut to this share of the largest that fits
 SELF_TEST_TOL = 1e-6  # mm: how near the base radius every flank point's normal must pass the centre
 _RADIAL_MIN = 1e-6  # mm: a radial line shorter than this is not drawn (the flank starts where the fillet ends)
-_LAND_FIX = "fewer, larger teeth (a larger module), or less shift"
 _BISECT = 80  # bisection steps: (hi - lo) / 2^80 is far below float resolution
 
 
@@ -86,10 +88,12 @@ def _roll(rb: float, r: float) -> float:
 
 
 def _flank(rb: float, r0: float, r1: float, centre: float, base_half: float, side: int, key: str,
-           t1: float | None = None) -> tuple[list, tuple, tuple]:
-    """The `FLANK_POINTS` involute points of a flank from radius r0 out to r1 (the last at roll angle `t1` when
-    given), evenly spaced in radius, each self-tested, and the outward unit tangents at both ends."""
+           t0: float | None = None, t1: float | None = None) -> tuple[list, tuple, tuple]:
+    """The `FLANK_POINTS` involute points of a flank from radius r0 out to r1 (the first at roll angle `t0`, the last
+    at `t1`, when given), evenly spaced in radius, each self-tested, and the outward unit tangents at both ends."""
     ts = [_roll(rb, r0 + (r1 - r0) * i / (FLANK_POINTS - 1)) for i in range(FLANK_POINTS)]
+    if t0 is not None:
+        ts[0] = t0
     if t1 is not None:
         ts[-1] = t1
     for t in ts:
@@ -110,11 +114,13 @@ def _check_spec(spec, internal: bool, name: str, other: str, source: str | None)
                         f"external gear's outline", source=source)
     land = spec.top_land
     if land.value <= 0:
-        b = spec.backlash
-        whose = "given" if spec.given_backlash is not None else "project's [fits] gear_backlash"
-        raise GearError(f"{spec.label} has pointed teeth after the {b} backlash in force (the {whose}): its top "
-                        f"land is {land.value:.3g}mm: less backlash (backlash= or [fits] gear_backlash), "
-                        f"{_LAND_FIX}", source=source)
+        # the spec's own advice (more teeth for an auto-shifted pinion, else less shift), which reads the backlash
+        # in force too
+        advice = spec._pointed_message(land.value, auto=spec.shift <= spec.min_shift)
+        whose = "given" if spec.given_backlash is not None else "[fits] gear_backlash or the process's default"
+        raise GearError(f"{spec.label} is pointed after the {spec.backlash} backlash in force ({whose}): less "
+                        f"backlash (backlash= or [fits] gear_backlash) keeps a tip; otherwise, {advice}",
+                        source=source)
 
 
 def _bisect_max(fits, hi: float) -> float:
@@ -145,6 +151,36 @@ def _root_fillet(spec: GearSpec, largest: float, source: str | None) -> float:
     return rho
 
 
+def _fillet_centre(rb: float, t: float, centre: float, base_half: float, side: int, rho: float,
+                   into: int) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The flank point at roll angle t and the centre of the circle of radius rho tangent to the flank there, on the
+    lobe's side (`into` +1: a ring's fillet, in its space) or away from it (-1: an external gear's, in the space
+    between teeth). The normal into the lobe is -(side e_theta + t e_r)/sqrt(1 + t^2)."""
+    p = involute(rb, t, centre, base_half, side)
+    a = math.atan2(p[1], p[0])
+    er, et = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+    k = -into * rho / math.hypot(1.0, t)
+    return p, (p[0] + k * (side * et[0] + t * er[0]), p[1] + k * (side * et[1] + t * er[1]))
+
+
+def _touch(rb: float, lo: float, hi: float, base_half: float, rho: float, reach: float, into: int) -> float | None:
+    """The roll angle in [lo, hi] on lobe 0's clockwise flank where the fillet of radius rho (`_fillet_centre`) has
+    its centre at `reach` from the centre, so it is tangent to that circle's concentric root: by bisection; None
+    when no such point lies in [lo, hi]."""
+    def over(t: float) -> float:
+        return math.hypot(*_fillet_centre(rb, t, 0.0, base_half, -1, rho, into)[1]) - reach
+
+    if over(lo) >= 0 or over(hi) <= 0:
+        return None
+    for _ in range(_BISECT):
+        mid = (lo + hi) / 2
+        if over(mid) < 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
 # --- the external gear -------------------------------------------------------------------------------------------
 
 
@@ -160,82 +196,76 @@ def gear_sketch(spec: GearSpec) -> Sketch:
     z = spec.teeth
     _, rb, ra, rf = spec.radii()
     base_half = spec.tooth_half_angle(rb)
+    t_tip = _roll(rb, ra)
 
-    def psi(r: float) -> float:
-        return base_half - (_roll(rb, r) - math.atan(_roll(rb, r)))
-
-    def geometry(rho: float) -> tuple[float, float, float]:
-        rt = math.sqrt((rf + rho) ** 2 - rho ** 2)
-        return rt, max(rb, rt), math.asin(rho / (rf + rho))
+    def touch(rho: float) -> float | None:
+        """Where tooth 0's clockwise fillet meets its flank (roll angle), when it does above the base circle."""
+        rc = rf + rho
+        return None if rc * rc - rho * rho <= rb * rb else _touch(rb, 0.0, t_tip, base_half, rho, rc, -1)
 
     def fits(rho: float) -> bool:  # the fillet's centre on its side of the space's centre line
-        _, rs, gamma = geometry(rho)
-        return math.pi / z - psi(rs) - gamma > 0
+        rc = rf + rho
+        if rc * rc - rho * rho <= rb * rb:  # tangent to the radial line below the base circle
+            return base_half + math.asin(rho / rc) < math.pi / z
+        t = touch(rho)
+        if t is None:
+            return False
+        c = _fillet_centre(rb, t, 0.0, base_half, -1, rho, -1)[1]
+        return math.atan2(c[1], c[0]) > -math.pi / z
 
     s = math.sin(math.pi / z)
     rho = _root_fillet(spec, _bisect_max(fits, rf * s / (1 - s)), source)
-    rt, rs, gamma = geometry(rho)
-    radial = rs - rt >= _RADIAL_MIN
-    pitch = 2 * math.pi / z
-    rc = rf + rho  # the fillet centres' radius
+    rc = rf + rho
+    rt = math.sqrt(rc * rc - rho * rho)  # where a fillet tangent to a radial line meets it
+    below = rt <= rb  # the fillet (or the root, rho = 0) meets a radial line below the base circle
+    radial = below and rb - rt >= _RADIAL_MIN
+    if below:
+        t_start = 0.0
+    elif rho > 0:
+        t_start = touch(rho)
+        if t_start is None:  # cannot happen: the fillet fits
+            raise AicadError(f"gear_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
+                             code="error")
+    else:
+        t_start = _roll(rb, rf)
+    r_start = rb * math.hypot(1.0, t_start)
+    gamma = math.asin(rho / rc)
 
-    path = Sketch.path(start=_q(_polar(rf, -pitch + psi(rs) + gamma)))
+    def corner(phi: float, side: int):
+        """(the root's end, the fillet's centre or None, the fillet's end) on tooth `phi`'s `side`."""
+        if below:
+            a = phi + side * base_half
+            return (_polar(rf, a + side * gamma), _polar(rc, a + side * gamma) if rho > 0 else None, _polar(rt, a))
+        p, c = _fillet_centre(rb, t_start, phi, base_half, side, rho, -1)
+        if rho == 0:
+            return p, None, p
+        return _polar(rf, math.atan2(c[1], c[0])), c, p
+
+    pitch = 2 * math.pi / z
+    path = Sketch.path(start=_q(corner(-pitch, +1)[0]))
     for k in range(z):
         phi = k * pitch
-        b0, b1 = phi - psi(rs), phi + psi(rs)
-        path = path.arc_to(_q(_polar(rf, b0 - gamma)), center=_ORIGIN, key=f"root_{k}")
-        if rho > 0:
-            path = path.arc_to(_q(_polar(rt, b0)), center=_q(_polar(rc, b0 - gamma)), ccw=False, key=f"fillet_{k}_cw")
-        cw, t0, t1 = _flank(rb, rs, ra, phi, base_half, -1, f"flank_{k}_cw")
+        foot, centre, end = corner(phi, -1)
+        path = path.arc_to(_q(foot), center=_ORIGIN, key=f"root_{k}")
+        if centre is not None:
+            path = path.arc_to(_q(end), center=_q(centre), ccw=False, key=f"fillet_{k}_cw")
+        cw, t0, t1 = _flank(rb, r_start, ra, phi, base_half, -1, f"flank_{k}_cw", t0=t_start, t1=t_tip)
         if radial:
             path = path.line_to(_q(cw[0]), key=f"radial_{k}_cw")
         path = path.spline_through([_q(p) for p in cw[1:]], start_tangent=t0, end_tangent=t1, key=f"flank_{k}_cw")
-        path = path.arc_to(_q(_polar(ra, phi + psi(ra))), center=_ORIGIN, key=f"tip_{k}")
-        ccw, t0, t1 = _flank(rb, rs, ra, phi, base_half, +1, f"flank_{k}_ccw")
+        ccw, t0, t1 = _flank(rb, r_start, ra, phi, base_half, +1, f"flank_{k}_ccw", t0=t_start, t1=t_tip)
+        path = path.arc_to(_q(ccw[-1]), center=_ORIGIN, key=f"tip_{k}")
         path = path.spline_through([_q(p) for p in ccw[-2::-1]], start_tangent=(-t1[0], -t1[1]),
                                    end_tangent=(-t0[0], -t0[1]), key=f"flank_{k}_ccw")
+        foot, centre, end = corner(phi, +1)
         if radial:
-            path = path.line_to(_q(_polar(rt, b1)), key=f"radial_{k}_ccw")
-        if rho > 0:
-            path = path.arc_to(_q(_polar(rf, b1 + gamma)), center=_q(_polar(rc, b1 + gamma)), ccw=False,
-                               key=f"fillet_{k}_ccw")
+            path = path.line_to(_q(end), key=f"radial_{k}_ccw")
+        if centre is not None:
+            path = path.arc_to(_q(foot), center=_q(centre), ccw=False, key=f"fillet_{k}_ccw")
     return path.close()
 
 
 # --- the ring ----------------------------------------------------------------------------------------------------
-
-
-def _normal_into_space(p: tuple[float, float], t: float, side: int) -> tuple[float, float]:
-    """The unit normal at flank point p (roll angle t) pointing into the lobe: -(side e_theta + t e_r)/sqrt(1+t^2)."""
-    a = math.atan2(p[1], p[0])
-    er, et = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
-    k = math.hypot(1.0, t)
-    return (-(side * et[0] + t * er[0]) / k, -(side * et[1] + t * er[1]) / k)
-
-
-def _fillet_centre(rb: float, t: float, centre: float, base_half: float, side: int, rho: float):
-    p = involute(rb, t, centre, base_half, side)
-    n = _normal_into_space(p, t, side)
-    return p, (p[0] + rho * n[0], p[1] + rho * n[1])
-
-
-def _ring_tangent(rb: float, rs: float, ro: float, base_half: float, rho: float) -> float | None:
-    """The roll angle on space 0's clockwise flank where a fillet of radius rho, inside the space, touches it while
-    touching the root circle ro from inside (its centre at ro - rho): by bisection; None when none does."""
-    lo, hi = _roll(rb, rs), _roll(rb, ro)
-
-    def reach(t: float) -> float:
-        return math.hypot(*_fillet_centre(rb, t, 0.0, base_half, -1, rho)[1]) - (ro - rho)
-
-    if reach(lo) >= 0 or reach(hi) <= 0:
-        return None
-    for _ in range(_BISECT):
-        mid = (lo + hi) / 2
-        if reach(mid) < 0:
-            lo = mid
-        else:
-            hi = mid
-    return (lo + hi) / 2
 
 
 def ring_sketch(spec: GearSpec) -> Sketch:
@@ -253,38 +283,36 @@ def ring_sketch(spec: GearSpec) -> Sketch:
     rs = max(rb, ri)
     radial = rb - ri >= _RADIAL_MIN
 
-    def eta(r: float) -> float:
-        return base_half - (_roll(rb, r) - math.atan(_roll(rb, r)))
-
+    eta = spec.space_half_angle(rs)  # the space's half-angle where its flank starts
     def fits(rho: float) -> bool:  # the fillet's centre on its side of the space's centre line
         if rho == 0:
             return True
-        t = _ring_tangent(rb, rs, ro, base_half, rho)
+        t = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1)
         if t is None:
             return False
-        c = _fillet_centre(rb, t, 0.0, base_half, -1, rho)[1]
+        c = _fillet_centre(rb, t, 0.0, base_half, -1, rho, +1)[1]
         return math.atan2(c[1], c[0]) < 0
 
     rho = _root_fillet(spec, _bisect_max(fits, ro - rs), source)
-    t_top = _ring_tangent(rb, rs, ro, base_half, rho) if rho > 0 else _roll(rb, ro)
+    t_top = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1) if rho > 0 else _roll(rb, ro)
     if t_top is None:  # cannot happen: the fillet fits
         raise AicadError(f"ring_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
                          code="error")
     r_top = rb * math.hypot(1.0, t_top)
     pitch = 2 * math.pi / z
 
-    path = Sketch.path(start=_q(_polar(ri, -pitch + eta(rs))))
+    path = Sketch.path(start=_q(_polar(ri, -pitch + eta)))
     for k in range(z):
         phi = k * pitch
-        path = path.arc_to(_q(_polar(ri, phi - eta(rs))), center=_ORIGIN, key=f"tip_{k}")
+        path = path.arc_to(_q(_polar(ri, phi - eta)), center=_ORIGIN, key=f"tip_{k}")
         cw, t0, t1 = _flank(rb, rs, r_top, phi, base_half, -1, f"flank_{k}_cw", t1=t_top)
         if radial:
             path = path.line_to(_q(cw[0]), key=f"radial_{k}_cw")
         path = path.spline_through([_q(p) for p in cw[1:]], start_tangent=t0, end_tangent=t1, key=f"flank_{k}_cw")
         ccw, u0, u1 = _flank(rb, rs, r_top, phi, base_half, +1, f"flank_{k}_ccw", t1=t_top)
         if rho > 0:
-            c_cw = _fillet_centre(rb, t_top, phi, base_half, -1, rho)[1]
-            c_ccw = _fillet_centre(rb, t_top, phi, base_half, +1, rho)[1]
+            c_cw = _fillet_centre(rb, t_top, phi, base_half, -1, rho, +1)[1]
+            c_ccw = _fillet_centre(rb, t_top, phi, base_half, +1, rho, +1)[1]
             scale = ro / math.hypot(*c_cw)
             path = path.arc_to(_q((c_cw[0] * scale, c_cw[1] * scale)), center=_q(c_cw), key=f"fillet_{k}_cw")
             path = path.arc_to(_q((c_ccw[0] * scale, c_ccw[1] * scale)), center=_ORIGIN, key=f"root_{k}")
@@ -294,5 +322,5 @@ def ring_sketch(spec: GearSpec) -> Sketch:
         path = path.spline_through([_q(p) for p in ccw[-2::-1]], start_tangent=(-u1[0], -u1[1]),
                                    end_tangent=(-u0[0], -u0[1]), key=f"flank_{k}_ccw")
         if radial:
-            path = path.line_to(_q(_polar(ri, phi + eta(rs))), key=f"radial_{k}_ccw")
+            path = path.line_to(_q(_polar(ri, phi + eta)), key=f"radial_{k}_ccw")
     return path.close()

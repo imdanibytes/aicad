@@ -3,12 +3,15 @@
 the backlash's sign too), tangent fillets, the self-test, and the built
 splines within 0.005mm of the involute."""
 import math
+import re
 
 import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Curve
-from OCP.GeomAbs import GeomAbs_BSplineCurve
+from OCP.GeomAbs import GeomAbs_BSplineCurve, GeomAbs_Line
+from OCP.gp import gp_Pnt, gp_Vec
 
 from aicad import mm
+from aicad.errors import AicadError
 from aicad.profile import Profile, using
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import centroid, edges_of, is_valid
@@ -134,6 +137,18 @@ def test_a_tooth_pointed_by_the_backlash_in_force_is_bad_gear_at_the_sketch_line
     mech.gear_sketch(mech.GearSpec(12, 1 * mm, shift=0.7, backlash=0 * mm))  # draws at no backlash
 
 
+def test_an_auto_shifted_pinion_pointed_by_the_backlash_names_the_teeth_that_draw():
+    """8 teeth at 20deg keep 0.04mm of tip on geometry and none after the default 0.1mm; less shift would undercut,
+    so the advice is more teeth (or less backlash), and the count it names draws."""
+    with pytest.raises(mech.GearError) as exc:
+        mech.gear_sketch(mech.GearSpec(8, 1 * mm))
+    message = exc.value.message
+    assert "less backlash" in message and "less shift" not in message and "process's default" in message
+    teeth = int(re.search(r"use (\d+)\+ teeth", message).group(1))
+    assert teeth > 8
+    mech.gear_sketch(mech.GearSpec(teeth, 1 * mm))
+
+
 def test_a_ring_tooth_pointed_by_the_projects_backlash_is_bad_gear():
     s = mech.GearSpec(40, 1 * mm, internal=True)
     mech.ring_sketch(s)
@@ -171,11 +186,46 @@ def test_a_zero_root_fillet_draws_none():
     assert keys[:5] == ("root_0", "radial_0_cw", "flank_0_cw", "tip_0", "flank_0_ccw")
 
 
-def test_a_gear_whose_root_is_outside_its_base_circle_has_no_radial_lines_and_builds():
-    p = Gear(spec=mech.GearSpec(60, 1 * mm))
+def _base_curve(built, tag):
+    """The curve a side face sweeps from, at the sketch plane: its lowest edge that is not a line."""
+    face = built.faces(tag).one().face
+    curves = [BRepAdaptor_Curve(e) for e in edges_of(face)]
+    curves = [c for c in curves if c.GetType() != GeomAbs_Line]
+    return min(curves, key=lambda c: c.Value(c.FirstParameter()).Z())
+
+
+def _ends(curve):
+    """[(point, unit tangent)] at both ends of `curve`."""
+    out = []
+    for u in (curve.FirstParameter(), curve.LastParameter()):
+        p, d = gp_Pnt(), gp_Vec()
+        curve.D1(u, p, d)
+        out.append(((p.X(), p.Y()), (d.X() / d.Magnitude(), d.Y() / d.Magnitude())))
+    return out
+
+
+def _corner_deg(built, a, b):
+    """The angle (deg) between the built curves of side faces a and b where they meet."""
+    for p, s in _ends(_base_curve(built, a)):
+        for q, t in _ends(_base_curve(built, b)):
+            if math.dist(p, q) < 1e-6:
+                return math.degrees(math.asin(min(1.0, abs(s[0] * t[1] - s[1] * t[0]))))
+    raise AssertionError(f"{a} and {b} do not meet")
+
+
+@pytest.mark.parametrize("z, m", [(60, 1), (45, 1.5)])
+def test_a_root_outside_the_base_circle_has_its_fillet_tangent_to_the_involute_on_the_built_solid(z, m):
+    """No radial lines: each fillet is tangent to the root circle and to the involute itself (the built corners
+    were 14.6deg and 12.1deg when the fillet ended radially)."""
+    p = Gear(spec=mech.GearSpec(z, m * mm))
     keys = mech.gear_sketch(p.spec).keys
     assert keys[:6] == ("root_0", "fillet_0_cw", "flank_0_cw", "tip_0", "flank_0_ccw", "fillet_0_ccw")
-    assert is_valid(evaluate(p).body.shape)
+    built = evaluate(p)
+    assert is_valid(built.body.shape)
+    side = p.teeth.side
+    for a, b in (("root_0", "fillet_0_cw"), ("fillet_0_cw", "flank_0_cw"), ("flank_0_ccw", "fillet_0_ccw"),
+                 ("fillet_0_ccw", "root_1")):
+        assert _corner_deg(built, side[a], side[b]) < 1e-6, (a, b)
 
 
 def test_the_self_test_catches_a_flank_that_is_not_an_involute(monkeypatch):
@@ -183,7 +233,7 @@ def test_the_self_test_catches_a_flank_that_is_not_an_involute(monkeypatch):
 
     real = tooth.involute
     monkeypatch.setattr(tooth, "involute", lambda rb, t, c, h, side: real(rb, t, c + 1e-3 * t, h, side))
-    with pytest.raises(Exception) as exc:  # an aicad bug: AicadError, code "error"
+    with pytest.raises(AicadError) as exc:  # an aicad bug: code "error"
         mech.gear_sketch(mech.GearSpec(15, 2 * mm))
     assert exc.value.code == "error" and "self-test" in exc.value.message
 
@@ -205,8 +255,9 @@ def test_a_rings_space_is_on_plus_x_in_its_parts_frame():
     assert c[0] > 0 and abs(c[1]) < 1e-6
 
 
-def test_the_built_flank_is_the_involute_within_5um():
-    s = mech.GearSpec(15, 2 * mm)
+@pytest.mark.parametrize("z, m, b", [(15, 2, None), (8, 3, 0)])  # 8T m3: the worst measured, 5.3um
+def test_the_built_flank_is_the_involute_within_0_002_module(z, m, b):
+    s = mech.GearSpec(z, m * mm, backlash=None if b is None else b * mm)
     p = Gear(spec=s)
     face = evaluate(p).faces(p.teeth.side["flank_0_cw"]).one().face
     rb, half = s.radii()[1], s.tooth_half_angle(s.radii()[1])
@@ -220,4 +271,4 @@ def test_the_built_flank_is_the_involute_within_5um():
             rr = math.hypot(q.X(), q.Y())
             want = -half + inv(math.acos(min(1.0, rb / rr)))  # the clockwise flank's polar angle at that radius
             worst = max(worst, rr * abs(math.remainder(math.atan2(q.Y(), q.X()) - want, 2 * math.pi)))
-    assert worst < 0.005
+    assert worst < 0.002 * m

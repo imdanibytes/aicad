@@ -1,0 +1,306 @@
+"""`Mesh` (G1 spec §2.3): two meshing gears as one value. Pure Python.
+
+A pair owns what no single gear knows: the centre distance (with profile
+shift), the working pressure angle, the ratio, the contact ratio, the gap
+between working flanks, where b goes so the teeth interlock (`pose_b`), and
+the pair's checks. The formulas are KHK's ("Calculation of gear dimensions",
+khkgears.net): external inv a_w = 2 tan a (x1 + x2)/(z1 + z2) + inv a;
+internal (b the ring) inv a_w = 2 tan a (x_ring - x_pinion)/(z_ring -
+z_pinion) + inv a; y = (n/2)(cos a / cos a_w - 1), centre distance (n/2 +
+y) m, n = z1 + z2 or z_ring - z_pinion.
+
+Phase (a tooth of an external gear, a space of a ring, on +u at turn 0):
+external b at direction t from a, a turned p: b turns t + pi - pi/z_b +
+(z_a/z_b)(t - p), a space of b facing a's tooth when p = t; internal, with
+B = t + pi the direction from the ring's centre to a: B - (z_a/z_b)(B - p),
+the ring's space round a's tooth when p = B."""
+import math
+
+from aicad.core.pattern import Pose
+from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.spec import INV_MAX, GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.tooth import fillet_for_start, flank_start
+
+CONTACT_MIN = 1.2  # the least contact ratio accepted (KHK, Shigley: 1.2 at least)
+CONTACT_TYPICAL = 1.3  # typical for smooth running
+KHK_RING_TEETH = 34  # an unshifted 20deg ring needs more teeth than this (KHK, internal gear interference)
+KHK_DIFFERENCE = 9  # ... and more teeth than its pinion by more than this
+_TOL = 1e-6  # mm: the analytic radii's comparison slack
+
+
+class Mesh:
+    """Two meshing gears (spec §2.3): a and b, b a ring for an internal
+    pair. It owns the pair's centre distance (shift-aware), working pressure
+    angle, ratio, contact ratio, flank gap, b's pose and the pair's checks.
+
+        mesh = mech.Mesh(sun, planet)
+        mesh.centre_distance                      # Quantity, mm
+        self.b = SpurGear(planet).at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
+        yield from mesh.checks()                  # both gears' checks, then the pair's
+
+    A pair that cannot mesh is refused at its line (`bad-gear`), naming
+    the fix: different modules or pressure angles, a ring as a, two rings,
+    a ring no larger than its mate, shifts that leave no working angle."""
+
+    def __init__(self, a: GearSpec, b: GearSpec):
+        source = caller_source()
+        for name, spec in (("a", a), ("b", b)):
+            if not isinstance(spec, GearSpec):
+                raise GearError(f"Mesh {name} takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got "
+                                f"{value_text(spec)}", source=source)
+        if a.module.value != b.module.value:
+            raise GearError(f"{a.label} and {b.label} have different modules ({a.module} and {b.module}); gears "
+                            f"mesh only at one module: give both {a.module}", source=source)
+        if a.pressure_angle.value != b.pressure_angle.value:
+            raise GearError(f"{a.label} and {b.label} have different pressure angles ({a.pressure_angle} and "
+                            f"{b.pressure_angle}): give both {a.pressure_angle}", source=source)
+        if a.internal and b.internal:
+            raise GearError(f"{a.label} and {b.label}: two internal gears do not mesh; mesh each ring with an "
+                            f"external gear", source=source)
+        if a.internal:
+            raise GearError(f"a is a ring ({a.label}): put the ring as b, Mesh(a=<pinion>, b=<ring>)", source=source)
+        if b.internal and b.teeth <= a.teeth:
+            raise GearError(f"the ring {b.label} needs more teeth than {a.label}: at least "
+                            f"{a.teeth + KHK_DIFFERENCE + 1} (a difference above {KHK_DIFFERENCE}, KHK)",
+                            source=source)
+        self.a, self.b, self.internal = a, b, b.internal
+        alpha = math.radians(a.pressure_angle.value)
+        z1, z2 = a.teeth, b.teeth
+        if self.internal:
+            n, inv_w = z2 - z1, 2 * math.tan(alpha) * (b.shift - a.shift) / (z2 - z1) + inv(alpha)
+        else:
+            n, inv_w = z1 + z2, 2 * math.tan(alpha) * (a.shift + b.shift) / (z1 + z2) + inv(alpha)
+        if inv_w <= 0:
+            raise GearError(f"{a.label} and {b.label}: their shifts ({a.shift:g} and {b.shift:g}) leave no working "
+                            f"pressure angle; raise the {'ring' if self.internal else 'smaller gear'}'s shift",
+                            source=source)
+        if inv_w > INV_MAX:
+            raise GearError(f"{a.label} and {b.label}: their shifts ({a.shift:g} and {b.shift:g}) give a working "
+                            f"pressure angle above 80deg; less shift", source=source)
+        self._aw = inv_inverse(inv_w)
+        self._a = (n / 2 + n / 2 * (math.cos(alpha) / math.cos(self._aw) - 1)) * a.module.value
+
+    def __repr__(self) -> str:
+        return f"Mesh({self.a.label} / {self.b.label})"
+
+    # --- the pair's numbers -------------------------------------------------------------
+
+    @property
+    def centre_distance(self) -> Quantity:
+        """The distance between the two centres: (n/2 + y) m, with the shifts (KHK)."""
+        return self._a * mm
+
+    @property
+    def working_pressure_angle(self) -> Quantity:
+        """The pressure angle at which the pair runs (a_w): the line of action's angle to the pitch-point tangent."""
+        return math.degrees(self._aw) * deg
+
+    @property
+    def ratio(self) -> float:
+        """z_b / z_a: turns of a per turn of b."""
+        return self.b.teeth / self.a.teeth
+
+    @property
+    def contact_ratio(self) -> float:
+        """The teeth in contact on average: the line of action's working length over the base pitch, pi m cos a
+        (external: s1 + s2 - a sin a_w; internal: s1 - s2 + a sin a_w; s = sqrt(r_a^2 - r_b^2), each gear's own
+        tip)."""
+        (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
+        alpha = math.radians(self.a.pressure_angle.value)
+        s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
+        line = s1 - s2 + self._a * math.sin(self._aw) if self.internal else s1 + s2 - self._a * math.sin(self._aw)
+        return line / (math.pi * self.a.module.value * math.cos(alpha))
+
+    @property
+    def flank_gap(self) -> Quantity:
+        """(b_a + b_b)/2 cos a: rotating an involute by d moves it rb*d along its normal, and thinning a tooth by
+        b at the reference circle turns each flank b/(2r), so each flank moves (b/2) cos a. Read now from both
+        specs' backlash in force."""
+        alpha = math.radians(self.a.pressure_angle.value)
+        return (self.a.backlash + self.b.backlash) / 2 * math.cos(alpha)
+
+    def pose_b(self, angle_a=0 * deg, at=0 * deg) -> Pose:
+        """Where b goes, a at the origin turned `angle_a`: its centre at `centre_distance` in direction `at`, turned
+        so the teeth interlock (the phase formula, reduced mod 360deg), n = 0mm. `.at(mesh.pose_b(...))` places it."""
+        source = caller_source()
+        phi_a = math.radians(require(angle_a, "angle", "Mesh.pose_b angle_a", source).value)
+        theta = math.radians(require(at, "angle", "Mesh.pose_b at", source).value)
+        za, zb = self.a.teeth, self.b.teeth
+        if self.internal:
+            back = theta + math.pi  # the direction from the ring's centre to a
+            phi_b = back - za / zb * (back - phi_a)
+        else:
+            phi_b = theta + math.pi - math.pi / zb + za / zb * (theta - phi_a)
+        return Pose(self._a * math.cos(theta) * mm, self._a * math.sin(theta) * mm, 0 * mm,
+                    (math.degrees(phi_b) % 360) * deg)
+
+    # --- checks -------------------------------------------------------------------------
+
+    def checks(self, name: str | None = None):
+        """Both gears' own checks (`GearSpec.checks`), then the pair's (`pair_checks`), at the user's line:
+        `yield from mesh.checks()` in a part's `checks()`."""
+        yield from self.a.checks()
+        yield from self.b.checks()
+        yield from self.pair_checks(name)
+
+    def pair_checks(self, name: str | None = None):
+        """The pair's analytic checks, each labelled `"<name or 'mesh a / b'>: ..."`: the same module and pressure
+        angle; for a ring, more teeth than its mate, a shift at least the mate's, KHK's unshifted 20deg rules (above
+        34 teeth, a difference above 9) and its tip clear of the pinion's interference point; each gear's involute
+        reaching the mate's contact (its flank start against the start of the active profile); the contact ratio at
+        least 1.2 (a warning under 1.3)."""
+        label = name or f"mesh {self.a.label} / {self.b.label}"
+        a, b = self.a, self.b
+        yield check_of(f"{label}: same module and pressure angle", True, measured=f"m{a.module}, {a.pressure_angle}",
+                       expected="one module and one pressure angle")
+        if self.internal:
+            yield check_of(f"{label}: ring has more teeth than its mate", True, measured=f"{b.teeth} and {a.teeth}",
+                           expected=f"ring > {a.teeth}")
+            low = b.shift < a.shift - 1e-9
+            yield check_of(f"{label}: ring shift at least the mate's", not low, measured=b.shift,
+                           expected=f">= {a.shift:.3f}",
+                           fix=f"give the ring shift >= {math.ceil(a.shift * 1000 - 1e-6) / 1000:.3f}" if low else None)
+            if a.shift == 0 and b.shift == 0 and a.pressure_angle.value == 20:
+                yield check_of(f"{label}: ring above {KHK_RING_TEETH} teeth (KHK, 20deg unshifted)",
+                               b.teeth > KHK_RING_TEETH, measured=b.teeth, expected=f"> {KHK_RING_TEETH}",
+                               fix=f"{KHK_RING_TEETH + 1}+ ring teeth, or shift the ring")
+                yield check_of(f"{label}: tooth difference above {KHK_DIFFERENCE} (KHK, 20deg unshifted)",
+                               b.teeth - a.teeth > KHK_DIFFERENCE, measured=b.teeth - a.teeth,
+                               expected=f"> {KHK_DIFFERENCE}",
+                               fix=f"a ring at least {KHK_DIFFERENCE + 1} teeth larger than its mate")
+            yield self._ring_tip_check(label)
+        yield from self._flank_checks(label)
+        eps = self.contact_ratio
+        note = None
+        if CONTACT_MIN <= eps < CONTACT_TYPICAL:
+            note = (f"warning: contact ratio {eps:.3g} is under {CONTACT_TYPICAL}, typical for smooth running "
+                    f"(backlash and print error lower it further); more teeth at a smaller module raise it")
+        yield check_of(f"{label}: contact ratio at least {CONTACT_MIN}", eps >= CONTACT_MIN, measured=round(eps, 3),
+                       expected=f">= {CONTACT_MIN} ({CONTACT_TYPICAL} typical for smooth running)",
+                       fix="more teeth at a smaller module, or 20deg with automatic shift", note=note)
+
+    # --- the line of action -------------------------------------------------------------
+
+    def _line(self) -> float:
+        """a sin a_w: between the two base circles' tangency points along the line of action (mm)."""
+        return self._a * math.sin(self._aw)
+
+    def _interference_radius(self) -> float:
+        """An internal pair: the distance from the ring's centre to the pinion's interference point, where the line
+        of action touches the pinion's base circle (mm)."""
+        return math.hypot(self.b.radii()[1], self._line())
+
+    def _ring_tip_check(self, label: str):
+        """KHK's involute interference: the ring's tip circle must reach the pinion's interference point, where the
+        line of action touches the pinion's base circle (z1/z2 >= 1 - tan a_a2 / tan a_w). Inside it, the ring's tip
+        meets the pinion below its base circle, where the pinion has no involute."""
+        a, b = self.a, self.b
+        _, _, ra, _ = b.radii()
+        need = self._interference_radius()
+        ok = ra >= need - _TOL
+        fix = None
+        if not ok:
+            m = b.module.value
+            addendum = b.shift + (b.radii()[0] - need) / m  # the ring's tip r - (h_a - x) m at the need
+            shift = self._ring_shift_for_tip()
+            more = f"ring shift >= {math.ceil(shift * 1000) / 1000:.3f}" if shift is not None else "more ring shift"
+            fix = (f"a smaller ring addendum (addendum <= {math.floor(addendum * 1000) / 1000:.3f}, the centre "
+                   f"distance kept), or {more}: the ring's tip circle must reach where the line of action touches "
+                   f"{a.label}'s base circle")
+        return check_of(f"{label}: no involute interference (ring tip outside the pinion's interference point)", ok,
+                        measured=round(ra, 3) * mm,
+                        expected=f">= {need:.3f}mm (the ring centre to where the line of action touches {a.label}'s "
+                                 f"base circle)", fix=fix)
+
+    def _ring_shift_for_tip(self) -> float | None:
+        """The least ring shift whose tip reaches the pinion's interference point (the centre distance and working
+        angle follow the shift), by bisection; None when none within 2 modules more."""
+        a, b = self.a, self.b
+        alpha = math.radians(a.pressure_angle.value)
+        m, n = a.module.value, b.teeth - a.teeth
+        r2, rb2 = b.radii()[0], b.radii()[1]
+
+        def margin(x: float) -> float:
+            inv_w = 2 * math.tan(alpha) * (x - a.shift) / n + inv(alpha)
+            if not 0 < inv_w <= INV_MAX:
+                return -1.0
+            aw = inv_inverse(inv_w)
+            centre = n / 2 * math.cos(alpha) / math.cos(aw) * m
+            return r2 - (b.addendum - x) * m - math.hypot(rb2, centre * math.sin(aw))
+
+        lo, hi = b.shift, b.shift + 2.0
+        if margin(hi) < 0:
+            return None
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if margin(mid) < 0 else (lo, mid)
+        return hi
+
+    def _contact(self, gear: GearSpec) -> tuple[float, float]:
+        """Where the mate's tip meets `gear`'s flank along the line of action, from `gear`'s base-circle tangency
+        (mm, negative past it), and that point's radius on `gear`: the start of its active profile (an external gear,
+        the ring's pinion), or the deepest contact (the ring)."""
+        line = self._line()
+        (_, rb1, ra1, _), (_, rb2, ra2, _) = self.a.radii(), self.b.radii()
+        s1, s2 = math.sqrt(max(ra1 ** 2 - rb1 ** 2, 0)), math.sqrt(max(ra2 ** 2 - rb2 ** 2, 0))
+        if self.internal:
+            # the pinion's lowest contact is the ring's tip, s2 - line from its base tangency (the ring tip check
+            # judges a negative one); the ring's deepest is the pinion's tip, line + s1 from the ring's own
+            along = max(s2 - line, 0.0) if gear is self.a else line + s1
+        else:
+            along = line - s2 if gear is self.a else line - s1
+        return along, math.hypot(gear.radii()[1], max(along, 0.0))
+
+    def _flank_checks(self, label: str):
+        """Each gear's involute must reach the mate's contact: an external gear's flank start (`flank_start`, where
+        the involute begins above the root fillet) at most the radius where the mate's tip first touches it (the
+        start of the active profile); a ring's at least the radius the pinion's tip reaches in it."""
+        yield self._flank_check(label, self.a, self.b)
+        yield self._flank_check(label, self.b, self.a)
+
+    def _flank_check(self, label: str, gear: GearSpec, mate: GearSpec):
+        what = f"{label}: {gear.label}'s involute reaches {mate.label}'s contact"
+        try:
+            start = flank_start(gear).value
+        except GearError as exc:  # a given fillet too big for the space: the sketch refuses it too
+            return check_of(what, False, fix=exc.message)
+        along, contact = self._contact(gear)
+        if along < 0:
+            return check_of(what, False, measured=round(start, 4) * mm,
+                            expected=f"{mate.label}'s tip inside {gear.label}'s interference point",
+                            fix=f"{mate.label}'s tip passes where the line of action touches {gear.label}'s base "
+                                f"circle: more shift on {gear.label}, or less on {mate.label}")
+        if gear.internal:
+            ok = start >= contact - _TOL
+            expected = f">= {contact:.4f}mm (the deepest {mate.label}'s tip reaches in the ring)"
+        else:
+            ok = start <= contact + _TOL
+            expected = f"<= {contact:.4f}mm (where {mate.label}'s tip first touches it)"
+        return check_of(what, ok, measured=round(start, 4) * mm, expected=expected,
+                        fix=None if ok else self._flank_fix(gear, mate, contact))
+
+    def _flank_fix(self, gear: GearSpec, mate: GearSpec, contact: float) -> str:
+        """A smaller fillet on `gear` (the largest whose involute reaches the contact), or more shift on the mate
+        (the least, in steps of 0.01, that moves the contact onto the involute in force); measured, both."""
+        rho = math.floor(fillet_for_start(gear, contact) * 1000) / 1000
+        fix = f"root_fillet <= {rho:.3f}mm on {gear.label}"
+        start = flank_start(gear).value
+        for step in range(1, 101):
+            try:
+                moved = mate.with_shift(mate.shift + step / 100)
+                pair = Mesh(*((gear, moved) if gear is self.a else (moved, gear)))
+            except GearError:
+                continue
+            along, reach = pair._contact(gear)
+            if along >= 0 and (start >= reach - _TOL if gear.internal else start <= reach + _TOL):
+                return f"{fix}, or more shift on {mate.label} (shift >= {moved.shift:.2f})"
+        return fix
+
+
+def planar_motion(p0: Pose, p1: Pose) -> tuple[float, float, float]:
+    """(turn deg, du mm, dv mm): turn about the frame's origin, then shift, taking pose p0 to p1."""
+    t = p1.turn.value - p0.turn.value
+    c, s = math.cos(math.radians(t)), math.sin(math.radians(t))
+    u0, v0 = p0.u.value, p0.v.value
+    return t, p1.u.value - (c * u0 - s * v0), p1.v.value - (s * u0 + c * v0)

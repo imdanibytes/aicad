@@ -20,8 +20,19 @@ Tooth profiles (§2.2) are path sketches, each flank one involute spline:
     teeth = Extrude(mech.gear_sketch(sun), 8 * mm)                # tooth k at 360k/z deg, tooth 0 on +u
     hole = Extrude(mech.ring_sketch(ring).on(disc.end), cut=True) # the ring's toothed hole, space 0 on +u
 
-Pure Python: never imports OCP or `aicad.kernel`."""
-from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
-from aicad.kits.mech.tooth import gear_sketch, ring_sketch
+A pair (§2.3) is a `Mesh`: the centre distance (with the shifts), the
+working pressure angle, ratio, contact ratio, flank gap, where b goes so the
+teeth interlock, and the pair's checks:
 
-__all__ = ["GearError", "GearSpec", "check_of", "gear_sketch", "inv", "inv_inverse", "ring_sketch"]
+    mesh = mech.Mesh(sun, planet)              # b may be a ring: an internal pair
+    self.sun = Gear(spec=sun).at(0 * mm, 0 * mm, turn=self.crank)
+    self.planet = Gear(spec=planet).at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
+    yield from mesh.checks()                     # both gears' checks, then the pair's
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.mech.mesh import Mesh, planar_motion
+from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
+
+__all__ = ["GearError", "GearSpec", "Mesh", "check_of", "flank_start", "gear_sketch", "inv", "inv_inverse",
+           "planar_motion", "ring_sketch"]

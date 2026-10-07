@@ -15,7 +15,7 @@ from aicad.core.graph import (
     MEASURE_NAMES, PART_ATTRIBUTES, PART_METHODS, PLACEMENT_NAMES, EncapsulationError, Feature, FeatureInstance,
     ModelError, Node, Ref, _made, note_made, reserved_name_error,
 )
-from aicad.core.pattern import PatternMixin, poses as _poses
+from aicad.core.pattern import PatternMixin, Pose, poses as _poses
 from aicad.core.placement import Placement, _offset, pattern_targets
 from aicad.core.units import Angle, Length, Quantity, deg, mm, require, to_mm, value_text
 from aicad.diagnostics import ADVISORY, ALLOWABLE, SCOPABLE, STOPPING, WARNING, Diagnostic
@@ -454,12 +454,23 @@ class Part(Node):
 
     # --- placement by the parent (spec §3.3) ----------------------------------------------------
 
-    def at(self, x: Quantity, y: Quantity, z: Quantity = 0 * mm, turn: Quantity = 0 * deg) -> "Part":
+    def at(self, x, y=None, z=None, turn=None) -> "Part":
         """Place this child with its origin at (x, y, z) in its owner's
         origin frame, turned `turn` about +z: `.on(<owner>.origin,
-        offset=(x, y), lift=z, turn=turn)`. Returns the part, so
-        `self.right = Bracket().at(600*mm, 0*mm, 0*mm)` reads as one line."""
+        offset=(x, y), lift=z, turn=turn)`; or `.at(pose)` with one `Pose`
+        (its u, v, n and turn: `.at(mesh.pose_b())`, G1). Returns the part,
+        so `self.right = Bracket().at(600*mm, 0*mm, 0*mm)` reads as one line."""
         source = caller_source()
+        if isinstance(x, Pose):
+            if (y, z, turn) != (None, None, None):
+                raise ModelError(f"{self.path}.at(pose) takes one Pose (its u, v, n and turn), nothing more",
+                                 code="bad-feature-args", source=source)
+            x, y, z, turn = x.u, x.v, x.n, x.turn
+        elif y is None:
+            raise ModelError(f"{self.path}.at() needs x and y (lengths), or one Pose like "
+                             f"Pose(10*mm, 0*mm, turn=90*deg)", code="bad-feature-args", source=source)
+        z = 0 * mm if z is None else z
+        turn = 0 * deg if turn is None else turn
         placement = Placement(
             None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),
             require(turn, "angle", "turn", source).value, source,

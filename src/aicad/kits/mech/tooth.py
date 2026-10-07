@@ -181,18 +181,12 @@ def _touch(rb: float, lo: float, hi: float, base_half: float, rho: float, reach:
     return (lo + hi) / 2
 
 
-# --- the external gear -------------------------------------------------------------------------------------------
+# --- where the involute starts ------------------------------------------------------------------------------------
 
 
-def gear_sketch(spec: GearSpec) -> Sketch:
-    """An external gear's closed outline (a `Sketch`), centred on the origin, tooth k centred at 360k/z deg (tooth
-    0 on +u): involute flanks (`flank_k_cw`, `flank_k_ccw`, splines), the tip arc `tip_k`, the root arc `root_k`
-    before tooth k, tangent root fillets `fillet_k_cw`/`fillet_k_ccw` and, when the root is below the base circle,
-    the radial lines `radial_k_cw`/`radial_k_ccw` between them and the flanks. The tooth is thinned by the backlash
-    in force (`spec.backlash`). `bad-gear` for a ring's spec (use `ring_sketch`), a tooth pointed after the backlash,
-    or a given `root_fillet` too big for the space."""
-    source = caller_source()
-    _check_spec(spec, False, "gear_sketch", "ring_sketch", source)
+def _gear_fillet(spec: GearSpec, source: str | None) -> tuple[float, float]:
+    """An external gear's root fillet (mm) and the roll angle where its involute starts: above the fillet, or 0 (the
+    base circle) when the fillet meets a radial line below the base circle. `bad-gear` for a given fillet too big."""
     z = spec.teeth
     _, rb, ra, rf = spec.radii()
     base_half = spec.tooth_half_angle(rb)
@@ -216,18 +210,95 @@ def gear_sketch(spec: GearSpec) -> Sketch:
     s = math.sin(math.pi / z)
     rho = _root_fillet(spec, _bisect_max(fits, rf * s / (1 - s)), source)
     rc = rf + rho
+    if rc * rc - rho * rho <= rb * rb:
+        return rho, 0.0
+    if rho == 0:
+        return rho, _roll(rb, rf)
+    t_start = touch(rho)
+    if t_start is None:  # cannot happen: the fillet fits
+        raise AicadError(f"gear_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
+                         code="error")
+    return rho, t_start
+
+
+def _ring_fillet(spec: GearSpec, source: str | None) -> tuple[float, float]:
+    """A ring's root fillet (mm) and the roll angle where its involute ends at the fillet (or the root, with none).
+    `bad-gear` for a given fillet too big."""
+    _, rb, ri, ro = spec.radii()
+    base_half = spec.space_half_angle(rb)
+    rs = max(rb, ri)
+
+    def fits(rho: float) -> bool:  # the fillet's centre on its side of the space's centre line
+        if rho == 0:
+            return True
+        t = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1)
+        if t is None:
+            return False
+        c = _fillet_centre(rb, t, 0.0, base_half, -1, rho, +1)[1]
+        return math.atan2(c[1], c[0]) < 0
+
+    rho = _root_fillet(spec, _bisect_max(fits, ro - rs), source)
+    t_top = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1) if rho > 0 else _roll(rb, ro)
+    if t_top is None:  # cannot happen: the fillet fits
+        raise AicadError(f"ring_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
+                         code="error")
+    return rho, t_top
+
+
+def flank_start(spec: GearSpec):
+    """Where the involute begins above the root fillet, as a radius (a Quantity, mm): an external gear's lowest
+    involute point (its base radius when the fillet meets a radial line below the base circle), a ring's outermost
+    (where its fillet, or its root, takes over). A mate's contact must stay on the involute: at or above this radius
+    on an external gear, at or below it on a ring (`Mesh.pair_checks`). `bad-gear` for a given fillet too big."""
+    source = caller_source()
+    if not isinstance(spec, GearSpec):
+        raise GearError(f"flank_start takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got {value_text(spec)}",
+                        source=source)
+    rb = spec.radii()[1]
+    _, t = (_ring_fillet if spec.internal else _gear_fillet)(spec, source)
+    return rb * math.hypot(1.0, t) * mm
+
+
+def fillet_for_start(spec: GearSpec, r: float) -> float:
+    """The root fillet (mm) whose involute starts at radius r mm (above the base circle, inside the root): the
+    circle tangent to the flank at r and to the root circle. An external gear's centre lies on the flank's normal
+    away from the tooth at r_f + rho from the centre, so rho = (|p|^2 - r_f^2) / (2 (r_f - p.n)); a ring's, into
+    its space at r_root - rho, so rho = (r_root^2 - |p|^2) / (2 (r_root + p.n)). A larger fillet starts the involute
+    further from the root."""
+    _, rb, _, root = spec.radii()
+    if spec.internal:
+        base_half, into = spec.space_half_angle(rb), +1
+    else:
+        base_half, into = spec.tooth_half_angle(rb), -1
+    p, c = _fillet_centre(rb, _roll(rb, r), 0.0, base_half, -1, 1.0, into)
+    n = (c[0] - p[0], c[1] - p[1])  # the unit normal toward the fillet's centre
+    pn, pp = p[0] * n[0] + p[1] * n[1], p[0] ** 2 + p[1] ** 2
+    if spec.internal:
+        return (root * root - pp) / (2 * (root + pn))
+    return (pp - root * root) / (2 * (root - pn))
+
+
+# --- the external gear -------------------------------------------------------------------------------------------
+
+
+def gear_sketch(spec: GearSpec) -> Sketch:
+    """An external gear's closed outline (a `Sketch`), centred on the origin, tooth k centred at 360k/z deg (tooth
+    0 on +u): involute flanks (`flank_k_cw`, `flank_k_ccw`, splines), the tip arc `tip_k`, the root arc `root_k`
+    before tooth k, tangent root fillets `fillet_k_cw`/`fillet_k_ccw` and, when the root is below the base circle,
+    the radial lines `radial_k_cw`/`radial_k_ccw` between them and the flanks. The tooth is thinned by the backlash
+    in force (`spec.backlash`). `bad-gear` for a ring's spec (use `ring_sketch`), a tooth pointed after the backlash,
+    or a given `root_fillet` too big for the space."""
+    source = caller_source()
+    _check_spec(spec, False, "gear_sketch", "ring_sketch", source)
+    z = spec.teeth
+    _, rb, ra, rf = spec.radii()
+    base_half = spec.tooth_half_angle(rb)
+    t_tip = _roll(rb, ra)
+    rho, t_start = _gear_fillet(spec, source)
+    rc = rf + rho
     rt = math.sqrt(rc * rc - rho * rho)  # where a fillet tangent to a radial line meets it
     below = rt <= rb  # the fillet (or the root, rho = 0) meets a radial line below the base circle
     radial = below and rb - rt >= _RADIAL_MIN
-    if below:
-        t_start = 0.0
-    elif rho > 0:
-        t_start = touch(rho)
-        if t_start is None:  # cannot happen: the fillet fits
-            raise AicadError(f"gear_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
-                             code="error")
-    else:
-        t_start = _roll(rb, rf)
     r_start = rb * math.hypot(1.0, t_start)
     gamma = math.asin(rho / rc)
 
@@ -282,22 +353,8 @@ def ring_sketch(spec: GearSpec) -> Sketch:
     base_half = spec.space_half_angle(rb)
     rs = max(rb, ri)
     radial = rb - ri >= _RADIAL_MIN
-
     eta = spec.space_half_angle(rs)  # the space's half-angle where its flank starts
-    def fits(rho: float) -> bool:  # the fillet's centre on its side of the space's centre line
-        if rho == 0:
-            return True
-        t = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1)
-        if t is None:
-            return False
-        c = _fillet_centre(rb, t, 0.0, base_half, -1, rho, +1)[1]
-        return math.atan2(c[1], c[0]) < 0
-
-    rho = _root_fillet(spec, _bisect_max(fits, ro - rs), source)
-    t_top = _touch(rb, _roll(rb, rs), _roll(rb, ro), base_half, rho, ro - rho, +1) if rho > 0 else _roll(rb, ro)
-    if t_top is None:  # cannot happen: the fillet fits
-        raise AicadError(f"ring_sketch: no fillet of {rho:.4f}mm touches {spec.label}'s flank (an aicad bug)",
-                         code="error")
+    rho, t_top = _ring_fillet(spec, source)
     r_top = rb * math.hypot(1.0, t_top)
     pitch = 2 * math.pi / z
 

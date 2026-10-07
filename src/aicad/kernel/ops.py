@@ -57,8 +57,9 @@ Vec = tuple[float, float, float]
 # whether a face is derived (`Box.bottom` is a primitive face).
 DERIVED_ROLES: dict[str, frozenset[str]] = {
     # hole walls; a blind hole's flat end; the ceiling under an overhang
-    # (the tool's face on the drilled plane, M2 decision 2026-09-28)
-    "holes": frozenset({"wall", "bottom", "start"}),
+    # (the tool's face on the drilled plane, M2 decision 2026-09-28); a seated
+    # hole's counterbore or countersink (M6a)
+    "holes": frozenset({"wall", "bottom", "start", "seat"}),
     "fillet": frozenset({"faces", "face"}),  # every rounded face; the one between two faces
     "chamfer": frozenset({"faces", "face"}),  # every bevel; the one between two faces
     "shell": frozenset({"inner", "rim"}),  # offset inner walls and blends; the ring left at an opening

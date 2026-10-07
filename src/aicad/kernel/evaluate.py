@@ -259,6 +259,9 @@ def _why_no_face(faces_of: Callable[[Ref], FaceSet], ref: Ref) -> str:
             return "never produced (through holes have no bottom)"
         if isinstance(feature, Holes) and ref.role == "start":
             return "never produced (a hole's start is its opening, which has no face)"
+        if isinstance(feature, Holes) and ref.role == "seat":
+            return ("never produced (the hole has no seat: hole.clearance(..., seat='counterbore' or 'countersink') "
+                    "makes one)")
         if cut and role == "start":
             return "never produced (a cut Extrude's start is its opening, which has no face)"
         if isinstance(feature, Revolve) and feature.cut and role in ("start", "end"):
@@ -1029,6 +1032,10 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
+        if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process
+            from aicad.kernel.holes import spec_holes
+
+            return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile())
         if not feature.pattern:
             return holes(body, frames[0], feature.r, feature.at, feature, depth=feature.depth)
         return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)

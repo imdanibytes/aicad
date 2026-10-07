@@ -10,7 +10,7 @@ registered but never recorded shows no features, ports or children.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
-from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
+from aicad.core.features import Draft, Extrude, Holes, Loft, Revolve, Split
 from aicad.core.graph import Feature
 from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child, source_of
 from aicad.core.placement import Placement
@@ -127,7 +127,8 @@ def feature_args(feature: Feature) -> dict:
     plane `at` and a `Draft`'s `angle` and `neutral` (paths). Angles and
     lengths are quantities; `{}` for any other feature. An `Extrude` or
     `Revolve` whose sketch a kit drew (`Sketch.kit`: `mech.gear_sketch`,
-    G1) also has its `kit` (`"mech"`), which skill matching reads."""
+    G1) also has its `kit` (`"mech"`), which skill matching reads. A
+    `Holes` made from a `HoleSpec` has its `hole` (`str(spec)`, M6a)."""
     if isinstance(feature, Extrude):
         out = {"taper": _q(feature.taper, "deg")} if feature.taper else {}
         return _with_kit(out, feature.sketch)
@@ -143,6 +144,8 @@ def feature_args(feature: Feature) -> dict:
         return {"at": str(feature.at)}
     if isinstance(feature, Draft):
         return {"angle": _q(feature.angle, "deg"), "neutral": str(feature.neutral)}
+    if isinstance(feature, Holes) and feature.spec is not None:
+        return {"hole": str(feature.spec)}
     return {}
 
 

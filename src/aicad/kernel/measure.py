@@ -58,7 +58,7 @@ from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import (FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of,
                                 volume_props)
-from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _tight_bounds, overhangs, thin_walls
+from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
 
@@ -320,14 +320,17 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     """The steepest downward face off the plate, over every body in the
     subtree, each as modelled and on its own plate, leaving out a round that
     prints (`max_round_top`): the lint's own `overhangs` reading against the
-    check's limit, so the two agree face for face. No downward face
-    measures 0deg."""
+    check's limit, so the two agree face for face (a teardrop's clip, a
+    short bridge, left out by both, M6a). No downward face measures 0deg."""
     limit = decl.a if decl.a is not None else profile.max_overhang
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
+        source = _face_sources(built)
         for found in overhangs(shape, profile.print_direction, limit.value, profile.max_round_top.value,
                                everything=True, plate=profile.layer_height.value):
+            if _is_clip_face(source, found.face):
+                continue  # M6a: a teardrop's clip is a short bridge (Decision 13), as the lint reads it
             if found.angle > steepest:
                 steepest, where, location = found.angle, built.part.path, built.to_world(found.location)
     measured = Quantity(steepest, "angle")

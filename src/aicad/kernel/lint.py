@@ -166,7 +166,16 @@ def _face_sources(built: Built):
         return frozenset(out)
 
     source.flags = flags
+    source.table = table  # the local body's face tags (`_is_clip_face`)
     return source
+
+
+def _is_clip_face(source, face) -> bool:
+    """Whether `face` is a teardrop's clip (`kernel.holes.is_clip`), read from the body's face tags."""
+    from aicad.kernel.holes import is_clip
+
+    table = getattr(source, "table", None)
+    return table is not None and any(is_clip(t) for t in table.get(FaceKey(face), ()))
 
 
 def _flags_of(source, *faces) -> frozenset:
@@ -1076,11 +1085,14 @@ def _concave(n, p: Vec, centre: Vec) -> bool:
 def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`potential-overhang` warnings: every face `overhangs` finds past
     `max_overhang` along `print_direction`, a round saying how wide it is
-    and what to do."""
+    and what to do. A teardrop's clip (`kernel.holes.is_clip`), a short
+    bridge, is left out (M6a)."""
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top
     for found in overhangs(shape, profile.print_direction, limit.value, max_round.value,
                            plate=profile.layer_height.value):
+        if _is_clip_face(source, found.face):
+            continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
         measured = Quantity(found.angle, "angle")
         if found.width is None:
             what = f"(max {limit}; heuristic: ignores bridges/supports)"

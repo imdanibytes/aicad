@@ -190,7 +190,7 @@ def test_extrude_roles_are_primitive_and_cut_roles_derived():
     assert "extrude" not in DERIVED_ROLES
     # start: a pocket's or hole's ceiling under an overhang (M2 decision, 2026-09-28)
     assert DERIVED_ROLES["extrude_cut"] == frozenset({"side", "end", "start"})
-    assert DERIVED_ROLES["holes"] == frozenset({"wall", "bottom", "start"})
+    assert DERIVED_ROLES["holes"] == frozenset({"wall", "bottom", "start", "seat"})  # seat: a seated spec hole's (M6a)
 
 
 # --- cut extrude ------------------------------------------------------------------------------

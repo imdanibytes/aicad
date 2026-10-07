@@ -137,15 +137,47 @@ class Holes(Feature):
     `standoffs.top`) drills the `at` offsets on each face in order, and is
     itself a pattern with the same indices: `inserts[2].wall` (spec §3.4,
     §3.5). Overlapping holes, of one face or of several, are fused into one
-    tool before the cut, so they merge."""
+    tool before the cut, so they merge.
 
-    ROLES = ("wall", "bottom", "start")
+    `diameter` may be a `HoleSpec` (`aicad.hole`: `Holes(hole.clearance(M3_FLAT, seat="countersink"),
+    at=corners)`): the kernel then cuts the spec at the size the part's process builds (its own `process`, else
+    an ancestor's, else the project's: on FDM `[fits] hole` and the bore fits; elsewhere the nominal sizes). Its
+    depth defaults to the spec's (an insert's: blind, the insert's length + 1mm; else through), and an explicit
+    `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a counterbore's floor and
+    wall, a countersink's cone). On FDM a plain round bore whose axis lies within 1deg of horizontal is a
+    teardrop; `teardrop=False` keeps it round. A diameter hole is unchanged: no allowance, no teardrop. A
+    spec-made hole brings its own checks (`aicad help holes`)."""
 
-    def __init__(self, diameter: Quantity, depth: Quantity | None = None, at: list[Offset] | None = None):
+    ROLES = ("wall", "bottom", "start", "seat")
+
+    def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
+                 at: list[Offset] | None = None, *, teardrop: bool = True):
         super().__init__()
         src = self._source
-        self.r = positive(diameter, "Holes diameter", src) / 2
-        self.depth = None if depth is None else positive(depth, "Holes depth", src)
+        from aicad.hole.spec import HoleError, HoleSpec, note_profile_reads  # aicad.hole imports the catalog
+
+        if isinstance(diameter, HoleSpec):
+            self.spec = diameter
+            self.r = diameter.bore_d.value / 2
+            seat = diameter.seat_length.value
+            if depth is not None:
+                given = positive(depth, "Holes depth", src)
+                if given <= seat + 1e-9:
+                    raise HoleError(f"Holes depth {depth} is no deeper than {diameter}'s seat "
+                                    f"({diameter.seat_length}): depth= is the whole hole's, seat included",
+                                    source=src)
+                self.depth = given
+            else:
+                self.depth = None if diameter.depth is None else diameter.depth.value
+            note_profile_reads()  # the kernel resolves the spec with these: the part's cache key holds them
+        else:
+            self.spec = None
+            self.r = positive(diameter, "Holes diameter", src) / 2
+            self.depth = None if depth is None else positive(depth, "Holes depth", src)
+        if not isinstance(teardrop, bool):
+            raise ModelError(f"Holes teardrop= must be True or False, got {value_text(teardrop)}",
+                             code="bad-feature-args", source=src)
+        self.teardrop = teardrop
         self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None
@@ -166,6 +198,11 @@ class Holes(Feature):
     @property
     def pattern_count(self) -> int | None:
         return len(self.faces) if self.pattern else None
+
+    def role_names(self) -> list[str]:
+        """`ROLES`, `seat` only for a seated spec hole (M6a): a diameter hole's are today's."""
+        seated = self.spec is not None and any(s.role == "seat" for s in self.spec.segments)
+        return [role for role in type(self).ROLES if role != "seat" or seated]
 
     def inputs(self) -> list[Ref]:
         # `.through()` may come later in build(); check_complete() insists on it.

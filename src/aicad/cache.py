@@ -38,7 +38,11 @@ mates are re-applied on every build, which is cheap. Entries are
 - `profile`: a canonical dump of the profile fields the part read while
   it recorded (`Part.record()` collects them with
   `aicad.profile.recording_reads()`: e.g. `fits` for a part calling
-  `clearance()`), under the profile it was recorded under;
+  `clearance()`), under the profile it was recorded under; its `process`
+  is the part's effective one (its own, an ancestor's or the project's),
+  so a spec hole, which resolves for it, misses when an ancestor's process
+  changes (M6a), and the project's own `process` is kept beside it as
+  `project_process`, for code that reads `profile.process` itself;
 - `import_profile`: `[name, canonical value]` of the profile fields its
   source modules' top levels read while they were imported (`build_file`
   imports under the project's profile: a module-level
@@ -93,6 +97,7 @@ from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
+from aicad.process import process_of
 from aicad.profile import Profile
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 
@@ -305,11 +310,21 @@ def _canonical(value) -> object:
     return repr(value)
 
 
-def _profile_dump(profile: Profile, read=None) -> list[list[object]]:
+def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     """`[name, canonical value]` of the profile fields in `read` (every
-    field when None), sorted by name."""
+    field when None), sorted by name. With `part`, its `process` is the
+    part's effective one (its own, an ancestor's or the project's), so a
+    spec hole, which resolves for it, misses when an ancestor's process
+    changes (M6a); the project's own value, which code reading
+    `profile.process` sees (`fit()`, the mech kit), stays keyed as
+    `project_process`."""
     names = sorted(f.name for f in fields(profile) if read is None or f.name in read)
-    return [[name, _canonical(getattr(profile, name))] for name in names]
+    out = [[name, _canonical(getattr(profile, name))] for name in names]
+    if part is not None and "process" in names:
+        out = [[name, _canonical(process_of(part, profile, strict=False).value) if name == "process" else value]
+               for name, value in out]
+        out = sorted([*out, ["project_process", _canonical(profile.process)]])
+    return out
 
 
 def _defining_module(cls: type):
@@ -480,7 +495,7 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "external": external,
         "data": sorted([path, digest] for path, digest in data.items()),
         # only the fields its recording read (all of them if unknown)
-        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads")),
+        "profile": _profile_dump(profile, part.__dict__.get("_profile_reads"), part),
         # and those its source modules' top levels read at import, at the values they saw
         "import_profile": import_reads,
         "versions": _versions(),

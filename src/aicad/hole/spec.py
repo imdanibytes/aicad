@@ -1,0 +1,227 @@
+"""`HoleSpec` (M6a spec §1, §3): what a hole is for, its cross-sections from the surface down (`Segment`s) at their
+nominal (standard) sizes, the checks it brings and a source per number. `resolve(process, profile)` gives the sizes
+a part of that process builds, applying the process once: on FDM a segment's allowance (`[fits] hole`, a bore fit's
+own, or none for an as-printed pilot); under any other process the nominal sizes. `explain()` says how each number
+came about.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+from dataclasses import dataclass, field
+
+from aicad.core.units import Quantity, mm
+from aicad.errors import AicadError
+from aicad.profile import Profile, active_profile
+
+
+class HoleError(AicadError):
+    """A hole spec misused (M6a spec §7): a seat that does not match the head, `hole.tapped` under FDM, a negative
+    recess, a pilot kind or a bore fit aicad has no value for, or a `depth=` no deeper than the seat."""
+
+    code = "bad-hole"
+
+
+# What FDM adds to a segment, by its `allowance`: "hole" the profile's `[fits] hole`; "none" nothing (an as-printed
+# value measured on prints: a pilot); a bore fit its own allowance on the diameter, added to the shaft (QIDI's knob
+# guide: press 0.05mm a side, snug 0.1 to 0.15mm a side, slide 0.3 to 0.4mm on the diameter).
+BORE_FITS = {"press": 0.1 * mm, "snug": 0.25 * mm, "slide": 0.4 * mm}
+ALLOWANCES = ("hole", "none", *BORE_FITS)
+# A machined bore's fit, named for the drawing (ISO 286): metadata only.
+MACHINED_FITS = {"press": "press: give the interference on the drawing", "snug": "H7", "slide": "H7"}
+SHAPES = ("circle", "d", "cone")
+CHECK_KINDS = ("insert wall", "pilot wall", "under seat", "panel")
+TEARDROP_WITHIN = 1.0  # deg: on FDM, a plain round bore whose axis is this close to horizontal is a teardrop
+TEARDROP_CLIP = 1.2  # its point is clipped flat this many radii above its centre
+
+
+def mm_text(x: float) -> str:
+    """`7.32mm`: a length in mm, to 1e-6mm."""
+    return f"{round(x, 6):g}mm"
+
+
+@dataclass(frozen=True)
+class Segment:
+    """One cross-section of a hole, from the surface down, at its nominal size: a `"circle"` of diameter `d`; a
+    `"d"`, a circle of `d` cut by a flat facing +v of the drilled face, `flat` from the far side (as
+    `Sketch.d_shape`); or a `"cone"` from `d` (its mouth) to `d_end` over `length`, `angle` included. `length`
+    None runs to the hole's depth (the last segment only). `role` is the face role it cuts (`"wall"`; `"seat"` for
+    a counterbore or countersink), `allowance` what FDM adds (`ALLOWANCES`), `label` and `note` (the nominal size's
+    derivation) what `explain()` says."""
+
+    shape: str
+    d: Quantity
+    length: Quantity | None
+    role: str = "wall"
+    flat: Quantity | None = None
+    d_end: Quantity | None = None
+    angle: Quantity | None = None
+    allowance: str = "hole"
+    label: str = field(default="bore", compare=False)
+    note: str = field(default="", compare=False)
+
+
+@dataclass(frozen=True)
+class CheckSpec:
+    """A check a spec-made `Holes` brings (M6a spec §4): `kind` (`CHECK_KINDS`), the least and most it allows
+    (`minimum` None for `"under seat"`: the profile's `min_wall`) and `why`, the rule's source in a few words."""
+
+    kind: str
+    minimum: Quantity | None = None
+    maximum: Quantity | None = None
+    why: str = ""
+
+
+@dataclass(frozen=True)
+class ResolvedSegment:
+    """A `Segment` at the size a process builds: lengths in mm, `angle` in deg."""
+
+    shape: str
+    d: float
+    length: float | None
+    role: str = "wall"
+    flat: float | None = None
+    d_end: float | None = None
+    angle: float | None = None
+
+
+@dataclass(frozen=True)
+class Resolved:
+    """A `HoleSpec` for one process: its `segments`; `teardrop` True for a plain round bore on FDM (the kernel cuts
+    it as a teardrop when its axis lies horizontal); `max_overhang` the profile's (deg), at which its sides rise;
+    `fit_class` a machined bore's ISO 286 class; `lines`, the explanation."""
+
+    process: str
+    segments: tuple[ResolvedSegment, ...]
+    teardrop: bool
+    max_overhang: float
+    fit_class: str | None
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class HoleSpec:
+    """A hole and what it is for (M6a spec §1), made by `hole.clearance`, `hole.tapped`, `hole.pilot`,
+    `hole.insert`, `hole.bore` or `hole.panel`; `Holes(spec, at=...).through(face)` cuts it. `purpose` names the
+    constructor; `item` the screw, insert, shaft, bearing, diameter or panel part; `fit` the fit's canonical name;
+    `segments` from the surface down, nominal; `thread` a tapped hole's designation (a cosmetic thread); `checks`
+    the checks it brings; `sources` a citation per number; `seat`, `recess` a seated clearance hole's; `call`
+    how it was made (`str(spec)`)."""
+
+    purpose: str
+    item: object
+    fit: str | None
+    segments: tuple[Segment, ...]
+    thread: str | None = None
+    checks: tuple[CheckSpec, ...] = ()
+    sources: tuple[str, ...] = ()
+    seat: str | None = None
+    recess: Quantity | None = None
+    call: str = field(default="", compare=False)
+
+    def __str__(self) -> str:
+        return self.call or f"hole.{self.purpose}({self.item})"
+
+    @property
+    def depth(self) -> Quantity | None:
+        """The hole's own depth, seat included: its segments' lengths when the last has one (an insert's blind
+        hole); None (through) otherwise."""
+        if self.segments[-1].length is None:
+            return None
+        return sum((s.length for s in self.segments), 0 * mm)
+
+    @property
+    def seat_length(self) -> Quantity:
+        """How deep its seat goes (a counterbore's depth, a countersink's cone); 0mm without one."""
+        return sum((s.length for s in self.segments if s.role == "seat"), 0 * mm)
+
+    @property
+    def bore_d(self) -> Quantity:
+        """Its deepest segment's nominal diameter: the bore the screw or shaft passes."""
+        return self.segments[-1].d
+
+    def resolve(self, process: str, profile: Profile | None = None) -> Resolved:
+        """The sizes a part of `process` builds (M6a spec §3), the allowances read from `profile` (default: the
+        active one): on FDM each segment plus its allowance, and `hole.tapped` refused (`bad-hole`); under any
+        other process the nominal sizes."""
+        p = profile if profile is not None else active_profile()
+        fdm = process == "fdm"
+        if fdm and self.purpose == "tapped":
+            raise HoleError(_tapped_on_fdm(self.item))
+        segments, lines = [], [f"{self} under {process}:"]
+        for s in self.segments:
+            add, why = _fdm_allowance(s, p) if fdm else (0.0, f"{process}: nominal, no allowance")
+            r = ResolvedSegment(s.shape, s.d.value + add, None if s.length is None else s.length.value, s.role,
+                                None if s.flat is None else s.flat.value + add,
+                                None if s.d_end is None else s.d_end.value + add,
+                                None if s.angle is None else s.angle.value)
+            segments.append(r)
+            lines.append(_line(s, r, add, why))
+        depth = self.depth
+        lines.append(f"  depth: {'through' if depth is None else mm_text(depth.value) + ', blind'}")
+        fit_class = MACHINED_FITS.get(self.fit) if self.purpose == "bore" and not fdm else None
+        if fit_class is not None:
+            lines.append(f"  fit: {fit_class} (ISO 286)")
+        if self.thread is not None:
+            lines.append(f"  thread: {self.thread} (cosmetic: the tap drill is modelled, not the thread)")
+        lines += [f"  check {c.kind}: {_bounds(c)}" for c in self.checks]
+        teardrop = fdm and len(segments) == 1 and segments[0].shape == "circle"
+        if teardrop:
+            lines.append("  across a horizontal axis on FDM: cut as a teardrop (Holes(..., teardrop=False) keeps it "
+                         "round)")
+        lines += ["  sources:", *(f"    {source}" for source in self.sources)]
+        return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines))
+
+    def explain(self, process: str = "fdm", profile: Profile | None = None) -> str:
+        """The resolution as text (M6a spec §1): each segment's nominal size and its derivation, what `process`
+        adds and why, the depth, the fit or thread, the checks and the sources. A refusal is returned as text."""
+        try:
+            return "\n".join(self.resolve(process, profile).lines)
+        except HoleError as err:
+            return f"{self} under {process}: refused (bad-hole): {err.message}"
+
+
+def note_profile_reads(profile: Profile | None = None) -> None:
+    """Read the profile fields a spec hole's evaluation uses (`[fits] hole`, `max_overhang`, `print_direction`, the
+    process), so a part recording one holds them in its cache key (`aicad.cache`): its geometry depends on them."""
+    p = profile if profile is not None else active_profile()
+    p.hole_allowance, p.max_overhang, p.print_direction, p.process  # noqa: B018 (the reads are the point)
+
+
+def _fdm_allowance(s: Segment, p: Profile) -> tuple[float, str]:
+    if s.allowance == "hole":
+        return p.hole_allowance.value, "FDM hole allowance ([fits] hole)"
+    if s.allowance in BORE_FITS:
+        return BORE_FITS[s.allowance].value, f"FDM {s.allowance} fit"
+    return 0.0, "as printed, no allowance"
+
+
+def _line(s: Segment, r: ResolvedSegment, add: float, why: str) -> str:
+    """One segment's line: `  countersink mouth (M3_FLAT, ISO 10642, 90deg): head 6.72mm + recess 2 x 0.2mm x
+    tan(45deg) = 7.12mm, + FDM hole allowance ([fits] hole) 0.2mm = 7.32mm; to 3.6mm at 90deg, 1.86mm deep`."""
+    nominal = f"{s.note} = {mm_text(s.d.value)}" if s.note else mm_text(s.d.value)
+    text = f"  {s.label}: {nominal}" + (f", + {why} {mm_text(add)} = {mm_text(r.d)}" if add else f" ({why})")
+    if s.flat is not None:
+        text += f"; across the flat {mm_text(s.flat.value)}" + (f" + {mm_text(add)} = {mm_text(r.flat)}" if add else "")
+    if s.shape == "cone":
+        text += f"; to {mm_text(r.d_end)} at {s.angle.value:g}deg, {mm_text(s.length.value)} deep"
+    elif s.length is not None:
+        text += f", {mm_text(s.length.value)} deep"
+    return text
+
+
+def _bounds(c: CheckSpec) -> str:
+    if c.minimum is None:
+        return "the profile's min_wall"
+    if c.maximum is None:
+        return f">= {c.minimum} ({c.why})"
+    return f"{c.minimum} to {c.maximum} ({c.why})"
+
+
+def _tapped_on_fdm(bolt) -> str:
+    """The refusal of a tapped hole on FDM, naming the insert of the bolt's thread when the catalog has one."""
+    from aicad.catalog import Insert, import_name
+    from aicad.catalog.data import ITEMS
+
+    name = import_name(bolt) or bolt.name
+    insert = next((i for i in ITEMS if isinstance(i, Insert) and i.bolt.d == bolt.d), None)
+    use = f"hole.insert({import_name(insert) or insert.name})" if insert is not None else "a heat-set insert"
+    return (f"printed threads below M6 fail; use {use} or hole.pilot({name}, kind='machine') (hole.tapped is for a "
+            "machined part: aicad models no threads)")

@@ -36,14 +36,14 @@ __all__ = [
     "D_SHAFT_6", "Datum", "Diagnostic", "Draft", "Extrude", "Fillet", "Holes", "Insert", "JACK_712A", "KEYSTONE_204", "KEYSTONE_209", "KEYSTONE_228", "KEYSTONE_238",
     "KEYSTONE_290", "KEYSTONE_291", "KEYSTONE_5240", "KEYSTONE_5241", "KEYSTONE_5250", "KEYSTONE_5251", "Length", "Loft", "M2_5", "M2_5_HEATSET", "M3", "M3_FLAT", "M3_HEATSET", "M4", "M4_FLAT", "M4_HEATSET", "M5", "M5_FLAT", "M6", "M6_FLAT", "PANEL_M8", "PANEL_M12", "Part",
     "PanelPart", "Pose", "Revolve", "SHAFT_1_4", "Shaft", "Shell", "Sketch", "Split", "Tool", "UNC1_4_20", "UNC3_8_16", "UNC6_32", "USB_C", "WOOD_10", "WOOD_10_PAN", "WOOD_12", "WOOD_12_PAN", "WOOD_6", "WOOD_6_PAN",
-    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "inch",
+    "WOOD_8", "WOOD_8_PAN", "WoodScrew", "build", "check", "clearance", "cards", "cm", "deg", "evaluate", "fit", "fits", "format_result", "gap", "grid", "hole", "inch",
     "insert_hole", "joint", "lookup", "mate", "max_overhang", "meeting", "min_wall", "mm", "no_interference", "polar", "read_project_file",
 ]
 
 
 def __getattr__(name: str):
-    if name == "cards":  # the subpackage itself: `aicad.cards.vesa`
-        value = globals()["cards"] = import_module("aicad.cards")
+    if name in ("cards", "hole"):  # the subpackages themselves: `aicad.cards.vesa`, `aicad.hole.clearance`
+        value = globals()[name] = import_module(f"aicad.{name}")
         return value
     module = _LAZY.get(name)
     if module is None:
@@ -56,4 +56,4 @@ def __getattr__(name: str):
 
 
 def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY) | {"cards"})  # the subpackage, imported on first use
+    return sorted(set(globals()) | set(_LAZY) | {"cards", "hole"})  # the subpackages, imported on first use

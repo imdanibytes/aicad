@@ -1,0 +1,243 @@
+"""The hole vocabulary's constructors (M6a spec §1): fastener and intent in, `HoleSpec` out, every number from a
+table with its source. What has no table data is `unknown-hardware`, a misuse `bad-hole`, each at the caller's line
+and naming the fix.
+
+Pure Python: never imports OCP or `aicad.kernel`."""
+import math
+
+from aicad.catalog import (Bearing, Bolt, CatalogError, Insert, PanelPart, Shaft, clearance_table, counterbore,
+                           import_name)
+from aicad.catalog.data import CLEARANCE, ITEMS
+from aicad.core.units import Quantity, mm, require, value_text
+from aicad.errors import caller_source
+from aicad.hole.spec import BORE_FITS, CheckSpec, HoleError, HoleSpec, Segment, mm_text
+
+# ISO 273's fine, medium and coarse series and their aliases (BOSL2's), matched case-insensitively.
+FIT_ALIASES = {"close": "close", "fine": "close", "h12": "close", "normal": "normal", "medium": "normal",
+               "free": "normal", "h13": "normal", "loose": "loose", "coarse": "loose", "h14": "loose"}
+_SERIES = {"close": "close (fine, H12)", "normal": "normal (medium, H13)", "loose": "loose (coarse, H14)"}
+PILOT_KINDS = ("forming", "machine")
+DEFAULT_RECESS = 0.2 * mm  # the shop's "just below flush" (0.13 to 0.25mm, Baetro CNC)
+
+ISO_273 = ("ISO 273 clearance holes, close/normal/loose = fine/medium/coarse (H12/H13/H14), Optimas' table: "
+           "https://optimas.com/technical-resources/tapping-sizes/")
+M3_5_ROW = ("ISO 273's M3.5 row for #6-32, the nearest metric size (Engineering Hardware): "
+            "https://engineeringhardware.com/fastener/clearance-hole-sizes/")
+INCH = "ASME B18.2.8's inch clearances (AMESweb): https://amesweb.info/screws/Clearance-Hole-Chart.aspx"
+RECESS = ("a countersink 0.13 to 0.25mm over the head so it sits just below flush (Baetro CNC): "
+          "https://baetrocnc.com/resources/countersink-size-chart/")
+FDM_HOLE = ("printed holes come out ~0.25mm small; add 0.2 to 0.3mm in CAD (CNC Kitchen): "
+            "https://cnckitchen.com/blog/are-our-heat-set-insert-datasheets-wrong")
+TAP = ("tap drill d - P, ISO 2306's coarse series (Optimas' table): "
+       "https://optimas.com/technical-resources/tapping-sizes/")
+EJOT = ("EJOT DELTA PT: pilot 0.8·d, a boss about 2·d: https://www.ejot.de/medias/sys_master/Industry_Flyer/"
+        "Industry_Flyer/h11/hc7/9331662782494/EJOT-DELTA-PT-Flyer-08.23-en.pdf")
+BAMBU = ("a machine screw into a print: a hole a bit under the pitch diameter, PETG M3 2.60mm (Bambu forum): "
+         "https://forum.bambulab.com/t/how-to-design-screw-holes-for-3d-printing/217352")
+INSERT_DEPTH = ("a blind insert hole about 1mm deeper than the insert (CNC Kitchen): "
+                "https://cnckitchen.com/blog/tips-and-tricks-for-heat-set-inserts")
+QIDI = ("printed bores on a 6mm shaft: snug 0.1 to 0.15mm a side, press 0.05mm, with a grub screw 0.3 to 0.4mm "
+        "(QIDI): https://qidi3d.com/blogs/print-lab/design-print-replacement-knobs")
+
+
+def _name(item) -> str:
+    """How the user imports `item` (`UNC6_32` for the bolt `6-32`), else its own name."""
+    return import_name(item) or getattr(item, "name", str(item))
+
+
+def _bolt(screw, what: str, source: str | None) -> Bolt:
+    if not isinstance(screw, Bolt):
+        raise CatalogError(f"{what}: expected a screw like M3 or M3_FLAT, got {value_text(screw)}", source=source)
+    return screw
+
+
+def _twin(bolt: Bolt, head: str) -> str:
+    """The catalog bolt of `bolt`'s thread with `head`, by import name, or how to make one."""
+    found = next((b for b in ITEMS if isinstance(b, Bolt) and b.head == head and b.d == bolt.d), None)
+    if found is not None:
+        return _name(found)
+    return "a flat head of your own (Bolt(..., head='flat', head_angle=90*deg))" if head == "flat" else \
+        "a socket head of your own"
+
+
+def tap_drill(bolt: Bolt, what: str, source: str | None) -> Quantity:
+    """`bolt`'s tap drill, d − P (ISO 2306's coarse series: M3 2.5mm); `unknown-hardware` without a pitch."""
+    if bolt.pitch is None:
+        raise CatalogError(f"{what}: {_name(bolt)} has no pitch: give it, Bolt(..., pitch=0.5*mm)", source=source)
+    return bolt.d - bolt.pitch
+
+
+def designation(bolt: Bolt) -> str:
+    """A thread's designation: `M3x0.5` for a metric screw, `6-32 UNC` for an inch one."""
+    if bolt.name.upper().startswith("M"):
+        return f"M{bolt.d.value:g}x{bolt.pitch.value:g}"
+    return f"{bolt.name} UNC"
+
+
+def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess: Quantity = DEFAULT_RECESS) -> HoleSpec:
+    """A hole a screw passes through (M6a spec §1): ISO 273's bore for `fit` (close|fine|H12,
+    normal|medium|free|H13, loose|coarse|H14) and, with `seat="counterbore"` (a socket head), DIN 974-1's
+    counterbore `head_h + recess` deep, or with `seat="countersink"` (a flat head), a cone of the head's own angle
+    whose mouth is the head widened by 2·recess·tan(angle/2), so the head sits `recess` below the surface. Checks:
+    `under seat`, the material left under a seat."""
+    source = caller_source()
+    bolt = _bolt(screw, "hole.clearance", source)
+    key = fit.lower() if isinstance(fit, str) else None
+    if key not in FIT_ALIASES:
+        raise CatalogError(f"hole.clearance: unknown fit {value_text(fit)} (fits: close|fine|H12, "
+                           "normal|medium|free|H13, loose|coarse|H14)", source=source)
+    name = FIT_ALIASES[key]
+    who = _name(bolt)
+    table = clearance_table(bolt)
+    if table is None:
+        raise CatalogError(f"hole.clearance: no ISO 273 data for {who} (d {value_text(bolt.d)}): give its holes, "
+                           "Bolt(..., clearances={\"normal\": ...})", source=source)
+    if name not in table:
+        raise CatalogError(f"hole.clearance: no {name} fit for {who} (fits: {', '.join(sorted(table))})",
+                           source=source)
+    recess = require(recess, "length", "hole.clearance recess", source)
+    if recess.value < 0:
+        raise HoleError(f"hole.clearance recess is how far the head sits below the surface, 0mm or more, got "
+                        f"{recess}", source=source)
+    if bolt.clearances is not None:
+        bore_source, note = f"{who}'s own clearances", f"{who}'s {name} clearance"
+    elif bolt.name.upper().startswith("M"):
+        bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
+    else:
+        bore_source = M3_5_ROW if table is CLEARANCE["6-32"] else INCH
+        note = f"{_SERIES[name]} clearance"
+    bore = Segment("circle", table[name], None, label="bore", note=note)
+    sources, checks = [bore_source], ()
+    if seat is None:
+        segments = (bore,)
+    elif seat == "counterbore":
+        if bolt.head != "socket":
+            raise HoleError(f"{who} is a flat head: seat='countersink', or {_twin(bolt, 'socket')} for a counterbore",
+                            source=source)
+        found = counterbore(bolt)
+        if found is None:
+            raise CatalogError(f"hole.clearance: no counterbore data for {who} (DIN 974-1 gives M3 to M6, "
+                               f"Machinery's Handbook M2.5): cut your own, Holes(<its counterbore>, <its depth>) then "
+                               f"Holes(hole.clearance({who})) at the same at=", source=source)
+        cb_d, cb_source = found
+        depth = bolt.head_h + recess
+        segments = (Segment("circle", cb_d, depth, role="seat",
+                            label=f"counterbore ({who}, head {bolt.head_h} + recess {recess} deep)"), bore)
+        sources.append(cb_source)
+        checks = (CheckSpec("under seat", why="the profile's min_wall"),)
+    elif seat == "countersink":
+        if bolt.head != "flat":
+            raise HoleError(f"{who} is a socket head: seat='counterbore', or {_twin(bolt, 'flat')} for a countersink",
+                            source=source)
+        half = bolt.head_angle.value / 2
+        t = math.tan(math.radians(half))
+        mouth = bolt.head_d.value + 2 * recess.value * t
+        length = (mouth - table[name].value) / (2 * t)
+        standard = "ISO 10642, " if bolt.source and "10642" in bolt.source else ""
+        segments = (Segment("cone", mouth * mm, length * mm, role="seat", d_end=table[name], angle=bolt.head_angle,
+                            label=f"countersink mouth ({who}, {standard}{bolt.head_angle.value:g}deg)",
+                            note=f"head {bolt.head_d} + recess 2 x {recess} x tan({half:g}deg)"), bore)
+        sources += [s for s in (bolt.source, RECESS) if s]
+        checks = (CheckSpec("under seat", why="the profile's min_wall"),)
+    else:
+        raise HoleError(f"hole.clearance seat is None, 'counterbore' or 'countersink', got {value_text(seat)}",
+                        source=source)
+    sources.append(FDM_HOLE)
+    call = f"hole.clearance({who}" + (f", {fit!r}" if fit != "normal" else "") + \
+        (f", seat={seat!r}" if seat else "") + (f", recess={recess}" if recess != DEFAULT_RECESS else "") + ")"
+    return HoleSpec("clearance", bolt, name, segments, checks=checks, sources=tuple(sources), seat=seat,
+                    recess=recess, call=call)
+
+
+def tapped(screw: Bolt) -> HoleSpec:
+    """A thread cut in a machined part (M6a spec §1): the tap drill, d − P, and the thread's designation as
+    metadata (a cosmetic thread: aicad models none). On an FDM part it is refused when the part is built
+    (`bad-hole`: printed threads below M6 fail; an insert or a pilot instead)."""
+    source = caller_source()
+    bolt = _bolt(screw, "hole.tapped", source)
+    drill = tap_drill(bolt, "hole.tapped", source)
+    segment = Segment("circle", drill, None, allowance="none", label="tap drill",
+                      note=f"d {bolt.d} - pitch {mm_text(bolt.pitch.value)}")
+    return HoleSpec("tapped", bolt, None, (segment,), thread=designation(bolt), sources=(TAP,),
+                    call=f"hole.tapped({_name(bolt)})")
+
+
+def pilot(screw: Bolt, kind: str) -> HoleSpec:
+    """A hole a screw cuts or forms its own thread in, in a print (M6a spec §1): `kind="forming"`, a thread-forming
+    screw for plastic, 0.8·d (EJOT DELTA PT); `kind="machine"`, a machine screw, the tap drill + 0.1mm (the Bambu
+    community's PETG figure). Both are as-printed values: FDM adds nothing. Checks: `pilot wall`, at least 0.5·d
+    of material round it (EJOT's boss is about 2·d)."""
+    source = caller_source()
+    bolt = _bolt(screw, "hole.pilot", source)
+    if kind not in PILOT_KINDS:
+        raise HoleError(f"hole.pilot kind is 'forming' (a thread-forming screw for plastic) or 'machine' (a machine "
+                        f"screw), got {value_text(kind)}", source=source)
+    if kind == "forming":
+        segment = Segment("circle", bolt.d * 0.8, None, allowance="none", label="pilot (forming)",
+                          note=f"0.8 x {bolt.d} (EJOT DELTA PT)")
+        sources = (EJOT,)
+    else:
+        drill = tap_drill(bolt, "hole.pilot", source)
+        segment = Segment("circle", drill + 0.1 * mm, None, allowance="none", label="pilot (machine screw)",
+                          note=f"tap drill {mm_text(drill.value)} + 0.1mm")
+        sources = (TAP, BAMBU, EJOT)
+    wall = CheckSpec("pilot wall", bolt.d * 0.5, why="EJOT: a boss about 2·d")
+    return HoleSpec("pilot", bolt, None, (segment,), checks=(wall,), sources=sources,
+                    call=f"hole.pilot({_name(bolt)}, kind={kind!r})")
+
+
+def insert(item: Insert) -> HoleSpec:
+    """A heat-set insert's hole (M6a spec §1): the insert's `hole_d`, blind, its `depth` + 1mm (room for the
+    plastic it displaces); on FDM plus `[fits] hole` (an M3: 4.2mm, CNC Kitchen's best). Checks: `insert wall`,
+    the insert's `min_wall` of material round it (Ruthex), when it has one."""
+    source = caller_source()
+    if not isinstance(item, Insert):
+        raise CatalogError(f"hole.insert: expected an insert like M3_HEATSET, got {value_text(item)}", source=source)
+    who = _name(item)
+    segment = Segment("circle", item.hole_d, item.depth + 1 * mm,
+                      label=f"insert hole ({who}, its {item.depth} + 1mm deep)")
+    checks = () if item.min_wall is None else (CheckSpec("insert wall", item.min_wall, why=f"{who}'s min wall"),)
+    sources = tuple(s for s in (item.source, INSERT_DEPTH, FDM_HOLE) if s)
+    return HoleSpec("insert", item, None, (segment,), checks=checks, sources=sources, call=f"hole.insert({who})")
+
+
+def bore(shaft, fit: str = "snug") -> HoleSpec:
+    """A hole a shaft or bearing fits in (M6a spec §1): a `Shaft` (a D-shaft's flat too), a `Bearing` (its OD) or
+    a diameter (`6*mm`), at `fit` `"press"`, `"snug"` or `"slide"`. On FDM the bore is the shaft plus the fit's own
+    allowance (0.1, 0.25, 0.4mm), on the flat too: never smaller than the shaft, so `no_interference` passes.
+    Machined, the shaft's nominal size, the fit an ISO 286 class (H7) in the metadata."""
+    source = caller_source()
+    if not isinstance(fit, str) or fit not in BORE_FITS:
+        raise HoleError(f"hole.bore fit is 'press', 'snug' or 'slide', got {value_text(fit)}", source=source)
+    if isinstance(shaft, Shaft):
+        d, flat, who, sources = shaft.d, shaft.flat, _name(shaft), (shaft.source, QIDI)
+    elif isinstance(shaft, Bearing):
+        d, flat, who, sources = shaft.od, None, f"{_name(shaft)}'s outside", (QIDI,)
+    elif isinstance(shaft, Quantity):
+        d = require(shaft, "length", "hole.bore diameter", source)
+        if not d.value > 0:
+            raise HoleError(f"hole.bore diameter must be positive, got {d}", source=source)
+        flat, who, sources = None, str(d), (QIDI,)
+    else:
+        raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or a diameter "
+                           f"like 6*mm, got {value_text(shaft)}", source=source)
+    segment = Segment("d" if flat is not None else "circle", d, None, flat=flat, allowance=fit,
+                      label=f"{'D-bore' if flat is not None else 'bore'} ({who}, {fit})")
+    call = f"hole.bore({who if not isinstance(shaft, Bearing) else _name(shaft)}" + \
+        (f", fit={fit!r}" if fit != "snug" else "") + ")"
+    return HoleSpec("bore", shaft, fit, (segment,), sources=sources, call=call)
+
+
+def panel(part: PanelPart) -> HoleSpec:
+    """A panel-mount part's hole (M6a spec §1): its maker's `hole_d` (with its anti-rotation flat, a D), through;
+    on FDM plus `[fits] hole`. Checks: `panel`, the wall's thickness at the hole within `panel_min` to
+    `panel_max`."""
+    source = caller_source()
+    if not isinstance(part, PanelPart):
+        raise CatalogError(f"hole.panel: expected a panel part like PANEL_M8, got {value_text(part)}", source=source)
+    who = _name(part)
+    segment = Segment("d" if part.flat is not None else "circle", part.hole_d, None, flat=part.flat,
+                      label=f"panel hole ({who})")
+    check = CheckSpec("panel", part.panel_min, part.panel_max, why=f"{who}'s panel")
+    return HoleSpec("panel", part, None, (segment,), checks=(check,), sources=(part.source, FDM_HOLE),
+                    call=f"hole.panel({who})")

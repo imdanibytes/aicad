@@ -67,19 +67,34 @@ def tap_drill(bolt: Bolt, what: str, source: str | None) -> Quantity:
     return bolt.d - bolt.pitch
 
 
+def _is_multiple(x: float, step: float) -> bool:
+    return abs(x / step - round(x / step)) < 1e-6
+
+
 def designation(bolt: Bolt) -> str:
-    """A thread's designation: `M3x0.5` for a metric screw, `6-32 UNC` for an inch one."""
-    if bolt.name.upper().startswith("M"):
-        return f"M{bolt.d.value:g}x{bolt.pitch.value:g}"
-    return f"{bolt.name} UNC"
+    """A thread's designation, judged from the bolt's data and never its name: `M3x0.5` for a metric size (d in
+    whole tenths of a mm, a pitch in 0.05mm steps), the name of the catalog's inch bolt of the same d and pitch
+    plus ` UNC` (`6-32 UNC`), else the neutral `d 3.17mm x P 0.93mm`."""
+    d, pitch = bolt.d.value, bolt.pitch.value
+    if _is_multiple(d, 0.1) and _is_multiple(pitch, 0.05):
+        return f"M{d:g}x{pitch:g}"
+    twin = next((b for b in ITEMS if isinstance(b, Bolt) and b.d == bolt.d and b.pitch == bolt.pitch), None)
+    if twin is not None:
+        return f"{twin.name} UNC"
+    return f"d {mm_text(d)} x P {mm_text(pitch)}"
 
 
-def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess: Quantity = DEFAULT_RECESS) -> HoleSpec:
+def _py(q: Quantity) -> str:
+    """A length as the call spells it, valid Python: `6*mm` (internals are mm)."""
+    return f"{q.value:g}*mm"
+
+
+def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess: Quantity | None = None) -> HoleSpec:
     """A hole a screw passes through (M6a spec §1): ISO 273's bore for `fit` (close|fine|H12,
     normal|medium|free|H13, loose|coarse|H14) and, with `seat="counterbore"` (a socket head), DIN 974-1's
     counterbore `head_h + recess` deep, or with `seat="countersink"` (a flat head), a cone of the head's own angle
     whose mouth is the head widened by 2·recess·tan(angle/2), so the head sits `recess` below the surface. Checks:
-    `under seat`, the material left under a seat."""
+    `under seat`, the material left under a seat. `recess` (default 0.2mm) needs a seat."""
     source = caller_source()
     bolt = _bolt(screw, "hole.clearance", source)
     key = fit.lower() if isinstance(fit, str) else None
@@ -95,17 +110,25 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
     if name not in table:
         raise CatalogError(f"hole.clearance: no {name} fit for {who} (fits: {', '.join(sorted(table))})",
                            source=source)
-    recess = require(recess, "length", "hole.clearance recess", source)
+    given, recess = recess is not None, DEFAULT_RECESS if recess is None else \
+        require(recess, "length", "hole.clearance recess", source)
     if recess.value < 0:
         raise HoleError(f"hole.clearance recess is how far the head sits below the surface, 0mm or more, got "
                         f"{recess}", source=source)
+    if given and seat is None:
+        raise HoleError("hole.clearance recess needs a seat: pass seat='counterbore' (a socket head) or "
+                        "seat='countersink' (a flat head), or drop recess", source=source)
     if bolt.clearances is not None:
         bore_source, note = f"{who}'s own clearances", f"{who}'s {name} clearance"
-    elif bolt.name.upper().startswith("M"):
-        bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
     else:
-        bore_source = M3_5_ROW if table is CLEARANCE["6-32"] else INCH
-        note = f"{_SERIES[name]} clearance"
+        # the table's own catalog key says which standard it is (a bolt of any name may borrow a same-d table)
+        key = next((k for k, v in CLEARANCE.items() if v is table), "")
+        if key == "6-32":
+            bore_source, note = M3_5_ROW, f"{_SERIES[name]} clearance"
+        elif key.startswith("M"):
+            bore_source, note = ISO_273, f"ISO 273 {_SERIES[name]}"
+        else:
+            bore_source, note = INCH, f"{_SERIES[name]} clearance"
     bore = Segment("circle", table[name], None, label="bore", note=note)
     sources, checks = [bore_source], ()
     if seat is None:
@@ -144,7 +167,7 @@ def clearance(screw: Bolt, fit: str = "normal", seat: str | None = None, recess:
                         source=source)
     sources.append(FDM_HOLE)
     call = f"hole.clearance({who}" + (f", {fit!r}" if fit != "normal" else "") + \
-        (f", seat={seat!r}" if seat else "") + (f", recess={recess}" if recess != DEFAULT_RECESS else "") + ")"
+        (f", seat={seat!r}" if seat else "") + (f", recess={_py(recess)}" if seat and recess != DEFAULT_RECESS else "") + ")"
     return HoleSpec("clearance", bolt, name, segments, checks=checks, sources=tuple(sources), seat=seat,
                     recess=recess, call=call)
 
@@ -217,7 +240,7 @@ def bore(shaft, fit: str = "snug") -> HoleSpec:
         d = require(shaft, "length", "hole.bore diameter", source)
         if not d.value > 0:
             raise HoleError(f"hole.bore diameter must be positive, got {d}", source=source)
-        flat, who, sources = None, str(d), (QIDI,)
+        flat, who, sources = None, _py(d), (QIDI,)
     else:
         raise CatalogError(f"hole.bore: expected a shaft like D_SHAFT_6, a bearing like BEARING_608 or a diameter "
                            f"like 6*mm, got {value_text(shaft)}", source=source)

@@ -196,3 +196,88 @@ def test_from_aicad_import_hole():
     import aicad
 
     assert "hole" in aicad.__all__ and "hole" in dir(aicad) and aicad.hole.clearance is hole.clearance
+
+
+# Fix round 1 (review of Task 3, Minor 1 to 6)
+
+def _screw(name, d, pitch, **kw):
+    return Bolt(name=name, d=d, head_d=d * 1.8, head_h=d, nut_af=d * 1.8, nut_h=d * 0.8, pitch=pitch, **kw)
+
+
+def test_a_users_metric_bolt_is_metric_whatever_its_name():
+    screw = _screw("screw3", 3 * mm, 0.5 * mm)
+    assert hole.designation(screw) == "M3x0.5" and hole.tapped(screw).thread == "M3x0.5"
+    text = hole.clearance(screw).explain("none", NONE)
+    assert "ISO 273" in text and "ASME" not in text
+
+
+def test_a_users_inch_bolt_is_inch_whatever_its_name():
+    mine = _screw("Mini", UNC6_32.d, UNC6_32.pitch)
+    assert hole.designation(mine) == "6-32 UNC"
+    text = hole.clearance(mine).explain("none", NONE)
+    assert "M3.5" in text and "ASME" not in text and "ISO 273" in text  # 6-32 takes ISO 273's M3.5 row
+
+
+def test_a_users_bolt_of_a_size_that_is_neither_gets_a_neutral_designation():
+    odd = _screw("Odd", 3.17 * mm, 0.93 * mm)
+    assert hole.designation(odd) == "d 3.17mm x P 0.93mm"
+    assert hole.tapped(odd).thread == "d 3.17mm x P 0.93mm"
+    inch_odd = _screw("Q", 0.3 * inch, 0.9 * mm, clearances={"normal": 8 * mm})
+    assert hole.designation(inch_odd) == "d 7.62mm x P 0.9mm"
+
+
+def test_a_bolts_own_clearances_cite_themselves_and_inch_bolts_cite_asme():
+    own = _screw("screw3", 3 * mm, 0.5 * mm, clearances={"normal": 3.3 * mm})
+    assert "screw3's own clearances" in hole.clearance(own).explain("none", NONE)
+    assert "ASME" in hole.clearance(UNC1_4_20).explain("none", NONE)
+
+
+@pytest.mark.parametrize("process", ["FDM", "fmd", "", None, 3])
+def test_an_unknown_process_is_refused_listing_the_processes(process):
+    spec = hole.clearance(M3)
+    with pytest.raises(HoleError) as exc:
+        spec.resolve(process, NONE)
+    assert exc.value.code == "bad-hole"
+    assert "fdm, sls, cnc, none" in exc.value.message
+    assert "refused (bad-hole)" in spec.explain(process, NONE)
+
+
+def test_the_known_processes_resolve():
+    for process in ("fdm", "sls", "cnc", "none"):
+        assert hole.clearance(M3).resolve(process, FDM)
+
+
+def test_a_zero_hole_allowance_reads_as_none_added():
+    text = hole.clearance(M3).explain("fdm", Profile(process="fdm", hole_allowance=0 * mm))
+    assert "bore: ISO 273 normal (medium, H13) = 3.4mm (no FDM hole allowance ([fits] hole = 0))" in text
+    assert "+ FDM" not in text
+
+
+def test_an_unknown_shape_allowance_or_check_kind_fails_loudly():
+    from aicad.hole import Segment
+
+    with pytest.raises(HoleError, match="shape is one of circle, d, cone"):
+        Segment("square", 3 * mm, None)
+    with pytest.raises(HoleError, match="allowance is one of hole, none, press, snug, slide"):
+        Segment("circle", 3 * mm, None, allowance="snugg")
+    with pytest.raises(HoleError, match="check kind is one of insert wall, pilot wall, under seat, panel"):
+        CheckSpec("wal", 1 * mm)
+
+
+def test_a_calls_quantities_are_valid_python():
+    assert str(hole.bore(6 * mm)) == "hole.bore(6*mm)"
+    assert str(hole.bore(6.5 * mm, fit="slide")) == "hole.bore(6.5*mm, fit='slide')"
+    assert str(hole.clearance(M3_FLAT, seat="countersink", recess=0.3 * mm)) == \
+        "hole.clearance(M3_FLAT, seat='countersink', recess=0.3*mm)"
+    for spec in (hole.bore(6 * mm), hole.clearance(M3, seat="counterbore", recess=0.5 * mm)):
+        assert eval(str(spec), {"hole": hole, "M3": M3, "mm": mm}) == spec
+
+
+def test_a_recess_without_a_seat_is_refused_naming_the_fix():
+    err = _refused(HoleError, lambda: hole.clearance(M3, recess=0.5 * mm),
+                   "recess needs a seat: pass seat='counterbore' (a socket head) or seat='countersink' (a flat "
+                   "head), or drop recess")
+    assert err.code == "bad-hole"
+    _refused(HoleError, lambda: hole.clearance(M3, recess=0.2 * mm), "recess needs a seat")  # even the default's value
+    assert hole.clearance(M3, seat="counterbore", recess=0.2 * mm).recess == 0.2 * mm
+    assert hole.clearance(M3).recess == hole.DEFAULT_RECESS

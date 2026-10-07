@@ -7,8 +7,9 @@ came about.
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.core.units import Quantity, mm
-from aicad.errors import AicadError
+from aicad.core.units import Quantity, mm, value_text
+from aicad.errors import AicadError, caller_source
+from aicad.process import PROCESSES
 from aicad.profile import Profile, active_profile
 
 
@@ -57,6 +58,14 @@ class Segment:
     label: str = field(default="bore", compare=False)
     note: str = field(default="", compare=False)
 
+    def __post_init__(self):
+        if self.shape not in SHAPES:
+            raise HoleError(f"Segment shape is one of {', '.join(SHAPES)}, got {value_text(self.shape)}",
+                            source=caller_source())
+        if self.allowance not in ALLOWANCES:
+            raise HoleError(f"Segment allowance is one of {', '.join(ALLOWANCES)}, got {value_text(self.allowance)}",
+                            source=caller_source())
+
 
 @dataclass(frozen=True)
 class CheckSpec:
@@ -67,6 +76,11 @@ class CheckSpec:
     minimum: Quantity | None = None
     maximum: Quantity | None = None
     why: str = ""
+
+    def __post_init__(self):
+        if self.kind not in CHECK_KINDS:
+            raise HoleError(f"CheckSpec check kind is one of {', '.join(CHECK_KINDS)}, got {value_text(self.kind)}",
+                            source=caller_source())
 
 
 @dataclass(frozen=True)
@@ -141,6 +155,9 @@ class HoleSpec:
         """The sizes a part of `process` builds (M6a spec §3), the allowances read from `profile` (default: the
         active one): on FDM each segment plus its allowance, and `hole.tapped` refused (`bad-hole`); under any
         other process the nominal sizes."""
+        if not isinstance(process, str) or process not in PROCESSES:
+            raise HoleError(f"unknown process {value_text(process)} (processes: {', '.join(PROCESSES)})",
+                            source=caller_source())
         p = profile if profile is not None else active_profile()
         fdm = process == "fdm"
         if fdm and self.purpose == "tapped":
@@ -187,6 +204,8 @@ def note_profile_reads(profile: Profile | None = None) -> None:
 
 def _fdm_allowance(s: Segment, p: Profile) -> tuple[float, str]:
     if s.allowance == "hole":
+        if p.hole_allowance.value == 0:
+            return 0.0, "no FDM hole allowance ([fits] hole = 0)"
         return p.hole_allowance.value, "FDM hole allowance ([fits] hole)"
     if s.allowance in BORE_FITS:
         return BORE_FITS[s.allowance].value, f"FDM {s.allowance} fit"

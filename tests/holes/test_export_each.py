@@ -4,11 +4,13 @@ with its count, tools and bodiless parts left out; and `aicad test --root`."""
 import struct
 from pathlib import Path
 
+import anyio
 import pytest
 
-from aicad import Assembly, Box, Cylinder, Holes, Part, Pose, build, joint, mm
+from aicad import Assembly, Box, Cylinder, Part, Pose, build, joint, mm
 from aicad.cli import main
-from aicad.core.boolean import Tool
+from aicad.client import WorkerClient
+from aicad.core.boolean import Cut, Tool
 from aicad.kernel.export import export
 from aicad.profile import Profile
 
@@ -147,3 +149,108 @@ def test_test_takes_root_as_its_dir_does(project, capsys):
 def test_test_refuses_two_different_projects(project, tmp_path, capsys):
     assert main(["test", str(project), "--root", str(tmp_path)]) == 2
     assert "give the project as DIR or --root, not both" in capsys.readouterr().err
+
+
+# --- fix round 1 ------------------------------------------------------------------------------------
+
+
+class Column(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 40 * mm)
+
+
+class Notcher(Tool):
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, 4 * mm)
+
+
+class Row(Assembly):
+    """Two columns of one pattern, each notched by its own Cut: posts[0] on its +x face; posts[1] on its -x face
+    (`mirror`) or, like posts[0], on its +x face."""
+
+    mirror = True
+
+    def build(self):
+        self.posts = Column().at_each([(x * mm, 0 * mm, 0 * mm) for x in (0, 20)])
+        self.n0 = Notcher().at(5 * mm, 0 * mm, 18 * mm)
+        self.n1 = Notcher().at((15 if self.mirror else 25) * mm, 0 * mm, 18 * mm)
+        self.c0 = Cut(self.posts[0], by=self.n0)
+        self.c1 = Cut(self.posts[1], by=self.n1)
+
+
+class SameRow(Row):
+    mirror = False
+
+
+def test_instances_cut_differently_are_each_their_own_file(tmp_path):
+    out = export(build(Row()), "stl", out_dir=tmp_path, each=True)
+    assert [(f["part"], f["count"]) for f in out["files"]] == [("row.posts", 1), ("row.posts[1]", 1)], out
+    assert (tmp_path / "print" / "row.posts[1].stl").is_file()
+
+
+def test_instances_cut_alike_are_one_file(tmp_path):
+    out = export(build(SameRow()), "stl", out_dir=tmp_path, each=True)
+    assert [(f["part"], f["count"]) for f in out["files"]] == [("same_row.posts", 2)], out
+
+
+def test_one_instance_is_written_under_its_own_path(tmp_path):
+    out = export(build(Kit()), "stl", part="kit.posts[1]", out_dir=tmp_path, each=True)
+    assert [(f["part"], f["count"]) for f in out["files"]] == [("kit.posts[1]", 1)], out
+    assert out["files"][0]["path"] == str((tmp_path / "print" / "kit.posts[1].stl").resolve())
+
+
+class Knob(Part):
+    """A 10mm cube with a 2mm nub on its +x face."""
+
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 10 * mm)
+        self.nub = Box(2 * mm, 2 * mm, 2 * mm).on(self.base.right)
+
+
+@pytest.mark.parametrize("direction, nub_up", [((1, 0, 0), True), ((-1, 0, 0), False)])
+def test_a_horizontal_print_direction_lands_the_right_way_up(tmp_path, direction, nub_up):
+    out = export(build(Knob(), Profile(print_direction=direction)), "stl", out_dir=tmp_path, each=True)
+    points = stl_points(Path(out["files"][0]["path"]))
+    x0, y0, z0, x1, y1, z1 = extent(points)
+    assert (z0, z1) == (pytest.approx(0, abs=1e-5), pytest.approx(12, abs=1e-5))
+    assert (x0 + x1) / 2 == pytest.approx(0, abs=1e-5) and (y0 + y1) / 2 == pytest.approx(0, abs=1e-5)
+    top = [p for p in points if abs(p[2] - z1) < 1e-5]
+    bottom = [p for p in points if abs(p[2]) < 1e-5]
+    small, large = (top, bottom) if nub_up else (bottom, top)
+    assert max(p[0] for p in small) - min(p[0] for p in small) == pytest.approx(2, abs=1e-5)  # the nub's face
+    assert max(p[0] for p in large) - min(p[0] for p in large) == pytest.approx(10, abs=1e-5)  # the cube's
+
+
+def test_test_takes_a_dir_inside_the_root_it_names(project, capsys):
+    assert main(["test", str(project / "parts"), "--root", str(project)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "ok — 1 part passed"
+
+
+@pytest.fixture(scope="module")
+def tools():
+    from aicad.mcp_server import AicadTools
+
+    client = WorkerClient(timeout=120)
+    yield AicadTools(client)
+    client.close()
+
+
+def call(tool, **params):
+    return anyio.run(lambda: tool(**params))
+
+
+def test_the_mcp_export_takes_each(tools, project):
+    result = call(tools.export, file="parts/kit.py", format="stl", each=True, root=str(project))
+    assert not result.is_error, result.content[0].text
+    out = result.structured_content
+    assert out["each"] is True and [f["part"] for f in out["files"]] == ["kit.case", "kit.lid"]
+    assert all(f["path"].endswith(f"print/{f['part']}.stl") for f in out["files"])
+    assert "  kit.lid  " in result.content[0].text
+
+
+def test_the_mcp_test_takes_root(tools, project, tmp_path):
+    result = call(tools.test, root=str(project))
+    assert not result.is_error and result.content[0].text.splitlines()[-1] == "ok — 1 part passed"
+    assert not call(tools.test, dir=str(project / "parts"), root=str(project)).is_error
+    refused = call(tools.test, dir=str(project), root=str(tmp_path))
+    assert refused.is_error and "give the project as dir or root, not both" in refused.content[0].text

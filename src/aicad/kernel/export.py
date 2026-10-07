@@ -31,9 +31,10 @@ With `each` (M6a spec §5) every part with a body in the subtree is its
 own file, `<out_dir>/print/<part path>.<ext>`, in its print pose
 (`print_pose`: the part's own body, as the print lints judge it, turned so
 `print_direction` is +z, its lowest point on z = 0, its footprint centred
-on the origin); a part pattern whose instances are alike is one file, and
-its reply entry says how many (`count`). Tools and bodiless parts are not
-written. The reply gains `"each": true` and each file's `part`, `count` and
+on the origin); a part pattern whose instances are alike (congruent as
+modelled: `_same_body`) is one file, and its reply entry says how many
+(`count`); an unlike instance is its own file (`<pattern>[i]`). Tools and
+bodiless parts are not written. The reply gains `"each": true` and each file's `part`, `count` and
 (stl, 3mf) `triangles`.
 
 A user mistake is never raised: the reply is `{"format", "error": {"code",
@@ -54,6 +55,7 @@ from types import SimpleNamespace
 from xml.sax.saxutils import quoteattr
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder
 from OCP.BRepBndLib import BRepBndLib
@@ -72,7 +74,7 @@ from OCP.TopoDS import TopoDS_Compound
 
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.faces import faces_of, solids_of, volume
+from aicad.kernel.faces import faces_of, solids_of, volume_props
 from aicad.kernel.query import part_node
 from aicad.kernel.render import _bodies, _triangles
 from aicad.profile import Profile, find_root
@@ -246,28 +248,45 @@ def _with_bodies(node):
         yield from _with_bodies(child)
 
 
+SAME_BODY_TOLERANCE = 1e-6  # relative, on volume: `_same_body`
+
+
 def _same_body(a, b) -> bool:
-    """Whether two pattern instances' bodies are alike: equal volume and
-    equal box sizes, to 1e-6mm."""
-    va, vb = volume(a.local_body.shape), volume(b.local_body.shape)
-    if abs(va - vb) > 1e-6 * max(1.0, abs(va)):
+    """Whether two pattern instances' bodies are congruent in their own
+    frames, so one file prints both: the same effective cache key (an
+    instance no Cut changed keeps its prototype's), else equal volumes whose
+    overlap, as modelled, is the whole of either (instances cut alike by
+    their own Cuts). In doubt (the overlap fails), not alike: the instance
+    gets its own file. Volume and box alone are not enough: a notch on +x
+    and one on -x match both."""
+    if a.key is not None and a.key == b.key:
+        return True
+    sa, sb = a.local_body.shape, b.local_body.shape
+    va, vb = volume_props(sa).Mass(), volume_props(sb).Mass()
+    tolerance = SAME_BODY_TOLERANCE * max(1.0, abs(va))
+    if abs(va - vb) > tolerance:
         return False
-    sizes = []
-    for n in (a, b):
-        lo, hi = _box(n.local_body.shape)
-        sizes.append((hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()))
-    return all(abs(x - y) <= 1e-6 for x, y in zip(*sizes))
+    try:
+        op = BRepAlgoAPI_Common(sa, sb)
+        if not op.IsDone():
+            return False
+        shared = volume_props(op.Shape()).Mass()
+    except Standard_Failure:
+        return False
+    return abs(shared - va) <= tolerance
 
 
 def pieces(node) -> list[tuple[str, int, object]]:
     """`(path, count, node)` of each part with a body in `node`'s subtree
     (M6a spec §5): a part pattern's alike instances are one piece named by
     the pattern (`kit.posts`), counted; an instance unlike the first is its
-    own."""
+    own (`kit.posts[1]`), as is an instance exported on its own (`node`).
+    A pattern of assemblies is not folded: each instance's parts are their
+    own pieces."""
     out, firsts = [], {}
     for b in _with_bodies(node):
         made = b.part.__dict__.get("_pattern")
-        if made is None:
+        if made is None or b is node:
             out.append([b.part.path, 1, b])
             continue
         pattern = made[0]

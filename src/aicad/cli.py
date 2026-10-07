@@ -389,7 +389,7 @@ def cmd_card(args) -> int:
 
 
 def cmd_test(args) -> int:
-    if args.dir is not None and args.root is not None and Path(args.dir).resolve() != Path(args.root).resolve():
+    if args.dir is not None and args.root is not None and test_dir(args.dir) != test_dir(args.root):
         print("aicad test: give the project as DIR or --root, not both", file=sys.stderr)
         return 2
     directory = test_dir(args.root if args.root is not None else args.dir)

@@ -573,7 +573,7 @@ class AicadTools:
 
         Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, `skipped (no
         part)` for a helper module), then the total. Structured: `{"root", "ok", "parts", "skipped"}`."""
-        if dir is not None and root is not None and Path(dir).resolve() != Path(root).resolve():
+        if dir is not None and root is not None and test_dir(dir) != test_dir(root):  # the same project
             return self._refused("give the project as dir or root, not both")
         params = {"dir": str(test_dir(root if root is not None else dir)), "debug": debug,
                   "determinism": determinism}

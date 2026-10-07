@@ -221,7 +221,7 @@ def _trace_call(args):
     command = args.command
     try:
         if command == "test":
-            target = str(test_dir(args.dir))
+            target = str(test_dir(args.root if args.root is not None else args.dir))
         elif command == "compare":
             files = list(args.files) + [o.file for o in args.option]
             target = files[0] if files else ""
@@ -348,7 +348,7 @@ def cmd_render(args) -> int:
 
 def cmd_export(args) -> int:
     built = _build(args, "export", format=args.format, part=args.part,
-                   out_dir=str(Path(args.out).resolve()) if args.out else None)
+                   out_dir=str(Path(args.out).resolve()) if args.out else None, each=args.each)
     if isinstance(built, int):
         return built
     result, out, root, _ = built
@@ -389,7 +389,10 @@ def cmd_card(args) -> int:
 
 
 def cmd_test(args) -> int:
-    directory = test_dir(args.dir)
+    if args.dir is not None and args.root is not None and Path(args.dir).resolve() != Path(args.root).resolve():
+        print("aicad test: give the project as DIR or --root, not both", file=sys.stderr)
+        return 2
+    directory = test_dir(args.root if args.root is not None else args.dir)
     params = {"dir": str(directory), "debug": args.debug, "determinism": args.determinism}
     out = run(ACTIONS["test"], params, _cache(directory))
     _attach(args, out=out, root=directory)
@@ -609,6 +612,9 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))
     cmd.add_argument("--part", help="export this part's subtree only")
+    cmd.add_argument("--each", action="store_true", help="one file per part with a body, each in its print pose "
+                     "(print_direction up, its lowest point on z = 0, centred), under <out>/print/; alike pattern "
+                     "instances are one file")
 
     cmd = add("compare", cmd_compare, "build two or more options (files, or one file under different -o "
               "overrides) and write one comparison sheet: the iso renders side by side, size, mass, part count, "
@@ -641,6 +647,7 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("test", cmd_test, "build every parts/*.py main part (CI: exits 1 on any failure; --timeout "
               "bounds each part file)", [output, limit])
     cmd.add_argument("dir", nargs="?", help="the project root (default: the working directory's project)")
+    cmd.add_argument("--root", help="the project root, as DIR (either one)")
     cmd.add_argument("--determinism", action="store_true", help="also check that each part builds the same twice")
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
 

@@ -555,7 +555,11 @@ def legend_text(legend: list[str]) -> list[str]:
 
 
 def export_text(out: dict) -> list[str]:
-    lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
+    if out.get("each"):  # M6a: a line per part, with its count and triangles
+        lines = [f"wrote {f['path']}  {f['bytes']} bytes  {f['part']}" + (f" ×{f['count']}" if f["count"] > 1 else "")
+                 + (f"  {f['triangles']} triangles" if "triangles" in f else "") for f in out["files"]]
+    else:
+        lines = [f"wrote {f['path']}  {f['bytes']} bytes" for f in out["files"]]
     notes = []
     if "triangles" in out:
         notes.append(_count(out["triangles"], "triangle"))

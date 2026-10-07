@@ -537,15 +537,20 @@ class AicadTools:
     async def export(self, file: File, format: Annotated[Literal["stl", "3mf", "step"], Field(
             description="the file format")],
                      part: Part = None, out: Out = None, overrides: Overrides = None, root: Root = None,
-                     debug: Debug = False) -> CallToolResult:
+                     debug: Debug = False,
+                     each: Annotated[bool, Field(description="one file per part with a body, each in its print "
+                                                             "pose, under <root>/out/print/; alike pattern "
+                                                             "instances are one file")] = False) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
-        build has errors.
+        build has errors. `each`: per-piece print files.
 
-        Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks.
-        Structured: `{"format", "files": [{"path" (absolute), "bytes", "format", "part"}], ...}`."""
+        Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
+        `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
+        (absolute), "bytes", "format", "part"}], ...}`, and with `each` `"each": true` and each file's `count`
+        and `triangles`."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
-        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir)
+        params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each)
         return await self._building("export", file, root, params, lambda output, _: export_text(output),
                                     out_arg=out)
 
@@ -563,12 +568,15 @@ class AicadTools:
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
             determinism: Annotated[bool, Field(description="also check each part builds the same twice")] = False,
-            debug: Debug = False) -> CallToolResult:
-        """Build every parts/*.py main part of a project, as CI does.
+            debug: Debug = False, root: Root = None) -> CallToolResult:
+        """Build every parts/*.py main part of a project, as CI does. `root` is the same as `dir` (either one).
 
         Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, `skipped (no
         part)` for a helper module), then the total. Structured: `{"root", "ok", "parts", "skipped"}`."""
-        params = {"dir": str(test_dir(dir)), "debug": debug, "determinism": determinism}
+        if dir is not None and root is not None and Path(dir).resolve() != Path(root).resolve():
+            return self._refused("give the project as dir or root, not both")
+        params = {"dir": str(test_dir(root if root is not None else dir)), "debug": debug,
+                  "determinism": determinism}
         return await self._plain("test", params, test_text)
 
     async def compare(self, options: Annotated[list[CompareOption], Field(

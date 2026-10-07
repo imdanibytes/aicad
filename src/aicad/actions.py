@@ -344,7 +344,7 @@ def _render(result, params) -> dict:
 def _export(result, params) -> dict:
     from aicad.kernel.export import export
 
-    return export(result, params["format"], part=params["part"], out_dir=params["out_dir"])
+    return export(result, params["format"], part=params["part"], out_dir=params["out_dir"], each=params["each"])
 
 
 def catalog_item(item, profile) -> dict:
@@ -671,6 +671,7 @@ ACTIONS: dict[str, Action] = {
     }, needs_build=True),
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,
+        "each": BOOL,
     }, needs_build=True),
     "catalog": Action(_catalog, {"query": REQUIRED_STRING, "root": STRING_OR_NULL}, needs_build=False),
     "card": Action(_card, {"name": STRING_OR_NULL}, needs_build=False),

@@ -27,6 +27,15 @@ are absolute. `warnings` counts unsuppressed warnings; `failed_checks`
 names the failed checks (`part.check`), which do not block an export: the
 `note` says so. Only an unsuppressed error diagnostic blocks it.
 
+With `each` (M6a spec §5) every part with a body in the subtree is its
+own file, `<out_dir>/print/<part path>.<ext>`, in its print pose
+(`print_pose`: the part's own body, as the print lints judge it, turned so
+`print_direction` is +z, its lowest point on z = 0, its footprint centred
+on the origin); a part pattern whose instances are alike is one file, and
+its reply entry says how many (`count`). Tools and bodiless parts are not
+written. The reply gains `"each": true` and each file's `part`, `count` and
+(stl, 3mf) `triangles`.
+
 A user mistake is never raised: the reply is `{"format", "error": {"code",
 "message", "errors"?}}` with code `export-blocked` (the build has errors,
 listed as diagnostics in `errors`), `bad-export-args` (an unknown format, or
@@ -35,17 +44,22 @@ subtree has a body) or `export-failed` (the kernel failed to write it, or
 the file could not be written: `out_dir` unwritable, or under a file).
 Only an aicad bug raises."""
 import io
+import math
 import os
 import tempfile
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from xml.sax.saxutils import quoteattr
 
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
+from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_Gravity
@@ -58,7 +72,7 @@ from OCP.TopoDS import TopoDS_Compound
 
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
-from aicad.kernel.faces import faces_of, solids_of
+from aicad.kernel.faces import faces_of, solids_of, volume
 from aicad.kernel.query import part_node
 from aicad.kernel.render import _bodies, _triangles
 from aicad.profile import Profile, find_root
@@ -110,12 +124,13 @@ def mesh_tolerance(profile: Profile) -> tuple[float, float]:
     return profile.layer_height.value / 4, ANGULAR_DEFLECTION
 
 
-def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None) -> dict:
+def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None, each: bool = False) -> dict:
     """Write `result`'s solids (a `BuildResult`) as `fmt`; see the module
     docstring. `profile` sets the mesh tolerance (default: the build's).
+    With `each` (M6a), one file per part with a body, in its print pose.
     Never raises for a user mistake."""
     try:
-        out = _export(result, fmt, part, out_dir, profile)
+        out = (_export_each if each else _export)(result, fmt, part, out_dir, profile)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
             raise
@@ -126,7 +141,9 @@ def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None
     return out
 
 
-def _export(result, fmt, part, out_dir, profile) -> dict:
+def _prepared(result, fmt, part, out_dir, profile):
+    """`(format, node, profile, out_dir)` after the refusals both paths
+    share: an unknown format, a build with errors or no geometry, a Tool."""
     name = fmt.lower() if isinstance(fmt, str) else fmt
     if name not in FORMATS:
         raise AicadError(f"unknown export format {fmt!r}; use one of {', '.join(FORMATS)}", code=BAD_ARGS_CODE)
@@ -139,30 +156,15 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
     if node.part.kind == "tool":
         raise AicadError(f"{node.part.path}: nothing to export: it is a Tool, which only cuts and carries no "
                          "material; export the part it cuts", code="needs-body")
-    bodies = _bodies(node)
-    if not bodies:
-        raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
     profile = profile or getattr(result, "profile", None) or Profile()
     if out_dir is None:
         root = Path(result.root) if getattr(result, "root", None) is not None else find_root(Path.cwd())
         out_dir = root / "out"
-    path = Path(out_dir).resolve() / f"{node.part.path}.{name}"
+    return name, node, profile, Path(out_dir).resolve()
 
-    try:
-        if name == "stl":
-            data, triangles = _stl(bodies, profile)
-        elif name == "3mf":
-            data, triangles = _3mf(bodies, profile)
-        else:
-            data, triangles = _step(bodies, node.part.path), None
-    except Standard_Failure as err:
-        raise ExportFailed(f"{node.part.path}: the kernel failed to write {name} ({err})") from None
-    _write(path, data)
 
-    out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
-                                            "part": node.part.path}]}
-    if triangles is not None:
-        out["triangles"] = triangles
+def _tail(result, out: dict) -> dict:
+    """The warnings, failed checks and their note, which never block an export."""
     out["warnings"] = sum(1 for d in result.diagnostics if d.level == WARNING and d.suppressed_reason is None)
     failed = [f"{c.path}.{c.name}" for c in result.checks if not c.passed]
     out["failed_checks"] = failed
@@ -171,6 +173,139 @@ def _export(result, fmt, part, out_dir, profile) -> dict:
         out["note"] = (f"exported with {n} failed check{'s' if n != 1 else ''} ({', '.join(failed)}): "
                        "failed checks do not block export")
     return out
+
+
+def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[bytes, int | None]:
+    """`(data, triangles)` of `bodies` written as `name` (`triangles` None for STEP), a kernel failure
+    `export-failed` naming `path_name`."""
+    try:
+        if name == "stl":
+            return _stl(bodies, profile)
+        if name == "3mf":
+            return _3mf(bodies, profile)
+        return _step(bodies, path_name), None
+    except Standard_Failure as err:
+        raise ExportFailed(f"{path_name}: the kernel failed to write {name} ({err})") from None
+
+
+def _export(result, fmt, part, out_dir, profile) -> dict:
+    name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
+    bodies = _bodies(node)
+    if not bodies:
+        raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
+    path = out_dir / f"{node.part.path}.{name}"
+    data, triangles = _write_format(name, bodies, profile, node.part.path)
+    _write(path, data)
+
+    out: dict = {"format": name, "files": [{"path": str(path), "bytes": len(data), "format": name,
+                                            "part": node.part.path}]}
+    if triangles is not None:
+        out["triangles"] = triangles
+    return _tail(result, out)
+
+
+# --- per-piece print files (M6a) ----------------------------------------------------------------------
+
+PRINT_DIR = "print"  # `--each` writes under <out>/print/ (M6a spec §5)
+
+
+def _box(shape) -> tuple[gp_Pnt, gp_Pnt]:
+    box = Bnd_Box()
+    BRepBndLib.AddOptimal_s(shape, box, False, False)
+    return box.CornerMin(), box.CornerMax()
+
+
+def print_pose(shape, direction):
+    """`shape` (a part's body as modelled) turned so `direction` (the
+    profile's print direction, in the part's own axes, as the print lints
+    judge) is +z, then moved so its lowest point is on z = 0 and its
+    footprint is centred on the origin (M6a spec §5). A copy: the build's
+    shape is never moved."""
+    n = math.sqrt(sum(float(c) ** 2 for c in direction))
+    d = tuple(float(c) / n for c in direction)
+    turn = gp_Trsf()
+    if d[2] < -1 + 1e-12:  # straight down: half a turn about x
+        turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), math.pi)
+    elif d[2] < 1 - 1e-12:
+        turn.SetRotation(gp_Quaternion(gp_Vec(*d), gp_Vec(0, 0, 1)))
+    turned = BRepBuilderAPI_Transform(shape, turn, True).Shape()
+    lo, hi = _box(turned)
+    move = gp_Trsf()
+    move.SetTranslation(gp_Vec(-(lo.X() + hi.X()) / 2, -(lo.Y() + hi.Y()) / 2, -lo.Z()))
+    return BRepBuilderAPI_Transform(turned, move, True).Shape()
+
+
+def _with_bodies(node):
+    """Every node in `node`'s subtree with a body of its own, in tree
+    order; a Tool's subtree left out."""
+    if node.part.kind == "tool":
+        return
+    if node.local_body is not None:
+        yield node
+    for child in node.children.values():
+        yield from _with_bodies(child)
+
+
+def _same_body(a, b) -> bool:
+    """Whether two pattern instances' bodies are alike: equal volume and
+    equal box sizes, to 1e-6mm."""
+    va, vb = volume(a.local_body.shape), volume(b.local_body.shape)
+    if abs(va - vb) > 1e-6 * max(1.0, abs(va)):
+        return False
+    sizes = []
+    for n in (a, b):
+        lo, hi = _box(n.local_body.shape)
+        sizes.append((hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()))
+    return all(abs(x - y) <= 1e-6 for x, y in zip(*sizes))
+
+
+def pieces(node) -> list[tuple[str, int, object]]:
+    """`(path, count, node)` of each part with a body in `node`'s subtree
+    (M6a spec §5): a part pattern's alike instances are one piece named by
+    the pattern (`kit.posts`), counted; an instance unlike the first is its
+    own."""
+    out, firsts = [], {}
+    for b in _with_bodies(node):
+        made = b.part.__dict__.get("_pattern")
+        if made is None:
+            out.append([b.part.path, 1, b])
+            continue
+        pattern = made[0]
+        first = firsts.get(id(pattern))
+        if first is None:
+            firsts[id(pattern)] = entry = [pattern.path, 1, b]
+            out.append(entry)
+        elif _same_body(first[2], b):
+            first[1] += 1
+        else:
+            out.append([b.part.path, 1, b])
+    return [tuple(e) for e in out]
+
+
+def _export_each(result, fmt, part, out_dir, profile) -> dict:
+    """`export(..., each=True)`: a file per piece (`pieces`), its body in
+    its print pose (`print_pose`), at `<out_dir>/print/<path>.<ext>`."""
+    name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
+    found = pieces(node)
+    if not found:
+        raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
+    files, total = [], 0
+    for path, count, built in found:
+        posed = print_pose(built.local_body.shape, profile.print_direction)
+        # the writers read `node.part.path` and `body.shape`: this piece, named by its path, as posed
+        bodies = [(SimpleNamespace(part=SimpleNamespace(path=path)), SimpleNamespace(shape=posed))]
+        data, triangles = _write_format(name, bodies, profile, path)
+        target = out_dir / PRINT_DIR / f"{path}.{name}"
+        _write(target, data)
+        entry = {"path": str(target), "bytes": len(data), "format": name, "part": path, "count": count}
+        if triangles is not None:
+            entry["triangles"] = triangles
+            total += triangles
+        files.append(entry)
+    out: dict = {"format": name, "each": True, "files": files}
+    if name != "step":
+        out["triangles"] = total
+    return _tail(result, out)
 
 
 def _write(path: Path, data: bytes) -> None:

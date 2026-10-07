@@ -4,7 +4,8 @@ and no more. Each follows the project's process and material, and has the
 ports `bottom` and `top` (its faces) and `axis` (its origin, on the gear's
 axis). Place one at a gearbox's pose:
 
-    self.sun = mech.SpurGear(GB.sun, 6 * mm, bore=Sketch.d_shape(fit(5 * mm, "clearance"), 4.5 * mm)).at(
+    bore_d = fit(5 * mm, "clearance")  # a 5mm D-shaft, 4.5mm across its flat: the flat grows by the clearance too
+    self.sun = mech.SpurGear(GB.sun, 6 * mm, bore=Sketch.d_shape(bore_d, 4.5 * mm + (bore_d - 5 * mm))).at(
         GB.sun_pose(self.crank))
     self.ring = mech.RingGear(GB.ring, 6 * mm, GB.rim_d).at(GB.ring_pose())
 

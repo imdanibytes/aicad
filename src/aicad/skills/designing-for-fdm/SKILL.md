@@ -87,7 +87,7 @@ More in `resources/sounds-like.md`.
 - **Module** 1.5mm suits a 0.4mm nozzle; 1mm is the floor (`resources/numbers.md`). Every top land at least one extrusion width.
 - **Backlash** is `[fits] gear_backlash`, each tooth's thinning (0.1mm on FDM); raise it toward 0.2mm if printed gears bind.
 - **Print flat**, the gear's face on the bed (its axis along Z).
-- **Shafts** go in a D-shaft bore (`Sketch.d_shape` with `fit()`), not a round press fit, for torque.
+- **Shafts** go in a D-shaft bore, not a round press fit, for torque: `bore_d = fit(d, "clearance")`, then `Sketch.d_shape(bore_d, flat + (bore_d - d))`. `across_flat` runs from the flat to the far side, so it grows by the clearance too. Model the bought-in shaft (`process = "none"`) and check `no_interference` against it.
 - **Planets slide in axially:** a ring traps its planets radially, so leave the ring open on one side.
 
 ## Known limits

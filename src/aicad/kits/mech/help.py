@@ -34,6 +34,10 @@ _LINES = (
     "  ready-made parts: mech.SpurGear(spec, width, bore=None) (bore: a diameter, or Sketch.d_shape(...) for a "
     "D-shaft); mech.RingGear(spec, width, rim_d)",
     "    ports bottom, top, axis; they follow the project's process and material",
+    "  a D-shaft bore: bore_d = fit(d, \"clearance\"); Sketch.d_shape(bore_d, flat + (bore_d - d)): across_flat runs "
+    "from the flat to the far side, so it grows by the clearance too",
+    "    model the bought-in shaft (a Part with process = \"none\") at the gear's pose and yield "
+    "no_interference(self.sun, self.shaft) (examples/gearbox)",
     "  place with .at(pose): self.sun = mech.SpurGear(GB.sun, 6*mm).at(GB.sun_pose(self.crank));",
     "    self.planets = mech.SpurGear(GB.planet, 6*mm).at_each(GB.planet_poses(self.crank)); a crank: Angle param "
     "turns the train (-o crank=3deg)",

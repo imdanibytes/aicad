@@ -118,8 +118,10 @@ with a straight hub labelled a weld neck both built and neither fitted.
 
 - A D-shaft's diameter and the size across its flat come from its maker
   (a potentiometer's or a motor's drawing), or measured with callipers and
-  said so. The bore is `Sketch.d_shape(fit(d, "press"), flat + allowance)`,
-  or a clearance bore with a grub screw on the flat.
+  said so. The bore is `Sketch.d_shape(bore_d, flat + (bore_d - d))` with
+  `bore_d = fit(d, "press")` (`across_flat` runs from the flat to the far
+  side, so it moves by the fit's allowance too), or a clearance bore with a
+  grub screw on the flat.
 - A keyway's sizes come from the key standard for the shaft's diameter
   (ISO 773, DIN 6885).
 - A printed bore runs upright in the print, or its roof bridges

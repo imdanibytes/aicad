@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from aicad import Assembly, Sketch, build, fit, mm
+from aicad import Assembly, Extrude, Part, Sketch, build, fit, mm, no_interference
 from aicad.kernel.measure_expr import measure
 from aicad.kits import mech
+from aicad.profile import Profile
 from aicad.project import build_file
 
 REPO = Path(__file__).parents[2]
@@ -131,7 +132,55 @@ def test_the_example_picks_its_gears_under_the_projects_nozzle_and_backlash(tmp_
 def test_the_example_inside_60mm_is_refused_at_its_line_under_a_coarse_nozzle(tmp_path):
     """Inside 60mm no set keeps a 0.6mm top land after 0.2mm backlash: the solver says so at the example's line,
     naming the project's nozzle and the fix, rather than offering a set the build then fails."""
-    result = build_file("parts/gearbox.py", root=_example_under(tmp_path))
+    root = _example_under(tmp_path)
+    result = build_file("parts/gearbox.py", root=root)
+    lines = (root / "parts" / "gearbox.py").read_text(encoding="utf-8").splitlines()
+    line = next(i for i, text in enumerate(lines, 1) if text.startswith("GB = mech.Planetary.options("))
     [error] = [d for d in result.diagnostics if d.level == "error"]
-    assert error.code == "bad-gear" and error.source.endswith("parts/gearbox.py:17"), str(error)
+    assert error.code == "bad-gear" and error.source.endswith(f"parts/gearbox.py:{line}"), str(error)
     assert "under 0.6mm" in error.message and "widen fits_in" in error.message
+
+
+SHAFT_D, SHAFT_FLAT = 5 * mm, 4.5 * mm
+
+
+class _Shaft(Part):
+    process = "none"  # bought in
+
+    def build(self):
+        self.rod = Extrude(Sketch.d_shape(SHAFT_D, SHAFT_FLAT), 10 * mm)
+
+
+def _on_shaft(across_flat_of):
+    class OnShaft(Assembly):
+        def build(self):
+            bore_d = fit(SHAFT_D, "clearance")
+            bore = Sketch.d_shape(bore_d, across_flat_of(bore_d))
+            self.hub = mech.SpurGear(mech.GearSpec(15, 1 * mm), 6 * mm, bore=bore)
+            self.shaft = _Shaft().at(0 * mm, 0 * mm, -2 * mm)
+
+        def checks(self):
+            yield no_interference(self.hub, self.shaft)
+
+    return OnShaft()
+
+
+def test_the_taught_d_bore_clears_a_modelled_shaft():
+    """G1 final fix P1 (the after-probe's stuck point 1): across_flat runs from the flat to the far side of the arc,
+    so the bore's grows by the same clearance as its diameter, across_flat + (bore_d - shaft_d); the old recipe kept
+    the shaft's 4.5mm and put the shaft's flat 0.15mm into the bore. The recipe is the one examples/gearbox, the
+    README, aicad help gears and designing-for-fdm teach."""
+    fdm = Profile(process="fdm")
+    good = build(_on_shaft(lambda bore_d: SHAFT_FLAT + (bore_d - SHAFT_D)), fdm)
+    old = build(_on_shaft(lambda bore_d: SHAFT_FLAT), fdm)
+    assert good.ok and all(c.passed for c in good.checks), str(good)
+    assert not [c for c in old.checks if c.name.startswith("no_interference")][0].passed
+    gap = measure(good, "distance(on_shaft.hub, on_shaft.shaft)")["value"]["value"]
+    assert gap == pytest.approx((fit(SHAFT_D, "clearance", fdm) - SHAFT_D).value / 2, abs=1e-3)
+    recipe = "flat + (bore_d - d)"
+    from aicad.kits.mech.help import gears_text
+
+    assert recipe in gears_text()
+    assert recipe in (REPO / "src" / "aicad" / "skills" / "designing-for-fdm" / "SKILL.md").read_text(encoding="utf-8")
+    example = (REPO / "examples" / "gearbox" / "parts" / "gearbox.py").read_text(encoding="utf-8")
+    assert "SHAFT_FLAT + (bore_d - SHAFT_D)" in example and "no_interference(self.sun, self.shaft)" in example

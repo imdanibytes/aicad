@@ -137,11 +137,15 @@ def _origin(part, where) -> str:
 
 
 def _setter_source(part, attr: str) -> str | None:
-    """The class line of the class in `part`'s MRO that set `attr`."""
+    """The class line of the class in `part`'s MRO that set `attr`; for a class of the aicad package (a kit's
+    ready-made part, `ButtHinge`'s `process = "none"`), the part's own place, `source_of` (G1 Task 7, fix round 2)."""
+    from aicad.core.part import source_of  # when called: this module stays free of the core model
+
     for klass in type(part).__mro__:
         if attr in vars(klass):
-            return getattr(klass, "_source", None) or part._source
-    return part._source
+            in_aicad = klass.__module__ == "aicad" or klass.__module__.startswith("aicad.")
+            return (None if in_aicad else getattr(klass, "_source", None)) or source_of(part)
+    return source_of(part)
 
 
 def process_of(part, profile, *, strict: bool = True) -> Resolved:

@@ -40,7 +40,7 @@ from pathlib import Path
 
 from aicad.checks import CheckResult
 from aicad.core.graph import ModelError, Ref
-from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target
+from aicad.core.part import Part, Port, _overrides, _stage, allow_covers, same_target, source_of
 from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnostic, display_source, format_result,
                                sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
@@ -563,7 +563,7 @@ def _uncacheable(stats: dict | None) -> list[Diagnostic]:
              "in place); set its values before it is used") if reason is None else
             (f"{p.path} was not cached, nor its ancestors: {reason}; pass values to a part as params (or plain "
              "data)"),
-            source=p.__dict__.get("_recorded_at") or p._source,
+            source=p.__dict__.get("_recorded_at") or source_of(p),
         )
         for p, reason in parts
     ]

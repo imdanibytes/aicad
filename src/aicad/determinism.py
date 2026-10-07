@@ -6,6 +6,7 @@ randomness, the clock, network access, or file reads outside the project.
 
 This is orchestration, so unlike `aicad.core` it may import the kernel and
 `aicad.project`."""
+from aicad.core.part import source_of
 from aicad.diagnostics import ERROR, Diagnostic
 from aicad.kernel.evaluate import Built
 from aicad.kernel.fingerprint import describe, fingerprint
@@ -20,7 +21,7 @@ def _sources(built: Built, out: dict[str, str | None] | None = None) -> dict[str
     """`part path -> its _source`, for every solid-bearing part in `built`."""
     out = {} if out is None else out
     if built.body is not None:
-        out[built.part.path] = built.part._source
+        out[built.part.path] = source_of(built.part)
     for child in built.children.values():
         _sources(child, out)
     return out
@@ -102,6 +103,6 @@ def check_determinism(target: str, *, overrides: dict[str, str] | None = None, r
     if diff is None:
         return []
     path, detail = diff
-    source = _sources(first.built).get(path, first.built.part._source)
+    source = _sources(first.built).get(path, source_of(first.built.part))
     message = f"{path}: {detail}; {_EXPLANATION}"
     return [Diagnostic(ERROR, CODE, path, message, source=source)]

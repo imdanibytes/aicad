@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from aicad import Assembly, Sketch, build, fit, mm
+from aicad.kernel.measure_expr import measure
 from aicad.kits import mech
 
 REPO = Path(__file__).parents[2]
@@ -82,8 +83,9 @@ def test_a_bore_off_the_axis_counts_its_offset_and_is_cut_there():
     assert result.ok, str(result)
     [check] = [c for c in result.checks if "bore" in c.name]
     assert check.passed and check.measured.value == pytest.approx(6.0)
-    [hole] = [f for f in result.tree["children"][0]["features"] if f["name"] == "hole"]
-    assert hole
+    box = measure(result, "bbox(off.gear.hole.side)")["value"]  # cut at its offset: x 2 to 6mm
+    assert box["min"][0]["value"] == pytest.approx(2.0, abs=1e-3), box
+    assert box["max"][0]["value"] == pytest.approx(6.0, abs=1e-3), box
 
 
 def test_a_rim_too_thin_fails_its_check():

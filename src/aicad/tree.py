@@ -12,7 +12,7 @@ Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.core.boolean import Cut, Meeting, approach_of, cuts_of
 from aicad.core.features import Draft, Extrude, Loft, Revolve, Split
 from aicad.core.graph import Feature
-from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child
+from aicad.core.part import Follows, Joint, Part, Port, _example, moved_child, source_of
 from aicad.core.placement import Placement
 from aicad.errors import AicadError, _plain
 from aicad.process import material_of, process_of
@@ -271,7 +271,7 @@ def part_tree(part: Part, profile: Profile | None = None, placements: dict | Non
     out = {
         "path": part.path,
         "class": type(part).__name__,
-        "source": part._source,
+        "source": source_of(part),  # a kit part's constructing line (G1 Task 7, fix round 2)
         "params": {name: _plain(value) for name, value in part.params().items()},
         "process": None if tool else process_of(part, profile, strict=False).to_dict(),
         "material": None if tool else material_of(part, profile, strict=False).to_dict(),

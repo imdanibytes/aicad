@@ -177,11 +177,26 @@ def _annotations(cls) -> dict[str, object]:
 
 
 def kit_class(cls) -> bool:
-    """Whether `cls` is defined in the aicad package: a kit's ready-made part (`mech.SpurGear`,
-    `wood.ButtHinge`, `electronics.Plug`), not a user's (whose modules load as `aicad_project_*`, `aicad.project`).
-    Its features name the line that constructed it (`Part.record`), and its ports are the kit's interface, which
-    `unused-port` skips (G1 Task 7, fix round 1)."""
-    return cls.__module__ == "aicad" or cls.__module__.startswith("aicad.")
+    """Whether the part class `cls` is a kit's ready-made part: whether the class that defines its `build()` (the
+    nearest in its MRO, aicad's own `Part` base aside) is defined in the aicad package, not a user's (whose modules
+    load as `aicad_project_*`, `aicad.project`). `mech.SpurGear`, `wood.ButtHinge`, `electronics.Plug`, and the cells
+    card's envelopes (`CellEnvelope`, `ContactEnvelope`: context parts) are; so is a user's subclass that only sets
+    their params (`class SunGear(mech.SpurGear): spec = ...`), whose build runs wholly in aicad; one that overrides
+    `build()` (a hub over the gear) is the user's. A kit part's features, ports and errors name the line that
+    constructed it (`Part.record`, `source_of`), and its ports are the kit's interface, which `unused-port` skips
+    (G1 Task 7, fix rounds 1 and 2)."""
+    builder = next((c for c in cls.__mro__ if "build" in c.__dict__ and c is not Part), None)
+    if builder is None:
+        return False
+    return builder.__module__ == "aicad" or builder.__module__.startswith("aicad.")
+
+
+def source_of(part: "Part") -> str | None:
+    """Where diagnostics and the tree place `part` itself: a kit part's constructing line (`kit_class`: its class
+    line is aicad's own), else its class line."""
+    if kit_class(type(part)):
+        return part.__dict__.get("_call_source") or part._source
+    return part._source
 
 
 def _class_source(cls) -> str | None:
@@ -676,9 +691,8 @@ class Part(Node):
                 # A kit's ready-made part names the line that constructed it for what it makes (its features,
                 # ports and errors); a user's part recording inside one names its own lines again.
                 kit = kit_class(type(self))
-                with recording_reads() as reads, kit_recording(
-                        sys._getframe() if kit else None,
-                        (self.__dict__.get("_call_source") or type(self)._source) if kit else None):
+                with recording_reads() as reads, kit_recording(sys._getframe() if kit else None,
+                                                               source_of(self) if kit else None):
                     before = frozenset(vars(self))
                     self.build()
                 object.__setattr__(self, "_profile_reads", frozenset(reads))

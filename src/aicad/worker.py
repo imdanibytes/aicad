@@ -165,14 +165,14 @@ class Worker:
     @contextmanager
     def _progress(self, request_id):
         """Progress lines for request `request_id` while the block runs."""
-        from aicad.core.part import on_stage
+        from aicad.core.part import on_stage, source_of
         from aicad.kernel.evaluate import on_feature, on_part
 
         def progress(stage: str, part, feature=None) -> None:
             message = {"stage": stage, "part": part.path}
             if feature is not None:
                 message["feature"] = feature.path
-            message["source"] = (feature if feature is not None else part)._source
+            message["source"] = feature._source if feature is not None else source_of(part)
             self.send({"id": request_id, "progress": message})
 
         stage_token = on_stage.set(progress)

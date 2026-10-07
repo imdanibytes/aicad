@@ -3,10 +3,15 @@ while a Part class of the aicad package records (`mech.SpurGear`,
 `wood.ButtHinge`, `electronics.Plug`), what it makes takes its source from
 the line that constructed it, so an error, a lint and the tree point at the
 user's file, not at aicad's caller. Its ports are its kit's interface, so
-`unused-port` skips them; a user's own part still gets it."""
+`unused-port` skips them; a user's own part still gets it. Kit-ness is the
+class that defines `build()` (fix round 2): a user's subclass that only
+sets params (`SunGear`) is a kit part, one with its own `build()`
+(`HubGear`) is the user's. The cells card's envelopes are kit parts too."""
 from pathlib import Path
 
-from aicad import Assembly, Box, Part, build, build_file, mm
+from aicad import Assembly, Box, Extrude, Length, Part, Sketch, build, build_file, mm
+from aicad.cache import BuildCache
+from aicad.cards import cells
 from aicad.kits import mech, wood
 
 
@@ -79,3 +84,64 @@ def test_unused_port_skips_a_kit_parts_ports_but_not_the_users():
     result = build(Both())
     assert result.ok, str(result)
     assert [d.path for d in result.diagnostics if d.code == "unused-port"] == ["both.block.top"]
+
+
+class SunGear(mech.SpurGear):
+    """The spec's idiom: vary a ready-made part by a subclass that sets its params."""
+
+    spec = mech.GearSpec(12, 1 * mm)
+    width: Length = 3 * mm
+
+
+class HubGear(mech.SpurGear):
+    """A user's own build() over the kit's: its lines are the user's, and so is its unused-port."""
+
+    spec = mech.GearSpec(12, 1 * mm)
+    width: Length = 3 * mm
+
+    def build(self):
+        super().build()
+        self.hub = Extrude(Sketch.circle(3 * mm).on(self.teeth.end), 2 * mm)  # the hub
+        self.port("hub_top", self.hub.end)  # the hub's port
+
+
+def test_a_subclass_that_only_sets_params_is_still_the_kits_part():
+    class Train(Assembly):
+        def build(self):
+            self.sun = SunGear()  # the sun subclass
+            self.hubbed = HubGear().at(30 * mm, 0 * mm)
+
+    result = build(Train())
+    assert result.ok, str(result)
+    sun, hubbed = result.tree["children"]
+    assert _sources(sun) == {_line("# the sun subclass")}
+    assert sun["source"] == _line("# the sun subclass")
+    # HubGear's own build() is the user's, as before: its hub names its own line, and every port is reported
+    sources = {f["name"]: f["source"] for f in hubbed["features"]}
+    assert sources["hub"] == _line("# the hub")
+    assert sorted(d.path for d in result.diagnostics if d.code == "unused-port") == [
+        f"train.hubbed.{name}" for name in ("axis", "bottom", "hub_top", "top")]
+
+
+def test_a_cell_envelope_placed_as_context_gets_no_unused_port():
+    class Bay(Assembly):
+        def build(self):
+            self.cell = cells.cell("AA").envelope()  # the cell
+
+    result = build(Bay())
+    assert result.ok, str(result)
+    assert not [d for d in result.diagnostics if d.code == "unused-port"]
+    assert result.tree["children"][0]["source"] == _line("# the cell")
+
+
+def test_a_kit_parts_node_and_part_level_diagnostics_name_the_users_line(tmp_path):
+    class Tagged(Assembly):
+        def build(self):
+            self.gear = mech.SpurGear(mech.GearSpec(12, 1 * mm), 3 * mm)  # the tagged gear
+            self.gear.tag = object()  # not plain data: the gear cannot be cached
+
+    result = build(Tagged(), cache=BuildCache(tmp_path / "cache"))
+    assert result.ok, str(result)
+    assert result.tree["children"][0]["source"] == _line("# the tagged gear")
+    [uncached] = [d for d in result.diagnostics if d.code == "uncacheable-part"]
+    assert uncached.source == _line("# the tagged gear"), uncached

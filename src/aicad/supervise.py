@@ -323,7 +323,7 @@ def _install_hooks(fd: int, timeout: float) -> None:
     clock, and the backstop's), then the build's stages as the worker sends
     them."""
     from aicad.actions import on_test_file
-    from aicad.core.part import on_stage
+    from aicad.core.part import on_stage, source_of
     from aicad.kernel.evaluate import on_feature, on_part
 
     def send(message: dict) -> None:
@@ -336,7 +336,7 @@ def _install_hooks(fd: int, timeout: float) -> None:
         message = {"stage": stage, "part": part.path}
         if feature is not None:
             message["feature"] = feature.path
-        message["source"] = (feature if feature is not None else part)._source
+        message["source"] = feature._source if feature is not None else source_of(part)
         send(message)
 
     def restart(message: dict) -> None:

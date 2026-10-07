@@ -138,6 +138,7 @@ for a request that was wrong (a bad param, file, override, expression, selector,
 failure (`worker-error`); a failed build, failed checks or a crashed build is a normal result to read and fix.
 For a part made to a standard (VESA, NEMA, ...), aicad://cards lists the spec cards and aicad://cards/NAME shows one:
 its sourced values, roles, rules and conventions; follow it with self.follows(spec, ...) so the build checks it.
+For gears (a gearbox, spur or ring gears), aicad://reference/gears is the kit: start at mech.Planetary.options.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""

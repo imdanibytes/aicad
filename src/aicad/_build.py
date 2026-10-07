@@ -446,7 +446,7 @@ def _gear_hints(tree: dict | None) -> list[Diagnostic]:
     source = f"{file}:{line}"
     return [Diagnostic(INFO, "gears-available", tree["path"],
                        f"{display_source(source, find_root(file))} names {named}: aicad has involute gears (aicad help "
-                       "gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
+                       "gears, aicad://reference/gears): mech.Planetary.options(ratio=, planets=, fits_in=) picks the tooth counts, "
                        "mech.gear_sketch and mech.ring_sketch draw them, mech.meshes and mech.turns prove they mesh "
                        "and turn", source=source)]
 

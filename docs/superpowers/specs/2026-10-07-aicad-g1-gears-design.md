@@ -75,9 +75,9 @@ s.pitch_d, s.base_d, s.tip_d, s.root_d, s.top_land, s.tooth_thickness, s.shift, 
 - undercut with an explicit shift that is too small;
 - a top land of zero or less.
 
-### 2.2 Profiles: `mech.gear_sketch(spec)` and `mech.ring_sketch(spec, rim_d)`
+### 2.2 Profiles: `mech.gear_sketch(spec)` and `mech.ring_sketch(spec)`
 
-- **What they return.** Each returns a closed `Sketch`: the external gear's outline, or the ring as an annulus whose hole is the internal tooth form, out to `rim_d`. It is centred on the sketch origin, with a tooth on +u for an external gear and a tooth space on +u for an internal one. That convention is freecad.gears'.
+- **What they return.** Each returns a closed `Sketch`: the external gear's outline, or the ring's toothed hole (the internal tooth form). A `Sketch` is one simple region, so the ring is a disc with that hole cut from its face (`RingGear` does it), and `rim_d` belongs to `RingGear` and `Planetary.rim_d` *(plan Decision 1)*. It is centred on the sketch origin, with a tooth on +u for an external gear and a tooth space on +u for an internal one. That convention is freecad.gears'.
 - **How each flank is drawn.** Each flank is one `spline_through` through 12 exact involute points, with true arcs at the tip and root and the root fillet. Backlash thins each tooth by `spec.backlash` at the pitch circle. The sign is set once and tested, so an internal gear's space widens.
 - **Self-test.** A build-time self-test checks that sampled flank normals are tangent to the base circle, within 1e-6mm.
 - **Use.** The profiles plug into ordinary features: `Extrude(mech.gear_sketch(SUN), 8*mm)`, with `.on(face)`, cuts, hubs and bores as for any sketch.
@@ -92,7 +92,7 @@ m.pose_b(angle_a=0*deg, at=0*deg)       # Pose of b's centre and turn, given a's
 
 - **Centre distance.** It is shift-aware, using the working pressure angle from the inv function. An internal pair uses the tooth-count difference.
 - **Phase.** b's turn is φ_B = θ + π − π/z_B + (z_A/z_B)(θ − φ_A), with the internal form, so the teeth interlock. The plan verifies the formula geometrically.
-- **`flank_gap`.** The expected minimum distance between the flanks, (j/2)·cos α_w, where j is the sum of both gears' backlash.
+- **`flank_gap`.** The expected minimum distance between the flanks, (j/2)·cos α, where j is the sum of both gears' backlash. Thinning a tooth by b at the reference circle moves each flank (b/2)·cos α along its normal, whatever the centre distance *(plan Decision 2: cos α, not cos α_w)*.
 - **Analytic checks.** These come from `m.checks()`, each failing with its fix:
   - same module and same pressure angle, as an equality;
   - a ring with more teeth than its mate, and a ring shift at least the mate's;
@@ -122,6 +122,8 @@ gb.sun_planet, gb.planet_ring       # Meshes
 
 It ranks the survivors by ratio error, then module (larger first), then rim (smaller first), then contact ratio, then top land. Each option carries its numbers; `options(..., explain=True)` also lists the rejected sets near the target, each with its reason.
 
+**The ring's addendum.** When the ring's tip would run inside the planet's interference point (KHK's involute interference), `Planetary` cuts the ring's addendum below 1.0: to the largest, in 0.01 steps, that clears the point by 0.005 modules, never under 0.6 (FreeCAD's internal addendum; below it the contact ratio falls under 1.2). A set that needs less than 0.6 is rejected. More ring shift would break x_r = x_s + 2x_p, so the shift stays. The cut shows in the set's summary and on its involute-interference check *(the controller's decision after Task 4)*.
+
 **`Planetary(sun=, planet=, ring=, ...)`** validates explicit counts. It repairs a small fault and says what it changed, for example "ring 41 → 42 so ring = sun + 2·planet". Anything it can't repair is refused, with the nearest valid options listed.
 
 **Assumptions.** Planets are equally spaced. The ring is fixed, the sun is the input and the carrier is the output; this is the only arrangement in G1, and other arrangements are G2 or later.
@@ -133,7 +135,7 @@ mech.SpurGear(spec, width, bore=None)   # bore: a diameter or a Sketch (Sketch.d
 mech.RingGear(spec, width, rim_d)
 ```
 
-- **What they are.** Ordinary Parts: an `Extrude` of the profile, with an optional bore cut. Each has a `face` port on each side and an `axis` port at its centre.
+- **What they are.** Ordinary Parts: an `Extrude` of the profile, with an optional bore cut. Each has the ports `bottom` and `top` (its two faces) and `axis` (its origin, on the gear's axis).
 - **Process.** They follow the project's process and material.
 
 ### 2.6 Proving it turns: `mech.meshes(...)` and `mech.turns(...)`
@@ -161,6 +163,8 @@ def checks(self):
 
 **Recorded on the gear.** `GearSpec.backlash` defaults to it, and the value used is recorded on the spec, so `inspect` shows it.
 
+**The project's process governs.** The FDM checks (a top land at least the nozzle, the module warning) and the `gear_backlash` default follow the project's process, not a part's own `process`, and `Planetary.options()` and other module-level code run under the project's profile, because the part module is imported inside it *(final fix I1)*.
+
 **Sourced defaults** (survey "Defaults with sourced ranges"):
 - module 1.5mm, in a 1.0–2.0 range, with a warning below 1.0 on FDM;
 - 20° pressure angle, with automatic shift;
@@ -172,7 +176,7 @@ def checks(self):
 - **README.** A "Gears" section with the planetary example, end to end. The README also documents `Pose` and `Part.at(..., turn=)`, which the probe found only by guessing.
 - **`aicad help gears`:** the layers, the conventions (a tooth on +u, phase, backlash), the checks and their fixes.
 - **The `designing-for-fdm` skill** gains a gear section: the module floor, backlash, print flat, D-shaft bores, and planets that slide in axially.
-- **`working-to-a-standard` routing.** It routes a part that uses `mech`. "gear", "planetary" and "gearbox" in a part file give an info hint pointing to `aicad help gears`, the same mechanism as `card-available` with its own code, `gears-available`.
+- **`working-to-a-standard` routing.** It routes a part that uses `mech`. "gears", "gearbox", "planetary", "involute" or a compound such as "spur gear" or "gear ratio" in a part file's prose give an info hint pointing to `aicad help gears` and `aicad://reference/gears`, the same mechanism as `card-available` with its own code, `gears-available`. "gear" alone is weak (climbing gear), never counted by itself. The MCP instructions name `aicad://reference/gears` too.
 - **The CLI and MCP serve the same help text.**
 
 ## 4. Error codes

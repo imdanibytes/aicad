@@ -30,6 +30,7 @@ def test_a_file_naming_a_gearbox_without_mech_gets_the_hint(tmp_path):
     assert hint.level == "info" and hint.source.endswith("p.py:1")
     assert "names planetary gearbox" not in hint.message and "names planetary" in hint.message
     assert "aicad help gears" in hint.message
+    assert "aicad://reference/gears" in hint.message  # final fix M2: an MCP-only agent reads the resource
     assert "working-to-a-standard" in [s["name"] for s in result.skills]
 
 
@@ -52,6 +53,9 @@ def test_help_gears_is_the_text_the_mcp_resource_serves(capsys):
     from aicad.mcp_server import GEARS_URI, create_server
 
     assert GEARS_URI == "aicad://reference/gears"
+    from aicad.mcp_server import INSTRUCTIONS
+
+    assert GEARS_URI in INSTRUCTIONS and "Planetary.options" in INSTRUCTIONS  # final fix M2
     server = create_server()
     [content] = list(anyio.run(server.read_resource, GEARS_URI))
     assert content.content == mech.gears_text()

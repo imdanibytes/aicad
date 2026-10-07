@@ -204,6 +204,8 @@ class Holes(Feature):
         seated = self.spec is not None and any(s.role == "seat" for s in self.spec.segments)
         return [role for role in type(self).ROLES if role != "seat" or seated]
 
+    declared_roles = role_names  # what `inspect` and an unknown-role message list: no `seat` where there is none
+
     def inputs(self) -> list[Ref]:
         # `.through()` may come later in build(); check_complete() insists on it.
         return [r for face in self.faces for r in _face_refs(self, face)]

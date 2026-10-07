@@ -49,9 +49,11 @@ mates are re-applied on every build, which is cheap. Entries are
   `Planetary.options()` reads `nozzle` and `gear_backlash`), at the values
   they saw, not the build's: a module imported under one profile and built
   under another is keyed at what it computed with. A field only
-  the lints read (`min_wall`, `max_overhang`, `max_round_top`,
-  `layer_height`, `print_direction`, `build_volume`) is not keyed, so changing it misses nothing; a child's
-  reads are in its own key;
+  the lints read (`min_wall`, `max_round_top`, `layer_height`,
+  `build_volume`) is not keyed, so changing it misses nothing; `max_overhang`
+  and `print_direction` are also read by a spec hole (`note_profile_reads`),
+  so a part with a `Holes(HoleSpec)` keys them (under `profile`) and no
+  other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the whole
   aicad package (engine and catalog), build123d's and OCP's versions, and
   the entry format;

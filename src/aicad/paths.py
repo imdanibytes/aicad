@@ -355,7 +355,7 @@ def _resolve(root: Part, segments: list[Segment]) -> object:
 def _listed_roles(feature: Feature) -> list[str]:
     """A feature's role names as `valid_paths` lists them: the declared
     ones (a Box's aliases), then every other name (canonical, keyed)."""
-    declared = [name for name in type(feature).ROLES if name not in _absent(feature)]
+    declared = [name for name in feature.declared_roles() if name not in _absent(feature)]
     return declared + [name for name in feature.role_names() if name not in declared]
 
 

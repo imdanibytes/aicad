@@ -25,6 +25,12 @@ def plate(spec, process="fdm", depth=None, face="top", **kw):
     return Block()
 
 
+def _line_of(text: str) -> int:
+    """The 1-based line of the first line of this file containing `text`."""
+    with open(__file__) as f:
+        return next(i for i, line in enumerate(f, 1) if text in line)
+
+
 def faces(built, ref) -> list:
     return [key.face for key in built.faces(ref)]
 
@@ -152,6 +158,7 @@ def test_a_tapped_hole_on_fdm_is_bad_hole_at_its_line():
     [d] = [d for d in result.diagnostics if d.code == "bad-hole"]
     assert "printed threads below M6 fail; use hole.insert(M3_HEATSET) or hole.pilot(M3, kind='machine')" in d.message
     assert d.source is not None and d.source.startswith(__file__)
+    assert d.source.endswith(f":{_line_of('self.h = Holes(spec, depth, **kw)')}")  # the Holes(...) line, not plate()'s
 
 
 def test_a_tapped_hole_on_cnc_is_its_tap_drill():
@@ -196,3 +203,51 @@ def test_the_tree_records_the_spec():
     tree = part_tree(p.record())
     [record] = [f for f in tree["features"] if f["name"] == "h"]
     assert record["hole"] == "hole.clearance(M3_FLAT, seat='countersink')" and "seat" in record["roles"]
+
+
+def test_a_section_that_fails_is_an_error_at_the_holes_line():
+    from aicad.kernel.holes import _section
+    from aicad.kernel.frames import Frame
+    from aicad.kernel.sketch import _line
+    from aicad.kernel.tagged import KernelOpError
+
+    p = plate(hole.clearance(M3))
+    p.record()
+    frame = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    apart = [("a", _line(frame, (0, 0), (1, 0))), ("b", _line(frame, (5, 5), (6, 5)))]
+    with pytest.raises(KernelOpError) as err:
+        _section(frame, apart, p.h)
+    assert err.value.path == p.h.path and err.value.source == p.h._source
+    assert err.value.source.endswith(f":{_line_of('self.h = Holes(spec, depth, **kw)')}")
+
+
+def test_a_body_thinner_than_the_seat_says_so_with_numbers_and_the_fix():
+    class Thin(Part):
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 1.5 * mm)
+            self.h = Holes(hole.clearance(M3_FLAT, seat="countersink")).through(self.body.top)
+
+    Thin.process = "none"
+    result = build(Thin())
+    [d] = [d for d in result.diagnostics if d.code == "bad-hole"]
+    assert "1.5mm thick at this hole" in d.message and "1.86mm deep" in d.message
+    assert "thicken the body to more than 1.86mm" in d.message and "smaller screw" in d.message
+    assert "no deeper than" not in d.message
+    assert d.source.endswith(f":{_line_of('self.h = Holes(hole.clearance(M3_FLAT, seat="countersink")).through(self.body.top)')}")
+
+
+def test_a_body_no_thicker_than_the_seat_is_refused_but_one_thicker_is_cut():
+    for thick, refused in ((1.85, True), (2.5, False)):
+        class Body(Part):
+            def build(self):
+                self.body = Box(30 * mm, 30 * mm, thick * mm)
+                self.h = Holes(hole.clearance(M3_FLAT, seat="countersink")).through(self.body.top)
+
+        Body.process = "none"
+        codes = [d.code for d in build(Body()).diagnostics]
+        assert ("bad-hole" in codes) is refused
+
+
+def test_a_horizontal_through_hole_is_measured_along_its_own_axis():
+    p = plate(hole.clearance(M3_FLAT, seat="countersink"), "none", face="front")  # 30mm deep along y
+    assert not [d for d in build(p).diagnostics if d.code == "bad-hole"]

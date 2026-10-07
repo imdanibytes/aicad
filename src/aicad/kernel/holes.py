@@ -50,6 +50,8 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
         length, blind = math.dist((x0, y0, z0), (x1, y1, z1)) + 2, False
     else:
         length, blind = feature.depth, True
+    if feature.depth is None:
+        _thick_enough(target, [f for f, _ in drilled], resolved.segments, feature)
     segments = _fitted(list(resolved.segments), length, feature)
     tools = []
     for f, i in drilled:
@@ -67,6 +69,24 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     for f, i in drilled:
         result = _ceiling(result, Tag(feature, "start", index=i), f)
     return result
+
+
+def _thick_enough(target: TaggedShape, frames: list, segments, feature) -> None:
+    """A through hole's seat must be shallower than the body is thick along the hole's axis (the body's bounding
+    box along it: a ceiling on the thickness at the hole), else `bad-hole` at the feature's line saying so."""
+    seat = sum(s.length for s in segments[:-1])
+    if not seat:
+        return
+    x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+    extent = (x1 - x0, y1 - y0, z1 - z0)
+    for f in frames:
+        thick = sum(abs(n) * e for n, e in zip(f.n, extent))
+        if thick <= seat + 1e-9:
+            raise HoleError(
+                f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
+                f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
+                f"(a counterbore)",
+                path=feature.path, source=feature._source)
 
 
 def _fitted(segments: list[ResolvedSegment], length: float, feature) -> list[ResolvedSegment]:
@@ -97,18 +117,18 @@ def _teardrop_toward(f: Frame, direction) -> tuple[float, float] | None:
     return pu / n, pv / n
 
 
-def _section(frame: Frame, keyed: list) -> SketchFace:
+def _section(frame: Frame, keyed: list, feature) -> SketchFace:
     """A planar face in `frame` bounded by `keyed` `(key, edge)` in order, its edges by key (as the wire holds
-    them, which a sweep's history is asked about)."""
+    them, which a sweep's history is asked about). A wire that fails is a `KernelOpError` at `feature`'s line."""
     wire, edges = BRepBuilderAPI_MakeWire(), {}
     for key, edge in keyed:
         wire.Add(edge)
         if not wire.IsDone():
-            raise KernelOpError("hole", f"hole section: edge {key!r} does not join the wire")
+            raise KernelOpError(feature, f"hole section: edge {key!r} does not join the wire")
         edges[key] = wire.Edge()
     maker = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), wire.Wire(), True)
     if not maker.IsDone():
-        raise KernelOpError("hole", "hole section: the wire bounds no face")
+        raise KernelOpError(feature, "hole section: the wire bounds no face")
     return SketchFace(maker.Face(), edges, frame)
 
 
@@ -130,7 +150,7 @@ def _revolved_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, 
         z, r_prev = z + s.length, r1
     edges += [("bottom", (r_prev, z), (0.0, z)), ("axis", (0.0, z), (0.0, 0.0))]
     roles["bottom"] = "bottom" if blind else None
-    swept = revolve(feature, _section(section, [(key, _line(section, a, b)) for key, a, b in edges]), "v", 360)
+    swept = revolve(feature, _section(section, [(key, _line(section, a, b)) for key, a, b in edges], feature), "v", 360)
     faces = {}
     for key, tags in swept.table.faces.items():
         role = next((roles.get(t.key) for t in tags if t.role == "side"), None)
@@ -147,7 +167,7 @@ def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, ind
     frame = Frame(centre, f.u, f.v, f.n)
     keyed = _d_section(frame, s.d / 2, s.flat) if s.shape == "d" else \
         _teardrop_section(frame, s.d / 2, point, overhang)
-    shape, roles = _prism(feature, _section(frame, keyed), tuple(-c * s.length for c in f.n), None, "hole")
+    shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-c * s.length for c in f.n), None, "hole")
     faces = {}
     for key, tag in roles.items():
         if tag.role == "start":

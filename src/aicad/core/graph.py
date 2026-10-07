@@ -316,7 +316,7 @@ def role_listing(feature: "Feature") -> str:
     roles answer to (`role_names()`: canonical, keyed sides spelled out,
     `+k`/`-k` pairs as `±k`). `top, bottom, front, back, left, right; also
     start, end, side[±u], side[±v]`; `none` for a feature with no roles."""
-    declared = list(type(feature).ROLES)
+    declared = feature.declared_roles()
     also = [name for name in feature.role_names() if name not in declared]
     text = ", ".join(declared) or "none"
     return f"{text}; also {', '.join(_paired(also))}" if also else text
@@ -404,6 +404,11 @@ class Feature(Node, PatternMixin):
         two equally close, is `reference-cardinality` when it is used. A
         method, so `face` stays free as a derived role (`round.face[a, b]`)."""
         return _selector(self, direction, None)
+
+    def declared_roles(self) -> list[str]:
+        """The roles this feature declares (`ROLES`; a `Holes` without a seat leaves `seat` out), as `inspect`
+        and an unknown-role message list them first."""
+        return list(type(self).ROLES)
 
     def role_names(self) -> list[str]:
         """Every face role of this feature by name, keyed sides spelled out

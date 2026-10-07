@@ -433,7 +433,8 @@ def frames_text() -> str:
         "Placement",
         "  .on(ref, offset=(u, v), lift, turn): the placed thing's +x, +y, +z land on ref's u, v, n (co-directed); "
         "turn is right-handed about n (counterclockwise seen from the n side)",
-        "  .at(x, y, z, turn) is .on(self.origin, offset=(x, y), lift=z, turn=turn)",
+        "  .at(x, y, z, turn) is .on(self.origin, offset=(x, y), lift=z, turn=turn); .at(pose) takes one "
+        "Pose(u, v, n, turn), on a sketch, a feature or a child part alike",
         "  joint(a, b): the two ports' frames face each other (n opposed), offset and turn in a's frame",
         *JOINT_WORKED,
         "",

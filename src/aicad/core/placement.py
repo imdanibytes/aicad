@@ -8,7 +8,7 @@ a child part is built. Pure Python: this records intent;
   along its n, then turned `turn` about its n (right-handed:
   counterclockwise as you face the frame from the n side).
 - `.at(x, y, z=0*mm, turn=0*deg)`: `.on(<owner>.origin, offset=(x, y),
-  lift=z, turn=turn)`. The owner is not known before assignment, so the
+  lift=z, turn=turn)`; `.at(pose)` takes one `Pose(u, v, n, turn)`. The owner is not known before assignment, so the
   placement records `ref=None`, "the owner's origin", resolved when the
   feature is evaluated.
 
@@ -173,8 +173,22 @@ class Placeable:
         )
         return self._set_placement(placement)
 
-    def at(self, x: Quantity, y: Quantity, z: Quantity = 0 * mm, turn: Quantity = 0 * deg) -> Self:
+    def at(self, x, y=None, z=None, turn=None) -> Self:
+        """`.on(<owner>.origin, offset=(x, y), lift=z, turn=turn)`; or
+        `.at(pose)` with one `Pose` (its u, v, n and turn), as `Part.at`
+        takes (main spec §3.3, G1). A Pose with anything more, or x without
+        y, is `bad-feature-args`."""
         source = caller_source()
+        if isinstance(x, Pose):
+            if (y, z, turn) != (None, None, None):
+                raise ModelError(".at(pose) takes one Pose (its u, v, n and turn), nothing more",
+                                 code="bad-feature-args", source=source)
+            x, y, z, turn = x.u, x.v, x.n, x.turn
+        elif y is None:
+            raise ModelError(".at() needs x and y (lengths), or one Pose like Pose(10*mm, 0*mm, turn=90*deg)",
+                             code="bad-feature-args", source=source)
+        z = 0 * mm if z is None else z
+        turn = 0 * deg if turn is None else turn
         self._not_after_poses("at", source)
         placement = Placement(
             None, (to_mm(x, "at x", source), to_mm(y, "at y", source)), to_mm(z, "at z", source),

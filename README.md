@@ -60,7 +60,7 @@ FAILED — 1 failed check, 1 check passed, 2 warnings
 
 ## An assembly
 
-A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`. `.at()` also takes one `Pose(u, v, n, turn)`: `Peg().at(Pose(20*mm, 5*mm, turn=90*deg))`; `turn=` turns a child about +z (`.at(x, y, z, turn=)`), which is how a gear is phased.
+A part has a body; an `Assembly` has child parts and no body of its own. Each child is placed with `.at(x, y, z, turn=)`, `.on(ref)`, or `joint(anchor, moving)`, which brings a child's port onto a port or datum, facing it. The assembly's `checks()` hold the checks between its children: `gap(a, b, at_least=, at_most=)` between two faces, `no_interference(a, b)`, `fits(a, inside=b)`. `.at()` also takes one `Pose(u, v, n, turn)`, on a child, a sketch or a feature alike: `Peg().at(Pose(20*mm, 5*mm, turn=90*deg))`; `turn=` turns a child about +z (`.at(x, y, z, turn=)`), which is how a gear is phased.
 
 ```toml project.toml
 [project]
@@ -483,7 +483,7 @@ Kits (aicad.kits.wood; assign in an Assembly: self.fl = wood.finger_joint(self.f
 | `Sketch.d_shape(d, across_flat)` | arc, flat |
 | `Sketch.path(start=(0*mm, 0*mm))` | each segment's key=, else its index 0 … k-1 in the order drawn; fillet[i]; mirror[<key>] for a mirrored copy (an end square to the mirror line, or an arc centred on it, is merged with its image and keeps its key). Steps: .line_to(p), .arc_to(p, radius=r, ccw=True), .arc_to(p, through=q) or .arc_to(p, center=c) (turns counterclockwise by default, whatever the sweep, so it can be the long way round: pass ccw=False when the arc you want runs clockwise about c; radius= always takes the short arc, ccw= picks its side), .tangent_arc_to(p), .fillet(r), .spline_through(points, start_tangent=None, end_tangent=None, key=) (a smooth curve through at least 2 points; tangents are (u, v) plain numbers; a spline is one smooth face; no fillet next to it), then .close(fillet=None) or .mirror("v"); points relative to the sketch origin |
 
-Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y, z=0*mm, turn=0*deg)`, `.at_each(poses)`.
+Placement of a sketch, a `Box` or `Cylinder`, or a child part: `.on(ref, offset=(0*mm, 0*mm), lift=0*mm, turn=0*deg)`, `.at(x, y=None, z=None, turn=None)`, `.at_each(poses)`.
 
 | idiom | how |
 |---|---|

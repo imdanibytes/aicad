@@ -22,6 +22,7 @@ the base circle), `flank_k_cw`, `tip_k`, `flank_k_ccw`, `radial_k_ccw`,
 on the space's clockwise side), `radial_k_cw` (only when the tip is inside
 the base circle), `flank_k_cw`, `fillet_k_cw`, `root_k` (the space's floor),
 `fillet_k_ccw`, `flank_k_ccw`, `radial_k_ccw`."""
+import functools
 import math
 
 from aicad.core.sketch import Sketch
@@ -255,8 +256,19 @@ def flank_start(spec: GearSpec):
         raise GearError(f"flank_start takes a GearSpec, like mech.GearSpec(20, 1.5*mm), got {value_text(spec)}",
                         source=source)
     rb = spec.radii()[1]
-    _, t = (_ring_fillet if spec.internal else _gear_fillet)(spec, source)
+    try:
+        _, t = _fillet(spec, spec.backlash.value)
+    except GearError as exc:  # a given fillet too big, refused at this caller's line
+        raise GearError(exc.message, source=source) from None
     return rb * math.hypot(1.0, t) * mm
+
+
+@functools.lru_cache(maxsize=1024)
+def _fillet(spec: GearSpec, backlash: float) -> tuple[float, float]:
+    """`_gear_fillet` or `_ring_fillet`, kept per spec and the backlash in force (the tooth's width, and so the
+    fillet, follows it): `Planetary.options()` checks the same suns and planets in many sets, and the external
+    fillet's nested bisection costs milliseconds. A refusal is not kept."""
+    return (_ring_fillet if spec.internal else _gear_fillet)(spec, None)
 
 
 def fillet_for_start(spec: GearSpec, r: float) -> float:

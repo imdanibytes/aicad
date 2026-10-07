@@ -29,10 +29,23 @@ teeth interlock, and the pair's checks:
     self.planet = Planet().at(mesh.pose_b(angle_a=self.crank, at=30 * deg))
     yield from mesh.checks()                     # both gears' checks, then the pair's
 
+A gearbox starts at `Planetary` (§2.4): `options()` picks valid tooth sets
+for a ratio, ranked, each explaining itself (`explain=True` lists the sets
+refused, with why); explicit counts are validated, a small fault repaired
+and said (`changes`), and the poses at any carrier turn come from Willis's
+equation (the ring fixed, the sun the input, the carrier the output):
+
+    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)
+    gb = opts[0]                                 # or mech.Planetary(sun=15, planet=18, ring=51, module=1*mm, planets=3)
+    self.sun = Sun().at(gb.sun_pose(self.crank))
+    self.planets = Planet().at_each(gb.planet_poses(self.crank))
+    yield from gb.checks()
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech.mesh import Mesh, planar_motion
+from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 
-__all__ = ["GearError", "GearSpec", "Mesh", "check_of", "flank_start", "gear_sketch", "inv", "inv_inverse",
-           "planar_motion", "ring_sketch"]
+__all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "check_of", "flank_start",
+           "gear_sketch", "inv", "inv_inverse", "planar_motion", "ring_sketch"]

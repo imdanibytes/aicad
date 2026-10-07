@@ -1,0 +1,464 @@
+"""`Planetary` (G1 spec §2.4): a planetary gear set as one value, the agent's
+entry point for a gearbox. Pure Python.
+
+The ring is fixed, the sun is the input and the carrier is the output; the
+planets are equally spaced. The rules (KHK; the research notes'
+engineering_and_printing.md):
+
+- coaxial: z_r = z_s + 2 z_p, and x_r = x_s + 2 x_p, so both meshes share
+  the working pressure angle and the centre distance;
+- assembly: (z_s + z_r) / N whole, so N planets can be equally spaced;
+- neighbour: a planet's tip diameter under 2 a sin(pi/N), the distance
+  between neighbouring planets' centres;
+- ratio (Willis, ring fixed): 1 + z_r / z_s turns of the sun per turn of
+  the carrier.
+
+The ring's addendum is cut below 1.0 when the ring's tip would run inside
+the planet's interference point (KHK's involute interference): to the
+largest of at most 1.0 that clears it with a small margin, never under 0.6
+(FreeCAD's internal addendum; below it the contact ratio falls under 1.2).
+More ring shift would break x_r = x_s + 2 x_p (g1-carry, the controller's
+decision after Task 4).
+
+    opts = mech.Planetary.options(ratio=4.5, planets=3, fits_in=60 * mm)   # ranked, each explaining itself
+    gb = mech.Planetary(sun=15, planet=18, ring=51, module=1 * mm, planets=3)
+    self.sun = Sun().at(gb.sun_pose(self.crank))
+    self.planets = Planet().at_each(gb.planet_poses(self.crank))
+    yield from gb.checks()"""
+import math
+from dataclasses import dataclass
+
+from aicad.core.pattern import Pose
+from aicad.core.units import Quantity, deg, mm, require, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.mesh import CONTACT_MIN, KHK_DIFFERENCE, KHK_RING_TEETH, Mesh
+from aicad.kits.mech.spec import MIN_TEETH, GearError, GearSpec, check_of
+from aicad.profile import active_profile
+
+MODULES = tuple(m * mm for m in (1.0, 1.25, 1.5, 1.75, 2.0))  # options() tries each, larger teeth print better
+REPAIR = 2  # teeth: a ring or sun this near a valid set is repaired, and the repair said
+SUN_FIRST = 9  # options() tries suns from here up
+SUN_LAST = 60  # ... to here without fits_in
+RING_ADDENDUM_FLOOR = 0.6  # FreeCAD's internal addendum; below it the contact ratio falls under 1.2 (Task 4 review)
+RING_ADDENDUM_MARGIN = 0.005  # modules the cut ring tip keeps beyond the interference point (the spline is ~0.002m)
+NEAREST = 3  # sets a refusal names
+
+
+def _whole(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _mm(value: float) -> str:
+    return f"{round(value, 2):g}mm"
+
+
+@dataclass(frozen=True)
+class Rejected:
+    """A tooth set `options()` tried and refused, with the first reason (`planet` None when the sun and ring differ
+    by an odd count). `str()`: "sun 12, planet 15, ring 42 at module 1mm: 4.5:1, <reason>"."""
+
+    sun: int
+    planet: int | None
+    ring: int
+    module: Quantity
+    ratio: float
+    reason: str
+
+    def __str__(self) -> str:
+        planet = "" if self.planet is None else f", planet {self.planet}"
+        return f"sun {self.sun}{planet}, ring {self.ring} at module {self.module}: {self.ratio:.3g}:1, {self.reason}"
+
+
+class Options(list):
+    """`Planetary.options()`'s result: the valid sets, best first, and with `explain=True` the `rejected` sets near
+    the target, each with its reason. `str()` numbers the options, one summary per line, then the rejected."""
+
+    def __init__(self, items=(), rejected=()):
+        super().__init__(items)
+        self.rejected: tuple[Rejected, ...] = tuple(rejected)
+
+    def __str__(self) -> str:
+        lines = [f"{i}. {gb.summary}" for i, gb in enumerate(self, 1)]
+        if self.rejected:
+            lines.append("rejected:")
+            lines += [f"  {r}" for r in self.rejected]
+        return "\n".join(lines)
+
+
+class Planetary:
+    """A planetary set: sun, N equal planets, a fixed ring, one module.
+
+        gb = mech.Planetary(sun=12, planet=15, ring=42, module=1.2 * mm, planets=3)
+        gb.sun, gb.planet, gb.ring                # GearSpecs: sun and planet auto-shifted, x_r = x_s + 2 x_p
+        gb.sun_planet, gb.planet_ring             # Meshes
+        gb.ratio, gb.centre_distance, gb.rim_d    # 4.5, 16.66mm, ...
+        gb.planet_poses(self.crank)               # where the planets go at a carrier turn
+
+    Explicit counts are validated in order: whole counts (at least 6 teeth, at
+    least 1 planet); coaxial, a ring within 2 teeth of sun + 2·planet repaired
+    to it; assembly, the sun moved by up to 2 teeth (the ring following) so
+    (sun + ring)/N is whole; neighbour, refused when the planets clash. Each
+    repair is said in `changes`; a refusal (`bad-gear`) names the nearest
+    valid sets."""
+
+    def __init__(self, sun, planet, ring, module, planets, *, pressure_angle=20 * deg, backlash=None,
+                 ring_wall=2.4 * mm):
+        source = caller_source()
+        for name, count, least in (("sun", sun, MIN_TEETH), ("planet", planet, MIN_TEETH), ("ring", ring, MIN_TEETH),
+                                   ("planets", planets, 1)):
+            if not _whole(count) or count < least:
+                what = "a whole number of planets, at least 1" if name == "planets" else (
+                    f"a whole number of teeth, at least {MIN_TEETH}")
+                raise GearError(f"Planetary {name} must be {what}, got {value_text(count)}", source=source)
+        _check_lengths(module, ring_wall, source)
+        given = (sun, planet, ring)
+        changes = []
+
+        def refuse(message: str):  # after a repair, the refusal says which counts it judged
+            done = f"after {'; '.join(changes)}: " if changes else ""
+            raise GearError(f"{done}{message}; {_nearest(given, module, planets, pressure_angle, backlash, ring_wall)}",
+                            source=source)
+
+        want = sun + 2 * planet
+        if ring != want:
+            if abs(ring - want) > REPAIR:
+                refuse(f"ring {ring} is {abs(ring - want)} teeth off sun + 2·planet = {want}: the planets must reach "
+                       f"both the sun and the ring, so give ring={want}")
+            changes.append(f"ring {ring} -> {want} so ring = sun + 2·planet (the planets reach both)")
+            ring = want
+        if (sun + ring) % planets:
+            original = 1 + given[2] / given[0]
+            moves = [d for d in range(-REPAIR, REPAIR + 1)
+                     if sun + d >= MIN_TEETH and (2 * (sun + d) + 2 * planet) % planets == 0]
+            if not moves:
+                refuse(f"(sun + ring)/{planets} = ({sun} + {ring})/{planets} is not whole, so {planets} planets "
+                       f"cannot be equally spaced, and no sun within {REPAIR} teeth makes it whole")
+            d = min(moves, key=lambda d: (abs(d), abs(1 + (sun + d + 2 * planet) / (sun + d) - original)))
+            changes.append(f"sun {sun} -> {sun + d} and ring {ring} -> {ring + d} so (sun + ring)/{planets} is whole")
+            sun, ring = sun + d, ring + d
+        self._setup(sun, planet, ring, module, planets, pressure_angle, backlash, ring_wall, None)
+        clash = self._clash()
+        if clash is not None:
+            refuse(clash)
+        self.changes = tuple(changes)
+
+    @classmethod
+    def _make(cls, z_s: int, z_p: int, z_r: int, module: Quantity, planets: int, pressure_angle, backlash,
+              ring_wall: Quantity, target: float | None) -> "Planetary":
+        """A set from counts already coaxial and assembled, no repair (`options()`); `GearError` from a spec."""
+        gb = cls.__new__(cls)
+        gb._setup(z_s, z_p, z_r, module, planets, pressure_angle, backlash, ring_wall, target)
+        gb.changes = ()
+        return gb
+
+    def _setup(self, z_s, z_p, z_r, module, planets, pressure_angle, backlash, ring_wall, target) -> None:
+        self.module, self.planets, self.ring_wall, self.target = module, planets, ring_wall, target
+        self.sun = GearSpec(z_s, module, pressure_angle, backlash=backlash)
+        self.planet = GearSpec(z_p, module, pressure_angle, backlash=backlash)
+        self.sun_planet = Mesh(self.sun, self.planet)
+        x_r = self.sun.shift + 2 * self.planet.shift
+        self.ring_addendum_needed = self._ring_addendum(z_r, x_r)
+        addendum = min(1.0, max(RING_ADDENDUM_FLOOR, self.ring_addendum_needed))
+        self.ring = GearSpec(z_r, module, pressure_angle, shift=x_r, backlash=backlash, internal=True,
+                             addendum=addendum)
+        self.planet_ring = Mesh(self.planet, self.ring)
+
+    def _ring_addendum(self, z_r: int, x_r: float) -> float:
+        """The largest ring addendum, in 0.01 steps and at most 1.0, whose tip clears the planet's interference
+        point (where the line of action touches the planet's base circle) by `RING_ADDENDUM_MARGIN` modules. The
+        point does not move with the addendum: the planet-ring pair shares the sun-planet pair's centre distance and
+        working angle (x_r = x_s + 2 x_p). Under `RING_ADDENDUM_FLOOR` when the floor does not clear it."""
+        m = self.module.value
+        a, aw = self.sun_planet.centre_distance.value, math.radians(self.sun_planet.working_pressure_angle.value)
+        r = z_r * m / 2
+        need = math.hypot(r * math.cos(math.radians(self.sun.pressure_angle.value)), a * math.sin(aw))
+        reach = x_r + (r - need) / m  # the addendum whose tip, r - (h_a - x) m, is at the point
+        return min(1.0, math.floor((reach - RING_ADDENDUM_MARGIN) * 100 + 1e-9) / 100)
+
+    # --- the set's numbers ----------------------------------------------------------------
+
+    @property
+    def ratio(self) -> float:
+        """Turns of the sun per turn of the carrier, the ring fixed: 1 + z_r / z_s."""
+        return 1 + self.ring.teeth / self.sun.teeth
+
+    @property
+    def mesh_period(self) -> Quantity:
+        """The carrier's turn after which every tooth is where it was: 360deg / z_r."""
+        return 360 / self.ring.teeth * deg
+
+    @property
+    def centre_distance(self) -> Quantity:
+        """The sun's centre to each planet's (both meshes share it)."""
+        return self.sun_planet.centre_distance
+
+    @property
+    def rim_d(self) -> Quantity:
+        """The ring's outside: its root diameter and a `ring_wall` each side."""
+        return self.ring.root_d + 2 * self.ring_wall
+
+    def _top_lands(self) -> list[tuple[str, float]]:
+        return [(name, spec.top_land.value) for name, spec in (("sun", self.sun), ("planet", self.planet),
+                                                                ("ring", self.ring))]
+
+    @property
+    def summary(self) -> str:
+        """One line: the counts, the ratio (and its error against `options()`'s target), the rim, both contact
+        ratios, the smallest top land, and the ring's addendum when cut."""
+        ratio = f"{self.ratio:.3g}:1"
+        if self.target is not None:
+            ratio += f" ({(self.ratio - self.target) / self.target * 100:+.1f}% of {self.target:g})"
+        land = min(v for _, v in self._top_lands())
+        text = (f"sun {self.sun.teeth}, planet {self.planet.teeth} ×{self.planets}, ring {self.ring.teeth}, module "
+                f"{self.module}: {ratio}, rim {_mm(self.rim_d.value)}, contact {self.sun_planet.contact_ratio:.3g} "
+                f"sun-planet / {self.planet_ring.contact_ratio:.3g} planet-ring, smallest top land {_mm(land)}")
+        if self.ring.addendum < 1.0:
+            text += f", ring addendum {self.ring.addendum:.2f} (internal interference)"
+        return text
+
+    def __str__(self) -> str:
+        return self.summary
+
+    def __repr__(self) -> str:
+        return f"Planetary({self.summary})"
+
+    # --- poses (Willis, the ring fixed) ---------------------------------------------------
+
+    def _crank(self, crank, n, what: str) -> tuple[float, Quantity]:
+        source = caller_source()
+        c = math.radians(require(crank, "angle", f"Planetary.{what} crank", source).value)
+        return c, require(n, "length", f"Planetary.{what} n", source)
+
+    def sun_pose(self, crank=0 * deg, n=0 * mm) -> Pose:
+        """The sun at the centre, turned pi(z_p - 1)/z_s + c(1 + z_r/z_s) at carrier turn c: its tooth meets
+        planet 0's space."""
+        c, n = self._crank(crank, n, "sun_pose")
+        zs, zp, zr = self.sun.teeth, self.planet.teeth, self.ring.teeth
+        turn = math.pi * (zp - 1) / zs + c * (1 + zr / zs)
+        return Pose(0 * mm, 0 * mm, n, (math.degrees(turn) % 360) * deg)
+
+    def planet_poses(self, crank=0 * deg, n=0 * mm) -> list[Pose]:
+        """Planet i at the centre distance in direction 2 pi i / N + c, turned that direction times (1 - z_r/z_p)."""
+        c, n = self._crank(crank, n, "planet_poses")
+        a, zp, zr = self.centre_distance.value, self.planet.teeth, self.ring.teeth
+        out = []
+        for i in range(self.planets):
+            theta = 2 * math.pi * i / self.planets + c
+            out.append(Pose(a * math.cos(theta) * mm, a * math.sin(theta) * mm, n,
+                            (math.degrees(theta * (1 - zr / zp)) % 360) * deg))
+        return out
+
+    def ring_pose(self, n=0 * mm) -> Pose:
+        """The ring, fixed: turn 0 (a space on +u)."""
+        _, n = self._crank(0 * deg, n, "ring_pose")
+        return Pose(0 * mm, 0 * mm, n, 0 * deg)
+
+    def carrier_pose(self, crank=0 * deg, n=0 * mm) -> Pose:
+        """The carrier, turned c: planet 0's centre on its +u."""
+        c, n = self._crank(crank, n, "carrier_pose")
+        return Pose(0 * mm, 0 * mm, n, (math.degrees(c) % 360) * deg)
+
+    # --- checks ---------------------------------------------------------------------------
+
+    def _span(self) -> tuple[float, float]:
+        """(a planet's tip diameter, the distance between neighbouring planets' centres) in mm."""
+        gap = math.inf if self.planets == 1 else 2 * self.centre_distance.value * math.sin(math.pi / self.planets)
+        return self.planet.tip_d.value, gap
+
+    def _clash(self) -> str | None:
+        """The neighbour rule's refusal, naming the most planets that fit (and assemble), or None."""
+        tips, gap = self._span()
+        if tips < gap:
+            return None
+        zs, zr = self.sun.teeth, self.ring.teeth
+        fits = [k for k in range(self.planets - 1, 1, -1)
+                if tips < 2 * self.centre_distance.value * math.sin(math.pi / k) and (zs + zr) % k == 0]
+        fewer = f"use {fits[0]} planets" if fits else "use fewer planets"
+        return (f"planets clash: each planet's tips span {_mm(tips)}, but neighbours' centres are {_mm(gap)} apart; "
+                f"{fewer}, a larger sun or smaller planets")
+
+    def checks(self, name: str | None = None):
+        """Every spec's checks (sun, planet, ring), both meshes' pair checks, then the set's: coaxial, assembly,
+        neighbour, and the repairs made (a passing check whose note lists them, only when there are some)."""
+        base = name or "planetary"
+        yield from self.sun.checks(f"{base} sun")
+        yield from self.planet.checks(f"{base} planet")
+        yield from self.ring.checks(f"{base} ring")
+        yield from self.sun_planet.pair_checks(f"{base} sun-planet")
+        yield from self.planet_ring.pair_checks(f"{base} planet-ring")
+        zs, zp, zr, k = self.sun.teeth, self.planet.teeth, self.ring.teeth, self.planets
+        yield check_of(f"{base}: coaxial (ring = sun + 2·planet)", zr == zs + 2 * zp, measured=zr,
+                       expected=f"{zs} + 2·{zp} = {zs + 2 * zp}", fix=f"ring={zs + 2 * zp}")
+        yield check_of(f"{base}: assembly ((sun + ring)/{k} whole)", (zs + zr) % k == 0,
+                       measured=f"({zs} + {zr})/{k} = {(zs + zr) / k:g}", expected="a whole number",
+                       fix=f"a sun and ring whose sum divides by {k}")
+        tips, gap = self._span()
+        yield check_of(f"{base}: neighbour (planets clear each other)", tips < gap, measured=round(tips, 3) * mm,
+                       expected="any" if k == 1 else f"< {gap:.3f}mm (neighbouring planets' centres)",
+                       fix=self._clash())
+        if self.changes:
+            yield check_of(f"{base}: repairs", True, note="; ".join(self.changes))
+
+    # --- options --------------------------------------------------------------------------
+
+    def _fault(self, fits_in: Quantity | None, min_land: Quantity, from_profile: bool) -> str | None:
+        """The first rejection reason after the counts' own rules (parity, planet size, assembly) and the specs'
+        refusals: neighbour, the ring's addendum, top land, KHK's unshifted ring, the envelope, the contact ratio,
+        then any failing check."""
+        clash = self._clash()
+        if clash is not None:
+            return clash
+        if self.ring_addendum_needed < RING_ADDENDUM_FLOOR:
+            return (f"the ring's tips sit inside the planet's interference point (involute interference): they "
+                    f"clear it only at addendum {self.ring_addendum_needed:.2f}, under {RING_ADDENDUM_FLOOR}")
+        name, land = min(self._top_lands(), key=lambda t: t[1])
+        if land < min_land.value:
+            why = " (one extrusion width, typical)" if from_profile else ""
+            return f"the {name}'s top land {_mm(land)} is under {min_land}{why}"
+        _, rb, ra, _ = self.ring.radii()
+        if ra < rb:
+            return "the ring's tips sit inside its base circle (involute interference)"
+        zp, zr = self.planet.teeth, self.ring.teeth
+        if self.sun.pressure_angle.value == 20 and self.sun.shift == 0 and self.planet.shift == 0 and (
+                zr <= KHK_RING_TEETH or zr - zp <= KHK_DIFFERENCE):
+            return (f"an unshifted 20deg ring needs more than {KHK_RING_TEETH} teeth and more than {KHK_DIFFERENCE} "
+                    f"over its planet (KHK)")
+        if fits_in is not None and self.rim_d.value > fits_in.value:
+            return f"rim {_mm(self.rim_d.value)} is wider than fits_in {fits_in}"
+        for pair, mesh in (("sun-planet", self.sun_planet), ("planet-ring", self.planet_ring)):
+            eps = mesh.contact_ratio
+            if eps < CONTACT_MIN:
+                cut = (f" (ring addendum {self.ring.addendum:.2f}, cut for internal interference)"
+                       if pair == "planet-ring" and self.ring.addendum < 1.0 else "")
+                return f"{pair} contact ratio {eps:.3g} is under {CONTACT_MIN}{cut}"
+        failed = next((c for c in self.checks() if not c.ok), None)
+        if failed is not None:
+            return f"fails {failed.label}" + (f": {failed.fix}" if failed.fix else "")
+        return None
+
+    def _rank(self) -> tuple:
+        error = 0.0 if self.target is None else abs(self.ratio - self.target) / self.target
+        return (round(error, 9), -self.module.value,
+                -min(self.sun_planet.contact_ratio, self.planet_ring.contact_ratio),
+                -min(v for _, v in self._top_lands()))
+
+    @classmethod
+    def options(cls, ratio, planets, fits_in=None, *, ring_wall=2.4 * mm, ratio_tol=0.05, modules=MODULES,
+                pressure_angle=20 * deg, backlash=None, min_top_land=None, explain=False) -> Options:
+        """The valid tooth sets for `ratio` (within `ratio_tol`, a share) with `planets` planets, each module in
+        `modules`, the rim (`rim_d`) inside `fits_in` when given; ranked by ratio error, then module (larger
+        first), then the smaller contact ratio (larger first), then the smallest top land (larger first). Each
+        explains itself (`summary`); `explain=True` also fills `rejected`. None valid is `bad-gear`, naming the
+        nearest failures. `min_top_land` None is the active profile's nozzle (one extrusion width, typical)."""
+        source = caller_source()
+        if not (isinstance(ratio, (int, float)) and not isinstance(ratio, bool) and math.isfinite(ratio)
+                and ratio > 2):
+            raise GearError(f"Planetary.options ratio must be a number above 2 (the ring is larger than the sun, so "
+                            f"1 + ring/sun > 2), got {value_text(ratio)}", source=source)
+        if not _whole(planets) or planets < 1:
+            raise GearError(f"Planetary.options planets must be a whole number, at least 1, got "
+                            f"{value_text(planets)}", source=source)
+        if not (isinstance(ratio_tol, (int, float)) and not isinstance(ratio_tol, bool) and 0 <= ratio_tol < 1):
+            raise GearError(f"Planetary.options ratio_tol must be a share from 0 to under 1, like 0.05 (5%), got "
+                            f"{value_text(ratio_tol)}", source=source)
+        modules = tuple(modules) if isinstance(modules, (list, tuple)) else None
+        if not modules:
+            raise GearError("Planetary.options modules must be a non-empty list of lengths like (1*mm, 1.5*mm)",
+                            source=source)
+        for m in modules:
+            require(m, "length", "Planetary.options module", source)
+            if not (m.value > 0 and math.isfinite(m.value)):
+                raise GearError(f"Planetary.options modules must be more than 0mm, got {m}", source=source)
+        _check_lengths(modules[0], ring_wall, source)
+        if fits_in is not None:
+            require(fits_in, "length", "Planetary.options fits_in", source)
+        from_profile = min_top_land is None
+        if from_profile:
+            min_top_land = active_profile().nozzle
+        require(min_top_land, "length", "Planetary.options min_top_land", source)
+        GearSpec(20, modules[0], pressure_angle, backlash=backlash)  # the pressure angle and backlash, refused here
+        lo, hi = ratio * (1 - ratio_tol), ratio * (1 + ratio_tol)
+        good, rejected, smallest = [], [], None
+        for m in modules:
+            for zs in range(SUN_FIRST, SUN_LAST + 1 if fits_in is None else 10 ** 6):
+                first = math.ceil(zs * (lo - 1) - 1e-9)
+                bound = (first + 2.5) * m.value + 2 * ring_wall.value
+                if fits_in is not None and bound > fits_in.value:
+                    if zs == SUN_FIRST and (smallest is None or bound < smallest[0]):
+                        smallest = (bound, zs, first, m)
+                    break
+                for zr in range(first, math.floor(zs * (hi - 1) + 1e-9) + 1):
+                    r = 1 + zr / zs
+                    reason, gb = cls._try(zs, zr, m, planets, pressure_angle, backlash, ring_wall, ratio, fits_in,
+                                          min_top_land, from_profile)
+                    if reason is None:
+                        good.append(gb)
+                    else:
+                        zp = (zr - zs) // 2 if (zr - zs) % 2 == 0 else None
+                        rejected.append(Rejected(zs, zp, zr, m, r, reason))
+        rejected.sort(key=lambda j: (round(abs(j.ratio - ratio) / ratio, 9), j.module.value))
+        if not good:
+            raise GearError(_none_message(ratio, ratio_tol, planets, fits_in, rejected, smallest), source=source)
+        good.sort(key=cls._rank)
+        return Options(good, rejected if explain else ())
+
+    @classmethod
+    def _try(cls, zs, zr, m, planets, pressure_angle, backlash, ring_wall, target, fits_in, min_land,
+             from_profile) -> tuple[str | None, "Planetary | None"]:
+        """(None, the set) when sun zs and ring zr make a valid set, else (the first reason, None)."""
+        if (zr - zs) % 2:
+            return "sun and ring differ by an odd count: no whole planet", None
+        zp = (zr - zs) // 2
+        if zp < MIN_TEETH:
+            return f"a planet of {zp} teeth is under {MIN_TEETH}", None
+        if (zs + zr) % planets:
+            return (f"(sun + ring)/{planets} is not whole: the planets cannot be equally spaced"), None
+        try:
+            gb = cls._make(zs, zp, zr, m, planets, pressure_angle, backlash, ring_wall, target)
+        except GearError as exc:
+            return exc.message, None
+        reason = gb._fault(fits_in, min_land, from_profile)
+        return (reason, None) if reason is not None else (None, gb)
+
+
+def _check_lengths(module, ring_wall, source) -> None:
+    require(module, "length", "Planetary module", source)
+    if not (module.value > 0 and math.isfinite(module.value)):
+        raise GearError(f"Planetary module must be more than 0mm, got {module}: give a module like 1.5*mm",
+                        source=source)
+    require(ring_wall, "length", "Planetary ring_wall", source)
+    if not (ring_wall.value >= 0 and math.isfinite(ring_wall.value)):
+        raise GearError(f"Planetary ring_wall must be 0mm or more, got {ring_wall}", source=source)
+
+
+def _nearest(given: tuple[int, int, int], module, planets, pressure_angle, backlash, ring_wall) -> str:
+    """A refusal's tail: up to `NEAREST` valid sets at this module within 10% of the ratio the given sun and planet
+    imply, nearest the given counts first (|d sun| + |d planet|, then |d ring|, then the ratio error)."""
+    sun, planet, ring = given
+    target = 1 + (sun + 2 * planet) / sun
+    try:
+        found = Planetary.options(target, planets, modules=(module,), ratio_tol=0.1, pressure_angle=pressure_angle,
+                                  backlash=backlash, ring_wall=ring_wall)
+    except GearError:
+        return f"none within 10% at module {module}"
+    found = sorted(found, key=lambda gb: (abs(gb.sun.teeth - sun) + abs(gb.planet.teeth - planet),
+                                          abs(gb.ring.teeth - ring), abs(gb.ratio - target)))
+    return "nearest valid: " + "; ".join(gb.summary for gb in found[:NEAREST])
+
+
+def _none_message(ratio, tol, planets, fits_in, rejected, smallest) -> str:
+    inside = f" inside fits_in {fits_in}" if fits_in is not None else ""
+    head = f"no tooth set gives {ratio:g}:1 ±{tol * 100:g}% with {planets} planet{'s' if planets != 1 else ''}{inside}"
+    # the nearest that fail on design (a whole, assembling set), else any
+    real = [r for r in rejected if r.planet is not None and r.planet >= MIN_TEETH and "is not whole" not in r.reason]
+    near = (real or rejected)[:NEAREST]
+    if near:
+        tail = "; ".join(str(r) for r in near)
+    elif smallest is not None:
+        bound, zs, zr, m = smallest
+        tail = f"the smallest, sun {zs} and ring {zr} at module {m}, needs a rim of about {_mm(bound)}"
+    else:
+        tail = "none"
+    fix = "widen fits_in or ratio_tol, or allow a smaller module" if fits_in is not None else (
+        "widen ratio_tol, or try other modules")
+    return f"{head}; the nearest fail: {tail}; {fix}"

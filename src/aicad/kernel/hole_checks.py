@@ -425,8 +425,8 @@ def _holder(node: Built, holes, what: str, decl) -> Built:
     """The direct child of `node` whose own feature `holes` is: a child part's, or a part pattern's instance's."""
     from aicad.core.part import PartPattern
 
-    part = holes._owner
-    child = node.children.get(part.name) if part is not None and part._owner is node.part else None
+    part = holes.owner
+    child = node.children.get(part.name) if part is not None and part.owner is node.part else None
     if child is not None:
         return child
     pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)

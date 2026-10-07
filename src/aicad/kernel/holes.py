@@ -39,7 +39,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     """`target` with `feature` (a `Holes` whose `spec` is set) cut at each of its `at` offsets on `frame` (a list of
     frames for a pattern, instance i tagged `index=i`), the spec resolved for the part's effective process under
     `profile`. A refusal (`hole.tapped` on FDM) is `bad-hole` at the feature's line."""
-    process = process_of(feature._owner, profile).value
+    process = process_of(feature.owner, profile).value
     try:
         resolved = feature.spec.resolve(process, profile)
     except HoleError as err:

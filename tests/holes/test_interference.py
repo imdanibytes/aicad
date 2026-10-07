@@ -6,6 +6,7 @@ import math
 import pytest
 
 from aicad import Assembly, Box, Cylinder, Holes, Part, build, hole, mm, mm3, no_interference
+from aicad.core.graph import ModelError
 from aicad.core.units import UnitError
 
 OVERLAP = math.pi * (3 ** 2 - 2.95 ** 2) * 10  # a 6mm pin in a 5.9mm bore, 10mm long: 9.346mm³
@@ -62,3 +63,15 @@ def test_allow_is_a_volume():
     with pytest.raises(UnitError, match=r"expected a volume like 8\*mm3"):
         no_interference(Pin(), Pin(), allow=1 * mm)
     assert str(8 * mm3) == "8mm³"
+
+
+def test_allow_with_no_overlap_says_so():
+    c = pressed(hole.bore(6 * mm, fit="press"), "fdm", allow=1 * mm3)
+    assert c.passed and c.message == "press.pin and press.sleeve do not overlap (allowed 1mm³)"
+    assert c.measured.value == 0 and str(c.expected) == "<= 1mm³"
+
+
+def test_a_negative_allow_is_refused():
+    with pytest.raises(ModelError, match="0mm³ or more, got -1mm³") as err:
+        no_interference(Pin(), Pin(), allow=-1 * mm3)
+    assert err.value.code == "bad-check-args"

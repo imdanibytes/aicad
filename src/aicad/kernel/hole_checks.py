@@ -422,14 +422,22 @@ PARALLEL = math.cos(math.radians(1.0))
 
 
 def _holder(node: Built, holes, what: str, decl) -> Built:
-    """The direct child of `node` whose own feature `holes` is."""
+    """The direct child of `node` whose own feature `holes` is: a child part's, or a part pattern's instance's."""
+    from aicad.core.part import PartPattern
+
     part = holes._owner
     child = node.children.get(part.name) if part is not None and part._owner is node.part else None
-    if child is None:
-        raise EncapsulationError(f"{decl.label}: the {what} hole {holes.path} is not a hole of a direct child of "
-                                 f"{node.part.path}; name a child's Holes, as self.lid.screws", path=node.part.path,
-                                 source=decl.source)
-    return child
+    if child is not None:
+        return child
+    pattern = next((p for p in vars(node.part).values() if isinstance(p, PartPattern) and p.prototype is part), None)
+    if pattern is not None:
+        message = (f"the {what} hole {holes.path} is {pattern.path}'s prototype's, which is never placed: pass a "
+                   f"placed instance's holes, as self.{pattern.name}[0].{holes.name} (one screw_fits per instance)")
+    else:
+        message = (f"the {what} hole {holes.path} is not a hole of a direct child of {node.part.path}: screw_fits "
+                   f"takes a direct child's holes (self.lid.screws) or a part pattern instance's "
+                   f"(self.lids[0].screws), declared in the checks() of the assembly holding both parts")
+    raise EncapsulationError(message, path=node.part.path, source=decl.source)
 
 
 def _world(b: Built, a: HoleAxis) -> tuple[tuple, tuple, HoleAxis]:
@@ -471,21 +479,21 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
     through, into = decl.through, decl.into
     t_built, i_built = _holder(node, through, "through", decl), _holder(node, into, "into", decl)
     if t_built is i_built:
-        raise ModelError(f"{decl.label}: the through and into holes are both {t_built.part.path}'s: a screw joins "
-                         "two parts", path=node.part.path, code="bad-check-args", source=decl.source)
+        raise ModelError(f"the through and into holes are both {t_built.part.path}'s: a screw joins two parts",
+                         path=node.part.path, code="bad-check-args", source=decl.source)
     t_holes = [_world(t_built, a) for a in hole_axes(t_built, through)]
     i_holes = [_world(i_built, a) for a in hole_axes(i_built, into)]
     if len(t_holes) != len(i_holes):
         return Outcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
                              f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each",
                        None, None, None)
-    bear = bearing_depth(through.spec)
+    bear = bearing_depth(through.spec, decl.screw)
     lo_q, why = min_engagement(into.spec)
     lo, hi, length = lo_q.value, into.depth, decl.length.value
     size, kind = size_name(decl.screw), into.spec.purpose
     expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
     hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
-    worst, widest = None, 0.0
+    worst, widest, grips = None, 0.0, []
     for (tp, td, ta), (ip, idir, ia) in _paired(t_holes, i_holes):
         pair = f"{ta.name(through)} and {ia.name(into)}"
         cos = sum(x * y for x, y in zip(td, idir))
@@ -497,37 +505,60 @@ def measure_screw_fits(node: Built, decl, profile) -> Outcome:
                                  "the screw cannot pass straight from one into the other", None, None, ip)
         off = _off_axis(tp, td, ip)
         if off > COAXIAL + 1e-9:
-            v = tuple(i - t for i, t in zip(ip, tp))
-            along = sum(x * y for x, y in zip(v, td))
-            apart = tuple(x - along * d for x, d in zip(v, td))
-            return Outcome(FAIL, f"{pair} are {off:.2f}mm off-axis, at most {COAXIAL:g}mm: line the holes up: the "
-                                 f"into hole's axis lies {_shown(apart)} from the through hole's",
-                           round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
+            return Outcome(FAIL, f"{ta.name(through)} is {off:.2f}mm off-axis from {ia.name(into)} (at most "
+                                 f"{COAXIAL:g}mm); move {t_built.part.path} by {_shown(_move(node, tp, td, ip))} "
+                                 "to line them up", round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
         along = sum((i - t) * d for i, t, d in zip(ip, tp, td))
         if along < -1e-6:
             return Outcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
                                  f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
                                  f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
         grip, widest = along - bear, max(widest, off)
+        grips.append(grip)
         engaged = length - grip
         margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
         if worst is None or margin < worst[0]:
-            worst = (margin, engaged, grip, ip)
-    margin, engaged, grip, where = worst
+            worst = (margin, engaged, ip, f"{ta.name(through)} into {ia.name(into)}")
+    margin, engaged, where, pair = worst
     measured = round(engaged, 6) * mm
     if margin >= -1e-6:
         return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
                              f"within {widest:.2f}mm", measured, expected, where)
-    best = fitting_length(decl.screw, grip, lo, hi)
-    if best is not None:
-        fits = f"; {size}x{best:g} engages {best - grip:.1f}mm in {hole_text}"
-    else:
-        fits = f"; a length from {grip + lo:.1f}mm" + (f" to {grip + hi:.1f}mm" if hi is not None else "") + " fits"
+    fits = _fitting(decl.screw, size, min(grips), max(grips), lo, hi, hole_text)
+    uneven = max(grips) - min(grips) > 1e-6
+    worst_pair = f" (worst: {pair})" if uneven else ""
     if engaged < lo - 1e-6:
-        message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}"
+        message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}{worst_pair}"
     else:
-        message = f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
+        message = (f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
+                   f"{worst_pair}")
     return Outcome(FAIL, message, measured, expected, where)
+
+
+def _fitting(screw, size: str, low: float, high: float, lo: float, hi: float | None, hole_text: str) -> str:
+    """What a failure suggests: the shortest stock length that engages `lo` to `hi` past every pair's grip (the
+    pairs' grips span `low` to `high`), else the range of lengths that would, else why no one length does."""
+    room = None if hi is None else hi - (high - low)
+    if room is not None and room < lo - 1e-9:
+        return (f"; no one length fits every pair, since their grips differ by {high - low:.1f}mm, more than the "
+                f"{hi - lo:g}mm the hole allows; make the stacks even")
+    best = fitting_length(screw, high, lo, room)
+    if best is not None:
+        reach = f"{best - high:.1f}mm" if high - low <= 1e-6 else f"{best - high:.1f}mm to {best - low:.1f}mm"
+        return f"; {size}x{best:g} engages {reach} in {hole_text}"
+    return f"; a length from {high + lo:.1f}mm" + (f" to {low + hi:.1f}mm" if hi is not None else "") + " fits"
+
+
+def _move(node: Built, tp: tuple, td: tuple, ip: tuple) -> tuple:
+    """How far to move the through hole's part, in `node`'s own frame (as its `.at()` takes it), to put the through
+    hole's axis (`tp` along `td`, world) through the into hole's mouth `ip`."""
+    v = tuple(i - t for i, t in zip(ip, tp))
+    along = sum(x * y for x, y in zip(v, td))
+    move = tuple(x - along * d for x, d in zip(v, td))
+    if node.placement is not None:
+        w = gp_Vec(*move).Transformed(node.placement.Inverted())
+        move = (w.X(), w.Y(), w.Z())
+    return move
 
 
 def _shown(p: tuple) -> str:

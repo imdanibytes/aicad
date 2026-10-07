@@ -3,7 +3,8 @@ engaging at least the minimum and not bottoming out, a failure naming the stock 
 from the build (Decision 16), the holes paired nearest first (Decision 17)."""
 import pytest
 
-from aicad import M3, M3_FLAT, M3_HEATSET, M4, Assembly, Box, Holes, Part, build, hole, mm, screw_fits
+from aicad import (M3, M3_FLAT, M3_HEATSET, M4, UNC6_32, Assembly, Box, Holes, Part, Pose, build, hole, inch, joint,
+                   mm, screw_fits)
 
 POINTS = [(-10 * mm, 0 * mm), (10 * mm, 0 * mm)]
 
@@ -97,11 +98,10 @@ def test_a_screw_of_another_thread_is_bad_check_args():
     assert c.code == "bad-check-args" and "the through hole is for M3_FLAT, not M4" in c.message
 
 
-def test_an_off_axis_failure_names_the_pair_of_holes_and_the_offset():
+def test_an_off_axis_failure_names_the_hole_that_is_off_and_how_to_move_its_part():
     c = result_of(stack(M3_FLAT, 8 * mm, shift=0.5 * mm))
-    assert c.message.startswith("stack.lid.screws hole 0 at (-10mm, 0mm) and stack.base.inserts hole 0 at (-10mm, 0mm) "
-                                "are 0.50mm off-axis, at most 0.2mm")
-    assert c.message.endswith("line the holes up: the into hole's axis lies (-0.5, 0, 0)mm from the through hole's")
+    assert c.message == ("stack.lid.screws hole 0 at (-10mm, 0mm) is 0.50mm off-axis from stack.base.inserts hole 0 at "
+                         "(-10mm, 0mm) (at most 0.2mm); move stack.lid by (-0.5, 0, 0)mm to line them up")
     assert c.location == pytest.approx((-10, 0, 20))
 
 
@@ -152,3 +152,165 @@ def test_holes_of_a_grandchild_are_encapsulation():
 
     c = next(c for c in build(Outer()).checks if c.name == "screw_fits(M3x8)" and c.path == "outer")
     assert not c.passed and c.code == "encapsulation" and "not a hole of a direct child of outer" in c.message
+    assert c.message.count("screw_fits(M3x8)") == 1 and "self.lids[0].screws" in c.message
+
+
+# --- fix round 1 ---------------------------------------------------------------------------------------------------
+
+
+def test_a_socket_head_through_a_countersink_is_refused():
+    c = result_of(stack(M3, 8 * mm))
+    assert c.name == "checks" and c.code == "bad-check-args"
+    assert ("M3 is a socket head but stack.lid.screws is countersunk for M3_FLAT: use M3_FLAT, or "
+            "hole.clearance(M3, seat='counterbore')") in c.message
+
+
+def test_a_flat_head_through_a_counterbore_is_refused():
+    c = result_of(stack(M3_FLAT, 8 * mm, hole.clearance(M3, seat="counterbore"), thickness=5))
+    assert c.code == "bad-check-args"
+    assert ("M3_FLAT is a flat head but stack.lid.screws is counterbored for M3: use M3, or "
+            "hole.clearance(M3_FLAT, seat='countersink')") in c.message
+
+
+def test_through_a_seatless_hole_the_screws_own_head_counts():
+    """A plain clearance hole has no seat to disagree with: a flat head rests on the surface, its top a head
+    height (1.86mm) above it."""
+    c = result_of(stack(M3_FLAT, 8 * mm, hole.clearance(M3)))
+    assert not c.passed and c.measured.value == pytest.approx(8 - 3 - 1.86)
+    assert c.message.endswith("; M3x10 engages 5.1mm in the 6.7mm insert hole")
+
+
+def screwed(screw, length, into, lid_spec, process="fdm"):
+    """A 3mm lid with `lid_spec` holes on a 20mm base with `into` holes through its top, both of `process`."""
+
+    class Block(Part):
+        def build(self):
+            self.block = Box(40 * mm, 20 * mm, 20 * mm)
+            self.holes = Holes(into, at=POINTS).through(self.block.top)
+
+    class Lid(Part):
+        def build(self):
+            self.plate = Box(40 * mm, 20 * mm, 3 * mm)
+            self.screws = Holes(lid_spec, at=POINTS).through(self.plate.top)
+
+    Block.process = Lid.process = process
+
+    class Stack(Assembly):
+        def build(self):
+            self.base = Block()
+            self.lid = Lid().at(0 * mm, 0 * mm, 20 * mm)
+
+        def checks(self):
+            yield screw_fits(screw, length, through=self.lid.screws, into=self.base.holes)
+
+    return result_of(Stack())
+
+
+COUNTERSUNK = hole.clearance(M3_FLAT, seat="countersink")
+
+
+def test_a_pilot_needs_two_diameters_and_a_through_pilot_never_bottoms_out():
+    c = screwed(M3_FLAT, 8 * mm, hole.pilot(M3, kind="machine"), COUNTERSUNK)
+    assert c.message == "M3x8 engages only 5.2mm < 6mm (EJOT: 2·d in plastic); M3x10 engages 7.2mm in the pilot hole"
+    assert str(c.expected) == ">= 6mm"
+    c = screwed(M3_FLAT, 20 * mm, hole.pilot(M3, kind="machine"), COUNTERSUNK)
+    assert c.passed and c.message == "M3x20 engages 17.2mm in the pilot hole (needs 6mm), coaxial within 0.00mm"
+
+
+def test_a_tapped_hole_needs_one_diameter():
+    c = screwed(M3_FLAT, 5 * mm, hole.tapped(M3), COUNTERSUNK, process="none")
+    assert c.message == ("M3x5 engages only 2.2mm < 3mm (Nord-Lock: 1·d in steel); M3x6 engages 3.2mm in the tapped "
+                         "hole")
+    assert screwed(M3_FLAT, 6 * mm, hole.tapped(M3), COUNTERSUNK, process="none").passed
+
+
+def test_an_inch_screw_names_the_length_range_not_a_metric_stock_length():
+    c = screwed(UNC6_32, 0.375 * inch, hole.pilot(UNC6_32, kind="forming"), hole.clearance(UNC6_32))
+    assert c.name == "screw_fits(6-32x9.525)" and not c.passed
+    assert c.message.endswith("; a length from 10.0mm fits")
+
+
+def test_a_lid_turned_over_by_a_joint_pairs_its_mirrored_holes():
+    """The lid's holes are drilled from its bottom; turned over onto the base, they face it, their `at` order
+    mirrored: each pairs with its nearest insert."""
+    class Deck(Base):
+        def build(self):
+            super().build()
+            self.port("deck", self.block.top)
+
+    class Lid(flat_lid("bottom")):
+        def build(self):
+            super().build()
+            self.port("face", self.plate.top)
+
+    class Flipped(Assembly):
+        def build(self):
+            self.base = Deck()
+            self.lid = Lid()
+            joint(self.base.deck, self.lid.face)
+
+        def checks(self):
+            yield screw_fits(M3_FLAT, 8 * mm, through=self.lid.screws, into=self.base.inserts)
+
+    c = result_of(Flipped())
+    assert c.passed and c.measured.value == pytest.approx(5.2)
+
+
+def uneven(pads, length=8 * mm):
+    """A lid whose two holes are drilled through pads `pads` (mm) tall on its top: the grips differ."""
+
+    class Lid(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(40 * mm, 20 * mm, 3 * mm)
+            self.a = Box(10 * mm, 10 * mm, pads[0] * mm).on(self.plate.top, offset=POINTS[0])
+            self.b = Box(10 * mm, 10 * mm, pads[1] * mm).on(self.plate.top, offset=POINTS[1])
+            self.screws = Holes(COUNTERSUNK).through([self.a.top, self.b.top])
+
+    class Stack(Assembly):
+        def build(self):
+            self.base = Base()
+            self.lid = Lid().at(0 * mm, 0 * mm, 20 * mm)
+
+        def checks(self):
+            yield screw_fits(M3_FLAT, length, through=self.lid.screws, into=self.base.inserts)
+
+    return result_of(Stack())
+
+
+def test_an_uneven_stack_names_its_worst_pair_and_a_length_that_fits_every_pair():
+    c = uneven((1, 2))
+    assert c.message == ("M3x8 engages only 3.2mm < 4.7mm (the insert's length less 1mm, aicad's judgment: its thread "
+                         "runs its whole length); M3x10 engages 5.2mm to 6.2mm in the 6.7mm insert hole (worst: "
+                         "stack.lid.screws[1] into stack.base.inserts hole 1 at (10mm, 0mm))")
+
+
+def test_a_stack_too_uneven_for_one_length_says_so():
+    c = uneven((1, 4))
+    assert ("no one length fits every pair, since their grips differ by 3.0mm, more than the 2mm the hole allows; make "
+            "the stacks even (worst: ") in c.message
+
+
+def test_pattern_instances_holes_are_a_direct_childs():
+    class Lid(Part):
+        process = "fdm"
+
+        def build(self):
+            self.plate = Box(40 * mm, 20 * mm, 3 * mm)
+            self.screws = Holes(COUNTERSUNK, at=POINTS).through(self.plate.top)
+
+    class Row(Assembly):
+        def build(self):
+            self.bases = Base().at_each([Pose(0 * mm, 0 * mm, 0 * mm), Pose(100 * mm, 0 * mm, 0 * mm)])
+            self.lids = Lid().at_each([Pose(0 * mm, 0 * mm, 20 * mm), Pose(100 * mm, 0 * mm, 20 * mm)])
+
+        def checks(self):
+            yield screw_fits(M3_FLAT, 8 * mm, through=self.lids[1].screws, into=self.bases[1].inserts)
+            yield screw_fits(M3_FLAT, 8 * mm, through=self.lids.prototype.screws, into=self.bases[0].inserts)
+
+    first, second = [c for c in build(Row()).checks if c.name.startswith("screw_fits")]
+    assert first.passed
+    assert second.code == "encapsulation" and second.message == (
+        "screw_fits(M3x8): the through hole lid.screws is row.lids's prototype's, which is never placed: pass a "
+        "placed instance's holes, as self.lids[0].screws (one screw_fits per instance)")

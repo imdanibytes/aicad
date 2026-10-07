@@ -257,7 +257,9 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
     `hole.tapped` `Holes` of another (M6a spec §4): each through hole is coaxial with its nearest into hole within
     0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length less 1mm, a pilot's
     2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a blind hole. A
-    failure names the stock length that fits."""
+    failure names the stock length that fits every pair. Both holes are for the screw's diameter, and a seated
+    `through` hole for its head (a socket head stands proud of a countersink): else `bad-check-args`. The holes may
+    be a part pattern instance's (`self.lids[0].screws`)."""
     from aicad.catalog import Bolt
     from aicad.core.features import Holes
 
@@ -278,7 +280,24 @@ def screw_fits(screw, length: Quantity, *, through, into, name: str | None = Non
         if bolt.d != screw.d:
             raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
                              code="bad-check-args", source=source)
+        if what == "through" and holes.spec.seat is not None and bolt.head != screw.head:
+            raise ModelError(_head_mismatch(screw, bolt, holes), code="bad-check-args", source=source)
     return ScrewFits(screw, length, through, into, name=name, source=source)
+
+
+_SEAT_FOR = {"flat": "countersink", "socket": "counterbore"}
+_SEATED = {"countersink": "countersunk", "counterbore": "counterbored"}
+
+
+def _head_mismatch(screw, bolt, holes) -> str:
+    """Why a `screw` whose head differs from the one `holes` is seated for cannot be checked, and the fix: the
+    seat's screw, or a seat for this one (a socket head stands proud of a countersink; a flat head's length is
+    overall, not from a counterbore's floor)."""
+    from aicad.catalog import import_name
+
+    mine, theirs = import_name(screw) or screw.name, import_name(bolt) or bolt.name
+    return (f"screw_fits: {mine} is a {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
+            f"{theirs}: use {theirs}, or hole.clearance({mine}, seat={_SEAT_FOR[screw.head]!r})")
 
 
 def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":

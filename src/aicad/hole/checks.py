@@ -22,11 +22,14 @@ def size_name(bolt) -> str:
     return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
 
 
-def bearing_depth(spec) -> float:
+def bearing_depth(spec, screw=None) -> float:
     """How far below a clearance hole's mouth (mm) a screw's length is counted from (Decision 16): a flat head's top
     sits `recess` below the surface (ISO 10642's length is overall); a socket head bears on its counterbore's
-    floor, or on the surface; a flat head with no countersink rests on the surface, its top a head height above."""
-    bolt = spec.item
+    floor, or on the surface; a flat head with no countersink rests on the surface, its top taken a full head
+    height above it (in fact its cone sits a little lower, on the bore's edge: the grip errs long). `screw` is the
+    one passing (default the spec's own): with no seat, its own head decides; `screw_fits` refuses a seat for
+    another head."""
+    bolt = spec.item if screw is None or spec.seat is not None else screw
     if bolt.head == "flat":
         return spec.recess.value if spec.seat == "countersink" else -bolt.head_h.value
     return spec.seat_length.value if spec.seat == "counterbore" else 0.0

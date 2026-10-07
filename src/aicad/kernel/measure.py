@@ -29,6 +29,10 @@ evaluated solids rigidly through a list of steps, never rebuilding, and
 fails at the first step where a pair touches or overlaps. Both measure
 distances only: no boolean runs per sample (OCCT-039, and cost).
 
+A spec-made `Holes` adds its own checks (`HoleCheck`, M6a: insert wall,
+pilot wall, under seat, panel) to its part's, after the part's own; they
+read its body as modelled, along rays (`kernel.hole_checks`).
+
 All lengths are in mm, all reported points in world coordinates."""
 import math
 import re
@@ -49,8 +53,8 @@ from OCP.TopAbs import TopAbs_IN
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
-from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
-                          NoInterference, PartDistance, RigidSweep)
+from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
+                          MinWall, NoInterference, PartDistance, RigidSweep)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
@@ -130,6 +134,9 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
             declared.append(decl)
     except (Exception, SystemExit) as err:  # sys.exit() in checks(): for `on_error` to judge
         error = _handled(on_error, err, part.path)
+    from aicad.hole.checks import auto_checks  # M6a: a spec-made Holes brings its own checks
+
+    declared += auto_checks(part)
     narrow = [d for d in declared if isinstance(d, MinWall) and d.on is not None]
     results = [_run_declared(node, decl, profile, on_error, narrow) for decl in declared]
     if error is not None:
@@ -171,6 +178,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return _gap(node, decl)
         if isinstance(decl, PartDistance):
             return _part_distance(node, decl, *placed)
+        if isinstance(decl, HoleCheck):
+            from aicad.kernel.hole_checks import measure_hole_check
+
+            o = measure_hole_check(node, decl, profile)
+            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
     except AicadError as err:

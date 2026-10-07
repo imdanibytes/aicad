@@ -14,6 +14,7 @@ The helpers only record intent (and validate units): measuring happens in
 Kits add their own declarations, made by their helpers and not exported from
 `aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`), with
 `check_part()` to validate a check's parts and `short_name()` to name it.
+`HoleCheck` (M6a) is added for each check a spec-made `Holes` brings.
 
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
@@ -218,6 +219,19 @@ class RigidSweep(Declaration):
 
     def default_name(self) -> str:
         return "sweep"
+
+
+@dataclass(frozen=True, eq=False)
+class HoleCheck(Declaration):
+    """A spec-made `Holes`' own check (M6a spec §4; not exported): `kind` one of its spec's `CheckSpec` kinds
+    (`insert wall`, `pilot wall`, `under seat`, `panel`), added to its part's checks automatically
+    (`aicad.hole.checks.auto_checks`) and named `<feature>: <kind>`."""
+
+    holes: object = None
+    kind: str = ""
+
+    def default_name(self) -> str:
+        return f"{self.holes.name}: {self.kind}"
 
 
 def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":

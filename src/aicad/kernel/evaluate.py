@@ -1343,10 +1343,7 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
 
     if local is None:
         raise ModelError(f"{owner.part.path} has no body", path=path, code="needs-body", source=source)
-    frames = []
-    for face in holes.faces:
-        ref = owner.selected(face)
-        frames.append((ref, _flat_frame(local, resolve(local.table, ref.tag), ref, port, source)))
+    frames = _drilled(owner, holes, port, source)
     first = frames[0][1]
     n = first.n
     levels: dict[float, tuple] = {}
@@ -1365,6 +1362,24 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
     if owner.placement is not None:
         frame = frame.transformed(owner.placement)
     return PortFrame(frame, points)
+
+
+def drilled_frames(owner: Built, holes: Holes) -> list[Frame]:
+    """The frame of each face `holes` is drilled through (`holes.faces`, in order: a pattern's instance i is the
+    i-th), on its part's body as modelled (`local_body`), as the hole-pattern ports read them (M6a: the hole
+    checks and `screw_fits`)."""
+    return [frame for _, frame in _drilled(owner, holes, holes, holes._source)]
+
+
+def _drilled(owner: Built, holes: Holes, consumer, source: str | None) -> list[tuple[Ref, Frame]]:
+    """`(ref, frame)` of each face `holes` is drilled through, on `owner`'s body as modelled; an error (a curved
+    face) is reported on `consumer` at `source` (a port's, or the holes' own)."""
+    local = owner.local_body
+    out = []
+    for face in holes.faces:
+        ref = owner.selected(face)
+        out.append((ref, _flat_frame(local, resolve(local.table, ref.tag), ref, consumer, source)))
+    return out
 
 
 def _layout_frame(owner: Built, ref: Ref, frame: Frame) -> Frame:

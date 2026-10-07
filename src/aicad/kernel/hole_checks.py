@@ -13,10 +13,12 @@ from dataclasses import dataclass
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.TopAbs import TopAbs_IN
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
 
 from aicad.checks import FAIL, PASS
+from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
+from aicad.hole.checks import bearing_depth, fitting_length, min_engagement, size_name
 from aicad.hole.spec import TEARDROP_CLIP
 from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.process import process_of
@@ -413,3 +415,120 @@ def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome
     measured = round(thick[0], 6) * mm
     return Outcome(PASS, f"panel {measured}, within {expected} ({spec.why})", measured, expected,
                    node.to_world(thick[1]))
+
+
+COAXIAL = 0.2  # mm: the most a screw's two holes may lie off one axis (M6a spec §4)
+PARALLEL = math.cos(math.radians(1.0))
+
+
+def _holder(node: Built, holes, what: str, decl) -> Built:
+    """The direct child of `node` whose own feature `holes` is."""
+    part = holes._owner
+    child = node.children.get(part.name) if part is not None and part._owner is node.part else None
+    if child is None:
+        raise EncapsulationError(f"{decl.label}: the {what} hole {holes.path} is not a hole of a direct child of "
+                                 f"{node.part.path}; name a child's Holes, as self.lid.screws", path=node.part.path,
+                                 source=decl.source)
+    return child
+
+
+def _world(b: Built, a: HoleAxis) -> tuple[tuple, tuple, HoleAxis]:
+    """A hole's mouth and its unit direction into the material, as placed, and the hole (to name it)."""
+    d = a.direction
+    if b.placement is not None:
+        v = gp_Vec(*d).Transformed(b.placement)
+        d = (v.X(), v.Y(), v.Z())
+    return b.to_world(a.point), d, a
+
+
+def _off_axis(tp: tuple, td: tuple, ip: tuple) -> float:
+    """How far the point `ip` lies off the line through `tp` along `td`."""
+    v = tuple(i - t for i, t in zip(ip, tp))
+    along = sum(x * y for x, y in zip(v, td))
+    return math.sqrt(max(sum(x * x for x in v) - along * along, 0.0))
+
+
+def _paired(through: list, into: list) -> list:
+    """Each through hole with its nearest into hole, one to one (Decision 17)."""
+    found = sorted((_off_axis(tp, td, ip), i, j) for i, (tp, td, _) in enumerate(through)
+                   for j, (ip, _, _) in enumerate(into))
+    taken_t, taken_i, pairs = set(), set(), {}
+    for _, i, j in found:
+        if i not in taken_t and j not in taken_i:
+            taken_t.add(i), taken_i.add(j)
+            pairs[i] = j
+    return [(through[i], into[pairs[i]]) for i in range(len(through))]
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def measure_screw_fits(node: Built, decl, profile) -> Outcome:
+    """`decl` (a `ScrewFits`) on `node`'s placed children: coaxial pairs, the engagement past the grip read from the
+    build (Decision 16), the blind depth; the worst pair reported (and the largest offset). A pair that faces
+    opposite ways, or whose into hole starts before its through hole, fails naming both holes."""
+    through, into = decl.through, decl.into
+    t_built, i_built = _holder(node, through, "through", decl), _holder(node, into, "into", decl)
+    if t_built is i_built:
+        raise ModelError(f"{decl.label}: the through and into holes are both {t_built.part.path}'s: a screw joins "
+                         "two parts", path=node.part.path, code="bad-check-args", source=decl.source)
+    t_holes = [_world(t_built, a) for a in hole_axes(t_built, through)]
+    i_holes = [_world(i_built, a) for a in hole_axes(i_built, into)]
+    if len(t_holes) != len(i_holes):
+        return Outcome(FAIL, f"{_count(len(t_holes), 'through hole')} ({through.path}) and "
+                             f"{_count(len(i_holes), 'into hole')} ({into.path}): each screw needs one of each",
+                       None, None, None)
+    bear = bearing_depth(through.spec)
+    lo_q, why = min_engagement(into.spec)
+    lo, hi, length = lo_q.value, into.depth, decl.length.value
+    size, kind = size_name(decl.screw), into.spec.purpose
+    expected = f"{lo:g}mm to {hi:g}mm" if hi is not None else Bound(">=", lo_q)
+    hole_text = f"the {hi:g}mm {kind} hole" if hi is not None else f"the {kind} hole"
+    worst, widest = None, 0.0
+    for (tp, td, ta), (ip, idir, ia) in _paired(t_holes, i_holes):
+        pair = f"{ta.name(through)} and {ia.name(into)}"
+        cos = sum(x * y for x, y in zip(td, idir))
+        if cos < -PARALLEL:
+            return Outcome(FAIL, f"{pair} face opposite ways: a screw enters the through hole's mouth and runs on "
+                                 "into the into hole's; drill one of them from its part's other face", None, None, ip)
+        if cos < PARALLEL:
+            return Outcome(FAIL, f"{pair} are not parallel ({math.degrees(math.acos(max(-1.0, cos))):.1f}° apart): "
+                                 "the screw cannot pass straight from one into the other", None, None, ip)
+        off = _off_axis(tp, td, ip)
+        if off > COAXIAL + 1e-9:
+            v = tuple(i - t for i, t in zip(ip, tp))
+            along = sum(x * y for x, y in zip(v, td))
+            apart = tuple(x - along * d for x, d in zip(v, td))
+            return Outcome(FAIL, f"{pair} are {off:.2f}mm off-axis, at most {COAXIAL:g}mm: line the holes up: the "
+                                 f"into hole's axis lies {_shown(apart)} from the through hole's",
+                           round(off, 6) * mm, Bound("<=", COAXIAL * mm), ip)
+        along = sum((i - t) * d for i, t, d in zip(ip, tp, td))
+        if along < -1e-6:
+            return Outcome(FAIL, f"the into hole {ia.name(into)} starts {-along:.2f}mm before the through hole "
+                                 f"{ta.name(through)}, along the screw: a screw passes through= first, then into= "
+                                 f"(place {i_built.part.path} beyond {t_built.part.path})", None, None, ip)
+        grip, widest = along - bear, max(widest, off)
+        engaged = length - grip
+        margin = min(engaged - lo, (hi - engaged) if hi is not None else math.inf)
+        if worst is None or margin < worst[0]:
+            worst = (margin, engaged, grip, ip)
+    margin, engaged, grip, where = worst
+    measured = round(engaged, 6) * mm
+    if margin >= -1e-6:
+        return Outcome(PASS, f"{size}x{length:g} engages {engaged:.1f}mm in {hole_text} (needs {lo:g}mm), coaxial "
+                             f"within {widest:.2f}mm", measured, expected, where)
+    best = fitting_length(decl.screw, grip, lo, hi)
+    if best is not None:
+        fits = f"; {size}x{best:g} engages {best - grip:.1f}mm in {hole_text}"
+    else:
+        fits = f"; a length from {grip + lo:.1f}mm" + (f" to {grip + hi:.1f}mm" if hi is not None else "") + " fits"
+    if engaged < lo - 1e-6:
+        message = f"{size}x{length:g} engages only {engaged:.1f}mm < {lo:g}mm ({why}){fits}"
+    else:
+        message = f"{size}x{length:g} engages {engaged:.1f}mm, deeper than {hole_text}: it bottoms out{fits}"
+    return Outcome(FAIL, message, measured, expected, where)
+
+
+def _shown(p: tuple) -> str:
+    return "(" + ", ".join(f"{round(c, 3) + 0.0:g}" for c in p) + ")mm"  # + 0.0: never -0

@@ -1,5 +1,6 @@
 """The checks a spec-made `Holes` brings (M6a spec §4), and the screw stack's numbers (`screw_fits`, Task 6).
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.core.units import Quantity, mm
 
 
 def auto_checks(part) -> list:
@@ -10,3 +11,44 @@ def auto_checks(part) -> list:
 
     return [HoleCheck(holes=f, kind=c.kind, source=f._source) for f in part.features
             if isinstance(f, Holes) and f.spec is not None for c in f.spec.checks]
+
+
+# The stock lengths a screw_fits failure suggests: ISO 4762's and ISO 10642's preferred lengths, mm (typical stock).
+STOCK_MM = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50)
+
+
+def size_name(bolt) -> str:
+    """`M3` for a metric screw, whatever its head (`M3_FLAT`); an inch screw's name (`6-32`)."""
+    return f"M{bolt.d.value:g}" if bolt.name.upper().startswith("M") else bolt.name
+
+
+def bearing_depth(spec) -> float:
+    """How far below a clearance hole's mouth (mm) a screw's length is counted from (Decision 16): a flat head's top
+    sits `recess` below the surface (ISO 10642's length is overall); a socket head bears on its counterbore's
+    floor, or on the surface; a flat head with no countersink rests on the surface, its top a head height above."""
+    bolt = spec.item
+    if bolt.head == "flat":
+        return spec.recess.value if spec.seat == "countersink" else -bolt.head_h.value
+    return spec.seat_length.value if spec.seat == "counterbore" else 0.0
+
+
+def min_engagement(spec) -> tuple[Quantity, str]:
+    """The least thread a screw must engage in an `into` hole, and why (M6a spec §4)."""
+    if spec.purpose == "insert":
+        return spec.item.depth - 1 * mm, "the insert's length less 1mm, aicad's judgment: its thread runs its " \
+                                         "whole length"
+    if spec.purpose == "pilot":
+        return spec.item.d * 2, "EJOT: 2·d in plastic"
+    return spec.item.d * 1, "Nord-Lock: 1·d in steel"
+
+
+def fitting_length(screw, grip: float, lo: float, hi: float | None) -> float | None:
+    """The shortest stock length (mm) of a metric `screw` that engages `lo` to `hi` (None: no limit) past `grip`;
+    None for an inch screw, or when none does."""
+    if not screw.name.upper().startswith("M"):
+        return None
+    for length in STOCK_MM:
+        engaged = length - grip
+        if engaged >= lo - 1e-9 and (hi is None or engaged <= hi + 1e-9):
+            return float(length)
+    return None

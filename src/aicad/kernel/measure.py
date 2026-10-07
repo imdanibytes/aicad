@@ -32,6 +32,8 @@ distances only: no boolean runs per sample (OCCT-039, and cost).
 A spec-made `Holes` adds its own checks (`HoleCheck`, M6a: insert wall,
 pilot wall, under seat, panel) to its part's, after the part's own; they
 read its body as modelled, along rays (`kernel.hole_checks`).
+`no_interference(allow=)` (M6a) passes an overlap up to the declared volume; `screw_fits` (`ScrewFits`) reads the
+screw stack from the placed holes (`kernel.hole_checks`).
 
 All lengths are in mm, all reported points in world coordinates."""
 import math
@@ -54,7 +56,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, RigidSweep)
+                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
@@ -182,6 +184,11 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             from aicad.kernel.hole_checks import measure_hole_check
 
             o = measure_hole_check(node, decl, profile)
+            return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
+        if isinstance(decl, ScrewFits):
+            from aicad.kernel.hole_checks import measure_screw_fits
+
+            o = measure_screw_fits(node, decl, profile)
             return _result(node, decl, o.status, o.message, o.measured, o.expected, location=o.location)
         if isinstance(decl, RigidSweep):
             return _rigid_sweep(node, decl)
@@ -489,7 +496,19 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         elif not clashes:
             gap = _closest(sx, sy)
             closest = gap if closest is None or gap[0] < closest[0] else closest
-    measured, expected = _volume(total), Quantity(0.0, "volume")
+    measured = _volume(total)
+    if decl.allow is not None:  # M6a: a declared overlap
+        expected = Bound("<=", decl.allow)
+        pair = f"{a.part.path} and {b.part.path}"
+        if total > decl.allow.value + _EPS:
+            message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
+            return _result(node, decl, FAIL, f"{message}, over the allowed {decl.allow}", measured, expected,
+                           location=where)
+        message = (f"{pair} overlap by {measured}, within the allowed {decl.allow}" if clashes
+                   else f"{pair} do not overlap (allowed {decl.allow})")
+        return _result(node, decl, PASS, message, measured, expected,
+                       location=where or (closest[1] if closest is not None else None))
+    expected = Quantity(0.0, "volume")
     if clashes:
         message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
         return _result(node, decl, FAIL, message, measured, expected, location=where)

@@ -7,6 +7,7 @@ The helpers only record intent (and validate units): measuring happens in
     def checks(self):
         yield min_wall()                          # the profile's min wall
         yield no_interference(self.lid, self.body)
+        yield screw_fits(M3_FLAT, 8 * mm, through=self.lid.screws, into=self.case.inserts)
         yield fits(self.pcb, inside=self.body, margin=1 * mm)
         yield gap(self.wheel.flange, self.rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
@@ -124,6 +125,7 @@ def short_name(part: "Part | PartPattern") -> str:
 class NoInterference(Declaration):
     a: Part = None
     b: Part = None
+    allow: Quantity | None = None  # M6a: the overlap volume that still passes (no_interference(allow=))
 
     def default_name(self) -> str:
         return f"no_interference({short_name(self.a)}, {short_name(self.b)})"
@@ -234,6 +236,51 @@ class HoleCheck(Declaration):
         return f"{self.holes.name}: {self.kind}"
 
 
+@dataclass(frozen=True, eq=False)
+class ScrewFits(Declaration):
+    """`screw_fits(...)`'s declaration (M6a spec §4), measured on the placed assembly (`kernel.hole_checks`)."""
+
+    screw: object = None
+    length: Quantity | None = None
+    through: object = None
+    into: object = None
+
+    def default_name(self) -> str:
+        from aicad.hole.checks import size_name
+
+        return f"screw_fits({size_name(self.screw)}x{self.length.value:g})"
+
+
+def screw_fits(screw, length: Quantity, *, through, into, name: str | None = None) -> ScrewFits:
+    """A screw of `length` (a socket head's under its head, ISO 4762; a flat head's overall, ISO 10642) through
+    `through`, a `hole.clearance` `Holes` of one direct child, into `into`, a `hole.insert`, `hole.pilot` or
+    `hole.tapped` `Holes` of another (M6a spec §4): each through hole is coaxial with its nearest into hole within
+    0.2mm, in the assembly's pose; the screw engages at least the minimum (an insert's length less 1mm, a pilot's
+    2·d, a tapped hole's 1·d) past the grip, read from the build; and it does not bottom out in a blind hole. A
+    failure names the stock length that fits."""
+    from aicad.catalog import Bolt
+    from aicad.core.features import Holes
+
+    source = caller_source()
+    if not isinstance(screw, Bolt):
+        raise ModelError(f"screw_fits: expected a screw like M3_FLAT, got {value_text(screw)}", code="bad-check-args",
+                         source=source)
+    length = require(length, "length", "screw_fits length", source)
+    if not length.value > 0:
+        raise ModelError(f"screw_fits length must be positive, got {length}", code="bad-check-args", source=source)
+    for what, holes, purposes in (("through", through, ("clearance",)), ("into", into, ("insert", "pilot", "tapped"))):
+        if not isinstance(holes, Holes) or holes.spec is None or holes.spec.purpose not in purposes:
+            raise ModelError(f"screw_fits {what}= takes a Holes made from "
+                             f"{' or '.join('hole.' + p for p in purposes)}, got {value_text(holes)}",
+                             code="bad-check-args", source=source)
+        item = holes.spec.item
+        bolt = item.bolt if holes.spec.purpose == "insert" else item
+        if bolt.d != screw.d:
+            raise ModelError(f"screw_fits: the {what} hole is for {bolt.name}, not {screw.name}",
+                             code="bad-check-args", source=source)
+    return ScrewFits(screw, length, through, into, name=name, source=source)
+
+
 def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":
     """A part (an `Assembly` too: all its bodies) or a part pattern (every
     instance); anything else is `not-a-child`, and a `Tool` (or a pattern
@@ -296,17 +343,23 @@ def max_overhang(a: Quantity | None = None, *, name: str | None = None) -> MaxOv
     return MaxOverhang(a, name=name, source=source)
 
 
-def no_interference(a: Part, b: Part, *, name: str | None = None) -> NoInterference:
-    """Direct children `a` and `b`, as placed, share no volume (touching is
-    fine). Either may be an `Assembly` (all its bodies), a part pattern
-    (`self.posts`: every instance against the other side; a pattern against
-    itself checks each pair of its instances) or a `Tool`, whose envelope is
-    checked (a lid clear of a plug's: `no_interference(self.lid,
-    self.plug)`; round 2 revisions)."""
+def no_interference(a: Part, b: Part, *, allow: Quantity | None = None, name: str | None = None) -> NoInterference:
+    """Direct children `a` and `b`, as placed, share no volume (touching is fine), or, with `allow` (a volume,
+    `8*mm3`), at most that much: an intended overlap, a machined press fit, passes without deleting the check. The
+    measured overlap is always reported. Either may be an `Assembly` (all its bodies), a part pattern
+    (`self.posts`: every instance against the other side; a pattern against itself checks each pair of its
+    instances) or a `Tool`, whose envelope is checked (a lid clear of a plug's: `no_interference(self.lid,
+    self.plug)`; round 2 revisions). A printed press bore (`hole.bore(..., fit="press")`) is never smaller than
+    its shaft, so it needs no `allow` (M6a)."""
     source = caller_source()
+    if allow is not None:
+        allow = require(allow, "volume", "no_interference allow", source)
+        if allow.value < 0:
+            raise ModelError(f"no_interference allow is an overlap volume, 0mm³ or more, got {allow}",
+                             code="bad-check-args", source=source)
     return NoInterference(
         check_part(a, "no_interference a", source, tool=True), check_part(b, "no_interference b", source, tool=True),
-        name=name, source=source
+        allow, name=name, source=source
     )
 
 

@@ -160,6 +160,7 @@ mm = Quantity(1.0, "length")
 cm = 10 * mm
 inch = 25.4 * mm
 deg = Quantity(1.0, "angle")
+mm3 = Quantity(1.0, "volume")  # M6a: an overlap volume, no_interference(allow=8*mm3)
 
 
 class Length:
@@ -178,7 +179,7 @@ def require(value: object, dim: str, what: str, source: str | None = None) -> Qu
     """Return `value` if it is a Quantity of `dim`, else raise UnitError.
     `source` is the user's `file.py:LINE` the value came from, if known."""
     if not isinstance(value, Quantity) or value.dim != dim:
-        example = "40*mm" if dim == "length" else "30*deg"
+        example = {"length": "40*mm", "volume": "8*mm3"}.get(dim, "30*deg")
         shown = str(value) if isinstance(value, Quantity) else repr(value)
         article = "an" if dim[0] in "aeiou" else "a"
         raise UnitError(f"{what}: expected {article} {dim} like {example}, got {shown}", source=source)

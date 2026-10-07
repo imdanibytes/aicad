@@ -5,7 +5,7 @@ claim); a misphased planet fails meshes (gear-mesh-gap) and turns
 (gear-interference) at the first crank, naming it."""
 import pytest
 
-from aicad import Angle, Assembly, Pose, build, deg, mm
+from aicad import Angle, Assembly, Length, Pose, build, deg, mm
 from aicad.checks import RigidSweep
 from aicad.errors import AicadError
 from aicad.kernel.measure import sweep_samples
@@ -106,7 +106,7 @@ def test_a_zero_backlash_train_touches_within_the_slack_and_turns():
     result = build(Tight())
     assert result.ok, str(result)
     sweep = next(c for c in result.checks if c.name.startswith("turns"))
-    assert "parted by a 0.02mm shift" in sweep.message
+    assert sweep.message.startswith("touching within the 0.02mm slack") and sweep.measured.value == 0.0
 
 
 def test_turns_takes_an_explicit_crank_and_span(good):
@@ -121,7 +121,7 @@ def test_turns_takes_an_explicit_crank_and_span(good):
 
 @pytest.mark.parametrize("kwargs, words", [
     ({"steps": 0}, "turns steps"), ({"steps": 2.5}, "turns steps"), ({"steps": True}, "turns steps"),
-    ({"crank": 3 * mm}, "turns crank"), ({"over": 0 * deg}, "turns over"), ({"over": 5}, "turns over"),
+    ({"crank": 3 * mm}, "turns crank"), ({"over": 0 * deg}, "got 0deg"), ({"over": 5}, "turns over"),
 ])
 def test_turns_refuses_bad_arguments_at_the_users_line(good, kwargs, words):
     part = good.built.part
@@ -143,3 +143,44 @@ def test_meshes_and_turns_refuse_what_is_not_a_mesh_or_planetary(good):
     with pytest.raises(AicadError) as err:
         mech.meshes("sun", part.planets, GB.sun_planet)
     assert err.value.code == "not-a-child"
+
+
+TIGHT = mech.Mesh(mech.GearSpec(12, 1.5 * mm, backlash=0 * mm), mech.GearSpec(15, 1.5 * mm, backlash=0 * mm))
+
+
+class TightPair(Assembly):
+    misphase: Angle = 0 * deg  # b turned this far off its pose
+    closer: Length = 0 * mm  # b this much nearer a
+
+    def build(self):
+        p = TIGHT.pose_b()
+        self.a = Gear(spec=TIGHT.a).at(0 * mm, 0 * mm)
+        self.b = Gear(spec=TIGHT.b).at(Pose(p.u - self.closer, p.v, p.n, p.turn + self.misphase))
+
+    def checks(self):
+        yield mech.meshes(self.a, self.b, TIGHT)
+
+
+@pytest.mark.parametrize("kwargs, ok", [({}, True), ({"misphase": 0.3 * deg}, False),
+                                         ({"closer": 0.037 * mm}, False)])
+def test_meshes_at_zero_backlash_tells_a_touch_from_an_overlap(kwargs, ok):
+    """Fix round 1: the gap expected is 0mm, so an overlap measures it too; a pair that a 0.02mm shift along its
+    line of centres does not part fails, saying it overlaps."""
+    [gap] = build(TightPair(**kwargs)).checks
+    assert gap.status == ("pass" if ok else "fail"), gap.message
+    if not ok:
+        assert gap.code == "gear-mesh-gap" and "tight_pair.a and tight_pair.b touch or overlap" in gap.message
+
+
+def test_the_slack_scales_with_module(good):
+    part = good.built.part
+    assert mech.turns(part, GB, sun=part.sun, planets=part.planets, ring=part.ring).slack == 0.02 * mm
+    big = mech.Mesh(mech.GearSpec(20, 4 * mm), mech.GearSpec(30, 4 * mm))
+    assert mech.meshes(part.sun, part.planets, big).slack.value == pytest.approx(0.028)
+
+
+def test_meshes_refuses_a_gear_against_itself(good):
+    part = good.built.part
+    with pytest.raises(AicadError) as err:
+        mech.meshes(part.planets, part.planets, GB.sun_planet)
+    assert err.value.code == "bad-check-args" and "give the two gears that mesh" in err.value.message

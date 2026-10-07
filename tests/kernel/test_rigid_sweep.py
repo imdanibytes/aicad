@@ -116,7 +116,9 @@ def test_slack_forgives_touching_within_it_and_nothing_deeper():
     the slack still clashes."""
     assert build(Touching()).checks[0].status == "fail"
     [forgiven] = build(Touching(slack=0.02 * mm)).checks
-    assert forgiven.status == "pass" and "1 of 1 pair samples touch, parted by a 0.02mm shift" in forgiven.message
+    assert forgiven.status == "pass" and forgiven.message.startswith("touching within the 0.02mm slack")
+    assert "1 of 1 pair samples touch, each parted by a 0.02mm shift" in forgiven.message
+    assert forgiven.measured.value == 0.0 and "or touching within a 0.02mm shift" in forgiven.expected
     [deep] = build(Touching(at_u=9.9 * mm, slack=0.02 * mm)).checks
     assert deep.status == "fail" and deep.code == "gear-interference"
 
@@ -138,3 +140,42 @@ def test_a_sweep_with_no_steps_is_refused():
 
     [sweep] = build(Empty()).checks
     assert sweep.status == "fail" and sweep.code == "bad-check-args" and "proves nothing" in sweep.message
+
+
+class Big(Part):
+    def build(self):
+        self.body = Box(40 * mm, 40 * mm, 40 * mm)
+
+
+def test_a_unit_wholly_inside_another_far_from_its_faces_is_a_clash():
+    """Fix round 1: faces 15mm apart, beyond the near-face filter, so the whole solids are measured; the
+    distance between them reads their faces' gap, and the classifier sees the block inside."""
+    class Deep(Assembly):
+        def build(self):
+            self.a = Block().at(0 * mm, 0 * mm, 15 * mm)
+            self.b = Big().at(0 * mm, 0 * mm)
+
+        def checks(self):
+            yield RigidSweep(steps=(("as built", ()),), pairs=((self.a, self.b),), code="gear-interference",
+                             fix="part them", name="sweep")
+            yield PartDistance(a=self.a, b=self.b, expected=15 * mm, tol=0.01 * mm, code="gear-mesh-gap",
+                               fix="part them", name="gap")
+
+    sweep, gap = build(Deep()).checks
+    assert sweep.status == "fail" and sweep.measured.value == 0.0
+    assert gap.status == "fail" and gap.measured.value == 0.0
+
+
+def test_a_distance_of_zero_must_part_under_its_slack():
+    """Fix round 1: at an expected 0mm a touch and an overlap both measure 0; the slack tells them apart."""
+    class Gap0(Touching):
+        def checks(self):
+            yield PartDistance(a=self.a, b=self.b, expected=0 * mm, tol=0.01 * mm, slack=self.slack,
+                               code="gear-mesh-gap", fix="part them", name="gap")
+
+    [touch] = build(Gap0(slack=0.02 * mm)).checks
+    assert touch.status == "pass"
+    [deep] = build(Gap0(at_u=9.9 * mm, slack=0.02 * mm)).checks
+    assert deep.status == "fail" and deep.code == "gear-mesh-gap"
+    assert deep.message == ("gap0.a and gap0.b touch or overlap, beyond a 0.02mm shift along their line of centres; "
+                            "expected 0mm ± 0.01mm: part them")

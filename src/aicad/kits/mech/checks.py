@@ -15,9 +15,11 @@ evaluated sun and planets rigidly to `steps` crank angles over one mesh
 period (360deg / z_ring of carrier turn: then every tooth is where one was),
 from `gb`'s poses, without rebuilding, and fails at the first angle where
 two gears touch or overlap (`gear-interference`). Gears built at zero
-backlash touch at the flanks, their splines overlapping by about 3µm; the
-sweep forgives a pair that a shift of `SLACK` along its line of centres
-parts (a misphased tooth overlaps by far more)."""
+backlash touch at the flanks, their splines overlapping by about 3µm (about
+0.002·module); both checks forgive a touching pair that a shift of `slack`
+along its line of centres parts (a misphased tooth overlaps by far more),
+and `meshes` fails one that it does not: at zero backlash the expected gap
+is 0mm, which a touch and an overlap both measure."""
 import math
 
 from aicad.checks import PartDistance, RigidSweep, _part, _short
@@ -30,9 +32,16 @@ from aicad.kits.mech.planetary import Planetary
 from aicad.kits.mech.spec import GearError
 
 MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
-# turns' slack: above the splines' overlap at zero backlash (about 2.9µm, 0.002·module; G1 Task 3 review), which a
-# shift along the line of centres opens by its sine of the working angle (about 0.35): 0.02mm parts 7µm
+# The slack: above the splines' overlap at zero backlash (about 2.9µm at module 1.5, about 0.002·module; G1 Task 3
+# review), which a shift along the line of centres opens by the sine of the working angle (about 0.35): 0.02mm parts
+# 7µm; at larger modules 0.007·module keeps that ratio (G1 Task 6 review: no false fail from m1.5 to m3)
 SLACK = 0.02 * mm
+SLACK_PER_MODULE = 0.007
+
+
+def slack_for(module: Quantity) -> Quantity:
+    """The checks' slack at `module`: max(0.02mm, 0.007·module)."""
+    return max(SLACK.value, SLACK_PER_MODULE * module.value) * mm
 
 MESHES_FIX = ("the gears are misplaced or misphased: place each at the gearbox's pose for one crank "
               "(gb.sun_pose(crank), gb.planet_poses(crank), gb.ring_pose()) or mesh.pose_b(), built from the same "
@@ -54,17 +63,25 @@ def _angle(value: object, what: str, source: str | None) -> Quantity:
 def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
     """Each gear of `a` against each of `b` (direct children; a pattern's
     instances), as placed: the smallest distance is `mesh.flank_gap` within
-    `tol`, else `gear-mesh-gap`, naming each pair off. A pair that does not
-    mesh (a planet against the far side of the ring) is not one to name:
-    give the gears that mesh, as `gb.sun_planet` and `gb.planet_ring` do."""
+    `tol`, else `gear-mesh-gap`, naming each pair off. `tol` is along the
+    flank normal, as the flank gap is: along the line of centres it is about
+    tol / sin a_w, 0.049mm at 0.02mm and a_w near 24deg. A pair that touches
+    must part under a shift of `slack_for(module)` along its line of centres,
+    else it overlaps and fails (at zero backlash the gap expected is 0mm).
+    Name only gears that mesh (`a` is not `b`), as `gb.sun_planet` and
+    `gb.planet_ring` pair them: two planets of one pattern do not."""
     source = caller_source()
     a, b = _part(a, "meshes a", source), _part(b, "meshes b", source)
+    if a is b:
+        raise _bad(f"meshes: a and b are both {getattr(a, 'path', a)}; give the two gears that mesh, as "
+                   f"meshes(self.sun, self.planets, gb.sun_planet)", source)
     if not isinstance(mesh, Mesh):
         raise GearError(f"meshes mesh takes a mech.Mesh, like gb.sun_planet or mech.Mesh(sun, planet), got "
                         f"{value_text(mesh)}", source=source)
     if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
         raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
-    return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, code="gear-mesh-gap", fix=MESHES_FIX,
+    return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, slack=slack_for(mesh.a.module),
+                        code="gear-mesh-gap", fix=MESHES_FIX,
                         name=name if name is not None else f"meshes({_short(a)}, {_short(b)})", source=source)
 
 
@@ -101,9 +118,10 @@ def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, n
         param = getattr(assembly, "crank", None)
         crank = param if isinstance(param, Quantity) and param.dim == "angle" else 0 * deg
     c0 = _angle(crank, "turns crank", source).value
-    period = _angle(over if over is not None else gb.mesh_period, "turns over", source).value
+    span = _angle(over if over is not None else gb.mesh_period, "turns over", source)
+    period = span.value
     if not (math.isfinite(period) and period > 0):
-        raise _bad(f"turns over: expected an angle above 0 like gb.mesh_period, got {over}", source)
+        raise _bad(f"turns over: expected an angle above 0 like gb.mesh_period, got {value_text(span)}", source)
     sun0, planets0 = gb.sun_pose(c0 * deg), gb.planet_poses(c0 * deg)
     instances = list(planets.instances) if planets.instances else []
     run = []
@@ -112,6 +130,6 @@ def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, n
         motions = ((sun, planar_motion(sun0, gb.sun_pose(c * deg))),)
         motions += tuple((p, planar_motion(p0, p1)) for p, p0, p1 in zip(instances, planets0, gb.planet_poses(c * deg)))
         run.append((f"crank {c:g}deg", motions))
-    return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=SLACK, code="gear-interference",
-                      fix=TURNS_FIX, name=name if name is not None else
-                      f"turns({_short(sun)}, {_short(planets)}, {_short(ring)})", source=source)
+    return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=slack_for(gb.module),
+                      code="gear-interference", fix=TURNS_FIX, source=source,
+                      name=name if name is not None else f"turns({_short(sun)}, {_short(planets)}, {_short(ring)})")

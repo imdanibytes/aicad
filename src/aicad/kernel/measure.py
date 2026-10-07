@@ -632,21 +632,29 @@ class _Unit:
         the other side's (a planet against the few ring teeth beside it,
         not all 42): exact whenever the distance found is at most `_NEAR`,
         since every face left out is further than that. Else, or when no
-        face is that near, the whole solids. Faces that do not touch may
-        still hold one solid wholly inside the other: then 0."""
+        face is that near, the whole solids. Either way, a unit wholly
+        inside the other (no faces touching, whatever their distance;
+        `BRepExtrema_DistShapeShape` reads the gap between their faces) is
+        0."""
         sx, fx, solids_x, points_x, _ = self.at(mine)
         sy, fy, solids_y, points_y, _ = other.at(theirs)
         around_x = _union(fx)
         near_y = [(f, b) for f, b in fy if b.Distance(around_x) <= _NEAR]
         around_y = _union(near_y)
         near_x = [(f, b) for f, b in fx if near_y and b.Distance(around_y) <= _NEAR]
+        found = None
         if near_x and near_y:
-            value, pairs = _solutions(_compound(f for f, _ in near_x), _compound(f for f, _ in near_y))
-            if value <= _NEAR:
-                if value > _EPS and (_inside(points_x, solids_y) or _inside(points_y, solids_x)):
-                    value = 0.0
-                return value, pairs
-        return _solutions(sx, sy)
+            found = _solutions(_compound(f for f, _ in near_x), _compound(f for f, _ in near_y))
+            if found[0] > _NEAR:
+                found = None
+        value, pairs = found if found is not None else _solutions(sx, sy)
+        if value > _EPS and (_inside(points_x, solids_y) or _inside(points_y, solids_x)):
+            value = 0.0
+        return value, pairs
+
+    def origin_at(self, trsf: gp_Trsf | None) -> gp_Pnt:
+        """The unit's origin (its part's frame's), moved by `trsf`."""
+        return self.origin if trsf is None else self.origin.Transformed(trsf)
 
 
 _PIECES = 16  # `_divided`: the largest face is cut into about this many pieces
@@ -659,7 +667,8 @@ def _divided(shape):
     one face each with 253 edges, whose box holds every planet: measured
     whole, `BRepExtrema_DistShapeShape` takes 1.9s per planet (12/15/42 at
     module 1.5) classifying points against them; in pieces, the pieces
-    beside the planet alone are near it, and the distance takes 0.08s. A
+    beside the planet alone are near it, and the distance takes 0.08s
+    (`docs/superpowers/occt-issues.md`, "Quirks that are handled"). A
     division that fails leaves `shape` as it was."""
     largest = 0.0
     for face in faces_of(shape):
@@ -699,7 +708,10 @@ def _unit(units: dict, built: Built) -> _Unit:
 def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> CheckResult:
     """Each pair's smallest distance (0 when they touch or overlap) against
     `expected` ± `tol`; the measured value and location are the pair
-    furthest from `expected`."""
+    furthest from `expected`. A pair that touches must part under a shift of
+    `slack` along the line of their origins (`_parted_by_slack`), else it
+    overlaps: at an expected 0mm (gears at zero backlash) a distance cannot
+    tell a touch from a misphased tooth."""
     want, tol = decl.expected.value, decl.tol.value
     off, worst, units = [], None, {}
     for x, y in _pairs(a, b):
@@ -707,7 +719,10 @@ def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> Check
         value, pairs = ux.distance(uy)
         value = 0.0 if value <= _EPS else value
         where = _midpoint(pairs)
-        if abs(value - want) > tol + _EPS:
+        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS):
+            off.append(f"{x.part.path} and {y.part.path} touch or overlap, beyond a {decl.slack} shift along "
+                       f"their line of centres")
+        elif abs(value - want) > tol + _EPS:
             off.append(f"{x.part.path} and {y.part.path} are {value * mm} apart")
         if worst is None or abs(value - want) > abs(worst[0] - want):
             worst = (value, where)
@@ -747,18 +762,20 @@ def _motion_trsf(node: Built, motion) -> gp_Trsf:
     return node.placement.Multiplied(local).Multiplied(node.placement.Inverted())
 
 
-def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, decl: RigidSweep) -> bool:
-    """Whether shifting `uy` by `decl.slack`, either way along the line from
-    `ux`'s origin to its own (each moved by its step's motion), moves it
-    more than `decl.clear` from `ux`."""
-    line = gp_Vec(ux.at(tx)[4], uy.at(ty)[4])
-    if decl.slack.value <= 0 or line.Magnitude() <= _EPS:
+def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, slack: float,
+                     clear: float) -> bool:
+    """Whether shifting `uy` by `slack` (mm), either way along the line from
+    `ux`'s origin to its own (each moved by its motion; None: as placed),
+    moves it more than `clear` from `ux`. False with no slack, or when the
+    origins coincide (no line)."""
+    line = gp_Vec(ux.origin_at(tx), uy.origin_at(ty))
+    if slack <= 0 or line.Magnitude() <= _EPS:
         return False
     line.Normalize()
     for sign in (1, -1):
         shift = gp_Trsf()
-        shift.SetTranslation(line.Multiplied(sign * decl.slack.value))
-        if ux.distance(uy, tx, shift if ty is None else shift.Multiplied(ty))[0] > decl.clear.value:
+        shift.SetTranslation(line.Multiplied(sign * slack))
+        if ux.distance(uy, tx, shift if ty is None else shift.Multiplied(ty))[0] > clear:
             return True
     return False
 
@@ -787,7 +804,9 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
                 value, pairs = ux.distance(uy, tx, ty)
-                slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl)
+                value = 0.0 if value <= _EPS else value
+                slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
+                                                                       decl.clear.value)
                 out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack))
     return out
 
@@ -797,17 +816,21 @@ def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
     its closest points); else a pass at the closest pair of all."""
     samples = sweep_samples(node, decl)
     expected = f"> {decl.clear} at every step"
+    if decl.slack.value > 0:
+        expected += f", or touching within a {decl.slack} shift"
     clash = next((s for s in samples if s.distance <= decl.clear.value and not s.slack), None)
     if clash is not None:
         return _result(node, decl, FAIL, f"at {clash.label}, {clash.a} and {clash.b} touch or overlap: {decl.fix}",
                        clash.distance * mm, expected, code=decl.code, location=clash.location)
     near = min(samples, key=lambda s: s.distance)
-    message = (f"clear at {len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}; closest {near.a} and "
-               f"{near.b}, {near.distance * mm} at {near.label}")
+    span = f"{len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}"
     touching = sum(s.slack for s in samples)
     if touching:
-        message += (f"; {touching} of {len(samples)} pair samples touch, parted by a {decl.slack} shift (within the "
-                    f"solids' own error)")
+        message = (f"touching within the {decl.slack} slack at {span}: {touching} of {len(samples)} pair samples "
+                   f"touch, each parted by a {decl.slack} shift (the solids' own error), first {near.a} and "
+                   f"{near.b} at {near.label}")
+    else:
+        message = f"clear at {span}; closest {near.a} and {near.b}, {near.distance * mm} at {near.label}"
     return _result(node, decl, PASS, message, near.distance * mm, expected, location=near.location)
 
 

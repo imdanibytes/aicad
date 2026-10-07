@@ -174,12 +174,16 @@ class PartDistance(Declaration):
     """A kit's check (G1, `mech.meshes`; not exported): the smallest distance
     between each unit of `a` and each of `b` (direct children; a pattern's
     instances), as placed, is `expected` within `tol`, else failed with
-    `code`, its message ending in `fix`."""
+    `code`, its message ending in `fix`. A pair that touches must part
+    under a shift of `slack` along the line of their origins, as
+    `RigidSweep`'s does, else it overlaps and fails: at an expected 0mm (gears
+    at zero backlash), touching and a misphased tooth both measure 0."""
 
     a: object = None
     b: object = None
     expected: Quantity | None = None
     tol: Quantity | None = None
+    slack: Quantity = 0 * mm
     code: str = ""
     fix: str = ""
 

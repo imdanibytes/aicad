@@ -14,7 +14,14 @@ at its line is `bad-gear`, naming the fix (`GearError`).
     def checks(self):
         yield from sun.checks()                  # no undercut, top land, module on FDM
 
+Tooth profiles (§2.2) are path sketches, each flank one involute spline:
+
+    ring = mech.GearSpec(42, 1.5 * mm, internal=True)
+    teeth = Extrude(mech.gear_sketch(sun), 8 * mm)                # tooth k at 360k/z deg, tooth 0 on +u
+    hole = Extrude(mech.ring_sketch(ring).on(disc.end), cut=True) # the ring's toothed hole, space 0 on +u
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
+from aicad.kits.mech.tooth import gear_sketch, ring_sketch
 
-__all__ = ["GearError", "GearSpec", "check_of", "inv", "inv_inverse"]
+__all__ = ["GearError", "GearSpec", "check_of", "gear_sketch", "inv", "inv_inverse", "ring_sketch"]

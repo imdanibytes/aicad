@@ -41,11 +41,21 @@ equation (the ring fixed, the sun the input, the carrier the output):
     self.planets = Planet().at_each(gb.planet_poses(self.crank))
     yield from gb.checks()
 
+The built gearbox proves itself (§2.6): `meshes` measures each meshing pair's
+gap against the mesh's flank gap (`gear-mesh-gap`), and `turns` moves the
+evaluated gears rigidly through one mesh period and fails where two touch
+(`gear-interference`), naming the crank and the pair:
+
+    yield mech.meshes(self.sun, self.planets, gb.sun_planet)
+    yield mech.meshes(self.planets, self.ring, gb.planet_ring)
+    yield mech.turns(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
+
 Pure Python: never imports OCP or `aicad.kernel`."""
+from aicad.kits.mech.checks import meshes, turns
 from aicad.kits.mech.mesh import Mesh, planar_motion
 from aicad.kits.mech.planetary import MODULES, Options, Planetary, Rejected
 from aicad.kits.mech.spec import GearError, GearSpec, check_of, inv, inv_inverse
 from aicad.kits.mech.tooth import flank_start, gear_sketch, ring_sketch
 
 __all__ = ["GearError", "GearSpec", "MODULES", "Mesh", "Options", "Planetary", "Rejected", "check_of", "flank_start",
-           "gear_sketch", "inv", "inv_inverse", "planar_motion", "ring_sketch"]
+           "gear_sketch", "inv", "inv_inverse", "meshes", "planar_motion", "ring_sketch", "turns"]

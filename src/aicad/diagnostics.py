@@ -95,6 +95,8 @@ STOPPING = frozenset({
     "follows-rule",
     # a GearSpec, Mesh or Planetary refused at its line, with the fix (G1, aicad.kits.mech)
     "bad-gear",
+    # the gear checks' failures (G1, mech.meshes and mech.turns), as follows-rule is a card rule's
+    "gear-mesh-gap", "gear-interference",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

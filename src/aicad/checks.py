@@ -11,6 +11,9 @@ The helpers only record intent (and validate units): measuring happens in
         yield gap(self.wheel.flange, self.rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
+Kits add their own declarations, made by their helpers and not exported from
+`aicad`: `PartDistance` (`mech.meshes`) and `RigidSweep` (`mech.turns`).
+
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
@@ -164,6 +167,50 @@ class Check(Declaration):
 
     def default_name(self) -> str:
         return "check"
+
+
+@dataclass(frozen=True, eq=False)
+class PartDistance(Declaration):
+    """A kit's check (G1, `mech.meshes`; not exported): the smallest distance
+    between each unit of `a` and each of `b` (direct children; a pattern's
+    instances), as placed, is `expected` within `tol`, else failed with
+    `code`, its message ending in `fix`."""
+
+    a: object = None
+    b: object = None
+    expected: Quantity | None = None
+    tol: Quantity | None = None
+    code: str = ""
+    fix: str = ""
+
+    def default_name(self) -> str:
+        return f"distance({_short(self.a)}, {_short(self.b)})"
+
+
+@dataclass(frozen=True, eq=False)
+class RigidSweep(Declaration):
+    """A kit's check (G1, `mech.turns`; not exported): at each step,
+    `(label, ((unit, (turn_deg, du_mm, dv_mm)), ...))`, those units of
+    direct children turn about the checking part's z axis through its
+    origin, then shift in its xy plane; every unit of each pair in `pairs`
+    must stay more than `clear` apart (touching is a clash, and no boolean
+    is run: OCCT-039). The first clashing step fails with `code`.
+
+    `slack` (G1 carry, Task 3 review) forgives a pair that touches only
+    within the solids' own error: one that a shift of `slack`, either way
+    along the line through the two units' origins, moves more than `clear`
+    apart. Gears built at zero backlash touch, their splines overlapping by
+    about 3µm; a misphased tooth overlaps by far more. 0mm forgives nothing."""
+
+    steps: tuple = ()
+    pairs: tuple = ()
+    clear: Quantity = 1e-6 * mm
+    slack: Quantity = 0 * mm
+    code: str = ""
+    fix: str = ""
+
+    def default_name(self) -> str:
+        return "sweep"
 
 
 def _part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":

@@ -22,24 +22,42 @@ Printed as modelled: `min_wall` and `max_overhang` measure each body as its
 part modelled it (`Built.local_body`), before any mate moved it, like the
 lints. `no_interference`, `fits` and `gap` measure the placed assembly.
 
+Two declarations are kits' (G1, not exported from `aicad`): `PartDistance`
+(`mech.meshes`) holds each pair's smallest distance, as placed, to an
+expected value within a tolerance; `RigidSweep` (`mech.turns`) moves the
+evaluated solids rigidly through a list of steps, never rebuilding, and
+fails at the first step where a pair touches or overlaps. Both measure
+distances only: no boolean runs per sample (OCCT-039, and cost).
+
 All lengths are in mm, all reported points in world coordinates."""
 import math
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+from OCP.Bnd import Bnd_Box
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.ShapeUpgrade import ShapeUpgrade_ShapeDivideArea
+from OCP.TopAbs import TopAbs_IN
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, MaxOverhang, MinWall,
-                          NoInterference)
+                          NoInterference, PartDistance, RigidSweep)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import FaceKey, centroid, faces_of, is_planar, plane_normal, volume_props
+from aicad.kernel.faces import (FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of,
+                                volume_props)
 from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -132,8 +150,8 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
-    if isinstance(decl, (NoInterference, Fits)):
-        parts = (decl.a, decl.b) if isinstance(decl, NoInterference) else (decl.x, decl.inside)
+    if isinstance(decl, (NoInterference, Fits, PartDistance)):
+        parts = (decl.a, decl.b) if isinstance(decl, (NoInterference, PartDistance)) else (decl.x, decl.inside)
         placed = [_child(node, p, decl) for p in parts]
         if isinstance(decl, Fits) and decl.inside is node.part and isinstance(node.part, Assembly):
             raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
@@ -151,6 +169,10 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return _fits(node, decl, *placed)
         if isinstance(decl, Gap):
             return _gap(node, decl)
+        if isinstance(decl, PartDistance):
+            return _part_distance(node, decl, *placed)
+        if isinstance(decl, RigidSweep):
+            return _rigid_sweep(node, decl)
     except AicadError as err:
         return _result(node, decl, FAIL, f"{decl.label}: {_own_message(err, node.part.path)}", code=err.code)
     except Exception as err:
@@ -439,8 +461,7 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     volume is the total overlap, the location the first overlap's centroid,
     else the closest point."""
     ua, ub = _units(a), _units(b)
-    same = a.part is b.part
-    pairs = [(x, y) for i, x in enumerate(ua) for j, y in enumerate(ub) if not same or i < j]
+    pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}
     total, clashes, where, closest = 0.0, [], None, None
     for x, y in pairs:
@@ -557,6 +578,237 @@ def _fits(node: Built, decl: Fits, x: Built, inside: Built) -> CheckResult:
                        None, expected)
     return _result(node, decl, PASS, f"{x.part.path} fits inside {inside.part.path}, {measured} clear of {clear[1]}",
                    measured, expected, location=location)
+
+
+# --- the kits' declarations: part distance, rigid sweep (G1) --------------------------------
+
+
+def _pairs(a: Built, b: Built) -> list[tuple[Built, Built]]:
+    """Each unit of `a` against each of `b` (`_units`); one pattern against
+    itself, each pair of its instances once."""
+    ua, ub = _units(a), _units(b)
+    same = a.part is b.part
+    return [(x, y) for i, x in enumerate(ua) for j, y in enumerate(ub) if not same or i < j]
+
+
+def _midpoint(pairs) -> tuple:
+    p, q = pairs[0]
+    return tuple((i + j) / 2 for i, j in zip(p, q))
+
+
+_NEAR = 1.0  # mm: `_Unit.distance` measures only the faces whose boxes lie this close to the other unit's
+
+
+class _Unit:
+    """A unit's solids as placed, ready to be measured again and again,
+    moved rigidly: each face with its bounding box, and one point on each
+    solid. Measured once per check, never per step."""
+
+    def __init__(self, built: Built):
+        self.built, self.shape = built, _shape(built)
+        self.faces = []
+        for face in faces_of(_divided(self.shape)):
+            box = Bnd_Box()
+            BRepBndLib.Add_s(face, box)
+            self.faces.append((face, box))
+        self.solids = solids_of(self.shape)
+        self.points = [BRep_Tool.Pnt_s(vertices_of(solid)[0]) for solid in self.solids]
+        self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
+
+    def at(self, trsf: gp_Trsf | None):
+        """`(shape, [(face, box)], solids, points, origin)` moved by `trsf`
+        (None: as placed); a box moved is the box of the moved box, so it
+        still holds its face."""
+        if trsf is None:
+            return self.shape, self.faces, self.solids, self.points, self.origin
+        loc = TopLoc_Location(trsf)
+        return (self.shape.Moved(loc), [(f.Moved(loc), b.Transformed(trsf)) for f, b in self.faces],
+                [solid.Moved(loc) for solid in self.solids], [p.Transformed(trsf) for p in self.points],
+                self.origin.Transformed(trsf))
+
+    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None):
+        """`_solutions` of the two units, each moved (None: as placed),
+        measured between only the faces whose boxes lie within `_NEAR` of
+        the other side's (a planet against the few ring teeth beside it,
+        not all 42): exact whenever the distance found is at most `_NEAR`,
+        since every face left out is further than that. Else, or when no
+        face is that near, the whole solids. Faces that do not touch may
+        still hold one solid wholly inside the other: then 0."""
+        sx, fx, solids_x, points_x, _ = self.at(mine)
+        sy, fy, solids_y, points_y, _ = other.at(theirs)
+        around_x = _union(fx)
+        near_y = [(f, b) for f, b in fy if b.Distance(around_x) <= _NEAR]
+        around_y = _union(near_y)
+        near_x = [(f, b) for f, b in fx if near_y and b.Distance(around_y) <= _NEAR]
+        if near_x and near_y:
+            value, pairs = _solutions(_compound(f for f, _ in near_x), _compound(f for f, _ in near_y))
+            if value <= _NEAR:
+                if value > _EPS and (_inside(points_x, solids_y) or _inside(points_y, solids_x)):
+                    value = 0.0
+                return value, pairs
+        return _solutions(sx, sy)
+
+
+_PIECES = 16  # `_divided`: the largest face is cut into about this many pieces
+
+
+def _divided(shape):
+    """`shape` with its larger faces cut into pieces of at most 1/`_PIECES`
+    of its largest face's area (`ShapeUpgrade_ShapeDivideArea`: the same
+    surfaces, so every distance is the same). A ring gear's flat ends are
+    one face each with 253 edges, whose box holds every planet: measured
+    whole, `BRepExtrema_DistShapeShape` takes 1.9s per planet (12/15/42 at
+    module 1.5) classifying points against them; in pieces, the pieces
+    beside the planet alone are near it, and the distance takes 0.08s. A
+    division that fails leaves `shape` as it was."""
+    largest = 0.0
+    for face in faces_of(shape):
+        props = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face, props)
+        largest = max(largest, props.Mass())
+    try:
+        divide = ShapeUpgrade_ShapeDivideArea(shape)
+        divide.MaxArea = largest / _PIECES
+        if largest <= 0 or not divide.Perform():
+            return shape
+        out = divide.Result()
+    except Exception:  # builtin-ok: a division OCCT refuses leaves the faces whole, measured exactly all the same
+        return shape
+    return out if not out.IsNull() and faces_of(out) else shape
+
+
+def _union(boxed) -> Bnd_Box:
+    out = Bnd_Box()
+    for _, box in boxed:
+        out.Add(box)
+    return out
+
+
+def _inside(points, solids) -> bool:
+    """Whether any of `points` lies inside one of `solids` (not on it)."""
+    return any(BRepClass3d_SolidClassifier(solid, p, _EPS).State() == TopAbs_IN for p in points for solid in solids)
+
+
+def _unit(units: dict, built: Built) -> _Unit:
+    """`built`'s `_Unit`, made once per check."""
+    if id(built) not in units:
+        units[id(built)] = _Unit(built)
+    return units[id(built)]
+
+
+def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> CheckResult:
+    """Each pair's smallest distance (0 when they touch or overlap) against
+    `expected` ± `tol`; the measured value and location are the pair
+    furthest from `expected`."""
+    want, tol = decl.expected.value, decl.tol.value
+    off, worst, units = [], None, {}
+    for x, y in _pairs(a, b):
+        ux, uy = _unit(units, x), _unit(units, y)
+        value, pairs = ux.distance(uy)
+        value = 0.0 if value <= _EPS else value
+        where = _midpoint(pairs)
+        if abs(value - want) > tol + _EPS:
+            off.append(f"{x.part.path} and {y.part.path} are {value * mm} apart")
+        if worst is None or abs(value - want) > abs(worst[0] - want):
+            worst = (value, where)
+    expected = f"{decl.expected} ± {decl.tol}"
+    if off:
+        return _result(node, decl, FAIL, f"{'; '.join(off)}; expected {expected}: {decl.fix}", worst[0] * mm,
+                       expected, code=decl.code, location=worst[1])
+    return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} are {expected} apart", worst[0] * mm,
+                   expected, location=worst[1])
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One pair at one step of a `RigidSweep`: its smallest distance (mm)
+    and where (world, the midpoint of the closest points). `slack` is True
+    when the pair touches but a shift of the sweep's `slack` along the line
+    of their origins parts them (`RigidSweep.slack`): not a clash."""
+
+    label: str
+    a: str
+    b: str
+    distance: float
+    location: tuple
+    slack: bool = False
+
+
+def _motion_trsf(node: Built, motion) -> gp_Trsf:
+    """A planar motion `(turn_deg, du, dv)` in `node`'s own frame, as a
+    world transform: P · (shift ∘ turn) · P⁻¹, P the node's placement."""
+    turn, du, dv = motion
+    rot, shift = gp_Trsf(), gp_Trsf()
+    rot.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), math.radians(turn))
+    shift.SetTranslation(gp_Vec(du, dv, 0))
+    local = shift.Multiplied(rot)  # turn first, then shift
+    if node.placement is None:
+        return local
+    return node.placement.Multiplied(local).Multiplied(node.placement.Inverted())
+
+
+def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, decl: RigidSweep) -> bool:
+    """Whether shifting `uy` by `decl.slack`, either way along the line from
+    `ux`'s origin to its own (each moved by its step's motion), moves it
+    more than `decl.clear` from `ux`."""
+    line = gp_Vec(ux.at(tx)[4], uy.at(ty)[4])
+    if decl.slack.value <= 0 or line.Magnitude() <= _EPS:
+        return False
+    line.Normalize()
+    for sign in (1, -1):
+        shift = gp_Trsf()
+        shift.SetTranslation(line.Multiplied(sign * decl.slack.value))
+        if ux.distance(uy, tx, shift if ty is None else shift.Multiplied(ty))[0] > decl.clear.value:
+            return True
+    return False
+
+
+def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
+    """Every pair's smallest distance at every step of `decl`, step by
+    step: the evaluated solids moved rigidly (`TopoDS_Shape.Moved`), never
+    rebuilt, each distance between only the faces near the other unit
+    (`_Unit.distance`)."""
+    if not decl.steps or not decl.pairs:
+        raise ModelError(f"{decl.label} has no {'steps' if not decl.steps else 'pairs'} to sweep: a check that "
+                         f"measures nothing proves nothing", path=node.part.path, code="bad-check-args",
+                         source=decl.source)
+    groups = [(_child(node, a, decl), _child(node, b, decl)) for a, b in decl.pairs]
+    units: dict[int, _Unit] = {}
+    out = []
+    for label, motions in decl.steps:
+        moves = {}
+        for unit, motion in motions:
+            if not isinstance(unit, Part) or unit.owner is not node.part or node.children.get(unit.name) is None:
+                raise EncapsulationError(f"{decl.label} moves {getattr(unit, 'path', unit)}, which is not a direct "
+                                         f"child of {node.part.path}", path=node.part.path, source=decl.source)
+            moves[unit.name] = _motion_trsf(node, motion)
+        for a, b in groups:
+            for x, y in _pairs(a, b):
+                ux, uy = _unit(units, x), _unit(units, y)
+                tx, ty = moves.get(x.part.name), moves.get(y.part.name)
+                value, pairs = ux.distance(uy, tx, ty)
+                slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl)
+                out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack))
+    return out
+
+
+def _rigid_sweep(node: Built, decl: RigidSweep) -> CheckResult:
+    """The first step at which a pair touches or overlaps fails (located at
+    its closest points); else a pass at the closest pair of all."""
+    samples = sweep_samples(node, decl)
+    expected = f"> {decl.clear} at every step"
+    clash = next((s for s in samples if s.distance <= decl.clear.value and not s.slack), None)
+    if clash is not None:
+        return _result(node, decl, FAIL, f"at {clash.label}, {clash.a} and {clash.b} touch or overlap: {decl.fix}",
+                       clash.distance * mm, expected, code=decl.code, location=clash.location)
+    near = min(samples, key=lambda s: s.distance)
+    message = (f"clear at {len(decl.steps)} steps, {decl.steps[0][0]} to {decl.steps[-1][0]}; closest {near.a} and "
+               f"{near.b}, {near.distance * mm} at {near.label}")
+    touching = sum(s.slack for s in samples)
+    if touching:
+        message += (f"; {touching} of {len(samples)} pair samples touch, parted by a {decl.slack} shift (within the "
+                    f"solids' own error)")
+    return _result(node, decl, PASS, message, near.distance * mm, expected, location=near.location)
 
 
 # --- check ----------------------------------------------------------------------------------

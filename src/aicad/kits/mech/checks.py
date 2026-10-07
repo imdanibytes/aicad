@@ -1,0 +1,117 @@
+"""`meshes` and `turns` (G1 spec §2.6): the checks that prove a gearbox works,
+for an assembly's `checks()`. Pure Python: each makes a kit declaration
+(`aicad.checks.PartDistance`, `RigidSweep`) that the kernel measures on the
+evaluated, placed solids.
+
+    def checks(self):
+        yield from gb.checks()                                     # analytic: milliseconds
+        yield mech.meshes(self.sun, self.planets, gb.sun_planet)   # the measured flank gap is the mesh's, within 0.02mm
+        yield mech.meshes(self.planets, self.ring, gb.planet_ring)
+        yield mech.turns(self, gb, sun=self.sun, planets=self.planets, ring=self.ring, steps=5)
+
+`meshes` measures each pair's smallest distance against `Mesh.flank_gap`: a
+gear misplaced or misphased is off it (`gear-mesh-gap`). `turns` moves the
+evaluated sun and planets rigidly to `steps` crank angles over one mesh
+period (360deg / z_ring of carrier turn: then every tooth is where one was),
+from `gb`'s poses, without rebuilding, and fails at the first angle where
+two gears touch or overlap (`gear-interference`). Gears built at zero
+backlash touch at the flanks, their splines overlapping by about 3µm; the
+sweep forgives a pair that a shift of `SLACK` along its line of centres
+parts (a misphased tooth overlaps by far more)."""
+import math
+
+from aicad.checks import PartDistance, RigidSweep, _part, _short
+from aicad.core.graph import ModelError
+from aicad.core.part import Part, PartPattern
+from aicad.core.units import Quantity, deg, mm, value_text
+from aicad.errors import caller_source
+from aicad.kits.mech.mesh import Mesh, planar_motion
+from aicad.kits.mech.planetary import Planetary
+from aicad.kits.mech.spec import GearError
+
+MESH_TOL = 0.02 * mm  # meshes' default tolerance on the flank gap
+# turns' slack: above the splines' overlap at zero backlash (about 2.9µm, 0.002·module; G1 Task 3 review), which a
+# shift along the line of centres opens by its sine of the working angle (about 0.35): 0.02mm parts 7µm
+SLACK = 0.02 * mm
+
+MESHES_FIX = ("the gears are misplaced or misphased: place each at the gearbox's pose for one crank "
+              "(gb.sun_pose(crank), gb.planet_poses(crank), gb.ring_pose()) or mesh.pose_b(), built from the same "
+              "GearSpecs")
+TURNS_FIX = ("the train binds as it turns: build each gear from gb's GearSpecs and place it at gb's pose for the "
+             "assembly's crank; gb.checks() names a rule that fails")
+
+
+def _bad(message: str, source: str | None) -> ModelError:
+    return ModelError(message, code="bad-check-args", source=source)
+
+
+def _angle(value: object, what: str, source: str | None) -> Quantity:
+    if not isinstance(value, Quantity) or value.dim != "angle":
+        raise _bad(f"{what}: expected an angle like 30*deg, got {value_text(value)}", source)
+    return value
+
+
+def meshes(a, b, mesh, *, tol=MESH_TOL, name: str | None = None) -> PartDistance:
+    """Each gear of `a` against each of `b` (direct children; a pattern's
+    instances), as placed: the smallest distance is `mesh.flank_gap` within
+    `tol`, else `gear-mesh-gap`, naming each pair off. A pair that does not
+    mesh (a planet against the far side of the ring) is not one to name:
+    give the gears that mesh, as `gb.sun_planet` and `gb.planet_ring` do."""
+    source = caller_source()
+    a, b = _part(a, "meshes a", source), _part(b, "meshes b", source)
+    if not isinstance(mesh, Mesh):
+        raise GearError(f"meshes mesh takes a mech.Mesh, like gb.sun_planet or mech.Mesh(sun, planet), got "
+                        f"{value_text(mesh)}", source=source)
+    if not isinstance(tol, Quantity) or tol.dim != "length" or not tol.value > 0:
+        raise _bad(f"meshes tol: expected a length above 0 like 0.02*mm, got {value_text(tol)}", source)
+    return PartDistance(a=a, b=b, expected=mesh.flank_gap, tol=tol, code="gear-mesh-gap", fix=MESHES_FIX,
+                        name=name if name is not None else f"meshes({_short(a)}, {_short(b)})", source=source)
+
+
+def turns(assembly, gb, *, sun, planets, ring, crank=None, steps=5, over=None, name: str | None = None) -> RigidSweep:
+    """The train turns: from crank c0 (the assembly's `crank` param when it
+    is an angle, else 0deg), step k at c0 + k·over/steps (`over` defaults to
+    `gb.mesh_period`, which covers every phase), the evaluated sun and each
+    planet moved rigidly from their pose at c0 to their pose at c
+    (`planar_motion`), the ring fixed. Sun against planets and planets
+    against ring must stay apart at every step, else `gear-interference` at
+    the first crank, naming the pair. `planets` is the pattern placed at
+    `gb.planet_poses(...)`."""
+    source = caller_source()
+    if not isinstance(gb, Planetary):
+        raise GearError(f"turns gb takes a mech.Planetary, like mech.Planetary(sun=12, planet=15, ring=42, "
+                        f"module=1.5*mm, planets=3), got {value_text(gb)}", source=source)
+    if not isinstance(assembly, Part):
+        raise _bad(f"turns assembly: expected the assembly whose checks() this is (self), got "
+                   f"{value_text(assembly)}", source)
+    sun, ring = _part(sun, "turns sun", source), _part(ring, "turns ring", source)
+    for what, gear in (("sun", sun), ("ring", ring)):
+        if isinstance(gear, PartPattern):
+            raise _bad(f"turns {what}: expected the one {what} gear, a child Part like self.{what}, got the pattern "
+                       f"{gear.path}", source)
+    planets = _part(planets, "turns planets", source)
+    if not isinstance(planets, PartPattern) or planets.count != gb.planets:
+        got = (f"a pattern of {planets.count}" if isinstance(planets, PartPattern) else
+               getattr(planets, "path", value_text(planets)))
+        raise _bad(f"turns planets: expected the part pattern of the {gb.planets} planets, like self.planets = "
+                   f"Planet().at_each(gb.planet_poses(self.crank)), got {got}", source)
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
+        raise _bad(f"turns steps: expected a whole number of steps, at least 1, got {value_text(steps)}", source)
+    if crank is None:
+        param = getattr(assembly, "crank", None)
+        crank = param if isinstance(param, Quantity) and param.dim == "angle" else 0 * deg
+    c0 = _angle(crank, "turns crank", source).value
+    period = _angle(over if over is not None else gb.mesh_period, "turns over", source).value
+    if not (math.isfinite(period) and period > 0):
+        raise _bad(f"turns over: expected an angle above 0 like gb.mesh_period, got {over}", source)
+    sun0, planets0 = gb.sun_pose(c0 * deg), gb.planet_poses(c0 * deg)
+    instances = list(planets.instances) if planets.instances else []
+    run = []
+    for k in range(steps):
+        c = c0 + k * (period / steps)
+        motions = ((sun, planar_motion(sun0, gb.sun_pose(c * deg))),)
+        motions += tuple((p, planar_motion(p0, p1)) for p, p0, p1 in zip(instances, planets0, gb.planet_poses(c * deg)))
+        run.append((f"crank {c:g}deg", motions))
+    return RigidSweep(steps=tuple(run), pairs=((sun, planets), (planets, ring)), slack=SLACK, code="gear-interference",
+                      fix=TURNS_FIX, name=name if name is not None else
+                      f"turns({_short(sun)}, {_short(planets)}, {_short(ring)})", source=source)

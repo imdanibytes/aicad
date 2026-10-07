@@ -1,0 +1,140 @@
+"""The kit declarations' measuring (G1 Task 6): PartDistance and RigidSweep on
+boxes, where every distance is known: the first clashing step is the one
+reported, motions turn about the checking part's own z axis and shift in its
+own plane, whatever places that part."""
+import math
+
+import pytest
+
+from aicad import Assembly, Box, Length, Part, build, deg, mm
+from aicad.checks import PartDistance, RigidSweep
+from aicad.kernel.measure import sweep_samples
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+
+class Pair(Assembly):
+    def build(self):
+        self.a = Block().at(0 * mm, 0 * mm)
+        self.b = Block().at(30 * mm, 0 * mm)
+
+    def checks(self):
+        steps = (("step 0", ()),
+                 ("step 1", ((self.b, (0.0, -10.0, 0.0)),)),
+                 ("step 2", ((self.b, (0.0, -25.0, 0.0)),)),
+                 ("step 3", ((self.b, (90.0, -30.0, 0.0)),)))
+        yield RigidSweep(steps=steps, pairs=((self.a, self.b),), code="gear-interference", fix="move b", name="sweep")
+        yield PartDistance(a=self.a, b=self.b, expected=20 * mm, tol=0.01 * mm, code="gear-mesh-gap",
+                           fix="place b 20mm away", name="gap")
+
+
+class Outer(Assembly):
+    def build(self):
+        self.pair = Pair().at(100 * mm, 50 * mm, turn=30 * deg)
+
+
+def _sweep(part):
+    return next(d for d in part.checks() if isinstance(d, RigidSweep))
+
+
+def test_the_sweep_fails_at_the_first_step_that_clashes():
+    result = build(Pair())
+    sweep = next(c for c in result.checks if c.name == "sweep")
+    assert sweep.status == "fail" and sweep.code == "gear-interference"
+    assert sweep.message == "at step 2, pair.a and pair.b touch or overlap: move b"
+    gap = next(c for c in result.checks if c.name == "gap")
+    assert gap.status == "pass" and gap.measured.value == pytest.approx(20.0)
+
+
+def test_the_samples_turn_about_the_assemblys_axis():
+    result = build(Pair())
+    got = [s.distance for s in sweep_samples(result.built, _sweep(result.built.part))]
+    # step 3: b turned 90deg about the origin to (0, 30), then shifted to (-30, 30)
+    assert got == pytest.approx([20.0, 10.0, 0.0, math.hypot(20, 20)], abs=1e-9)
+
+
+def test_motions_are_in_the_checking_parts_own_frame():
+    result = build(Outer())
+    node = result.built.children["pair"]
+    got = [s.distance for s in sweep_samples(node, _sweep(node.part))]
+    assert got == pytest.approx([20.0, 10.0, 0.0, math.hypot(20, 20)], abs=1e-9)
+
+
+def test_a_distance_off_its_tolerance_fails_with_its_code_and_fix():
+    class Near(Pair):
+        def checks(self):
+            yield PartDistance(a=self.a, b=self.b, expected=19 * mm, tol=0.5 * mm, code="gear-mesh-gap",
+                               fix="place b 19mm away", name="gap")
+
+    [gap] = build(Near()).checks
+    assert gap.status == "fail" and gap.code == "gear-mesh-gap"
+    assert gap.message == "near.a and near.b are 20mm apart; expected 19mm ± 0.5mm: place b 19mm away"
+
+
+class Shell(Part):
+    def build(self):
+        self.body = Box(11 * mm, 11 * mm, 11 * mm)
+
+
+class Touching(Assembly):
+    at_u: Length = 10 * mm
+    slack: Length = 0 * mm
+
+    def build(self):
+        self.a = Block().at(0 * mm, 0 * mm)
+        self.b = Block().at(self.at_u, 0 * mm)
+
+    def checks(self):
+        yield RigidSweep(steps=(("as built", ()),), pairs=((self.a, self.b),), slack=self.slack,
+                         code="gear-interference", fix="part them", name="sweep")
+
+
+def test_a_unit_wholly_inside_another_is_a_clash():
+    """Faces 0.5mm apart, within the near-face filter: the classifier sees the block inside the shell."""
+    class Nested(Assembly):
+        def build(self):
+            self.a = Block().at(0 * mm, 0 * mm)
+            self.b = Shell().at(0 * mm, 0 * mm, -0.5 * mm)  # 0.5mm round the block on every side
+
+        def checks(self):
+            yield RigidSweep(steps=(("as built", ()),), pairs=((self.a, self.b),), code="gear-interference",
+                             fix="part them", name="sweep")
+            yield PartDistance(a=self.a, b=self.b, expected=0.5 * mm, tol=0.01 * mm, code="gear-mesh-gap",
+                               fix="part them", name="gap")
+
+    sweep, gap = build(Nested()).checks
+    assert sweep.status == "fail" and sweep.message.startswith("at as built, nested.a and nested.b touch or overlap")
+    assert gap.status == "fail" and gap.measured.value == 0.0
+
+
+def test_slack_forgives_touching_within_it_and_nothing_deeper():
+    """G1 carry: gears at zero backlash touch, their splines overlapping by about 3µm. A shift of `slack` along the
+    line of the units' origins parts a touching pair, so it passes; with no slack it clashes; an overlap deeper than
+    the slack still clashes."""
+    assert build(Touching()).checks[0].status == "fail"
+    [forgiven] = build(Touching(slack=0.02 * mm)).checks
+    assert forgiven.status == "pass" and "1 of 1 pair samples touch, parted by a 0.02mm shift" in forgiven.message
+    [deep] = build(Touching(at_u=9.9 * mm, slack=0.02 * mm)).checks
+    assert deep.status == "fail" and deep.code == "gear-interference"
+
+
+def test_a_sweep_that_moves_a_part_not_its_child_is_encapsulation():
+    class Moves(Pair):
+        def checks(self):
+            yield RigidSweep(steps=(("step 0", ((Block(), (0.0, 1.0, 0.0)),)),), pairs=((self.a, self.b),),
+                             code="gear-interference", fix="move b", name="sweep")
+
+    [sweep] = build(Moves()).checks
+    assert sweep.status == "fail" and sweep.code == "encapsulation" and "not a direct child" in sweep.message
+
+
+def test_a_sweep_with_no_steps_is_refused():
+    class Empty(Pair):
+        def checks(self):
+            yield RigidSweep(steps=(), pairs=((self.a, self.b),), code="gear-interference", fix="move b", name="sweep")
+
+    [sweep] = build(Empty()).checks
+    assert sweep.status == "fail" and sweep.code == "bad-check-args" and "proves nothing" in sweep.message

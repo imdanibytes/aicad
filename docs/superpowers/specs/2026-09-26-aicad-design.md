@@ -1254,6 +1254,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **M2f The findings' lints and skills** | `evals/findings/2026-10-05/FINDINGS.md`, "Suggested next round" items 1 and 2: the cross-task lints (load-unstated for carried parts, a load lying in its face, the load-across-layers false positive, edge breaks, wall thickness, never-failing checks) and the skill text (loads template, intake, options include the convention, mating parts as context, tool list, PETG snaps); to be designed | the checks and prompts that catch the convention misses cards cannot |
 | **G1 Gears I** | `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`: `Sketch.path(...).spline_through` in the core; `aicad.kits.mech`: `GearSpec`, `gear_sketch`/`ring_sketch`, `Mesh`, the `Planetary` solver, `SpurGear`/`RingGear`, the `meshes` and `turns` checks, `[fits] gear_backlash` | an agent designs a printed planetary gearbox that provably meshes and turns. **Done** (2026-10-07; "Milestone G1: done", below) |
 | **M6a Hole vocabulary** | `docs/superpowers/specs/2026-10-07-aicad-m6a-holes-design.md`: `aicad.hole` (`clearance`, `tapped`, `pilot`, `insert`, `bore`, `panel` → `HoleSpec`, resolved per process), flat heads, counterbores, shafts and panel parts in the catalog, `[fits] hole`, seats, D-bores and teardrops in `Holes`, the hole checks, `screw_fits`, `no_interference(allow=)`, `export --each`, `aicad help holes` | an agent sizes every hole from its hardware and intent, and prints each piece in its pose. **Done** (2026-10-08; "Milestone M6a: done", below) |
+| **L1 Layout and measuring** | `docs/superpowers/specs/2026-10-08-aicad-l1-layout-measure-design.md`: `Stack` and `levels.check`, `xyz` points, length arithmetic, measures that reduce, `gap()` to a plane, failures that say where (overlaps, gaps, fillet/chamfer edges), per-part `print_direction` and `render --print`, quiet check reports and `--no-skills`, M2, `allow(on=<a Cut>)`, `aicad help layout` | an agent states heights and positions once and reads failures that say where. **Done** (2026-10-08; "Milestone L1: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1523,6 +1524,23 @@ A fresh agent given the first probe's enclosure brief used a spec for every hole
 - there is no DC jack body or nut data;
 - the hole-check ray limits and the `screw_fits` move hint are recorded;
 - modelled threads come after G2.
+
+**Milestone L1: done** (2026-10-08, branch `l1`; spec `docs/superpowers/specs/2026-10-08-aicad-l1-layout-measure-design.md`, its "Outcome"). An agent no longer does layout arithmetic by hand:
+- **Heights:** `Stack` names them once, and `levels.check` holds each child to its level.
+- **Positions:** `xyz` gives them in the part's own coordinates.
+- **Lengths** multiply, power and root with their units.
+- **Measures** take features, instances, split faces, D-bores and planes, and say what they measured.
+- **Failures say where:** an overlap's box and faces, a gap's nearest faces, and a fillet or chamfer's failing edges with the size that works.
+- **Printing:** a part prints in its own direction.
+- **Quieter builds:** one counts line, and failures in full.
+
+A fresh agent given the first probe's handheld-case brief used about 55 tool calls against about 95, with 26 checks passing against 18, and wrote no stack sum or (u, v) conversion by hand (`docs/superpowers/practice/l1-probe-after/project/REPORT.md`).
+
+**Milestone L1 carry-overs:** see the spec's "Outcome". In short:
+- design knowledge the probes lacked: a board carrier that fills the footprint, door recipes, button reach, keep-outs within a part;
+- `compare` across two structures;
+- `port-obstructed`'s sampling instability;
+- no ISO M2 flat head.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

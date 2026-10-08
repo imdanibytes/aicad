@@ -1,6 +1,6 @@
 # L1: Layout and measuring without hand arithmetic
 
-**Status:** approved 2026-10-08. The user chose this milestone ("go ahead with the layout/measure milestone") and delegated every technical decision. The decisions rest on:
+**Status:** done (2026-10-08, branch `l1`; see "Outcome" at the end). Approved 2026-10-08. The user chose this milestone ("go ahead with the layout/measure milestone") and delegated every technical decision. The decisions rest on:
 - `docs/superpowers/practice/l1-probe/project/REPORT.md` ("the probe"): an agent designing a handheld case with today's aicad;
 - `docs/superpowers/practice/m6a-probe-after/project/REPORT.md` ("the enclosure probe");
 - the research notes in `docs/superpowers/research/research_notes/Layout and measuring in CAD/` (`layout.md`, `measuring.md`).
@@ -159,3 +159,68 @@ Each failure's retries are capped at 64 operations. Past the cap, the message sa
 - **Reducing over refusing,** as every measure tool in the survey does. A refusal costs an agent a tool call, while a reduction that says what it did costs nothing.
 - **Bisection only on failure,** so a passing build pays nothing for it.
 - **Quiet output by default,** because an agent re-reads every build's text; nothing is lost from the JSON.
+
+## Outcome
+
+Built in 10 planned tasks plus a final fix round, from `0c7a33c`, with master's tagging speedups merged in (`9a692f5`). The plan's 26 decisions are in its "Decisions made while planning". The controller changed the following during review:
+
+- **Inspect** keeps the points in evaluation order.
+- **Overlaps** are reported per piece, largest first.
+- **A failing fillet or chamfer's leave-out suggestion** is a pasteable loop over every working edge pair. Its retries have a 10s budget besides the 64-operation cap, and a failure in tagging is reported as such.
+- **Lint flags** carry both a cut's tag and the body's, so existing allows keep working.
+- **The custom-hardware example** is an M8 bolt and an M5 insert, now that M2 is in the catalog.
+- **The help** no longer teaches the `h - H/2` offset formula. Moving to `xyz` exposed it putting both enclosure examples' USB recess 1mm low.
+
+The after-probe's gaps were fixed before merge:
+- `at_each` takes `xyz`;
+- `levels.check(within=True)`;
+- `screw_fits` names the nearest stock lengths;
+- `--no-skills` / MCP `skills=False`.
+
+**Criteria:**
+1. Unit tests: `tests/layout/` (`test_units`, `test_stack`, `test_xyz`, `test_measure_reduce`, `test_checks_where`, `test_print_direction`, `test_catalog_allow`, `test_quiet_report`, `test_discovery`), plus `tests/kernel` for edge retries. The probe's listed levels sum to 27.2mm.
+2. Real models:
+   - split-face ports and datum planes in `gap()`;
+   - features and instances measure;
+   - two-peg overlaps reported per piece;
+   - the probe's rim chamfer names 4 of 18 edges, and "0.39mm works on all 18" builds;
+   - a lid's own `print_direction` drives its lints and `--each` pose.
+3. A passing build prints one counts line.
+4. The after-probe (`docs/superpowers/practice/l1-probe-after/project/REPORT.md`):
+   - about 55 tool calls against about 95, and 26 checks against 18;
+   - the heights come from aicad's `Stack` (sum = bbox 27.4mm);
+   - `xyz` was used throughout;
+   - no failure had to be located by arithmetic.
+
+   Of the first probe's 16 stuck points, 7 are gone, 3 reduced, 4 remain, 1 was not hit and 2 are n/a. The new stuck points are mostly design knowledge outside L1.
+
+**Changes to existing tests:**
+- the quiet report: about 45 assertions in CLI/MCP text tests, listed in the plan, plus `test_schema.py:186`;
+- the units refusal pins;
+- cache-format pins 9 → 10 (`test_serialize.py`, `test_m2d_cut_cache.py`);
+- `test_gap_check.py::test_gap_needs_faces` and the `test_checks.py` patch target;
+- `test_explain.py` (three edits);
+- `test_project.py:325` (the bolt list);
+- `test_m2d_lints.py:298`, `holes/test_kernel.py:373`, `test_m2d_friction.py:404`, `test_guides.py:192` and `test_skills.py:271`.
+
+**Carry-overs:**
+- **From the after-probe (design knowledge):**
+  - a board carrier that fills the footprint (hang it from the lid);
+  - slide- and screw-door recipes;
+  - a reach check for buttons through a shell;
+  - keep-outs among one part's own features;
+  - `compare` across two structures;
+  - a Box placed on a bottom face reads upside down (documented, easy to trip);
+  - `port-obstructed`'s sampling instability;
+  - `card-available` on a bought-in holder;
+  - no ISO M2 flat head.
+- **Left and recorded:**
+  - a pattern of D-bores is located at its faces' centroid;
+  - `screw_fits`' "raise the post" wording is fixed text;
+  - `--no-skills` doesn't drop the cards block;
+  - a void spanning more than half a hole's circumference at one slice;
+  - inch screw names show their length in mm;
+  - `_build_volume` ignores print direction;
+  - copying or pickling a `Stack` raises a misleading error.
+- **Later scope:** a box sized from its contents, constraint solving.
+

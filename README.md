@@ -57,7 +57,7 @@ bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and br
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 ```
 
-The first line counts; each failure is spelled out under it, then the warnings. `--checks` lists the passing checks too.
+Each build's first line counts; each failure is spelled out under it, then the warnings. `--checks` lists the passing checks too.
 
 `aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the skills that apply and their Check items (see [Skills](#skills)).
 
@@ -613,7 +613,7 @@ uv run aicad skill designing-an-object --example       # its example project
 uv run aicad help frames                               # how u, v and n are chosen, for placing anything
 ```
 
-A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after its status line and in its JSON `"skills"`:
+A build lists the skills that apply to it (by process, material, kit, hardware, a tool, a loaded port or a lint it raised), and why, with each skill's Check items, after the counts line and the rows under it, and in its JSON `"skills"`:
 
 ```
 skills: designing-an-object, designing-for-fdm, fitting-parts, mounting-and-bracing (aicad skill NAME, aicad://skills/NAME)
@@ -626,6 +626,8 @@ check fitting-parts (hardware bolt on wall_bracket.fixings):
 check mounting-and-bracing (load across wall_bracket.wall; load across wall_bracket.fixings):
   [ ] arm-under-shelf: A bracket's or hook's arm carries the shelf or the hung thing on its flat top face, ...
 ```
+
+Once you have read them, `aicad build --no-skills` (MCP `skills=false`) leaves the block out of the text; the JSON keeps `"skills"`.
 
 Over MCP the skills are resources: `aicad://skills` (the index), `aicad://skills/<name>` (its `SKILL.md`), `aicad://skills/<name>/resources/<file>` and `aicad://skills/<name>/example`. Two prompts start the work: `design` (an object, and optionally its process and material: read and follow `designing-an-object`) and `review-structure` (a part file: check it against the Check items of the skills its build lists, without editing). A package can ship more skills through an `aicad.skills` entry point, and `AICAD_SKILL_DIRS` adds directories.
 

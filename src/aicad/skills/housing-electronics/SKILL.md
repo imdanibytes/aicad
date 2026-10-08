@@ -62,8 +62,8 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
    `turn` (a rectangle fits two ways: say which). The pattern locates the
    board but states no load: the `underside` port does, and without a load
    where the board touches its standoffs the lint `load-unstated` fires.
-   Stack the heights once, a level per thing in the case: `self.levels = Stack(floor=wall, standoff=7*mm, pcb=pcb.thickness + pcb.parts_h, lid_room=4.4*mm)` in `build()` (on `self`, so `checks()` reads it); the case is `self.levels.height` tall and the socket's centre `self.levels.bottom("pcb") + self.pcb.socket_z()`, from `USB_C.socket_h`.
-   `yield self.levels.check("pcb", self.pcb)` holds the board on its level: a level is all the child spans, so the board's holds its components too. Place an opening by where it is in the case, `.on(inner, offset=xyz(x=0*mm, z=socket_at))`, not by converting to the face's (u, v) (`aicad help layout`).
+   Stack the heights once, a level per thing in the case: `self.levels = Stack(floor=wall, standoff=7*mm, pcb=pcb.thickness + pcb.parts_h, lid_room=4.4*mm)` in `build()` (on `self`, so `checks()` reads it); the case is `self.levels.height` tall and the socket's centre `self.levels.bottom("pcb") + self.pcb.thickness + USB_C.socket_h / 2` (a socket standing on the board's top).
+   `yield self.levels.check("pcb", self.pcb)` holds the board on its level: a level is all the child spans, so the board's holds its components too; a part shorter than its level (buttons beside a taller OLED) is `check(..., within=True)`. Place an opening by where it is in the case, `.on(inner, offset=xyz(x=0*mm, z=socket_at))`, not by converting to the face's (u, v) (`aicad help layout`).
 4. **The opening**: `self.plug = Plug(connector=USB_C, point=...)`,
    `joint(self.pcb.usb, self.plug.tip)`, `self.usb = Cut(self.case,
    by=self.plug)`. Bring the mouth within about 1mm of the outside:

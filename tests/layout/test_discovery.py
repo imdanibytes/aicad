@@ -202,3 +202,20 @@ def test_a_point_on_a_side_wall_is_xyz_and_a_shell_inner_face_frame_is_the_outer
     assert z("walls.outer_vent.bbox_center") == 6 and z("walls.inner_vent.bbox_center") == 6
     assert z("walls.inner_plane.center") == 10  # H/2, not the inner face's own middle (11)
 
+
+
+# --- L1 final fixes: the text says what the code does --------------------------------------------------------------
+
+ANCESTOR_AXES = "an ancestor's is read in each child's own axes (not turned with it): set it on the part that prints"
+
+
+def test_help_and_the_fdm_decisions_say_an_ancestors_print_direction_is_read_in_the_childs_axes():
+    decisions = (skills.PACKAGE_DIR / "designing-for-fdm" / "resources" / "decisions.md").read_text(encoding="utf-8")
+    assert ANCESTOR_AXES in layout_text()
+    assert ANCESTOR_AXES in " ".join(decisions.split())  # the resource wraps its lines
+
+
+def test_the_housing_electronics_skill_places_the_socket_by_values_not_an_example_method():
+    skill = (skills.PACKAGE_DIR / "housing-electronics" / "SKILL.md").read_text(encoding="utf-8")
+    assert "socket_z()" not in skill
+    assert 'self.levels.bottom("pcb") + self.pcb.thickness + USB_C.socket_h / 2' in skill

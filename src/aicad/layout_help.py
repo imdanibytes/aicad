@@ -58,7 +58,8 @@ _LINES = (
     "",
     "Each part prints its own way up",
     "  print_direction = (0, 0, -1)  a class attribute, as process is: the part's own, else its nearest "
-    "ancestor's, else [fdm] print_direction; a part modelled in its print pose (bed face on z = 0) needs none, one "
+    "ancestor's, else [fdm] print_direction; an ancestor's is read in each child's own axes (not turned with it): "
+    "set it on the part that prints; a part modelled in its print pose (bed face on z = 0) needs none, one "
     "modelled as assembled that prints another way up (a lid modelled plate up, printed plate down) sets it",
     "  the print lints, max_overhang(), teardrops, the hole checks and export --each read it; aicad render FILE "
     "--part kit.lid --print draws the part in its print pose",

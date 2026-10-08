@@ -40,12 +40,17 @@ _LINES = (
     "0.25, slide 0.4mm, on the flat too), never smaller than the shaft; a pilot as printed, nothing added",
     "    a plain round hole (no seat, no flat) whose axis lies within 1deg of horizontal is cut as a teardrop: its "
     "sides at the profile's max_overhang, its point clipped 1.2·r above the centre; Holes(..., teardrop=False) keeps "
-    "it round; seats and D-bores never are",
+    "it round; seats never are",
+    "    a D (a D-bore, a panel D: PANEL_M8 in an upright wall) across such an axis turns its flat up the print and its "
+    "round part rises in the teardrop's sides to the flat, a short bridge: no potential-overhang, no allow() (a D "
+    "across any other axis, a knob's bore, keeps its flat on +v; teardrop=False keeps a plain D)",
     "  none, cnc, sls: the nominal sizes, nothing added (a drilled board's M3 holes: 3.4mm normal, 3.2mm close); a "
     "machined bore names its ISO 286 class (snug, slide: H7; press: give the interference on the drawing)",
     "  fdm / nominal: M3 3.6 / 3.4; M3_FLAT mouth 7.32 / 7.12, 1.86 deep; M3 counterbore 6.2 x 3.2 / 6.0 x 3.2; "
     "M3_HEATSET 4.2 x 6.7 / 4.0 x 6.7; D_SHAFT_6 snug 6.25, flat 4.75 / 6.0, flat 4.5",
-    "  depth: an insert's blind, everything else through; depth= is the whole hole's, seat included; faces wall, "
+    "  depth: an insert's blind, everything else through the material it starts in, stopping where it first comes "
+    "out (a panel hole in a box's front wall leaves the back wall whole; Holes(3.4*mm) still goes through every "
+    "wall); depth= is the whole hole's, seat included; faces wall, "
     "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
     "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
     "",

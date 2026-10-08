@@ -72,7 +72,8 @@ All typical, for a 0.4mm nozzle:
   is an overhang that steepens to flat at its very top. Up to about 5mm
   across, a round top prints fine; larger, give it a teardrop or a pointed
   top (45deg sides; a plain spec hole, `hole.clearance(M3)`, is a teardrop
-  already). Only a flat roof bridges. A peg or rod in the air overhangs.
+  already, and a panel D, `hole.panel(PANEL_M8)`, turns its flat up). Only a
+  flat roof bridges. A peg or rod in the air overhangs.
 - **Holes print undersize** (the plastic flows inward): a 3mm hole prints
   about 2.8mm. The hole vocabulary adds `[fits] hole` (0.2mm) on FDM;
   `clearance()` adds `[fits] clearance` (0.2–0.3mm is typical).

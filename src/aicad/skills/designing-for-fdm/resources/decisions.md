@@ -55,8 +55,11 @@ screw, an insert or a bearing are `fitting-parts`.
   (`Holes(hole.clearance(M4))`, `hole.pilot`, a round `hole.panel` such as `PANEL_M12`, a round
   `hole.bore`) whose axis lies across the print is cut as a teardrop
   already, its sides at `max_overhang`, its point clipped 1.2·r above the
-  centre (`aicad help holes`); draw one only for a hole no hardware sizes
-  (a cable's, the example's):
+  centre (`aicad help holes`). A D across the print (`hole.panel(PANEL_M8)`
+  in an upright wall, a D-bore) turns its flat up the print and rises in
+  the teardrop's sides to it: the flat is a short bridge the lint leaves
+  out, so it needs no `allow()`. Draw a teardrop only for a hole no
+  hardware sizes (a cable's, the example's):
 
       def teardrop(d):
           r = d / 2

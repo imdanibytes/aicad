@@ -105,6 +105,16 @@ def test_a_debug_build_is_keyed_apart(tmp_path, lints):
     assert lints == ["fins", "fins"]
 
 
+def test_another_checkout_of_aicad_is_keyed_apart(monkeypatch):
+    """A diagnostic's source may point into the aicad package, so a copy of
+    the same files elsewhere does not replay it."""
+    import aicad.cache as cache_module
+
+    here = BuildCache(None).verdict_key("root", Profile(), False)
+    monkeypatch.setattr(cache_module, "_PACKAGE", Path("/elsewhere/aicad"))
+    assert BuildCache(None).verdict_key("root", Profile(), False) != here
+
+
 @pytest.mark.parametrize("data", [b"", b"not json", b'{"format": 99}', b'{"format": 1, "linted": true}',
                                   b'{"format": 1, "linted": true, "diagnostics": [{"level": "nope"}], "checks": []}'])
 def test_an_entry_that_does_not_read_is_a_miss(data):

@@ -636,9 +636,12 @@ class BuildCache:
         """The key of a build's verdicts (`aicad.verdicts`): the root part's
         key, which covers every part, cut and source in its tree, with the
         whole profile (the lints read fields no part key holds: `min_wall`,
-        `max_overhang`, `build_volume`, ...), the versions and `debug` (an
-        error's `detail`)."""
-        material = ["verdicts", _VERDICT_FORMAT, root_key, _profile_dump(profile), _versions(), bool(debug)]
+        `max_overhang`, `build_volume`, ...), the versions, `debug` (an
+        error's `detail`) and where the aicad package is (a diagnostic's
+        source may point into it: two checkouts of the same files sharing a
+        project's cache must not replay each other's)."""
+        material = ["verdicts", _VERDICT_FORMAT, root_key, _profile_dump(profile), _versions(), bool(debug),
+                    str(_PACKAGE)]
         return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def unkeyable(self, part: Part, memo: dict | None = None) -> str | None:

@@ -503,6 +503,7 @@ With `hole_dx=45*mm` on the case only, the build stops with `port-mismatch`; wit
 - `bad-allow` (error): `allow()` called outside `build()`, or on a part other than the one being built, or `allow(..., on=x)` of an `x` that is not a feature, instance, face ref, port or direct child of this part, or `allow(code, on=x)` of a code whose diagnostics flag nothing narrower than their part (`exceeds-build-volume`, `fragile-reference`, `uncacheable-part`, `draft-reduces`: allow them whole) *(M2 decision, 2026-10-02, M2d Task 3)*
 - `bad-gear` (error): a `GearSpec`, `Mesh` or `Planetary` (`aicad.kits.mech`) refused at its line, naming the fix: a tooth count under 6 or not whole, a module of 0 or less, a pressure angle outside 14.5deg to 30deg, undercut at an explicit shift, pointed teeth, two gears that cannot mesh, tooth counts that cannot form a planetary set (with the nearest valid sets) *(G1)*
 - `bad-hole` (error): a hole spec (`aicad.hole`) misused, at its line: a seat that does not match the head (`seat="countersink"` needs a flat head, `"counterbore"` a socket head), `hole.tapped` on an FDM part, a negative `recess`, a pilot `kind` other than forming or machine, a bore fit other than press, snug or slide, or a `Holes(spec, depth=)` no deeper than its seat *(M6a)*
+- `bad-stack` (error): a `Stack` misused: an unknown layer, a negative thickness, a bad axis (L1)
 
 *Errors from checks* (a failed check carries the code):
 - `not-a-child` (error): a check helper (`no_interference`, `fits`) given something that is not a `Part`

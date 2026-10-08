@@ -10,6 +10,7 @@ The helpers only record intent (and validate units): measuring happens in
         yield screw_fits(M3_FLAT, 8 * mm, through=self.lid.screws, into=self.case.inserts)
         yield fits(self.pcb, inside=self.body, margin=1 * mm)
         yield gap(self.wheel.flange, self.rail.gauge, at_least=0.5 * mm, at_most=3 * mm)
+        yield levels.check("board", self.pcb)     # a child spans its Stack level (L1)
         yield check("screw reach", self.reach >= 4 * mm, measured=self.reach, expected=">= 4mm")
 
 Kits add their own declarations, made by their helpers and not exported from
@@ -159,6 +160,21 @@ class Gap(Declaration):
 
     def default_name(self) -> str:
         return f"gap({_face_name(self.a)}, {_face_name(self.b)})"
+
+
+@dataclass(frozen=True, eq=False)
+class StackCheck(Declaration):
+    """`levels.check(layer, part, tol)` (L1 spec §2; `aicad.core.stack.Stack.check`): the direct child `part` (or a
+    part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`, in the
+    checking part's frame (`kernel.measure._stack_check`)."""
+
+    stack: object = None
+    layer: str = ""
+    part: object = None
+    tol: Quantity | None = None
+
+    def default_name(self) -> str:
+        return f"stack({self.layer}, {short_name(self.part)})"
 
 
 @dataclass(frozen=True, eq=False)

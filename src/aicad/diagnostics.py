@@ -100,6 +100,8 @@ STOPPING = frozenset({
     # a hole spec misused (M6a, aicad.hole): a seat that does not match the head, hole.tapped on FDM, a negative
     # recess, an unknown pilot kind or bore fit, a depth= no deeper than the seat
     "bad-hole",
+    # a Stack misused (L1, aicad.core.stack): an unknown layer, a negative thickness, a bad axis
+    "bad-stack",
 })
 # Info diagnostics that advise and never stop the build, and that `allow()`
 # refuses: `unused-allow` (an allow that suppressed nothing in its scope

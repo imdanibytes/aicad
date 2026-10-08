@@ -95,6 +95,7 @@ from pathlib import Path, PurePath
 
 from aicad.core.graph import Node
 from aicad.core.part import Part, class_state
+from aicad.core.stack import Stack
 from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
@@ -342,8 +343,8 @@ class Unkeyable(_Uncacheable):
     """A value the key cannot hold: not plain data (see `plain_key`)."""
 
 
-_PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities, enums, catalog items, frozen " \
-               "dataclasses of these, and tuples, lists, dicts and sets of them"
+_PLAIN_KINDS = "None, bools, numbers, strings, bytes, paths, ranges, quantities, enums, stacks, catalog items, " \
+               "frozen dataclasses of these, and tuples, lists, dicts and sets of them"
 
 
 def plain_key(value, what: str) -> object:
@@ -360,7 +361,7 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     """`value` as JSON-ready key material, by value and type, if it is plain
     data: None, a bool, int, float, complex, str or bytes, a `Decimal`,
     `Fraction`, `range` or pathlib path (by its string), a `Quantity`, an
-    enum member, a frozen dataclass (catalog items are) of plain data, or a
+    enum member, a `Stack` (by value), a frozen dataclass (catalog items are) of plain data, or a
     tuple, list, dict, set or frozenset of plain data (exact types; sets and
     dict items in a canonical order). Anything else (a part or feature, a
     function, a module, a namespace, any other object) raises `Unkeyable`
@@ -404,6 +405,9 @@ def _plain_key(value, what: str, _stack: tuple = ()) -> object:
     if kind is dict:
         items = [[_plain_key(k, what, stack), _plain_key(v, what, stack)] for k, v in value.items()]
         return ["dict", sorted(items, key=lambda item: json.dumps(item[0], sort_keys=True))]
+    if kind is Stack:  # L1: a value of named lengths, keyed by value like a frozen dataclass
+        return ["stack", value.axis, _plain_key(value.start, what, stack),
+                [[name, _plain_key(value.thickness(name), what, stack)] for name in value.names]]
     if (dataclasses.is_dataclass(value) and not isinstance(value, type)
             and kind.__dataclass_params__.frozen):
         return ["dataclass", f"{kind.__module__}.{kind.__qualname__}",

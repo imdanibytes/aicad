@@ -35,6 +35,8 @@ read its body as modelled, along rays (`kernel.hole_checks`).
 `no_interference(allow=)` (M6a) passes an overlap up to the declared volume; `screw_fits` (`ScrewFits`) reads the
 screw stack from the placed holes (`kernel.hole_checks`).
 
+`StackCheck` (L1, `levels.check`) reads a child's span along a stack's axis in the checking part's frame.
+
 All lengths are in mm, all reported points in world coordinates."""
 import math
 import re
@@ -56,7 +58,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
-                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits)
+                          MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, StackCheck)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
@@ -159,8 +161,9 @@ def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: On
 def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | None = None) -> CheckResult:
     if isinstance(decl, Check):
         return _check(node, decl)
-    if isinstance(decl, (NoInterference, Fits, PartDistance)):
-        parts = (decl.a, decl.b) if isinstance(decl, (NoInterference, PartDistance)) else (decl.x, decl.inside)
+    if isinstance(decl, (NoInterference, Fits, PartDistance, StackCheck)):
+        parts = ((decl.a, decl.b) if isinstance(decl, (NoInterference, PartDistance)) else
+                 (decl.part,) if isinstance(decl, StackCheck) else (decl.x, decl.inside))
         placed = [_child(node, p, decl) for p in parts]
         if isinstance(decl, Fits) and decl.inside is node.part and isinstance(node.part, Assembly):
             raise ModelError("an Assembly has no body; name the part to fit inside", path=node.part.path,
@@ -180,6 +183,8 @@ def _run_one(node: Built, decl: Declaration, profile: Profile, narrow: list | No
             return _gap(node, decl)
         if isinstance(decl, PartDistance):
             return _part_distance(node, decl, *placed)
+        if isinstance(decl, StackCheck):
+            return _stack_check(node, decl, *placed)
         if isinstance(decl, HoleCheck):
             from aicad.kernel.hole_checks import measure_hole_check
 
@@ -281,6 +286,50 @@ def _shape(built: Built):
     if not solids:
         raise ModelError(f"{built.part.path} has no body to measure", path=built.part.path, code="needs-body")
     return built.shape
+
+
+def _in_frame_of(node: Built, shape):
+    """`shape` (placed, in the world) in `node`'s own frame: what its part's levels and offsets are in."""
+    return shape if node.placement is None else shape.Moved(TopLoc_Location(node.placement.Inverted()))
+
+
+def _mm_text(value: float) -> str:
+    return f"{round(value, 2) + 0.0:g}"
+
+
+def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
+    """Each unit of `placed` (a pattern's instances) spans its level along the stack's axis within `tol`, its
+    tight bounds read in the checking part's frame; a failure names both ends of the first unit off its level,
+    located at the middle of its failing end."""
+    i = "xyz".index(decl.stack.axis)
+    bottom, top = decl.stack[decl.layer]
+    want_lo, want_hi, tol = bottom.value, top.value, decl.tol.value
+    level = f"{_mm_text(want_lo)}..{_mm_text(want_hi)}mm"
+    spans = []
+    for unit in _units(placed):
+        b = _tight_bounds(_in_frame_of(node, _shape(unit)))
+        lo, hi = b[i], b[i + 3]
+        problems = []
+        if lo < want_lo - tol - _EPS:
+            problems.append(f"{_mm_text(want_lo - lo)}mm below its bottom")
+        elif lo > want_lo + tol + _EPS:
+            problems.append(f"{_mm_text(lo - want_lo)}mm above its bottom")
+        if hi > want_hi + tol + _EPS:
+            problems.append(f"{_mm_text(hi - want_hi)}mm proud of its top")
+        elif hi < want_hi - tol - _EPS:
+            problems.append(f"{_mm_text(want_hi - hi)}mm short of its top")
+        centre = [(b[k] + b[k + 3]) / 2 for k in range(3)]
+        if problems:
+            centre[i] = hi if problems[-1].endswith("top") else lo
+        name = unit.part.path.removeprefix(f"{node.part.path}.")
+        span = f"{name} spans {decl.stack.axis} {_mm_text(lo)}..{_mm_text(hi)}mm"
+        spans.append((span, problems, (lo * mm, hi * mm), node.to_world(tuple(centre))))
+    failing = next((s for s in spans if s[1]), None)
+    span, problems, measured, location = failing if failing is not None else spans[-1]
+    if failing is not None:
+        return _result(node, decl, FAIL, f"{span}, its level is {level}: {' and '.join(problems)}", measured,
+                       (bottom, top), location=location)
+    return _result(node, decl, PASS, f"{span}, its level", measured, (bottom, top), location=location)
 
 
 # --- min_wall / max_overhang ---------------------------------------------------------

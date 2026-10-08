@@ -1,6 +1,6 @@
 # M6a: Holes that know what they are for
 
-**Status:** approved 2026-10-07 (the user delegated every technical decision: "go ahead with M6a, you have good reasoning for that as the enxt"; "dont need to wait on me"). Every decision below rests on `docs/superpowers/research/2026-10-07-hole-features.md` (the survey, "the research") and `docs/superpowers/practice/m6a-probe/REPORT.md` (an agent building a hardware enclosure with today's aicad, "the probe").
+**Status:** done (2026-10-08, branch `m6a`; see "Outcome" at the end). Approved 2026-10-07 (the user delegated every technical decision: "go ahead with M6a, you have good reasoning for that as the enxt"; "dont need to wait on me"). Every decision below rests on `docs/superpowers/research/2026-10-07-hole-features.md` (the survey, "the research") and `docs/superpowers/practice/m6a-probe/REPORT.md` (an agent building a hardware enclosure with today's aicad, "the probe").
 
 **Roadmap:** slice M6a, Hole vocabulary (`docs/superpowers/roadmap-backcast-cnc-router.md`), plus the per-piece print export the probe found missing. Modelled threads stay out (after G2).
 
@@ -172,3 +172,63 @@ Its failure names the stock length that fits ("an M3x10 engages 6.1mm in the 6.7
 - **The teardrop is on by default for horizontal FDM bores.** Every printing library (NopSCADlib, BOSL2) builds it into the hole, and the probe agent hand-wrote one.
 - **Checks ride on the spec,** because the probe's hand sums (insert wall, screw length, panel thickness) were exactly the numbers the spec already knows.
 - **Only sourced values ship.** Anything unverified (ISO 7046, NEMA17 flats, M7 pot limits) is refused with how to give your own, not guessed.
+
+## Outcome
+
+Built in 9 planned tasks, one kernel fix and a final fix round, from `d552178` to the merge. The controller made some decisions while executing, overriding the plan on review findings (recorded in the plan's tasks and in `.superpowers/sdd/progress.md`):
+- **Failing holes are named** `path hole n at (u, v)`, 0-based.
+- **The smaller-insert alternative** is offered only when it would pass.
+- **`screw_fits`** refuses a head that doesn't match the hole's seat.
+- **`export --each`** shares a file only between congruent instances, and skips bought-in (`process = "none"`) parts when making parts are present.
+- **The `holes-available` hint** fires on FDM parts only, and names the call that prints the typed size first.
+- **Hole checks** read the frames recorded when the hole was cut (cache format 9).
+- **A spec hole with no `depth`** stops where it first comes out (the after-probe cut both walls of a box). The info note `hole-stops-at-wall` names the material further along the axis and the `depth=` that would reach it, and `hole-through-everything` says when the fallback cut through everything.
+- **On an FDM part, a horizontal D-bore or panel D** puts its flat up, as a clipped teardrop. The lint skips the flat as a bridge up to 10mm, and the info note `hole-flat-turned` says when the flat was turned.
+
+**Criteria:**
+1. Tables and resolutions: `tests/holes/test_spec.py` and `test_catalog.py` pin M3 normal 3.6/3.4, the M3_FLAT mouth 7.32/7.12, the M3 counterbore 6.2×3.2 / 6.0×3.2, M3_HEATSET 4.2×6.7, the forming pilot 2.4, and D_SHAFT_6 snug 6.25 with a 4.75 flat.
+2. Built geometry: `tests/holes/test_kernel.py` measures the bore and seat diameters, the 90° cone, the FDM teardrop clipped at 1.2·r, and the nominal circle on a `none` part.
+3. Checks on real models: `tests/holes/test_checks.py`, `test_screw_fits.py` and `test_interference.py` cover:
+   - a thin boss failing `insert wall`;
+   - a short screw failing `screw_fits`, naming a length that fits;
+   - an FDM press-fit knob passing `no_interference`.
+4. `export --each` on the first probe's own enclosure writes case 0..22.6, lid 0..6.0 (plate down), knob 0..15.0, jack 0..21.5 and pcb, every one with z min 0.
+5. **The after-probe** (`docs/superpowers/practice/m6a-probe-after/project/REPORT.md`) builds clean, with 15 checks passing, in about 30–35 calls.
+   - Every hole comes from a spec, with no hand-typed numbers.
+   - The countersink is right for ISO 10642: a 7.32mm mouth at 90°.
+   - No interference check was deleted; the press-fit knob passes.
+   - Every print file sits with z min 0.
+   - Of the first probe's nine stuck points, six are gone, two reduced and one remains (board layout by hand). Of the after-probe's 11, four were M6a's, and the final fixes address all four.
+
+**Changes to existing tests,** which the plan otherwise kept unchanged:
+- the catalog bolt list in `test_project.py`;
+- the role set in `test_prism_spike.py`;
+- the cache format pins (8 → 9) in `test_serialize.py` and `test_m2d_cut_cache.py`;
+- the `shaft_room` Tool in `test_m2d_examples.py`;
+- the catalog CLI line;
+- the `[fits]` key list;
+- `PLACEHOLDERS` in the example docs-calls test.
+
+**Carry-overs:**
+- **From the after-probe, outside holes:**
+  - layout and headroom are still worked out by hand (M7a / a layout helper);
+  - `aicad measure` refuses features and pattern instances (M2f);
+  - a chamfer failure doesn't name its edge (M2f);
+  - `Quantity ** int` is unsupported;
+  - a pot's missing direction and height should be a question to ask, with a PTV09 default (skills);
+  - a groove in the bed face is a short bridge (skills);
+  - there is no DC barrel-jack body or nut data, since `PanelPart` carries only the cutout.
+- **Left and recorded:**
+  - **Hole checks' ray limits:** a void opening more than half the circumference at one slice is read as a flare, and a chamfer barely wider than 0.05mm is unprobed.
+  - **`screw_fits`:** its suggested move holds only for small offsets, and it takes one call per pattern instance.
+  - **Inch screw names** show their length in mm.
+  - **A hole-pattern port** still resolves drilled faces on the finished body.
+  - **Patterns of assemblies** are not collapsed by `--each`.
+  - **The "alike" volume tolerance** is relative only.
+  - **`hole-stops-at-wall` (info)** also fires on a clearance hole through one wall of a shelled box, since the far wall lies on its axis.
+  - **One boolean per through spec hole** (P1), which adds up on large patterns.
+  - **4.8mm near M4:** the hint lists the loose fit first.
+  - **Old idioms pinned by tests:** the knob and machining examples still use `fit()` and hand-cut holes.
+  - **`PANEL_M8`'s thread:** the data is M8x0.5 (Pepperl+Fuchs), against M8x1 in this spec's §2.
+- **Later scope:** modelled threads (after G2), UNF/BSP/NPT/trapezoidal, ISO 7046 and pan heads, bridged counterbores, drawing callouts, calibration coupons.
+

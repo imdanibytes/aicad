@@ -1248,6 +1248,7 @@ Milestone 1 is built as five sub-milestones, each with its own plan. Each one pr
 | **M2e Spec cards** | `docs/superpowers/specs/2026-10-05-aicad-m2e-spec-cards-design.md`: cards of sourced values, helpers, measurable rules and convention Check items for common standards (VESA, NEMA WD 6, ISO 1222, Arca, cells and contacts, wood screws, timber, NEMA motors, Gridfinity); `follows()`, which binds a part's or assembly's features to a card so the build checks its rules; `aicad card`; measured on a new held-out set against a fresh baseline | the standards' numbers and conventions 1e found missing, checked on every build. **Done** (2026-10-06; "Milestone M2e: done", below) |
 | **M2f The findings' lints and skills** | `evals/findings/2026-10-05/FINDINGS.md`, "Suggested next round" items 1 and 2: the cross-task lints (load-unstated for carried parts, a load lying in its face, the load-across-layers false positive, edge breaks, wall thickness, never-failing checks) and the skill text (loads template, intake, options include the convention, mating parts as context, tool list, PETG snaps); to be designed | the checks and prompts that catch the convention misses cards cannot |
 | **G1 Gears I** | `docs/superpowers/specs/2026-10-07-aicad-g1-gears-design.md`: `Sketch.path(...).spline_through` in the core; `aicad.kits.mech`: `GearSpec`, `gear_sketch`/`ring_sketch`, `Mesh`, the `Planetary` solver, `SpurGear`/`RingGear`, the `meshes` and `turns` checks, `[fits] gear_backlash` | an agent designs a printed planetary gearbox that provably meshes and turns. **Done** (2026-10-07; "Milestone G1: done", below) |
+| **M6a Hole vocabulary** | `docs/superpowers/specs/2026-10-07-aicad-m6a-holes-design.md`: `aicad.hole` (`clearance`, `tapped`, `pilot`, `insert`, `bore`, `panel` → `HoleSpec`, resolved per process), flat heads, counterbores, shafts and panel parts in the catalog, `[fits] hole`, seats, D-bores and teardrops in `Holes`, the hole checks, `screw_fits`, `no_interference(allow=)`, `export --each`, `aicad help holes` | an agent sizes every hole from its hardware and intent, and prints each piece in its pose. **Done** (2026-10-08; "Milestone M6a: done", below) |
 
 **M2a success criteria:**
 - The enclosure builds as an `Assembly` with the board jointed by its hole pattern (§3.8): no centre post; `fits(pcb, inside=case, margin=2mm)` passes with all four standoff tops as supports; removing `turn=` gives `ambiguous-joint` listing `turn=0deg` and `turn=180deg`; changing the case's `hole_dx` alone gives `port-mismatch` naming both spacings.
@@ -1499,6 +1500,24 @@ A fresh agent given the first probe's brief built a 4.4:1 printed planetary gear
   - The project's process, not a part's own, sets the FDM checks and the backlash default.
   - Fields read at import are tracked per module, which causes conservative cache misses.
   - `_gear_hints` repeats `_card_hints`' skeleton.
+
+**Milestone M6a: done** (2026-10-08, branch `m6a`; spec `docs/superpowers/specs/2026-10-07-aicad-m6a-holes-design.md`, its "Outcome"). Holes now know what they are for. `aicad.hole` turns a fastener and an intent into a `HoleSpec`. The constructors are `clearance` (with a counterbore or countersink seat), `tapped`, `pilot`, `insert`, `bore` (D-shafts, bearings) and `panel`. `Holes` cuts each spec resolved for the part's process: on FDM it adds the `[fits] hole` allowance once, and makes teardrops and flat-up D's on horizontal axes; any other process gets nominal ISO sizes. The milestone also adds:
+- ISO 10642 flat heads, DIN 974-1 counterbores, insert walls, shafts and panel parts in the catalog;
+- automatic hole checks (insert wall, pilot wall, under seat, panel), each naming its fix;
+- `screw_fits` (coaxial, engagement, bottoming, a stock length that fits) and `no_interference(allow=)`;
+- `export --each`, which writes each printed piece in its print pose;
+- `aicad help holes`, the `holes-available` hint, and the skills, guide, README and `examples/enclosure` moved onto the vocabulary.
+
+A fresh agent given the first probe's enclosure brief used a spec for every hole. It got the ISO 10642 countersink right and kept its press-fit interference check, and its print files came out in print pose. Six of the first probe's nine stuck points are gone (`docs/superpowers/practice/m6a-probe-after/project/REPORT.md`).
+
+**Milestone M6a carry-overs:** see the spec's "Outcome". In short:
+- layout and headroom are still worked out by hand;
+- `aicad measure` refuses features and pattern instances;
+- a chamfer failure doesn't name its edge;
+- `Quantity ** int` is unsupported;
+- there is no DC jack body or nut data;
+- the hole-check ray limits and the `screw_fits` move hint are recorded;
+- modelled threads come after G2.
 
 **Removed in M3** (the first milestone after 1e; §3.7): `mate()`; a `Part` with child parts becomes the error `part-has-children`; the design guides (`aicad guide`, `aicad://guides`, the `aicad.guides` entry-point group) *(M2d Task 4)*; the tree port key `face` and `"guides"` (with the next schema version).
 

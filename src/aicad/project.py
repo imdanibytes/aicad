@@ -384,22 +384,26 @@ def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | byte
     if mode not in ("text", "bytes"):
         raise ProjectPathError(f"mode must be 'text' or 'bytes', got {mode!r}", path=str(path), source=source)
     root = _reading_root(caller.f_globals, caller_file)
-    full = (root / path).resolve()
+    given = root / path
+    full = given.resolve()
+    # a build's lints and checks running (`aicad.verdicts`): the path as given, so a re-read follows links as this one
+    reads = _verdict_reads.get()
     try:
         rel = full.relative_to(root).as_posix()
     except ValueError:
+        if reads is not None:
+            reads.append([str(root), str(given), None])
         raise ProjectPathError(f"is outside the project root {root}", path=str(path), source=source) from None
-    reads = _verdict_reads.get()  # a build's lints and checks running (`aicad.verdicts`)
     try:
         data = full.read_bytes()
     except OSError as err:
         if reads is not None:
-            reads.append([str(full), None])
+            reads.append([str(root), str(given), None])
         raise ProjectPathError(f"cannot read it ({err.strerror or type(err).__name__})", path=str(path),
                                source=source) from None
     digest = hashlib.sha256(data).hexdigest()
     if reads is not None:
-        reads.append([str(full), digest])
+        reads.append([str(root), str(given), digest])
     part = _recording.get()
     if part is not None:
         part._data_deps.append((rel, digest))

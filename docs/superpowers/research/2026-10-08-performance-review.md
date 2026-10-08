@@ -69,8 +69,8 @@ identity, so they are not stored; which scoped allows (`_build._scoped_allows`, 
 and that is fixed for one key. A value with no exact JSON form (a user `check()`'s `measured` that is not plain
 data, a `Quantity` or a `Bound`) leaves that build's verdicts unstored, computed as before. Like the body cache,
 it assumes a part's `checks()` is deterministic given what its key holds. Project files a check (or card rule)
-reads with `read_project_file` are read after the keys are made, so the entry lists each `[path, sha256]` and is a
-miss once one reads differently (verdict format 2, from the branch review); the key also holds the package's location.
+reads with `read_project_file` (a `build()` inside one included) are read after the keys are made, so the entry lists
+each path as read (links followed again on load) with its sha256 and is a miss once one reads differently (verdict format 2, from the branch review); the key also holds the package's location.
 
 ## The picture
 

@@ -4,6 +4,7 @@ reply as linting and checking again; a scoped `allow(code, on=x)` covers a
 cached diagnostic as it covered the fresh one; anything the key does not
 cover is linted afresh."""
 import json
+import os
 import textwrap
 from pathlib import Path
 
@@ -45,7 +46,7 @@ def lints(monkeypatch) -> list:
 
 
 def _project(root: Path, text: str) -> Path:
-    (root / "parts").mkdir()
+    (root / "parts").mkdir(parents=True)
     (root / "parts" / "fins.py").write_text(textwrap.dedent(text))
     (root / "project.toml").write_text("")
     return root
@@ -173,6 +174,78 @@ def test_a_project_file_a_check_could_not_read_is_read_again(tmp_path, lints):
     found = build_file("parts/fins.py", root=root, cache=cache)
     assert lints == ["fins", "fins"]
     assert _limited(missing) != _limited(found) == [("pass", 3 * mm)]
+
+
+def _link(link: Path, target: Path) -> None:
+    """`link` -> `target`, replacing it; skips the test where symlinks cannot be made."""
+    link.unlink(missing_ok=True)
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available here")
+
+
+def test_a_retargeted_link_a_check_reads_is_read_again(tmp_path, lints):
+    """The entry re-reads the path the check opened, through the link, as
+    `read_project_file` would, not the file it pointed to then."""
+    root, cache = _project(tmp_path, LIMIT), BuildCache(None)
+    (root / "a.txt").write_text("3")
+    (root / "b.txt").write_text("9")
+    _link(root / "limit.txt", root / "a.txt")
+    first = build_file("parts/fins.py", root=root, cache=cache)
+    _link(root / "limit.txt", root / "b.txt")
+    retargeted = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]
+    assert _limited(first) == [("pass", 3 * mm)] and _limited(retargeted) == [("fail", 9 * mm)]
+
+
+def test_a_link_out_of_the_root_then_into_it_is_read_again(tmp_path, lints):
+    """A read refused as outside the root is listed too: pointed inside, it
+    reads."""
+    root, cache = _project(tmp_path / "project", LIMIT), BuildCache(None)
+    (tmp_path / "outside.txt").write_text("1")
+    (root / "a.txt").write_text("3")
+    _link(root / "limit.txt", tmp_path / "outside.txt")
+    refused = build_file("parts/fins.py", root=root, cache=cache)
+    _link(root / "limit.txt", root / "a.txt")
+    inside = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]
+    assert _limited(refused) != _limited(inside) == [("pass", 3 * mm)]
+
+
+NESTED = """
+from aicad import Box, Part, build, check, mm, read_project_file
+
+
+class Inner(Part):
+    def build(self):
+        self.base = Box(10 * mm, 10 * mm, 5 * mm)
+
+    def checks(self):
+        limit = float(read_project_file("limit.txt"))
+        yield check("under the limit", limit < 5, measured=limit * mm)
+
+
+class Fins(Part):
+    def build(self):
+        self.base = Box(60 * mm, 20 * mm, 5 * mm)
+
+    def checks(self):
+        inner = build(Inner())
+        yield check("under the limit", all(c.status == "pass" for c in inner.checks), measured=inner.checks[0].measured)
+"""
+
+
+def test_a_project_file_a_build_inside_a_check_reads_is_read_again(tmp_path, lints):
+    """A `build()` inside a check keeps its own reads and hands them to the
+    build checking."""
+    root, cache = _project(tmp_path, NESTED), BuildCache(None)
+    (root / "limit.txt").write_text("3")
+    first = build_file("parts/fins.py:Fins", root=root, cache=cache)
+    (root / "limit.txt").write_text("9")
+    changed = build_file("parts/fins.py:Fins", root=root, cache=cache)
+    assert lints.count("fins") == 2
+    assert _limited(first) == [("pass", 3 * mm)] and _limited(changed) == [("fail", 9 * mm)]
 
 
 def test_a_format_1_entry_is_a_miss():

@@ -252,16 +252,19 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     key = _verdict_key(cache, built, stats, profile, debug)
     with span("build.verdicts"):
         stored = _stored_verdicts(cache, key)
+    outer = verdicts._reads.get()  # this build runs inside another's checks, whose verdicts depend on its reads too
     if stored is not None:
-        diagnostics, checks, linted = stored
+        diagnostics, checks, linted, reads = stored
     else:
-        reads: list = []
+        reads = []
         token = verdicts._reads.set(reads)
         try:
             diagnostics, checks, linted = _verdicts(part, built, profile, debug)
         finally:
             verdicts._reads.reset(token)
         _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
+    if outer is not None:
+        outer.extend(reads)
     # a port a `gap` check measures from is used, as a jointed one is
     gapped = {str(port) for c in checks for port in c.ports}
     diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]

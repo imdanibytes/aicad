@@ -14,10 +14,12 @@ ports and tags, compared by identity) is stored as which of the tree's
 scoped allows covered it (`_build._scoped_allows`, in tree order), the same
 on every build under one key; it loads as `Covered`.
 
-A check (or a card rule) may read project data with `read_project_file`
-after the keys were made, so no key holds it: the entry lists each such
-read, `[path, sha256]` (None for a file that could not be read), and loads
-only while every listed file still reads the same; any other is a miss.
+A check (or a card rule, or a `build()` inside one) may read project data
+with `read_project_file` after the keys were made, so no key holds it: the
+entry lists each such read, `[root, path, sha256]` (the path as given,
+before links are followed; None for a file outside the root or that could
+not be read), and loads only while every listed path still reads the same
+as `read_project_file` would read it; any other is a miss.
 
 Pure Python: never imports OCP or the kernel."""
 import hashlib
@@ -32,8 +34,9 @@ from aicad.diagnostics import Diagnostic
 FORMAT = 2  # 2: the project files the checks read
 
 # The project files read while a build lints and checks (`_build` sets a
-# list; `project.read_project_file` appends): `[resolved path, sha256]` of
-# each read, None for a file that could not be read.
+# list; `project.read_project_file` appends): `[root, path, sha256]` of each
+# read, the path joined to the root but not resolved, None for a file outside
+# the root or that could not be read.
 _reads: ContextVar[list[list[str | None]] | None] = ContextVar("verdict_reads", default=None)
 
 
@@ -98,22 +101,24 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
 
 
 def _unchanged(reads: list[list[str | None]]) -> bool:
-    """Whether every listed project file reads as it did (an unreadable one
-    as None)."""
-    for path, digest in reads:
+    """Whether every listed project file reads as it did, resolved now as
+    `read_project_file` resolves it (outside the root or unreadable: None)."""
+    for root, path, digest in reads:
+        full = Path(path).resolve()
         try:
-            now = hashlib.sha256(Path(path).read_bytes()).hexdigest()
-        except OSError:
+            full.relative_to(root)
+            now = hashlib.sha256(full.read_bytes()).hexdigest()
+        except (ValueError, OSError):
             now = None
         if now != digest:
             return False
     return True
 
 
-def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool] | None:
-    """`(diagnostics, checks, linted)` of an entry; None for one that does
-    not read (another format, or corrupt) or whose checks read a project
-    file that has changed since."""
+def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool, list] | None:
+    """`(diagnostics, checks, linted, reads)` of an entry; None for one that
+    does not read (another format, or corrupt) or whose checks read a
+    project file that has changed since."""
     try:
         entry = json.loads(data)
         if entry["format"] != FORMAT or not _unchanged(entry["reads"]):
@@ -122,6 +127,6 @@ def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool] | None
                        for d in entry["diagnostics"]]
         checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]))
                   for c in entry["checks"]]
-        return diagnostics, checks, bool(entry["linted"])
+        return diagnostics, checks, bool(entry["linted"]), entry["reads"]
     except Exception:  # builtin-ok: an entry that does not read is a miss
         return None

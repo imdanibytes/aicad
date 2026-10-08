@@ -317,14 +317,14 @@ def test_the_builder_status_is_kept_on_the_error():
 
 def test_the_text_form_shows_the_detail_indented_under_the_row_only_in_debug():
     plain = format_result(build(ThinPlateFillet()))
-    assert len(plain.splitlines()) == 2  # the row and the summary
+    assert len(plain.splitlines()) == 2  # the summary and the row
 
     lines = format_result(build(ThinPlateFillet(), debug=True)).splitlines()
-    assert "feature-failed" in lines[0]
-    assert lines[1].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
-    assert lines[2].startswith("    Traceback")
-    assert all(line.startswith("    ") for line in lines[1:-1])
-    assert lines[-1] == "FAILED — 1 error, 0 checks passed"
+    assert lines[0] == "FAILED — 1 error, 0 checks passed"
+    assert "feature-failed" in lines[1]
+    assert lines[2].startswith("    OCCT: BRepFilletAPI_MakeFillet: IsDone()=False")
+    assert lines[3].startswith("    Traceback")
+    assert all(line.startswith("    ") for line in lines[2:])
 
 
 PART_FILE = """

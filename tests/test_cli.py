@@ -128,7 +128,9 @@ def test_build_text_starts_with_a_short_part_tree(enclosure, capsys):
         "  enclosure.lid  thickness=2mm  1 port",
         "  enclosure.pcb  thickness=1.6mm  1 port",
     ]
-    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("ok — ")  # M2d: the skills block replaces the guides line
+    # M2d: the skills block replaces the guides line; L1: the counts line comes before the (deprecated) rows
+    [status] = [line for line in ends(lines, [*EVERY_BUILD, FDM]) if line.startswith(("ok — ", "FAILED — "))]
+    assert status.startswith("ok — ")
 
 
 def test_build_json_is_the_build_result(enclosure, capsys):
@@ -160,7 +162,9 @@ def test_an_unknown_override_is_a_build_error(enclosure, capsys):
     assert code == 1
     assert "did you mean enclosure.wall" in out
     lines = out.splitlines()
-    assert ends(lines, [*EVERY_BUILD, FDM])[-1].startswith("FAILED — 1 error")  # M2d: the skills block
+    # M2d: the skills block; L1: the counts line comes before the rows
+    [status] = [line for line in ends(lines, [*EVERY_BUILD, FDM]) if line.startswith(("ok — ", "FAILED — "))]
+    assert status.startswith("FAILED — 1 error")
 
 
 def test_a_failed_build_still_shows_the_partial_tree(mixed, capsys):

@@ -843,7 +843,7 @@ def test_77_the_wall_bracket_with_only_its_arms_load_still_lists_mounting_and_br
 def test_the_status_line_counts_info():
     from aicad.diagnostics import format_result
 
-    assert format_result(_rack(False)).splitlines()[-1].endswith(", 2 info")
+    assert format_result(_rack(False)).splitlines()[0].endswith(", 2 info")
 
 
 def test_79_84_87_the_lints_help_says_where_allow_goes_what_obstructs_and_which_processes():

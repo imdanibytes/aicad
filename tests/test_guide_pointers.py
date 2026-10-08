@@ -161,7 +161,9 @@ def test_a_build_matching_no_guide_prints_no_line(practice, capsys):
 def test_a_failed_build_lists_the_guides_of_its_partial_tree(practice, capsys):
     code, out = _run(capsys, "build", "parts/fails.py")
     assert code == 1
-    assert ends(out.rstrip("\n").split("\n"), SKILLS["parts/fails.py"])[-1].startswith("FAILED — ")
+    lines = ends(out.rstrip("\n").split("\n"), SKILLS["parts/fails.py"])
+    [status] = [line for line in lines if line.startswith(("ok — ", "FAILED — "))]  # L1: the counts line is first
+    assert status.startswith("FAILED — ")
     code, out = _run(capsys, "build", "parts/fails.py", "--json")
     reply = json.loads(out)
     assert reply["ok"] is False and reply["guides"] == ["aicad://guides/beta"]
@@ -260,7 +262,8 @@ def test_a_cli_build_succeeds_with_a_warning_per_bad_guide(practice, broken, cap
     code, out = _run(capsys, "build", "parts/picture_frame.py")
     lines = _ends(out.rstrip("\n").split("\n"), skills_lines(reply["skills"]))
     assert code == 0 and "guides:" not in out
-    assert lines[-1].startswith("ok — ") and "3 warnings" in lines[-1]
+    [status] = [line for line in lines if line.startswith(("ok — ", "FAILED — "))]  # L1: the counts line is first
+    assert status.startswith("ok — ") and "3 warnings" in status
     assert sum("bad-guide" in line for line in lines) == 3
     assert any(f"{broken / 'README.md'}  warning  bad-guide" in line for line in lines)
 

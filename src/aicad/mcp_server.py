@@ -14,7 +14,9 @@ Every reply is a `CallToolResult`:
 - **text**: the CLI's text form (`aicad.replies`), which is compact, with
   sources relative to the project root. When the build is not ok it starts
   with a one-line status (`build FAILED — 1 error, 0 checks passed`) and
-  ends with the build's text form. The `build` tool's text ends with the
+  ends with the build's text form, whose own first line is its counts line
+  (L1); passing checks are only counted unless `build` or `test` is given
+  `checks="all"`. The `build` tool's text ends with the
   skills block (`replies.skills_lines`: the skills the build points to and
   their Check items, M2d), then the cards block (`replies.cards_lines`:
   the cards it follows and their conventions as Check items, M2e), as
@@ -157,6 +159,8 @@ Overrides = Annotated[dict[str, str] | None, Field(
 Root = Annotated[str | None, Field(description="the project root (default: the nearest directory above the file "
                                                "holding project.toml)")]
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
+Checks = Annotated[Literal["failed", "all"], Field(
+    description="'all' also lists the passing checks (by default they are only counted)")]
 # the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
 VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
          *(f"along{s}{a}" for a in "xyz" for s in "+-"),
@@ -392,12 +396,13 @@ class AicadTools:
     # --- the tools ---------------------------------------------------------------------------------------
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
-                    debug: Debug = False) -> CallToolResult:
+                    debug: Debug = False, checks: Checks = "failed") -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it after every edit.
 
-        Returns the short part tree (a line per part: path, params with values, port count), then one row per
-        error, failed check, warning and info (`source  path  level  code  message`), then the status line
-        (`ok — 2 checks passed` or `FAILED — 1 error, ...`), and last the skills that apply to the design
+        Returns the short part tree (a line per part: path, params with values, port count), then the counts line
+        (`ok — 18 checks passed, 1 warning` or `FAILED — 1 error, ...`), then one row per error, failed check
+        (with what it measured and needs), warning and info (`source  path  level  code  message`; the passing
+        checks too with `checks="all"`), and last the skills that apply to the design
         (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
         Check items (`[ ] intake: ...`): read each skill and answer each item. Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
@@ -405,7 +410,7 @@ class AicadTools:
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
         each card's conventions to answer too, and `guides`, deprecated) plus the `build` counts. No images: use
         `render`."""
-        params = self._params(file, overrides, root, debug)
+        params = {**self._params(file, overrides, root, debug), "checks": checks == "all"}
         try:
             _validate("build", params)
         except WorkerError as err:
@@ -574,16 +579,17 @@ class AicadTools:
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
             determinism: Annotated[bool, Field(description="also check each part builds the same twice")] = False,
-            debug: Debug = False, root: Root = None) -> CallToolResult:
+            debug: Debug = False, root: Root = None, checks: Checks = "failed") -> CallToolResult:
         """Build every parts/*.py main part of a project, as CI does. `root` is the same as `dir` (either one).
 
-        Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, `skipped (no
-        part)` for a helper module), then the total. Structured: `{"root", "ok", "parts", "skipped"}`."""
+        Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, every file's
+        passing checks too with `checks="all"`, `skipped (no part)` for a helper module), then the total.
+        Structured: `{"root", "ok", "parts", "skipped"}`."""
         if dir is not None and root is not None and test_dir(dir) != test_dir(root):  # the same project
             return self._refused("give the project as dir or root, not both")
         params = {"dir": str(test_dir(root if root is not None else dir)), "debug": debug,
-                  "determinism": determinism}
-        return await self._plain("test", params, test_text)
+                  "determinism": determinism, "checks": checks == "all"}
+        return await self._plain("test", params, lambda out: test_text(out, checks=checks == "all"))
 
     async def compare(self, options: Annotated[list[CompareOption], Field(
             description="two or more options to compare, each {\"name\": a label or null (the file's stem), "

@@ -598,10 +598,9 @@ def error_text(error: dict, text: str | None = None) -> list[str]:
     return lines
 
 
-def test_text(out: dict) -> list[str]:
-    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a
-    failed one indented under it, `skipped (no part)` for a helper module),
-    in name order, then the total."""
+def test_text(out: dict, checks: bool = False) -> list[str]:
+    """A line per file (`parts/a.py  ok — 2 checks passed`, the rows of a failed one indented under it, every
+    file's rows with `checks`, `skipped (no part)` for a helper module), in name order, then the total."""
     root = out["root"]
     entries = [(e["target"], e) for e in out["parts"]] + [(t, None) for t in out["skipped"]]
     lines = []
@@ -609,14 +608,15 @@ def test_text(out: dict) -> list[str]:
         if entry is None:
             lines.append(f"{target}  skipped (no part)")
             continue
-        *rows, status = entry["text"].splitlines()
+        status, *rows = entry["text"].splitlines()  # L1: the counts line is the first
         counts = status.partition(" — ")[2]
         findings = entry.get("determinism")
         if findings is not None:
             counts += f", {_count(len(findings), 'determinism finding')}" if findings else ", deterministic"
         lines.append(f"{target}  {'ok' if entry['ok'] else 'FAILED'} — {counts}")
-        if not entry["ok"]:
+        if not entry["ok"] or checks:
             lines += [f"  {row}" for row in rows]
+        if not entry["ok"]:
             lines += [f"  {display_source(d['source'], root)}  {d['path']}  {d['level']}  {d['code']}  "
                       f"{d['message']}" for d in findings or []]
     parts, failed = len(out["parts"]), sum(not e["ok"] for e in out["parts"])
@@ -647,10 +647,10 @@ def build_summary(result: dict) -> dict:
 
 
 def build_status(build_text: str) -> str:
-    """`build FAILED — 1 error, 0 checks passed`: the status line (the last
+    """`build FAILED — 1 error, 0 checks passed`: the status line (the first
     line) of a build's text form, labelled."""
     lines = build_text.splitlines()
-    return f"build {lines[-1]}" if lines else "build FAILED"
+    return f"build {lines[0]}" if lines else "build FAILED"
 
 
 def guides_line(guides: list[str]) -> str | None:
@@ -662,7 +662,7 @@ def guides_line(guides: list[str]) -> str | None:
 
 def skills_lines(skills: list[dict]) -> list[str]:
     """The block that ends `build`'s text (the CLI's and MCP's), after the
-    status line, from a build reply's `"skills"`: a line naming the skills
+    text form's rows, from a build reply's `"skills"`: a line naming the skills
     and how to read one, then each skill's Check items under a line saying
     why it applies; `[]` when no skill matches.
 

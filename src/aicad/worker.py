@@ -214,7 +214,7 @@ class Worker:
         reply = {
             "id": request_id,
             "result": result.to_dict(),
-            "text": format_result(result, root=root),
+            "text": format_result(result, root=root, passed=bool(params.get("checks"))),  # only build has checks
             "cache": {
                 "dir": str(self.cache.dir) if self.cache.dir is not None else None,
                 "entries": self.cache.memory_entries,

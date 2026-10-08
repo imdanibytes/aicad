@@ -170,7 +170,7 @@ def test_a_timeout_kills_the_worker_and_the_next_request_succeeds(worker_project
             "the build timed out after 2s while running build() of sleepy; the worker was stopped and restarted. "
             "Look for a loop or a slow call there, or use a longer timeout."
         )
-        assert reply["text"].startswith("parts/sleepy.py:7  sleepy  error  kernel-timeout")
+        assert reply["text"].splitlines()[1].startswith("parts/sleepy.py:7  sleepy  error  kernel-timeout")
         client.timeout = 300
         again = client.build("parts/enclosure.py", root=str(enclosure))
         assert again["result"]["ok"], again["text"]
@@ -246,7 +246,7 @@ def test_an_occt_segfault_is_a_kernel_crash_naming_the_feature(worker_project, e
             "OpenCascade crashed while evaluating thin_shell_fillet.round (SIG); the worker was restarted. "
             "Try different dimensions for this feature."
         )
-        assert reply["text"].splitlines()[0].startswith("parts/crash.py:15  thin_shell_fillet.round  error")
+        assert reply["text"].splitlines()[1].startswith("parts/crash.py:15  thin_shell_fillet.round  error")
         again = client.build("parts/enclosure.py", root=str(enclosure))
         assert again["result"]["ok"], again["text"]
 

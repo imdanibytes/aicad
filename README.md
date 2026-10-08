@@ -50,11 +50,13 @@ Lengths are `mm`, `cm` and `inch` (`from aicad import inch`; `1.5 * inch` is 38.
 
 ```
 ok — 2 checks passed
+FAILED — 1 check passed, 1 failed, 2 warnings
 bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
 bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
-FAILED — 1 failed check, 1 check passed, 2 warnings
 ```
+
+The first line counts; each failure is spelled out under it, then the warnings. `--checks` lists the passing checks too.
 
 `aicad build bracket.py -o wall=0.5mm` gives the same diagnostics without editing the file, with the part tree's line first and, last, the skills that apply and their Check items (see [Skills](#skills)).
 
@@ -216,8 +218,8 @@ kit  0 ports
   kit.metal  0 ports
   kit.printed  0 ports
   kit.veneer  0 ports
-parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 ok — 0 checks passed, 1 warning
+parts/kit.py:6  kit.printed  warning  thin-wall  wall between kit.printed.sheet.top and kit.printed.sheet.bottom is 0.6mm thick (min 0.8mm; heuristic: opposite flat faces)
 skills: designing-an-object, designing-for-fdm, machining-parts (aicad skill NAME, aicad://skills/NAME)
 check designing-an-object (every build):
   [ ] intake: The part file's docstring records the purpose, what it holds or carries, how plain or fancy, and the known constraints (sizes, process, material, tools, fixings), each marked given or assumed.

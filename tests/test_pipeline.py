@@ -144,6 +144,7 @@ def test_the_text_form(result):
     width = max(len(fail_src), len(warn_src), len(enc_src), len(housing_src), len(enc_mate), len(housing_mate))
     mate_text = "mate() is deprecated: use joint(), which means the same (mate() is removed in M3)"
     assert format_result(result, root=HERE.parent) == "\n".join([
+        "FAILED — 4 checks passed, 1 failed, 4 warnings",
         f"{fail_src.ljust(width)}  enclosure               FAIL     pcb headroom        "
         "measured 8.4mm, expected >= 12mm",
         f"{warn_src.ljust(width)}  enclosure.housing.case  warning  potential-overhang  "
@@ -157,7 +158,6 @@ def test_the_text_form(result):
         "enclosure.housing is a Part with child parts and no body: declare it class Housing(Assembly) "
         "(a Part with child parts is an error from M3)",
         f"{housing_mate.ljust(width)}  enclosure.housing       warning  deprecated          {mate_text}",
-        "FAILED — 1 failed check, 4 checks passed, 4 warnings",
     ])
 
 

@@ -230,7 +230,7 @@ def test_an_action_on_a_failed_build_says_so_first(tools, enclosure):
     lines = text_of(result).splitlines()
     assert lines[0] == "build FAILED — 1 error, 0 checks passed"
     assert "part bad (Bad)  parts/bad.py:4  [incomplete]" in lines
-    assert "user-code-error" in lines[-2] and lines[-1] == "FAILED — 1 error, 0 checks passed"
+    assert "user-code-error" in lines[-1] and lines[-2] == "FAILED — 1 error, 0 checks passed"
 
 
 def test_a_failed_build_is_not_an_error(tools, enclosure):

@@ -437,10 +437,10 @@ def query_text(out: dict) -> list[str]:
 
 # How to declare a bolt or insert the catalog lacks (M2d Task 6): shown under any bolt or insert, and under no match.
 CUSTOM_HARDWARE = [
-    'your own: Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm, nut_h=1.6*mm, '
-    'clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose": 2.6*mm})',
+    'your own: Bolt(name="M8", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm, nut_h=6.8*mm, '
+    'clearances={"close": 8.4*mm, "normal": 9*mm, "loose": 10*mm})',
     '  (clearances optional for a catalog size: clearance() then uses the catalog bolt of the same d)',
-    'your own: Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)',
+    'your own: Insert(name="M5_HEATSET", bolt=M5, hole_d=6.4*mm, depth=9.5*mm)',
 ]
 # How to declare a battery contact the catalog lacks (M2e Task 8): shown under any contact.
 CUSTOM_CONTACT = [

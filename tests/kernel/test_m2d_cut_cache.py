@@ -96,13 +96,14 @@ def test_moving_the_whole_assembly_hits():
     assert bounds(side.body.shape)[0] == pytest.approx(40 - 50, abs=1e-6)  # the body moved with its assembly
 
 
-def test_the_cut_entry_is_format_9():
-    """Format 8 brought cut entries; format 9 (M6a frames fix) adds each entry's drilled frames: an entry is 9."""
-    assert serialize.FORMAT == 9
+def test_the_cut_entry_is_format_10():
+    """Format 8 brought cut entries; format 9 (M6a frames fix) added each entry's drilled frames; format 10 (L1 Task 4)
+    adds resolved part-frame points: an entry is 10."""
+    assert serialize.FORMAT == 10
     cache = BuildCache(None)
     build(Corner(), cache=cache)
     headers = [serialize._unpack(data)[0] for data in cache._memory.values()]
-    assert {h["format"] for h in headers} == {9}
+    assert {h["format"] for h in headers} == {10}
     assert len(headers) == 4  # the assembly, the board, the block and the cut
     # the cut entry: the board's body with its cut_by tags
     assert sum(1 for h in headers if any(t.get("r") == "cut_by" for _, tags in h["faces"] for t in tags)) == 1

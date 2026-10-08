@@ -27,9 +27,9 @@ class CatalogError(AicadError):
 class Bolt:
     """A machine screw: ISO 4762 socket-head cap screw dimensions, plus the
     ISO 4032 hex nut it takes. One the catalog lacks is your own:
-    `Bolt(name="M2", d=2*mm, head_d=3.8*mm, head_h=2*mm, nut_af=4*mm,
-    nut_h=1.6*mm, clearances={"close": 2.2*mm, "normal": 2.4*mm, "loose":
-    2.6*mm})`; `clearances` (its ISO 273 holes per fit) is optional when a
+    `Bolt(name="M8", d=8*mm, head_d=13*mm, head_h=8*mm, nut_af=13*mm,
+    nut_h=6.8*mm, clearances={"close": 8.4*mm, "normal": 9*mm, "loose":
+    10*mm})`; `clearances` (its ISO 273 holes per fit) is optional when a
     catalog bolt has the same `d`, whose holes `clearance()` then uses.
     `head` is `"socket"` (ISO 4762, every bolt before M6a) or `"flat"` (a countersunk head, ISO 10642's for the
     catalog's `M3_FLAT` to `M6_FLAT`), `head_angle` a flat head's cone (included), `pitch` its coarse thread pitch (a
@@ -94,7 +94,7 @@ class Bolt:
 class Insert:
     """A heat-set threaded insert: the hole it needs (diameter x depth) and
     the bolt it takes. One the catalog lacks is your own:
-    `Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2*mm, depth=4*mm)` (the
+    `Insert(name="M5_HEATSET", bolt=M5, hole_d=6.4*mm, depth=9.5*mm)` (the
     maker's recommended hole). `min_wall` is the least wall round its hole (the maker's; the `insert wall` check of
     `hole.insert`), `source` its datasheet."""
 

@@ -664,7 +664,7 @@ class _Unit:
         self.faces = []
         for face in faces_of(_divided(self.shape)):
             box = Bnd_Box()
-            BRepBndLib.Add_s(face, box)
+            BRepBndLib.Add_s(face, box, False)
             self.faces.append((face, box))
         self.solids = solids_of(self.shape)
         self.points = [BRep_Tool.Pnt_s(vertices_of(solid)[0]) for solid in self.solids]
@@ -692,37 +692,24 @@ class _Unit:
         return False
 
     def at(self, trsf: gp_Trsf | None):
-        """`(shape, [(face, box)], points, origin)` moved by `trsf` (None:
-        as placed); a box moved is the box of the moved box, so it still
-        holds its face."""
+        """`([(face, box)], points, origin)` moved by `trsf` (None: as
+        placed); a box moved is the box of the moved box, so it still holds
+        its face."""
         if trsf is None:
-            return self.shape, self.faces, self.points, self.origin
+            return self.faces, self.points, self.origin
         loc = TopLoc_Location(trsf)
-        return (self.shape.Moved(loc), [(f.Moved(loc), b.Transformed(trsf)) for f, b in self.faces],
+        return ([(f.Moved(loc), b.Transformed(trsf)) for f, b in self.faces],
                 [p.Transformed(trsf) for p in self.points], self.origin.Transformed(trsf))
 
     def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None):
         """`_solutions` of the two units, each moved (None: as placed),
-        measured between only the faces whose boxes lie within `_NEAR` of
-        the other side's (a planet against the few ring teeth beside it,
-        not all 42): exact whenever the distance found is at most `_NEAR`,
-        since every face left out is further than that. Else, or when no
-        face is that near, the whole solids. Either way, a unit wholly
-        inside the other (no faces touching, whatever their distance;
+        between only the faces near each other (`_nearest`: exact). A unit
+        wholly inside the other (no faces touching, whatever their distance;
         `BRepExtrema_DistShapeShape` reads the gap between their faces) is
         0."""
-        sx, fx, points_x, _ = self.at(mine)
-        sy, fy, points_y, _ = other.at(theirs)
-        around_x = _union(fx)
-        near_y = [(f, b) for f, b in fy if b.Distance(around_x) <= _NEAR]
-        around_y = _union(near_y)
-        near_x = [(f, b) for f, b in fx if near_y and b.Distance(around_y) <= _NEAR]
-        found = None
-        if near_x and near_y:
-            found = _solutions(_compound(f for f, _ in near_x), _compound(f for f, _ in near_y))
-            if found[0] > _NEAR:
-                found = None
-        value, pairs = found if found is not None else _solutions(sx, sy)
+        fx, points_x, _ = self.at(mine)
+        fy, points_y, _ = other.at(theirs)
+        value, pairs = _nearest(fx, fy)
         if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
         return value, pairs
@@ -767,6 +754,33 @@ def _union(boxed) -> Bnd_Box:
     for _, box in boxed:
         out.Add(box)
     return out
+
+
+def _nearest(xs: list, ys: list) -> tuple[float, list[tuple[tuple, tuple]]]:
+    """`_solutions` between the shapes of `xs` and `ys` (each `(shape, box)`,
+    the box holding its shape), measuring only those whose boxes lie within
+    a reach of the other side's: first `_NEAR` (a planet against the few ring
+    teeth beside it, not all 42). A box's distance is a lower bound on its
+    shape's, so a distance found within the reach is exact (every shape left
+    out is further); one found beyond it is measured again over the shapes
+    within it, which then hold every closer pair; a reach that holds none
+    doubles from the boxes' own distance. Never the whole solids (2.55s for a
+    planet 2mm off a ring's teeth, against 0.12s near them)."""
+    if not xs or not ys:
+        raise _KernelFailure("nothing to measure")
+    reach = _NEAR
+    while True:
+        around_x = _union(xs)
+        near_y = [(s, b) for s, b in ys if b.Distance(around_x) <= reach]
+        around_y = _union(near_y)
+        near_x = [(s, b) for s, b in xs if near_y and b.Distance(around_y) <= reach]
+        if near_x and near_y:
+            value, pairs = _solutions(_compound(s for s, _ in near_x), _compound(s for s, _ in near_y))
+            if value <= reach:
+                return value, pairs
+            reach = value
+        else:
+            reach = 2 * max(reach, around_x.Distance(_union(ys)))
 
 
 # `run_checks`' units: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused while cached

@@ -179,3 +179,35 @@ def test_a_distance_of_zero_must_part_under_its_slack():
     assert deep.status == "fail" and deep.code == "gear-mesh-gap"
     assert deep.message == ("gap0.a and gap0.b touch or overlap, beyond a 0.02mm shift along their line of centres; "
                             "expected 0mm ± 0.01mm: part them")
+
+
+class Bar(Assembly):
+    """A 100mm bar, and a block 8mm off its side: further than `_NEAR`."""
+
+    def build(self):
+        self.bar = Long().at(0 * mm, 0 * mm)
+        self.block = Block().at(0 * mm, 18 * mm)
+
+
+class Long(Part):
+    def build(self):
+        self.body = Box(100 * mm, 10 * mm, 10 * mm)
+
+
+def test_far_units_are_measured_on_their_nearest_faces_only(monkeypatch):
+    """Beyond `_NEAR` the filter widens to the distance found, never to the
+    whole solids: the bar's far pieces (its faces divided, `_divided`) are
+    left out, and the distance is still exact."""
+    from aicad.kernel import measure
+    from aicad.kernel.faces import faces_of, solids_of
+
+    result = build(Bar())
+    bar, block = (measure._Unit(result.built.children[name]) for name in ("bar", "block"))
+    sizes, solids, real = [], [], measure._solutions
+    monkeypatch.setattr(measure, "_solutions",
+                        lambda a, b: sizes.append(len(faces_of(a))) or solids.append(len(solids_of(a))) or real(a, b))
+    value, pairs = bar.distance(block)
+    assert value == pytest.approx(8.0, abs=1e-9)
+    assert sizes and max(sizes) < len(bar.faces)
+    assert not any(solids)  # the whole solids have 6 faces, fewer than the bar's divided pieces
+    assert all(abs(p[1] - 5.0) < 1e-6 and abs(q[1] - 13.0) < 1e-6 for p, q in pairs)

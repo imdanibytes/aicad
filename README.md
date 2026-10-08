@@ -471,7 +471,7 @@ __main_part__ = Plate
 | `Cylinder(r, h)` | `start`, `end`, `side` | `top` = `end`, `bottom` = `start` |
 | `Revolve(sketch, angle=360*deg, axis="v", offset=0*mm, cut=False)` | `start`, `end`, `side[key]` |  |
 | `Loft(sections, ruled=False, cut=False)` | `start`, `end`, `side[key]` |  |
-| `Holes(diameter, depth=None, at=None, *, teardrop=True)` | `wall`, `bottom`, `start`, `seat` |  |
+| `Holes(diameter, depth=None, at=None, *, teardrop=None)` | `wall`, `bottom`, `start`, `seat` |  |
 | `Fillet(r, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Chamfer(d, edges_of=None, edges_between=None)` | `faces`; `face[<face>, <face>]` from `between(a, b)` |  |
 | `Shell(openings, thickness)` | `rim`; `inner[<face>]` from `inner(ref)` |  |

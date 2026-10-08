@@ -148,14 +148,14 @@ class Holes(Feature):
     counterbore's floor and wall, a countersink's cone). On FDM, across an axis within 1deg of horizontal, a plain
     round bore is a teardrop, and a D turns its flat toward the print direction, its round part rising in a
     teardrop's sides to the flat; `teardrop=False` keeps them round and a D's flat on +v. A diameter hole is
-    unchanged: no allowance, no teardrop. A spec-made hole brings its own checks (`aicad help holes`). `r` is a
+    unchanged: no allowance, no teardrop (`teardrop=` on one is `bad-hole`). A spec-made hole brings its own checks (`aicad help holes`). `r` is a
     diameter hole's radius (mm) and None for a spec: its size depends on the part's process, so the kernel reads
     it resolved (`kernel.holes.cut_radius`)."""
 
     ROLES = ("wall", "bottom", "start", "seat")
 
     def __init__(self, diameter: "Quantity | HoleSpec", depth: Quantity | None = None,
-                 at: list[Offset] | None = None, *, teardrop: bool = True):
+                 at: list[Offset] | None = None, *, teardrop: bool | None = None):
         super().__init__()
         src = self._source
         from aicad.hole.spec import HoleError, HoleSpec, note_profile_reads  # aicad.hole imports the catalog
@@ -179,10 +179,14 @@ class Holes(Feature):
             self.spec = None
             self.r = positive(diameter, "Holes diameter", src) / 2
             self.depth = None if depth is None else positive(depth, "Holes depth", src)
-        if not isinstance(teardrop, bool):
+        if teardrop is not None and self.spec is None:
+            raise HoleError(f"teardrop= applies to a hole spec: Holes({value_text(diameter)}) is cut round, "
+                            f"whatever teardrop= says; drop it, or cut a spec (Holes(hole.clearance(M3)) is a "
+                            f"teardrop across a horizontal FDM axis)", source=src)
+        if teardrop is not None and not isinstance(teardrop, bool):
             raise ModelError(f"Holes teardrop= must be True or False, got {value_text(teardrop)}",
                              code="bad-feature-args", source=src)
-        self.teardrop = teardrop
+        self.teardrop = teardrop is not False  # a spec's teardrop is on unless turned off
         self.at = [_hole_offset(item, src) for item in (at or [(0 * mm, 0 * mm)])]
         # as given to .through() (1d's `face`, renamed so `holes.face(d)` is the selector, spec §3.4)
         self.target: Ref | list | None = None

@@ -378,3 +378,19 @@ def test_the_checks_read_the_outline_the_kernel_cuts():
                 far = max(far, math.hypot(q.X() - front.origin[0], q.Z() - front.origin[2]))
                 explorer.Next()
         assert outline.widest == pytest.approx(max(far, outline.r), abs=1e-6), spec
+
+
+@pytest.mark.parametrize("given", [True, False])
+def test_teardrop_on_a_diameter_hole_is_bad_hole(given):
+    """Minor 5: a diameter hole is cut round whatever teardrop= says, so saying it is refused, at the Holes line."""
+    from aicad.hole.spec import HoleError
+
+    with pytest.raises(HoleError) as err:
+        Holes(3.4 * mm, teardrop=given)
+    assert err.value.code == "bad-hole"
+    assert "teardrop= applies to a hole spec" in err.value.message and "Holes(3.4mm) is cut round" in err.value.message
+    assert err.value.source.startswith(__file__)
+
+
+def test_a_spec_holes_teardrop_defaults_on():
+    assert Holes(hole.clearance(M3)).teardrop is True and Holes(hole.clearance(M3), teardrop=False).teardrop is False

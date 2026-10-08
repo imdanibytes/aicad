@@ -43,6 +43,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder, BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
@@ -50,9 +51,11 @@ from OCP.Bnd import Bnd_Box
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
+from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfExtrusion
 from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_ShapeDivideArea
-from OCP.TopAbs import TopAbs_IN
+from OCP.TopAbs import TopAbs_IN, TopAbs_WIRE
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
@@ -64,8 +67,8 @@ from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
 from aicad.kernel.evaluate import Built
-from aicad.kernel.faces import (FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of,
-                                volume_props)
+from aicad.kernel.faces import (FaceKey, centroid, edges_of, faces_of, is_planar, plane_normal, solids_of,
+                                vertices_of, volume_props)
 from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
@@ -652,6 +655,121 @@ def _midpoint(pairs) -> tuple:
 
 
 _NEAR = 1.0  # mm: `_nearest` first measures only the faces whose boxes lie this close to the other side's
+_PARALLEL = 1 - 1e-12  # |cos| at least this: parallel to an axis
+_LEVEL = 1e-9  # mm: two heights along an axis this close are one
+
+
+@dataclass(frozen=True)
+class _Prism:
+    """A unit swept along an axis between two ends: its heights along the
+    axis (`low`, `high`, as placed), its top end's edges in short pieces,
+    each with its box, and one point on each loop of its top end's boundary
+    (`marks`) (`_prism`)."""
+
+    low: float
+    high: float
+    edges: tuple
+    marks: tuple
+
+
+def _height(p, axis) -> float:
+    return p.X() * axis[0] + p.Y() * axis[1] + p.Z() * axis[2]
+
+
+def _end_height(face, surface, axis) -> float | None:
+    """The height along `axis` of `face` (on `surface`, its adaptor) when it
+    is a plane square to `axis`, else None."""
+    if surface.GetType() != GeomAbs_Plane or abs(sum(n * a for n, a in zip(plane_normal(face), axis))) < _PARALLEL:
+        return None
+    return _height(surface.Plane().Location(), axis)
+
+
+def _prism(shape, axis, pieces) -> _Prism | None:
+    """`shape` as one prism along `axis`, or None: every face an end (a plane
+    square to `axis`) at one of two heights, or swept along it (a plane, a
+    cylinder or a surface of extrusion parallel to it), and every vertex at
+    one of those heights, so no side stops short of an end. Its sections
+    across `axis` are then all one, the top end's. Its edges are those of
+    the top end's pieces in `pieces` (`(face, box)`, `shape`'s faces
+    divided, `_divided`), so each edge's box is local (a ring gear's outer
+    circle, whole, has a box over every planet): the pieces' split edges lie
+    inside the end, and a point inside a section is further than its
+    boundary from anything outside it, so they change no distance between
+    sections apart, and reach it only at their ends, on the boundary: the
+    closest points are the boundary's."""
+    ends = []
+    for face in faces_of(shape):
+        surface = BRepAdaptor_Surface(face)
+        kind = surface.GetType()
+        if kind == GeomAbs_Plane:
+            h = _end_height(face, surface, axis)
+            if h is not None:
+                ends.append((face, h))
+                continue
+            if abs(sum(n * a for n, a in zip(plane_normal(face), axis))) > 1 - _PARALLEL:
+                return None
+        elif kind in (GeomAbs_Cylinder, GeomAbs_SurfaceOfExtrusion):
+            d = surface.Cylinder().Axis().Direction() if kind == GeomAbs_Cylinder else surface.Direction()
+            if abs(d.X() * axis[0] + d.Y() * axis[1] + d.Z() * axis[2]) < _PARALLEL:
+                return None
+        else:
+            return None
+    if not ends:
+        return None
+    low, high = min(h for _, h in ends), max(h for _, h in ends)
+    at_end = lambda h: min(abs(h - low), abs(h - high)) <= _LEVEL  # noqa: E731
+    if high - low <= _LEVEL or not all(at_end(h) for _, h in ends):
+        return None
+    if not all(min(abs(_height(BRep_Tool.Pnt_s(v), axis) - low), abs(_height(BRep_Tool.Pnt_s(v), axis) - high))
+               <= 1e-6 for v in vertices_of(shape)):
+        return None
+    marks = []
+    for face, h in ends:
+        if abs(h - high) <= _LEVEL:
+            explorer = TopExp_Explorer(face, TopAbs_WIRE)
+            while explorer.More():
+                marks.append(BRep_Tool.Pnt_s(vertices_of(explorer.Current())[0]))
+                explorer.Next()
+    tops = []
+    for face, _ in pieces:
+        h = _end_height(face, BRepAdaptor_Surface(face), axis)
+        if h is not None and abs(h - high) <= _LEVEL:
+            tops.append(face)
+    edges = []
+    for edge in edges_of(_compound(tops)) if tops else ():
+        box = Bnd_Box()
+        BRepBndLib.Add_s(edge, box, False)
+        edges.append((edge, box))
+    if not edges or not marks:
+        return None
+    return _Prism(low, high, tuple(edges), tuple(marks))
+
+
+def _planar_about(trsf: gp_Trsf | None, axis) -> bool:
+    """Whether `trsf` (None: no motion) keeps every point's height along
+    `axis`: it turns about an axis parallel to it, never over, and shifts
+    across it (a rigid sweep's motions do; a slack shift between origins at
+    different heights does not)."""
+    if trsf is None:
+        return True
+    d = gp_Vec(*axis).Transformed(trsf)
+    t = trsf.TranslationPart()
+    return (d.X() * axis[0] + d.Y() * axis[1] + d.Z() * axis[2] >= _PARALLEL
+            and abs(t.X() * axis[0] + t.Y() * axis[1] + t.Z() * axis[2]) <= _LEVEL)
+
+
+def _moved(items, trsf: gp_Trsf | None) -> list:
+    """`(shape, box)` items moved by `trsf` (None: as they are)."""
+    if trsf is None:
+        return list(items)
+    loc = TopLoc_Location(trsf)
+    return [(s.Moved(loc), b.Transformed(trsf)) for s, b in items]
+
+
+def _node_axis(node: Built) -> tuple:
+    """The checking part's own z axis in world: what its motions turn about."""
+    z = gp_Vec(0, 0, 1) if node.placement is None else gp_Vec(0, 0, 1).Transformed(node.placement)
+    return (z.X(), z.Y(), z.Z())
 
 
 class _Unit:
@@ -670,6 +788,7 @@ class _Unit:
         self.points = [BRep_Tool.Pnt_s(vertices_of(solid)[0]) for solid in self.solids]
         self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
         self._classifiers = None  # one per solid as placed, loaded on first use (`holds`)
+        self._prisms: dict = {}
 
     def holds(self, points, trsf: gp_Trsf | None = None) -> bool:
         """Whether any of `points` (world) lies inside one of the unit's
@@ -701,17 +820,62 @@ class _Unit:
         return ([(f.Moved(loc), b.Transformed(trsf)) for f, b in self.faces],
                 [p.Transformed(trsf) for p in self.points], self.origin.Transformed(trsf))
 
-    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None):
-        """`_solutions` of the two units, each moved (None: as placed),
-        between only the faces near each other (`_nearest`: exact). A unit
-        wholly inside the other (no faces touching, whatever their distance;
+    def prism(self, axis) -> _Prism | None:
+        """`_prism` of the unit as placed, along `axis`, made once per axis."""
+        key = tuple(round(c, 12) for c in axis)
+        if key not in self._prisms:
+            self._prisms[key] = _prism(self.shape, axis, self.faces)
+        return self._prisms[key]
+
+    def _across(self, other: "_Unit", mine, theirs, axis):
+        """`(distance, pairs, marks_x, marks_y)` of two prisms along `axis`
+        moved across it: `_nearest` between their top ends' edges brought
+        into one plane (their sections are the same at every height they
+        share), with the closest points put halfway up the heights they
+        share, and each prism's `marks` moved there and by its own motion.
+        Sections whose boundaries do not cross overlap only if a boundary
+        loop of one lies inside the other, so past the edges' distance one
+        inside test per loop at a shared height decides it (`distance`).
+        None when they are not such a pair: not both prisms, a motion that
+        changes heights, or no height in common (one above the other)."""
+        px, py = self.prism(axis), other.prism(axis)
+        if px is None or py is None or not (_planar_about(mine, axis) and _planar_about(theirs, axis)):
+            return None
+        low, high = max(px.low, py.low), min(px.high, py.high)
+        if high - low <= _EPS:
+            return None
+        lift = gp_Trsf()
+        lift.SetTranslation(gp_Vec(*(c * (px.high - py.high) for c in axis)))
+        value, pairs = _nearest(_moved(px.edges, mine),
+                                _moved(py.edges, lift if theirs is None else lift.Multiplied(theirs)))
+        middle = (low + high) / 2
+        drop = middle - px.high
+        pairs = [tuple(tuple(c + drop * a for c, a in zip(p, axis)) for p in pair) for pair in pairs]
+        marks = []
+        for prism, trsf in ((px, mine), (py, theirs)):
+            down = gp_Vec(*(c * (middle - prism.high) for c in axis))
+            moved = [m.Translated(down) for m in prism.marks]
+            marks.append(moved if trsf is None else [m.Transformed(trsf) for m in moved])
+        return value, pairs, marks[0], marks[1]
+
+    def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None, axis=None):
+        """`_solutions` of the two units, each moved (None: as placed): with
+        `axis`, a prism pair moved across it on its ends' edges (`_across`:
+        a gear's teeth, about 15 times faster), else between the faces near
+        each other (`_nearest`); both exact. A unit wholly inside the other
+        (no faces touching, whatever their distance;
         `BRepExtrema_DistShapeShape` reads the gap between their faces) is
-        0."""
-        fx, points_x, _ = self.at(mine)
-        fy, points_y, _ = other.at(theirs)
-        whole = tuple(unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
-                      for unit, trsf in ((self, mine), (other, theirs)))
-        value, pairs = _nearest(fx, fy, whole)
+        0: one of its points (a vertex per solid; across, a point per loop of
+        its section, halfway up the shared heights) lies inside the other."""
+        found = None if axis is None else self._across(other, mine, theirs, axis)
+        if found is None:
+            fx, points_x, _ = self.at(mine)
+            fy, points_y, _ = other.at(theirs)
+            whole = tuple(unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+                          for unit, trsf in ((self, mine), (other, theirs)))
+            value, pairs = _nearest(fx, fy, whole)
+        else:
+            value, pairs, points_x, points_y = found
         if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
         return value, pairs
@@ -815,12 +979,13 @@ def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> Check
     tell a touch from a misphased tooth."""
     want, tol = decl.expected.value, decl.tol.value
     off, worst, units = [], None, {}
+    axis = _node_axis(node)
     for x, y in _pairs(a, b):
         ux, uy = _unit(units, x), _unit(units, y)
-        value, pairs = ux.distance(uy)
+        value, pairs = ux.distance(uy, axis=axis)
         value = 0.0 if value <= _EPS else value
         where = _midpoint(pairs)
-        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS):
+        if value == 0.0 and not _parted_by_slack(ux, uy, None, None, decl.slack.value, _EPS, axis):
             off.append(f"{x.part.path} and {y.part.path} touch or overlap, beyond a {decl.slack} shift along "
                        f"their line of centres")
         elif abs(value - want) > tol + _EPS:
@@ -864,7 +1029,7 @@ def _motion_trsf(node: Built, motion) -> gp_Trsf:
 
 
 def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | None, slack: float,
-                     clear: float) -> bool:
+                     clear: float, axis=None) -> bool:
     """Whether shifting `uy` by `slack` (mm), either way along the line from
     `ux`'s origin to its own (each moved by its motion; None: as placed),
     moves it more than `clear` from `ux`. False with no slack, or when the
@@ -876,7 +1041,7 @@ def _parted_by_slack(ux: _Unit, uy: _Unit, tx: gp_Trsf | None, ty: gp_Trsf | Non
     for sign in (1, -1):
         shift = gp_Trsf()
         shift.SetTranslation(line.Multiplied(sign * slack))
-        if ux.distance(uy, tx, shift if ty is None else shift.Multiplied(ty))[0] > clear:
+        if ux.distance(uy, tx, shift if ty is None else shift.Multiplied(ty), axis)[0] > clear:
             return True
     return False
 
@@ -892,6 +1057,7 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
                          source=decl.source)
     groups = [(_child(node, a, decl), _child(node, b, decl)) for a, b in decl.pairs]
     units: dict[int, _Unit] = {}
+    axis = _node_axis(node)
     out = []
     for label, motions in decl.steps:
         moves = {}
@@ -904,10 +1070,10 @@ def sweep_samples(node: Built, decl: RigidSweep) -> list[Sample]:
             for x, y in _pairs(a, b):
                 ux, uy = _unit(units, x), _unit(units, y)
                 tx, ty = moves.get(x.part.name), moves.get(y.part.name)
-                value, pairs = ux.distance(uy, tx, ty)
+                value, pairs = ux.distance(uy, tx, ty, axis)
                 value = 0.0 if value <= _EPS else value
                 slack = value <= decl.clear.value and _parted_by_slack(ux, uy, tx, ty, decl.slack.value,
-                                                                       decl.clear.value)
+                                                                       decl.clear.value, axis)
                 out.append(Sample(label, x.part.path, y.part.path, value, _midpoint(pairs), slack))
     return out
 

@@ -5,9 +5,11 @@ own plane, whatever places that part."""
 import math
 
 import pytest
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 
 from aicad import Assembly, Box, Extrude, Length, Part, Sketch, build, deg, mm
 from aicad.checks import PartDistance, RigidSweep
+from aicad.kernel import measure
 from aicad.kernel.measure import sweep_samples
 
 
@@ -259,3 +261,135 @@ def test_the_whole_solids_are_measured_when_the_faces_within_the_reach_are_most_
     calls.clear()
     assert plate.distance(block)[0] == pytest.approx(5.0, abs=1e-9)
     assert calls[-1][0].IsSame(plate.shape) and calls[-1][1].IsSame(block.shape)
+
+
+Z = (0.0, 0.0, 1.0)
+
+
+def test_prisms_are_measured_across_their_axis(monkeypatch):
+    """Blocks are prisms along z: every sample of the sweep is read on their
+    ends' edges, and equals what their faces read."""
+    result = build(Pair())
+    node = result.built
+    across = []
+    real = measure._Unit._across
+    monkeypatch.setattr(measure._Unit, "_across", lambda *a: across.append(1) or real(*a))
+    got = [s.distance for s in sweep_samples(node, _sweep(node.part))]
+    assert got == pytest.approx([20.0, 10.0, 0.0, math.hypot(20, 20)], abs=1e-9)
+    assert len(across) >= 4
+    a, b = (measure._Unit(node.children[n]) for n in ("a", "b"))
+    assert a.distance(b, axis=Z)[0] == pytest.approx(a.distance(b)[0], abs=1e-9)
+
+
+class Stepped(Part):
+    """A slab with a post: ends at three heights, so not one prism."""
+
+    def build(self):
+        self.slab = Box(40 * mm, 40 * mm, 2 * mm)
+        self.post = Box(4 * mm, 4 * mm, 20 * mm).on(self.slab.top)
+
+
+class Over(Assembly):
+    def build(self):
+        self.stand = Stepped().at(0 * mm, 0 * mm)
+        self.block = Block().at(15 * mm, 0 * mm, 3 * mm)  # 1mm above the slab, 8mm from the post
+
+
+def test_a_part_that_is_not_one_prism_is_measured_on_its_faces():
+    result = build(Over())
+    stand, block = (measure._Unit(result.built.children[n]) for n in ("stand", "block"))
+    assert stand.prism(Z) is None and block.prism(Z) is not None
+    assert stand.distance(block, axis=Z)[0] == pytest.approx(1.0, abs=1e-9)
+
+
+class Stack(Assembly):
+    def build(self):
+        self.low = Block().at(0 * mm, 0 * mm)
+        self.high = Block().at(0 * mm, 0 * mm, 15 * mm)  # 5mm above: no height in common
+
+
+def test_prisms_one_above_the_other_are_measured_on_their_faces():
+    result = build(Stack())
+    low, high = (measure._Unit(result.built.children[n]) for n in ("low", "high"))
+    assert low._across(high, None, None, Z) is None
+    assert low.distance(high, axis=Z)[0] == pytest.approx(5.0, abs=1e-9)
+
+
+def test_only_motions_across_the_axis_keep_heights():
+    turn = gp_Trsf()
+    turn.SetRotation(gp_Ax1(gp_Pnt(5, 5, 0), gp_Dir(0, 0, 1)), 0.7)
+    tilt = gp_Trsf()
+    tilt.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(1, 0, 0)), 0.1)
+    lift, slide = gp_Trsf(), gp_Trsf()
+    lift.SetTranslation(gp_Vec(0, 0, 1))
+    slide.SetTranslation(gp_Vec(3, -2, 0))
+    assert measure._planar_about(None, Z) and measure._planar_about(turn, Z) and measure._planar_about(slide, Z)
+    assert not measure._planar_about(tilt, Z) and not measure._planar_about(lift, Z)
+
+
+class Pin(Part):
+    tall: Length = 10 * mm
+
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, self.tall)
+
+
+class Plate(Part):
+    hole: Length = 0 * mm
+
+    def build(self):
+        self.body = Box(20 * mm, 20 * mm, 10 * mm)
+        if self.hole.value > 0:
+            self.bore = Extrude(Sketch.rect(self.hole, self.hole).on(self.body.top), 10 * mm, cut=True)
+
+
+class Pinned(Assembly):
+    """A 4mm square pin in a 20mm square plate, 8mm from its sides: the pin's section lies inside the plate's."""
+
+    tall: Length = 10 * mm
+    at_z: Length = 0 * mm
+    hole: Length = 0 * mm
+
+    def build(self):
+        self.plate = Plate(hole=self.hole).at(0 * mm, 0 * mm)
+        self.pin = Pin(tall=self.tall).at(0 * mm, 0 * mm, self.at_z)
+
+    def checks(self):
+        yield RigidSweep(steps=(("as built", ()),), pairs=((self.plate, self.pin),), code="gear-interference",
+                         fix="part them", name="sweep")
+
+
+@pytest.mark.parametrize("tall, at_z", [(10, 0), (30, -10)], ids=["flush", "through"])
+def test_a_prism_inside_anothers_section_overlaps_it(tall, at_z):
+    """The pin's edges are 8mm from the plate's, but it is sunk in the plate, its ends flush with the plate's or
+    poking out of both: no vertex of either lies inside the other. One point of each boundary loop, halfway up the
+    heights they share, does."""
+    result = build(Pinned(tall=tall * mm, at_z=at_z * mm))
+    plate, pin = (measure._Unit(result.built.children[n]) for n in ("plate", "pin"))
+    assert plate.prism(Z) is not None and pin.prism(Z) is not None
+    assert plate.distance(pin)[0] == 0.0 and plate.distance(pin, axis=Z)[0] == 0.0
+    [sweep] = result.checks
+    assert sweep.status == "fail" and sweep.measured.value == 0.0
+
+
+def test_a_prism_in_a_hole_of_another_reads_its_clearance():
+    """A 4mm pin in a 6mm square hole through the plate: the pin lies in the plate's section's hole, not in it."""
+    result = build(Pinned(hole=6 * mm))
+    plate, pin = (measure._Unit(result.built.children[n]) for n in ("plate", "pin"))
+    assert plate.prism(Z) is not None and pin.prism(Z) is not None
+    assert plate.distance(pin, axis=Z)[0] == pytest.approx(1.0, abs=1e-9)
+    [sweep] = result.checks
+    assert sweep.status == "pass" and sweep.measured.value == pytest.approx(1.0, abs=1e-9)
+
+
+def test_a_prisms_end_is_measured_in_local_pieces():
+    """The bar's top end is divided into pieces (`_divided`), whose edges, the split ones inside the end among them,
+    are measured: no edge's box spans the bar, and the distance and closest points are the faces' (an edge inside
+    the end is further than the end's boundary from anything outside it, but at its ends, which lie on it)."""
+    result = build(Bar())
+    bar, block = (measure._Unit(result.built.children[n]) for n in ("bar", "block"))
+    edges = bar.prism(Z).edges
+    assert len(edges) > 4 and all(b.CornerMax().X() - b.CornerMin().X() < 50 for _, b in edges)
+    value, pairs = bar.distance(block, axis=Z)
+    assert value == pytest.approx(bar.distance(block)[0], abs=1e-9) == pytest.approx(8.0, abs=1e-9)
+    assert all(abs(p[1] - 5.0) < 1e-6 and abs(q[1] - 13.0) < 1e-6 and abs(p[2] - 5.0) < 1e-6 for p, q in pairs)

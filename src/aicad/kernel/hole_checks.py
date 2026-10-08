@@ -65,7 +65,8 @@ class HoleAxis:
 
 
 def hole_axes(owner: Built, holes) -> list[HoleAxis]:
-    """Each hole of `holes` on `owner`'s body as modelled, instance by instance, each in `at` order."""
+    """Each hole of `holes` where the cut drilled it on `owner`'s body as modelled (`drilled_frames`: the face's
+    frame recorded at the cut, never re-read from the finished body), instance by instance, each in `at` order."""
     out = []
     for i, frame in enumerate(drilled_frames(owner, holes)):
         for number, (u, v) in enumerate(holes.at):

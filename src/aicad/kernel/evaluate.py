@@ -80,7 +80,9 @@ class Built:
     part's own frame (`placement` maps them to the world), so `bbox()` of a
     feature measures what it contributed (M2c Task 1 fix rounds 1 and 2). `placed_by`
     holds, by child name, how this part placed each placed child (the §4.3
-    placement record, `placement_of`)."""
+    placement record, `placement_of`). `drilled` holds, by `(holes, index)`,
+    the frame each `Holes` was drilled on when it was cut, in the part's own
+    frame (`LocalBody.drilled`, `drilled_frames`)."""
 
     part: Part
     body: TaggedShape | None
@@ -100,6 +102,8 @@ class Built:
     own_key: str | None = None
     # an assembly's evaluated meetings, by `Meeting`, each in its `a`'s own frame (`kernel.boolean.MeetingResult`)
     meetings: dict = field(default_factory=dict)
+    # each Holes' drilled face frames as cut, in the part's own frame (`LocalBody.drilled`; M6a frames fix)
+    drilled: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if self.local_body is None:
@@ -232,6 +236,7 @@ class Built:
             self.own,
             self.own_key,
             self.meetings,
+            self.drilled,
         )
 
     def placement_of(self, child_name: str) -> dict:
@@ -1016,12 +1021,14 @@ def _apply_draft(feature: Draft, body: TaggedShape | None, datums: dict, roles: 
 
 
 def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = None,
-           roles: dict | None = None, notes: list | None = None) -> TaggedShape:
+           roles: dict | None = None, notes: list | None = None, drilled: dict | None = None) -> TaggedShape:
     """`body` after `feature`. A pattern (spec §3.5, §5.2) applies each
     instance as its own application, its faces tagged with its `index`
     (`_apply_extrude`). A `Holes` pattern drills every instance's holes in
     one cut, so overlapping holes of different instances merge as a single
-    face's do."""
+    face's do. The frame each `Holes` instance is drilled on goes in
+    `drilled` by `(feature, index)` (`LocalBody.drilled`): what its checks
+    read, never the face as the cut leaves it."""
     datums = {} if datums is None else datums
     roles = {} if roles is None else roles
     if isinstance(feature, Extrude):
@@ -1032,6 +1039,8 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         return _apply_loft(feature, body, datums, roles)
     if isinstance(feature, Holes):
         frames = [_flat_frame_on(body, face, feature, roles) for face in feature.faces]
+        if drilled is not None:
+            drilled.update(((feature, i if feature.pattern else None), f) for i, f in enumerate(frames))
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process
             from aicad.kernel.holes import spec_holes
 
@@ -1343,7 +1352,7 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
 
     if local is None:
         raise ModelError(f"{owner.part.path} has no body", path=path, code="needs-body", source=source)
-    frames = _drilled(owner, holes, port, source)
+    frames = _drilled(owner, holes)
     first = frames[0][1]
     n = first.n
     levels: dict[float, tuple] = {}
@@ -1365,21 +1374,24 @@ def _pattern_frame(built: Built, port: Port) -> PortFrame:
 
 
 def drilled_frames(owner: Built, holes: Holes) -> list[Frame]:
-    """The frame of each face `holes` is drilled through (`holes.faces`, in order: a pattern's instance i is the
-    i-th), on its part's body as modelled (`local_body`), as the hole-pattern ports read them (M6a: the hole
-    checks and `screw_fits`)."""
-    return [frame for _, frame in _drilled(owner, holes, holes, holes._source)]
+    """The frame each instance of `holes` was drilled on (`holes.faces`, in order: a pattern's instance i is the
+    i-th), in its part's own frame, as the cut found it (`Built.drilled`, recorded by `_apply`): each hole's centre
+    is `frame.point(u, v)`, its axis -n. Never the face as the finished body has it: a derived face (a pocket's
+    side) has no nominal frame and anchors at its centroid, which the holes themselves move (M6a frames fix). The
+    hole checks, `screw_fits` and the hole-pattern ports read it. A `Holes` its part never cut (a hand-built
+    `Built`) is `not-measurable`."""
+    keys = [(holes, i) for i in range(len(holes.faces))] if holes.pattern else [(holes, None)]
+    missing = [key for key in keys if key not in owner.drilled]
+    if missing:
+        raise ModelError(f"{holes.path} was not drilled in {owner.part.path}'s build", path=holes.path,
+                         code="not-measurable", source=holes._source)
+    return [owner.drilled[key] for key in keys]
 
 
-def _drilled(owner: Built, holes: Holes, consumer, source: str | None) -> list[tuple[Ref, Frame]]:
-    """`(ref, frame)` of each face `holes` is drilled through, on `owner`'s body as modelled; an error (a curved
-    face) is reported on `consumer` at `source` (a port's, or the holes' own)."""
-    local = owner.local_body
-    out = []
-    for face in holes.faces:
-        ref = owner.selected(face)
-        out.append((ref, _flat_frame(local, resolve(local.table, ref.tag), ref, consumer, source)))
-    return out
+def _drilled(owner: Built, holes: Holes) -> list[tuple[Ref, Frame]]:
+    """`(ref, frame)` of each face `holes` is drilled through: the ref as `owner` selects it, the frame as the cut
+    drilled it (`drilled_frames`)."""
+    return list(zip((owner.selected(face) for face in holes.faces), drilled_frames(owner, holes)))
 
 
 def _layout_frame(owner: Built, ref: Ref, frame: Frame) -> Frame:
@@ -1530,6 +1542,7 @@ def _own_body(part: Part) -> LocalBody:
     roles: dict = {}
     notes: list = []
     tools: dict = {}
+    drilled: dict = {}
     hook = on_feature.get()
     token = tool_boxes.set(tools)
     try:
@@ -1543,7 +1556,7 @@ def _own_body(part: Part) -> LocalBody:
                     frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
-                    body = _apply(feature, body, datums, roles, notes)
+                    body = _apply(feature, body, datums, roles, notes, drilled)
                     if body is not None:
                         body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
                     record_roles(roles, body, feature)
@@ -1553,7 +1566,7 @@ def _own_body(part: Part) -> LocalBody:
         tool_boxes.reset(token)
     ported = {id(port.ref.node) for port in part.ports.values()
               if port.via is None and port.kind == "face" and getattr(port.ref, "node", None) is not None}
-    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported))
+    return LocalBody(body, datums, roles, tuple(notes), _shared_tool_solids(body, tools, ported), drilled)
 
 
 def _shared_tool_solids(body: TaggedShape | None, tools: dict, ported: set = frozenset()) -> dict:
@@ -1612,7 +1625,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
     if not hit:
         local = _own_body(part)
         if local.body is not None:
-            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools)
+            local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
+                              local.drilled)
         if key is not None:
             cache.store(part, key, local)
     return local, key
@@ -1643,7 +1657,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         _memo = {} if _memo is None else _memo
         local, key = _cached_body(part, cache, stats, _memo)
     built = Built(part, local.body, datums=dict(local.datums), roles=dict(local.roles), notes=tuple(local.notes),
-                  tools=dict(local.tools), key=key)
+                  tools=dict(local.tools), key=key, drilled=dict(local.drilled))
     for name, child in part.children.items():
         built.children[name] = evaluate(child) if cache is None else evaluate(child, cache, stats=stats, _memo=_memo)
     for kind, what in _placement_order(part):

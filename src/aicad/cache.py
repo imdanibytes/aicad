@@ -699,11 +699,11 @@ class BuildCache:
         self.put(key, data)
 
     def store(self, part: Part, key: str, local: LocalBody) -> None:
-        """Cache `part`'s local body, datum frames, selector roles, notes and tool boxes; one that
+        """Cache `part`'s local body, datum frames, selector roles, notes, tool boxes and drilled frames; one that
         cannot be serialized is skipped."""
         try:
             data = dump_tagged(local.body, graph_paths(part)[0], local.datums, local.roles, local.notes,
-                               local.tools)
+                               local.tools, local.drilled)
         except Exception:
             return
         self.put(key, data)

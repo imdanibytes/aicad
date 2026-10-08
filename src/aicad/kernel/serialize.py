@@ -8,7 +8,7 @@ damaged entry is refused before OCCT ever reads it (a bad read can crash
 OCCT, not just raise) and a tampered header (a moved frame) never loads.
 The header is
 
-    {"format": 8,
+    {"format": 9,
      "body": true (false: a part with no body of its own, and no BRep bytes),
      "faces": [[face_index, [tag_json, ...]], ...],
      "frames": [[tag_json, [origin, u, v, n]], ...],
@@ -18,7 +18,8 @@ The header is
      "roles": [[tag_json, [x, y, z] | "curved" | "several normals"], ...],
      "notes": [[feature_path, code, message], ...],
      "tools": [[feature_path, index, [xmin, ymin, zmin, xmax, ymax, zmax]] (+ [solid]), ...],
-     "tool_breps": [length, ...]}
+     "tool_breps": [length, ...],
+     "drilled": [[holes_path, index, origin, u, v, n], ...]}
 
 - `face_index` is the 1-based index of the face in
   `TopExp.MapShapes(shape, FACE)`; the order is the same on the written and
@@ -53,6 +54,11 @@ The header is
   another feature's tool keeps its solid (`evaluate._shared_tool_solids`); a
   box-shaped tool has none, so an entry of only box tools stores no BRep
   beyond the body's.
+- `drilled` holds `LocalBody.drilled`: the frame of the face each `Holes`
+  instance was drilled on, as it was when the holes were cut, `index` null
+  for a `Holes` that is no pattern, so a hit's hole checks, `screw_fits`
+  and hole-pattern ports read the holes where they were drilled (format 9,
+  M6a frames fix).
 - Frames are plain floats, and only those of tags still on some face are
   kept (`prune_frames`), which drops those of consumed faces (a shell's openings).
 
@@ -92,10 +98,11 @@ from aicad.kernel.tagged import LocalBody, TaggedShape, ToolBox
 from aicad.refs.tags import Tag, TagTable, display_role
 
 MAGIC = b"AICB"
-FORMAT = 8  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
+FORMAT = 9  # 3: adds "history"; 4: adds a tag's "key" and "index"; 5: adds "notes" (M2b Task 6);
 # 6: adds "tools" (M2c Task 1 fix round 1; one row per tool box, so one per hole: fix round 2);
 # 7: adds "tool_breps", the solids of tools that are not their own box (harden 3);
-# 8: an entry may be a cut result (M2d Task 1): a target's cut body, keyed by `aicad.cache.cut_key`
+# 8: an entry may be a cut result (M2d Task 1): a target's cut body, keyed by `aicad.cache.cut_key`;
+# 9: adds "drilled", the frame each Holes was drilled on when it was cut (M6a frames fix)
 _DIGEST = 32
 _LENGTH = struct.Struct(">I")
 
@@ -312,9 +319,10 @@ def dump_tagged(
     roles: dict | None = None,
     notes: tuple = (),
     tools: dict | None = None,
+    drilled: dict | None = None,
 ) -> bytes:
     """`ts`, the part's `datums` frames, its selector `roles`, its `notes`
-    and its features' `tools` boxes as bytes
+    and its features' `tools` boxes and `drilled` frames as bytes
     (see the module docstring); `None` (a part with no body of its own) is
     stored too.
     Raises `cache-mismatch` if a tag's feature or a datum has no path, or
@@ -324,7 +332,8 @@ def dump_tagged(
         return _pack({"format": FORMAT, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
                       "datums": _datums_json(datums, path_of), "roles": _roles_json(roles, path_of),
                       "notes": _notes_json(notes, path_of), "tools": tool_rows,
-                      "tool_breps": [len(b) for b in tool_breps]}, b"".join(tool_breps))
+                      "tool_breps": [len(b) for b in tool_breps], "drilled": _drilled_json(drilled, path_of)},
+                     b"".join(tool_breps))
     faces = _face_map(ts.shape)
     entries = []
     for key, tags in ts.table.faces.items():
@@ -356,6 +365,7 @@ def dump_tagged(
         "notes": _notes_json(notes, path_of),
         "tools": tool_rows,
         "tool_breps": [len(b) for b in tool_breps],
+        "drilled": _drilled_json(drilled, path_of),
     }
     return _pack(header, brep + b"".join(tool_breps))
 
@@ -397,6 +407,26 @@ def _floats(values, n: int) -> tuple[float, ...]:
         raise SerializeError(f"expected numbers, got {values!r}") from err
 
 
+def _drilled_json(drilled, path_of) -> list:
+    """`LocalBody.drilled` as rows `[holes path, index, origin, u, v, n]`, sorted."""
+    rows = [[path_of(holes), index, *_frame_json(f)] for (holes, index), f in (drilled or {}).items()]
+    return sorted(rows, key=lambda r: (r[0], -1 if r[1] is None else r[1]))
+
+
+def _load_drilled(rows, node_of) -> dict:
+    if not isinstance(rows, list):
+        raise SerializeError(f"malformed drilled: {rows!r}")
+    drilled = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6:
+            raise SerializeError(f"malformed drilled frame: {row!r}")
+        path, index, *frame = row
+        if index is not None and type(index) is not int:
+            raise SerializeError(f"not a pattern index: {index!r}")
+        drilled[(node_of(path), index)] = Frame(*(_floats(x, 3) for x in frame))
+    return drilled
+
+
 def _load_datums(rows, node_of) -> dict:
     if not isinstance(rows, list):
         raise SerializeError(f"malformed datums: {rows!r}")
@@ -420,7 +450,7 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
     raises `cache-mismatch` for an unknown path). Raises `cache-corrupt` for
     bytes that are not a readable entry."""
     header, brep = _unpack(data)
-    for name in ("datums", "roles", "notes", "tools", "tool_breps"):
+    for name in ("datums", "roles", "notes", "tools", "tool_breps", "drilled"):
         if name not in header:
             raise SerializeError(f"header lacks '{name}'")
     lengths = header["tool_breps"]
@@ -441,11 +471,12 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         raise SerializeError(f"malformed roles: {err}") from err
     notes = _load_notes(header["notes"], node_of)
     tools = _load_tools(header["tools"], node_of, solids)
+    drilled = _load_drilled(header["drilled"], node_of)
     body = header.get("body")
     if body is False:
         if brep or header.get("faces"):
             raise SerializeError("an entry without a body has BRep bytes or faces")
-        return LocalBody(None, datums, roles, notes, tools)
+        return LocalBody(None, datums, roles, notes, tools, drilled)
     if body is not True or not brep:
         raise SerializeError("an entry with a body lacks its BRep bytes")
     try:
@@ -476,7 +507,8 @@ def load_local(data: bytes, node_of: Callable[[str], Hashable]) -> LocalBody:
         raise SerializeError(f"malformed header: {err}") from err
     if len(faces) != face_map.Extent():
         raise SerializeError("the header lists a face twice")
-    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles, notes, tools)
+    return LocalBody(TaggedShape(shape, TagTable(faces, last_change, history), frames), datums, roles, notes, tools,
+                     drilled)
 
 
 def load_tagged(data: bytes, node_of: Callable[[str], Hashable]) -> TaggedShape | None:

@@ -364,7 +364,7 @@ class Holder(Part):
         self.pocket = Extrude(inside.on(self.body.end), self.height - self.floor, cut=True)
         back = self.pocket.side["+v"]  # the back wall's inner face
         self.screws = Holes(hole.clearance(M4_FLAT, seat="countersink"),
-                            at=[(-20 * mm, 0 * mm), (20 * mm, 0 * mm)]).through(back)
+                            at=[(-20 * mm, 25 * mm), (20 * mm, 25 * mm)]).through(back)
         self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.start)  # against the first layer's flare
 
     def checks(self):

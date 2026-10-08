@@ -225,7 +225,7 @@ def _child(node: Built, part: "Part | PartPattern", decl: Declaration) -> Built:
     `part` is the pattern and whose children are its instances (`_units`)."""
     owner = node.part
     if part is owner:
-        return Built(owner, node.body, local_body=node.local_body, placement=node.placement)
+        return Built(owner, node.body, local_body=node.local_body, placement=node.placement, drilled=node.drilled)
     if isinstance(part, PartPattern):
         if part.owner is not owner or any(node.children.get(i.name) is None for i in part.instances):
             raise EncapsulationError(

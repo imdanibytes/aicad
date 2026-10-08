@@ -67,7 +67,7 @@ def test_format_is_magic_digest_header_length_json_header_and_brep():
     assert data[len(MAGIC):start] == hashlib.sha256(data[start:]).digest()
     (length,) = struct.unpack(">I", data[start:start + 4])
     header = json.loads(data[start + 4:start + 4 + length])
-    assert header["format"] == 8
+    assert header["format"] == 9
     assert {"faces", "frames", "last_change", "history"} <= set(header)
     # tags are paths relative to the part, never pickled objects
     [first_tag] = [tags for _, tags in header["faces"] if tags][0][:1]
@@ -325,7 +325,7 @@ def test_integer_keys_stay_integers():
 def test_an_entry_of_format_3_is_a_miss():
     from aicad.kernel import serialize
 
-    assert serialize.FORMAT == 8
+    assert serialize.FORMAT == 9
     old = _pack({"format": 3, "body": False, "faces": [], "frames": [], "last_change": [], "history": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 3"):
         load_tagged(old, lambda path: path)
@@ -353,6 +353,30 @@ def test_an_entry_of_format_6_is_a_miss():
                  "datums": [], "roles": [], "notes": [], "tools": []}, b"")
     with pytest.raises(SerializeError, match="unknown entry format 6"):
         load_tagged(old, lambda path: path)
+
+
+def test_an_entry_of_format_8_is_a_miss():
+    """Format 9 (M6a frames fix) adds the frame each Holes was drilled on."""
+    old = _pack({"format": 8, "body": False, "faces": [], "frames": [], "last_change": [], "history": [],
+                 "datums": [], "roles": [], "notes": [], "tools": [], "tool_breps": []}, b"")
+    with pytest.raises(SerializeError, match="unknown entry format 8"):
+        load_tagged(old, lambda path: path)
+
+
+def test_the_drilled_frames_round_trip():
+    """Format 9: `LocalBody.drilled`, by (holes, index), one row each, sorted, with or without a body."""
+    from aicad.kernel.frames import WORLD, Frame
+    from aicad.kernel.ops import extrude
+    from aicad.kernel.serialize import load_local
+    from aicad.kernel.sketch import sketch_face
+
+    drilled = {("screws", None): Frame((0, 21, 56), (1, 0, 0), (0, 0, 1), (0, -1, 0)),
+               ("bolts", 1): WORLD, ("bolts", 0): Frame((1, 2, 3), (0, 1, 0), (0, 0, 1), (1, 0, 0))}
+    tri = extrude("tri", sketch_face("polygon", {"points": [(0, 0), (10, 0), (0, 10)]}, WORLD), 5)
+    for body in (None, tri):
+        data = dump_tagged(body, str, drilled=drilled)
+        assert [row[:2] for row in _unpack(data)[0]["drilled"]] == [["bolts", 0], ["bolts", 1], ["screws", None]]
+        assert load_local(data, lambda path: path).drilled == drilled
 
 
 def test_a_tool_that_is_not_its_box_keeps_its_solid():

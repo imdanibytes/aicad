@@ -14,7 +14,7 @@ guide" is the M2c fdm-enclosures guide.
 | thread-forming pilot | 0.8·d (M3 2.4mm), as printed | EJOT DELTA PT: https://www.ejot.de/medias/sys_master/Industry_Flyer/Industry_Flyer/h11/hc7/9331662782494/EJOT-DELTA-PT-Flyer-08.23-en.pdf |
 | machine-screw pilot | the tap drill + 0.1mm (M3 2.6mm), typical | https://forum.bambulab.com/t/how-to-design-screw-holes-for-3d-printing/217352 |
 | pilot boss wall | at least 0.5·d round the pilot (a boss about 2·d) | EJOT (above) |
-| boss round a heat-set insert | about 2mm of wall: an M3 insert (4.5 to 5mm across) takes an 8 to 9mm boss, an M2.5 one about 7 to 7.5mm, typical | the guide; research §6 (Digi-Key) |
+| boss round a heat-set insert | at least the insert's min_wall round its printed hole (the insert wall check): an M3's 4.2mm hole takes an 8mm boss (1.9mm), an M2.5's 3.7mm about 7 to 7.5mm, typical | the guide; research §6 (Digi-Key) |
 | an insert's least wall (hole.insert's insert wall check) | M3 1.6mm, M4 2.1mm (M2.5 takes M3's, conservatively) | Ruthex: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten |
 | insert hole depth | the insert's length plus about 1mm, typical | the guide |
 | floor under an insert's hole | at least a wall's thickness, typical | the guide |

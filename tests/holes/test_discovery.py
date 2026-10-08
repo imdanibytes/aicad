@@ -169,7 +169,7 @@ class Case(Part):
 
 class Lid(Part):
     def build(self):
-        self.plate = Box(32 * mm, 32 * mm, 3 * mm)
+        self.plate = Box(32 * mm, 32 * mm, 3.2 * mm)
         self.screws = Holes(hole.clearance(M3_FLAT, seat="countersink"), at=corners).through(self.plate.top)
 
 
@@ -245,7 +245,7 @@ def test_every_snippet_is_in_the_text_and_in_the_worked_case():
 @pytest.fixture(scope="module")
 def worked(tmp_path_factory):
     root = tmp_path_factory.mktemp("worked")
-    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n')
+    (root / "project.toml").write_text('[project]\nprocess = "fdm"\n\n[fdm]\nmin_wall = "1.2mm"\n')
     (root / "parts").mkdir()
     (root / "parts" / "case.py").write_text(WORKED)
     return root, build_file("parts/case.py", root=root)
@@ -259,7 +259,7 @@ def test_the_worked_case_builds_with_every_check_passing(worked):
             "no_interference(pin, hub)"} <= names, names
     assert all(c.passed for c in result.checks), [c.message for c in result.checks if not c.passed]
     [fits] = [c for c in result.checks if c.name == "screw_fits(M3x8)"]
-    assert fits.message.startswith("M3x8 engages 5.2mm in the 6.7mm insert hole")
+    assert fits.message.startswith("M3x8 engages 5.0mm in the 6.7mm insert hole")
     assert not hints(result)
     assert not [d for d in result.diagnostics if d.level == "warning"], [d.message for d in result.diagnostics]
 

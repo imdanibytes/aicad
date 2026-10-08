@@ -13,8 +13,8 @@ are in the fitting-parts skill.
 | board to inner walls | 0.5mm, typical | research §6 |
 | standoff height | 3 to 5mm, more for parts underneath, typical | research §6 |
 | standoffs on the board's pattern | within 0.2mm of its holes, typical | research §6 checklist |
-| boss round an M3 insert | 8 to 9mm, about 2mm of wall, typical | the guide |
-| boss round an M2.5 insert | about 7 to 7.5mm, about 2mm of wall round a 3.5mm hole, typical | the guide (the same 2mm wall); the catalog's M2_5_HEATSET |
+| boss round an M3 insert | 8mm: 1.9mm round the 4.2mm printed hole, over the insert's 1.6mm min_wall (the insert wall check), typical | the guide; Ruthex: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten |
+| boss round an M2.5 insert | about 7 to 7.5mm: the same 1.6mm min_wall round its 3.7mm printed hole (3.5mm + [fits] hole), typical | the catalog's M2_5_HEATSET (M3's wall, conservatively) |
 | a counterbored Plug's pointed roof | half the overmold's width above its top (USB_C: 6.5mm), typical | the Plug's geometry (`aicad.kits.electronics`) |
 | insert hole | the insert's length plus 1mm, blind over a wall-thick floor, typical | the guide |
 | socket face to the outside | within about 1mm (`USB_C.max_recess`), or a `min_wall` web (1.2mm) where the wall is thinned, typical | research §6 ("flush with, or just short of"); the guide |

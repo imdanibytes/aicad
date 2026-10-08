@@ -160,7 +160,8 @@ material = "petg"
 min_wall = "1.2mm"
 build_volume = ["220mm", "220mm", "250mm"]
 
-[fits]                 # allowances: clearance() adds clearance; fit(d, "press") adds press
+[fits]                 # allowances: hole to a printed hole spec; clearance() adds clearance; fit(d, "press") press
+hole = "0.2mm"
 clearance = "0.3mm"
 press = "-0.1mm"
 
@@ -246,7 +247,7 @@ check machining-parts (process cnc):
   [ ] inside-corners: Every vertical inside corner of a pocket, slot or step is rounded, about 1.3 times the cutter's radius and at least a third of the cavity's depth (typical), in a check(); where a square part must seat, dog-bone reliefs instead, or the mating part's corners stated as at least as round. Not applicable to a turned part.
   [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical, each in a check(). Not applicable to a turned part with no pocket or deep hole.
   [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
-  [ ] holes: Holes are standard drill sizes (ISO 273 clearances from clearance(), the tap drills in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
+  [ ] holes: Holes are standard drill sizes (ISO 273 clearances from hole.clearance(), tap drills from hole.tapped(), as in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
   [ ] heads: A screw head that must sit flush or below is hole.clearance(screw, seat="counterbore") (DIN 974-1: M3 6, M4 8, M5 10, M6 11mm, from the standard) or seat="countersink" with a flat head (ISO 10642, 90deg), with about 3mm or more of material left under it.
   [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
   [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), every one (a turned part's rim, its raised face's edge, its bore's mouths), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
@@ -279,16 +280,16 @@ The built-in materials are `pla`, `petg`, `abs`, `nylon` (SLS/MJF PA12, 1.01g/cm
 A shape is a **sketch** placed on a face or a datum, then an operation on it:
 
 - **Sketches**: `Sketch.rect`, `circle`, `slot`, `polygon`, `d_shape`, and `Sketch.path()` for any outline of lines and arcs (`.line_to`, `.arc_to(p, radius=)`, `.arc_to(p, through=)`, `.arc_to(p, center=)`, `.fillet`, `.close()`, `.mirror("v")`). A segment's `key=` names the face it becomes (`side["round"]`). `Sketch.rect` (and `Box`) has square corners: a rounded rectangle is a path with `.fillet(r)` at each corner and `.close(fillet=r)` at the start (`rounded()` below).
-- **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(d, depth=None, at=[(u, v)]).through(face)`, `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
+- **Operations**: `Extrude(sketch, depth)` (`cut=True` cuts, `taper=` tapers), `Revolve(sketch)` about the sketch's v, so a half-section drawn on `Datum.axial("+z")` turns about the z axis (the knob), `Loft` between sections, `Split` a body at a datum, `Draft` faces, `Shell` to hollow, `Holes(spec, depth=None, at=[(u, v)]).through(face)` (a hole spec, `hole.clearance(M3)` and the rest below; a bare diameter `Holes(3.4*mm)` cuts exactly that, nothing added), `Fillet` and `Chamfer` on `edges_of=face` or `edges_between=(a, b)`. `Box` and `Cylinder` are `Extrude` shorthands: a `Box` has the aliases `top`, `bottom`, `front`, `back`, `left`, `right`; a `Cylinder` has `top` and `bottom` (its round face is `side`).
 - **Datums**: `Datum.offset`, `Datum.offsets` (named levels), `Datum.frame` (a plane anywhere, any way round) and `Datum.axial` (the plane through an axis).
 - **Patterns**: `.at_each(poses)` on a sketch, a feature or a part, with `grid(nu, nv, pitch_u, pitch_v)` and `polar(n, radius)`; `pattern[i]` is one instance. A pose is `(u, v)`, `(u, v, n)` (n along the frame's normal) or `Pose(u, v, n, turn)`, so a part can be placed in 3D: `Peg().at_each([(0*mm, 0*mm, 0*mm), (20*mm, 0*mm, 30*mm)])`.
 - **Assemblies**: `.at()`, `.on()` and `joint(anchor, moving, offset=, turn=, flip=)` place children; `gap(a, b, at_least=, at_most=)`, `no_interference`, `fits` check them.
-- **Sizes from the catalog and the project**: `clearance(M3)`, `insert_hole(M3_HEATSET)`, and `fit(24*mm, "press")` or `fit(BEARING_608, "press")`, a bore with the project's `[fits]` allowance. The catalog has M2.5 to M6 bolts, the #6-32 wall plate screw (`UNC6_32`, `aicad catalog 6-32`), the 1/4-20 and 3/8-16 camera screws (`UNC1_4_20`, `UNC3_8_16`), M2.5 to M4 inserts, Keystone's battery contacts for AA, AAA, C and D cells (`KEYSTONE_209` and the rest, `aicad catalog contact`, which the `cells` card sizes a bay from), and #6 to #12 wood screws, countersunk and pan head (`WOOD_8`, `WOOD_8_PAN` and the rest, `aicad catalog wood screw`, whose pilots and countersinks the `wood_screws` card gives); `aicad catalog bolt` shows how to declare one it lacks (`Bolt(..., clearances={...})`, `Insert(...)`).
+- **Sizes from the catalog and the project**: a hole spec names the hardware and what the hole is for, `hole.clearance(M3)`, `hole.clearance(M3_FLAT, seat="countersink")`, `hole.insert(M3_HEATSET)`, `hole.bore(D_SHAFT_6, fit="press")` (Holes, below, and `aicad help holes`); `fit(BEARING_608, "press")` sizes a bearing seat with the project's `[fits]` allowance. The older `clearance(M3)`, `insert_hole(M3_HEATSET)` and `fit(24*mm, "press")` still work, as bare sizes. The catalog has M2.5 to M6 bolts and ISO 10642 flat heads (`M3_FLAT` to `M6_FLAT`), the #6-32 wall plate screw (`UNC6_32`, `aicad catalog 6-32`), the 1/4-20 and 3/8-16 camera screws (`UNC1_4_20`, `UNC3_8_16`), M2.5 to M4 inserts, shafts (`D_SHAFT_6`, `SHAFT_1_4`) and panel parts (`PANEL_M8`, `PANEL_M12`, `JACK_712A`), Keystone's battery contacts for AA, AAA, C and D cells (`KEYSTONE_209` and the rest, `aicad catalog contact`, which the `cells` card sizes a bay from), and #6 to #12 wood screws, countersunk and pan head (`WOOD_8`, `WOOD_8_PAN` and the rest, `aicad catalog wood screw`, whose pilots and countersinks the `wood_screws` card gives); `aicad catalog bolt` shows how to declare one it lacks (`Bolt(..., clearances={...})`, `Insert(...)`).
 - **Joints between parts**: in an `Assembly`, `Cut(target, by=tool)` cuts one child by another (or by a `Tool`, a body that only cuts), and `meeting(a, b)` is where two children overlap. Cuts on one target apply in the order recorded, and a tool wholly inside its target (a screw modelled inside a solid part) leaves a closed void: `internal-void` warns. The wood kit names the joints a woodworker cuts, made of exactly these: `self.fl = wood.finger_joint(self.front, self.left, reason="...")`, `wood.rebate`, `wood.dado`, `wood.groove`, `wood.mitre`, `wood.butt`, and `wood.butt_hinge(self.back, self.lid)`, which places the hinges and cuts their mortises (`from aicad.kits import wood`). Size the boards to overlap by the joint's depth (`wood.dado_depth(18*mm)` is 6mm) and the kit cuts it; a joint a woodworker would not cut is `bad-joinery`, with the fix (the `making-joints` skill).
 - **Loads and plugs**: `self.port("shelf", self.arm.top, load="down")` says which way the mating part pushes, in the part's own axes. The load lints read it: `port-obstructed` (material stands on the port's face), `load-on-brace` (the load bears on a slope, or pulls the part off the face: a bracket upside down), `load-across-layers` (a printed part loaded across its layers; `[fdm] print_direction` says how it prints) `load-unsupported` (a load on a face nothing bears on: state it where the parts touch) and `load-unstated` (a part jointed by a hardware hole pattern, a board on its standoffs, with no load where it touches its carrier: the pattern takes no `load=`, so state it on the face it rests on). A `Plug(connector=USB_C)` (`aicad.kits.electronics`) jointed to a board's socket port and cut from the case makes the opening the plug needs; `opening-too-small` warns if the plug cannot reach its seat. `aicad help lints` lists every lint (the `mounting-and-bracing` and `fitting-parts` skills).
 - **Measuring**: `aicad measure` takes paths and functions: `knob.bore.side[arc].diameter` (a flat face whose outline is one circle has a `diameter` too), `distance(a, b)`, `mass(x)`, and `bbox(x)` of a part, or of a feature, an instance or a pattern for what it contributes (`bbox(knob.ribs[0])`).
 
-A countersink is a chamfer on a hole's rim: `Chamfer(1 * mm, edges_between=(self.plate.top, self.holes.wall))`. `holes.wall` is the wall of every hole in that `Holes` feature, so this countersinks them all: use one `Holes` per group of holes to treat alike. A query's `tag=` glob matches paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, so give features meaningful names. The table below is `aicad help features`.
+A countersink or a counterbore is the hole spec's seat, cut at the head's own size and angle: `Holes(hole.clearance(M3_FLAT, seat="countersink"))`, never a chamfer guessed at the rim. A `Chamfer` on a hole's rim is a lead-in, `Chamfer(0.5 * mm, edges_between=(self.plate.top, self.holes.wall))`: `holes.wall` is the wall of every hole in that `Holes` feature, so this chamfers them all: use one `Holes` per group of holes to treat alike. A query's `tag=` glob matches paths, not op names: `faces(bracket, tag=*sink*)` finds the chamfer named `sink`, so give features meaningful names. The table below is `aicad help features`.
 
 **A stepped, tapered profile with rounded corners** is a ruled `Loft` through sections on `Datum.offsets` levels, one section per level where the profile turns. Every section is the same kind of sketch (here each a `rounded()` path), so the loft's sides keep their keys. Assign the datums to `self` (an inline `Datum` is refused) and index them, `self.levels[i]`. The foot of a Gridfinity bin is one, a 45deg step, a vertical, a 45deg step, with its corners rounded; the numbers below are the standard's (a bin is 41.5mm square on a 42mm grid, 3.75mm corner radius), because a baseplate made to it must take the foot, and its corner radii matter as much as its widths:
 
@@ -423,8 +424,20 @@ Three checks prove it works. `GB.checks()` is analytic and takes milliseconds: u
 
 Name the screw, the insert, the shaft or the panel part and what the hole is for; aicad resolves every number for the part's process, and the hole checks itself (`aicad help holes`). `from aicad import hole`: `hole.clearance(screw, fit=, seat=)` (a counterbore for a socket head, a countersink at a flat head's own angle), `hole.tapped`, `hole.pilot(screw, kind=)`, `hole.insert`, `hole.bore(shaft, fit=)` and `hole.panel`. On FDM each printed hole gains `[fits] hole` (0.2mm; a bore its fit's own allowance instead, a pilot nothing), and a plain round hole whose axis lies across the print becomes a teardrop; a drilled or machined part gets the standard's nominal size. `spec.explain()` prints each number's derivation and its sources.
 
+```toml project.toml
+[project]
+process = "fdm"
+material = "petg"
+
+[fdm]
+min_wall = "1.2mm"  # what under seat and the walls are held to
+
+[fits]
+hole = "0.2mm"  # the printed-hole allowance (the default)
+```
+
 ```python
-"""A 3mm printed plate with two countersunk M3 screw holes and an M3 heat-set insert in a boss: every hole size
+"""A 3.2mm printed plate with two countersunk M3 screw holes and an M3 heat-set insert in a boss: every hole size
 comes from the screw, the insert and the part's process (FDM: 3.6mm bores, 7.32mm countersink mouths, a
 4.2 x 6.7mm insert hole), and each hole checks what is left round or under it."""
 from aicad import M3_FLAT, M3_HEATSET, Box, Cylinder, Holes, Part, hole, mm
@@ -434,7 +447,7 @@ class Plate(Part):
     process = "fdm"
 
     def build(self):
-        self.body = Box(40 * mm, 20 * mm, 3 * mm)
+        self.body = Box(40 * mm, 20 * mm, 3.2 * mm)  # 1.34mm under each 1.86mm-deep seat: min_wall and more
         self.screws = Holes(hole.clearance(M3_FLAT, seat="countersink"),
                             at=[(-12 * mm, 0 * mm), (12 * mm, 0 * mm)]).through(self.body.bottom)
         self.boss = Cylinder(4 * mm, 8 * mm).on(self.body.top)
@@ -653,7 +666,9 @@ src/aicad/
   refs/          face tags and face sets (pure Python)
   kernel/        the only code that imports OpenCascade: evaluation, lints, checks, card rules, measure, query, render,
                  export
-  catalog/       bolts, heat-set inserts, bearings, connectors, battery contacts, wood screws; clearance(), insert_hole(), fit()
+  catalog/       bolts, heat-set inserts, bearings, shafts, panel parts, connectors, battery contacts, wood screws;
+                 clearance(), insert_hole(), fit()
+  hole/          the hole vocabulary: hole.clearance, tapped, pilot, insert, bore, panel; their checks (pure Python)
   cards/         the spec cards (VESA, NEMA WD 6, ISO 1222, Arca, cells, wood screws, timber, NEMA motors, Gridfinity):
                  sourced values, helpers, rules and conventions, and the machinery under them (pure Python)
   kits/          the wood kit and Plug: joints and openings recorded as cuts (pure Python)

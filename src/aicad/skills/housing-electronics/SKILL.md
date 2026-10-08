@@ -14,11 +14,11 @@ screws into inserts, or snaps. Everything is sized from the board.
 ## Check
 
 - [ ] board-part: The board is its own Part, process "none", material "fr4", jointed to the case by its hole pattern (joint(case.board, pcb.mount, turn=...)).
-- [ ] standoffs: Standoffs stand on the board's hole pattern, 3 to 5mm tall or more where parts hang underneath, with heat-set inserts or self-tap holes, blind; the board's weight is stated where it sits on them: its underside `load="up"` or the standoff tops `load="down"` (the hole pattern takes no load=; no load-unstated warning).
+- [ ] standoffs: Standoffs stand on the board's hole pattern, 3 to 5mm tall or more where parts hang underneath, with heat-set inserts or pilots (hole.insert, hole.pilot), blind; the board's weight is stated where it sits on them: its underside `load="up"` or the standoff tops `load="down"` (the hole pattern takes no load=; no load-unstated warning).
 - [ ] connectors-declared: Each edge connector is a port on the board with its Connector as hardware (a Datum.frame at the socket's mouth), with a Plug jointed on it.
 - [ ] connector-flush: Each socket's mouth is within about 1mm of the outer face (a web thinned to min_wall counts), measured with aicad measure FILE "distance(pcb.usb, case.body.<face>)" and checked by a gap() between the socket's face and the case's outer face; or the Plug counterbores the outside down to the mouth (counterbore=USB_C.tip_length). No opening-too-small warning.
 - [ ] board-clearance: The board keeps 0.5mm or more from the inner walls (a check() or gap()), and no_interference(board, case) passes.
-- [ ] lid: The lid has a locating lip, its clearance a param (0.2 to 0.3mm a side) measured by a gap() from the lip's outer face to the case's inner wall (a face port on each), and is held by screws into inserts in bosses with about 2mm of wall round the insert (8 to 9mm for M3; about 7 to 7.5mm for M2.5), or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them, and no_interference(lid, plug) that it clears the plug's envelope.
+- [ ] lid: The lid has a locating lip, its clearance a param (0.2 to 0.3mm a side) measured by a gap() from the lip's outer face to the case's inner wall (a face port on each), and is held by screws into inserts in bosses with at least the insert's min_wall round its hole (M3: 1.6mm), so an 8mm boss round an M3's 4.2mm printed hole (1.9mm), about 7mm round an M2.5's (hole.insert checks it), or by snaps; a components envelope on the board and no_interference(lid, board) show it clears them, and no_interference(lid, plug) that it clears the plug's envelope.
 - [ ] vents: The case has vents: pointed slots or a grid, about 2mm slots on 2mm webs (typical), clear of the board.
 - [ ] walls: Walls are 2mm or more and uniform: min_wall() passes, and no thin-wall warning.
 
@@ -52,8 +52,10 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
 2. **The case**: a `Box`, `Shell(self.body.top, wall)`, then standoffs as one
    `Cylinder(...).on(floor).at_each(...)` on the board's pattern, inserts
    with `hole.insert(M3_HEATSET)` (blind, 1mm deeper, their walls checked),
-   corner bosses up to the rim for the lid, its screws
-   `hole.clearance(M3_FLAT, seat="countersink")` and `screw_fits(...)`.
+   corner bosses up to the rim for the lid, its screws `hole.clearance(M3)`
+   (a flat head flush: `hole.clearance(M3_FLAT, seat="countersink")` in a
+   3.2mm lid, examples/enclosure) and their length checked with
+   `screw_fits(M3, 8*mm, through=self.lid.screws, into=self.case.lid_inserts)`.
    Shell first, then every other cut.
 3. **Place the board by its connector**: the case's size from the board, its
    socket side 0.5mm from the wall; joint it by its hole pattern with a

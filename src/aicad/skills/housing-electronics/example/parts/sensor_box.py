@@ -30,7 +30,8 @@ The housing convention, each part sized from the board:
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-                   Part, Shell, Sketch, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference)
+                   Part, Shell, Sketch, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference,
+                   screw_fits)
 from aicad.kits.electronics import Plug
 
 
@@ -182,6 +183,8 @@ class SensorBox(Assembly):
         yield no_interference(self.lid, self.case)
         yield no_interference(self.lid, self.pcb)  # the lid and its lip clear the components' envelope
         yield no_interference(self.lid, self.plug)  # and the plug's envelope, its pointed roof included
+        # M3x8 cap screws through the 2mm lid, heads proud: coaxial with the bosses' inserts, 6mm engaged
+        yield screw_fits(M3, 8 * mm, through=self.lid.screws, into=self.case.lid_inserts)
         yield gap(self.lid.lip_front, self.case.inside_front, at_least=0.2 * mm, at_most=0.3 * mm,
                   name="the lid's lip 0.2 to 0.3mm clear of the case wall (typical): the lid drops in")
         yield check("the board is 0.5mm or more from every inner wall (typical)",

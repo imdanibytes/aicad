@@ -6,7 +6,7 @@ What a user says about parts that go together, and the fit it points to
 | the user says | the convention to apply |
 |---|---|
 | "cable won't plug in all the way", "port hole too small" | socket flush with the outside, the opening sized to the plug's overmold |
-| "the screw hole is too tight", "the screw won't go through" | a clearance hole from clearance(), calibrated |
+| "the screw hole is too tight", "the screw won't go through" | a clearance hole from hole.clearance() ([fits] hole calibrated) |
 | "the screw strips the plastic" | a heat-set insert in a boss (`hole.insert`), or a pilot (`hole.pilot`) in a thicker boss |
 | "the bearing falls out" | a press seat from fit(bearing, "press"), [fits] press calibrated |
 | "the bearing won't go all the way in" | the seat's corner smaller than its chamfer; the shoulder's size |

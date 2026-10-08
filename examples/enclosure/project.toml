@@ -11,7 +11,7 @@ max_overhang = "45deg"
 build_volume = ["220mm", "220mm", "250mm"]
 
 [fits]
-clearance = "0.3mm"         # added to every clearance() hole
+hole = "0.2mm"              # added to every printed hole spec (a bore takes its fit's own allowance)
 
 # Glass-epoxy circuit board.
 [materials.fr4]

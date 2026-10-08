@@ -52,7 +52,7 @@ screw, an insert or a bearing are `fitting-parts`.
   the print direction, which prints without support. In a part printed on
   its side, up the print is sideways in use: say so, and turn the sketch on
   its face (`turn=`) so the point runs up the print. A spec hole
-  (`Holes(hole.clearance(M4))`, `hole.pilot`, `hole.panel`, a round
+  (`Holes(hole.clearance(M4))`, `hole.pilot`, a round `hole.panel` such as `PANEL_M12`, a round
   `hole.bore`) whose axis lies across the print is cut as a teardrop
   already, its sides at `max_overhang`, its point clipped 1.2·r above the
   centre (`aicad help holes`); draw one only for a hole no hardware sizes

@@ -71,14 +71,14 @@ All typical, for a 0.4mm nozzle:
 - **Holes in an upright wall.** A round hole's top half is not a bridge: it
   is an overhang that steepens to flat at its very top. Up to about 5mm
   across, a round top prints fine; larger, give it a teardrop or a pointed
-  top (45deg sides; a spec hole, `hole.clearance(...)`, is a teardrop
+  top (45deg sides; a plain spec hole, `hole.clearance(M3)`, is a teardrop
   already). Only a flat roof bridges. A peg or rod in the air overhangs.
 - **Holes print undersize** (the plastic flows inward): a 3mm hole prints
   about 2.8mm. The hole vocabulary adds `[fits] hole` (0.2mm) on FDM;
   `clearance()` adds `[fits] clearance` (0.2–0.3mm is typical).
-- **A boss** keeps about 2mm of wall round the insert: the insert's hole
-  checks its own wall (an M3: 1.6mm, so an 8mm boss). The insert's hole
-  runs about 1mm deeper than the insert, to take the plastic it displaces.
+- **A boss** leaves the insert's min_wall round its hole, which the hole
+  checks itself (an M3: 1.6mm, so an 8mm boss round the 4.2mm hole). The
+  insert's hole runs 1mm deeper than the insert, for the displaced plastic.
 - **A lid's lip** is 0.2–0.3mm clear of the wall on each side, so it drops
   in without forcing.
 - **Ribs** are at least 2–3 perimeters thick (about 0.8–1.2mm), ideally a
@@ -232,7 +232,7 @@ class Case(Part):
     height: Length = 23 * mm
     wall: Length = 2 * mm
     standoff: Length = 7 * mm
-    boss_d: Length = 8 * mm  # about 2mm of wall round the insert's outside
+    boss_d: Length = 8 * mm  # 1.9mm round the insert's 4.2mm hole: its 1.6mm min_wall and more
     hole_dx: Length = 58 * mm
     hole_dy: Length = 23 * mm
     board_x: Length = 0 * mm  # the board's centre along x

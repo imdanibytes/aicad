@@ -20,7 +20,7 @@ the plug could not seat.
 ## Board mounting
 
 - Heat-set brass inserts when the board or lid is removed again and again.
-- Self-tapping holes for few cycles.
+- A pilot the screw forms its thread in (`hole.pilot(M3, kind="forming")`) for few cycles.
 - Clips or rails with pins for tool-free assembly.
 - Standoffs 3 to 5mm tall, more if the board has parts underneath; the
   standoffs' tops are the board's underside.
@@ -70,8 +70,7 @@ the plug could not seat.
 ## Lids
 
 - Screws for durable or rugged use: through clearance holes in the lid into
-  inserts in bosses (about 2mm of wall round the insert: 8 to 9mm for M3,
-  about 7 to 7.5mm for M2.5) in the corners, rising to
+  inserts in bosses (at least the insert's min_wall round its hole (M3: 1.6mm), so an 8mm boss round an M3's 4.2mm printed hole (1.9mm), about 7mm round an M2.5's: `hole.insert` checks it) in the corners, rising to
   the rim; the lid's lip notched round them.
 - **Bosses when a socket sits at a short edge** (the board 0.5mm from that
   wall for its connector's reach): there is no room for corner bosses

@@ -61,13 +61,15 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
 2. **Size the hole from it** (the table above). Give the port its hardware:
    `self.port("mount", self.holes, hardware=M3)`; a bearing seat or a plug's
    socket too (`hardware=BEARING_608`, `hardware=USB_C`). A hole spec takes
-   the part's process: printed, `[fits] hole` (0.2mm) is added; drilled or
-   machined, the standard's size (`aicad help holes`). `clearance()` adds
+   the part's process: printed, `[fits] hole` (0.2mm) is added (a bore takes
+   its fit's own allowance instead, a pilot nothing); drilled or machined,
+   the standard's size (`aicad help holes`). `clearance()` adds
    the project's `[fits] clearance` (0.3mm by default, a printer's): a
    woodwork or machined project sets `clearance = "0mm"`, or its own value,
    so `clearance(M5)` drills 5.5mm there, not 5.8mm.
-3. **Bosses and shoulders.** A boss round an insert keeps about 2mm of wall;
-   its hole stays blind over a wall-thick floor. A bearing seat's shoulder
+3. **Bosses and shoulders.** A boss leaves the insert's min_wall round its
+   hole (M3: 1.6mm, so an 8mm boss); its hole stays blind over a wall-thick
+   floor. A bearing seat's shoulder
    is between the inner ring's outside and the outer ring's outside, with
    two removal notches through it so a drift can push the outer ring.
    `hole.insert` and `hole.pilot` check their own walls.

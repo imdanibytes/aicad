@@ -33,7 +33,7 @@ support. A part that builds is not yet a part that prints.
 | a hook, a clip, a bracket, anything that bends | on its side: the bend lies in the layers | model it as used; `[fdm] print_direction = [0, 1, 0]` |
 | a knob or cap with a blind bore from its base | face down, the bore opening upward; or base down, the bore's roof a short bridge | `print_direction = [0, 0, -1]`; or `allow(..., on=self.bore)` |
 | a box, a bin, a plate | on its largest flat face | the default, `+z` |
-| a hole across an upright wall, over 5mm | a teardrop or pointed top, pointing up the print | a spec hole (`Holes(hole.clearance(...))`, `hole.panel(...)`) is a teardrop already; else a `Sketch.path` teardrop (the example) |
+| a hole across an upright wall, over 5mm | a teardrop or pointed top, pointing up the print | a plain round spec hole (`Holes(hole.clearance(...))`, not a seat or a flatted D or panel hole) is a teardrop already; else a `Sketch.path` teardrop (the example) |
 | a ledge or an underside sticking out | a 45deg chamfer or cone under it | `Chamfer`, or the 45deg drawn in the profile |
 | a flat roof that must stay flat | a bridge, about 10mm or less | `allow("potential-overhang", on=self.slot, reason="8mm bridge")` |
 | a bin, a holder, a pot | one pocket from the top, the floor solid | `Extrude(..., cut=True)` stopping above the bed |

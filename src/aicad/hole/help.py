@@ -67,16 +67,17 @@ _LINES = (
     "  bad-check-args: a screw_fits hole not for the screw's diameter, a seat not for its head, or not a clearance "
     "(through=) or insert, pilot or tapped (into=) hole",
     "",
-    "A worked case (examples/enclosure takes the same vocabulary)",
+    "A worked case, a kit of parts (examples/enclosure builds a whole enclosure with the same calls: its lid printed "
+    "plate down and drilled from its bottom face, its knob printed top down on a blind bore)",
     "  the case, printed: self.inserts = Holes(hole.insert(M3_HEATSET), at=corners).through(self.body.top)",
-    "  the 3mm lid on it: self.screws = Holes(hole.clearance(M3_FLAT, seat=\"countersink\"), "
+    "  the 3.2mm lid on it (1.34mm under each seat; 3mm leaves 1.14mm, under a 1.2mm min_wall): self.screws = Holes(hole.clearance(M3_FLAT, seat=\"countersink\"), "
     "at=corners).through(self.plate.top)",
     "  a knob on a pot's shaft: self.bore = Holes(hole.bore(D_SHAFT_6, fit=\"press\")).through(self.body.bottom) "
     "(through: a blind bore printed opening down has a ceiling, which potential-overhang flags)",
     "  a board (process = \"none\", drilled FR4): self.mounting = Holes(hole.clearance(M3, \"close\"), "
     "at=corners).through(self.board.top)",
     "  the assembly's checks(): yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts) "
-    "(5.2mm into the 6.7mm hole); yield no_interference(self.knob, self.shaft)",
+    "(5.0mm into the 6.7mm hole); yield no_interference(self.knob, self.shaft)",
     "  print files, export --each: aicad export parts/case.py --format stl --each writes each part in its print pose "
     "(print_direction up, on z = 0) to out/print/<part path>.stl, a pattern's alike instances one file",
 )

@@ -142,10 +142,14 @@ class Knob(Part):
 
 
 class ShaftRoom(Tool):
-    """The room the pot's shaft needs through the lid: a 7mm cylinder, 0.5mm round the 6mm shaft, on its axis."""
+    """The room the pot's shaft needs through the lid: a cylinder `clear` round the D_SHAFT_6, on its axis, from
+    the pot's top to the shaft's tip."""
+
+    clear: Length = 0.5 * mm  # round the shaft, each side: it turns free of the lid (typical)
+    length: Length = 20 * mm  # the shaft's length above the pot
 
     def build(self):
-        self.body = Cylinder(3.5 * mm, 30 * mm)
+        self.body = Cylinder(D_SHAFT_6.d / 2 + self.clear, self.length)
         self.port("base", self.body.bottom)
 
 
@@ -182,8 +186,8 @@ class Enclosure(Assembly):
         self.usb = Cut(self.case, by=self.plug)  # the opening: the plug's envelope, through the 1.2mm web
         self.knob = Knob()
         joint(self.pcb.shaft_tip, self.knob.mouth, offset=(0 * mm, 0 * mm, -self.engage))
-        self.shaft_room = ShaftRoom()
-        joint(self.pcb.shaft_tip, self.shaft_room.base, offset=(0 * mm, 0 * mm, -20 * mm))
+        self.shaft_room = ShaftRoom(length=self.pcb.shaft_l)
+        joint(self.pcb.shaft_tip, self.shaft_room.base, offset=(0 * mm, 0 * mm, -self.pcb.shaft_l))  # on the pot
         self.shaft_hole = Cut(self.lid, by=self.shaft_room)  # the lid's room round the shaft
 
     def checks(self):

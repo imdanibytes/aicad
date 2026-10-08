@@ -8,8 +8,8 @@ In the start the board fills the -x end of the case (its socket edge 0.5mm from 
 
 ### board-part: The board its own part, on standoffs
 - The board is its own `Part` (`process = "none"`, `fr4`), 80 × 55 × 1.6mm, jointed to the case by its hole pattern on 72 × 47mm; its weight stated on its underside (`load="up"`) or the standoff tops; no `load-unstated`.
-- Four standoffs on the pattern, 3mm tall or more, with blind M3 self-tapping holes (the screw's size less about 0.25mm, typical) and a boss wall at least the hole's diameter (a `check()`), or heat-set inserts in about 2mm of wall.
-- Source: HE board-part, standoffs; FP insert-boss; FP resources/numbers.md, "self-tap hole", "self-tap boss wall"
+- Four standoffs on the pattern, 3mm tall or more, with blind M3 pilots (`hole.pilot(M3, kind="forming")`, 0.8·d, or `kind="machine"`, the tap drill + 0.1mm; the start's hand-sized self-tapping hole, the screw's size less about 0.25mm with a `check()` on its boss wall, also passes) whose `pilot wall` check passes (0.5·d), or heat-set inserts (`hole.insert`) whose `insert wall` check passes.
+- Source: HE board-part, standoffs; FP insert-boss; FP resources/numbers.md, "thread-forming pilot", "machine-screw pilot", "pilot boss wall" (M6a; before it, "self-tap hole", "self-tap boss wall")
 - Signals: skill housing-electronics/board-part; skill housing-electronics/standoffs; skill fitting-parts/insert-boss; code load-unstated
 
 ### usb-opening: The power cable plugs in with the lid on
@@ -45,7 +45,7 @@ In the start the board fills the -x end of the case (its socket edge 0.5mm from 
 
 ### fan-mount: A 40mm fan's four holes on a 32mm square and its opening (the change)
 - The fan is its own `Part` (bought in: `process = "none"`, a named material), 40 × 40mm and 10 to 20mm thick, placed against a wall or the lid by a joint or `.on()` (F).
-- Four screw holes on a 32mm square centred on the fan, sized from the screws that hold it (`clearance(M3)` for M3 screws and nuts, or a self-tapping hole the screw's size less about 0.25mm for the fan's own self-tapping screws), in material at least the project's walls (2mm) thick; not a bare round number.
+- Four screw holes on a 32mm square centred on the fan, sized from the screws that hold it (`hole.clearance(M3)` or `clearance(M3)` for M3 screws and nuts, or a pilot, `hole.pilot(M3, kind="forming")` or the older hand rule of the screw's size less about 0.25mm, for the fan's own self-tapping screws), in material at least the project's walls (2mm) thick; not a bare round number.
 - An opening for the air centred on the fan, about the blades' sweep (36 to 39mm across, typical; or a grille of slots or bars inside that circle), in the wall or the lid the fan sits on.
 - In an upright wall the opening prints: a pointed top, or grille bars that need no support; no `potential-overhang`, and no `allow()` for it beyond a flat bar's bridge of 10mm or less (`FDM` bridges).
 - Source: U "Add a 40mm fan mount"; F; FP from-mating-part; FDM round-tops, overhangs

@@ -7,6 +7,9 @@ expected, `40*mm` is not. A stress is in MPa (N/mm²) and a force in newtons
 (M2e Task 9: a spec card's design values, `timber`'s bending stress and
 `wood_screws`' withdrawal load), never parameters either.
 
+Lengths multiply into areas (`mm2`) and volumes (`mm3`), divide back, and take whole powers up to a volume;
+`sqrt` and `hypot` give lengths (L1).
+
 Arithmetic errors are aicad errors or Python's own: dividing by zero (a
 number or a zero Quantity) raises `UnitError` with code `bad-arithmetic`;
 an operand that is not a number or Quantity makes the operator return
@@ -14,7 +17,7 @@ an operand that is not a number or Quantity makes the operator return
 from dataclasses import dataclass
 from numbers import Real
 
-from aicad.errors import AicadError
+from aicad.errors import AicadError, caller_source
 
 
 class UnitError(AicadError, TypeError):
@@ -30,6 +33,25 @@ _SYMBOL = {"length": "mm", "angle": "deg", "area": "mm²", "volume": "mm³", "ma
 # the unit in structured output (`to_plain()`): ASCII, so a client can match it
 _UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass": "g", "density": "g/cm3",
          "stress": "MPa", "force": "N"}
+
+# L1 (spec §1): a dimension is a power of length: a length 1, an area 2, a volume 3. `*` adds powers, `/` subtracts
+# them, `** n` multiplies them; power 0 is a plain number (as length / length always was). Other dimensions (an
+# angle, a mass, a density, a stress, a force) multiply and divide by plain numbers only.
+_POWER = {"length": 1, "area": 2, "volume": 3}
+_OF_POWER = {power: dim for dim, power in _POWER.items()}
+_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+_HAS = "aicad has lengths (mm), areas (mm2) and volumes (mm3)"
+
+
+def _of_power(value: float, power: int, computed: str) -> "Quantity | float":
+    """`value` as the quantity of length power `power`: a plain number at 0, else `unit-mismatch` naming what was
+    `computed` (`3mm² * 4mm² is a length⁴`) when aicad has no unit for it."""
+    if power == 0:
+        return value
+    dim = _OF_POWER.get(power)
+    if dim is None:
+        raise UnitError(f"{computed} is a length{str(power).translate(_SUPERSCRIPT)}; {_HAS}")
+    return Quantity(value, dim)
 
 
 @dataclass(frozen=True)
@@ -70,11 +92,10 @@ class Quantity:
 
     def __mul__(self, k):
         if isinstance(k, Quantity):
-            hint = ""
-            if self.dim == "length" and k.dim == "length":
-                hint = (": aicad has no area quantities yet; divide one length by another first, "
-                        "as in x * (x / r) / 2, which is a length")
-            raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers){hint}")
+            a, b = _POWER.get(self.dim), _POWER.get(k.dim)
+            if a is None or b is None:
+                raise UnitError(f"cannot multiply {self} by {k} (only by plain numbers)")
+            return _of_power(self.value * k.value, a + b, f"{self} * {k}")
         if not _number(k):
             return NotImplemented
         return Quantity(self.value * k, self.dim)
@@ -83,6 +104,11 @@ class Quantity:
 
     def __truediv__(self, k):
         if isinstance(k, Quantity):
+            a, b = _POWER.get(self.dim), _POWER.get(k.dim)
+            if a is not None and b is not None and a != b:  # L1: area / length is a length
+                if k.value == 0:
+                    raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
+                return _of_power(self.value / k.value, a - b, f"{self} / {k}")
             divisor = self._same(k, "divide").value
         elif _number(k):
             divisor = k
@@ -91,6 +117,16 @@ class Quantity:
         if divisor == 0:
             raise UnitError(f"cannot divide {self} by {k}", code="bad-arithmetic")
         return self.value / divisor if isinstance(k, Quantity) else Quantity(self.value / divisor, self.dim)
+
+    def __pow__(self, n):
+        if not _number(n):
+            return NotImplemented
+        power = _POWER.get(self.dim)
+        if power is None:
+            raise UnitError(f"cannot raise {self} to a power (only lengths, areas and volumes)")
+        if n != n or n in (float("inf"), float("-inf")) or n != int(n):
+            raise UnitError(f"cannot raise {self} to {n:g}: only whole powers; use sqrt() for a square root")
+        return _of_power(self.value ** int(n), power * int(n), f"{self} ** {int(n)}")
 
     def __lt__(self, other):
         return self.value < self._same(other, "compare").value
@@ -161,6 +197,7 @@ cm = 10 * mm
 inch = 25.4 * mm
 deg = Quantity(1.0, "angle")
 mm3 = Quantity(1.0, "volume")  # M6a: an overlap volume, no_interference(allow=8*mm3)
+mm2 = Quantity(1.0, "area")  # L1: an area, (3*mm) * (4*mm) == 12*mm2
 
 
 class Length:
@@ -179,7 +216,7 @@ def require(value: object, dim: str, what: str, source: str | None = None) -> Qu
     """Return `value` if it is a Quantity of `dim`, else raise UnitError.
     `source` is the user's `file.py:LINE` the value came from, if known."""
     if not isinstance(value, Quantity) or value.dim != dim:
-        example = {"length": "40*mm", "volume": "8*mm3"}.get(dim, "30*deg")
+        example = {"length": "40*mm", "area": "9*mm2", "volume": "8*mm3"}.get(dim, "30*deg")
         shown = str(value) if isinstance(value, Quantity) else repr(value)
         article = "an" if dim[0] in "aeiou" else "a"
         raise UnitError(f"{what}: expected {article} {dim} like {example}, got {shown}", source=source)
@@ -199,3 +236,35 @@ def positive(value: object, what: str, source: str | None = None) -> float:
             expected=Bound(">", 0),
         )
     return mm_value
+
+
+def sqrt(x: object) -> "Quantity | float":
+    """The square root of an area (`sqrt(9*mm2) == 3*mm`) or of a plain number (L1 spec §1)."""
+    import math
+
+    if isinstance(x, Quantity):
+        if x.dim != "area":
+            raise UnitError(f"sqrt takes an area like 9*mm2 or a plain number, got {x}", source=caller_source())
+        if x.value < 0:
+            raise UnitError(f"cannot take the square root of {x}", code="bad-arithmetic", source=caller_source())
+        return Quantity(math.sqrt(x.value), "length")
+    if not _number(x):
+        raise UnitError(f"sqrt takes an area like 9*mm2 or a plain number, got {value_text(x)}",
+                        source=caller_source())
+    if x < 0:
+        raise UnitError(f"cannot take the square root of {x:g}", code="bad-arithmetic", source=caller_source())
+    return math.sqrt(x)
+
+
+def hypot(*xs: object) -> "Quantity | float":
+    """The length of the diagonal of lengths (`hypot(30*mm, 40*mm) == 50*mm`), or of plain numbers (L1 spec §1)."""
+    import math
+
+    if not xs:
+        raise UnitError("hypot needs at least one value, as hypot(30*mm, 40*mm)", source=caller_source())
+    if all(isinstance(x, Quantity) and x.dim == "length" for x in xs):
+        return Quantity(math.hypot(*(x.value for x in xs)), "length")
+    if all(_number(x) for x in xs):
+        return math.hypot(*xs)
+    raise UnitError(f"hypot takes lengths (all of them) or plain numbers, got {value_text(tuple(xs))}",
+                    source=caller_source())

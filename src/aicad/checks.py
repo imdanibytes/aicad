@@ -297,7 +297,7 @@ def _head_mismatch(screw, bolt, holes) -> str:
 
     mine, theirs = import_name(screw) or screw.name, import_name(bolt) or bolt.name
     return (f"screw_fits: {mine} is a {screw.head} head but {holes.path} is {_SEATED[holes.spec.seat]} for "
-            f"{theirs}: use {theirs}, or hole.clearance({mine}, seat={_SEAT_FOR[screw.head]!r})")
+            f"{theirs}: use {theirs}, or hole.clearance({mine}, seat='{_SEAT_FOR[screw.head]}')")
 
 
 def check_part(value: object, what: str, source: str | None, *, tool: bool = False) -> "Part | PartPattern":

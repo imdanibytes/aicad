@@ -29,7 +29,16 @@ An unknown process on a part is `unknown-process`, an unknown material
 `unknown-material`; both stop the build, at the line of the class that set
 the attribute.
 
+**Print direction** (L1 spec §7). A part class may also set
+`print_direction = (0, 0, -1)`, the direction its layers stack in, in its
+own axes: its own, else the nearest ancestor's, else the profile's
+`[fdm] print_direction` (`print_direction_of`). The print lints,
+`max_overhang()`, the hole teardrop rule, the hole checks and
+`export --each`'s pose read it. A value that is not three numbers, not all
+zero, is `bad-profile` at the class line that set it.
+
 Pure Python: never imports OCP or `aicad.kernel`."""
+import math
 from dataclasses import dataclass
 
 from aicad.core.units import Quantity
@@ -97,9 +106,10 @@ class Resolved:
     """A part's effective `value` and where it comes from: `"own"` (the
     part's class sets it), an ancestor's path, or `"project"` (the project
     default in `project.toml`, or aicad's own default without one).
-    `density` is set for a material."""
+    `density` is set for a material. `value` is a string (a process or a
+    material), or a tuple of three floats (a print direction)."""
 
-    value: str | None
+    value: object
     origin: str
     density: Quantity | None = None
 
@@ -200,11 +210,41 @@ def material_of(part, profile, *, strict: bool = True) -> Resolved:
     return Resolved(value, _origin(part, where), density)
 
 
+def _direction_ok(value: object) -> bool:
+    return (isinstance(value, (tuple, list)) and len(value) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in value)
+            and any(value))
+
+
+def _shown_direction(value) -> str:
+    """`(0, 0, 0)` for a tuple or list of plain numbers; else `_shown`'s
+    type name, never a repr (which may carry an address)."""
+    if isinstance(value, (tuple, list)) and all(isinstance(v, (int, float)) for v in value):
+        return "(" + ", ".join(repr(v) for v in value) + ")"
+    return f"(expected three numbers, got {type(value).__name__})"
+
+
+def print_direction_of(part, profile) -> Resolved:
+    """`part`'s effective print direction (L1 spec §7): its class's `print_direction`, else its nearest ancestor's,
+    else the profile's `[fdm] print_direction`, as a tuple of three floats in the part's own axes. A value that is
+    not three numbers, not all zero, is `bad-profile` at the class line that set it."""
+    value, where = _declared(part, "print_direction")
+    if where is None:
+        return Resolved(tuple(float(c) for c in profile.print_direction), "project")
+    if not _direction_ok(value):
+        raise AicadError(f"print_direction must be three numbers, not all zero, in the part's own axes, like "
+                         f"(0, 0, -1), got {_shown_direction(value)}", path=where.path,
+                         source=_setter_source(where, "print_direction"), code="bad-profile")
+    return Resolved(tuple(float(c) for c in value), _origin(part, where))
+
+
 def check_parts(root, profile) -> None:
-    """Raise `unknown-process` or `unknown-material` for the first part in
-    `root`'s recorded tree (parents first) whose own or inherited value is
+    """Raise `unknown-process`, `unknown-material` or (a bad
+    `print_direction`) `bad-profile` for the first part in `root`'s
+    recorded tree (parents first) whose own or inherited value is
     unknown."""
     process_of(root, profile)
     material_of(root, profile)
+    print_direction_of(root, profile)
     for child in root.__dict__.get("_children", {}).values():
         check_parts(child, profile)

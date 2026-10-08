@@ -39,6 +39,9 @@ What a picture shows:
   body is `bad-render-args` naming the bodies' extent along its normal.
   Cut faces are a flat hatch colour with diagonal lines (M2d Task 8:
   friction 45, 46).
+- `print_pose` (L1, `render --print`): `part`'s own body alone, in its
+  print pose, as `export --each` writes it (`export.print_trsf`: its
+  print direction up, its lowest point on z = 0, its footprint centred).
 
 Cameras: `iso` looks from +X+Y+Z toward the origin; `front` looks along +Y
 (from -Y), `back` along -Y, `left` along +X (from -X), `right` along -X,
@@ -214,6 +217,20 @@ def _bodies(built: Built) -> list[tuple[Built, object]]:
     own = [(built, built.body)] if built.body is not None else []
     # a Tool only cuts: render and export leave it out (spec M2d §1)
     return own + [pair for child in built.children.values() if child.part.kind != "tool" for pair in _bodies(child)]
+
+
+def _print_bodies(result, built: Built) -> list[tuple[Built, object]]:
+    """`[(built, its own body in its print pose)]` (L1 `render --print`): moved as `export --each` poses it."""
+    if built.local_body is None:
+        raise AicadError(f"{built.part.path} has no body of its own to print", code="needs-body")
+    from aicad.kernel.export import print_trsf
+    from aicad.kernel.ops import moved
+    from aicad.process import print_direction_of
+    from aicad.profile import Profile
+
+    profile = getattr(result, "profile", None) or Profile()
+    direction = print_direction_of(built.part, profile).value
+    return [(built, moved(built.local_body, print_trsf(built.local_body.shape, direction)))]
 
 
 def _find(built: Built, part) -> Built | None:
@@ -949,6 +966,7 @@ def render(
     section=None,
     debug: bool = False,
     fit=None,
+    print_pose: bool = False,
 ) -> list[RenderedView]:
     """PNG pictures of a build: one `RenderedView` per name in `views`.
 
@@ -958,7 +976,10 @@ def render(
     `debug` adds each view's `face_ids`. `fit` (x, y and z sizes, mm) fits
     each view to a box of that size instead of to what it shows (when the
     box is the larger), so pictures of several builds share one scale
-    (`aicad compare` passes the largest option's box)."""
+    (`aicad compare` passes the largest option's box). `print_pose` (L1,
+    `render --print`) draws `part`'s own body alone, in its print pose, as
+    `export --each` writes it (its print direction up, on z = 0, centred):
+    it needs `part` and takes no `highlight`."""
     built = result if isinstance(result, Built) else getattr(result, "built", None)
     if built is None:
         raise AicadError("nothing to render: the build failed before any geometry was made", code="needs-body")
@@ -968,6 +989,11 @@ def render(
         if built is None:
             raise AicadError(f"{part if isinstance(part, str) else part.path}: no such part in this build",
                              code="bad-target")
+    if print_pose and part is None:
+        raise AicadError("print_pose renders one part in its print pose: name it with part= (--part)",
+                         code=BAD_ARGS_CODE)
+    if print_pose and highlight is not None:
+        raise AicadError("print_pose renders the part alone; highlight a part as built instead", code=BAD_ARGS_CODE)
     names = [views] if isinstance(views, str) else list(views)
     for name in names:
         if view_direction(name) is None:
@@ -979,7 +1005,7 @@ def render(
     if not (16 <= w <= 8192 and 16 <= h <= 8192):
         raise AicadError(f"size must be between 16 and 8192 pixels each way, got {size!r}", code=BAD_ARGS_CODE)
 
-    bodies = _bodies(built)
+    bodies = _print_bodies(result, built) if print_pose else _bodies(built)
     if not bodies:
         raise AicadError(f"{built.part.path}: nothing to render: no part in it has a body", code="needs-body")
     maps = _face_maps(bodies)

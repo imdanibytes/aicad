@@ -327,6 +327,9 @@ class Part(Node):
     # sets one, then to the project default (`[project]` in project.toml).
     process: str | None = None  # one of `aicad.process.PROCESSES`
     material: str | None = None  # a built-in material or a `[materials.<name>]`
+    # L1: the build direction in the part's own axes, as [fdm] print_direction; None defers to the nearest
+    # ancestor, then the profile
+    print_direction: tuple | None = None
 
     # Each spec is ("quantity", dim, default) for a Length/Angle param, or
     # ("hardware", type, default) for a param like `bolt: Bolt = M3`.

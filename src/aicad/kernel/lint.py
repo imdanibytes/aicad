@@ -68,7 +68,7 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
 from aicad.kernel.ops import _done, _kernel_errors, _noise
-from aicad.process import PROCESSES, process_of
+from aicad.process import PROCESSES, print_direction_of, process_of
 from aicad.profile import Profile
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, face_label
@@ -1086,12 +1086,14 @@ def _concave(n, p: Vec, centre: Vec) -> bool:
 
 def _overhang(shape, part: Part, name, source, profile: Profile) -> list[Diagnostic]:
     """`potential-overhang` warnings: every face `overhangs` finds past
-    `max_overhang` along `print_direction`, a round saying how wide it is
-    and what to do. A teardrop's clip (`kernel.holes.is_clip`), a short
-    bridge, is left out (M6a)."""
+    `max_overhang` along the part's print direction (L1: its own, an
+    ancestor's or the profile's, `print_direction_of`), a round saying how
+    wide it is and what to do. A teardrop's clip (`kernel.holes.is_clip`),
+    a short bridge, is left out (M6a)."""
     diags = []
     limit, max_round = profile.max_overhang, profile.max_round_top
-    for found in overhangs(shape, profile.print_direction, limit.value, max_round.value,
+    direction = print_direction_of(part, profile).value
+    for found in overhangs(shape, direction, limit.value, max_round.value,
                            plate=profile.layer_height.value):
         if _is_clip_face(source, found.face):
             continue  # M6a: a teardrop's clip is a short bridge (Decision 13)
@@ -1925,8 +1927,9 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
     points on the port's faces (`_column_share`), the part's material
     reaches down to its lowest level along the print direction. A
     datum or frame port is read by the faces lying in its plane
-    (`_datum_faces`); with none, it has no column to show."""
-    d = _unit(profile.print_direction)
+    (`_datum_faces`); with none, it has no column to show. The print
+    direction is the part's own (L1: `print_direction_of`)."""
+    d = _unit(print_direction_of(node.part, profile).value)
     along = _dot(load, d)
     if abs(along) < math.cos(math.radians(_ACROSS)) - 1e-12:
         return []

@@ -82,6 +82,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.faces import (FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of,
                                 volume_props)
 from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
+from aicad.process import print_direction_of
 from aicad.profile import Profile
 from aicad.refs.tags import face_label
 
@@ -423,13 +424,16 @@ def _max_overhang(node: Built, decl: MaxOverhang, profile: Profile) -> CheckResu
     subtree, each as modelled and on its own plate, leaving out a round that
     prints (`max_round_top`): the lint's own `overhangs` reading against the
     check's limit, so the two agree face for face (a teardrop's clip, a
-    short bridge, left out by both, M6a). No downward face measures 0deg."""
+    short bridge, left out by both, M6a). No downward face measures 0deg.
+    Each body is read along its own part's print direction (L1:
+    `print_direction_of`)."""
     limit = decl.a if decl.a is not None else profile.max_overhang
     expected = Bound("<=", limit)
     steepest, where, location = 0.0, None, None
     for built, shape in _local_bodies(node):
         source = _face_sources(built)
-        for found in overhangs(shape, profile.print_direction, limit.value, profile.max_round_top.value,
+        direction = print_direction_of(built.part, profile).value
+        for found in overhangs(shape, direction, limit.value, profile.max_round_top.value,
                                everything=True, plate=profile.layer_height.value):
             if _is_clip_face(source, found.face):
                 continue  # M6a: a teardrop's clip is a short bridge (Decision 13), as the lint reads it

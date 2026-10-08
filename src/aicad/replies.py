@@ -769,11 +769,14 @@ def parse_section(text: str) -> dict | None:
     return {"plane": plane.strip(), "offset": value}
 
 
-def render_file(name: str, view: str, section: dict | None) -> str:
+def render_file(name: str, view: str, section: dict | None, print_pose: bool = False) -> str:
     """The file a render writes: `<name>-<view>.png`, or for a section
     `<name>-<view>-section-<plane>[-<offset>mm][-flip].png`, so a section
     never overwrites the plain view (M2d Task 8: friction 22). A negative
-    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1)."""
+    offset is written with an `m`, `-m5mm`, not `--5mm` (fix round 1). A
+    part in its print pose (L1 `render --print`) is `<name>-print-<view>...`."""
+    if print_pose:
+        name = f"{name}-print"
     if not section:
         return f"{name}-{view}.png"
     offset = float(section.get("offset", 0.0) or 0.0)

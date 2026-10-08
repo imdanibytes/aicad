@@ -52,8 +52,9 @@ mates are re-applied on every build, which is cheap. Entries are
   the lints read (`min_wall`, `max_round_top`, `layer_height`,
   `build_volume`) is not keyed, so changing it misses nothing; `max_overhang`
   and `print_direction` are also read by a spec hole (`note_profile_reads`),
-  so a part with a `Holes(HoleSpec)` keys them (under `profile`) and no
-  other part does; a child's reads are in its own key;
+  so a part with a `Holes(HoleSpec)` keys them (under `profile`: its
+  `print_direction` the part's effective one, L1, with the project's as
+  `project_print_direction`) and no other part does; a child's reads are in its own key;
 - `versions`: aicad's version and a digest of the source bytes of the whole
   aicad package (engine and catalog), build123d's and OCP's versions, and
   the entry format;
@@ -100,7 +101,7 @@ from aicad.core.units import Quantity
 from aicad.errors import _PACKAGE, AicadError
 from aicad.kernel.serialize import FORMAT, dump_tagged, graph_paths, load_local
 from aicad.kernel.tagged import LocalBody
-from aicad.process import process_of
+from aicad.process import print_direction_of, process_of
 from aicad.profile import Profile
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
 
@@ -320,13 +321,20 @@ def _profile_dump(profile: Profile, read=None, part=None) -> list[list[object]]:
     spec hole, which resolves for it, misses when an ancestor's process
     changes (M6a); the project's own value, which code reading
     `profile.process` sees (`fit()`, the mech kit), stays keyed as
-    `project_process`."""
+    `project_process`. Likewise its `print_direction` (L1) is the part's
+    effective one, so a part read along it (a spec hole's teardrop) misses
+    when an ancestor's direction changes, with the project's beside it as
+    `project_print_direction`."""
     names = sorted(f.name for f in fields(profile) if read is None or f.name in read)
     out = [[name, _canonical(getattr(profile, name))] for name in names]
     if part is not None and "process" in names:
         out = [[name, _canonical(process_of(part, profile, strict=False).value) if name == "process" else value]
                for name, value in out]
         out = sorted([*out, ["project_process", _canonical(profile.process)]])
+    if part is not None and "print_direction" in names:  # L1: the part's own, an ancestor's or the project's
+        out = [[name, _canonical(print_direction_of(part, profile).value) if name == "print_direction" else value]
+               for name, value in out]
+        out = sorted([*out, ["project_print_direction", _canonical(tuple(profile.print_direction))]])
     return out
 
 

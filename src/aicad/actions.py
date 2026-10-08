@@ -340,7 +340,8 @@ def _render(result, params) -> dict:
                              code=BAD_ARGS_CODE)
         highlight = "diagnostics"
     views = render(result, part=part, views=params["views"], size=tuple(params["size"]),
-                   highlight=highlight, labels=params["labels"], section=params["section"])
+                   highlight=highlight, labels=params["labels"], section=params["section"],
+                   print_pose=params["print_pose"])
     return {"views": [{
         "view": v.view, "width": v.width, "height": v.height, "png": _b64(v.png),
         "markers": [{"number": m.number, "text": m.text, "x": m.x, "y": m.y, "face": m.face} for m in v.markers],
@@ -686,6 +687,7 @@ ACTIONS: dict[str, Action] = {
                           "[\"diagnostics\"] alone, or null"),
         "labels": BOOL,
         "section": Param(_optional(lambda v: isinstance(v, dict)), "must be an object or null"),
+        "print_pose": BOOL,
     }, needs_build=True),
     "export": Action(_export, {
         **BUILD_PARAMS, "format": REQUIRED_STRING, "part": STRING_OR_NULL, "out_dir": STRING_OR_NULL,

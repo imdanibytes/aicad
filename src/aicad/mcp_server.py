@@ -508,6 +508,8 @@ class AicadTools:
             = None,
             flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
                                                     "outside of the half nearer it")] = False,
+            print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
+                                                          "each= writes it")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
         Use it to check what you built looks right; `highlight` and `labels` show where faces are.
@@ -521,13 +523,13 @@ class AicadTools:
                 return self._refused(f"section {section_error(section)}")
             cut.update({"flip": True} if flip else {})
         params = self._params(file, overrides, root, debug, views=views, part=part, size=size, highlight=highlight,
-                              labels=labels, section=cut)
+                              labels=labels, section=cut, print_pose=print_pose)
 
         def images(output, tree, project):
             directory, name, pngs = self._out_dir(out, root, project), part_path(tree, part), []
             for shown in output["views"]:
                 png = shown.pop("png")
-                path = directory / render_file(name, shown["view"], cut)
+                path = directory / render_file(name, shown["view"], cut, print_pose)
                 failed = write_png(png, path)
                 if failed:
                     return pngs, failed

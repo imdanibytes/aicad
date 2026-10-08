@@ -8,7 +8,7 @@ over it. A spec hole with no depth goes through the material it starts in and st
 (`_through_length`), never on through every wall behind it, as a diameter hole does.
 
 On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the profile's
-`print_direction`, in the part's own frame, as the lints judge) is a teardrop: two sides tangent to the circle,
+`print_direction`, in the part's own frame, as the lints judge: L1, the part's own, `print_direction_of`) is a teardrop: two sides tangent to the circle,
 `max_overhang` off the print direction, and its point clipped flat `TEARDROP_CLIP` radii above the centre, a short
 bridge whose face is tagged `wall` with key `"clip"` (`is_clip`): the overhang lint and check leave it out. A D
 there turns its flat toward the print direction and is the teardrop clipped at its flat, the flat keyed `"clip"`
@@ -29,7 +29,7 @@ from aicad.kernel.ops import _ceiling, _fuse_tools, _note_tool, _overlapping_gro
 from aicad.kernel.sketch import SketchFace, _arc, _line
 from aicad.kernel.sweeps import revolve
 from aicad.kernel.tagged import KernelOpError, TaggedShape
-from aicad.process import process_of
+from aicad.process import print_direction_of, process_of
 from aicad.refs.tags import Tag, TagTable
 
 Vec = tuple[float, float, float]
@@ -61,8 +61,9 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
     `profile`. A refusal (`hole.tapped` on FDM) is `bad-hole` at the feature's line. Its info notes go in `notes`
     as `(feature, code, message)`, one per code: a through hole that stopped short of more material on its axis
     (`STOPS_CODE`), or whose material could not be measured (`THROUGH_CODE`); a D whose flat turned to the print
-    direction (`FLAT_CODE`)."""
+    direction (`FLAT_CODE`). The print direction is the owner's own (L1: `print_direction_of`)."""
     process = process_of(feature.owner, profile).value
+    direction = print_direction_of(feature.owner, profile).value
     try:
         resolved = feature.spec.resolve(process, profile)
     except HoleError as err:
@@ -76,7 +77,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
     tools, said = [], {}
     for f, i in drilled:
-        outline = hole_outline(f, resolved, feature.teardrop, profile)
+        outline = hole_outline(f, resolved, feature.teardrop, profile, direction)
         turned = _turned_flat(f, outline, feature)
         if turned is not None:
             said.setdefault(FLAT_CODE, turned)
@@ -289,17 +290,19 @@ class Outline:
         return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]
 
 
-def hole_outline(f, resolved, teardrop: bool, profile) -> Outline:
+def hole_outline(f, resolved, teardrop: bool, profile, direction=None) -> Outline:
     """The section `resolved` is cut at on `f` (the drilled face's frame: anything with `n`, `u`, `v`), its bore
     (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
     feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
     `TEARDROP_CLIP`·r and a D is turned with its flat toward the print direction and cut as the teardrop clipped at
-    its flat (M6a final fix P2: no `allow()` for a panel D in an upright wall)."""
+    its flat (M6a final fix P2: no `allow()` for a panel D in an upright wall). `direction` is the part's print
+    direction (L1: `print_direction_of`), the profile's when None."""
     s = resolved.segments[-1]
     r = s.d / 2
     if len(resolved.segments) != 1:
         return Outline(r)
-    point = _toward(f, profile.print_direction) if resolved.process == "fdm" and teardrop else None
+    direction = profile.print_direction if direction is None else direction
+    point = _toward(f, direction) if resolved.process == "fdm" and teardrop else None
     if s.shape == "d":
         if point is None:
             return Outline(r, (0.0, 1.0), None, s.flat - r)

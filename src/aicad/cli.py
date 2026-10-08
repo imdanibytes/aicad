@@ -333,6 +333,8 @@ def cmd_render(args) -> int:
             extra[key] = getattr(args, key)
     if args.section:
         extra["section"] = {**args.section, **({"flip": True} if args.flip else {})}
+    if args.print_pose:
+        extra["print_pose"] = True
     built = _build(args, "render", **extra)
     if isinstance(built, int):
         return built
@@ -341,7 +343,7 @@ def cmd_render(args) -> int:
         return _finish(args, result, out, root, error_text(out["error"]))
     out_dir, name, lines = _out_dir(args, root), part_path(result.tree, args.part), []
     for view in out["views"]:
-        path = out_dir / render_file(name, view["view"], extra.get("section"))
+        path = out_dir / render_file(name, view["view"], extra.get("section"), args.print_pose)
         failed = write_png(view.pop("png"), path)
         if failed:
             out = {"schema": out["schema"], "error": {"code": "export-failed", "message": failed}}
@@ -621,6 +623,9 @@ def parser() -> argparse.ArgumentParser:
                      "keeps the - side); a plane that misses every body is refused")
     cmd.add_argument("--flip", action="store_true", help="with --section, remove the other half: the camera sees "
                      "the outside of the half nearer it")
+    cmd.add_argument("--print", dest="print_pose", action="store_true",
+                     help="render --part's own body in its print pose, as export --each writes it (its "
+                     "print_direction up, on z = 0), as <part>-print-<view>.png")
 
     cmd = add("export", cmd_export, "write STL, 3MF or STEP to <root>/out", [builds, limit, writes])
     cmd.add_argument("--format", required=True, choices=("stl", "3mf", "step"))

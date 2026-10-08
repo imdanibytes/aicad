@@ -232,7 +232,7 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         _record_tree(part)
         if overrides is not None:
             overrides.check_unused(part)
-        check_parts(part, profile)  # unknown-process, unknown-material: before any geometry
+        check_parts(part, profile)  # unknown-process, -material, a bad print_direction: before any geometry
         built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates

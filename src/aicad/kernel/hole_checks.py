@@ -24,7 +24,7 @@ from aicad.kernel.evaluate import Built, drilled_frames
 from aicad.kernel.frames import Frame
 from aicad.kernel.holes import Outline, hole_outline
 from aicad.kernel.points import hole_offsets
-from aicad.process import process_of
+from aicad.process import print_direction_of, process_of
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
 RAY_DEPTHS = (0.1, 0.25, 0.5, 0.75)  # of its depth (0.1: the mouth, where an insert's knurl starts)
@@ -141,9 +141,11 @@ def _rings(outline: Outline) -> tuple[float, float]:
     return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
-def _outline(a: HoleAxis, holes, resolved, profile) -> Outline:
-    """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on)."""
-    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop, profile)
+def _outline(a: HoleAxis, holes, resolved, profile, direction) -> Outline:
+    """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
+    print `direction`)."""
+    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop, profile,
+                        direction)
 
 
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
@@ -214,6 +216,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     holes = decl.holes
     spec = next(c for c in holes.spec.checks if c.kind == decl.kind)
     process = process_of(node.part, profile).value
+    direction = print_direction_of(node.part, profile).value
     resolved = holes.spec.resolve(process, profile)
     r = resolved.segments[-1].d / 2
     seat = sum(s.length for s in resolved.segments if s.role == "seat")
@@ -223,7 +226,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     if decl.kind in ("insert wall", "pilot wall"):
         readings = []
         for a in axes:
-            outline = _outline(a, holes, resolved, profile)
+            outline = _outline(a, holes, resolved, profile, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
             readings.append(_radial_wall(rays, a, depth, outline) if depth > 0
@@ -235,7 +238,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several,
                                    process)
-    rings = [_rings(_outline(a, holes, resolved, profile)) for a in axes]
+    rings = [_rings(_outline(a, holes, resolved, profile, direction)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
 

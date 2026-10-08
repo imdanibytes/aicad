@@ -1196,7 +1196,10 @@ class Part(Node):
         feature-pattern instance (`self.fins[1]`), a face ref
         (`self.lip.side`), a port (what `self.port(...)` returned) or a
         direct child part (a `Tool`, for `opening-too-small`; or any child,
-        for whatever its features and ports are flagged with). It then
+        for whatever its features and ports are flagged with, and the cuts
+        into it), or a `Cut` of this assembly (`self.usb`,
+        `self.usb.cut_by("plug")`): the faces that cut made in its target
+        (L1). It then
         suppresses a `code` diagnostic only when everything the diagnostic
         flagged (`Diagnostic.flags`: the features behind a body lint's
         faces, a port lint's port) is `on` or inside it (a pattern's
@@ -1564,12 +1567,20 @@ def allow_covers(on: object, flag: object) -> bool:
     `allow(on=)` target) or inside it: an instance or a face tag of the
     feature `on`, a face tag of the instance `on`, a face tag the face ref
     `on` names, or the port a forwarding port `on` re-exposes; or, for a
-    child part `on`, anything of it or its descendants (M2d Task 8)."""
+    child part `on`, anything of it or its descendants (M2d Task 8) and
+    the faces a cut made in them (L1)."""
     if flag is on or (isinstance(flag, FeatureInstance) and flag == on):
         return True
     if isinstance(on, Part):  # a direct child, from its assembly: everything of it and its descendants
         from aicad.refs.tags import Tag
 
+        target = getattr(getattr(flag, "feature", None), "target", None) if isinstance(flag, Tag) else None
+        if isinstance(target, Part):  # L1: a cut's face is its target's, so an allow on the target covers it
+            owner = target
+            while owner is not None and owner is not on:
+                owner = owner._owner
+            if owner is on:
+                return True
         owner = (flag.owner if isinstance(flag, Port) else flag.feature.owner
                  if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
         while owner is not None and owner is not on:

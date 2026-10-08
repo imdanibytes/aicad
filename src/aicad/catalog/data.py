@@ -1,7 +1,8 @@
 """Standard hardware values.
 
 Bolts: ISO 4762 socket-head cap screw head dimensions (head diameter, head
-height), ISO 4032 hex nut dimensions (width across flats, nut height).
+height), ISO 4032 hex nut dimensions (width across flats, nut height); M2 (L1)
+too, cited in its `source`.
 Clearance-hole diameters follow ISO 273's fine/medium/coarse series (mapped
 here to close/normal/loose). Three exceptions are inch screws. `UNC6_32`
 (named "6-32"), the US wall plate screw, is an oval countersunk head (ASME
@@ -23,8 +24,8 @@ shank and pilot holes from the makers' drill charts; the derivation is in
 docs/superpowers/research/cards/wood_screws.md.
 Pitches: ISO 261's coarse series (Optimas' tap-drill table), and the inch screws' threads per inch. Flat heads (M6a):
 ISO 10642's theoretical sharp dk and k max (Engineers Edge). Counterbores (M6a): DIN 974-1 as DIN 373 tooling cuts
-them (RUKO), M2.5 Machinery's Handbook's (AmesWeb). Inserts' minimum walls: Ruthex's (3DJake's listing). Shafts and
-panel parts (M6a): their makers' drawings, cited in `source`."""
+them (RUKO), M2 and M2.5 Machinery's Handbook's (AmesWeb). Inserts' minimum walls: Ruthex's (3DJake's listing).
+Shafts and panel parts (M6a): their makers' drawings, cited in `source`."""
 from aicad.core.units import deg, inch, mm
 
 from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew
@@ -32,6 +33,14 @@ from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
 # coarse pitches: ISO 261's, as Optimas' tap-drill table lists them
 # (https://optimas.com/technical-resources/tapping-sizes/); the inch screws' threads per inch (32, 20, 16)
+# M2 (L1 spec §8): ISO 4762 M2, head 3.8mm across (dk max) and 2.0mm high (k = d), its ISO 4032 nut 4.0mm across
+# flats and 1.6mm high, coarse pitch 0.4mm (ISO 261); from the M6a research notes
+# (docs/superpowers/research/research_notes/Hole features in CAD/standards_and_printing.md).
+_M2 = ("ISO 4762 M2 socket head: dk 3.8mm, k 2.0mm (Machinery's Handbook's head height, AmesWeb: "
+       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx); ISO 273 clearances 2.2/2.4/2.6mm "
+       "(Optimas: https://optimas.com/technical-resources/tapping-sizes/)")
+M2 = Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2.0 * mm, nut_af=4.0 * mm, nut_h=1.6 * mm, pitch=0.4 * mm,
+          source=_M2)
 M2_5 = Bolt(name="M2_5", d=2.5 * mm, head_d=4.5 * mm, head_h=2.5 * mm, nut_af=5.0 * mm, nut_h=2.0 * mm, pitch=0.45 * mm)
 M3 = Bolt(name="M3", d=3 * mm, head_d=5.5 * mm, head_h=3.0 * mm, nut_af=5.5 * mm, nut_h=2.4 * mm, pitch=0.5 * mm)
 M4 = Bolt(name="M4", d=4 * mm, head_d=7.0 * mm, head_h=4.0 * mm, nut_af=7.0 * mm, nut_h=3.2 * mm, pitch=0.7 * mm)
@@ -75,12 +84,13 @@ _DIN_974 = ("DIN 974-1 counterbore diameters, as DIN 373 counterbores cut them (
             "https://ruko.de/de/produkte/senker/flachsenker-din373-hss-zylinderschaft-guetegrad-fein-dgl")
 _MH = ("Machinery's Handbook counterbore diameters (AmesWeb): "
        "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx")
-COUNTERBORE = {"M2_5": (5.4 * mm, _MH), "M3": (6.0 * mm, _DIN_974), "M4": (8.0 * mm, _DIN_974),
-               "M5": (10.0 * mm, _DIN_974), "M6": (11.0 * mm, _DIN_974)}
+COUNTERBORE = {"M2": (4.4 * mm, _MH), "M2_5": (5.4 * mm, _MH), "M3": (6.0 * mm, _DIN_974),
+               "M4": (8.0 * mm, _DIN_974), "M5": (10.0 * mm, _DIN_974), "M6": (11.0 * mm, _DIN_974)}
 
 # ISO 273 clearance-hole diameters, fine/medium/coarse series, mapped to
 # close/normal/loose. mm, keyed by bolt name.
 CLEARANCE = {
+    "M2": {"close": 2.2 * mm, "normal": 2.4 * mm, "loose": 2.6 * mm},
     "M2_5": {"close": 2.7 * mm, "normal": 2.9 * mm, "loose": 3.1 * mm},
     "M3": {"close": 3.2 * mm, "normal": 3.4 * mm, "loose": 3.6 * mm},
     "M4": {"close": 4.3 * mm, "normal": 4.5 * mm, "loose": 4.8 * mm},
@@ -101,6 +111,9 @@ CLEARANCE = {
 # typical, a short M2.5 insert's 3.5mm hole, 4mm deep (makers list about 3.5 to 3.6mm; check the datasheet).
 _RUTHEX = ("Ruthex standard inserts (3DJake's listing): M3 hole 4.0mm, 5.7mm long, wall 1.6mm; M4 5.6mm, 8.1mm, "
            "2.1mm: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten")
+M2_HEATSET = Insert(name="M2_HEATSET", bolt=M2, hole_d=3.2 * mm, depth=4.0 * mm, min_wall=1.3 * mm,
+                    source="Ruthex standard M2 insert (3DJake's listing): hole 3.2mm, 4.0mm long, wall 1.3mm: "
+                           "https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten")
 M2_5_HEATSET = Insert(name="M2_5_HEATSET", bolt=M2_5, hole_d=3.5 * mm, depth=4.0 * mm, min_wall=1.6 * mm,
                       source="typical: a short M2.5 insert's 3.5mm hole, 4mm deep; its wall M3's 1.6mm, "
                              "conservatively (no M2.5 figure found); " + _RUTHEX)
@@ -239,6 +252,6 @@ JACK_712A = PanelPart(name="JACK_712A", thread=None, hole_d=0.313 * inch, panel_
                       source="Switchcraft 712A barrel jack: a 0.313in hole, panels up to 0.125in (Digi-Key); its "
                              "thread is unconfirmed: https://digikey.cn/en/products/detail/switchcraft-inc/712A/109407")
 
-ITEMS = [M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT, M2_5_HEATSET,
-         M3_HEATSET, M4_HEATSET, BEARING_608, USB_C, *CONTACTS, *WOOD_SCREWS, D_SHAFT_6, SHAFT_1_4, PANEL_M8,
-         PANEL_M12, JACK_712A]
+ITEMS = [M2, M2_5, M3, M4, M5, M6, UNC6_32, UNC1_4_20, UNC3_8_16, M3_FLAT, M4_FLAT, M5_FLAT, M6_FLAT, M2_HEATSET,
+         M2_5_HEATSET, M3_HEATSET, M4_HEATSET, BEARING_608, USB_C, *CONTACTS, *WOOD_SCREWS, D_SHAFT_6, SHAFT_1_4,
+         PANEL_M8, PANEL_M12, JACK_712A]

@@ -36,9 +36,11 @@ def test_a_thin_insert_boss_fails_naming_its_fix():
     result = build(Boss(boss_d=6 * mm))
     [c] = checks(result, "insert wall")
     assert not c.passed and c.measured.value == pytest.approx(0.9, abs=1e-3)
-    # M2_5_HEATSET (3.7mm hole, 1.6mm min wall) would leave 1.15mm here: it is not offered (fix round 1)
+    # M2_5_HEATSET (3.7mm hole, 1.6mm min wall) would leave 1.15mm here: it is not offered (fix round 1). L1:
+    # M2_HEATSET's 3.4mm printed hole leaves 0.9 + 2.1·(1 − 1.7/2.1) = 1.3mm, its own 1.3mm minimum, so the
+    # smaller-insert hint (M6a) now offers it in the 6mm boss
     assert c.message == ("insert wall 0.9mm < 1.6mm (M3_HEATSET's min wall): add material round the hole: ≥ 1.6mm "
-                         "all round (a round boss ≥ 7.4mm across)")
+                         "all round (a round boss ≥ 7.4mm across), or use M2_HEATSET")
     assert c.source is not None and c.source.startswith(__file__) and c.location is not None
 
 

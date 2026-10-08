@@ -57,7 +57,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS
 
-from aicad.core.boolean import approach_of
+from aicad.core.boolean import approach_of, cuts_of
 from aicad.core.datums import Datum
 from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance, Ref
@@ -138,10 +138,13 @@ def _face_names(built: Built):
 
 def _face_sources(built: Built):
     """`(*faces) -> source`: the `_source` of the feature, among every tag
-    on `faces`, that comes latest in the part's timeline; the part's own
-    source if none of the tags is one of its features."""
+    on `faces`, that comes latest in the part's timeline, its parent's cuts
+    into it last; the part's own source if none of the tags is one of its
+    features or cuts."""
     table = built.local_body.table.faces
-    order = {id(f): i for i, f in enumerate(built.part.features)}
+    # L1: the cuts of the part's parent made faces of this body too, after its own features (`allow(on=<a Cut>)`)
+    timeline = [*built.part.features, *cuts_of(built.part)]
+    order = {id(f): i for i, f in enumerate(timeline)}
 
     def source(*faces) -> str | None:
         best: tuple[int, str] | None = None

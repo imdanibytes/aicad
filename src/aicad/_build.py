@@ -255,8 +255,13 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
     if stored is not None:
         diagnostics, checks, linted = stored
     else:
-        diagnostics, checks, linted = _verdicts(part, built, profile, debug)
-        _store_verdicts(cache, key, part, diagnostics, checks, linted)
+        reads: list = []
+        token = verdicts._reads.set(reads)
+        try:
+            diagnostics, checks, linted = _verdicts(part, built, profile, debug)
+        finally:
+            verdicts._reads.reset(token)
+        _store_verdicts(cache, key, part, diagnostics, checks, linted, reads)
     # a port a `gap` check measures from is used, as a jointed one is
     gapped = {str(port) for c in checks for port in c.ports}
     diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
@@ -317,15 +322,17 @@ def _stored_verdicts(cache, key: str | None):
     return None if data is None else verdicts.load(data)
 
 
-def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, checks: list, linted: bool) -> None:
+def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, checks: list, linted: bool,
+                    reads: list) -> None:
     """Store the verdicts under `key`, each diagnostic's flags as the
-    indices of the scoped allows that cover them (`aicad.verdicts`)."""
+    indices of the scoped allows that cover them, with the project files
+    read while they were computed (`aicad.verdicts`)."""
     if key is None:
         return
     scoped = _scoped_allows(part)
     covered = [[i for i, (_, a) in enumerate(scoped) if a.code == d.code and _covered(a.on, d.flags, d.code)]
                if d.flags else [] for d in diagnostics]
-    data = verdicts.dump(diagnostics, checks, linted, covered)
+    data = verdicts.dump(diagnostics, checks, linted, covered, reads)
     if data is not None:
         cache.put(key, data)
 

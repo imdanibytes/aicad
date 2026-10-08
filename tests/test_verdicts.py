@@ -109,3 +109,62 @@ def test_a_debug_build_is_keyed_apart(tmp_path, lints):
                                   b'{"format": 1, "linted": true, "diagnostics": [{"level": "nope"}], "checks": []}'])
 def test_an_entry_that_does_not_read_is_a_miss(data):
     assert load(data) is None
+
+
+LIMIT = """
+from aicad import Box, Part, check, mm, read_project_file
+
+
+class Fins(Part):
+    def build(self):
+        self.base = Box(60 * mm, 20 * mm, 5 * mm)
+
+    def checks(self):
+        limit = float(read_project_file("limit.txt"))
+        yield check("under the limit", limit < 5, measured=limit * mm)
+"""
+
+
+def _limited(result) -> list:
+    return [(c.status, c.measured) for c in result.checks if c.name == "under the limit"]
+
+
+def test_a_project_file_a_check_reads_is_read_again_before_its_verdicts_replay(tmp_path, lints):
+    """A check's `read_project_file` read is in no part key (the keys are
+    made before the checks run): the entry lists it and is a miss once the
+    file changed."""
+    root, cache = _project(tmp_path, LIMIT), BuildCache(None)
+    (root / "limit.txt").write_text("3")
+    first = build_file("parts/fins.py", root=root, cache=cache)
+    same = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins"] and _reply(same) == _reply(first)  # unchanged: served from the cache
+    (root / "limit.txt").write_text("9")
+    changed = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]
+    assert _limited(first) == [("pass", 3 * mm)] and _limited(changed) == [("fail", 9 * mm)]
+
+
+def test_a_project_file_a_check_reads_is_read_again_from_a_disk_cache(tmp_path, lints):
+    root = _project(tmp_path, LIMIT)
+    (root / "limit.txt").write_text("3")
+    first = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))
+    (root / "limit.txt").write_text("9")
+    changed = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))  # another process's
+    assert lints == ["fins", "fins"]
+    assert _limited(first) == [("pass", 3 * mm)] and _limited(changed) == [("fail", 9 * mm)]
+    again = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))
+    assert lints == ["fins", "fins"] and _reply(again) == _reply(changed)
+
+
+def test_a_project_file_a_check_could_not_read_is_read_again(tmp_path, lints):
+    root, cache = _project(tmp_path, LIMIT), BuildCache(None)
+    missing = build_file("parts/fins.py", root=root, cache=cache)
+    (root / "limit.txt").write_text("3")
+    found = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]
+    assert _limited(missing) != _limited(found) == [("pass", 3 * mm)]
+
+
+def test_a_format_1_entry_is_a_miss():
+    """Format 1 listed no project files read by the checks."""
+    assert load(b'{"format":1,"linted":true,"diagnostics":[],"checks":[]}') is None

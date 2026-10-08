@@ -662,7 +662,13 @@ class Part(Node):
     def checks(self):
         """Part tests (spec §4.2): override to yield declarations from
         `aicad.checks` (`min_wall()`, `no_interference(self.lid, self.body)`,
-        `check("reach", ok)`, ...). Runs after evaluation; the default has none."""
+        `check("reach", ok)`, ...). Runs after evaluation; the default has none.
+
+        A build whose parts all hit the build cache replays its checks'
+        results without running them, so checks must depend only on what the
+        cache keys (params, sources, the profile, project files read with
+        `read_project_file()`), never on the environment, the clock or a file
+        opened directly."""
         return ()
 
     def record(self) -> "Part":

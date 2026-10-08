@@ -14,14 +14,27 @@ ports and tags, compared by identity) is stored as which of the tree's
 scoped allows covered it (`_build._scoped_allows`, in tree order), the same
 on every build under one key; it loads as `Covered`.
 
+A check (or a card rule) may read project data with `read_project_file`
+after the keys were made, so no key holds it: the entry lists each such
+read, `[path, sha256]` (None for a file that could not be read), and loads
+only while every listed file still reads the same; any other is a miss.
+
 Pure Python: never imports OCP or the kernel."""
+import hashlib
 import json
+from contextvars import ContextVar
+from pathlib import Path
 
 from aicad.checks import CheckResult
 from aicad.core.units import Bound, Quantity
 from aicad.diagnostics import Diagnostic
 
-FORMAT = 1
+FORMAT = 2  # 2: the project files the checks read
+
+# The project files read while a build lints and checks (`_build` sets a
+# list; `project.read_project_file` appends): `[resolved path, sha256]` of
+# each read, None for a file that could not be read.
+_reads: ContextVar[list[list[str | None]] | None] = ContextVar("verdict_reads", default=None)
 
 
 class Covered(frozenset):
@@ -65,14 +78,16 @@ _CHECK = ("name", "path", "status", "message", "measured", "expected", "source",
 
 
 def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
-         covered: list[list[int]]) -> bytes | None:
+         covered: list[list[int]], reads: list[list[str | None]]) -> bytes | None:
     """The entry for these verdicts; `covered[i]` the indices of the scoped
-    allows covering `diagnostics[i]`'s flags. None when a value cannot be
-    stored exactly."""
+    allows covering `diagnostics[i]`'s flags; `reads` the project files read
+    while they were computed (`_reads`). None when a value
+    cannot be stored exactly."""
     try:
         return json.dumps({
             "format": FORMAT,
             "linted": linted,
+            "reads": [list(r) for r in dict.fromkeys(tuple(r) for r in reads)],
             "diagnostics": [{**{f: _value(getattr(d, f)) for f in _DIAGNOSTIC}, "covered": c}
                             for d, c in zip(diagnostics, covered, strict=True)],
             "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports]}
@@ -82,12 +97,26 @@ def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
         return None
 
 
+def _unchanged(reads: list[list[str | None]]) -> bool:
+    """Whether every listed project file reads as it did (an unreadable one
+    as None)."""
+    for path, digest in reads:
+        try:
+            now = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError:
+            now = None
+        if now != digest:
+            return False
+    return True
+
+
 def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool] | None:
     """`(diagnostics, checks, linted)` of an entry; None for one that does
-    not read (another format, or corrupt)."""
+    not read (another format, or corrupt) or whose checks read a project
+    file that has changed since."""
     try:
         entry = json.loads(data)
-        if entry["format"] != FORMAT:
+        if entry["format"] != FORMAT or not _unchanged(entry["reads"]):
             return None
         diagnostics = [Diagnostic(**{f: _back(d[f]) for f in _DIAGNOSTIC}, flags=Covered(d["covered"]))
                        for d in entry["diagnostics"]]

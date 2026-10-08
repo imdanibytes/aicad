@@ -58,6 +58,7 @@ from aicad.errors import _PACKAGE, AicadError, _text, caller_source
 from aicad.profile import (PROJECT_FILE, Profile, active_profile, expected_quantity, find_profile, find_root,
                            parse_quantity, recording_reads, using)
 from aicad.timing import span
+from aicad.verdicts import _reads as _verdict_reads
 
 
 class ProjectError(AicadError):
@@ -388,12 +389,17 @@ def read_project_file(path: str | os.PathLike, mode: str = "text") -> str | byte
         rel = full.relative_to(root).as_posix()
     except ValueError:
         raise ProjectPathError(f"is outside the project root {root}", path=str(path), source=source) from None
+    reads = _verdict_reads.get()  # a build's lints and checks running (`aicad.verdicts`)
     try:
         data = full.read_bytes()
     except OSError as err:
+        if reads is not None:
+            reads.append([str(full), None])
         raise ProjectPathError(f"cannot read it ({err.strerror or type(err).__name__})", path=str(path),
                                source=source) from None
     digest = hashlib.sha256(data).hexdigest()
+    if reads is not None:
+        reads.append([str(full), digest])
     part = _recording.get()
     if part is not None:
         part._data_deps.append((rel, digest))

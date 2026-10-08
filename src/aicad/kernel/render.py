@@ -992,6 +992,10 @@ def render(
         for point in _locations(result):
             markers.append(point)
             highlighted |= _nearest_faces(bodies, point, tol)
+        for c in getattr(result, "checks", ()):  # L1: a failed check's faces (an overlap's), highlighted, unnumbered
+            if not c.passed:
+                for point in getattr(c, "marks", ()):
+                    highlighted |= _nearest_faces(bodies, point, tol)
     elif highlight is not None:
         items = [highlight] if isinstance(highlight, (str, Ref, Port, FaceSet, Feature, Part, DatumRef)) else highlight
         highlighted = _highlight(root, bodies, maps, items, frames)

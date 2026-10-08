@@ -52,6 +52,7 @@ Lengths are `mm`, `cm` and `inch` (`from aicad import inch`; `1.5 * inch` is 38.
 ok — 2 checks passed
 FAILED — 1 check passed, 1 failed, 2 warnings
 bracket.py:18  bracket  FAIL     min_wall   thinnest wall is 0.5mm (in bracket), expected >= 0.8mm
+    at (0, -1.25, 0.25)mm
 bracket.py:11  bracket  warning  thin-wall  wall between bracket.base.top and bracket.base.bottom is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 bracket.py:12  bracket  warning  thin-wall  wall between bracket.upright.back (+1) and bracket.upright.front is 0.5mm thick (min 0.8mm; heuristic: opposite flat faces)
 ```

@@ -37,7 +37,15 @@ screw stack from the placed holes (`kernel.hole_checks`).
 
 `StackCheck` (L1, `levels.check`) reads a child's span along a stack's axis in the checking part's frame.
 
-All lengths are in mm, all reported points in world coordinates."""
+Failures say where (L1): a `gap` end may be a datum or frame port, or a datum of the checking part (its infinite
+plane: `plane_distance`, `frame_separation`), and a failing gap names its nearest points and the face each lies on
+(`face_at`, which `aicad measure`'s `distance()` names them with too); a failing `no_interference` gives the overlap's
+box and centre in the checking part's frame and the faces of each part that bound it, and puts a world point on each
+of those faces in `CheckResult.marks` for `render --highlight diagnostics`. A failed result's location is also given
+in the checking part's frame (`CheckResult.local_location`) for the text form.
+
+All lengths are in mm; `location` and `marks` are world points, and the points a message names are in the checking
+part's frame."""
 import math
 import re
 from collections.abc import Callable
@@ -46,24 +54,30 @@ from dataclasses import dataclass
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.Bnd import Bnd_Box
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
-from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as ShapeMap
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pln, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.ShapeUpgrade import ShapeUpgrade_ShapeDivideArea
-from OCP.TopAbs import TopAbs_IN
+from OCP.TopAbs import TopAbs_FACE, TopAbs_IN
+from OCP.TopExp import TopExp
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
                           MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits, StackCheck)
+from aicad.core.datums import Datum, DatumRef
 from aicad.core.graph import EncapsulationError, ModelError, Ref
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
+from aicad.diagnostics import coord_text, point_text
 from aicad.errors import AicadError, _text
-from aicad.kernel.evaluate import Built
+from aicad.kernel.evaluate import Built, port_frame
+from aicad.kernel.history import shapes_of
 from aicad.kernel.faces import (FaceKey, centroid, faces_of, is_planar, plane_normal, solids_of, vertices_of,
                                 volume_props)
 from aicad.kernel.lint import OVERHANG_MARGIN, _face_sources, _is_clip_face, _tight_bounds, overhangs, thin_walls
@@ -255,10 +269,24 @@ def _units(built: Built) -> list[Built]:
 
 
 def _result(node: Built, decl: Declaration, status: str, message: str, measured=None, expected=None, *,
-            code: str | None = None, location=None) -> CheckResult:
+            code: str | None = None, location=None, marks=()) -> CheckResult:
     ports = tuple(p for p in (decl.a, decl.b) if isinstance(p, Port)) if isinstance(decl, Gap) else ()
     return CheckResult(decl.label, node.part.path, status, message, measured, expected, decl.source,
-                       code=code, location=location, ports=ports)
+                       code=code, location=location, ports=ports, marks=tuple(marks),
+                       local_location=None if location is None else _local(node, location))
+
+
+def _local(node: Built, point) -> tuple[float, float, float]:
+    """A world point in `node`'s own frame."""
+    p = gp_Pnt(*(float(c) for c in point))
+    if node.placement is not None:
+        p = p.Transformed(node.placement.Inverted())
+    return (p.X(), p.Y(), p.Z())
+
+
+def _local_text(node: Built, point) -> str:
+    """`(x, y, z)mm`: a world point in `node`'s own frame, rounded to 0.01mm (L1: what a failure names)."""
+    return point_text(_local(node, point))
 
 
 def _placed_bodies(node: Built):
@@ -436,6 +464,53 @@ def _common(a, b) -> tuple[float, tuple | None]:
     return v, (c.X(), c.Y(), c.Z())
 
 
+_FACES_SHOWN = 4  # an overlap names at most this many faces of each part, then "and N more"
+
+
+def _bounding(op, unit: Built, result) -> tuple[list[str], list[tuple]]:
+    """The faces of `unit`'s placed bodies that bound the overlap `result` of `op` (a `BRepAlgoAPI_Common`): each
+    one the boolean split into a face of the result (`Modified`) or kept whole, named by its tags; and a world
+    point on each (its image's centroid), for `render --highlight diagnostics`."""
+    kept = ShapeMap()
+    TopExp.MapShapes_s(result, TopAbs_FACE, kept)
+    names, marks = [], []
+    for built, body in _placed_bodies(unit):
+        for face, name in _named_faces(built, body):
+            images = shapes_of(op.Modified(face))
+            if images or kept.Contains(face):
+                if name not in names:
+                    names.append(name)
+                marks.append(centroid(images[0] if images else face))
+    return names, marks
+
+
+def _faces_text(names: list[str]) -> str:
+    shown = ", ".join(names[:_FACES_SHOWN])
+    return shown + (f" and {len(names) - _FACES_SHOWN} more" if len(names) > _FACES_SHOWN else "")
+
+
+def _overlap(node: Built, x: Built, y: Built, sx, sy) -> tuple[float, tuple | None, str, tuple]:
+    """`(volume, world centroid, where, marks)` of the overlap of units `x` and `y` (their shapes `sx`, `sy`):
+    `where` its box and centre in `node`'s frame and the faces of each that bound it (L1 spec §4)."""
+    op = BRepAlgoAPI_Common(sx, sy)
+    if not op.IsDone():
+        raise _KernelFailure("boolean common did not finish")
+    shape = op.Shape()
+    props = volume_props(shape)  # exact on a freeform overlap
+    v = max(props.Mass(), 0.0)
+    if v <= _EPS:
+        return 0.0, None, "", ()
+    c = props.CentreOfMass()
+    centre = (c.X(), c.Y(), c.Z())
+    b = _tight_bounds(_in_frame_of(node, shape))
+    box = ", ".join(f"{axis} {coord_text(b[i])}..{coord_text(b[i + 3])}" for i, axis in enumerate("xyz"))
+    names_x, marks_x = _bounding(op, x, shape)
+    names_y, marks_y = _bounding(op, y, shape)
+    where = (f" in {box}mm (centre {_local_text(node, centre)}), bounded by {_faces_text(names_x)} and "
+             f"{_faces_text(names_y)}")
+    return v, centre, where, tuple(marks_x + marks_y)
+
+
 def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
     """`(distance, [(point on a, point on b), ...])` for every closest pair.
     OCCT sometimes reports an on-edge solution's point as the origin; pairs
@@ -541,18 +616,20 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     """Every unit of `a` against every unit of `b` (`_units`: a pattern's
     instances; the pairs of one pattern against itself). The measured
     volume is the total overlap, the location the first overlap's centroid,
-    else the closest point."""
+    else the closest point. Each clash names its overlap's box, centre and
+    bounding faces (`_overlap`, L1); a failure marks the first's faces."""
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}
-    total, clashes, where, closest = 0.0, [], None, None
+    total, clashes, where, closest, first_marks = 0.0, [], None, None, ()
     for x, y in pairs:
         sx, sy = shapes[id(x)], shapes[id(y)]
-        overlap, centre = _common(sx, sy)
+        overlap, centre, box, marks = _overlap(node, x, y, sx, sy)
         if overlap > _EPS:
             total += overlap
-            clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}")
-            where = where or centre
+            clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}{box}")
+            if where is None:  # the first overlap locates the failure; its faces are the ones marked
+                where, first_marks = centre, marks
         elif not clashes:
             gap = _closest(sx, sy)
             closest = gap if closest is None or gap[0] < closest[0] else closest
@@ -563,7 +640,7 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         if total > decl.allow.value + _EPS:
             message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
             return _result(node, decl, FAIL, f"{message}, over the allowed {decl.allow}", measured, expected,
-                           location=where)
+                           location=where, marks=first_marks)
         message = (f"{pair} overlap by {measured}, within the allowed {decl.allow}" if clashes
                    else f"{pair} do not overlap (allowed {decl.allow})")
         return _result(node, decl, PASS, message, measured, expected,
@@ -571,7 +648,7 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     expected = Quantity(0.0, "volume")
     if clashes:
         message = clashes[0] if len(pairs) == 1 else f"{'; '.join(clashes)} ({measured} in all)"
-        return _result(node, decl, FAIL, message, measured, expected, location=where)
+        return _result(node, decl, FAIL, message, measured, expected, location=where, marks=first_marks)
     return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
                    location=closest[1] if closest is not None else None)
 
@@ -608,13 +685,100 @@ def _gap_faces(node: Built, face: "Port | Ref", decl: Gap) -> list:
     return faces
 
 
+class FramesMeet(Exception):
+    """Two frames that are not parallel: their planes meet, so there is no distance between them."""
+
+
+def plane_distance(frame, shape) -> tuple[float, tuple]:
+    """The distance from `frame`'s unbounded plane to `shape` (0 when the shape crosses it), and the two closest
+    points (on the plane, on the shape): measured against a square of the plane large enough that every point of
+    the shape projects inside it (moved here from `measure_expr`, L1, so gap() reads it too)."""
+    b = _tight_bounds(shape)
+    lo, hi = b[:3], b[3:]
+    centre = [(l + h) / 2 for l, h in zip(lo, hi)]
+    reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
+    plane = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
+    value, pairs = _solutions(plane, shape)
+    return value, pairs[0]
+
+
+def frame_separation(a, b) -> tuple[float, tuple]:
+    """The distance between two parallel frames' planes, along `a`'s n, and the two closest points: `a`'s origin
+    and its projection on `b`'s plane. `FramesMeet` when they are not parallel."""
+    n = a.n
+    if abs(abs(sum(x * y for x, y in zip(n, b.n))) - 1) > 1e-6:
+        raise FramesMeet()
+    d = sum((q - p) * c for p, q, c in zip(a.origin, b.origin, n))
+    return abs(d), (tuple(a.origin), tuple(p + d * c for p, c in zip(a.origin, n)))
+
+
+_ON_FACE = 1e-6  # mm: a point this close to a face lies on it
+
+
+def face_at(point, faces, name_of, fallback: str) -> str:
+    """Where `point` lies on `faces` (L1): the face holding it (within 1e-6mm), `the edge between A and B`, or
+    `the corner of A, B and C`, each face named by `name_of(face)` (two pieces of one face are one name), else
+    `fallback`. What a failing gap() and `aicad measure`'s distance() name each nearest point by."""
+    vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
+    labels = []
+    for face in faces:
+        dist = BRepExtrema_DistShapeShape(vertex, face)
+        if dist.IsDone() and dist.Value() <= _ON_FACE:
+            label = name_of(face) or fallback
+            if label not in labels:
+                labels.append(label)
+    if len(labels) <= 1:
+        return labels[0] if labels else fallback
+    if len(labels) == 2:
+        return f"the edge between {labels[0]} and {labels[1]}"
+    return f"the corner of {', '.join(labels[:-1])} and {labels[-1]}"
+
+
+def _gap_end(node: Built, end, decl: Gap) -> tuple:
+    """One end of a gap: `("plane", frame, text)` for a datum or frame port, or a datum of `node`'s part (its
+    infinite plane, placed), else `("faces", (faces, name_of), text)`; anything not `node`'s own nor a direct
+    child's port is `encapsulation`."""
+    owner = node.part
+    if isinstance(end, Port) and end.kind in ("datum", "frame"):
+        if not (end.owner is owner or (end.owner.owner is owner and node.children.get(end.owner.name) is not None)):
+            raise EncapsulationError(
+                f"{decl.label} uses port {end}; a check names its own faces or a direct child's ports "
+                f"({', '.join(node.children) or 'no children'})", path=owner.path, source=decl.source)
+        return "plane", port_frame(node, end).frame, f"the plane of {end}"
+    if isinstance(end, (Datum, DatumRef)):
+        datum = end.datum if isinstance(end, DatumRef) else end
+        if datum.owner is not owner:
+            raise EncapsulationError(f"{decl.label} uses {end}, a datum of {datum.owner.path}; name a port of it "
+                                     "instead", path=owner.path, source=decl.source)
+        return "plane", node.frame_of(end), f"the plane of {end}"
+    faces = _gap_faces(node, end, decl)
+    ref = end.ref if isinstance(end, Port) else end
+    table = node.owner_of(ref).body.table.faces
+    return "faces", (faces, lambda f: face_label(table.get(FaceKey(f), ()))), str(end)
+
+
 def _gap(node: Built, decl: Gap) -> CheckResult:
-    """The smallest distance between the two ends' placed faces, against
-    the bounds; located at the midpoint of the closest pair."""
-    a, b = (_compound(_gap_faces(node, face, decl)) for face in (decl.a, decl.b))
-    value, pairs = _solutions(a, b)
+    """The smallest distance between the two ends (faces, or a plane: L1), against the bounds; located at the
+    midpoint of the closest pair; a failure names the nearest points and the face each lies on."""
+    (ka, a, na), (kb, b, nb) = (_gap_end(node, end, decl) for end in (decl.a, decl.b))
+    try:
+        if ka == "plane" and kb == "plane":
+            value, (p, q) = frame_separation(a, b)
+            where_a, where_b = na, nb
+        elif ka == "plane":
+            value, (p, q) = plane_distance(a, _compound(b[0]))
+            where_a, where_b = na, face_at(q, *b, nb)
+        elif kb == "plane":
+            value, (q, p) = plane_distance(b, _compound(a[0]))
+            where_a, where_b = face_at(p, *a, na), nb
+        else:
+            value, pairs = _solutions(_compound(a[0]), _compound(b[0]))
+            p, q = pairs[0]
+            where_a, where_b = face_at(p, *a, na), face_at(q, *b, nb)
+    except FramesMeet:
+        return _result(node, decl, FAIL, f"{decl.label}: {decl.a} and {decl.b} are not parallel planes: they meet, "
+                       "so there is no gap between them", code="not-measurable")
     value = 0.0 if value <= _EPS else value
-    p, q = pairs[0]
     location = tuple((i + j) / 2 for i, j in zip(p, q))
     measured = value * mm
     problems = []
@@ -625,8 +789,10 @@ def _gap(node: Built, decl: Gap) -> CheckResult:
     bounds = [Bound(op, v) for op, v in ((">=", decl.at_least), ("<=", decl.at_most)) if v is not None]
     expected = bounds[0] if len(bounds) == 1 else " and ".join(map(str, bounds))
     if problems:
-        return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}", measured, expected,
-                       location=location)
+        joint = ", and" if where_a.startswith("the ") and " and " in where_a else " and"  # after an edge's own "and"
+        where = f"nearest points {_local_text(node, p)} on {where_a}{joint} {_local_text(node, q)} on {where_b}"
+        return _result(node, decl, FAIL, f"{decl.label} is {measured}, {'; '.join(problems)}; {where}", measured,
+                       expected, location=location)
     return _result(node, decl, PASS, f"{decl.label} is {measured}", measured, expected, location=location)
 
 

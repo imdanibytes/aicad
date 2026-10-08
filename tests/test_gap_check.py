@@ -88,8 +88,8 @@ def test_gap_needs_a_bound():
 
 
 def test_gap_needs_faces():
-    with pytest.raises(ModelError, match="a face") as err:
-        gap(Block().mark, Block().left, at_least=1 * mm)
+    with pytest.raises(ModelError, match="a face") as err:  # L1: a frame port (Block().mark) is a plane now
+        gap(Block().box, Block().left, at_least=1 * mm)
     assert err.value.code == "bad-check-args"
     with pytest.raises(ModelError, match="a face") as err:
         gap(Block(), Block().left, at_least=1 * mm)

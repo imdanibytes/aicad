@@ -132,7 +132,7 @@ from aicad.kernel.faces import (
     FaceKey, bounds as face_bounds, centroid, edges_of, faces_of, plane_normal, surface_props, volume_props,
 )
 from aicad.kernel.lint import _tight_bounds
-from aicad.kernel.measure import _KernelFailure, _solutions
+from aicad.kernel.measure import FramesMeet, _KernelFailure, _solutions, face_at, frame_separation, plane_distance
 from aicad.measure_parse import (BARE_REF_PROPERTIES, PART_PROPERTIES, PROPERTIES, REF_PROPERTIES, SOFT_PROPERTIES,
                                  Call, ParseError, PathExpr, Prop, parse)
 from aicad.paths import UnknownPathError, resolve
@@ -765,7 +765,7 @@ class _Evaluator:
             return _datum_separation(a, b)
         if a.frame is not None or b.frame is not None:
             plane, other = (a, b) if a.frame is not None else (b, a)
-            value, (p, q) = _plane_distance(plane.frame, other.shape)
+            value, (p, q) = plane_distance(plane.frame, other.shape)
             sides = [f"the plane of {plane.name}", self._face_at(q, other)]
             self.notes.append(_nearest(*(sides if plane is a else sides[::-1])))
             pair = [_round(list(p)), _round(list(q))]
@@ -776,27 +776,12 @@ class _Evaluator:
         return _q(value, "length"), [_round(list(p)), _round(list(q))]
 
     def _face_at(self, point, target: _Target) -> str:
-        """Where `point` lies on `target` (L1): the face holding it (within
-        1e-6mm), `the edge between A and B`, or `the corner of A, B and C`,
-        each face named by its tags in whichever evaluated body holds it
-        (`face_label`), else by the target's name (a clipped piece, a
-        meeting's overlap)."""
-        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
-        from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-
-        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
-        labels = []
-        for face in target.faces or faces_of(target.shape):
-            dist = BRepExtrema_DistShapeShape(vertex, face)
-            if dist.IsDone() and dist.Value() <= _TOL:
-                label = self._label(face) or target.name
-                if label not in labels:  # two pieces of one face are one name
-                    labels.append(label)
-        if len(labels) <= 1:
-            return labels[0] if labels else target.name
-        if len(labels) == 2:
-            return f"the edge between {labels[0]} and {labels[1]}"
-        return f"the corner of {', '.join(labels[:-1])} and {labels[-1]}"
+        """Where `point` lies on `target` (L1, `measure.face_at`): the face
+        holding it (within 1e-6mm), `the edge between A and B`, or `the
+        corner of A, B and C`, each face named by its tags in whichever
+        evaluated body holds it (`face_label`), else by the target's name (a
+        clipped piece, a meeting's overlap)."""
+        return face_at(point, target.faces or faces_of(target.shape), self._label, target.name)
 
     def _label(self, face) -> str | None:
         """A face's tags as a name (`face_label`), in whichever evaluated body holds it."""
@@ -869,31 +854,12 @@ def _dot(a, b) -> float:
 def _datum_separation(a: _Target, b: _Target):
     """The distance between two parallel datums (frames), along the
     first's n, and the two closest points: the first's origin and its
-    projection on the second's plane."""
-    n = a.frame.n
-    if abs(abs(_dot(n, b.frame.n)) - 1) > _TOL:
-        raise NotMeasurable(f"{a.name} and {b.name} are not parallel; they meet")
-    d = _dot([q - p for p, q in zip(a.frame.origin, b.frame.origin)], n)
-    far = [p + d * c for p, c in zip(a.frame.origin, n)]
-    return _q(abs(d), "length"), [_round(list(a.frame.origin)), _round(far)]
-
-
-def _plane_distance(frame: Frame, shape) -> tuple[float, tuple]:
-    """The distance from `frame`'s unbounded plane to `shape` (0 when the
-    shape crosses it), and the two closest points (on the plane, on the
-    shape): measured against a square of the plane large enough that every
-    point of the shape projects inside it."""
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-    from OCP.gp import gp_Pln
-
-    b = _tight_bounds(shape)
-    lo, hi = b[:3], b[3:]
-    centre = [(l + h) / 2 for l, h in zip(lo, hi)]
-    reach = math.dist(lo, hi) + math.dist(centre, frame.origin) + 1.0
-    plane = BRepBuilderAPI_MakeFace(gp_Pln(frame.ax3()), -reach, reach, -reach, reach).Face()
-    value, pairs = _solutions(plane, shape)
-    return value, pairs[0]
-
+    projection on the second's plane (`measure.frame_separation`)."""
+    try:
+        value, (p, q) = frame_separation(a.frame, b.frame)
+    except FramesMeet:
+        raise NotMeasurable(f"{a.name} and {b.name} are not parallel; they meet") from None
+    return _q(value, "length"), [_round(list(p)), _round(list(q))]
 
 
 def _round(values: list) -> list:

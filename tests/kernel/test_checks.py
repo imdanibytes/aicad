@@ -619,7 +619,7 @@ def test_kernel_failure_becomes_a_failed_result_naming_the_check(monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("Standard_Failure: BOPAlgo")  # stands in for a raw OCCT exception
 
-    monkeypatch.setattr(measure, "_common", boom)
+    monkeypatch.setattr(measure, "_overlap", boom)  # L1: no_interference reads its overlap (and where) through _overlap
     r = only(run(Clash()), "no_interference(a, b)")
     assert r.status == "fail"
     assert "no_interference(a, b)" in r.message and "kernel" in r.message

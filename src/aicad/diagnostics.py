@@ -249,14 +249,28 @@ def _check_message(check) -> str:
     return check.message
 
 
+def coord_text(value: float) -> str:
+    """A coordinate in mm rounded to 0.01mm, without trailing zeros or `-0` (`3.5`, `-2`, `12345.67`)."""
+    return f"{round(float(value), 2) + 0.0:.2f}".rstrip("0").rstrip(".")
+
+
+def point_text(point) -> str:
+    """`(x, y, z)mm`, each coordinate rounded to 0.01mm: a point as a failure names it (L1)."""
+    return "(" + ", ".join(coord_text(c) for c in point) + ")mm"
+
+
 def _check_detail(check) -> str | None:
-    """`measured X; required Y` under a failed check's row (L1 spec §6), each half only when it is set and its
-    text is not already in the message (most messages say both: `measured 3.1mm, expected >= 4mm`)."""
+    """`measured X; required Y; at (x, y, z)mm` under a failed check's row (L1 spec §6), each part only when it
+    is set and its text is not already in the message (most messages say both: `measured 3.1mm, expected >= 4mm`);
+    the location is in the checking part's frame (`CheckResult.local_location`), to 0.01mm."""
     parts = []
     if check.measured is not None and _text(check.measured) not in check.message:
         parts.append(f"measured {_text(check.measured)}")
     if check.expected is not None and _text(check.expected) not in check.message:
         parts.append(f"required {_text(check.expected)}")
+    local = getattr(check, "local_location", None)
+    if local is not None and point_text(local) not in check.message:
+        parts.append(f"at {point_text(local)}")
     return "; ".join(parts) or None
 
 

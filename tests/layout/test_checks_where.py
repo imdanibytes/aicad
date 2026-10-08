@@ -1,0 +1,195 @@
+"""Checks say where (L1 spec §4): gap() takes a frame or datum port as its infinite plane; a failing gap names the
+nearest points and the face each lies on; a failing no_interference gives the overlap's volume, box and centre in
+the checking part's frame and the faces of each part that bound it, which render --highlight diagnostics shows."""
+import dataclasses
+import re
+
+import pytest
+
+from aicad import Assembly, Box, Datum, Part, build, gap, mm, no_interference
+
+
+class Block(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+        self.port("top", self.body.top)
+        self.port("right", self.body.right)
+
+
+class Level(Part):
+    def build(self):
+        self.plate = Box(40 * mm, 40 * mm, 1 * mm)
+        self.up_level = Datum.offset(self.origin, 25 * mm)  # a port may not share its datum's name
+        self.low_level = Datum.offset(self.origin, 5 * mm)
+        self.side_frame = Datum.frame(at=(0 * mm, 0 * mm, 0 * mm), normal="+x")
+        self.port("up", self.up_level)
+        self.port("low", self.low_level)
+        self.port("side", self.side_frame)
+        self.port("floor", self.plate.top)
+
+
+def kit(make):
+    class Kit(Assembly):
+        def build(self):
+            self.level = Level()
+            self.block = Block().at(0 * mm, 0 * mm, 5 * mm)  # z 5..15
+
+        def checks(self):
+            yield make(self)
+
+    return Kit
+
+
+def only(result):
+    [c] = result.checks
+    return c
+
+
+def test_a_gap_to_a_datum_port_is_to_its_plane():
+    c = only(build(kit(lambda s: gap(s.level.up, s.block.top, at_least=9 * mm, at_most=11 * mm))()))
+    assert c.passed, c.message
+    assert c.measured.value == pytest.approx(10.0)
+
+
+def test_a_gap_from_a_plane_to_a_face_and_between_two_parallel_planes():
+    c = only(build(kit(lambda s: gap(s.level.up, s.level.floor, at_least=23 * mm))()))
+    assert c.passed and c.measured.value == pytest.approx(24.0)
+    c = only(build(kit(lambda s: gap(s.level.up, s.level.low, at_least=19 * mm))()))
+    assert c.passed and c.measured.value == pytest.approx(20.0)
+
+
+def test_two_frames_that_meet_fail_saying_so():
+    c = only(build(kit(lambda s: gap(s.level.up, s.level.side, at_least=1 * mm))()))
+    assert not c.passed and c.code == "not-measurable" and "they meet" in c.message
+
+
+def test_a_failing_gap_names_the_nearest_points_and_their_faces():
+    c = only(build(kit(lambda s: gap(s.level.floor, s.block.top, at_least=20 * mm))()))
+    assert not c.passed
+    assert c.message.startswith("gap(level.floor, block.top) is 14mm, expected >= 20mm; nearest points (")
+    assert re.search(r"\)mm on kit\.level\.plate\.top and \([^)]*, 15\)mm on kit\.block\.body\.top$", c.message), \
+        c.message
+
+
+def test_a_failing_gap_to_a_plane_reads_the_plane_of_its_port():
+    c = only(build(kit(lambda s: gap(s.level.up, s.block.top, at_least=12 * mm))()))
+    assert not c.passed
+    assert re.search(r"; nearest points \([^)]*, 25\)mm on the plane of kit\.level\.up and \([^)]*, 15\)mm on "
+                     r"kit\.block\.body\.top$", c.message), c.message
+
+
+def test_a_part_may_gap_from_its_own_datum():
+    class Shelf(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 4 * mm)
+            self.mark = Datum.offset(self.origin, 10 * mm)
+
+        def checks(self):
+            yield gap(self.mark, self.body.top, at_least=6 * mm, at_most=6 * mm)
+
+    c = only(build(Shelf()))
+    assert c.passed and c.name == "gap(mark, body.top)", c.message
+    assert c.measured.value == pytest.approx(6.0)
+
+
+def test_a_frame_port_still_refuses_a_pattern_port():
+    from aicad import Holes
+
+    class Drilled(Part):
+        def build(self):
+            self.body = Box(20 * mm, 20 * mm, 2 * mm)
+            self.holes = Holes(3 * mm, at=[(-5 * mm, 0 * mm), (5 * mm, 0 * mm)]).through(self.body.top)
+            self.port("mount", self.holes)
+
+    class Rig(Assembly):
+        def build(self):
+            self.d = Drilled()
+
+        def checks(self):
+            yield gap(self.d.mount, self.d.mount, at_least=1 * mm)
+
+    c = only(build(Rig()))
+    assert not c.passed and c.code == "bad-check-args" and "(a pattern port)" in c.message
+
+
+class A(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)  # x -5..5, y -5..5, z 0..10
+
+
+class B(Part):
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 10 * mm)
+
+
+class Pair(Assembly):
+    def build(self):
+        self.a = A()
+        self.b = B().at(7 * mm, 3 * mm, 4 * mm)  # x 2..12, y -2..8, z 4..14: they share x 2..5, y -2..5, z 4..10
+
+    def checks(self):
+        yield no_interference(self.a, self.b)
+
+
+class Moved(Assembly):
+    def build(self):
+        self.pair = Pair().at(100 * mm, 0 * mm, 0 * mm)
+
+
+def box_of(message: str) -> list[float]:
+    m = re.search(r"in x (\S+)\.\.(\S+), y (\S+)\.\.(\S+), z (\S+)\.\.(\S+)mm", message)
+    return [float(v) for v in m.groups()]
+
+
+@pytest.mark.parametrize("root, path", [(Pair, "pair"), (Moved, "moved.pair")])
+def test_an_overlap_names_its_box_centre_and_faces_in_the_checking_parts_frame(root, path):
+    result = build(root())
+    [c] = [c for c in result.checks if c.name.startswith("no_interference")]
+    assert not c.passed and c.measured.value == pytest.approx(3 * 7 * 6)
+    assert c.message.startswith(f"{path}.a and {path}.b overlap by 126mm³ in ")
+    assert box_of(c.message) == pytest.approx([2, 5, -2, 5, 4, 10], abs=0.01)  # within 0.01mm (spec §12)
+    assert "(centre (3.5, 1.5, 7)mm)" in c.message
+    for face in ("a.body.right", "a.body.back", "a.body.top", "b.body.left", "b.body.front", "b.body.bottom"):
+        assert f"{path}.{face}" in c.message, c.message
+    shift = 100 if root is Moved else 0
+    assert c.location == pytest.approx((3.5 + shift, 1.5, 7), abs=1e-6)  # the location stays in the world
+    assert len(c.marks) == 6 and "marks" not in c.to_dict()
+
+
+def test_render_highlights_the_overlap(tmp_path):
+    from aicad.kernel.render import render
+
+    result = build(Pair())
+    views = render(result, views=("iso",), size=(200, 150), highlight="diagnostics")
+    assert len(views) == 1 and views[0].png
+    result.checks[:] = [dataclasses.replace(c, marks=()) for c in result.checks]  # the centre's faces only
+    unmarked = render(result, views=("iso",), size=(200, 150), highlight="diagnostics")
+    assert unmarked[0].png != views[0].png  # the overlap's six bounding faces are highlighted, not just two
+
+
+# --- a failed check's location in the text form (Task 1 review: failures say where) -------------------------------
+
+
+class Outer(Assembly):
+    def build(self):
+        self.kit = kit(lambda s: gap(s.level.up, s.level.low, at_least=30 * mm))().at(100 * mm, 0 * mm, 0 * mm)
+
+
+def test_a_failed_checks_text_says_where_in_the_checking_parts_frame():
+    from aicad.diagnostics import format_result
+
+    result = build(Outer())
+    [c] = [c for c in result.checks if not c.passed]
+    assert c.location == pytest.approx((100, 0, 15))  # midway between the planes, in the world
+    assert c.to_dict()["location"] == pytest.approx([100, 0, 15])  # the JSON is unchanged
+    lines = format_result(result).splitlines()
+    row = next(i for i, line in enumerate(lines) if "  FAIL  " in line)
+    assert lines[row + 1] == "    at (0, 0, 15)mm", lines  # in outer.kit's own frame, to 0.01mm
+
+
+def test_a_location_the_message_already_gives_is_not_repeated():
+    from aicad.diagnostics import format_result
+
+    result = build(Moved())
+    text = format_result(result)
+    assert "(centre (3.5, 1.5, 7)mm)" in text and "    at (" not in text, text

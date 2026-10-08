@@ -33,11 +33,14 @@ from aicad.catalog import Bearing, Bolt, Connector, Contact, Insert, PanelPart, 
 # ISO 4762 head diameter/height; ISO 4032 width-across-flats/nut height.
 # coarse pitches: ISO 261's, as Optimas' tap-drill table lists them
 # (https://optimas.com/technical-resources/tapping-sizes/); the inch screws' threads per inch (32, 20, 16)
-# M2 (L1 spec §8): ISO 4762 M2, head 3.8mm across (dk max) and 2.0mm high (k = d), its ISO 4032 nut 4.0mm across
-# flats and 1.6mm high, coarse pitch 0.4mm (ISO 261); from the M6a research notes
-# (docs/superpowers/research/research_notes/Hole features in CAD/standards_and_printing.md).
-_M2 = ("ISO 4762 M2 socket head: dk 3.8mm, k 2.0mm (Machinery's Handbook's head height, AmesWeb: "
-       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx); ISO 273 clearances 2.2/2.4/2.6mm "
+# M2 (L1 spec §8). From the M6a research notes (docs/superpowers/research/research_notes/Hole features in
+# CAD/standards_and_printing.md): the head height k 2.0mm (Machinery's Handbook's row, AmesWeb), the ISO 273
+# clearances 2.2/2.4/2.6mm (Optimas) and the coarse pitch 0.4mm (ISO 261, from Optimas' 1.6mm tap drill, d - P).
+# From the ISO 4762 and ISO 4032 tables directly (the notes did not fetch them): the head 3.8mm across (dk max) and
+# the nut 4.0mm across flats, 1.6mm high.
+_M2 = ("ISO 4762 M2 socket head: dk 3.8mm (ISO 4762's table), k 2.0mm (Machinery's Handbook, AmesWeb: "
+       "https://amesweb.info/Screws/Metric-Counterbore-Hole-Dimensions-Chart.aspx); ISO 4032 nut 4.0mm across "
+       "flats, 1.6mm high; ISO 273 clearances 2.2/2.4/2.6mm and pitch 0.4mm "
        "(Optimas: https://optimas.com/technical-resources/tapping-sizes/)")
 M2 = Bolt(name="M2", d=2 * mm, head_d=3.8 * mm, head_h=2.0 * mm, nut_af=4.0 * mm, nut_h=1.6 * mm, pitch=0.4 * mm,
           source=_M2)

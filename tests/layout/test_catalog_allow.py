@@ -85,26 +85,104 @@ def test_an_allow_on_the_cut_suppresses_it(allow_on):
     assert not [x for x in result.diagnostics if x.code == "unused-allow"]
 
 
+def two_cuts(allow_on):
+    class Second(Tool):
+        def build(self):
+            self.body = Box(6 * mm, 10 * mm, 4 * mm)  # a second opening, its own 6mm roof
+
+    class Kit(Assembly):
+        def build(self):
+            self.wall = Wall()
+            self.slot = Slot().at(-10 * mm, 0 * mm, 8 * mm)
+            self.second = Second().at(10 * mm, 0 * mm, 8 * mm)
+            self.usb = Cut(self.wall, by=self.slot)
+            self.jack = Cut(self.wall, by=self.second)
+            self.allow("potential-overhang", on=allow_on(self), reason="the usb opening's roof: a short bridge")
+
+    return build(Kit(), FDM)
+
+
+@pytest.mark.parametrize("allow_on", [lambda s: s.usb, lambda s: s.usb.cut_by("slot")])
+def test_an_allow_on_one_cut_leaves_the_other_cuts_faces(allow_on):
+    result = two_cuts(allow_on)
+    reasons = {d.message.split(" ")[0]: d.suppressed_reason for d in roof(result)}
+    assert reasons == {"kit.usb.cut_by[slot]": "the usb opening's roof: a short bridge",
+                       "kit.jack.cut_by[second]": None}
+
+
+# A wall between the part's own face and a cut's face (L1 Task 9 fix round 1): it is flagged by both, so the part's
+# own allow and min_wall(on=) read it as before, and an allow on the cut covers it too.
+class SlotWall(Part):
+    def build(self):
+        self.body = Box(40 * mm, 4 * mm, 20 * mm)  # y -2..2, z 0..20
+        if self.allow_body:
+            self.allow("thin-wall", on=self.body, reason="the slot's 0.3mm cheeks")
+
+    def checks(self):
+        from aicad import min_wall
+
+        yield min_wall(1 * mm, on=self.body, name="body walls")
+
+    allow_body = False
+
+
+class Narrow(Tool):
+    def build(self):
+        self.body = Box(10 * mm, 3.4 * mm, 20 * mm)  # y -1.7..1.7, out through the top: two 0.3mm cheeks
+
+
+def slotted(allow_body: bool, allow_cut: bool):
+    class Wall(SlotWall):
+        pass
+
+    Wall.allow_body = allow_body
+
+    class Kit(Assembly):
+        def build(self):
+            self.wall = Wall()
+            self.narrow = Narrow().at(0 * mm, 0 * mm, 8 * mm)
+            self.slot = Cut(self.wall, by=self.narrow)
+            if allow_cut:
+                self.allow("thin-wall", on=self.slot, reason="cut by the kit: 0.3mm cheeks")
+
+    return build(Kit(), FDM)
+
+
+def cheeks(result):
+    return [d for d in result.diagnostics if d.code == "thin-wall" and d.path == "kit.wall"]
+
+
+@pytest.mark.parametrize("allow_body, allow_cut, reason", [
+    (False, False, None),
+    (True, False, "the slot's 0.3mm cheeks"),
+    (False, True, "cut by the kit: 0.3mm cheeks"),
+])
+def test_a_wall_between_a_body_face_and_a_cut_face_is_allowed_on_either(allow_body, allow_cut, reason):
+    result = slotted(allow_body, allow_cut)
+    walls = cheeks(result)
+    assert len(walls) == 2 and all(d.measured.value == pytest.approx(0.3) for d in walls), str(result)
+    assert [d.suppressed_reason for d in walls] == [reason, reason]
+    assert not [d for d in result.diagnostics if d.code == "unused-allow"], str(result)
+
+
+def test_min_wall_on_the_body_still_measures_the_wall_a_cut_ends():
+    [c] = [c for c in slotted(False, False).checks if c.name == "body walls"]
+    assert c.status == "fail" and c.measured.value == pytest.approx(0.3), c.message
+
+
 # The probe's own case (REPORT.md stuck point 7): gadget.Gadget cuts the base's end wall with a USB-C Plug (a Tool),
 # printed flipped ([fdm] print_direction -z), and the opening's roof warns; each of these allows "suppressed nothing".
 @pytest.fixture(scope="module")
 def gadget():
-    """The probe's Gadget class, its profile, the line of its `self.usb = Cut(self.base, by=self.plug)` and a cache
-    the variants share (each is the same parts but for the allow)."""
-    file = GADGET / "parts" / "gadget.py"
-    line = file.read_text().splitlines().index("        self.usb = Cut(self.base, by=self.plug)") + 1
-    return load_part_class("parts/gadget.py:Gadget", root=GADGET), find_profile(GADGET), line, BuildCache(None)
-
-
-def plug_roof(result):
-    return [d for d in result.diagnostics
-            if d.code == "potential-overhang" and d.message.startswith("gadget.usb.cut_by[plug] ")]
+    """The probe's Gadget class, its profile and a cache the variants share (each is the same parts but for the
+    allow)."""
+    return load_part_class("parts/gadget.py:Gadget", root=GADGET), find_profile(GADGET), BuildCache(None)
 
 
 @pytest.mark.parametrize("on", [None, lambda s: s.usb, lambda s: s.usb.faces, lambda s: s.usb.cut_by("plug")],
                          ids=["none", "usb", "usb.faces", "usb.cut_by(plug)"])
 def test_the_probes_plug_opening_is_allowed_on_its_cut(gadget, on):
-    Probe, profile, line, cache = gadget
+    Probe, profile, cache = gadget
 
     class Gadget(Probe):
         def build(self):
@@ -113,9 +191,11 @@ def test_the_probes_plug_opening_is_allowed_on_its_cut(gadget, on):
                 self.allow("potential-overhang", on=on(self), reason="the plug opening's roof: a short bridge")
 
     result = build(Gadget(), profile, cache=cache)
-    roofs = plug_roof(result)
+    cut = result.built.part.usb  # the gadget's self.usb = Cut(self.base, by=self.plug)
+    assert isinstance(cut, Cut) and cut.target is result.built.part.base and cut.keys == ["plug"]
+    roofs = [d for d in result.diagnostics if d.code == "potential-overhang" and d.message.startswith(f"{cut.path}.")]
     assert roofs, str(result)
-    assert all(d.path == "gadget.base" and d.source.endswith(f"gadget.py:{line}") for d in roofs)
+    assert all(d.path == "gadget.base" and d.source == cut._source for d in roofs)
     expected = None if on is None else "the plug opening's roof: a short bridge"
     assert [d.suppressed_reason for d in roofs] == [expected] * len(roofs)
     assert not [d for d in result.diagnostics if d.code == "unused-allow"], str(result)

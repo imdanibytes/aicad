@@ -61,7 +61,7 @@ from aicad.core.boolean import approach_of, cuts_of
 from aicad.core.datums import Datum
 from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance, Ref
-from aicad.core.part import Part, Port, _made_at, kit_class, relative_name
+from aicad.core.part import FlagSets, Part, Port, _made_at, kit_class, relative_name
 from aicad.core.units import Bound, Quantity, deg, mm
 from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
@@ -155,20 +155,30 @@ def _face_sources(built: Built):
                     best = (i, src)
         return best[1] if best is not None else built.part._source
 
+    owns = len(built.part.features)  # timeline indices below it are the part's own features, the rest its cuts
+
     def flags(*faces) -> frozenset:
-        """What `allow(..., on=)` matches a body lint by: for each face, the
-        tag of the feature latest in the timeline among its tags (the one
-        `source` reads)."""
-        out = set()
+        """What `allow(..., on=)` and `min_wall(on=)` match a body lint by.
+        For each face, the tag of the part's own feature latest in its
+        timeline among its tags (as before cuts were read), and the tag of
+        the latest cut into it among them (L1). When the faces are flagged
+        by both kinds, one `FlagSets` (an allow covering either set covers
+        it); else the tags of the one kind."""
+        own, cut = set(), set()
         for face in faces:
-            best: tuple[int, Tag] | None = None
+            best: dict[bool, tuple[int, Tag]] = {}  # is a cut -> (timeline index, tag)
             for tag in table.get(FaceKey(face), ()):
                 i = order.get(id(tag.feature))
-                if i is not None and (best is None or i > best[0]):
-                    best = (i, tag)
-            if best is not None:
-                out.add(best[1])
-        return frozenset(out)
+                if i is None:
+                    continue
+                is_cut = i >= owns
+                if is_cut not in best or i > best[is_cut][0]:
+                    best[is_cut] = (i, tag)
+            for is_cut, (_, tag) in best.items():
+                (cut if is_cut else own).add(tag)
+        if own and cut:
+            return frozenset({FlagSets(frozenset(own), frozenset(cut))})
+        return frozenset(own or cut)
 
     source.flags = flags
     source.table = table  # the local body's face tags (`_is_clip_face`)

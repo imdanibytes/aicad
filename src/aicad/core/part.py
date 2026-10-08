@@ -1194,16 +1194,17 @@ class Part(Node):
 
         `on` (M2d) narrows it to one thing of this part: a feature, a
         feature-pattern instance (`self.fins[1]`), a face ref
-        (`self.lip.side`), a port (what `self.port(...)` returned) or a
+        (`self.lip.side`), a port (what `self.port(...)` returned), a
         direct child part (a `Tool`, for `opening-too-small`; or any child,
-        for whatever its features and ports are flagged with, and the cuts
-        into it), or a `Cut` of this assembly (`self.usb`,
-        `self.usb.cut_by("plug")`): the faces that cut made in its target
-        (L1). It then
-        suppresses a `code` diagnostic only when everything the diagnostic
-        flagged (`Diagnostic.flags`: the features behind a body lint's
-        faces, a port lint's port) is `on` or inside it (a pattern's
-        instances, a face ref's faces, a port's forwarders). Several scoped
+        for whatever its features and ports are flagged with and the faces
+        cut into it), or a `Cut` of this assembly (`self.usb`,
+        `self.usb.cut_by("plug")`: the faces that cut made in its target,
+        L1). It then suppresses a `code` diagnostic only when everything the
+        diagnostic flagged (`Diagnostic.flags`: the features behind a body
+        lint's faces, a port lint's port) is `on` or inside it (a pattern's
+        instances, a face ref's faces, a port's forwarders). A wall between
+        a face of the part's own and a face a cut made is flagged by both:
+        an allow on the feature or on the cut covers it. Several scoped
         allows of one code coexist, each reported on its own when unused.
         Anything not of this part is `bad-allow`."""
         source = caller_source()
@@ -1562,26 +1563,37 @@ def same_target(a: object, b: object) -> bool:
     return isinstance(a, Ref) and isinstance(b, Ref) and a.tag == b.tag
 
 
+@dataclass(frozen=True)
+class FlagSets:
+    """One flag of a body lint whose faces are flagged two ways (L1): by
+    the part's own features (`own`, the tag latest in its timeline on
+    each face, as before cuts were read) and by its parent's cuts into it
+    (`cuts`). An allow covers it when it covers every flag of either set,
+    so an allow on the part's feature reads a wall a cut ends as it always
+    did, and one on the cut covers it too."""
+
+    own: frozenset
+    cuts: frozenset
+
+
 def allow_covers(on: object, flag: object) -> bool:
     """Whether `flag` (one of a diagnostic's `flags`) is `on` (an
     `allow(on=)` target) or inside it: an instance or a face tag of the
     feature `on`, a face tag of the instance `on`, a face tag the face ref
     `on` names, or the port a forwarding port `on` re-exposes; or, for a
     child part `on`, anything of it or its descendants (M2d Task 8) and
-    the faces a cut made in them (L1)."""
+    the faces a cut made in them (L1); for `FlagSets`, every flag of
+    either of its sets."""
+    if isinstance(flag, FlagSets):
+        return any(group and all(allow_covers(on, f) for f in group) for group in (flag.own, flag.cuts))
     if flag is on or (isinstance(flag, FeatureInstance) and flag == on):
         return True
     if isinstance(on, Part):  # a direct child, from its assembly: everything of it and its descendants
         from aicad.refs.tags import Tag
 
-        target = getattr(getattr(flag, "feature", None), "target", None) if isinstance(flag, Tag) else None
-        if isinstance(target, Part):  # L1: a cut's face is its target's, so an allow on the target covers it
-            owner = target
-            while owner is not None and owner is not on:
-                owner = owner._owner
-            if owner is on:
-                return True
-        owner = (flag.owner if isinstance(flag, Port) else flag.feature.owner
+        cut_into = getattr(getattr(flag, "feature", None), "target", None) if isinstance(flag, Tag) else None
+        owner = (cut_into if isinstance(cut_into, Part)  # L1: a cut's face is its target's
+                 else flag.owner if isinstance(flag, Port) else flag.feature.owner
                  if isinstance(flag, (FeatureInstance, Tag)) else flag if isinstance(flag, Part) else None)
         while owner is not None and owner is not on:
             owner = owner._owner

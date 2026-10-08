@@ -373,7 +373,8 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
 def _covered(flags, faces, on) -> bool:
     """Whether the wall between `faces` belongs to `on` (a `min_wall(on=)`
     target): every face's flag (the tag of the feature latest in the
-    timeline among its tags, `_face_sources`' `flags`) is `on` or inside
+    timeline among its tags, `_face_sources`' `flags`; for a face a cut
+    made, the cut's too, either covering, `FlagSets`) is `on` or inside
     it. It is the reading `allow("thin-wall", on=)` gives the same wall, so
     the two agree. Both faces must be `on`'s: a lip stood flush on a wall's
     inner face merges with it, and the wall under it (the body's outer face

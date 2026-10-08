@@ -40,11 +40,29 @@ STL and 3MF exports are byte-identical.
 | P15 (part) | `export` and `query` import the renderer (numpy, Pillow) only to draw or to write 3MF; STL counts triangles with `NbTriangles()` | warm knob STL export 1.53s → 1.25s (CLI) |
 | P17 | `cache.key_material` scans each module's sources once per build (`_sources`) | slat bed keys 0.9s → 0.03s a build |
 | P18 (part) | `_first_keyword` compiles only the keywords whose words occur in the prose, cached | cold hints pass 118ms → 67ms |
+| P13 | `_Unit.distance`: when the near faces are farther than `_NEAR`, the near-face filter is widened exactly (box distance at most the distance found, a lower bound) instead of falling back to the whole solids; the whole solids are measured only when a widened pass holds over half of either side's pieces | a planet 3mm off a ring 2.1s → 0.09s, 8mm 3.9s → 0.09s; shaft vs ring unchanged (0.41s) |
+| P12 | `measure`: two prisms on the checking part's z axis whose heights overlap are measured across their axis, from the divided end pieces' top edges (each edge's box is local), in one plane; they overlap only if one point per boundary loop, halfway up the shared heights, lies inside the other; any other pair, motion or height keeps the face path | examples/gearbox `check.RigidSweep` 2.16s → 0.17s, `check.PartDistance` 1.26s → 0.90s, `check.distance` 2.57s → 0.18s; G1 probe 2.27s → 0.18s, 1.27s → 0.89s, 3.85s → 1.36s |
 
 Corpus, 33 cold builds in one process: 57.2s → 44.5s; examples/gearbox 17.2s → 12.4s, G1 probe 19.4s → 14.5s.
 
+Round 2 (P12, P13), measured against the round-1 head (`2115f8c`) with `aicad build --timeout 0`, one process each:
+examples/gearbox 8.7s → 6.3s, G1 probe 10.0s → 7.5s (the checks span 3.5s → 1.1s and 4.8s → 2.3s; evaluate is
+unchanged at 4.0s, `guard.sound` at 2.65s). The 41 part files of `tools/compare_builds.py` built in 29.7s → 24.8s in
+one process. With `--ignore-location` all 41 are identical (`41 part files, 0 differ`). Without it only the two
+gearbox builds differ, in the closest points the rigid sweep and `PartDistance` report: a gear's pair is now read
+halfway up the gears, and where equally distant pairs tie (the G1 probe's three planets) the reported pair may be
+another equally close one. Verdicts and measured values are unchanged. The full suite passes (8315 passed, 2 skipped).
 
-Still open: P11–P13, P15's scene cache, P16, P19 and the rest of tier 3.
+P11: rejected. The glued defect boolean (`SetGlue(BOPAlgo_GlueShift)`, 3.6s → 0.61s on the ring) was built behind an
+audit (`AICAD_GUARD_AUDIT`, every defect read glued and unglued) and its 4535 readings all agreed. An adversarial probe then injected defects whose faces cross the tool's faces: glue reads 0 for 436 of
+1354 of them (seed 20261008), a cut that did nothing among them, so a missed defect would pass the guard. Glue is valid only
+where shapes meet by coincidence, and the audited builds never had a crossing. The glued path was reverted (`4a96e9c`);
+OCCT-041 records the behaviour, a test pins it, and `tools/probe_guard_glue.py` reproduces it. The guard stays
+unglued, and so keeps its 2.6s on the gearbox.
+
+Still open: P15's scene cache, P19 and the rest of tier 3. P11 is closed (rejected, above); P12 and P13 are done.
+P16 is dropped by decision: a persistent CLI worker is not wanted. Its bytecode note was an artifact of the agent
+shell (`PYTHONDONTWRITEBYTECODE` is set by the agent harness, not by the user's environment), not a finding.
 
 P1 notes: a diagnostic's `flags` (what `allow(code, on=x)` matches) hold recorded ports and tags compared by
 identity, so they are not stored; which scoped allows (`_build._scoped_allows`, in tree order) covered them is,

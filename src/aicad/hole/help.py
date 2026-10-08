@@ -49,7 +49,9 @@ _LINES = (
     "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
     "",
     "Checks: a spec-made Holes adds its own to its part's checks, named <feature>: <kind> (inserts: insert wall); a "
-    "failure names the hole by its path (enclosure.case.inserts hole 0 at (-11mm, -11mm)) and its fix",
+    "failure names the hole and its fix: by its path, then, of several at= on one face, its place and offset "
+    "(kit.case.inserts hole 0 at (-11mm, -11mm), the worked case's below), or a pattern instance's path[i] "
+    "(enclosure.case.inserts[2]: one at= through a pattern's faces)",
     "  insert wall  material round an insert's hole >= the insert's min_wall (Ruthex: M3 1.6mm)",
     "  pilot wall  material round a pilot >= 0.5·d",
     "  under seat  material under a counterbore or countersink >= the profile's [fdm] min_wall (a machined part is "

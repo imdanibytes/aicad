@@ -323,3 +323,19 @@ def test_your_own_hardware_as_the_text_spells_it():
                   "Shaft(name, d, source, flat=None)", "PanelPart(name, thread, hole_d, panel_min, panel_max, source, "
                   "flat=None)"):
         assert words in text, words
+
+
+def test_the_help_names_a_failing_hole_as_the_worked_case_prints_it(tmp_path):
+    """Minor 9: the help's name for a failing hole is the worked case's own (`kit.case.inserts hole 0 at (-11mm,
+    -11mm)`, one face's several at=), beside a pattern instance's `path[i]`."""
+    import re
+
+    text = hole.holes_text()
+    assert "kit.case.inserts hole 0 at (-11mm, -11mm)" in text and "path[i]" in text
+    (tmp_path / "project.toml").write_text('[project]\nprocess = "fdm"\n\n[fdm]\nmin_wall = "1.2mm"\n')
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "case.py").write_text(WORKED.replace("Box(32 * mm, 32 * mm, 12 * mm)",
+                                                               "Box(28 * mm, 28 * mm, 12 * mm)"))
+    result = build_file("parts/case.py", root=tmp_path)
+    [c] = [c for c in result.checks if c.name == "inserts: insert wall"]
+    assert not c.passed and re.search(r"\(in kit\.case\.inserts hole \d at \(-?11mm, -?11mm\)\)", c.message), c.message

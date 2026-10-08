@@ -636,7 +636,8 @@ def _flat_frame(tagged: TaggedShape, faces: FaceSet, ref: Ref, owner, source: st
 
 def _piece_at_nominal(tagged: TaggedShape, faces: FaceSet, ref: Ref):
     """The one piece of a split face that holds the face's nominal frame's
-    origin (within 1e-6mm), or `reference-cardinality` naming the pieces."""
+    origin (within 1e-6mm), or `reference-cardinality` naming the pieces and
+    the uses that take them as they are (L1)."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
@@ -663,7 +664,8 @@ def _piece_at_nominal(tagged: TaggedShape, faces: FaceSet, ref: Ref):
         where = ("its frame's origin lies on none of them" if nominal is not None and not holding else
                  "its frame's origin lies on more than one" if holding else "it has no nominal frame to choose by")
         err.message = (f"{err.message}: the pieces' centres are {centres}, and {where}; anchor it on a datum "
-                       "instead (self.seat = Datum.offset(...), and port or place on that)")
+                       "instead (self.seat = Datum.offset(...), and port or place on that); gap(), distance() and "
+                       f"aicad measure take its {len(faces.keys)} pieces as they are")
         err.args = (err.message,)
         raise
     return faces.one().face

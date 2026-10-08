@@ -587,9 +587,11 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
 
     cmd = add("measure", cmd_measure, "measure one or more expressions from one build, a line each: a path's "
-              "property (enclosure.lid.volume, .area, .center, .normal, .diameter, .count, .bbox, .mass) or a "
-              "function: distance(a, b) (the nearest distance between two parts or faces: what a gap() check "
-              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x)", [builds, limit])
+              "property (enclosure.lid.volume, .area, .center (the centroid of the faces as cut), .bbox_center, "
+              ".normal, .diameter, .axis, .count, .bbox, .mass) or a function: distance(a, b) (the nearest "
+              "distance between two parts or faces, naming the face each nearest point lies on: what a gap() check "
+              "reads), angle(a, b), bbox(x), volume(x), area(x), mass(x); a feature or pattern instance measures "
+              "as its faces, and a face split by later cuts as its pieces (the reply says so)", [builds, limit])
     cmd.add_argument("expr", nargs="+", help="an expression; several are measured from one build")
 
     cmd = add("query", cmd_query, "the faces a selector matches, e.g. faces(enclosure.lid, normal=+z)",

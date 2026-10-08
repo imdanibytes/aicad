@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from aicad.core.pattern import PatternMixin
 from aicad.core.units import value_text
 from aicad.errors import AicadError, UnknownRoleError, caller_source
-from aicad.measure_parse import PROPERTIES
+from aicad.measure_parse import PROPERTIES, SOFT_PROPERTIES
 from aicad.refs.tags import Tag, between
 
 
@@ -87,7 +87,8 @@ _WHY = {
 # The names `measure` reads as a property at the end of a path
 # (`enclosure.lid.volume`): a part, feature or port may not take one, or
 # its path would read as a measurement. A param or a plain attribute may.
-MEASURE_NAMES = frozenset(PROPERTIES)
+# A soft property (L1: `axis`) is tried as a path first, so a name may take it.
+MEASURE_NAMES = frozenset(PROPERTIES) - frozenset(SOFT_PROPERTIES)
 for _name in MEASURE_NAMES:
     _WHY[_name] = (f"measure reads it as a property, as in part.{_name}", f"my_{_name}")
 

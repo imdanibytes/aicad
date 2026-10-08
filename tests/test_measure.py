@@ -313,7 +313,6 @@ def test_unknown_property_like_name_suggests_the_property(result):
 @pytest.mark.parametrize("expr, fragment", [
     ("rig.plate.base.top.diameter", "rig.plate.base.top is planar and its outline is not a circle"),
     ("rig.post.rod.side.normal", "rig.post.rod.side is not planar"),
-    ("rig.plate.base.area", "rig.plate.base is a feature; measure one of its faces"),
     ("rig.plate.base.top.volume", "volume is a property of parts"),
     ("rig.diameter", "diameter is a property of faces"),
     ("mass(rig.plate.base.top)", "mass() measures a part"),
@@ -321,7 +320,6 @@ def test_unknown_property_like_name_suggests_the_property(result):
     ("angle(rig.plate.base.top, rig.post.rod.side)", "angle() needs two planar faces or two cylinders"),
     ("angle(rig.plate, rig.post)", "angle() needs two planar faces or two cylinders"),
     ("rig.plate.holes.wall.normal", "is not planar"),
-    ("rig.plate.base", "rig.plate.base is a feature"),
 ])
 def test_not_measurable(result, expr, fragment):
     err = error(result, expr)

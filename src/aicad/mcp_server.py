@@ -452,13 +452,14 @@ class AicadTools:
             overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
         """Measure one or more expressions on a fresh build: a value with units, and where it was measured.
         Functions: distance(a, b) (the nearest distance between two parts or faces: what a gap() check reads),
-        angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center,
-        .normal, .diameter, .count).
+        angle(a, b), bbox(x), volume(x), area(x), mass(x); a path's property (.volume, .area, .center (the
+        centroid of the faces as cut), .bbox_center, .normal, .diameter, .axis, .count). A feature or pattern
+        instance measures as its faces, a face split by later cuts as its pieces; the reply's note says so.
 
         Returns `EXPR = 4800mm³  at (0, 0, 1)`, a line per expression. Structured: `{"expr", "value": {"value",
-        "unit"}, "location"}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply each. A
-        bad expression is an error pointing at its column (in a list, that expression's reply, and the whole
-        reply is an error, as the CLI exits 1)."""
+        "unit"}, "location", "note"?}` (mm, mm2, mm3, deg, g); for a list, `{"results": [...]}`, one such reply
+        each. A bad expression is an error pointing at its column (in a list, that expression's reply, and the
+        whole reply is an error, as the CLI exits 1)."""
         params = self._params(file, overrides, root, debug, expr=expr)
         return await self._building("measure", file, root, params, lambda out, _: measure_text(out))
 

@@ -397,7 +397,7 @@ def inspect_text(out: dict, root) -> list[str]:
 
 
 def measure_text(out: dict) -> list[str]:
-    """`EXPR = value  at (x, y, z)`; for several expressions (`"results"`),
+    """`EXPR = value  at (x, y, z)  (note)`; for several expressions (`"results"`),
     a line each, an error as `EXPR: error: <code>: <message>`."""
     if "results" in out:
         lines = []
@@ -411,6 +411,8 @@ def measure_text(out: dict) -> list[str]:
     line = f"{out['expr']} = {fmt(out['value'])}"
     if out.get("location") is not None:
         line += f"  at {fmt(out['location'])}"
+    if out.get("note"):  # L1: what a name was reduced to, where the nearest points lie
+        line += f"  ({out['note']})"
     return [line]
 
 

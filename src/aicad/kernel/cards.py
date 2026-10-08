@@ -44,13 +44,22 @@ from aicad.kernel.measure import OnError, _KernelFailure, _own_message, _solutio
 from aicad.kernel.measure_expr import (
     AmbiguousMeasure, _dot, _Evaluator, _planes, _surface_text, _surface_type, _vector_text,
 )
-from aicad.measure_parse import PathExpr, parse
+from aicad.measure_parse import SOFT_PROPERTIES, PathExpr, Prop, parse
 from aicad.profile import Profile
 
 CODE = "follows-rule"
 _KERNEL = os.path.join(os.path.dirname(os.path.realpath(__file__)), "")  # aicad.kernel's directory
 ON_FACE = 1e-6  # mm: a point this close to a face set is inside it
 _DIM = {unit: dim for dim, unit in _UNIT.items()}
+
+
+def _bound(path: str):
+    """A bound role's path parsed as a path: a bound thing's str() is always one, so a trailing soft property (L1:
+    a port or datum named `axis`) is its name, not the property."""
+    node = parse(path)
+    if isinstance(node, Prop) and node.name in SOFT_PROPERTIES:
+        return PathExpr(f"{node.path.text}.{node.name}", node.path.column)
+    return node
 
 
 def not_measurable(message: str) -> CardError:
@@ -130,7 +139,7 @@ class KernelMeasure:
         return value
 
     def _target(self, path: str):
-        node = parse(path)
+        node = _bound(path)
         if not isinstance(node, PathExpr):  # str() of a bound thing is always a path
             raise not_measurable(f"{path} is not a path")
         return self._evaluator.target(node)
@@ -245,7 +254,7 @@ class KernelMeasure:
             lo, hi = min(b[2] for b in bounds), max(b[5] for b in bounds)
             return Quantity(round(lo, 9) + 0.0, "length"), Quantity(round(hi, 9) + 0.0, "length")
         with _measuring(path):
-            target = self._evaluator.target(parse(path), whole=True)
+            target = self._evaluator.target(_bound(path), whole=True)
             if target.shape is None:
                 raise not_measurable(f"{path} is {target.what}, not faces or a body: it has no span")
             lo_hi = _tight_bounds(target.shape, _to_local(n, _basis(n)[0]))
@@ -256,7 +265,7 @@ class KernelMeasure:
         path = self.path(role)
         value = self.follows.roles[role]
         if isinstance(value, Part):
-            target = self._evaluator.target(parse(path), whole=True)
+            target = self._evaluator.target(_bound(path), whole=True)
             if target.shape is None:
                 raise not_measurable(f"{path} has no body")
             return target.shape
@@ -320,7 +329,7 @@ class KernelMeasure:
         if not isinstance(self.follows.roles[role], Part):
             raise not_measurable(f"{path} is not a part, so it has no body to take flat axes of")
         with _measuring(path):
-            target = self._evaluator.target(parse(path), whole=True)
+            target = self._evaluator.target(_bound(path), whole=True)
             if target.shape is None:
                 raise not_measurable(f"{path} has no body, so it has no flat axes")
             groups: list[list] = []  # [normal, summed area]
@@ -358,7 +367,7 @@ class KernelMeasure:
     def _faces_target(self, role: str):
         """A role's faces: a face set's, or a feature's (or one instance's) contribution, as `bbox()` reads it."""
         path = self.path(role)
-        target = self._evaluator.target(parse(path), whole=True)
+        target = self._evaluator.target(_bound(path), whole=True)
         if not target.faces and target.part is None and target.frame is None and target.shape is not None:
             target.faces = faces_of(target.shape)
         if not target.faces:

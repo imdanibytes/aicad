@@ -318,6 +318,7 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     boolean's result, always intersects afresh."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
+    # the defect booleans are never glued: glue reads 0 where the defect's faces cross the tool's (OCCT-041)
     if what == "fuse":
         material = _cut_volume(tool, before, feature, what, pave)
         defect = _cut_volume(tool, after, feature, what)

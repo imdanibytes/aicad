@@ -273,10 +273,10 @@ def test_prisms_are_measured_across_their_axis(monkeypatch):
     node = result.built
     across = []
     real = measure._Unit._across
-    monkeypatch.setattr(measure._Unit, "_across", lambda *a: across.append(1) or real(*a))
+    monkeypatch.setattr(measure._Unit, "_across", lambda *a: across.append(real(*a)) or across[-1])
     got = [s.distance for s in sweep_samples(node, _sweep(node.part))]
     assert got == pytest.approx([20.0, 10.0, 0.0, math.hypot(20, 20)], abs=1e-9)
-    assert len(across) >= 4
+    assert len(across) >= 4 and None not in across  # read across the axis, never fallen back to the faces
     a, b = (measure._Unit(node.children[n]) for n in ("a", "b"))
     assert a.distance(b, axis=Z)[0] == pytest.approx(a.distance(b)[0], abs=1e-9)
 

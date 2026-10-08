@@ -17,9 +17,9 @@ two; the same for fuse).
     uv run python tools/quiet.py tools/probe_guard_glue.py --seed 20261008 --only cut/short:7
 
 `--only FAMILY:INDEX` replays one case, `--per-family K` sets the cases per
-family (100), `--out DIR` where the rows and misses are written as JSON lines (the
-temp directory).
-It prints the per-family table, and a total.
+family (100), `--out DIR` writes the rows and misses there as JSON lines
+(`rows-<seed>.jsonl`, `misses-<seed>.jsonl`); without it no file is written.
+It prints the per-family table, and a total, either way.
 
 Found on 2026-10-08, OCCT 8.0.1, seed 20261008: 1543 cases, 57 skipped (a
 boolean that did not finish), 1354 real defects, glue missed 436 (exactly 0
@@ -38,8 +38,8 @@ import math
 import os
 import random
 import sys
-import tempfile
 import time
+from contextlib import nullcontext
 from collections import defaultdict
 
 from OCP.BOPAlgo import BOPAlgo_GlueEnum
@@ -571,7 +571,7 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--per-family", type=int, default=100)
     ap.add_argument("--only", default=None)
-    ap.add_argument("--out", default=tempfile.gettempdir())
+    ap.add_argument("--out", default=None, help="write the rows and misses to this directory as JSON lines")
     args = ap.parse_args()
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(10 ** 6)
     print(f"seed {seed}", flush=True)
@@ -579,12 +579,12 @@ def main():
         fam, i = args.only.rsplit(":", 1)
         print(json.dumps(run_case(seed, fam, int(i)), indent=1, default=str))
         return
-    rows_path = os.path.join(args.out, f"rows-{seed}.jsonl")
-    miss_path = os.path.join(args.out, f"misses-{seed}.jsonl")
+    rows_path = os.path.join(args.out, f"rows-{seed}.jsonl") if args.out else None
+    miss_path = os.path.join(args.out, f"misses-{seed}.jsonl") if args.out else None
     stats = defaultdict(lambda: dict(cases=0, skipped=0, above=0, misses=0, glue_err=0, unglued_err=0,
                                      glued_above_unglued_below=0, rel=0.0, gs=0.0, us=0.0))
     t0 = time.perf_counter()
-    with open(rows_path, "w") as rows:
+    with open(rows_path, "w") if rows_path else nullcontext() as rows:
         for fam in FAMILIES:
             for i in range(args.per_family):
                 st = stats[fam]
@@ -593,8 +593,9 @@ def main():
                 except Skip:
                     st["skipped"] += 1
                     continue
-                rows.write(json.dumps(row, default=str) + "\n")
-                rows.flush()
+                if rows is not None:
+                    rows.write(json.dumps(row, default=str) + "\n")
+                    rows.flush()
                 st["cases"] += 1
                 st["gs"] += row["glued_s"]
                 st["us"] += row["unglued_s"]
@@ -609,11 +610,12 @@ def main():
                         st["glued_above_unglued_below"] += 1
                 if row["miss"]:
                     st["misses"] += 1
-                    with open(miss_path, "a") as m:
-                        m.write(json.dumps(row, default=str) + "\n")
+                    if miss_path:
+                        with open(miss_path, "a") as m:
+                            m.write(json.dumps(row, default=str) + "\n")
                     print("MISS", json.dumps(row, default=str), flush=True)
             print(f"  {fam} done ({time.perf_counter() - t0:.0f}s)", flush=True)
-    print(f"\nseed {seed}; rows {rows_path}")
+    print(f"\nseed {seed}" + (f"; rows {rows_path}" if rows_path else ""))
     hdr = f"{'family':16} {'cases':>5} {'skip':>4} {'>noise':>6} {'misses':>6} {'g-err':>5} {'g>n>=u':>6} " \
           f"{'max rel|g-u|':>12} {'glued s':>8} {'unglued s':>9}"
     print(hdr)

@@ -555,7 +555,7 @@ Spec §3.4, §5.2 Draft; `faceops.draft`, `sweeps.tapered_prism`. (The native cr
 - **Cause:** glue assumes the shapes meet only by coincidence (same faces, or none), which OCCT documents as its precondition; where faces cross, the intersection it skips is the one that matters.
 - **aicad's handling:** glue is never used. The guard's defect boolean stays unglued (`ops._require_sound`), and the ~6x speed (3.6s to 0.6s on a gear ring's cut) is foregone. A glued path (ed94d62, off by default, with an audit file) was built to adopt glue if it never misread a defect, and reverted when the probe showed it does.
 - **Status:** open (nothing in aicad is exposed; this entry is the reason not to try glue again).
-- **Found:** performance review round 2 (2026-10-08), the commit of this change.
+- **Found:** performance review round 2 (2026-10-08), 5151543 (the glued path it reverted: ed94d62).
 - **Upstream:** not a defect (documented precondition); note only.
 
 ## H. Curves

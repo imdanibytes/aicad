@@ -68,7 +68,9 @@ P1 notes: a diagnostic's `flags` (what `allow(code, on=x)` matches) hold recorde
 identity, so they are not stored; which scoped allows (`_build._scoped_allows`, in tree order) covered them is,
 and that is fixed for one key. A value with no exact JSON form (a user `check()`'s `measured` that is not plain
 data, a `Quantity` or a `Bound`) leaves that build's verdicts unstored, computed as before. Like the body cache,
-it assumes a part's `checks()` is deterministic given what its key holds.
+it assumes a part's `checks()` is deterministic given what its key holds. Project files a check (or card rule)
+reads with `read_project_file` are read after the keys are made, so the entry lists each `[path, sha256]` and is a
+miss once one reads differently (verdict format 2, from the branch review); the key also holds the package's location.
 
 ## The picture
 
@@ -198,6 +200,8 @@ disjoint boxes, and `_closest` on whole shapes for every clean pair, only to pla
 173 checks, 0.85s booleans + 1.2s distance); `_clearance` (`fits`) runs one extrema per face of `inside`
 unpruned. *Fix:* `Bnd_Box.IsOut` → overlap 0; prune `_closest` by box lower bound against the best so far; reuse
 the P3 units. *Risk:* low (ties).
+Done (above): the one verdict it changes is an error case: a disjoint pair whose overlap boolean failed ("did not
+finish") now passes, its boxes proving there is no overlap.
 
 **P15. Every render re-meshes the build; export imports the renderer.** `render.py` `_scene`: copy, mesh,
 triangles and edges are 0.39s of a 0.66s gearbox render and are redone for every render or `query --render` of the

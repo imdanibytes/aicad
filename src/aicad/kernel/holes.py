@@ -7,9 +7,9 @@ countersink's cone), `wall`, `bottom` (blind only), each with its pattern `index
 over it. A spec hole with no depth goes through the material it starts in and stops where it first comes out
 (`_through_length`), never on through every wall behind it, as a diameter hole does.
 
-On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the profile's
-`print_direction`, in the part's own frame, as the lints judge: L1, the part's own, `print_direction_of`) is a teardrop: two sides tangent to the circle,
-`max_overhang` off the print direction, and its point clipped flat `TEARDROP_CLIP` radii above the centre, a short
+On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the part's
+print direction, in its own frame, as the lints judge: L1, its own, an ancestor's or the profile's,
+`print_direction_of`) is a teardrop: two sides tangent to the circle, `max_overhang` off the print direction, and its point clipped flat `TEARDROP_CLIP` radii above the centre, a short
 bridge whose face is tagged `wall` with key `"clip"` (`is_clip`): the overhang lint and check leave it out. A D
 there turns its flat toward the print direction and is the teardrop clipped at its flat, the flat keyed `"clip"`
 too (just the D, still flat up, when its flat lies below the tangent points; a plain D, its flat on +v, across
@@ -77,7 +77,7 @@ def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None 
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
     tools, said = [], {}
     for f, i in drilled:
-        outline = hole_outline(f, resolved, feature.teardrop, profile, direction)
+        outline = hole_outline(f, resolved, feature.teardrop, direction)
         turned = _turned_flat(f, outline, feature)
         if turned is not None:
             said.setdefault(FLAT_CODE, turned)
@@ -290,18 +290,17 @@ class Outline:
         return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]
 
 
-def hole_outline(f, resolved, teardrop: bool, profile, direction=None) -> Outline:
+def hole_outline(f, resolved, teardrop: bool, direction) -> Outline:
     """The section `resolved` is cut at on `f` (the drilled face's frame: anything with `n`, `u`, `v`), its bore
     (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
     feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
     `TEARDROP_CLIP`·r and a D is turned with its flat toward the print direction and cut as the teardrop clipped at
     its flat (M6a final fix P2: no `allow()` for a panel D in an upright wall). `direction` is the part's print
-    direction (L1: `print_direction_of`), the profile's when None."""
+    direction (L1: `print_direction_of`, never the profile's on its own)."""
     s = resolved.segments[-1]
     r = s.d / 2
     if len(resolved.segments) != 1:
         return Outline(r)
-    direction = profile.print_direction if direction is None else direction
     point = _toward(f, direction) if resolved.process == "fdm" and teardrop else None
     if s.shape == "d":
         if point is None:

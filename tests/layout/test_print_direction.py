@@ -1,6 +1,7 @@
 """A part's own print direction (L1 spec §7): a class attribute like `process`, the nearest ancestor's applying
 first, then the profile's [fdm] print_direction; the print lints, max_overhang(), the teardrop rule, the hole checks
 and export --each's pose read it; it is in the part's cache key; render --print shows the part in its print pose."""
+import inspect
 import struct
 from pathlib import Path
 
@@ -9,7 +10,6 @@ import pytest
 from aicad import M3, Assembly, Box, Extrude, Holes, Part, Sketch, build, hole, max_overhang, mm
 from aicad.cache import key_material
 from aicad.cli import main
-from aicad.errors import AicadError
 from aicad.process import print_direction_of
 from aicad.profile import Profile
 
@@ -78,6 +78,7 @@ def test_a_bad_direction_is_bad_profile_at_its_class_line():
 
     [e] = [d for d in build(Bad(), FDM).diagnostics if d.level == "error"]
     assert e.code == "bad-profile" and "print_direction must be three numbers, not all zero" in e.message
+    assert e.source == f"{__file__}:{inspect.getsourcelines(Bad)[1]}"  # the class line, as for process
 
 
 def test_the_lid_prints_its_own_way_and_the_tub_the_projects():
@@ -105,7 +106,7 @@ def test_the_teardrop_rule_reads_the_parts_direction():
             self.body = Box(20 * mm, 20 * mm, 6 * mm)
             self.h = Holes(hole.clearance(M3)).through(self.body.top)
 
-    from aicad.kernel.faces import faces_of, is_planar
+    from aicad.kernel.faces import is_planar
 
     built = build(Upright(), FDM).built
     walls = [k.face for k, tags in built.body.table.faces.items() if any(t.feature is built.part.h for t in tags)]
@@ -204,3 +205,33 @@ def test_the_effective_direction_is_in_the_cache_key():
     up = dict(key_material(Up().record().p, Profile())["profile"])
     assert down["print_direction"] == "(0.0, 0.0, -1.0)" and up["print_direction"] == "(0.0, 0.0, 1.0)"
     assert down["project_print_direction"] == up["project_print_direction"]
+
+
+def test_the_hole_checks_read_the_parts_direction(monkeypatch):
+    """An insert in a plate printed on its side (+y up): the insert wall check reads the hole as `kernel.holes` cut
+    it, a teardrop pointing +y (a round hole, `toward` None, under the project's +z)."""
+    import aicad.kernel.hole_checks as hole_checks
+    from aicad import M3_HEATSET
+
+    class Edge(Part):
+        process = "fdm"
+        print_direction = (0, 1, 0)
+
+        def build(self):
+            self.plate = Box(30 * mm, 30 * mm, 10 * mm)
+            self.inserts = Holes(hole.insert(M3_HEATSET), at=[(0 * mm, 11 * mm)]).through(self.plate.top)
+
+    class FlatEdge(Edge):
+        print_direction = None
+
+    read = []
+    real = hole_checks.hole_outline
+    monkeypatch.setattr(hole_checks, "hole_outline", lambda *args: read.append(real(*args)) or read[-1])
+
+    def outlines(part):
+        read.clear()
+        assert [c for c in build(part).checks if c.name.endswith(": insert wall")]
+        return list(read)
+
+    assert outlines(FlatEdge()) and all(o.toward is None for o in read)
+    assert outlines(Edge()) and all(o.toward is not None for o in read)

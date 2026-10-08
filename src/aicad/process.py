@@ -32,7 +32,9 @@ the attribute.
 **Print direction** (L1 spec §7). A part class may also set
 `print_direction = (0, 0, -1)`, the direction its layers stack in, in its
 own axes: its own, else the nearest ancestor's, else the profile's
-`[fdm] print_direction` (`print_direction_of`). The print lints,
+`[fdm] print_direction` (`print_direction_of`). An ancestor's value, like
+the profile's, is read in each part's own axes, not turned through its
+placement. The print lints,
 `max_overhang()`, the hole teardrop rule, the hole checks and
 `export --each`'s pose read it. A value that is not three numbers, not all
 zero, is `bad-profile` at the class line that set it.
@@ -226,8 +228,9 @@ def _shown_direction(value) -> str:
 
 def print_direction_of(part, profile) -> Resolved:
     """`part`'s effective print direction (L1 spec §7): its class's `print_direction`, else its nearest ancestor's,
-    else the profile's `[fdm] print_direction`, as a tuple of three floats in the part's own axes. A value that is
-    not three numbers, not all zero, is `bad-profile` at the class line that set it."""
+    else the profile's `[fdm] print_direction`, as a tuple of three floats in the part's own axes: an ancestor's is
+    read in each part's own axes, as the profile's is, not turned through its placement. A value that is not three
+    numbers, not all zero, is `bad-profile` at the class line that set it."""
     value, where = _declared(part, "print_direction")
     if where is None:
         return Resolved(tuple(float(c) for c in profile.print_direction), "project")

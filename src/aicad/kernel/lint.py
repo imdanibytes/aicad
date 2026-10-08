@@ -1938,9 +1938,11 @@ def _across_layers(node: Built, port: Port, load: Vec, faces: list, n: Vec | Non
         share = _column_share(node.local_body.shape, faces, n, d)
         if share is not None and share >= _COLUMN_SHARE:
             return []
+    across = min(((0, 1, 0), (1, 0, 0), (0, 0, 1)), key=lambda axis: abs(_dot(load, axis)))
     message = (f"{port}'s load {_shown(load)} runs within {_ACROSS:.0f}deg of the print direction "
-               f"({direction_name(d)}): it pulls the layers apart; print the part on its side, or give [fdm] "
-               f"print_direction")
+               f"({direction_name(d)}): it pulls the layers apart; print the part on its side: give class "
+               f"{type(node.part).__name__} print_direction = {across} (an axis across the load, in its own axes), "
+               f"or [fdm] print_direction for every part")
     if share is not None:
         message += (f"; {share * 100:.0f}% of its face has material under it down to the bed ("
                     f"{_COLUMN_SHARE * 100:.0f}% would be a column in compression)")

@@ -370,7 +370,7 @@ def test_the_checks_read_the_outline_the_kernel_cuts():
         built = evaluate(p)
         front = built.frame_of(p.body.front)
         resolved = spec.resolve("fdm")
-        outline = hole_outline(front, resolved, p.h.teardrop, active_profile())
+        outline = hole_outline(front, resolved, p.h.teardrop, active_profile().print_direction)
         far = 0.0
         for f in faces(built, p.h.wall):
             explorer = TopExp_Explorer(f, TopAbs_VERTEX)

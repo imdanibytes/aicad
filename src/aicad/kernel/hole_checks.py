@@ -141,10 +141,10 @@ def _rings(outline: Outline) -> tuple[float, float]:
     return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
-def _outline(a: HoleAxis, holes, resolved, profile, direction) -> Outline:
+def _outline(a: HoleAxis, holes, resolved, direction) -> Outline:
     """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on, for the part's
     print `direction`)."""
-    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop, profile,
+    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop,
                         direction)
 
 
@@ -226,7 +226,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     if decl.kind in ("insert wall", "pilot wall"):
         readings = []
         for a in axes:
-            outline = _outline(a, holes, resolved, profile, direction)
+            outline = _outline(a, holes, resolved, direction)
             depth = holes.depth if holes.depth is not None else _through_depth(rays, a, outline)
             # no material beside the hole: rays in the drilled face's plane would only graze it
             readings.append(_radial_wall(rays, a, depth, outline) if depth > 0
@@ -238,7 +238,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several,
                                    process)
-    rings = [_rings(_outline(a, holes, resolved, profile, direction)) for a in axes]
+    rings = [_rings(_outline(a, holes, resolved, direction)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
 

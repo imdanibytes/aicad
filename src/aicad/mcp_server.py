@@ -509,10 +509,12 @@ class AicadTools:
             flip: Annotated[bool, Field(description="with section, remove the other half: the camera sees the "
                                                     "outside of the half nearer it")] = False,
             print_pose: Annotated[bool, Field(description="render part's own body in its print pose, as export "
-                                                          "each= writes it")] = False,
+                                                          "each= writes it (its print_direction up, on z = 0), "
+                                                          "written as <part>-print-<view>.png; needs part")] = False,
             out: Out = None, overrides: Overrides = None, root: Root = None, debug: Debug = False) -> CallToolResult:
         """Render the part: one PNG per view, returned as images and written to <root>/out/<part>-<view>.png.
-        Use it to check what you built looks right; `highlight` and `labels` show where faces are.
+        Use it to check what you built looks right; `highlight` and `labels` show where faces are. With `part`,
+        `print_pose` draws that part alone in its print pose, written to <root>/out/<part>-print-<view>.png.
 
         Returns a line per view (`iso  800x600  /abs/out/enclosure-iso.png`) with the numbered legend under it
         when labelled. Structured: `{"views": [{"view", "width", "height", "path", "markers", "legend"}]}`."""

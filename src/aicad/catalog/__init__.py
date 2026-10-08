@@ -397,9 +397,10 @@ class Shaft:
 @dataclass(frozen=True)
 class PanelPart:
     """A panel-mount part (M6a): its `thread` (a designation; None where no source confirms it), the panel hole
-    `hole_d` its maker draws, `flat` the width across its anti-rotation flat (None: a round hole), and the panel it
-    clamps, `panel_min` to `panel_max` thick. `source` cites the drawing; `also` are more words `lookup()` matches
-    (`"jack"`). Your own, which `hole.panel()` takes: `PanelPart(name="MY_JACK", thread="M8x0.75",
+    `hole_d` its maker draws, `flat` across its anti-rotation flat, from the flat to the far side of the hole (a D's
+    height; None: a round hole), and the panel it clamps, `panel_min` to `panel_max` thick. `source` cites the
+    drawing; `also` are more words `lookup()` matches (`"jack"`); `what` says what the part is (`aicad catalog`
+    prints it). Your own, which `hole.panel()` takes: `PanelPart(name="MY_JACK", thread="M8x0.75",
     hole_d=8.2*mm, panel_min=1*mm, panel_max=3*mm, source="the jack's datasheet")`."""
 
     name: str
@@ -410,6 +411,7 @@ class PanelPart:
     source: str
     flat: Quantity | None = None
     also: tuple[str, ...] = ()
+    what: str | None = None
     kind: str = field(default="panel_part", init=False, repr=False)
     # Words `lookup()` also matches (with each part's `also`).
     aliases: ClassVar[tuple[str, ...]] = ("panel", "panel mount", "panel-mount", "bushing")

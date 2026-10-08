@@ -349,7 +349,9 @@ def _export(result, params) -> dict:
 
 def catalog_item(item, profile) -> dict:
     """A catalog item as JSON-ready data, with the hole sizes to model
-    under `profile`: a bolt's clearance hole per fit (`clearance()`), an
+    under `profile`: a bolt's clearance hole per fit (`clearance()`), and
+    `hole.clearance`'s, ISO 273 as drilled (`hole_clearance`), with the
+    `[fits] hole` an FDM part adds (`hole_allowance`), an
     insert's hole, a bearing's housing bore per fit (`fit()`); a
     connector's sizes, its `values` `"typical"` or `"datasheet"` (M2d); a
     battery contact's maker, style, cell, sizes and source (M2e Task 8: those
@@ -357,7 +359,7 @@ def catalog_item(item, profile) -> dict:
     panel); a wood screw's gauge, sizes, head, pilot holes, shank (clearance)
     holes per fit (`clearance()`) and source (M2e Task 9); a flat head's head,
     angle and source; a shaft's sizes and source; a panel part's thread, hole,
-    flat, panel range and source (M6a); `import`, the
+    flat, panel range, source and `what` it is (M6a); `import`, the
     name to import it by, when that is not its `name`."""
     from aicad.catalog import (Bearing, Bolt, Connector, Contact, Insert, PanelPart, Shaft, WoodScrew, clearance,
                                clearance_table, fit, import_name)
@@ -374,6 +376,9 @@ def catalog_item(item, profile) -> dict:
             if item.source is not None:
                 out["source"] = item.source
         out["clearance"] = {f: _plain(clearance(item, f, profile)) for f in (clearance_table(item) or {})}
+        # M6a final review: hole.clearance's sizes, ISO 273 as drilled, and what FDM adds to them
+        out["hole_clearance"] = {f: _plain(d) for f, d in (clearance_table(item) or {}).items()}
+        out["hole_allowance"] = _plain(profile.hole_allowance)
     elif isinstance(item, Insert):
         out.update({"bolt": item.bolt.name, "hole_d": _plain(item.hole_d), "depth": _plain(item.depth)})
     elif isinstance(item, Bearing):
@@ -402,6 +407,8 @@ def catalog_item(item, profile) -> dict:
         out.update({k: _plain(getattr(item, k)) for k in ("d", "flat", "length") if getattr(item, k) is not None})
         out["source"] = item.source
     elif isinstance(item, PanelPart):
+        if item.what is not None:
+            out["what"] = item.what
         if item.thread is not None:
             out["thread"] = item.thread
         out.update({k: _plain(getattr(item, k)) for k in ("hole_d", "flat", "panel_min", "panel_max")

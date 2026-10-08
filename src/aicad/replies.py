@@ -450,6 +450,9 @@ CUSTOM_WOOD_SCREW = [
 ]
 
 
+FIT_NAMES = {"close": "close/fine/H12", "normal": "normal/medium/free/H13", "loose": "loose/coarse/H14"}
+
+
 def catalog_text(out: dict) -> list[str]:
     """A line per item, then (M2e Task 4) `cards: vesa (aicad card vesa)` when the query names a spec card; no item
     and no card: how to declare your own bolt or insert."""
@@ -459,13 +462,20 @@ def catalog_text(out: dict) -> list[str]:
         return [f"no catalog item matches {out['query']!r}", *(cards or CUSTOM_HARDWARE)]
     lines = []
     for item in out["items"]:
-        flat = {k: v for k, v in item.items() if k not in ("kind", "name", "import") and not (
-            isinstance(v, dict) and not _is_quantity(v))}
-        nested = {k: v for k, v in item.items() if isinstance(v, dict) and not _is_quantity(v) and v}
+        own = ("kind", "name", "import", "what", "hole_clearance", "hole_allowance", "clearance")
+        flat = {k: v for k, v in item.items() if k not in own and not (isinstance(v, dict) and not _is_quantity(v))}
+        nested = {k: v for k, v in item.items() if k not in own and isinstance(v, dict) and not _is_quantity(v) and v}
         cells = [f"{item['kind']} {item['name']}" + (f" (from aicad import {item['import']})"
-                                                       if item.get("import") else "")]
+                                                       if item.get("import") else "")
+                 + (f" ({item['what']})" if item.get("what") else "")]
         if flat:
             cells.append(_params(flat))
+        if item.get("hole_clearance"):  # M6a: hole.clearance's sizes first, each fit with its aliases
+            sizes = " ".join(f"{FIT_NAMES.get(k, k)}={fmt(v)}" for k, v in item["hole_clearance"].items())
+            cells.append(f"hole.clearance {sizes} (ISO 273, as drilled; on an FDM part hole.clearance adds [fits] "
+                         f"hole {fmt(item['hole_allowance'])})")
+        if item.get("clearance"):
+            cells.append(f"{'clearance()' if item.get('hole_clearance') else 'clearance'} {_params(item['clearance'])}")
         cells += [f"{k} {_params(v)}" for k, v in nested.items()]
         lines.append("  ".join(cells))
     fits = out.get("fits")

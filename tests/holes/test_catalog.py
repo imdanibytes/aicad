@@ -120,6 +120,37 @@ def test_aicad_catalog_prints_the_new_fields_of_the_new_items(capsys):
     assert item["kind"] == "panel_part" and item["thread"] == "M8x0.5" and item["panel_max"]["value"] == 4.0
 
 
+def test_aicad_catalog_prints_iso_273_per_fit_with_its_aliases(capsys):
+    """Minor 1: the catalog line leads with hole.clearance's sizes, ISO 273 as drilled, per fit with its aliases,
+    and says what FDM adds; the probe read "close 3.0" (clearance()'s) and could not find M2.5's fine 2.7mm."""
+    from aicad.cli import main
+
+    assert main(["catalog", "M2.5"]) == 0
+    line = capsys.readouterr().out.splitlines()[0]
+    assert ("hole.clearance close/fine/H12=2.7mm normal/medium/free/H13=2.9mm loose/coarse/H14=3.1mm (ISO 273, as "
+            "drilled; on an FDM part hole.clearance adds [fits] hole 0.2mm)") in line
+    assert main(["catalog", "M2.5", "--json"]) == 0
+    item = json.loads(capsys.readouterr().out)["items"][0]
+    assert item["hole_clearance"]["close"] == {"value": 2.7, "unit": "mm"}
+    assert item["hole_allowance"] == {"value": 0.2, "unit": "mm"} and "clearance" in item  # the old key kept
+
+
+def test_lookup_finds_the_barrel_jack_by_what_it_is_called():
+    """P3: a DC barrel jack is found as one."""
+    for query in ("dc jack", "barrel jack", "barrel", "dc barrel jack", "power jack"):
+        assert lookup(query) == [JACK_712A], query
+
+
+def test_each_panel_parts_catalog_line_says_what_it_is(capsys):
+    from aicad.cli import main
+
+    assert main(["catalog", "panel"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("panel_part PANEL_M8 (a Pepperl+Fuchs M8 sensor connector's panel cutout)")
+    assert lines[1].startswith("panel_part PANEL_M12 (a Pepperl+Fuchs M12 sensor connector's panel cutout)")
+    assert lines[2].startswith("panel_part JACK_712A (a Switchcraft 712A DC barrel jack)")
+
+
 def test_the_new_items_are_exported_from_aicad():
     for name in ("M3_FLAT", "M4_FLAT", "M5_FLAT", "M6_FLAT", "D_SHAFT_6", "SHAFT_1_4", "PANEL_M8", "PANEL_M12",
                  "JACK_712A", "Shaft", "PanelPart"):

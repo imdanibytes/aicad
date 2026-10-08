@@ -227,13 +227,15 @@ SHAFT_1_4 = Shaft(name="SHAFT_1_4", d=0.25 * inch,
                          "https://www.amplifiedparts.com/node/9608")
 _PF = "https://files.pepperl-fuchs.com/webcat/navi/productInfo/pds/124355_eng.pdf"
 PANEL_M8 = PanelPart(name="PANEL_M8", thread="M8x0.5", hole_d=8.2 * mm, flat=7.1 * mm, panel_min=2 * mm,
-                     panel_max=4 * mm, source=f"Pepperl+Fuchs panel cutout, M8x0.5 row: hole 8.2mm, 7.1mm across "
+                     panel_max=4 * mm, what="a Pepperl+Fuchs M8 sensor connector's panel cutout",
+                     source=f"Pepperl+Fuchs panel cutout, M8x0.5 row: hole 8.2mm, 7.1mm across "
                                               f"the anti-rotation flat, a 2 to 4mm wall: {_PF}")
 PANEL_M12 = PanelPart(name="PANEL_M12", thread="M12x1", hole_d=12.2 * mm, panel_min=0 * mm, panel_max=4.5 * mm,
+                      what="a Pepperl+Fuchs M12 sensor connector's panel cutout",
                       source=f"Pepperl+Fuchs panel cutout, M12x1 row: hole 12.2mm, a wall under 4.5mm (no minimum "
                              f"given): {_PF}")
 JACK_712A = PanelPart(name="JACK_712A", thread=None, hole_d=0.313 * inch, panel_min=0 * mm, panel_max=0.125 * inch,
-                      also=("jack", "barrel", "dc", "switchcraft"),
+                      also=("jack", "barrel", "dc", "power", "switchcraft"), what="a Switchcraft 712A DC barrel jack",
                       source="Switchcraft 712A barrel jack: a 0.313in hole, panels up to 0.125in (Digi-Key); its "
                              "thread is unconfirmed: https://digikey.cn/en/products/detail/switchcraft-inc/712A/109407")
 

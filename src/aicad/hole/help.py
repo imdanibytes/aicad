@@ -22,8 +22,11 @@ _LINES = (
     "  hole.insert(insert)  a heat-set insert (M3_HEATSET): its hole, blind, its length + 1mm deep",
     "  hole.bore(shaft, fit=\"snug\")  a Shaft (D_SHAFT_6, with its flat: a D-bore; SHAFT_1_4), a Bearing's OD or a "
     "diameter (6*mm); fit press, snug or slide",
-    "  hole.panel(part)  a panel-mount part's hole, through (PANEL_M8 with its anti-rotation flat, PANEL_M12, "
-    "JACK_712A)",
+    "  hole.panel(part)  a panel-mount part's hole, through its wall (PANEL_M8, a Pepperl+Fuchs M8 sensor "
+    "connector's cutout with its anti-rotation flat; PANEL_M12; JACK_712A, a Switchcraft DC barrel jack: aicad "
+    "catalog jack)",
+    "  a flat (a Shaft's or a PanelPart's) is measured across the flats: from the flat to the far side of the hole, "
+    "the D's height (PANEL_M8: 7.1mm, 7.3mm printed)",
     "  spec.explain() says how each number came about, with its sources (process=\"fdm\" unless given): "
     "print(hole.clearance(M3_FLAT, seat=\"countersink\").explain())",
     "  your own hardware: Bolt(..., head=\"flat\", head_angle=90*deg, pitch=0.5*mm), Insert(..., min_wall=1.6*mm), "

@@ -5,6 +5,7 @@ showing a performance change changes no verdict:
     uv run python tools/quiet.py tools/compare_builds.py dump new.json
     PYTHONPATH=<a checkout of the base>/src uv run python tools/quiet.py tools/compare_builds.py dump base.json
     uv run python tools/compare_builds.py compare base.json new.json [--tol 1e-6] [--ignore-location]
+    uv run python tools/quiet.py tools/compare_builds.py dump --warm warm.json
 
 `dump` builds every `parts/*.py` of each ROOT given (a project: a directory
 holding project.toml), by default the corpus of the 2026-10-08 performance
@@ -15,7 +16,11 @@ live inside the aicad package (`src/aicad/skills/*/example`), and aicad treats
 files under its own package as library code, not user code, so built in place
 they would be judged differently by this checkout's aicad than by the base's
 (a different directory). Records are keyed by the part file's path relative to
-the repo (absolute for a root outside it).
+the repo (absolute for a root outside it). `--warm` builds each part file
+twice in one cache and records the second build (and its time, and whether
+its verdicts were replayed from the cache rather than linted and checked):
+compared with a cold dump of the same code it shows the build cache, the
+verdict cache among it, replies exactly as a fresh build.
 `compare` prints a row per part file with both times and exits 1 when any
 differs: geometry, or a check or diagnostic (numbers within `--tol`,
 relative above 1; text exactly; `--ignore-location` leaves locations out)."""
@@ -50,23 +55,31 @@ def _key(file: Path) -> str:
         return file.as_posix()
 
 
-def dump(out: str, given: list[str]) -> None:
+def dump(out: str, given: list[str], warm: bool = False) -> None:
     from aicad.worker import quiet_fatal_signals
 
     quiet_fatal_signals()
     import aicad
+    import aicad._build as build_module
     from aicad.cache import BuildCache
     from aicad.kernel.fingerprint import fingerprint
     from aicad.project import build_file
 
+    checked = []  # one entry per build that linted and checked (not replayed)
+    real = build_module._verdicts
+    build_module._verdicts = lambda *a: checked.append(1) or real(*a)
     builds = {}
     for root in roots(given):
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / root.name
             shutil.copytree(root, copy, ignore=shutil.ignore_patterns(".aicad", "out", "__pycache__"))
             for file in sorted((root / "parts").glob("*.py")):
+                cache = BuildCache(None)
+                if warm:
+                    build_file(str(file.relative_to(root)), root=copy, cache=cache)
+                checked.clear()
                 start = time.perf_counter()
-                result = build_file(str(file.relative_to(root)), root=copy, cache=BuildCache(None))
+                result = build_file(str(file.relative_to(root)), root=copy, cache=cache)
                 seconds = time.perf_counter() - start
                 data = result.to_dict()
                 key = _key(file)
@@ -75,10 +88,13 @@ def dump(out: str, given: list[str]) -> None:
                     "geometry": fingerprint(result.built) if result.built is not None else None,
                     "checks": [{k: c.get(k) for k in CHECK_KEYS} for c in data["checks"]],
                     "diagnostics": [{k: d.get(k) for k in DIAGNOSTIC_KEYS} for d in data["diagnostics"]],
+                    "replayed": result.built is not None and not checked,
                 }
                 print(f"{seconds:7.2f}s  {key}", file=sys.stderr)
-    Path(out).write_text(json.dumps({"aicad": aicad.__file__, "builds": builds}, indent=1, sort_keys=True))
-    print(f"aicad from {aicad.__file__}", file=sys.stderr)
+    Path(out).write_text(json.dumps({"aicad": aicad.__file__, "warm": warm, "builds": builds}, indent=1,
+                                    sort_keys=True))
+    replayed = sum(b["replayed"] for b in builds.values())
+    print(f"aicad from {aicad.__file__}; {replayed} of {len(builds)} builds replayed their verdicts", file=sys.stderr)
 
 
 def close(a, b, tol: float) -> bool:
@@ -131,10 +147,11 @@ def compare(base_file: str, new_file: str, tol: float, ignore_location: bool) ->
     return 1 if differ else 0
 
 
-def main() -> int:
+def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
     d = sub.add_parser("dump")
+    d.add_argument("--warm", action="store_true", help="record each part file's second build in one cache")
     d.add_argument("out")
     d.add_argument("roots", nargs="*")
     c = sub.add_parser("compare")
@@ -142,9 +159,13 @@ def main() -> int:
     c.add_argument("new")
     c.add_argument("--tol", type=float, default=1e-6)
     c.add_argument("--ignore-location", action="store_true")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = parser().parse_args()
     if args.command == "dump":
-        dump(args.out, args.roots)
+        dump(args.out, args.roots, args.warm)
         return 0
     return compare(args.base, args.new, args.tol, args.ignore_location)
 

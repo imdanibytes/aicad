@@ -63,3 +63,9 @@ def test_compare_exits_1_when_different_and_0_when_same(tmp_path, capsys):
     assert compare_builds.compare(str(a), str(b), 1e-6, False) == 0
     assert compare_builds.compare(str(a), str(c), 1e-6, False) == 1
     assert "1 differ" in capsys.readouterr().out
+
+
+def test_dump_takes_warm():
+    args = compare_builds.parser().parse_args(["dump", "--warm", "out.json", "a", "b"])
+    assert (args.warm, args.out, args.roots) == (True, "out.json", ["a", "b"])
+    assert compare_builds.parser().parse_args(["dump", "out.json"]).warm is False

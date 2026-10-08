@@ -61,8 +61,9 @@ names one; otherwise read it by name).
    `process = "none"` and their material. An `Assembly` places them with
    `.at()`, `.on()` or `joint()`; it never has a body of its own.
 4. **Model.** For each piece, follow the skills that cover it: joints from the
-   wood kit (`making-joints`), holes from `clearance()`, `fit()`,
-   `insert_hole()` or a `Plug` (`fitting-parts`), boards in cases
+   wood kit (`making-joints`), holes from a hole spec (`hole.clearance()`,
+   `hole.insert()`: `aicad help holes`), `fit()` or a `Plug`
+   (`fitting-parts`), boards in cases
    (`housing-electronics`), brackets and hooks (`mounting-and-bracing`),
    printed parts (`designing-for-fdm`), machined parts (`machining-parts`),
    and a standard's sizes (`working-to-a-standard`).

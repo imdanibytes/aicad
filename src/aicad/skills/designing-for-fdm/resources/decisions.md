@@ -51,7 +51,12 @@ screw, an insert or a bearing are `fitting-parts`.
   with a 45deg point on top) or a pointed top (45deg sides), pointing up
   the print direction, which prints without support. In a part printed on
   its side, up the print is sideways in use: say so, and turn the sketch on
-  its face (`turn=`) so the point runs up the print.
+  its face (`turn=`) so the point runs up the print. A spec hole
+  (`Holes(hole.clearance(M4))`, `hole.pilot`, `hole.panel`, a round
+  `hole.bore`) whose axis lies across the print is cut as a teardrop
+  already, its sides at `max_overhang`, its point clipped 1.2·r above the
+  centre (`aicad help holes`); draw one only for a hole no hardware sizes
+  (a cable's, the example's):
 
       def teardrop(d):
           r = d / 2
@@ -62,7 +67,8 @@ screw, an insert or a bearing are `fitting-parts`.
 - **A connector's or a vent's opening**: a pointed top too (`Plug(point=)`,
   `housing-electronics`), not a flat roof and an `allow()`.
 - **A hole that must stay round** (a heat-set insert, a press-fit pin) runs
-  upright in the print, or stays 5mm across or less.
+  upright in the print, or stays 5mm across or less (a spec hole across
+  the print keeps round with `Holes(..., teardrop=False)`).
 - A blind hole from the bed has a flat roof: print the part the other way
   up, or end the hole in a 45deg cone.
 
@@ -107,7 +113,8 @@ screw, an insert or a bearing are `fitting-parts`.
   stepped profile too.
 - A screw through such a wall goes in from inside: `Holes(...).through(
   self.pocket.side["+v"])` (the back wall's inner face), countersunk with
-  `Chamfer(d, edges_between=(that face, holes.wall))`.
+  a flat head's own seat: `Holes(hole.clearance(M4_FLAT,
+  seat="countersink"), at=[...]).through(self.pocket.side["+v"])`.
 
 ## Rounded corners
 

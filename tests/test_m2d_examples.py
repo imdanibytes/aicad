@@ -142,7 +142,8 @@ def test_the_board_declares_its_usb_c_socket(enclosure):
     port = _ports(enclosure.tree)["enclosure.pcb.usb"]
     assert port["hardware"] == "USB_C"
     tools = [c for c in enclosure.tree["children"] if c["kind"] == "tool"]
-    assert [t["path"] for t in tools] == ["enclosure.plug"]
+    # M6a Task 9: a second tool, the lid's room round the pot's shaft
+    assert [t["path"] for t in tools] == ["enclosure.plug", "enclosure.shaft_room"]
 
 
 def test_the_opening_is_cut_by_the_plug_and_is_its_envelope_plus_clearance(enclosure):

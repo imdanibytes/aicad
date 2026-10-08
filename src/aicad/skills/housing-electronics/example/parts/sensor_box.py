@@ -30,8 +30,7 @@ The housing convention, each part sized from the board:
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-                   Part, Shell, Sketch, check, clearance, deg, gap, grid, insert_hole, joint, min_wall, mm,
-                   no_interference)
+                   Part, Shell, Sketch, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference)
 from aicad.kits.electronics import Plug
 
 
@@ -59,7 +58,8 @@ class SensorBoard(Part):
 
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
-        self.holes = Holes(3.2 * mm, at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)  # its own holes
+        # its own holes, drilled (process "none"): ISO 273's close M3, bare, 3.2mm
+        self.holes = Holes(hole.clearance(M3, "close"), at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
         # on top: u +x, v +y. The socket at the middle of the +y edge; the components' envelope behind it.
         self.socket = Box(8.94 * mm, 7.4 * mm, 3.26 * mm).on(
             self.board.top, offset=(0 * mm, self.depth / 2 + self.overhang - 3.7 * mm))
@@ -99,9 +99,9 @@ class Case(Part):
         self.standoffs = Cylinder(self.boss_d / 2, self.standoff).on(floor).at_each(
             corners(self.hole_dx, self.hole_dy, self.board_y))
         self.bosses = Cylinder(self.boss_d / 2, self.height - self.wall).on(floor).at_each(self.bosses_at())
-        d, length = insert_hole(self.insert)
-        self.board_inserts = Holes(d, length + 1 * mm).through(self.standoffs.top)  # 1mm deeper: displaced plastic
-        self.lid_inserts = Holes(d, length + 1 * mm).through(self.bosses.top)
+        # blind, 1mm deeper than the insert for the displaced plastic, printed 0.2mm over, each wall checked
+        self.board_inserts = Holes(hole.insert(self.insert)).through(self.standoffs.top)
+        self.lid_inserts = Holes(hole.insert(self.insert)).through(self.bosses.top)
         # inside the +y wall: n -y, u +x, v +z, its centre halfway up the cavity
         inner = self.cavity.inner(self.body.back)
         at = (0 * mm, self.socket_at - (self.wall + self.height) / 2)
@@ -143,7 +143,7 @@ class Lid(Part):
                                   self.lip_depth, cut=True)
         self.notches = Extrude(Sketch.circle(self.boss_d / 2 + self.gap).on(self.lip.top).at_each(at),
                                self.lip_depth, cut=True)  # the lip clears the bosses
-        self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)
+        self.screws = Holes(hole.clearance(self.bolt), at=at).through(self.plate.bottom)
         self.top_plane = Datum.offset(self.origin, self.thickness)  # the notches split plate.top: seat on a datum
         self.port("seat", self.top_plane)  # a closure: it needs no load=
         # the lip's outer face that lands against the case's front wall: the joint turns the lid over about y,

@@ -39,23 +39,22 @@ standard: a test print on your own printer settles it.
 
 - **Heat-set inserts** in **bosses**: a brass insert pressed in with a
   soldering iron gives a metal thread that survives many screwings. The
-  boss is a cylinder round the hole; the catalog's `insert_hole(M3_HEATSET)`
-  gives the hole's diameter (the designed melt-in size) and the insert's
-  own length as its depth, so add the extra depth yourself (below).
-- **Screws through clearance holes**: `clearance(M3)` is the ISO 273 hole
-  plus the project's `[fits] clearance` allowance, so a printed hole comes
-  out the right size.
+  boss is a cylinder round the hole, `hole.insert(M3_HEATSET)`: the
+  insert's hole, blind, 1mm deeper, printed 0.2mm over, its wall checked.
+- **Screws through clearance holes**: `hole.clearance(M3)` is the ISO 273
+  hole plus the project's `[fits] hole` on a printed part (nominal on a
+  drilled one), so a printed hole comes out the right size.
 - **A lid with a lip** inside the case wall. Fasten it with screws through
   clearance holes in the lid into inserts in corner bosses that rise to
   the rim (the enclosure below), or with snap features (a bump on the lip
   into a groove in the wall); a snug lip alone only holds by friction.
 - **Snap fits**: a short cantilever with a hook at its end, printed in the
   plane of the layers so it bends along them. Across the layers it snaps.
-- **Press fits**: a pin or bearing pressed into a bore made a little small,
-  `fit(8*mm, "press")` (the project's `[fits] press` allowance; calibrate it
-  with a test coupon).
-- **Countersinks** for flat-head screws: a `Chamfer` on the edge between the
-  face and the hole's wall, `Chamfer(d, edges_between=(face, holes.wall))`.
+- **Press fits**: `hole.bore(8*mm, fit="press")`: the bore 0.1mm over the
+  pin in CAD, so the print shrinks onto it (calibrate with a test coupon).
+- **Countersinks** for flat-head screws:
+  `hole.clearance(M3_FLAT, seat="countersink")`: the head's own 90deg cone,
+  0.2mm below the surface.
 
 ## Rules of thumb
 
@@ -71,15 +70,15 @@ All typical, for a 0.4mm nozzle:
   part cooling.
 - **Holes in an upright wall.** A round hole's top half is not a bridge: it
   is an overhang that steepens to flat at its very top. Up to about 5mm
-  across, a round top prints fine; larger, give the hole a teardrop or a
-  pointed top (45deg sides), which prints without support. Only a flat
-  roof bridges. A peg or rod hanging in the air, however thin, overhangs.
+  across, a round top prints fine; larger, give it a teardrop or a pointed
+  top (45deg sides; a spec hole, `hole.clearance(...)`, is a teardrop
+  already). Only a flat roof bridges. A peg or rod in the air overhangs.
 - **Holes print undersize** (the plastic flows inward): a 3mm hole prints
-  about 2.8mm. `clearance()` absorbs this through the project's
-  `[fits] clearance` allowance (0.2–0.3mm is typical).
-- **A boss** keeps about 2mm of wall round the insert's outside: an M3
-  insert is about 4.5–5mm across, so an 8–9mm boss. The insert's hole runs
-  about 1mm deeper than the insert, to take the plastic it displaces.
+  about 2.8mm. The hole vocabulary adds `[fits] hole` (0.2mm) on FDM;
+  `clearance()` adds `[fits] clearance` (0.2–0.3mm is typical).
+- **A boss** keeps about 2mm of wall round the insert: the insert's hole
+  checks its own wall (an M3: 1.6mm, so an 8mm boss). The insert's hole
+  runs about 1mm deeper than the insert, to take the plastic it displaces.
 - **A lid's lip** is 0.2–0.3mm clear of the wall on each side, so it drops
   in without forcing.
 - **Ribs** are at least 2–3 perimeters thick (about 0.8–1.2mm), ideally a
@@ -114,7 +113,7 @@ All typical, for a 0.4mm nozzle:
   warnings will be wrong.
 - **The case** is a `Box`, a `Shell` opening its top, then the standoffs,
   one `Cylinder(...).on(floor).at_each(...)` pattern on the board's hole
-  spacing, and the inserts as one `Holes(*insert_hole(...)).through(
+  spacing, and the inserts as one `Holes(hole.insert(M3_HEATSET)).through(
   self.standoffs.top)`. Shell first, then the rest: a pocket cut before the
   `Shell` and deeper than the wall grows a skin of its own (a shallower one
   thins the wall there instead), and where two such pockets lie within
@@ -178,7 +177,7 @@ min_wall = "1.2mm"  # three perimeters at 0.4mm
 max_overhang = "45deg"
 
 [fits]
-clearance = "0.3mm"  # added to every clearance() hole
+hole = "0.2mm"  # added to every printed hole spec: hole.clearance(), hole.insert()
 
 [materials.fr4]  # the circuit board's glass-epoxy
 density = "1.85g/cm3"
@@ -189,7 +188,7 @@ density = "1.85g/cm3"
 board on four standoffs with heat-set inserts, its socket end at the left wall; vents
 in the front; a lid with a lip, screwed down into inserts in four corner bosses."""
 from aicad import (M3, M3_HEATSET, Assembly, Bolt, Box, Cylinder, Datum, Extrude, Holes, Insert, Length, Part, Shell,
-                   Sketch, check, clearance, deg, fits, gap, grid, insert_hole, joint, min_wall, mm, no_interference)
+                   Sketch, check, deg, fits, gap, grid, hole, joint, min_wall, mm, no_interference)
 
 
 def corners(dx, dy, x=0 * mm):
@@ -216,8 +215,9 @@ class Pcb(Part):
 
     def build(self):
         self.board = Box(self.width, self.depth, self.thickness)
-        # the board's real 3.2mm M3 holes: it is not printed, so no clearance() allowance
-        self.holes = Holes(3.2 * mm, at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
+        # drilled, not printed: the bare ISO 273 close size
+        self.holes = Holes(hole.clearance(self.bolt, "close"),
+                           at=corners(self.hole_dx, self.hole_dy)).through(self.board.top)
         self.socket = Box(7.4 * mm, 9 * mm, 3.2 * mm).on(  # a USB-C socket at the left end
             self.board.top, offset=(3.7 * mm - self.width / 2 - self.overhang, 0 * mm))
         self.port("mount", self.holes, face=self.board.bottom, hardware=self.bolt)
@@ -248,9 +248,8 @@ class Case(Part):
         inset = self.wall + self.boss_d / 2 - 1.5 * mm  # a boss in each corner, 1.5mm into both walls: no crevice
         at = corners(self.width - 2 * inset, self.depth - 2 * inset)
         self.bosses = Cylinder(self.boss_d / 2, self.height - self.wall).on(floor).at_each(at)  # up to the rim
-        d, length = insert_hole(self.insert)  # the catalog's depth is the insert's own length
-        self.inserts = Holes(d, length + 1 * mm).through(self.standoffs.top)  # 1mm more for the displaced plastic
-        self.lid_inserts = Holes(d, length + 1 * mm).through(self.bosses.top)
+        self.inserts = Holes(hole.insert(self.insert)).through(self.standoffs.top)  # blind, 1mm deeper, wall checked
+        self.lid_inserts = Holes(hole.insert(self.insert)).through(self.bosses.top)
         # each cut overshoots the wall into the cavity, so no face of a cut lies on a face of the body
         self.vents = Extrude(pointed(3 * mm, 6 * mm).on(self.body.front, offset=(0 * mm, 3 * mm))
                              .at_each(grid(6, 1, 6 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
@@ -289,7 +288,7 @@ class Lid(Part):
         self.lip_pocket = Extrude(inside.on(self.lip.top), self.lip_depth, cut=True)  # a ring, not a slab
         self.notches = Extrude(Sketch.circle(self.boss_d / 2 + self.gap).on(self.lip.top).at_each(at),
                                self.lip_depth, cut=True)  # the lip clears the bosses
-        self.screws = Holes(clearance(self.bolt), at=at).through(self.plate.bottom)
+        self.screws = Holes(hole.clearance(self.bolt), at=at).through(self.plate.bottom)
         # the notches split plate.top, and a port must name one face: seat the lid on a datum at its level
         self.top_plane = Datum.offset(self.origin, self.thickness)
         self.port("seat", self.top_plane)
@@ -330,8 +329,8 @@ __main_part__ = Enclosure
 
 A desk tool holder that screws to a wall through its back: one pocket cut
 down from the top stops 2mm above the bed, so the floor is solid; two
-countersunk holes go through the back wall from inside; the bed edges are
-chamfered.
+countersunk holes, each `hole.clearance(M4_FLAT, seat="countersink")`, go
+through the back wall from inside; the bed edges are chamfered.
 
 ```toml project.toml
 [project]
@@ -342,21 +341,21 @@ material = "petg"
 min_wall = "1.2mm"
 
 [fits]
-clearance = "0.3mm"
+hole = "0.2mm"
 ```
 
 ```python
 """A desk tool holder, screwed to a wall through its back: printed open side
 up, one pocket cut down from the top that stops 2mm above the bed, so the
 floor is solid; two countersunk screw holes through the back wall."""
-from aicad import M4, Chamfer, Extrude, Holes, Length, Part, Sketch, check, clearance, min_wall, mm
+from aicad import M4_FLAT, Chamfer, Extrude, Holes, Length, Part, Sketch, check, hole, min_wall, mm
 
 
 class Holder(Part):
     width: Length = 80 * mm
     depth: Length = 50 * mm
     height: Length = 90 * mm
-    wall: Length = 3 * mm
+    wall: Length = 4 * mm  # a countersunk M4 takes 2.43mm of it; the under seat check wants 1.2mm left
     floor: Length = 2 * mm
 
     def build(self):
@@ -364,14 +363,13 @@ class Holder(Part):
         inside = Sketch.rect(self.width - 2 * self.wall, self.depth - 2 * self.wall)
         self.pocket = Extrude(inside.on(self.body.end), self.height - self.floor, cut=True)
         back = self.pocket.side["+v"]  # the back wall's inner face
-        self.screws = Holes(clearance(M4), at=[(-20 * mm, 25 * mm), (20 * mm, 25 * mm)]).through(back)
-        self.countersinks = Chamfer(2 * mm, edges_between=(back, self.screws.wall))
+        self.screws = Holes(hole.clearance(M4_FLAT, seat="countersink"),
+                            at=[(-20 * mm, 0 * mm), (20 * mm, 0 * mm)]).through(back)
         self.bed_edge = Chamfer(0.5 * mm, edges_of=self.body.start)  # against the first layer's flare
 
     def checks(self):
         yield min_wall()
         yield check("solid floor", self.floor >= 2 * mm)
-        yield check("the countersinks leave the back wall", 2 * mm < self.wall)
 
 
 __main_part__ = Holder
@@ -388,6 +386,8 @@ __main_part__ = Holder
   self.pcb)`: the lid's lip clears the wall and the board's components.
 - `gap(self.pcb.plug, self.case.outside, at_most=1.5*mm)`: the socket
   reaches the outside (measured to the opening's edge, so a little over 1mm).
+- A spec hole's own checks run by themselves: `insert wall`, `under seat`
+  (named after the feature: `inserts: insert wall`).
 - `check()` for what aicad does not measure, with the rule in its name:
   `check("the insert holes stay blind over a wall-thick floor", ...)`,
   `check("solid floor", floor >= 2*mm)`.

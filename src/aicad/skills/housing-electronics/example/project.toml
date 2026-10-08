@@ -9,7 +9,7 @@ min_wall = "1.2mm"          # three perimeters at 0.4mm
 max_overhang = "45deg"
 
 [fits]
-clearance = "0.3mm"         # added to every clearance() hole
+hole = "0.2mm"              # added to every printed hole spec (hole.clearance, hole.insert)
 
 # Glass-epoxy circuit board.
 [materials.fr4]

@@ -52,10 +52,10 @@ checks and conventions to answer.
 |---|---|---|
 | Gridfinity (bins, baseplates) | the `gridfinity` card (`aicad card gridfinity`): the 42mm grid, 7mm height units, the foot's and the socket's profiles, the stacking lip | `gridfinity.bin(2, 1, 3)`: ruled `Loft`s from `foot_profile()`, `lip_profile()` (a baseplate's `socket_profile()`); `self.follows(spec, footprint=self.foot_0.start)` |
 | a pipe flange | EN 1092-1 (DN, PN) or ASME B16.5 (NPS, class): outside diameter, bolt circle, hole count and size, thickness, raised face (PN16 DN15 to DN50, class 150 ½ to 2 in), the weld neck's hub (EN 1092-1 PN16; ASME's is not tabled: say where yours comes from) (`resources/numbers.md`) | `Revolve` of the hub and disc; `Holes(at=polar(n, K/2, start=180*deg/n))`, straddling the centre lines |
-| a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `Sketch.d_shape(d, across_flat)` with `fit()` |
+| a D-shaft (a knob, a pulley) | the shaft's maker: its diameter and the size across its flat | `hole.bore(D_SHAFT_6)`, or `Shaft(...)` of your own with the maker's sizes |
 | a motor's face (NEMA 17, 23) | the `nema_motor` card (`aicad card nema_motor`): NEMA ICS 16 as makers draw it, the pilot and the screws' square (M3 or #4-40 UNC on a 17, M5 on a 23) | `nema_motor.face(17)`: `Holes(spec.pilot_hole())`, `Holes(clearance(spec.screw), at=spec.pattern())`, `self.follows(spec, pilot=..., holes=...)`; the example |
 | a DIN rail mount | EN 60715: the 35mm top-hat rail, 7.5mm deep (1mm steel) or 15mm (1.5mm steel) | a clip profile from the rail's sizes |
-| screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `clearance()`, `insert_hole()`, `fit()`, `Plug` (`fitting-parts`) |
+| screws, nuts, inserts, a 608 bearing, USB-C | ISO and the catalog (`aicad catalog`) | `hole.clearance()`, `hole.insert()`, `hole.pilot()`, `fit()`, `Plug` (`fitting-parts`, `aicad help holes`) |
 | involute gears: spur, internal, a planetary set | KHK's gear dimensions and the planetary conditions, in aicad.kits.mech (aicad help gears) | mech.Planetary.options(...) first; mech.SpurGear/RingGear or gear_sketch/ring_sketch; mech.meshes and mech.turns in checks() |
 
 Flanges, D-shafts and DIN rails have no card yet: `resources/numbers.md`

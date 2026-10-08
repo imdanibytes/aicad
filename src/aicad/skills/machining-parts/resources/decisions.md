@@ -114,18 +114,19 @@ feature of that setup from above.
   thread's diameter, typical: `Chamfer(0.5*mm, edges_between=(face,
   holes.wall))` for M4) so the tap starts square and the first thread does
   not burr up above the face.
-- aicad has no threads: model the tap drill, name the thread on the port
-  (`self.port("gearbox", self.tapped_holes, hardware=M4)`) and in the
-  docstring, and keep the pitch as a param with its source (ISO 261).
-- **A clearance hole** is ISO 273's: `clearance(M5)` with the project's
-  `[fits] clearance` at 0mm, since a drilled hole comes out at its size.
-- **A head below the surface**: a counterbore, two `Holes` at the same
-  `at=` (the head's, then the clearance hole through), or a countersink,
-  `Chamfer(d, edges_between=(face, holes.wall))`. A machined counterbore
-  for an ISO 4762 cap screw follows DIN 974-1: M3 6.5mm, M4 8mm, M5 10mm,
-  M6 11mm across (typical shop values), about 0.4mm deeper than the head is
-  tall. (The head's diameter plus 0.4mm is a printing rule, in
-  `fitting-parts`.) Leave about 3mm of material under a counterbore.
+- aicad has no threads: `Holes(hole.tapped(M4))` cuts the tap drill (d − P,
+  3.3mm) and names the thread (M4x0.7) in its spec; name it on the port
+  too (`self.port("gearbox", self.tapped_holes, hardware=M4)`) and in the
+  docstring.
+- **A clearance hole** is ISO 273's: `Holes(hole.clearance(M5))`, nominal
+  (5.5mm) on a cnc part, since a drilled hole comes out at its size
+  (`clearance(M5)` needs `[fits] clearance = "0mm"` for the same).
+- **A head below the surface**: `hole.clearance(M5, seat="counterbore")`,
+  DIN 974-1's diameter (M3 6mm, M4 8mm, M5 10mm, M6 11mm, from the
+  standard) and the head's height + 0.2mm deep; or a flat head's
+  countersink, `hole.clearance(M5_FLAT, seat="countersink")` (ISO 10642,
+  90deg). Leave about 3mm of material under a seat (the `under seat`
+  check only asks for the profile's `min_wall`).
 - **A bolt circle**: holes straddling the centre lines (none on them),
   `Holes(d, at=polar(n, r, start=180*deg / n))`.
 - **Slots** where a part must line up or be adjusted (a pillow block's

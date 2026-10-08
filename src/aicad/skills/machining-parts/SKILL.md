@@ -20,7 +20,7 @@ and comes out as drawn.
 - [ ] pocket-depth: Each pocket's depth is at most 4 times its narrowest width, and each blind or drilled hole's depth at most 4 times its diameter (10 times only where it must be, and said so), typical, each in a check(). Not applicable to a turned part with no pocket or deep hole.
 - [ ] walls: Walls are at least 0.8mm in metal and 1.5mm in plastic (typical): min_wall(t) in checks() (min_wall() alone reads [fdm]).
 - [ ] holes: Holes are standard drill sizes (ISO 273 clearances from clearance(), the tap drills in resources/numbers.md, otherwise whole or half millimetres, typical); a tapped hole is its tap drill (the screw's diameter less its pitch, for ISO coarse threads) with about 1.5 to 2 times the diameter of thread in aluminium (more adds little), and the thread is named on the port's hardware= and in the docstring (aicad has no threads).
-- [ ] heads: A screw head that must sit flush or below is counterbored to DIN 974-1 (two Holes at one at=; for ISO 4762 cap screws M3 6.5, M4 8, M5 10, M6 11mm across, typical) or countersunk (a Chamfer on the hole's edge), with about 3mm or more of material left under it.
+- [ ] heads: A screw head that must sit flush or below is hole.clearance(screw, seat="counterbore") (DIN 974-1: M3 6, M4 8, M5 10, M6 11mm, from the standard) or seat="countersink" with a flat head (ISO 10642, 90deg), with about 3mm or more of material left under it.
 - [ ] tolerances: Only fits carry a tolerance tighter than the shop's default (about ±0.1mm, typical): a bearing bore (M7/N7 for a pressed outer ring, H7 only for a slide-in seat), a dowel hole (H7), a locating face; each is stated in a check() or the docstring with its fit, the project's [fits] press and close set to the machined fits, and nothing else is.
 - [ ] edges: Outside edges are broken with a 0.2 to 0.5mm chamfer or round (typical), every one (a turned part's rim, its raised face's edge, its bore's mouths), and each tapped hole's entry is chamfered; a pocket floor's own corners may stay as the end mill leaves them.
 - [ ] turned: A round part (a flange, a hub, a collar, a spacer) is turned: a Revolve of its half-section, chamfered on its edges, with holes off its axis (a bolt circle) drilled after, straddling the centre lines: Holes(at=polar(n, r, start=180deg/n)). Not applicable to a milled part.
@@ -34,9 +34,9 @@ and comes out as drawn.
 | a round part | turned from bar: a half-section revolved | `Revolve(Sketch.path(...).on(Datum.axial("+z")))` |
 | a pocket | inside corners at the cutter, 4 times its width deep at most | `Extrude(rounded_rect(...).on(face), d, cut=True)` (the example) |
 | a square part seated in a pocket | dog-bones: a cutter-sized hole at each corner; or the part's corners at least the pocket's radius, stated | `Holes(cutter, at=corners).through(floor)` (no dog-bone feature yet) |
-| a screw into the part | a tapped hole: the tap drill, the thread named, the entry chamfered | `Holes(M4.d - 0.7*mm)`, `port(..., hardware=M4)` |
-| a screw through the part | a clearance hole, ISO 273, no printing allowance | `clearance(M5)` with `[fits] clearance = "0mm"` |
-| a head below the surface | a counterbore, DIN 974-1 (M5 cap screw: 10mm) | `Holes(10*mm, head_h + 0.4*mm)` then `Holes(clearance(...))`, same `at=` |
+| a screw into the part | a tapped hole: the tap drill, the thread named, the entry chamfered | `Holes(hole.tapped(M4))` (the thread M4x0.7 in its spec), `port(..., hardware=M4)` |
+| a screw through the part | a clearance hole, ISO 273, no printing allowance | `Holes(hole.clearance(M5))`: a cnc part's holes are nominal |
+| a head below the surface | a counterbore, DIN 974-1 (M5 cap screw: 10mm) | `Holes(hole.clearance(M5, seat="counterbore"))` |
 | a bolt circle | drilled, holes straddling the centre lines | `Holes(d, at=polar(4, r, start=45*deg))` |
 | a bearing pressed in | M7/N7 (0 to −28µm at 22mm), a shoulder; H7 only for a slide-in seat | `[fits] press = "-0.015mm"`, `close = "0.01mm"`; `fit(BEARING_608, "press")` |
 | a base that must line up | slots along the way it adjusts (a pillow block: across the shaft), 1.5 times as long as wide | `Sketch.slot(...)` cut |
@@ -61,10 +61,11 @@ Rules in `resources/decisions.md`; numbers in `resources/numbers.md`.
    rounded at the cutter (a `Sketch.path` with `.fillet(r)` at each corner,
    `close(fillet=r)`); keep it shallow. A square part that must seat gets
    dog-bones (`Holes` of the cutter's diameter at the corners).
-4. **Holes.** Clearance holes from `clearance()`, with the project's
-   `[fits] clearance` at 0mm (a drill cuts true). Tapped holes at the tap
-   drill (`M4.d - 0.7*mm`), the thread named on the port's `hardware=`, the
-   entry chamfered. Heads below the surface in DIN 974-1 counterbores.
+4. **Holes.** Clearance holes `hole.clearance(M5)` (nominal on a cnc part:
+   a drill cuts true; `clearance()` with `[fits] clearance = "0mm"` too).
+   Tapped holes `hole.tapped(M4)`: the tap drill, the thread named in the
+   spec and on the port's `hardware=`, the entry chamfered. Heads below the
+   surface: `seat="counterbore"`.
 5. **Edges and fits.** Break the outside edges (`Chamfer(0.5*mm,
    edges_of=self.plate.end)`). Set the project's `[fits]` to the machined
    fits, not the printer's: `press = "-0.015mm"` (a bearing's outer ring

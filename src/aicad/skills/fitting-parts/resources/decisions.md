@@ -6,23 +6,29 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
 
 ## Screws and bolts
 
-- **Through a part**: a clearance hole, `clearance(M3)`: ISO 273's normal
-  series plus the project's `[fits] clearance` allowance, because printed
-  holes come out undersize (a 3mm hole prints about 2.8mm).
-- **Into plastic, few times**: a self-tapping hole about 0.25mm under the
-  screw, in a boss whose wall is at least the hole's diameter.
+- **Through a part**: a clearance hole, `Holes(hole.clearance(M3))`: ISO
+  273's normal series (`"close"` and `"loose"` too), plus the project's
+  `[fits] hole` (0.2mm) on a printed part, because printed holes come out
+  undersize (a 3mm hole prints about 2.8mm); a drilled part's is nominal.
+- **Into plastic, few times**: a pilot the screw makes its thread in:
+  `hole.pilot(M3, kind="forming")` (a thread-forming screw for plastic,
+  0.8·d) or `kind="machine"` (a machine screw, the tap drill + 0.1mm), in a
+  boss whose `pilot wall` check passes (0.5·d of wall).
 - **Into plastic, many times** (a lid, a board that is serviced): a heat-set
-  brass insert in a boss. `insert_hole(M3_HEATSET)` gives the melt-in hole
-  and the insert's length; drill 1mm deeper for the displaced plastic, and
-  leave at least a wall's thickness of floor under it.
-- **Countersunk heads**: `Chamfer(d, edges_between=(face, holes.wall))`.
-- **A recessed head** (a counterbore): two `Holes` on one face, the head's
-  first (`head_d` plus about 0.4mm, `head_h` plus about 0.2mm deep, typical)
-  then the clearance hole through, at the same `at=`. The plate must be at
-  least the head's height plus about 1mm there: a 2mm lid cannot recess a
-  2.5mm head, so leave it proud (and say so), use a low head, or thicken
-  the plate locally. `Holes(counterbore=...)` as one option comes with the
-  hole vocabulary (M6a).
+  brass insert in a boss, `hole.insert(M3_HEATSET)`: the hole, 1mm deeper
+  than the insert for the displaced plastic, printed 0.2mm over, its
+  `insert wall` checked. Leave at least a wall's thickness of floor under
+  it.
+- **Countersunk heads**: `hole.clearance(M3_FLAT, seat="countersink")`: the
+  head's own cone (ISO 10642's 90deg, never the US 82deg), 0.2mm below
+  flush, the material under it checked.
+- **A recessed head**: `hole.clearance(M3, seat="counterbore")`: DIN
+  974-1's diameter, the head height + 0.2mm deep. The part must keep the
+  profile's `min_wall` under it (the `under seat` check): a 2mm lid cannot
+  recess a 3mm head; use a flat head, or thicken the part locally.
+- **A screw's length**: `screw_fits(M3_FLAT, 8*mm, through=self.lid.screws,
+  into=self.case.inserts)` in the assembly's `checks()`: coaxial, engaged
+  enough, not bottoming out; a failure names the stock length that fits.
 - **Into wood**: the catalog's wood screws, #6 to #12 (`WOOD_8`, a #8
   countersunk; `WOOD_8_PAN`, its pan head: `aicad catalog wood screw`),
   give `clearance()` the shank hole through the part; the `wood_screws`
@@ -37,7 +43,21 @@ fdm-enclosures guide's fasteners and inserts, which these rules replace.
   `clearance(M5)` is then ISO 273's 5.5mm. An sls project with
   `clearance = "0.2mm"` drills M5 at 5.7mm, not the 5.8mm of aicad's defaults;
   `aicad catalog M5` run in the project (or with `--root`) prints the sizes
-  it will use and says whose `[fits]` they include.
+  it will use and says whose `[fits]` they include. The hole vocabulary
+  reads `[fits] hole` instead (0.2mm, printed holes only); a drilled part's
+  spec holes are nominal whatever `[fits]` says.
+
+## Shafts and panel parts
+
+- **A shaft in a bore**: `hole.bore(shaft, fit=)`, the shaft a catalog
+  `Shaft` (`D_SHAFT_6`, its flat making a D-bore), a bearing's OD or a
+  diameter. Printed, the bore is over the shaft, never under it: press
+  +0.1mm, snug +0.25mm, slide +0.4mm (QIDI), the D's flat too, so
+  `no_interference` against the modelled shaft holds. Machined, the
+  shaft's nominal and its ISO 286 class (H7 for snug and slide).
+- **A panel-mount part** (a jack, a switch, a connector):
+  `hole.panel(PANEL_M8)`, the maker's hole and anti-rotation flat; its
+  `panel` check keeps the wall within the part's panel thickness range.
 
 ## Bearings
 

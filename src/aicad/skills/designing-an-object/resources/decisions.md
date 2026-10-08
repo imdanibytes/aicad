@@ -15,8 +15,8 @@ the conventional design.
    or fixing. End grain does not glue: a plain glued butt corner is a
    beginner's default, not a design (finding 3).
 4. **The holes and openings.** Size each from the part that goes in it, never
-   as a round number (finding 4): `clearance()`, `fit()`, `insert_hole()`, a
-   `Plug`.
+   as a round number (finding 4): a hole spec (`hole.clearance()`,
+   `hole.insert()`, `hole.bore()`: `aicad help holes`), `fit()`, a `Plug`.
 5. **The look.** Only after the above.
 
 ## Choosing between options

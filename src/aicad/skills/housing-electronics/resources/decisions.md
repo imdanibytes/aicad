@@ -28,8 +28,8 @@ the plug could not seat.
   diameter and positions from its drawing or datasheet (a Raspberry Pi's are
   2.7mm on a 58 x 49mm rectangle, a typical M2.5 board), as a named
   constant with its source in the docstring, not a guess. The case's holes
-  are sized from the screw that passes through them: `clearance(M2_5)`,
-  `insert_hole(M2_5_HEATSET)`.
+  are sized from the screw that passes through them: `hole.clearance(M2_5)`,
+  `hole.insert(M2_5_HEATSET)` (`fitting-parts`, `aicad help holes`).
 
 ## Connectors
 
@@ -84,17 +84,17 @@ the plug could not seat.
   inserts: compute the points once (`self.SCREWS = [(x, y), ...]` from the
   case's size and the boss's inset) and use it for both `Holes(at=...)`, so
   they cannot drift apart; joint the lid by one pattern and check the other
-  lines up (`gap()` between a lid hole's wall and its boss's insert hole is
-  0 when they are coaxial: `distance(case.lid.screws[0].center,
-  case.body.inserts[0].center)` measures it). A joint between two hole
+  lines up: `screw_fits(M3_FLAT, 8*mm, through=self.lid.screws,
+  into=self.case.lid_inserts)` fails unless each pair is coaxial within
+  0.2mm, and checks the screw's length too. A joint between two hole
   patterns that holds them coaxial comes with `fasten()` (M7a).
 - **Screw heads on a thin lid**: a 2mm lid cannot recess an M2.5 cap head
-  (about 4.5mm wide, 2.5mm tall): leave it proud (say so), use a low or
-  pan head, or thicken the lid locally to the head's height plus 1mm and
-  counterbore it: two `Holes`, the head's (`head_d` + 0.4mm, `head_h` +
-  0.2mm deep, typical) then the clearance hole through
-  (`fitting-parts`). Counterbored and countersunk holes as one `Holes`
-  option come with the hole vocabulary (M6a).
+  (about 4.5mm wide, 2.5mm tall): leave it proud (say so), use a flat head
+  countersunk, `hole.clearance(M3_FLAT, seat="countersink")` (a 3.2mm lid
+  keeps 1.34mm under an M3's seat), or thicken the lid locally and
+  counterbore it, `hole.clearance(M3, seat="counterbore")`. Either seat's
+  `under seat` check fails when less than `min_wall` is left
+  (`fitting-parts`).
 - Snaps for occasional opening: PETG or nylon (PLA snaps are brittle), the
   beam along the layers.
 - A lip alone holds by friction only.

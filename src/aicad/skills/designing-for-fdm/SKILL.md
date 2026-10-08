@@ -33,7 +33,7 @@ support. A part that builds is not yet a part that prints.
 | a hook, a clip, a bracket, anything that bends | on its side: the bend lies in the layers | model it as used; `[fdm] print_direction = [0, 1, 0]` |
 | a knob or cap with a blind bore from its base | face down, the bore opening upward; or base down, the bore's roof a short bridge | `print_direction = [0, 0, -1]`; or `allow(..., on=self.bore)` |
 | a box, a bin, a plate | on its largest flat face | the default, `+z` |
-| a hole across an upright wall, over 5mm | a teardrop or pointed top, pointing up the print | a `Sketch.path` teardrop (the example) |
+| a hole across an upright wall, over 5mm | a teardrop or pointed top, pointing up the print | a spec hole (`Holes(hole.clearance(...))`, `hole.panel(...)`) is a teardrop already; else a `Sketch.path` teardrop (the example) |
 | a ledge or an underside sticking out | a 45deg chamfer or cone under it | `Chamfer`, or the 45deg drawn in the profile |
 | a flat roof that must stay flat | a bridge, about 10mm or less | `allow("potential-overhang", on=self.slot, reason="8mm bridge")` |
 | a bin, a holder, a pot | one pocket from the top, the floor solid | `Extrude(..., cut=True)` stopping above the bed |
@@ -87,7 +87,7 @@ More in `resources/sounds-like.md`.
 - **Module** 1.5mm suits a 0.4mm nozzle; 1mm is the floor (`resources/numbers.md`). Every top land at least one extrusion width.
 - **Backlash** is `[fits] gear_backlash`, each tooth's thinning (0.1mm on FDM); raise it toward 0.2mm if printed gears bind.
 - **Print flat**, the gear's face on the bed (its axis along Z).
-- **Shafts** go in a D-shaft bore, not a round press fit, for torque: `bore_d = fit(d, "clearance")`, then `Sketch.d_shape(bore_d, flat + (bore_d - d))`. `across_flat` runs from the flat to the far side, so it grows by the clearance too. Model the bought-in shaft (`process = "none"`) and check `no_interference` against it.
+- **Shafts** go in a D-shaft bore, not a round one, for torque: `Holes(hole.bore(D_SHAFT_6), depth)` sizes the D and its flat from the shaft and the process. Model the bought-in shaft (`process = "none"`) and check `no_interference` against it.
 - **Planets slide in axially:** a ring traps its planets radially, so leave the ring open on one side.
 
 ## Known limits

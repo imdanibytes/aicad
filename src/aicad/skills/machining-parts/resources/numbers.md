@@ -23,7 +23,7 @@ docs/superpowers/research/2026-10-01-construction-conventions.md.
 | 608 outer ring | 22mm, 0 to −9µm (normal tolerance class, D over 18 to 30mm), typical | ISO 492 (the maker's table) |
 | [fits] for cnc | press −0.015mm (inside M7 and N7, 18 to 50mm), close +0.01mm (inside H7), typical | from the bands above (typical) |
 | edge break | a 0.2 to 0.5mm chamfer or round, typical | common machine-shop practice (typical) |
-| counterbore for ISO 4762 | DIN 974-1: M3 6.5mm, M4 8mm, M5 10mm, M6 11mm across, about 0.4mm deeper than the head, typical shop values | DIN 974-1 (typical) |
+| counterbore for ISO 4762 | DIN 974-1: M3 6mm, M4 8mm, M5 10mm, M6 11mm across (from the standard), the head's height + 0.2mm deep: hole.clearance(M5, seat="counterbore") | DIN 974-1 as DIN 373 counterbores cut it (RUKO): https://ruko.de/de/produkte/senker/flachsenker-din373-hss-zylinderschaft-guetegrad-fein-dgl |
 | material under a counterbore | about 3mm or more, typical | common practice (typical) |
 | alignment slot | at least 1.5 times as long as it is wide, along the way it adjusts (a pillow block: across the shaft), typical | research §10 |
 | clamping margin on plate stock | about 5mm a side, or tabs, typical | common machining practice (typical) |

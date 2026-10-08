@@ -10,13 +10,15 @@ guide" is the M2c fdm-enclosures guide.
 |---|---|---|
 | printed hole clearance | 0.2 to 0.3mm over the screw, typical | research §7; the guide |
 | a printed 3mm hole | prints about 2.8mm, typical | the guide |
-| screw clearance hole | nominal plus 0.25mm, typical (clearance() uses ISO 273 plus [fits] clearance) | research §6 (Hubs) |
-| self-tap hole | nominal less 0.25mm, typical | research §6 (Hubs) |
-| self-tap boss wall | at least one hole diameter (M2.5: a 5.5 to 6mm boss), typical | research §6, §7 |
+| screw clearance hole | ISO 273 normal (M3 3.4mm), from the standard; printed, plus [fits] hole (0.2mm) | hole.clearance; https://optimas.com/technical-resources/tapping-sizes/; https://cnckitchen.com/blog/are-our-heat-set-insert-datasheets-wrong |
+| thread-forming pilot | 0.8·d (M3 2.4mm), as printed | EJOT DELTA PT: https://www.ejot.de/medias/sys_master/Industry_Flyer/Industry_Flyer/h11/hc7/9331662782494/EJOT-DELTA-PT-Flyer-08.23-en.pdf |
+| machine-screw pilot | the tap drill + 0.1mm (M3 2.6mm), typical | https://forum.bambulab.com/t/how-to-design-screw-holes-for-3d-printing/217352 |
+| pilot boss wall | at least 0.5·d round the pilot (a boss about 2·d) | EJOT (above) |
 | boss round a heat-set insert | about 2mm of wall: an M3 insert (4.5 to 5mm across) takes an 8 to 9mm boss, an M2.5 one about 7 to 7.5mm, typical | the guide; research §6 (Digi-Key) |
+| an insert's least wall (hole.insert's insert wall check) | M3 1.6mm, M4 2.1mm (M2.5 takes M3's, conservatively) | Ruthex: https://www.3djake.ch/de-CH/ruthex/m2-m3-m4-m5-gewindeeinsatz-sortimentskasten |
 | insert hole depth | the insert's length plus about 1mm, typical | the guide |
 | floor under an insert's hole | at least a wall's thickness, typical | the guide |
-| printed press fit | the bore about 0.1mm under the part, typical (calibrate [fits] press) | the guide |
+| printed press fit | the bore 0.1mm over the pin in CAD (0.05mm a side): the print shrinks onto it; hole.bore(..., fit="press") | https://qidi3d.com/blogs/print-lab/design-print-replacement-knobs |
 | machined seat, outer ring pressed in | about M7/N7: 0 to −28µm at 18 to 30mm (a 608: 21.972 to 22.000mm), typical; [fits] press −0.015mm | ISO 286-2 (typical); the machining-parts skill's numbers |
 | machined seat the ring slides into | H7: +0 to +21µm at 18 to 30mm, +0 to +25µm at 30 to 50mm (IT7) | research §10 (SKF, NSK); ISO 286-1 (from the standard) |
 | bearing seat's inside corner | smaller than the bearing's chamfer r (a 608: about 0.3mm), typical | research §10 (engineersedge) |

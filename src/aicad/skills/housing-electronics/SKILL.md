@@ -26,7 +26,7 @@ screws into inserts, or snaps. Everything is sized from the board.
 
 | choice | rule |
 |---|---|
-| board mounting | heat-set inserts when the board or lid comes off often; self-tap holes for a few times; clips or rails for tool-free |
+| board mounting | heat-set inserts when the board or lid comes off often; pilot holes (`hole.pilot`) for a few times; clips or rails for tool-free |
 | lid retention | screws into inserts in corner bosses for a durable box; snaps (PETG or nylon, along the layers) for occasional opening; a lip alone holds by friction only |
 | where the board goes | placed by its connector side, 0.5mm from that inner wall; the other sides take the room bosses need |
 | a socket within about 1mm of the outside | nothing more: the `Plug` cuts the opening |
@@ -40,8 +40,9 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
 ## Steps
 
 1. **The board** as its own `Part` (`process = "none"`, `material = "fr4"`,
-   defined in `project.toml`): its outline, its own holes (their real size,
-   no printing allowance), the sockets and a components envelope as boxes.
+   defined in `project.toml`): its outline, its own holes
+   (`hole.clearance(M3, "close")`: drilled, so the bare ISO 273 size), the
+   sockets and a components envelope as boxes.
    Ports: `self.port("mount", self.holes, face=self.board.bottom,
    hardware=M3)`; its weight on the standoffs, `self.port("underside",
    self.board.bottom, load="up")` (the standoffs push up on it; or
@@ -50,7 +51,9 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
    `self.port("usb", self.mouth, hardware=USB_C)`.
 2. **The case**: a `Box`, `Shell(self.body.top, wall)`, then standoffs as one
    `Cylinder(...).on(floor).at_each(...)` on the board's pattern, inserts
-   with `insert_hole()` 1mm deeper, corner bosses up to the rim for the lid.
+   with `hole.insert(M3_HEATSET)` (blind, 1mm deeper, their walls checked),
+   corner bosses up to the rim for the lid, its screws
+   `hole.clearance(M3_FLAT, seat="countersink")` and `screw_fits(...)`.
    Shell first, then every other cut.
 3. **Place the board by its connector**: the case's size from the board, its
    socket side 0.5mm from the wall; joint it by its hole pattern with a

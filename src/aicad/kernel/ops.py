@@ -1144,20 +1144,23 @@ def _blend_tags(op, target: TaggedShape, feature: Hashable, role: str) -> dict[F
     where a new fillet runs into an old one), so every edge and vertex is
     asked. A face from the edge between faces A and B gets
     `Tag(feature, role, between(A, B))` for each tag pair; a face from a vertex
-    (or from an edge with an untagged side) gets a plain `Tag(feature, role)`."""
+    (or from an edge with an untagged side) gets a plain `Tag(feature, role)`.
+    Every OCCT list is read through `shapes_of`: Python's iterator costs a few
+    ms a list, and this asks two per edge and one per vertex (about 2s for a
+    chamfer on a 190-edge body, against 11ms for the chamfer itself)."""
     ancestors = AncestorMap()
     TopExp.MapShapesAndAncestors_s(target.shape, TopAbs_EDGE, TopAbs_FACE, ancestors)
     extra: dict[FaceKey, set[Tag]] = {}
     for edge in edges_of(target.shape):
-        faces = [TopoDS.Face(f) for f in ancestors.FindFromKey(edge)]
+        faces = [TopoDS.Face(f) for f in shapes_of(ancestors.FindFromKey(edge))]
         tag_sets = [target.table.faces.get(FaceKey(f), frozenset()) for f in faces]
         sources = {between(a, b) for a in tag_sets[0] for b in tag_sets[1]} if len(tag_sets) == 2 else set()
-        for image in op.Generated(edge):
+        for image in shapes_of(op.Generated(edge)):
             if image.ShapeType() == TopAbs_FACE:
                 tags = {Tag(feature, role, src) for src in sources} or {Tag(feature, role)}
                 extra.setdefault(FaceKey(image), set()).update(tags)
     for vertex in vertices_of(target.shape):
-        for image in op.Generated(vertex):
+        for image in shapes_of(op.Generated(vertex)):
             if image.ShapeType() == TopAbs_FACE:
                 extra.setdefault(FaceKey(image), set()).add(Tag(feature, role))
     return extra
@@ -1254,7 +1257,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
         shape = _shape_or_raise(op, feature, head)
         _require_tight(target.shape, shape, feature, head)
         _require_apart_shells(target.shape, shape, feature, head)
-        generated_any = any(True for f in faces_of(target.shape) for _ in op.Generated(f))
+        generated_any = any(op.Generated(f).Size() for f in faces_of(target.shape))
         if not generated_any or volume(shape) >= volume(target.shape):
             raise KernelOpError(feature, f"shell thickness={thickness:g}mm did not hollow the solid", code="no-effect")
         opening_keys = set(openings)
@@ -1264,7 +1267,7 @@ def shell(target: TaggedShape, openings: FaceSet, thickness: float, feature: Has
                 images, new_tags = op.Modified(key.face), {Tag(feature, "rim")}
             else:
                 images, new_tags = op.Generated(key.face), {Tag(feature, "inner", t) for t in tags}
-            for image in images:
+            for image in shapes_of(images):
                 if image.ShapeType() == TopAbs_FACE:
                     extra.setdefault(FaceKey(image), set()).update(new_tags)
         table = propagate(target.table, op, shape, feature, extra, consumed=opening_keys)

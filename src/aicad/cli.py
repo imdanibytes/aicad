@@ -1,7 +1,8 @@
 """The `aicad` command line (spec §6): a thin, in-process front end over
 `aicad.actions`, the same actions the build worker serves.
 
-    aicad build   TARGET [--checks]           the build: a short part tree, then the text form
+    aicad build   TARGET [--checks] [--no-skills]
+                                              the build: a short part tree, then the text form
     aicad inspect TARGET [PATH]               the part tree, or the node at PATH
     aicad measure TARGET EXPR [EXPR ...]      a value with units, a line each
     aicad query   TARGET SELECTOR [--render]  the matching faces
@@ -13,7 +14,8 @@
     aicad catalog QUERY                       hardware dimensions and hole sizes (and the cards it names)
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
-    aicad test    [DIR] [--checks]            every parts/*.py main part, a line each
+    aicad test    [DIR] [--checks] [--no-skills]
+                                              every parts/*.py main part, a line each
     aicad help    features|frames|lints|gears|holes|layout
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
@@ -52,7 +54,9 @@ temporary directory; their absolute paths are printed.
 (`replies.skills_lines`): `skills: <name>, ... (aicad skill NAME,
 aicad://skills/NAME)`, then each matched skill's Check items under a line
 saying why it applies (`"skills"` in the JSON). No other command prints
-it; `aicad test --json` carries `"skills"` in each part's reply. After it
+it; `aicad test --json` carries `"skills"` in each part's reply. `--no-skills`
+(on `build` and `test`, L1) leaves the block out of the text; the JSON keeps
+`"skills"`, and `test`'s text never has the block. After it
 comes the cards block (`replies.cards_lines`, M2e): `cards: <name>, ...
 (aicad card NAME, aicad://cards/NAME)`, then each followed card's
 conventions as Check items (`"cards"` in the JSON). The M2c
@@ -265,6 +269,10 @@ def _out_dir(args, root: Path) -> Path:
     return Path(args.out).resolve() if args.out else root / "out"
 
 
+NO_SKILLS_HELP = ("leave the skills block (each skill's Check items) out of the text; the JSON keeps \"skills\" "
+                  "(aicad test's text never has the block)")
+
+
 def cmd_build(args) -> int:
     from aicad.diagnostics import format_result
 
@@ -278,7 +286,8 @@ def cmd_build(args) -> int:
         _print(short_tree(result.tree) if result.tree else [])
         print(format_result(result, root=root, passed=args.checks))
         reply = result.to_dict()
-        _print(skills_lines(reply["skills"]))
+        if not args.no_skills:
+            _print(skills_lines(reply["skills"]))
         _print(cards_lines(reply["cards"]))
     return 0 if result.ok else 1
 
@@ -586,6 +595,7 @@ def parser() -> argparse.ArgumentParser:
               "the diagnostics", [builds, limit])
     cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
                      "counted)")
+    cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
     cmd = add("inspect", cmd_inspect, "the part tree, or the part, feature, port or face at PATH", [builds, limit])
     cmd.add_argument("path", nargs="?", help="a dotted path, full or relative to the root part")
@@ -672,6 +682,7 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--debug", action="store_true", help="show the exception chain under each error")
     cmd.add_argument("--checks", action="store_true", help="also list the passing checks (by default they are only "
                      "counted)")
+    cmd.add_argument("--no-skills", action="store_true", help=NO_SKILLS_HELP)
 
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "

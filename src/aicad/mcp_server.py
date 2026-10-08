@@ -164,6 +164,9 @@ Root = Annotated[str | None, Field(description="the project root (default: the n
 Debug = Annotated[bool, Field(description="attach the exception chain to each error diagnostic")]
 Checks = Annotated[Literal["failed", "all"], Field(
     description="'all' also lists the passing checks (by default they are only counted)")]
+Skills = Annotated[bool, Field(
+    description="false leaves the skills block (each skill's Check items) out of the text; the structured reply "
+                "keeps \"skills\" (test's text never has the block)")]
 # the views `aicad.kernel.render` draws: the seven named ones, then along an axis, then from a corner (M2d Task 8)
 VIEWS = ("iso", "front", "back", "left", "right", "top", "bottom",
          *(f"along{s}{a}" for a in "xyz" for s in "+-"),
@@ -399,7 +402,7 @@ class AicadTools:
     # --- the tools ---------------------------------------------------------------------------------------
 
     async def build(self, file: File, overrides: Overrides = None, root: Root = None,
-                    debug: Debug = False, checks: Checks = "failed") -> CallToolResult:
+                    debug: Debug = False, checks: Checks = "failed", skills: Skills = True) -> CallToolResult:
         """Build a part file and report its diagnostics and checks. Call it after every edit.
 
         Returns the short part tree (a line per part: path, params with values, port count), then the counts line
@@ -407,7 +410,8 @@ class AicadTools:
         (with what it measured and needs), warning and info (`source  path  level  code  message`; the passing
         checks too with `checks="all"`), and last the skills that apply to the design
         (`skills: designing-an-object, ... (aicad skill NAME, aicad://skills/NAME)`), each with why and its
-        Check items (`[ ] intake: ...`): read each skill and answer each item. Structured: `BuildResult.to_dict()`
+        Check items (`[ ] intake: ...`): read each skill and answer each item (`skills=false` leaves them out of
+        the text once read). Structured: `BuildResult.to_dict()`
         (`ok`, `diagnostics`, `checks`, `tree`, `cache`, `profile`: the project's default `process` and
         `material`, `skills`: `[{"name", "uri", "why", "checks": [{"id", "text"}]}]`, `cards`: the spec cards it
         follows, `[{"name", "specs", "why", "checks": [{"id", "text", "source"}]}]`, after the skills in the text,
@@ -424,7 +428,8 @@ class AicadTools:
         lines = [*(short_tree(result["tree"]) if result["tree"] else []), build_text]
         if not summary["ok"]:
             lines.insert(0, build_status(build_text))
-        lines += skills_lines(result.get("skills", []))
+        if skills:
+            lines += skills_lines(result.get("skills", []))
         lines += cards_lines(result.get("cards", []))
         return self._result(lines, {**result, "build": summary},
                             error=internal or _request_error(None, result, params))
@@ -587,12 +592,14 @@ class AicadTools:
     async def test(self, dir: Annotated[str | None, Field(
             description="the project root (default: the server's working directory's project)")] = None,
             determinism: Annotated[bool, Field(description="also check each part builds the same twice")] = False,
-            debug: Debug = False, root: Root = None, checks: Checks = "failed") -> CallToolResult:
+            debug: Debug = False, root: Root = None, checks: Checks = "failed",
+            skills: Skills = True) -> CallToolResult:
         """Build every parts/*.py main part of a project, as CI does. `root` is the same as `dir` (either one).
 
         Returns a line per file (`parts/a.py  ok — 2 checks passed`, a failed file's rows under it, every file's
         passing checks too with `checks="all"`, `skipped (no part)` for a helper module), then the total.
-        Structured: `{"root", "ok", "parts", "skipped"}`."""
+        `skills` is taken as build takes it; test's text never has the skills block. Structured: `{"root", "ok",
+        "parts", "skipped"}`."""
         if dir is not None and root is not None and test_dir(dir) != test_dir(root):  # the same project
             return self._refused("give the project as dir or root, not both")
         params = {"dir": str(test_dir(root if root is not None else dir)), "debug": debug,

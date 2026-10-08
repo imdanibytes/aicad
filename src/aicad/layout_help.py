@@ -64,7 +64,8 @@ _LINES = (
     "--part kit.lid --print draws the part in its print pose",
     "",
     "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
-    "the warnings; --checks (MCP checks=\"all\") lists the passing checks too",
+    "the warnings; --checks (MCP checks=\"all\") lists the passing checks too; once you have read the skills, "
+    "--no-skills (MCP skills=false) leaves their Check items out",
 )
 
 

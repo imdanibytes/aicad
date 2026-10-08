@@ -12,6 +12,8 @@
   `feature-failed`;
 - the constants and the "not done" checks are pinned.
 """
+import json
+
 import pytest
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 
@@ -359,3 +361,32 @@ def test_the_guard_volumes_read_tool_sized_freeform_shapes_well_within_the_noise
             assert 0.05 * s ** 3 < exact_volume(part) < 0.95 * s ** 3
             worst = max(worst, abs(ops._guard_volume(part) - exact_volume(part)) / s ** 3)
     assert worst < 0.1 * ops.TOOL_NOISE
+
+
+@pytest.mark.parametrize("glue", [False, True])
+def test_injected_defects_are_read_glued_or_not(glue, monkeypatch):
+    """The membrane and the void of the tests above, an island left inside a
+    through cut, and a sliver along the tool's wall are refused with glue on
+    or off: glue alone never passes a defect (`_defect_volume`)."""
+    monkeypatch.setattr(ops, "GUARD_GLUE", glue)
+    plate = box("plate", 100, 100, 10)
+    tool = box("tool", 20, 20, 30, at=(40, 40, -10))
+    good = BRepAlgoAPI_Cut(plate.shape, tool.shape).Shape()
+    ops._require_sound(plate.shape, tool.shape, good, "f", "cut")
+    island = BRepAlgoAPI_Fuse(good, box("island", 2, 2, 2, at=(49, 49, 4)).shape).Shape()
+    sliver = BRepAlgoAPI_Fuse(good, box("sliver", 0.05, 20, 10, at=(40, 40, 0)).shape).Shape()
+    for bad in (island, sliver):
+        with pytest.raises(KernelOpError) as exc:
+            ops._require_sound(plate.shape, tool.shape, bad, "f", "cut")
+        assert exc.value.code == "feature-failed"
+
+
+def test_the_audit_reads_every_defect_both_ways(tmp_path, monkeypatch):
+    out = tmp_path / "audit.jsonl"
+    monkeypatch.setenv("AICAD_GUARD_AUDIT", str(out))
+    plate = box("plate", 100, 100, 10)
+    tool = box("tool", 20, 20, 30, at=(40, 40, -10))
+    ops._require_sound(plate.shape, tool.shape, BRepAlgoAPI_Cut(plate.shape, tool.shape).Shape(), "f", "cut")
+    [row] = [json.loads(line) for line in out.read_text().splitlines()]
+    assert row["what"] == "cut" and row["glued"] == pytest.approx(0.0, abs=1e-9) == row["unglued"]
+    assert row["noise"] > 0 and row["glued_s"] >= 0 and row["unglued_s"] >= 0

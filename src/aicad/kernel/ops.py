@@ -4,12 +4,15 @@
 feature-graph node in the DSL, or a plain string in kernel-level tests.
 """
 import dataclasses
+import json
 import math
+import os
+import time
 from collections.abc import Hashable
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from OCP.BOPAlgo import BOPAlgo_PaveFiller
+from OCP.BOPAlgo import BOPAlgo_GlueEnum, BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
@@ -267,6 +270,55 @@ def _intersected(a, b):
     return None if pave.HasErrors() else pave
 
 
+# The defect boolean glued (`BOPAlgo_GlueShift`): a sound result meets its tool only along shared faces, which glue
+# intersects ~6x faster (a gear ring's cut: 3.6s to 0.6s). Off until the audit (`AUDIT_ENV`) shows glue never reads a
+# defect differently (docs/superpowers/plans/2026-10-08-aicad-kernel-perf-2.md, Task 4; OCCT-041).
+GUARD_GLUE = False
+AUDIT_ENV = "AICAD_GUARD_AUDIT"  # developer: a path; each defect is read glued and unglued, both appended as JSON
+
+
+def _glued(op_class, a, b):
+    """`op_class` (`BRepAlgoAPI_Common` or `BRepAlgoAPI_Cut`) of `a` and `b`,
+    glued, built."""
+    arguments, tools = List_TopoDS_Shape(), List_TopoDS_Shape()
+    arguments.Append(a)
+    tools.Append(b)
+    op = op_class()
+    op.SetArguments(arguments)
+    op.SetTools(tools)
+    op.SetGlue(BOPAlgo_GlueEnum.BOPAlgo_GlueShift)
+    op.Build()
+    return op
+
+
+def _defect_volume(op_class, a, b, noise: float, feature: Hashable, what: str) -> float:
+    """The volume of `op_class(a, b)`, a guarded boolean's defect. With
+    `GUARD_GLUE`, read glued first, and a glued reading above `noise` (or a
+    glued boolean that did not finish) is read again unglued, which stands:
+    glue alone never refuses a result. With `AUDIT_ENV` set, both are read
+    and appended to its file."""
+    audit = os.environ.get(AUDIT_ENV)
+    if not GUARD_GLUE and not audit:
+        return _measured(op_class(a, b), feature, what)
+    start = time.perf_counter()
+    op = _glued(op_class, a, b)
+    glued = _guard_volume(op.Shape()) if op.IsDone() else None
+    glued_s = time.perf_counter() - start
+    if GUARD_GLUE and not audit and glued is not None and glued <= noise:
+        return glued
+    start = time.perf_counter()
+    unglued = _measured(op_class(a, b), feature, what)
+    if audit:
+        try:
+            with open(audit, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"what": what, "glued": glued, "unglued": unglued, "noise": noise,
+                                    "glued_s": round(glued_s, 4),
+                                    "unglued_s": round(time.perf_counter() - start, 4)}) + "\n")
+        except OSError:
+            pass
+    return unglued
+
+
 def _box(shape, optimal: bool = False) -> tuple:
     """`shape`'s bounds from its geometry, never from a triangulation a
     mesh left on some faces. Fast, the default is loose: a BSpline's poles
@@ -318,14 +370,12 @@ def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None)
     boolean's result, always intersects afresh."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
-    if what == "fuse":
-        material = _cut_volume(tool, before, feature, what, pave)
-        defect = _cut_volume(tool, after, feature, what)
-    else:
-        material = _common_volume(before, tool, feature, what, pave)
-        defect = _common_volume(after, tool, feature, what)
+    material = (_cut_volume(tool, before, feature, what, pave) if what == "fuse"
+                else _common_volume(before, tool, feature, what, pave))
     effect_noise = _noise(tool_volume)
     noise = _noise(material) if material > effect_noise else effect_noise
+    defect = (_defect_volume(BRepAlgoAPI_Cut, tool, after, noise, feature, what) if what == "fuse"
+              else _defect_volume(BRepAlgoAPI_Common, after, tool, noise, feature, what))
     if what == "fuse" and defect > noise:
         raise KernelOpError(feature, f"boolean fuse failed: the fuse lost part of the tool "
                                      f"({defect:.3g}mm3 of {tool_volume:.3g}mm3)")

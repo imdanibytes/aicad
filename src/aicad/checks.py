@@ -173,14 +173,15 @@ class Gap(Declaration):
 
 @dataclass(frozen=True, eq=False)
 class StackCheck(Declaration):
-    """`levels.check(layer, part, tol)` (L1 spec §2; `aicad.core.stack.Stack.check`): the direct child `part` (or a
-    part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`, in the
-    checking part's frame (`kernel.measure._stack_check`)."""
+    """`levels.check(layer, part, tol, within=False)` (L1 spec §2; `aicad.core.stack.Stack.check`): the direct child
+    `part` (or a part pattern: each instance), as placed, spans exactly `layer` along the stack's axis, within `tol`,
+    in the checking part's frame (`kernel.measure._stack_check`); `within`, it lies inside the level instead."""
 
     stack: object = None
     layer: str = ""
     part: object = None
     tol: Quantity | None = None
+    within: bool = False
 
     def default_name(self) -> str:
         return f"stack({self.layer}, {short_name(self.part)})"

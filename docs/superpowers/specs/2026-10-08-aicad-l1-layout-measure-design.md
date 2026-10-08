@@ -71,7 +71,7 @@ print(levels.explain())                                        # a table: name, 
 - **The value.** `Stack(*, start=0*mm, axis="z", **layers)` is a frozen value. It keeps the order given, and every thickness is a length ≥ 0. `axis` is `"x"`, `"y"` or `"z"`, so the same value lays out a row across a footprint.
 - **Lookups.** `bottom`, `top` and `[name]` are lengths in the frame of the part that holds the stack. An unknown name is refused with the names that exist.
 - **Changing it.** `levels.with_(oled=5*mm)` returns a new stack. Nothing is solved or optimised: it is a chain of sums, done once.
-- **`levels.check(name, part, tol=0.01*mm)`** is a check declaration for `checks()`. It passes when the direct child `part`, as placed, spans exactly that level along the axis, within `tol`. Its failure names both ends: "holder spans z 2.4..17.6mm, its level is 2.4..17.4mm: 0.2mm proud of its top".
+- **`levels.check(name, part, tol=0.01*mm, within=False)`** is a check declaration for `checks()`. It passes when the direct child `part`, as placed, spans exactly that level along the axis, within `tol`. Its failure names both ends: "holder spans z 2.4..17.6mm, its level is 2.4..17.4mm: 0.2mm proud of its top". With `within=True` (L1 final fixes, from the after-probe) it passes when the part lies inside its level, for a part shorter than its level such as a button beside a taller OLED; its failure names both ends and says it must lie within the level.
 
 `levels.check` is how a stack and the geometry stay one source of truth.
 

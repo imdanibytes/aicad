@@ -1,6 +1,7 @@
 """`Stack` (L1 spec §2): named levels along one axis of the part that holds them. A frozen value: the layers in
 the order given, each a thickness ≥ 0; every bottom and top is a sum done once, nothing is solved. `levels.check`
-declares that a child spans its level exactly, so the stack and the geometry stay one source of truth.
+declares that a child spans its level exactly (or, `within=True`, lies inside it), so the stack and the geometry stay
+one source of truth.
 
     levels = Stack(floor=2*mm, standoff=5*mm, board=1.6*mm, headroom=8*mm)
     levels.bottom("board"), levels.top("board"), levels["board"]   # 7mm, 8.6mm, (7mm, 8.6mm)
@@ -139,9 +140,10 @@ class Stack:
 
     # --- the check --------------------------------------------------------------------------------------
 
-    def check(self, layer: str, part, tol: Quantity = 0.01 * mm, *, name: str | None = None):
+    def check(self, layer: str, part, tol: Quantity = 0.01 * mm, *, within: bool = False, name: str | None = None):
         """A check declaration for `checks()`: the direct child `part` (or `self`, or a part pattern: each
-        instance), as placed, spans exactly `layer` along the axis, within `tol`, in the checking part's frame.
+        instance), as placed, spans exactly `layer` along the axis, within `tol`, in the checking part's frame;
+        `within=True` passes a part that lies inside its level (a button shorter than the OLED beside it).
         Its failure names both ends."""
         from aicad.checks import StackCheck, check_part
 
@@ -150,4 +152,7 @@ class Stack:
         tol = require(tol, "length", "Stack.check tol", source)
         if tol.value < 0:
             raise StackError(f"Stack.check tol is 0mm or more, got {tol}", source=source)
-        return StackCheck(self, layer, check_part(part, "Stack.check part", source), tol, name=name, source=source)
+        if not isinstance(within, bool):
+            raise StackError(f"Stack.check within is True or False, got {value_text(within)}", source=source)
+        return StackCheck(self, layer, check_part(part, "Stack.check part", source), tol, within, name=name,
+                          source=source)

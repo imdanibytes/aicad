@@ -20,6 +20,8 @@ _LINES = (
     "levels.with_(board=1.8*mm) or the part",
     "  a level is everything the child spans: a board with parts on it spans board and parts, so give it one level "
     "(pcb=board_t + parts_h) or check a child that fills its level (a bare board, a spacer, a holder)",
+    "  LEVELS.check(\"oled\", self.buttons, within=True)  passes a child that lies inside its level rather than "
+    "spanning it (buttons beside a taller OLED); its failure names both ends too",
     "  checks() reads the stack where build() made it: a module constant (LEVELS) or self.levels = Stack(...) in "
     "build(), then yield self.levels.check(\"pcb\", self.pcb)",
     "  an unknown layer, a negative thickness or a bad axis is bad-stack",

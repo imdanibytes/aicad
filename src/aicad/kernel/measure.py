@@ -324,8 +324,8 @@ def _mm_text(value: float) -> str:
 
 
 def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
-    """Each unit of `placed` (a pattern's instances) spans its level along the stack's axis within `tol`, its
-    tight bounds read in the checking part's frame; a failure names both ends of the first unit off its level,
+    """Each unit of `placed` (a pattern's instances) spans its level along the stack's axis within `tol` (or,
+    `within`, lies inside it), its tight bounds read in the checking part's frame; a failure names both ends of the first unit off its level,
     located at the middle of its failing end."""
     i = "xyz".index(decl.stack.axis)
     bottom, top = decl.stack[decl.layer]
@@ -339,18 +339,26 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
         miss_lo, miss_hi = lo - want_lo, hi - want_hi
         if lo < want_lo - tol - _EPS:
             problems.append(f"{_mm_text(want_lo - lo)}mm below its bottom")
-        elif lo > want_lo + tol + _EPS:
+        elif lo > want_lo + tol + _EPS and not decl.within:
             problems.append(f"{_mm_text(lo - want_lo)}mm above its bottom")
         if hi > want_hi + tol + _EPS:
             problems.append(f"{_mm_text(hi - want_hi)}mm proud of its top")
-        elif hi < want_hi - tol - _EPS:
+        elif hi < want_hi - tol - _EPS and not decl.within:
             problems.append(f"{_mm_text(want_hi - hi)}mm short of its top")
         centre = [(b[k] + b[k + 3]) / 2 for k in range(3)]
         if problems:
             centre[i] = hi if problems[-1].endswith("top") else lo
         name = unit.part.path.removeprefix(f"{node.part.path}.")
         fix = ""
-        if problems:
+        if problems and decl.within:
+            thick, room = hi - lo, want_hi - want_lo
+            if thick <= room + tol + _EPS:  # it fits: move it in
+                fix = f"; move {name} by {_mm_text(want_lo - lo if lo < want_lo else want_hi - hi)}mm along " \
+                      f"{decl.stack.axis}"
+            else:
+                fix = (f"; its thickness is {_mm_text(thick)}mm, more than the level's {_mm_text(room)}mm: change "
+                       f"the level (levels.with_({decl.layer}={_mm_text(thick)}*mm)) or the part")
+        elif problems:
             if abs(miss_lo - miss_hi) <= tol + _EPS:  # as thick as its level, only offset: move it
                 fix = f"; move {name} by {_mm_text((miss_lo + miss_hi) / -2)}mm along {decl.stack.axis}"
             else:
@@ -362,9 +370,11 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
     failing = next((s for s in spans if s[1]), None)
     span, problems, fix, measured, location = failing if failing is not None else spans[-1]
     if failing is not None:
-        return _result(node, decl, FAIL, f"{span}, its level is {level}: {' and '.join(problems)}{fix}", measured,
-                       (bottom, top), location=location)
-    return _result(node, decl, PASS, f"{span}, its level", measured, (bottom, top), location=location)
+        must = ", and it must lie within it" if decl.within else ""
+        return _result(node, decl, FAIL, f"{span}, its level is {level}{must}: {' and '.join(problems)}{fix}",
+                       measured, (bottom, top), location=location)
+    passed = f"within its level {level}" if decl.within else "its level"
+    return _result(node, decl, PASS, f"{span}, {passed}", measured, (bottom, top), location=location)
 
 
 # --- min_wall / max_overhang ---------------------------------------------------------

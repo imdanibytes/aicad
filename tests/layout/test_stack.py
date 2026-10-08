@@ -239,3 +239,64 @@ def test_a_part_pattern_is_checked_instance_by_instance():
     assert not bad.passed
     assert bad.message.startswith("posts[0] spans z 2..12mm, its level is 0..2mm: 2mm above its bottom and "
                                   "10mm proud of its top")
+
+
+# --- L1 final fixes: within=True, for a part shorter than its level (buttons beside a taller OLED) --------------
+
+class Button(Part):
+    process = "none"
+
+    def build(self):
+        self.body = Box(6 * mm, 6 * mm, 5 * mm)
+
+
+class Panel(Assembly):
+    lift: Length = 0 * mm
+
+    def build(self):
+        self.button = Button().at(0 * mm, 0 * mm, LEVELS.bottom("oled") + self.lift)  # oled: 21..25mm
+
+    def checks(self):
+        yield LEVELS.check("oled", self.button, within=True)
+
+
+def test_within_passes_a_part_inside_its_level_that_exact_fails():
+    class Low(Button):  # 3mm, in the 4mm oled level
+        def build(self):
+            self.body = Box(6 * mm, 6 * mm, 3 * mm)
+
+    class Inside(Panel):
+        def build(self):
+            self.button = Low().at(0 * mm, 0 * mm, LEVELS.bottom("oled") + 0.5 * mm)
+
+        def checks(self):
+            yield LEVELS.check("oled", self.button, within=True)
+            yield LEVELS.check("oled", self.button, name="exact")
+
+    within, exact = build(Inside()).checks
+    assert within.passed, within.message
+    assert within.name == "stack(oled, button)"
+    assert within.message == "button spans z 21.5..24.5mm, within its level 21..25mm"
+    assert not exact.passed and exact.message.startswith("button spans z 21.5..24.5mm, its level is 21..25mm:")
+
+
+def test_within_fails_naming_both_ends_and_the_move_or_the_thickness():
+    class Low(Button):
+        def build(self):
+            self.body = Box(6 * mm, 6 * mm, 3 * mm)
+
+    class Proud(Panel):
+        def build(self):
+            self.button = Low().at(0 * mm, 0 * mm, LEVELS.bottom("oled") + 1.5 * mm)
+
+    [c] = build(Proud()).checks
+    assert not c.passed
+    assert c.message == ("button spans z 22.5..25.5mm, its level is 21..25mm, and it must lie within it: "
+                         "0.5mm proud of its top; move button by -0.5mm along z")
+    assert [round(q.value, 6) for q in c.measured] == [22.5, 25.5]
+    assert [round(q.value, 6) for q in c.expected] == [21, 25]
+    [tall] = build(Panel()).checks  # 5mm in a 4mm level: no move fits it
+    assert not tall.passed
+    assert tall.message == ("button spans z 21..26mm, its level is 21..25mm, and it must lie within it: "
+                            "1mm proud of its top; its thickness is 5mm, more than the level's 4mm: change the "
+                            "level (levels.with_(oled=5*mm)) or the part")

@@ -96,8 +96,8 @@ def test_moving_the_whole_assembly_hits():
     assert bounds(side.body.shape)[0] == pytest.approx(40 - 50, abs=1e-6)  # the body moved with its assembly
 
 
-def test_the_cut_entry_is_format_8():
-    """Format 8 brought cut entries; format 9 (M6a frames fix) adds each entry's drilled frames."""
+def test_the_cut_entry_is_format_9():
+    """Format 8 brought cut entries; format 9 (M6a frames fix) adds each entry's drilled frames: an entry is 9."""
     assert serialize.FORMAT == 9
     cache = BuildCache(None)
     build(Corner(), cache=cache)

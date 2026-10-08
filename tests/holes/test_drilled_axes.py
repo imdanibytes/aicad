@@ -5,7 +5,8 @@ themselves move once cut: read after the cut, holes off-centre on it shifted (0.
 wall) and `under seat` read 0mm, "breaks through into empty space"."""
 import pytest
 
-from aicad import M4_FLAT, M4_HEATSET, Assembly, Box, Extrude, Holes, Part, Sketch, build, hole, mm, screw_fits
+from aicad import (M4_FLAT, M4_HEATSET, Assembly, Box, Extrude, Holes, Part, Sketch, build, deg, hole, mm,
+                   screw_fits)
 from aicad.cache import BuildCache
 from aicad.kernel.evaluate import evaluate, port_frame
 from aicad.kernel.hole_checks import hole_axes
@@ -116,3 +117,37 @@ def test_screw_fits_pairs_holes_off_centre_on_a_pocket_side_where_they_were_dril
     [c] = [c for c in result.checks if c.name.startswith("screw_fits")]
     assert c.passed, c.message
     assert c.message.endswith("coaxial within 0.00mm")
+
+
+class Placed(Assembly):
+    """The holder placed and turned in an assembly: its holes on a derived face (the pocket's back wall)."""
+
+    def build(self):
+        self.holder = holder([(-20 * mm, 25 * mm), (20 * mm, 25 * mm)]).at(10 * mm, 5 * mm, 3 * mm, turn=90 * deg)
+        self.mount = self.port("mount", self.holder.mount)
+
+
+def test_a_placed_and_turned_holder_reads_its_holes_where_they_were_drilled_uncached_missed_and_hit():
+    """Triaged frames-fix minor: a holder placed `.at(10, 5, 3mm, turn=90deg)` reads its holes in its own frame
+    where the cut drilled them, and in the world turned with it, uncached, on a cache miss and on a hit."""
+    local = [(-20.0, 21.0, 71.0), (20.0, 21.0, 71.0)]
+    world = [(-11.0, -15.0, 74.0), (-11.0, 25.0, 74.0)]  # (x, y, z) -> (-y, x, z) + (10, 5, 3)
+
+    def read(built):
+        child = built.children["holder"]
+        axes = hole_axes(child, child.part.screws)
+        got = [tuple(round(c, 6) + 0.0 for c in a.point) for a in axes]
+        placed = [tuple(round(c, 6) + 0.0 for c in child.to_world(a.point)) for a in axes]
+        return got, placed
+
+    plain = evaluate(Placed())
+    cache = BuildCache(None)
+    stats: dict = {"hits": [], "misses": []}
+    first = evaluate(Placed(), cache, stats=stats)
+    again = evaluate(Placed(), cache, stats=stats)
+    assert "placed.holder" in stats["misses"] and "placed.holder" in stats["hits"]
+    for built in (plain, first, again):
+        got, placed = read(built)
+        assert got == local and sorted(placed) == world
+    result = build(Placed(), cache=cache)
+    assert under_seat(result).passed

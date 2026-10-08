@@ -33,6 +33,7 @@ never "does a hole exist".
 | a bearing's outer ring | a press seat, a shoulder behind it | printed: `Holes(hole.bore(BEARING_608, fit="press"), depth=BEARING_608.width)`; machined: `fit(BEARING_608, "press")` and `no_interference(allow=)` |
 | a shaft or pin pressed in | a press bore, printed 0.1mm over | `hole.bore(8*mm, fit="press")` |
 | a shaft that turns, a pin that slides | a slide bore | `hole.bore(8*mm, fit="slide")` |
+| a pin or shaft through several walls (a fork, a clevis, a housing's two bearing walls) | one bore the full span: a spec hole with no depth stops at the first wall (the build's `hole-stops-at-wall` note gives the span) | `Holes(hole.bore(8*mm, fit="slide"), depth=span)`, or one hole per wall's face |
 | a D-shaft (a knob) | a D-bore, flat and round both | `hole.bore(D_SHAFT_6)` |
 | a panel-mount jack or connector | its maker's hole and flat | `hole.panel(PANEL_M8)` |
 | a cable plug | the plug's envelope, cut by a `Plug` on the socket's port | `Plug(connector=USB_C)`, `Cut(case, by=plug)` |
@@ -96,7 +97,7 @@ them to its fits (`machining-parts`: a pressed outer ring M7/N7, not H7). Number
 | the user says | they mean |
 |---|---|
 | "the cable won't plug in all the way", "port hole too small" | an opening sized to the plug, the socket near the outside |
-| "the bearing falls out", "the bearing won't go in" | a press seat from fit(); calibrate [fits] press |
+| "the bearing falls out", "the bearing won't go in" | a printed press seat, hole.bore(bearing, fit="press") (0.1mm over the ring); machined, fit(bearing, "press") with [fits] press |
 | "the screw strips the plastic" | a heat-set insert in a boss |
 
 More in `resources/sounds-like.md`.

@@ -43,7 +43,9 @@ _LINES = (
     "it round; seats never are",
     "    a D (a D-bore, a panel D: PANEL_M8 in an upright wall) across such an axis turns its flat up the print and its "
     "round part rises in the teardrop's sides to the flat, a short bridge: no potential-overhang, no allow() (a D "
-    "across any other axis, a knob's bore, keeps its flat on +v; teardrop=False keeps a plain D)",
+    "across any other axis, a knob's bore, keeps its flat on +v; teardrop=False keeps a plain D); when that turns "
+    "the flat away from the face's +v the build says which way it faces (info hole-flat-turned): turn the shaft "
+    "or part to match, or it meets the round side; a flat or clip wider than a 10mm bridge is linted as one",
     "  none, cnc, sls: the nominal sizes, nothing added (a drilled board's M3 holes: 3.4mm normal, 3.2mm close); a "
     "machined bore names its ISO 286 class (snug, slide: H7; press: give the interference on the drawing)",
     "  fdm / nominal: M3 3.6 / 3.4; M3_FLAT mouth 7.32 / 7.12, 1.86 deep; M3 counterbore 6.2 x 3.2 / 6.0 x 3.2; "
@@ -52,6 +54,9 @@ _LINES = (
     "out (a panel hole in a box's front wall leaves the back wall whole; Holes(3.4*mm) still goes through every "
     "wall); depth= is the whole hole's, seat included; faces wall, "
     "bottom, start and seat (a counterbore's floor and wall, a countersink's cone)",
+    "    to go through several walls (a fork, a clevis, a housing's two bearing walls), give depth= the full span, or "
+    "drill each wall's face; a hole that stops short of more material on its axis says so (info hole-stops-at-wall, "
+    "with the span)",
     "  Holes(3.4*mm) is today's hole: no allowance, no teardrop, no checks",
     "",
     "Checks: a spec-made Holes adds its own to its part's checks, named <feature>: <kind> (inserts: insert wall); a "

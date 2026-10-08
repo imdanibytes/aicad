@@ -22,6 +22,7 @@ from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS
 
 from aicad.kernel.faces import FaceKey, edges_of, faces_of, is_planar, plane_normal
+from aicad.kernel.history import shapes_of
 from aicad.kernel.sketch import closing_depth
 from aicad.refs.tags import Tag, most_specific
 
@@ -115,7 +116,7 @@ def explain_fillet(target, edges, r: float, size: str = "radius") -> str | None:
     for edge in edges:
         if not ancestors.Contains(edge):
             continue
-        for shape in ancestors.FindFromKey(edge):
+        for shape in shapes_of(ancestors.FindFromKey(edge)):
             face = TopoDS.Face(shape)
             if not is_planar(face):
                 continue
@@ -183,7 +184,7 @@ def _tangent_neighbour(target, openings) -> tuple[str, str] | None:
                 continue
             curve = BRepAdaptor_Curve(edge)
             t = (curve.FirstParameter() + curve.LastParameter()) / 2
-            for other in ancestors.FindFromKey(edge):
+            for other in shapes_of(ancestors.FindFromKey(edge)):
                 other = TopoDS.Face(other)
                 if other.IsSame(opening) or any(other.IsSame(o) for o in openings):
                     continue
@@ -309,7 +310,7 @@ def _narrow_opening(target, thickness: float, openings) -> str | None:
         for edge in edges_of(opening):
             if not ancestors.Contains(edge):
                 continue
-            for other in ancestors.FindFromKey(edge):
+            for other in shapes_of(ancestors.FindFromKey(edge)):
                 other = TopoDS.Face(other)
                 if _is(other, openings) or _is(other, around):
                     continue
@@ -370,7 +371,7 @@ def _crowded_corner(target, openings) -> str | None:
             if not ancestors.Contains(vertex):
                 continue
             around = ShapeMap()
-            for face in ancestors.FindFromKey(vertex):
+            for face in shapes_of(ancestors.FindFromKey(vertex)):
                 around.Add(face)
             if around.Extent() <= 3:
                 continue
@@ -416,7 +417,7 @@ def _colliding_walls(target, thickness: float, openings) -> str | None:
             break
         touching = ShapeMap()
         for vertex in vertices_of(face):
-            for other in ancestors.FindFromKey(vertex):
+            for other in shapes_of(ancestors.FindFromKey(vertex)):
                 touching.Add(other)
         others = [f for f in faces if not touching.Contains(f)]
         if not others:
@@ -654,7 +655,6 @@ def explain_draft(target, face, neutral, angle: float) -> str | None:
     from OCP.BRep import BRep_Tool
 
     from aicad.kernel.faces import centroid, extent_along, vertices_of
-    from aicad.kernel.history import shapes_of
 
     n = tuple(float(c) for c in neutral.n)
     n0 = plane_normal(face)

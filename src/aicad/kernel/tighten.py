@@ -42,6 +42,8 @@ from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_VERTEX
 from OCP.TopExp import TopExp
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Edge, TopoDS_Vertex
 
+from aicad.kernel.history import shapes_of
+
 # A vertex this far off the edge's curve (mm) is not "on its line": the
 # edge is not merely mis-ranged, and is left loose. The vertices found lie
 # within 1e-15 of it.
@@ -91,7 +93,7 @@ def edge_gap(shape, edge, ancestors: AncestorMap | None = None) -> float:
     first, last = _vertices(edge)
     ends = [(BRep_Tool.Pnt_s(v), t) for v, t in ((first, a), (last, b)) if not v.IsNull()]
     worst = max((p.Distance(curve.Value(t)) for p, t in ends), default=0.0)
-    for face in (faces_of_edges(shape) if ancestors is None else ancestors).FindFromKey(edge):
+    for face in shapes_of((faces_of_edges(shape) if ancestors is None else ancestors).FindFromKey(edge)):
         face = TopoDS.Face(face)
         surface, pcurve = BRepAdaptor_Surface(face, False), BRepAdaptor_Curve2d(edge, face)
         on = lambda t: surface.Value(pcurve.Value(t).X(), pcurve.Value(t).Y())  # noqa: E731
@@ -195,11 +197,11 @@ def tighten_loose_edges(before, after, limit: float) -> str | None:
     builder.MakeCompound(around)
     seen = ShapeMap()
     for edge in edges:
-        why = _extend(edge, [TopoDS.Face(f) for f in faces_of_edge.FindFromKey(edge)], builder)
+        why = _extend(edge, [TopoDS.Face(f) for f in shapes_of(faces_of_edge.FindFromKey(edge))], builder)
         if why:
             return why
         for v in _vertices(edge):
-            for face in faces_of_vertex.FindFromKey(v):
+            for face in shapes_of(faces_of_vertex.FindFromKey(v)):
                 if not seen.Contains(face):
                     seen.Add(face)
                     builder.Add(around, face)

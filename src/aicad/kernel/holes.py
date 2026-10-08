@@ -10,9 +10,13 @@ over it. A spec hole with no depth goes through the material it starts in and st
 On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the profile's
 `print_direction`, in the part's own frame, as the lints judge) is a teardrop: two sides tangent to the circle,
 `max_overhang` off the print direction, and its point clipped flat `TEARDROP_CLIP` radii above the centre, a short
-bridge whose face is tagged `wall` with key `"clip"` (`is_clip`): the overhang lint and check leave it out."""
+bridge whose face is tagged `wall` with key `"clip"` (`is_clip`): the overhang lint and check leave it out. A D
+there turns its flat toward the print direction and is the teardrop clipped at its flat, the flat keyed `"clip"`
+too (just the D, still flat up, when its flat lies below the tangent points; a plain D, its flat on +v, across
+any other axis). The one section (`Outline`, `hole_outline`) is cut here and read by the hole checks."""
 import dataclasses
 import math
+from dataclasses import dataclass
 
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
 from OCP.gp import gp_Pln
@@ -64,14 +68,14 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
     tools = []
     for f, i in drilled:
-        point = _teardrop_toward(f, profile.print_direction) if resolved.teardrop and feature.teardrop else None
+        outline = hole_outline(f, resolved, feature.teardrop, profile)
         for u, v in feature.at:
             centre = f.point(u, v)
             segments = fitted if blind else _fitted(
                 list(resolved.segments), _through_length(target, f, centre, resolved.segments, everything, feature),
                 feature)
-            if point is not None or segments[0].shape == "d":
-                tool = _prism_tool(feature, f, centre, segments, blind, i, point, resolved.max_overhang)
+            if outline.toward is not None:
+                tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
                 tool = _revolved_tool(feature, f, centre, segments, blind, i)
             tools.append(tool)
@@ -149,15 +153,106 @@ def _dot(a, b) -> float:
     return sum(x * y for x, y in zip(a, b))
 
 
-def _teardrop_toward(f: Frame, direction) -> tuple[float, float] | None:
-    """The teardrop's point as a unit (u, v) on `f` when the hole's axis (-n) lies within `TEARDROP_WITHIN` of
-    horizontal (perpendicular to the print `direction`), else None: the print direction, in the face's plane."""
+def _toward(f, direction) -> tuple[float, float] | None:
+    """The print `direction` as a unit (u, v) on `f` (anything with `n`, `u`, `v`) when the hole's axis (-n) lies
+    within `TEARDROP_WITHIN` of horizontal (perpendicular to it), else None."""
     d = _unit(direction)
     if abs(_dot(f.n, d)) > math.sin(math.radians(TEARDROP_WITHIN)):
         return None
     pu, pv = _dot(d, f.u), _dot(d, f.v)
     n = math.hypot(pu, pv)
     return pu / n, pv / n
+
+
+@dataclass(frozen=True)
+class Outline:
+    """A spec hole's section as cut, round its axis, on the drilled face's u, v (mm): a circle of radius `r`;
+    with `toward` (a unit (u, v)) cut flat `flat` above the centre that way (a D's flat, or a teardrop's clip at
+    `TEARDROP_CLIP`·r); with `overhang` (deg) too, a teardrop pointing `toward`, its sides tangent to the circle
+    `overhang` off it, up to the flat (a D on FDM across a horizontal axis: the teardrop clipped at its flat).
+    The one shape `spec_holes` cuts and the hole checks read (`hole_outline`)."""
+
+    r: float
+    toward: tuple | None = None
+    overhang: float | None = None
+    flat: float | None = None
+
+    def _at(self, a: float, b: float) -> tuple[float, float]:
+        """(u, v) of `a` across `toward` and `b` along it."""
+        tu, tv = self.toward
+        return a * tv + b * tu, -a * tu + b * tv
+
+    def extent(self, angle: float) -> float:
+        """How far the hole's side lies from the axis at `angle` (rad from u). The section is convex: the nearer of
+        its circle (or, before the tangent points, its side) and its flat."""
+        if self.toward is None:
+            return self.r
+        cos_b = max(-1.0, min(1.0, math.cos(angle) * self.toward[0] + math.sin(angle) * self.toward[1]))
+        side = self.r
+        if self.overhang is not None:
+            tangent = math.pi / 2 - math.radians(self.overhang)  # the tangent points, off `toward`
+            beta = math.acos(cos_b)
+            if beta < tangent:
+                side = self.r / math.cos(tangent - beta)
+        if self.flat is not None and cos_b > 1e-12:
+            return min(side, self.flat / cos_b)
+        return side
+
+    @property
+    def widest(self) -> float:
+        """The farthest its side lies from the axis: the flat's corners on the teardrop's sides, an unclipped
+        apex, else the circle."""
+        if self.overhang is None:
+            return self.r
+        alpha = math.radians(self.overhang)
+        apex, h = self.r / math.sin(alpha), self.flat
+        if h >= apex - 1e-9:
+            return apex
+        if h <= self.r * math.sin(alpha) + 1e-9:
+            return self.r
+        return math.hypot(h, (apex - h) * math.tan(alpha))
+
+    def section(self, frame: Frame) -> list:
+        """Its `(key, edge)`s in `frame`, in order: a D's `arc` and `flat` (`CLIP` on a teardrop: a short bridge
+        the overhang lint leaves out); a teardrop's `side_r`, `CLIP` (or an apex), `side_l` and `arc`."""
+        at, r = self._at, self.r
+        if self.overhang is not None:
+            alpha = math.radians(self.overhang)
+            ta, tb = r * math.cos(alpha), r * math.sin(alpha)  # the tangent points (±ta, tb)
+        if self.overhang is None or self.flat <= tb + 1e-9:  # a D: its flat at or below the tangent points
+            c = self.flat
+            x = math.sqrt(r * r - c * c)
+            return [("arc", _arc(frame, at(x, c), at(0.0, -r), at(-x, c))),
+                    ("flat" if self.overhang is None else CLIP, _line(frame, at(-x, c), at(x, c)))]
+        apex, h = r / math.sin(alpha), self.flat
+        if apex <= h + 1e-9:
+            top = [("side_r", _line(frame, at(ta, tb), at(0.0, apex))),
+                   ("side_l", _line(frame, at(0.0, apex), at(-ta, tb)))]
+        else:
+            w = (apex - h) * math.tan(alpha)
+            top = [("side_r", _line(frame, at(ta, tb), at(w, h))), (CLIP, _line(frame, at(w, h), at(-w, h))),
+                   ("side_l", _line(frame, at(-w, h), at(-ta, tb)))]
+        return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]
+
+
+def hole_outline(f, resolved, teardrop: bool, profile) -> Outline:
+    """The section `resolved` is cut at on `f` (the drilled face's frame: anything with `n`, `u`, `v`), its bore
+    (a seat's segments are revolved round it): a circle; a D, its flat facing +v; on FDM, with `teardrop` (the
+    feature's), across an axis within `TEARDROP_WITHIN` of horizontal, a plain round bore is a teardrop clipped at
+    `TEARDROP_CLIP`·r and a D is turned with its flat toward the print direction and cut as the teardrop clipped at
+    its flat (M6a final fix P2: no `allow()` for a panel D in an upright wall)."""
+    s = resolved.segments[-1]
+    r = s.d / 2
+    if len(resolved.segments) != 1:
+        return Outline(r)
+    point = _toward(f, profile.print_direction) if resolved.process == "fdm" and teardrop else None
+    if s.shape == "d":
+        if point is None:
+            return Outline(r, (0.0, 1.0), None, s.flat - r)
+        return Outline(r, point, resolved.max_overhang, s.flat - r)
+    if resolved.teardrop and point is not None:
+        return Outline(r, point, resolved.max_overhang, TEARDROP_CLIP * r)
+    return Outline(r)
 
 
 def _section(frame: Frame, keyed: list, feature) -> SketchFace:
@@ -201,15 +296,14 @@ def _revolved_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, 
     return TaggedShape(swept.shape, TagTable(faces))
 
 
-def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, point, overhang) -> TaggedShape:
-    """A D or a teardrop (one segment): its section on the drilled face at the hole's centre, swept into the
-    material."""
+def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, index, outline: Outline) -> TaggedShape:
+    """A D or a teardrop (one segment): `outline`'s section on the drilled face at the hole's centre, swept into
+    the material."""
     if len(segments) != 1:
         raise KernelOpError(feature, "a D-bore or teardrop is one segment; a seat is never one")
     s = segments[0]
     frame = Frame(centre, f.u, f.v, f.n)
-    keyed = _d_section(frame, s.d / 2, s.flat) if s.shape == "d" else \
-        _teardrop_section(frame, s.d / 2, point, overhang)
+    keyed = outline.section(frame)
     shape, roles = _prism(feature, _section(frame, keyed, feature), tuple(-c * s.length for c in f.n), None, "hole")
     faces = {}
     for key, tag in roles.items():
@@ -221,31 +315,3 @@ def _prism_tool(feature, f: Frame, centre: Vec, segments: list, blind: bool, ind
             new = Tag(feature, "wall", key=CLIP if tag.key == CLIP else None, index=index)
         faces[key] = frozenset() if new is None else frozenset({new})
     return TaggedShape(shape, TagTable(faces))
-
-
-def _d_section(frame: Frame, r: float, flat: float) -> list:
-    """A circle of radius `r` cut by a flat facing +v, `flat` from the far side (as `Sketch.d_shape`)."""
-    c = flat - r  # the flat's v
-    x = math.sqrt(r * r - c * c)
-    return [("arc", _arc(frame, (x, c), (0.0, -r), (-x, c))), ("flat", _line(frame, (-x, c), (x, c)))]
-
-
-def _teardrop_section(frame: Frame, r: float, point: tuple[float, float], overhang: float) -> list:
-    """A circle of radius `r` whose top, toward `point` (a unit (u, v)), rises in two tangent sides `overhang`
-    degrees off it, clipped flat `TEARDROP_CLIP`·r above the centre (an apex below that stays a point)."""
-    pu, pv = point
-
-    def at(a: float, b: float) -> tuple[float, float]:  # `a` across the point, `b` along it
-        return a * pv + b * pu, -a * pu + b * pv
-
-    alpha = math.radians(overhang)
-    ta, tb = r * math.cos(alpha), r * math.sin(alpha)  # the tangent points (±ta, tb)
-    apex, h = r / math.sin(alpha), TEARDROP_CLIP * r
-    if apex <= h + 1e-9:
-        top = [("side_r", _line(frame, at(ta, tb), at(0.0, apex))),
-               ("side_l", _line(frame, at(0.0, apex), at(-ta, tb)))]
-    else:
-        w = (apex - h) * math.tan(alpha)
-        top = [("side_r", _line(frame, at(ta, tb), at(w, h))), (CLIP, _line(frame, at(w, h), at(-w, h))),
-               ("side_l", _line(frame, at(-w, h), at(-ta, tb)))]
-    return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]

@@ -144,11 +144,13 @@ class Holes(Feature):
     an ancestor's, else the project's: on FDM `[fits] hole` and the bore fits; elsewhere the nominal sizes). Its
     depth defaults to the spec's (an insert's: blind, the insert's length + 1mm; else through the material it
     starts in: it stops where it first comes out, so a panel hole in a box's front wall leaves the back wall
-    whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a counterbore's floor and
-    wall, a countersink's cone). On FDM a plain round bore whose axis lies within 1deg of horizontal is a
-    teardrop; `teardrop=False` keeps it round. A diameter hole is unchanged: no allowance, no teardrop. A
-    spec-made hole brings its own checks (`aicad help holes`). `r` is a diameter hole's radius (mm) and None for
-    a spec: its size depends on the part's process, so the kernel reads it resolved (`kernel.holes.cut_radius`)."""
+    whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a
+    counterbore's floor and wall, a countersink's cone). On FDM, across an axis within 1deg of horizontal, a plain
+    round bore is a teardrop, and a D turns its flat toward the print direction, its round part rising in a
+    teardrop's sides to the flat; `teardrop=False` keeps them round and a D's flat on +v. A diameter hole is
+    unchanged: no allowance, no teardrop. A spec-made hole brings its own checks (`aicad help holes`). `r` is a
+    diameter hole's radius (mm) and None for a spec: its size depends on the part's process, so the kernel reads
+    it resolved (`kernel.holes.cut_radius`)."""
 
     ROLES = ("wall", "bottom", "start", "seat")
 

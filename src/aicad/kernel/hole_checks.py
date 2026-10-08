@@ -3,8 +3,8 @@ part's body as modelled, and `screw_fits` (`ScrewFits`, Task 6) on the placed as
 (`IntCurvesFace_ShapeIntersector`, Decision 15), never by a boolean: `insert wall` and `pilot wall` from the hole's
 axis outward, 36 rays at 10, 25, 50 and 75% of its depth, the thinnest run of material outside the hole; `under seat`
 along the axis from the seat's floor, 8 rays just outside the bore; `panel` along the axis from the drilled face, 8
-rays just outside the hole's widest radius. The hole's outline is the one cut (`Outline`: a circle, or on FDM across
-a horizontal axis the teardrop of the profile's `max_overhang`). Each hole is judged on its own and the worst is
+rays just outside the hole's widest radius. The hole's outline is the one cut (`kernel.holes.Outline`: a circle, a
+D, or on FDM across a horizontal axis the teardrop of the profile's `max_overhang`, a D's clipped at its flat). Each hole is judged on its own and the worst is
 reported: a hole whose rays find no material where its wall or seat floor should be (it opens into a void, or lies
 off the part) reads 0mm and fails on its own, whatever its siblings measured."""
 import math
@@ -19,8 +19,9 @@ from aicad.checks import FAIL, PASS
 from aicad.core.graph import EncapsulationError, ModelError
 from aicad.core.units import Bound, mm
 from aicad.hole.checks import bearing_depth, fitting_length, min_engagement, size_name
-from aicad.hole.spec import TEARDROP_CLIP
 from aicad.kernel.evaluate import Built, drilled_frames
+from aicad.kernel.frames import Frame
+from aicad.kernel.holes import Outline, hole_outline
 from aicad.process import process_of
 
 RAY_ANGLES = 36  # radial rays round a hole, every 10deg
@@ -131,58 +132,15 @@ class Reading:
     widest: float = 0.0
 
 
-@dataclass(frozen=True)
-class Outline:
-    """A hole's section as cut, round its axis (mm): its bore radius `r` and, for a teardrop, the unit (u, v)
-    toward its `point` and the profile's `overhang` (deg) its sides rise at, clipped `TEARDROP_CLIP`·r out."""
-
-    r: float
-    point: tuple | None = None
-    overhang: float = 45.0
-
-    def extent(self, angle: float) -> float:
-        """How far the hole's side lies from the axis at `angle` (rad from u). A teardrop is convex: past its
-        tangent points its circle, before them the nearer of its side and its clip."""
-        if self.point is None:
-            return self.r
-        alpha = math.radians(self.overhang)
-        beta = math.acos(max(-1.0, min(1.0, math.cos(angle) * self.point[0] + math.sin(angle) * self.point[1])))
-        tangent = math.pi / 2 - alpha  # the tangent points, off the point's direction
-        if beta >= tangent:
-            return self.r
-        side = self.r / math.cos(tangent - beta)
-        h = TEARDROP_CLIP * self.r
-        return min(side, h / math.cos(beta)) if self.r / math.sin(alpha) > h + 1e-9 else side
-
-    @property
-    def rings(self) -> tuple[float, float]:
-        """The radii axial rays are read at beside the hole: just outside its widest side and at least `RING`·r
-        (clear of a small lead-in chamfer), then twice its widest (clear of a larger one)."""
-        return max(RING * self.r, self.widest) + OFF, 2 * self.widest + OFF
-
-    @property
-    def widest(self) -> float:
-        """The farthest its side lies from the axis: the clip's corners, or an unclipped apex."""
-        if self.point is None:
-            return self.r
-        alpha = math.radians(self.overhang)
-        apex, h = self.r / math.sin(alpha), TEARDROP_CLIP * self.r
-        return apex if apex <= h + 1e-9 else math.hypot(h, (apex - h) * math.tan(alpha))
+def _rings(outline: Outline) -> tuple[float, float]:
+    """The radii axial rays are read at beside a hole: just outside its widest side and at least `RING`·r (clear
+    of a small lead-in chamfer), then twice its widest (clear of a larger one)."""
+    return max(RING * outline.r, outline.widest) + OFF, 2 * outline.widest + OFF
 
 
 def _outline(a: HoleAxis, holes, resolved, profile) -> Outline:
-    """Hole `a`'s outline as `kernel.holes` cut it: a teardrop when the resolved spec is one (a plain round bore
-    on FDM), the feature keeps `teardrop=True` and the axis lies horizontal to the print direction."""
-    r = resolved.segments[-1].d / 2
-    if not (resolved.teardrop and holes.teardrop):
-        return Outline(r)
-    from types import SimpleNamespace
-
-    from aicad.kernel.holes import _teardrop_toward
-
-    frame = SimpleNamespace(n=tuple(-c for c in a.direction), u=a.u, v=a.v)
-    point = _teardrop_toward(frame, profile.print_direction)
-    return Outline(r) if point is None else Outline(r, point, resolved.max_overhang)
+    """Hole `a`'s outline as `kernel.holes` cut it (`hole_outline`, on the frame it was drilled on)."""
+    return hole_outline(Frame(a.point, a.u, a.v, tuple(-c for c in a.direction)), resolved, holes.teardrop, profile)
 
 
 NO_MATERIAL = "no material round the hole: move it onto the part, or add material round it"
@@ -237,9 +195,9 @@ def _axial_runs(rays: Rays, a: HoleAxis, depth: float, radius: float) -> list[tu
 
 def _through_depth(rays: Rays, a: HoleAxis, outline: Outline) -> float:
     """A through hole's depth in the part: the thinnest material run beside it, along its axis, read on its first
-    ring (`Outline.rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
+    ring (`_rings`), else (a boss thinner than that) just outside its bore, else (a lead-in chamfer wider
     than both) on its outer ring; 0 when no ring starts in the material."""
-    near, far = outline.rings
+    near, far = _rings(outline)
     for radius in (near, outline.r + OFF, far):
         runs = [run for run, _ in _axial_runs(rays, a, 0.0, radius) if run is not None]
         if runs:
@@ -273,7 +231,7 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
         return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several)
-    rings = [_outline(a, holes, resolved, profile).rings for a in axes]
+    rings = [_rings(_outline(a, holes, resolved, profile)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
 

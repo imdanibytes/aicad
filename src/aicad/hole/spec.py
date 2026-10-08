@@ -99,7 +99,8 @@ class ResolvedSegment:
 @dataclass(frozen=True)
 class Resolved:
     """A `HoleSpec` for one process: its `segments`; `teardrop` True for a plain round bore on FDM (the kernel cuts
-    it as a teardrop when its axis lies horizontal); `max_overhang` the profile's (deg), at which its sides rise;
+    it as a teardrop when its axis lies horizontal; a D on FDM there it turns flat up and clips a teardrop at its
+    flat, `kernel.holes.hole_outline`); `max_overhang` the profile's (deg), at which its sides rise;
     `fit_class` a machined bore's ISO 286 class; `lines`, the explanation."""
 
     process: str
@@ -183,6 +184,9 @@ class HoleSpec:
         if teardrop:
             lines.append("  across a horizontal axis on FDM: cut as a teardrop (Holes(..., teardrop=False) keeps it "
                          "round)")
+        elif fdm and len(segments) == 1 and segments[0].shape == "d":
+            lines.append("  across a horizontal axis on FDM: its flat turned toward the print direction, the round part "
+                         "rising in a teardrop's sides to it (Holes(..., teardrop=False) keeps a plain D, flat on +v)")
         lines += ["  sources:", *(f"    {source}" for source in self.sources)]
         return Resolved(process, tuple(segments), teardrop, p.max_overhang.value, fit_class, tuple(lines))
 

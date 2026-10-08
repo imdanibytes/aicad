@@ -7,7 +7,7 @@ import pytest
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.GeomAbs import GeomAbs_Circle, GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane
 
-from aicad import (D_SHAFT_6, M3, M3_FLAT, M3_HEATSET, Box, Cylinder, Holes, Part, build, hole, max_overhang, mm)
+from aicad import (D_SHAFT_6, M3, M3_FLAT, M3_HEATSET, PANEL_M8, Box, Cylinder, Holes, Part, build, hole, max_overhang, mm)
 from aicad.kernel.evaluate import evaluate
 from aicad.kernel.faces import bounds, centroid, edges_of, is_valid, plane_normal
 from aicad.tree import part_tree
@@ -269,3 +269,112 @@ def test_a_spec_hole_has_no_one_radius_but_its_cut_radius():
     d = plate(3.4 * mm, "fdm")
     d.record()
     assert d.h.r == pytest.approx(1.7) and cut_radius(d.h, d, active_profile()) == pytest.approx(1.7)
+
+
+def upright(spec, **kw):
+    """An FDM box 60 x 40 x 30mm hollowed 2mm, open at its top, `spec` drilled through its front wall (y -20 to
+    -18) at mid-height (z=15): a horizontal axis, the print direction +z."""
+    from aicad import Shell
+
+    class Case(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 30 * mm)
+            self.cavity = Shell(self.body.top, 2 * mm)
+            self.h = Holes(spec, **kw).through(self.body.front)
+
+    return Case()
+
+
+def test_a_panel_d_in_an_upright_fdm_wall_needs_no_allow():
+    """P2: the D's flat faces up (the print direction), the round part rises in the teardrop's sides to it, and the
+    flat is tagged like a teardrop's clip: no potential-overhang, and max_overhang() passes."""
+    from aicad.kernel.holes import is_clip
+
+    p = upright(hole.panel(PANEL_M8))
+    result = build(p)
+    assert result.ok, str(result)
+    assert not [d for d in result.diagnostics if d.code == "potential-overhang"], str(result)
+    built = result.built
+    walls = faces(built, p.h.wall)
+    planes = [f for f in walls if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
+    [flat] = [f for f in planes if plane_normal(f)[2] == pytest.approx(-1)]
+    lowest = min(bounds(f)[2] for f in walls)
+    assert bounds(flat)[2] - lowest == pytest.approx(7.1 + 0.2)  # across the flat, from the far side
+    assert radii(built, p.h.wall) == [4.2]
+    sides = [f for f in planes if f is not flat]
+    assert len(sides) == 2 and all(abs(plane_normal(f)[2]) == pytest.approx(math.sin(math.pi / 4)) for f in sides)
+    tags = [t for key in built.faces(p.h.wall) if key.face.IsSame(flat) for t in built.body.table.faces.get(key, ())]
+    assert any(is_clip(t) for t in tags)
+
+
+def test_the_panel_d_passes_max_overhang():
+    from aicad import Shell
+
+    class Checked(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(60 * mm, 40 * mm, 30 * mm)
+            self.cavity = Shell(self.body.top, 2 * mm)
+            self.h = Holes(hole.panel(PANEL_M8)).through(self.body.front)
+
+        def checks(self):
+            yield max_overhang()
+
+    result = build(Checked())
+    assert all(c.passed for c in result.checks), [c.message for c in result.checks]
+
+
+@pytest.mark.parametrize("up", [1, -1])
+def test_a_horizontal_d_bore_whose_flat_lies_below_the_tangent_points_is_a_plain_d_flat_toward_the_print(up):
+    from aicad.profile import Profile
+
+    p = upright(hole.bore(D_SHAFT_6))  # snug: r 3.125, flat 4.75 from the far side, 1.625 above the centre
+    result = build(p, Profile(print_direction=(0, 0, up)))
+    built = result.built
+    walls = faces(built, p.h.wall)
+    assert kinds(built, p.h.wall) == ["GeomAbs_Cylinder", "GeomAbs_Plane"]
+    [flat] = [f for f in walls if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
+    assert plane_normal(flat)[2] == pytest.approx(-up)
+    assert (bounds(flat)[2] - 15) * up == pytest.approx(4.75 - 3.125)
+
+
+def test_a_horizontal_d_with_teardrop_false_keeps_its_flat_on_plus_v():
+    p = upright(hole.panel(PANEL_M8), teardrop=False)
+    built = evaluate(p)
+    assert kinds(built, p.h.wall) == ["GeomAbs_Cylinder", "GeomAbs_Plane"]
+    [flat] = [f for f in faces(built, p.h.wall) if BRepAdaptor_Surface(f).GetType() == GeomAbs_Plane]
+    front = built.frame_of(p.body.front)
+    off = sum((c - a) * v for c, a, v in zip(centroid(flat), front.origin, front.v))
+    assert off == pytest.approx(7.3 - 4.2)
+
+
+def test_the_checks_read_the_outline_the_kernel_cuts():
+    """Minor 6: one outline (`kernel.holes.Outline`) cuts the hole and is read by its checks: its widest reach is
+    the farthest the cut wall's edges lie from the axis."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    import aicad.kernel.hole_checks as hole_checks
+    from aicad.kernel.holes import Outline, hole_outline
+    from aicad.profile import active_profile
+
+    assert hole_checks.Outline is Outline and not hasattr(hole_checks, "_teardrop_toward")
+    for spec in (hole.panel(PANEL_M8), hole.clearance(M3), hole.bore(D_SHAFT_6)):
+        p = upright(spec)
+        built = evaluate(p)
+        front = built.frame_of(p.body.front)
+        resolved = spec.resolve("fdm")
+        outline = hole_outline(front, resolved, p.h.teardrop, active_profile())
+        far = 0.0
+        for f in faces(built, p.h.wall):
+            explorer = TopExp_Explorer(f, TopAbs_VERTEX)
+            while explorer.More():
+                q = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
+                far = max(far, math.hypot(q.X() - front.origin[0], q.Z() - front.origin[2]))
+                explorer.Next()
+        assert outline.widest == pytest.approx(max(far, outline.r), abs=1e-6), spec

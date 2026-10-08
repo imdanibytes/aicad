@@ -75,7 +75,7 @@ class Stack:
         hint = f"; did you mean {close[0]}?" if close else ";"
         new = (f"; with_ changes the thickness of a layer that exists, to add a layer make a new "
                f"Stack(..., {name}=...)") if adding else ""
-        raise StackError(f"no layer {name!r} in the stack{hint} its layers: {', '.join(names)}{new}",
+        raise StackError(f"no layer {value_text(name)} in the stack{hint} its layers: {', '.join(names)}{new}",
                          source=caller_source())
 
     def thickness(self, name: str) -> Quantity:
@@ -100,7 +100,7 @@ class Stack:
         """From `a`'s bottom to `b`'s top; `b` may be `a`, never below it."""
         if self._index(b) < self._index(a):
             raise StackError(f"{a} lies above {b}: between(a, b) runs from a's bottom up to b's top; "
-                             f"did you mean between({b!r}, {a!r})?", source=caller_source())
+                             f"did you mean between({value_text(b)}, {value_text(a)})?", source=caller_source())
         return Quantity(self.top(b).value - self.bottom(a).value, "length")
 
     # --- changing ---------------------------------------------------------------------------------------
@@ -127,7 +127,7 @@ class Stack:
     def __repr__(self) -> str:
         layers = ", ".join(f"{name}={t}" for name, t in self._layers)
         start = "" if self._start.value == 0 else f"start={self._start}, "
-        axis = "" if self._axis == "z" else f"axis={self._axis!r}, "
+        axis = "" if self._axis == "z" else f"axis={value_text(self._axis)}, "
         return f"Stack({start}{axis}{layers})"
 
     def __eq__(self, other) -> bool:

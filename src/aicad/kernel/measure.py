@@ -651,7 +651,7 @@ def _midpoint(pairs) -> tuple:
     return tuple((i + j) / 2 for i, j in zip(p, q))
 
 
-_NEAR = 1.0  # mm: `_Unit.distance` measures only the faces whose boxes lie this close to the other unit's
+_NEAR = 1.0  # mm: `_nearest` first measures only the faces whose boxes lie this close to the other side's
 
 
 class _Unit:
@@ -709,7 +709,9 @@ class _Unit:
         0."""
         fx, points_x, _ = self.at(mine)
         fy, points_y, _ = other.at(theirs)
-        value, pairs = _nearest(fx, fy)
+        whole = tuple(unit.shape if trsf is None else unit.shape.Moved(TopLoc_Location(trsf))
+                      for unit, trsf in ((self, mine), (other, theirs)))
+        value, pairs = _nearest(fx, fy, whole)
         if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
         return value, pairs
@@ -756,7 +758,7 @@ def _union(boxed) -> Bnd_Box:
     return out
 
 
-def _nearest(xs: list, ys: list) -> tuple[float, list[tuple[tuple, tuple]]]:
+def _nearest(xs: list, ys: list, whole: tuple | None = None) -> tuple[float, list[tuple[tuple, tuple]]]:
     """`_solutions` between the shapes of `xs` and `ys` (each `(shape, box)`,
     the box holding its shape), measuring only those whose boxes lie within
     a reach of the other side's: first `_NEAR` (a planet against the few ring
@@ -764,8 +766,12 @@ def _nearest(xs: list, ys: list) -> tuple[float, list[tuple[tuple, tuple]]]:
     shape's, so a distance found within the reach is exact (every shape left
     out is further); one found beyond it is measured again over the shapes
     within it, which then hold every closer pair; a reach that holds none
-    doubles from the boxes' own distance. Never the whole solids (2.55s for a
-    planet 2mm off a ring's teeth, against 0.12s near them)."""
+    doubles from the boxes' own distance. Once the reach has widened past
+    `_NEAR` and the shapes within it are over half of either side's, `whole`
+    (the two undivided shapes) is measured instead, when given: exact too,
+    and quicker than hundreds of face pieces (a gearbox's shaft against its
+    ring: 1.9s over 480 pieces, 0.4s whole). A planet 3mm off a ring is
+    2.1s whole, 0.09s over its near teeth."""
     if not xs or not ys:
         raise _KernelFailure("nothing to measure")
     reach = _NEAR
@@ -775,6 +781,8 @@ def _nearest(xs: list, ys: list) -> tuple[float, list[tuple[tuple, tuple]]]:
         around_y = _union(near_y)
         near_x = [(s, b) for s, b in xs if near_y and b.Distance(around_y) <= reach]
         if near_x and near_y:
+            if whole is not None and reach > _NEAR and (2 * len(near_x) > len(xs) or 2 * len(near_y) > len(ys)):
+                return _solutions(*whole)
             value, pairs = _solutions(_compound(s for s, _ in near_x), _compound(s for s, _ in near_y))
             if value <= reach:
                 return value, pairs

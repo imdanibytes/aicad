@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from aicad import Assembly, Box, Length, Part, build, deg, mm
+from aicad import Assembly, Box, Extrude, Length, Part, Sketch, build, deg, mm
 from aicad.checks import PartDistance, RigidSweep
 from aicad.kernel.measure import sweep_samples
 
@@ -197,7 +197,8 @@ class Long(Part):
 def test_far_units_are_measured_on_their_nearest_faces_only(monkeypatch):
     """Beyond `_NEAR` the filter widens to the distance found, never to the
     whole solids: the bar's far pieces (its faces divided, `_divided`) are
-    left out, and the distance is still exact."""
+    left out, well under half of them are measured, and the distance is still
+    exact."""
     from aicad.kernel import measure
     from aicad.kernel.faces import faces_of, solids_of
 
@@ -206,8 +207,55 @@ def test_far_units_are_measured_on_their_nearest_faces_only(monkeypatch):
     sizes, solids, real = [], [], measure._solutions
     monkeypatch.setattr(measure, "_solutions",
                         lambda a, b: sizes.append(len(faces_of(a))) or solids.append(len(solids_of(a))) or real(a, b))
-    value, pairs = bar.distance(block)
+    value, pairs = measure._nearest(bar.faces, block.faces)  # no `whole`: the filter alone
     assert value == pytest.approx(8.0, abs=1e-9)
-    assert sizes and max(sizes) < len(bar.faces)
+    assert sizes and 3 * max(sizes) < len(bar.faces)  # 30 of 112 pieces
     assert not any(solids)  # the whole solids have 6 faces, fewer than the bar's divided pieces
     assert all(abs(p[1] - 5.0) < 1e-6 and abs(q[1] - 13.0) < 1e-6 for p, q in pairs)
+
+
+class Notched(Assembly):
+    """A block in the notch of an L-shaped plate: the plate's face pieces beside the notch have boxes over the
+    block's, their faces 5mm off."""
+
+    def build(self):
+        self.plate = Ell().at(0 * mm, 0 * mm)
+        self.block = Block().at(0 * mm, 0 * mm)
+
+
+class Ell(Part):
+    def build(self):
+        self.body = Box(60 * mm, 60 * mm, 10 * mm)
+        self.notch = Extrude(Sketch.rect(40 * mm, 40 * mm).on(self.body.top, offset=(10 * mm, 10 * mm)), 10 * mm,
+                             cut=True)
+
+
+def _notched(monkeypatch):
+    from aicad.kernel import measure
+
+    result = build(Notched())
+    plate, block = (measure._Unit(result.built.children[name]) for name in ("plate", "block"))
+    calls, real = [], measure._solutions
+    monkeypatch.setattr(measure, "_solutions", lambda a, b: calls.append((a, b)) or real(a, b))
+    return measure, plate, block, calls, real
+
+
+def test_a_distance_beyond_the_reach_is_measured_again_over_the_faces_within_it(monkeypatch):
+    """Boxes within the reach whose faces are 5mm apart: the measure over them finds more than the reach, and the
+    second, over the faces within that distance, is the exact one."""
+    measure, plate, block, calls, real = _notched(monkeypatch)
+    value, _ = measure._nearest(plate.faces, block.faces)
+    assert value == pytest.approx(5.0, abs=1e-9) and len(calls) == 2
+    assert value == pytest.approx(real(plate.shape, block.shape)[0], abs=1e-9)
+
+
+def test_the_whole_solids_are_measured_when_the_faces_within_the_reach_are_most_of_them(monkeypatch):
+    """The widened reach (2mm: no face is within `_NEAR`) holds every piece of the block: the undivided shapes are
+    measured at once, with the same distance."""
+    measure, plate, block, calls, real = _notched(monkeypatch)
+    value, _ = measure._nearest(plate.faces, block.faces, (plate.shape, block.shape))
+    assert value == pytest.approx(5.0, abs=1e-9)
+    assert len(calls) == 1 and calls[0][0].IsSame(plate.shape) and calls[0][1].IsSame(block.shape)
+    calls.clear()
+    assert plate.distance(block)[0] == pytest.approx(5.0, abs=1e-9)
+    assert calls[-1][0].IsSame(plate.shape) and calls[-1][1].IsSame(block.shape)

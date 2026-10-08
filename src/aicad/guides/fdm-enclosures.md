@@ -387,8 +387,7 @@ __main_part__ = Holder
   self.pcb)`: the lid's lip clears the wall and the board's components.
 - `gap(self.pcb.plug, self.case.outside, at_most=1.5*mm)`: the socket
   reaches the outside (measured to the opening's edge, so a little over 1mm).
-- A spec hole's own checks run by themselves: `insert wall`, `under seat`
-  (named after the feature: `inserts: insert wall`).
+- Spec holes check themselves (`inserts: insert wall`, `under seat`).
 - `check()` for what aicad does not measure, with the rule in its name:
   `check("the insert holes stay blind over a wall-thick floor", ...)`,
   `check("solid floor", floor >= 2*mm)`.

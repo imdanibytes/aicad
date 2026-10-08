@@ -181,6 +181,8 @@ def test_the_taught_d_bore_clears_a_modelled_shaft():
     from aicad.kits.mech.help import gears_text
 
     assert recipe in gears_text()
-    assert recipe in (REPO / "src" / "aicad" / "skills" / "designing-for-fdm" / "SKILL.md").read_text(encoding="utf-8")
+    # M6a: the skill teaches the D-bore as a hole spec, which sizes the flat by the same rule (flat + the fit's allowance)
+    assert "hole.bore(D_SHAFT_6)" in (REPO / "src" / "aicad" / "skills" / "designing-for-fdm" / "SKILL.md").read_text(
+        encoding="utf-8")
     example = (REPO / "examples" / "gearbox" / "parts" / "gearbox.py").read_text(encoding="utf-8")
     assert "SHAFT_FLAT + (bore_d - SHAFT_D)" in example and "no_interference(self.sun, self.shaft)" in example

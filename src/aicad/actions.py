@@ -222,7 +222,6 @@ def _geometry(built, found) -> dict:
     if isinstance(found, Feature):
         from aicad.core.features import Extrude
         from aicad.kernel.evaluate import cut_direction_of
-
         from aicad.kernel.measure_expr import _find
 
         out = {"faces": feature_faces(built, found)}

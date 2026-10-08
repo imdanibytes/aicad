@@ -27,7 +27,6 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import Feature, ModelError, Ref, SelectorRef
 from aicad.core.placement import Placement, instances
 from aicad.core.part import Assembly, Joint, Part, Port, moved_child, relative_name
-from aicad.core.units import Quantity
 from aicad.kernel.datums import datum_frames, datum_keys
 from aicad.kernel.faces import bounds, centroid, edges_of_keys, is_planar, pierced_at, plane_normal, shared_edges, smooth_edges
 from aicad.kernel.frames import (
@@ -50,7 +49,7 @@ from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
 )
 from aicad.refs.tags import Tag
-from aicad.tree import joint_record, placement_record
+from aicad.tree import _q, joint_record, placement_record
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
 on_feature: ContextVar[Callable[[Feature], None] | None] = ContextVar("on_feature", default=None)
@@ -1696,9 +1695,7 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
             built.children[what.name] = built.children[what.name].moved(placement_transform(target))
             record = _placement_record(placement)
             if placement.point is not None:
-                record = {**record, "point": str(placement.point),
-                          "offset": [Quantity(offset[0], "length").to_plain(),
-                                     Quantity(offset[1], "length").to_plain()]}
+                record = {**record, "point": str(placement.point), "offset": [_q(offset[0]), _q(offset[1])]}
             built.placed_by[what.name] = record
         elif kind == "datum":
             if hook_feature := on_feature.get():

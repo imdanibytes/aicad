@@ -6,7 +6,7 @@ when it lies along the face's normal; a point more than 0.01mm off the face's pl
 Pure Python: never imports OCP or `aicad.kernel`."""
 from dataclasses import dataclass, field
 
-from aicad.core.units import to_mm
+from aicad.core.units import number_text, to_mm
 from aicad.errors import AicadError, caller_source
 
 
@@ -31,7 +31,7 @@ class PartPoint:
         return (self.x, self.y, self.z)
 
     def __str__(self) -> str:
-        given = ", ".join(f"{a}={round(v, 6) + 0.0:g}mm" for a, v in zip("xyz", self.coords) if v is not None)
+        given = ", ".join(f"{a}={number_text(v)}mm" for a, v in zip("xyz", self.coords) if v is not None)
         return f"xyz({given})"
 
 

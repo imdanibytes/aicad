@@ -139,10 +139,11 @@ def _q_text(values: list) -> str:
 
 
 def _point_text(point: dict) -> str:
-    """`xyz(x=6.2mm, y=-11.55mm) at (u, v) (6.2, -11.55)mm`: an xyz a feature took and where it resolved (L1)."""
-    given = ", ".join(f"{a}={_num(v)}mm" for a, v in zip("xyz", point["xyz"]) if v is not None)
-    u, v = (round(float(c), 6) for c in point["uv"])
-    return f"xyz({given}) at (u, v) ({_num(u)}, {_num(v)})mm"
+    """`xyz(x=6.2mm, y=-11.55mm) at (u, v) (6.2, -11.55)mm`: an xyz a feature took and where it resolved (L1;
+    `actions._geometry` rounds the (u, v))."""
+    given = ", ".join(f"{a}={float(v) + 0.0:.15g}mm" for a, v in zip("xyz", point["xyz"])  # as `str(xyz)` gives it
+                      if v is not None)
+    return f"xyz({given}) at (u, v) ({_num(point['uv'][0])}, {_num(point['uv'][1])})mm"
 
 
 def _placement_text(placement: dict) -> str:

@@ -438,9 +438,10 @@ def _load_drilled(rows, node_of) -> dict:
 
 
 def _points_json(points, path_of) -> list:
-    """`LocalBody.points` as rows `[feature path, x, y, z, u, v]` (x, y or z null when left out), sorted."""
-    rows = [[path_of(f), *p.coords, u, v] for f, resolved in (points or {}).items() for p, u, v in resolved]
-    return sorted(rows, key=lambda r: [r[0], *(c if c is not None else -1e300 for c in r[1:4])])
+    """`LocalBody.points` as rows `[feature path, x, y, z, u, v]` (x, y or z null when left out), in the order
+    evaluation resolved them (a `Holes`' `at` order), never sorted: a hit lists them as the miss did, and the
+    order is as deterministic as the evaluation."""
+    return [[path_of(f), *p.coords, u, v] for f, resolved in (points or {}).items() for p, u, v in resolved]
 
 
 def _load_points(rows, node_of) -> dict:

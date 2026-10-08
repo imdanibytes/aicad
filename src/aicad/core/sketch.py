@@ -25,7 +25,7 @@ from numbers import Integral
 
 from aicad.core.graph import ModelError
 from aicad.core.placement import Placeable, Placement
-from aicad.core.units import Quantity, mm, to_mm, value_text
+from aicad.core.units import Quantity, mm, number_text, to_mm, value_text
 from aicad.errors import caller_source
 
 Point = tuple[float, float]
@@ -99,8 +99,7 @@ def _check_points(points: tuple[Point, ...], source: str | None) -> None:
     # a simple polygon (no zero edge, no edges meeting) always encloses an area; its sign is its orientation
     area = sum(a[0] * b[1] - b[0] * a[1] for a, b in edges) / 2
     if area < 0:
-        reversed_points = ", ".join(f"({round(u, 6) + 0.0:g}*mm, {round(v, 6) + 0.0:g}*mm)"
-                                    for u, v in reversed(points))
+        reversed_points = ", ".join(f"({number_text(u)}*mm, {number_text(v)}*mm)" for u, v in reversed(points))
         raise InvalidSketchError(
             "polygon points run clockwise; list them counterclockwise (edges are numbered counterclockwise); "
             f"reversed: points=[{reversed_points}]",

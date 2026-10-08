@@ -155,6 +155,13 @@ class Quantity:
 
 
 
+def number_text(value: float) -> str:
+    """`value` (a float in its unit) to every digit a decimal written in source can carry (15 significant), float
+    noise and trailing zeros trimmed and -0 read 0: `123.4567`, `0.3` for 0.1 + 0.2. What a message prints for
+    the agent to paste back (L1)."""
+    return f"{float(value) + 0.0:.15g}"
+
+
 def value_text(value: object) -> str:
     """`value` as a message shows it: a Quantity as `1mm` (its `str()`),
     and a tuple or list of values item by item (`(1mm, 2mm)`), never a

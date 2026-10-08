@@ -169,9 +169,9 @@ def test_a_sketch_and_poses_take_xyz_too():
     floor = [c for c in map(centroid, faces_of(result.built.body.shape))  # the slot's floor, not a side's middle
              if abs(c[2] - 2.0) < 1e-6 and abs(c[0]) < 19 and abs(c[1]) < 9]
     assert [(round(p[0], 6), round(p[1], 6)) for p in floor] == [(10.0, 5.0)]
-    tops = sorted(round(centroid(f)[1], 6) for f in faces_of(result.built.body.shape)
+    tops = sorted((round(centroid(f)[0], 6), round(centroid(f)[1], 6)) for f in faces_of(result.built.body.shape)
                   if abs(centroid(f)[2] - 5.0) < 1e-6)
-    assert tops == [-5.0, 5.0]
+    assert tops == [(-10.0, -5.0), (-10.0, 5.0)]
     part = result.built.part
     assert result.built.points[part.slot] == ((xyz(x=10 * mm, y=5 * mm), 10.0, 5.0),)
 
@@ -212,10 +212,11 @@ def test_the_resolved_points_round_trip_through_the_cache():
     points = {"lug": ((xyz(x=1 * mm, y=2 * mm), 1.0, 2.0),),
               "holes": ((xyz(y=3 * mm, z=7 * mm), -3.0, 2.0), (xyz(x=0 * mm, y=0 * mm), 0.0, 0.0))}
     data = dump_tagged(None, str, points=points)
-    assert _unpack(data)[0]["points"] == [["holes", None, 3.0, 7.0, -3.0, 2.0], ["holes", 0.0, 0.0, None, 0.0, 0.0],
-                                          ["lug", 1.0, 2.0, None, 1.0, 2.0]]
+    # in the order evaluation resolved them (a Holes' `at` order), never sorted, so a hit reads as a miss
+    assert _unpack(data)[0]["points"] == [["lug", 1.0, 2.0, None, 1.0, 2.0], ["holes", None, 3.0, 7.0, -3.0, 2.0],
+                                          ["holes", 0.0, 0.0, None, 0.0, 0.0]]
     loaded = load_local(data, lambda path: path).points
-    assert {f: sorted(r, key=str) for f, r in loaded.items()} == {f: sorted(r, key=str) for f, r in points.items()}
+    assert list(loaded.items()) == list(points.items())
 
 
 def test_inspect_json_and_a_childs_placement_say_the_point(tmp_path, monkeypatch, capsys):
@@ -254,3 +255,86 @@ def test_inspect_json_and_a_childs_placement_say_the_point(tmp_path, monkeypatch
 def test_one_xyz_given_to_holes_at_asks_for_a_list():
     with pytest.raises(ModelError, match=r"Holes at= takes a list of positions: at=\[xyz\(x=1mm, y=2mm\)\]"):
         Holes(2 * mm, at=xyz(x=1 * mm, y=2 * mm))
+
+
+def test_a_cache_hit_lists_the_points_in_at_order_as_a_miss_does(tmp_path, monkeypatch, capsys):
+    from aicad.cli import main
+
+    root = tmp_path / "plate"
+    (root / "parts").mkdir(parents=True)
+    (root / "project.toml").write_text("[project]\n")
+    (root / "parts" / "plate.py").write_text(
+        "from aicad import Box, Holes, Part, mm, xyz\n\n\n"
+        "class Plate(Part):\n"
+        "    def build(self):\n"
+        "        self.body = Box(40 * mm, 20 * mm, 2 * mm)\n"
+        "        self.holes = Holes(1 * mm, at=[xyz(x=5 * mm, y=2 * mm), xyz(x=-5 * mm, y=-2 * mm)]).through(\n"
+        "            self.body.top)\n"
+        "\n\n__main_part__ = Plate\n")
+    monkeypatch.chdir(root)
+    seen = []
+    for _ in range(2):  # a miss, then a hit (the disk cache, in a fresh process's place)
+        assert main(["inspect", "parts/plate.py", "plate.holes"]) == 0
+        seen.append([line for line in capsys.readouterr().out.splitlines() if line.startswith("  point ")])
+    assert seen[0] == seen[1] == ["  point xyz(x=5mm, y=2mm) at (u, v) (5, 2)mm",
+                                  "  point xyz(x=-5mm, y=-2mm) at (u, v) (-5, -2)mm"]
+    assert any((root / ".aicad" / "cache").iterdir())
+
+
+def test_points_print_every_digit_they_were_given():
+    assert str(xyz(x=123.4567 * mm, y=-0.1234567 * mm)) == "xyz(x=123.4567mm, y=-0.1234567mm)"
+    assert str(xyz(x=(0.1 + 0.2) * mm)) == "xyz(x=0.3mm)"  # float noise trimmed, never 0.30000000000000004
+    with pytest.raises(InvalidSketchError) as info:
+        Sketch.polygon(points=[(0 * mm, 0 * mm), (0 * mm, 5.1234567 * mm), (5.25 * mm, 0 * mm)])
+    assert str(info.value).endswith("points=[(5.25*mm, 0*mm), (0*mm, 5.1234567*mm), (0*mm, 0*mm)]")
+
+
+def test_on_a_bottom_face_u_is_minus_x():
+    class Under(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 2 * mm)
+            self.foot = Box(2 * mm, 2 * mm, 1 * mm).on(self.base.bottom, offset=xyz(x=7 * mm, y=3 * mm))
+
+    result = build(Under())
+    assert result.ok, str(result)
+    part = result.built.part
+    [(_, u, v)] = result.built.points[part.foot]
+    assert (round(u, 6), round(v, 6)) == (-7.0, 3.0)
+    [low] = [centroid(f) for f in faces_of(result.built.body.shape) if abs(centroid(f)[2] + 1.0) < 1e-6]
+    assert (round(low[0], 6), round(low[1], 6)) == (7.0, 3.0)
+
+
+def test_on_a_derived_face_the_point_is_where_xyz_says_whatever_its_centroid():
+    class Stepped(Part):
+        def build(self):
+            self.base = Box(40 * mm, 20 * mm, 4 * mm)
+            self.notch = Extrude(Sketch.rect(10 * mm, 20 * mm).on(self.base.top, offset=(15 * mm, 0 * mm)),
+                                 2 * mm, cut=True)  # the top is cut down to x -20..10; the notch's floor is new
+            self.lug = Box(2 * mm, 2 * mm, 1 * mm).on(self.base.top, offset=xyz(x=-12 * mm, y=6 * mm))
+            self.pin = Box(1 * mm, 1 * mm, 1 * mm).on(self.notch.end, offset=xyz(x=17 * mm, y=-6 * mm))
+
+    result = build(Stepped())
+    assert result.ok, str(result)
+    shape = result.built.body.shape
+    tops = [centroid(f) for f in faces_of(shape) if abs(centroid(f)[2] - 5.0) < 1e-6]
+    assert [(round(c[0], 6), round(c[1], 6)) for c in tops] == [(-12.0, 6.0)]
+    pins = [centroid(f) for f in faces_of(shape) if abs(centroid(f)[2] - 3.0) < 1e-6 and abs(centroid(f)[0]) < 19]
+    assert (17.0, -6.0) in [(round(c[0], 6), round(c[1], 6)) for c in pins]
+
+
+def test_a_gear_bore_given_by_xyz_is_cut_there_and_counted():
+    from aicad.kernel.measure_expr import measure
+    from aicad.kits import mech
+
+    class Off(Assembly):
+        def build(self):
+            self.gear = mech.SpurGear(mech.GearSpec(30, 1 * mm), 3 * mm,
+                                      bore=Sketch.circle(2 * mm).on(None, offset=xyz(x=4 * mm, y=0 * mm)))
+
+    result = build(Off())
+    assert result.ok, str(result)
+    [check] = [c for c in result.checks if "bore" in c.name]
+    assert check.measured.value == pytest.approx(6.0)
+    box = measure(result, "bbox(off.gear.hole.side)")["value"]  # cut at the point: x 2 to 6mm
+    assert box["min"][0]["value"] == pytest.approx(2.0, abs=1e-3), box
+    assert box["max"][0]["value"] == pytest.approx(6.0, abs=1e-3), box

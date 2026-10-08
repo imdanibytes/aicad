@@ -76,9 +76,18 @@ def test_under_a_countersink(thickness, passed, left):
     assert c.name == "screws: under seat" and c.passed is passed
     assert c.measured.value == pytest.approx(left, abs=2e-3)
     if not passed:  # two holes: the worst is named
-        assert re.match(r"under seat 0\.14mm < 0\.8mm \(the profile's min_wall\) "
+        assert re.match(r"under seat 0\.14mm < 0\.8mm \(the profile's \[fdm\] min_wall\) "
                         r"\(in lid\.screws hole [01] at \(-?8mm, 0mm\)\): ", c.message)
         assert "thicken the part to ≥ 2.66mm at the hole" in c.message
+
+
+def test_under_seat_on_a_machined_part_says_whose_min_wall_it_holds():
+    """Minor 2: every process is held to the profile's [fdm] min_wall under a seat (aicad's one wall setting), and a
+    part that is not printed is told so."""
+    part = lid(hole.clearance(M3_FLAT, seat="countersink"), 2)
+    type(part).process = "cnc"
+    [c] = checks(build(part), "under seat")
+    assert not c.passed and "(the profile's [fdm] min_wall, which a cnc part is held to too)" in c.message
 
 
 @pytest.mark.parametrize("thickness, passed", [(4, True), (3.5, False)])
@@ -168,7 +177,8 @@ class PocketLid(Part):
 def test_a_seat_that_breaks_into_a_pocket_fails_though_its_sibling_measures():
     [c] = checks(build(PocketLid()), "under seat")
     assert not c.passed and c.measured.value == 0
-    assert c.message == ("under seat 0mm < 0.8mm (the profile's min_wall) (in pocket_lid.screws hole 1 at (8mm, 0mm)): "
+    assert c.message == ("under seat 0mm < 0.8mm (the profile's [fdm] min_wall) (in pocket_lid.screws hole 1 at "
+                         "(8mm, 0mm)): "
                          "the countersink breaks through into empty space: move the hole, or thicken the part to "
                          "≥ 2.66mm at the hole")
     assert c.location is not None and c.location[0] < 0

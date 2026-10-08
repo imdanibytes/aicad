@@ -230,7 +230,8 @@ def measure_hole_check(node: Built, decl, profile) -> Outcome:
     if decl.kind == "under seat":
         what = f"the {holes.spec.seat or 'seat'} breaks through into empty space"
         readings = [_under_seat(rays, a, seat, r, what) for a in axes]
-        return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several)
+        return _under_seat_outcome(node, profile, seat, min(readings, key=lambda x: x.value), holes, several,
+                                   process)
     rings = [_rings(_outline(a, holes, resolved, profile)) for a in axes]
     return _panel_outcome(node, spec, [_panel_runs(rays, a, *ring) for a, ring in zip(axes, rings)], axes, holes,
                           several, [near for near, _ in rings])
@@ -332,20 +333,23 @@ def _smaller_insert(item, worst: Reading, r: float, process: str, profile) -> st
     return None
 
 
-def _under_seat_outcome(node, profile, seat, worst: Reading, holes, several) -> Outcome:
+def _under_seat_outcome(node, profile, seat, worst: Reading, holes, several, process: str) -> Outcome:
+    """`under seat` against the profile's `[fdm] min_wall`, aicad's one wall setting, whatever the part's process
+    (Minor 2: a machined part is held to it too, and the message says so)."""
     minimum = profile.min_wall
     expected = Bound(">=", minimum)
     where = _where(worst.axis, holes, several)
     measured = round(worst.value, 6) * mm
+    whose = "the profile's [fdm] min_wall" + ("" if process == "fdm" else f", which a {process} part is held to too")
     thicken = f"thicken the part to ≥ {round(seat + minimum.value, 2):g}mm at the hole"
     if worst.why is not None:
-        return Outcome(FAIL, f"under seat {measured} < {minimum} (the profile's min_wall){where}: {worst.why}: move "
-                             f"the hole, or {thicken}", measured, expected, node.to_world(worst.point))
+        return Outcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {worst.why}: move the hole, or "
+                             f"{thicken}", measured, expected, node.to_world(worst.point))
     if worst.value >= minimum.value - 1e-6:
-        return Outcome(PASS, f"under seat {measured} ≥ {minimum} (the profile's min_wall){where}", measured,
-                       expected, node.to_world(worst.point))
-    return Outcome(FAIL, f"under seat {measured} < {minimum} (the profile's min_wall){where}: {thicken}, or use a "
-                         f"shallower seat", measured, expected, node.to_world(worst.point))
+        return Outcome(PASS, f"under seat {measured} ≥ {minimum} ({whose}){where}", measured, expected,
+                       node.to_world(worst.point))
+    return Outcome(FAIL, f"under seat {measured} < {minimum} ({whose}){where}: {thicken}, or use a shallower seat",
+                   measured, expected, node.to_world(worst.point))
 
 
 def _panel_outcome(node, spec, per_hole, axes, holes, several, reach) -> Outcome:

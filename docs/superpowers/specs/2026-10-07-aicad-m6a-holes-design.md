@@ -105,7 +105,7 @@ A `Holes` made from a spec adds these checks to the part's results automatically
 |---|---|---|
 | `insert wall` | `hole.insert` | material around the hole ≥ the insert's `min_wall` (the `min_wall` machinery, on the hole's `wall`) |
 | `pilot wall` | `hole.pilot` | material around ≥ 0.5·d (EJOT's boss ≈ 2·d outer diameter) |
-| `under seat` | a seated `hole.clearance` | material left between the seat's bottom and the far side ≥ the profile's `min_wall` |
+| `under seat` | a seated `hole.clearance` | material left between the seat's bottom and the far side ≥ the profile's `min_wall` (`[fdm] min_wall`, aicad's one wall setting: a part of any process is held to it, and a part that is not FDM is told so in the message, *final review*) |
 | `panel` | `hole.panel` | the wall's thickness at the hole is within the part's `panel_min`…`panel_max` |
 
 A failing check names its fix: "insert wall 1.1mm < 1.6mm (Ruthex M3): widen the boss to ≥ 7.4mm, or use M2_5_HEATSET".

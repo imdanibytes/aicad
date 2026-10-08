@@ -142,8 +142,9 @@ class Holes(Feature):
     `diameter` may be a `HoleSpec` (`aicad.hole`: `Holes(hole.clearance(M3_FLAT, seat="countersink"),
     at=corners)`): the kernel then cuts the spec at the size the part's process builds (its own `process`, else
     an ancestor's, else the project's: on FDM `[fits] hole` and the bore fits; elsewhere the nominal sizes). Its
-    depth defaults to the spec's (an insert's: blind, the insert's length + 1mm; else through), and an explicit
-    `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a counterbore's floor and
+    depth defaults to the spec's (an insert's: blind, the insert's length + 1mm; else through the material it
+    starts in: it stops where it first comes out, so a panel hole in a box's front wall leaves the back wall
+    whole), and an explicit `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a counterbore's floor and
     wall, a countersink's cone). On FDM a plain round bore whose axis lies within 1deg of horizontal is a
     teardrop; `teardrop=False` keeps it round. A diameter hole is unchanged: no allowance, no teardrop. A
     spec-made hole brings its own checks (`aicad help holes`). `r` is a diameter hole's radius (mm) and None for

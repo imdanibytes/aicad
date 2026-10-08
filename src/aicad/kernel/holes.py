@@ -4,7 +4,8 @@ countersink) is one revolve of its half-section about the hole's axis (`sweeps.r
 prism of its section (`ops._prism`). Faces: `start` (the opening), `seat` (a counterbore's wall and floor, a
 countersink's cone), `wall`, `bottom` (blind only), each with its pattern `index`. The tools are cut as
 `ops.holes` cuts its cylinders: overlapping tools fused first, and the opening's ceiling kept where material stands
-over it.
+over it. A spec hole with no depth goes through the material it starts in and stops where it first comes out
+(`_through_length`), never on through every wall behind it, as a diameter hole does.
 
 On FDM a plain round bore whose axis lies within `TEARDROP_WITHIN` of horizontal (perpendicular to the profile's
 `print_direction`, in the part's own frame, as the lints judge) is a teardrop: two sides tangent to the circle,
@@ -55,19 +56,20 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     except HoleError as err:
         raise HoleError(err.message, path=feature.path, source=feature._source) from None
     drilled = [(f, i) for i, f in enumerate(frame)] if isinstance(frame, (list, tuple)) else [(frame, None)]
-    if feature.depth is None:
-        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-        length, blind = math.dist((x0, y0, z0), (x1, y1, z1)) + 2, False
+    blind = feature.depth is not None
+    if blind:
+        fitted = _fitted(list(resolved.segments), feature.depth, feature)
     else:
-        length, blind = feature.depth, True
-    if feature.depth is None:
-        _thick_enough(target, [f for f, _ in drilled], resolved.segments, feature)
-    segments = _fitted(list(resolved.segments), length, feature)
+        x0, y0, z0, x1, y1, z1 = bounds(target.shape)
+        everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
     tools = []
     for f, i in drilled:
         point = _teardrop_toward(f, profile.print_direction) if resolved.teardrop and feature.teardrop else None
         for u, v in feature.at:
             centre = f.point(u, v)
+            segments = fitted if blind else _fitted(
+                list(resolved.segments), _through_length(target, f, centre, resolved.segments, everything, feature),
+                feature)
             if point is not None or segments[0].shape == "d":
                 tool = _prism_tool(feature, f, centre, segments, blind, i, point, resolved.max_overhang)
             else:
@@ -81,22 +83,53 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     return result
 
 
-def _thick_enough(target: TaggedShape, frames: list, segments, feature) -> None:
-    """A through hole's seat must be shallower than the body is thick along the hole's axis (the body's bounding
-    box along it: a ceiling on the thickness at the hole), else `bad-hole` at the feature's line saying so."""
+EXIT_MARGIN = 0.5  # mm: how far a through hole's tool runs past where it comes out (less in a narrower gap)
+
+
+def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float, feature) -> float:
+    """How long a spec hole with no depth is (M6a final fix P1): through the material it starts in, and no
+    further. A cylinder of the bore's radius `everything` long down the axis, in common with the body, falls into
+    pieces; the one touching the drilled face is the material the hole starts in, and the hole runs to that
+    piece's far side plus `EXIT_MARGIN` (at most half the gap to the next piece along the axis). A hole whose
+    mouth touches no material (or a boolean OCCT cannot do) goes through everything, as a diameter hole does. A
+    seat deeper than that material is `bad-hole` at the feature's line."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.TopAbs import TopAbs_SOLID
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from aicad.kernel.faces import extent_along
+
+    axis = tuple(-c for c in f.n)
     seat = sum(s.length for s in segments[:-1])
-    if not seat:
-        return
     x0, y0, z0, x1, y1, z1 = bounds(target.shape)
-    extent = (x1 - x0, y1 - y0, z1 - z0)
-    for f in frames:
-        thick = sum(abs(n) * e for n, e in zip(f.n, extent))
-        if thick <= seat + 1e-9:
-            raise HoleError(
-                f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
-                f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
-                f"(a counterbore)",
-                path=feature.path, source=feature._source)
+    length, thick = everything, sum(abs(n) * e for n, e in zip(f.n, (x1 - x0, y1 - y0, z1 - z0)))  # a ceiling
+    try:
+        probe = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(*centre), gp_Dir(*axis)), segments[-1].d / 2,
+                                         everything).Shape()
+        common = BRepAlgoAPI_Common(target.shape, probe)
+        pieces = []
+        if common.IsDone():
+            explorer = TopExp_Explorer(common.Shape(), TopAbs_SOLID)
+            while explorer.More():
+                pieces.append(extent_along(explorer.Current(), centre, axis))
+                explorer.Next()
+    except Exception:  # builtin-ok: an OCCT failure falls back to a hole through everything, as before
+        pieces = []
+    starting = [hi for lo, hi in pieces if lo <= 1e-4]
+    if starting:
+        thick = max(starting)
+        beyond = [lo for lo, _ in pieces if lo > thick + 1e-6]
+        margin = EXIT_MARGIN if not beyond else min(EXIT_MARGIN, (min(beyond) - thick) / 2)
+        length = thick + margin
+    if seat and thick <= seat + 1e-9:
+        raise HoleError(
+            f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
+            f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
+            f"(a counterbore)",
+            path=feature.path, source=feature._source)
+    return length
 
 
 def _fitted(segments: list[ResolvedSegment], length: float, feature) -> list[ResolvedSegment]:

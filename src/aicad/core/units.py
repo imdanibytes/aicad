@@ -40,7 +40,8 @@ _UNIT = {"length": "mm", "angle": "deg", "area": "mm2", "volume": "mm3", "mass":
 _POWER = {"length": 1, "area": 2, "volume": 3}
 _OF_POWER = {power: dim for dim, power in _POWER.items()}
 _SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-_HAS = "aicad has lengths (mm), areas (mm2) and volumes (mm3)"
+_HAS = ("aicad has lengths (mm), areas (mm2) and volumes (mm3); keep the power at 3 or less, or divide first "
+        "(a plain number divided by a length is not a length)")
 
 
 def _of_power(value: float, power: int, computed: str) -> "Quantity | float":
@@ -126,7 +127,13 @@ class Quantity:
             raise UnitError(f"cannot raise {self} to a power (only lengths, areas and volumes)")
         if n != n or n in (float("inf"), float("-inf")) or n != int(n):
             raise UnitError(f"cannot raise {self} to {n:g}: only whole powers; use sqrt() for a square root")
-        return _of_power(self.value ** int(n), power * int(n), f"{self} ** {int(n)}")
+        computed, new = f"{self} ** {int(n)}", power * int(n)
+        if new != 0 and new not in _OF_POWER:  # refuse before computing: 0 ** -1 and 2 ** 5000 are not the answer
+            _of_power(0.0, new, computed)
+        try:
+            return _of_power(float(self.value) ** int(n), new, computed)
+        except (OverflowError, ZeroDivisionError):
+            raise UnitError(f"{computed} is too large to represent", code="bad-arithmetic") from None
 
     def __lt__(self, other):
         return self.value < self._same(other, "compare").value

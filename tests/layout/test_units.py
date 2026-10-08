@@ -95,3 +95,48 @@ def test_require_names_an_area_by_its_unit():
 def test_exported_from_aicad():
     assert {"mm2", "sqrt", "hypot"} <= set(aicad.__all__)
     assert aicad.mm2 == Quantity(1.0, "area")
+
+
+def test_a_zero_or_huge_power_is_refused_not_a_builtin_error():
+    for compute in (lambda: (0 * mm) ** -1, lambda: (0 * mm2) ** -2):
+        with pytest.raises(UnitError, match="is a length⁻") as info:
+            compute()
+        assert info.value.code == "unit-mismatch"
+    with pytest.raises(UnitError, match=r"is a length⁵⁰⁰⁰") as info:
+        (2 * mm) ** 5000
+    assert info.value.code == "unit-mismatch"
+    assert (0 * mm) ** 0 == 1
+    with pytest.raises(UnitError) as info:
+        (1e200 * mm) ** 2
+    assert info.value.code == "bad-arithmetic" and "1e+200mm ** 2" in str(info.value)
+
+
+def test_a_refused_dimension_says_what_to_do():
+    with pytest.raises(UnitError, match=r"keep the power at 3 or less, or divide first"):
+        (2 * mm) ** 4
+    with pytest.raises(UnitError, match=r"keep the power at 3 or less, or divide first"):
+        (2 * mm) / (4 * mm2)
+
+
+def test_dividing_an_area_by_nothing_is_bad_arithmetic():
+    for compute in (lambda: (12 * mm2) / (0 * mm), lambda: (12 * mm2) / (0 * mm2), lambda: (12 * mm2) / 0):
+        with pytest.raises(UnitError) as info:
+            compute()
+        assert info.value.code == "bad-arithmetic"
+
+
+def test_non_finite_or_whole_float_powers():
+    for n in (math.inf, -math.inf, math.nan):
+        with pytest.raises(UnitError, match="only whole powers"):
+            (2 * mm) ** n
+    assert (2 * mm) ** 3.0 == 8 * mm3
+
+
+def test_areas_hash_and_compare_as_values():
+    assert hash(12 * mm2) == hash(Quantity(12.0, "area")) and len({12 * mm2, (3 * mm) * (4 * mm)}) == 1
+    assert 12 * mm2 != 12 * mm3
+    assert sum([(1 * mm) * (2 * mm), (3 * mm) * (1 * mm)], 0 * mm2) == 5 * mm2
+
+
+def test_hypot_of_one_value_is_that_length():
+    assert hypot(3 * mm) == 3 * mm and hypot(-3 * mm) == 3 * mm and hypot(5) == 5

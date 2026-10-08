@@ -7,9 +7,10 @@ The reply is `{"expr", "value", "location"?, "note"?}`. A value is a quantity
 of them, a count (a plain int) or a unit normal (a list of 3 floats).
 `location` is a world point `[x, y, z]` in mm, or, for `distance`, the two
 closest points `[[x, y, z], [x, y, z]]`. `note` (L1) says what a name was
-reduced to and where: `as its 3 faces` (a feature), `and 1 flat face` (a
-D-bore's diameter), `nearest points on a.top and b.bottom` (`distance`),
-several joined by "; ".
+reduced to and where: `as its 3 faces` (a feature), `diameter of its arc;
+1 flat face not counted` (a D-bore), `nearest points on a.top and b.bottom`
+(`distance`; a point on an edge or corner names its faces: `the edge
+between a.top and a.front`), several joined by "; ".
 
 A user mistake is never raised: the reply is `{"expr", "error": {"code",
 "message", "column"?}}` with code `bad-expression` (with its column),
@@ -29,8 +30,10 @@ What each name measures (all in world coordinates, as placed):
   box, which a hole does not shift), `.diameter` / `.radius` (one cylinder,
   or several of the same radius within 1e-6; or, M2c, planar faces each
   bounded outside by one circle, whatever holes they have, located at the
-  circle's centre; or, L1, cylinders sharing one axis and radius among
-  other faces, a D-bore's arc, noting the rest: `and 1 flat face`),
+  circle's centre; or, L1, cylinders sharing one radius among other
+  faces, a D-bore's arc, noting the rest, `diameter of its arc; 1 flat
+  face not counted`, and located on its axis at the arc's mid-height; a
+  pattern of them notes `of its arcs on 4 axes`),
   `.axis` (L1: `{"point", "direction"}` of the one axis its cylinders turn
   about, the point nearest their centroid), `.count` (number of faces).
   The bare path gives each of area, normal, center, diameter, radius and
@@ -41,7 +44,10 @@ What each name measures (all in world coordinates, as placed):
   pattern (L1): the faces it contributes now, as a face set
   (`_feature_target`, as `bbox()` reads it since M2c), noted `as its 3
   faces`; its `.count` stays `not-measurable` (a pattern's instances are
-  counted by `inspect`, so `case.standoffs.count` says so).
+  counted by `inspect`, so `case.standoffs.count` says so). A datum, a
+  cut or a meeting is no feature here: each keeps its own measures. A
+  feature that adds no solid and shares its faces (a split, a draft) is
+  `not-measurable`, naming its faces to measure instead.
 - a path to a datum (`bookshelf.levels[3]`, an origin) or a datum, frame
   or hole-pattern port (M2a): `.center` (its origin) and `.normal` (its n);
   the bare path gives both.
@@ -355,8 +361,8 @@ class _Evaluator:
             return _Target(name, None, [], region)
         if isinstance(found, Hole):
             return self._hole_target(name, found, path.column)
-        if isinstance(found, (Feature, FeatureInstance)):  # L1: a feature measures as the union of its faces
-            reduced = self._feature_target(name, found, path.column)
+        if _reduces(found):  # L1: a feature measures as the union of its faces
+            reduced = self._feature_target(name, found, path.column, whole)
             n = len(reduced.faces)
             reduced.note, reduced.reduced = f"as its {n} face{'' if n == 1 else 's'}", found
             self.notes.append(f"{name} {reduced.note}" if named else reduced.note)
@@ -416,7 +422,8 @@ class _Evaluator:
             raise NotMeasurable(f"{name} has no faces left", column=column)
         return _Target(name, None, faces, _compound(faces))
 
-    def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None) -> _Target:
+    def _feature_target(self, name: str, found: "Feature | FeatureInstance", column: int | None,
+                        whole: bool = True) -> _Target:
         """What a feature (one instance, for a `FeatureInstance`) contributes
         now (M2c Task 1 fix rounds 1 and 2): a face tagged only with it (or
         also with features that add no solid, a draft's say) counts in
@@ -432,7 +439,8 @@ class _Evaluator:
         fillet, draft, split or shell) is its faces when they are all its
         own, else `not-measurable`. None left is `not-measurable`, with why
         its first role has no face (a role it never produced only when every
-        role is one)."""
+        role is one). `whole` says the refusal is for `bbox()` (its box);
+        else (L1, a measure of its faces) it says which faces are its own."""
         feature, index = (found.feature, found.index) if isinstance(found, FeatureInstance) else (found, None)
         roles = type(feature).ROLES
         if not roles:
@@ -455,7 +463,7 @@ class _Evaluator:
             key=lambda i: -1 if i is None else i)
         shapes = []
         for i in instances:
-            shapes += self._contribution(name, feature, i, carrying, owner, roles, column)
+            shapes += self._contribution(name, feature, i, carrying, owner, roles, column, whole)
         if not shapes:
             raise NotMeasurable(f"{name} has no faces of its own left, and none of the faces it shares lies inside "
                                 "its tool", column=column)
@@ -463,7 +471,7 @@ class _Evaluator:
 
     @staticmethod
     def _contribution(name: str, feature: Feature, index: int | None, carrying: list, owner: Built, roles,
-                      column: int | None) -> list:
+                      column: int | None, whole: bool = True) -> list:
         """The faces (or pieces of faces) instance `index` of `feature`
         contributes: see `_feature_target`.
 
@@ -506,6 +514,11 @@ class _Evaluator:
         boxes = owner.tools.get((feature, index))
         if boxes is None:
             kind = type(feature).__name__.lower()
+            if not whole:  # L1: a measure of its faces, not its box
+                raise NotMeasurable(
+                    f"{name}: a {kind} adds or removes no solid of its own, and its faces are shared with other "
+                    f"features, so which of them are its own is not defined; measure one of its faces: "
+                    f"{', '.join(f'{name}.{r}' for r in roles)}", column=column)
             raise NotMeasurable(
                 f"{name}: the box of a {kind} is not defined (it adds or removes no solid of its own, and its faces "
                 f"are shared with other features); measure one of its faces, as in {name}.{suggest()}", column=column)
@@ -569,7 +582,7 @@ class _Evaluator:
         and a feature whose faces cannot be told apart would refuse it for
         that instead."""
         name, found = self.resolve(path)
-        if isinstance(found, (Feature, FeatureInstance)):
+        if _reduces(found):  # a datum, a cut or a meeting keeps its own refusal (`target()`)
             raise NotMeasurable(_count_refusal(name, found), column=path.column)
 
     def _soft_path(self, node: Prop) -> PathExpr | None:
@@ -611,7 +624,7 @@ class _Evaluator:
         names = PART_PROPERTIES if target.part is not None else BARE_REF_PROPERTIES
         if target.reduced is not None:  # a feature's count is refused: it would read as its instances
             names = tuple(n for n in names if n != "count")
-        out, location = {}, None
+        out, location, start = {}, None, len(self.notes)
         for name in names:
             try:
                 value, where = self.prop(target, name, None)
@@ -619,6 +632,12 @@ class _Evaluator:
                 continue
             out[name] = value
             location = location if location is not None else where
+        added = self.notes[start:]
+        diameter = next((n for n in added if n.startswith("diameter of its ")), None)
+        if diameter is not None and "radius" + diameter[len("diameter"):] in added:  # one note for the two
+            tail = diameter[len("diameter"):]
+            self.notes[start:] = [n for n in added if n not in (diameter, "radius" + tail)] + [
+                "diameter and radius" + tail]
         if target.part is not None:
             out["process"] = process_of(target.part.part, self.profile).value
             out["material"] = material_of(target.part.part, self.profile).value
@@ -718,9 +737,10 @@ class _Evaluator:
             radius, center = _discs(target.faces, target.name)  # (M2c) a flat face's outline circle
         elif all(_surface_type(f) == GeomAbs_Cylinder for f in target.faces):
             radius = _cylinders(target.faces, target.name)
-        else:  # L1: a D-bore's wall: its arcs, the rest noted
-            radius, others = _mixed_radius(target.faces, target.name)
-            self.notes.append(others)
+        else:  # L1: a D-bore's wall: its arcs, located on their axis (one axis), the rest noted
+            radius, of, rest, on_axis = _mixed_radius(target.faces, target.name)
+            self.notes.append(f"{name} {of}; {rest}")
+            center = on_axis if on_axis is not None else center
         return _q(2 * radius if name == "diameter" else radius, "length"), center
 
     def call(self, node: Call) -> tuple[object, object]:
@@ -747,35 +767,45 @@ class _Evaluator:
             plane, other = (a, b) if a.frame is not None else (b, a)
             value, (p, q) = _plane_distance(plane.frame, other.shape)
             sides = [f"the plane of {plane.name}", self._face_at(q, other)]
-            self.notes.append(f"nearest points on {' and '.join(sides if plane is a else sides[::-1])}")
+            self.notes.append(_nearest(*(sides if plane is a else sides[::-1])))
             pair = [_round(list(p)), _round(list(q))]
             return _q(value, "length"), pair if plane is a else pair[::-1]
         value, pairs = _solutions(a.shape, b.shape)
         p, q = pairs[0]
-        self.notes.append(f"nearest points on {self._face_at(p, a)} and {self._face_at(q, b)}")
+        self.notes.append(_nearest(self._face_at(p, a), self._face_at(q, b)))
         return _q(value, "length"), [_round(list(p)), _round(list(q))]
 
     def _face_at(self, point, target: _Target) -> str:
-        """The name of the face of `target` holding `point` (within 1e-6mm;
-        L1): its tags in whichever evaluated body holds it (`face_label`),
-        else the target's name (a clipped piece, a meeting's overlap)."""
+        """Where `point` lies on `target` (L1): the face holding it (within
+        1e-6mm), `the edge between A and B`, or `the corner of A, B and C`,
+        each face named by its tags in whichever evaluated body holds it
+        (`face_label`), else by the target's name (a clipped piece, a
+        meeting's overlap)."""
         from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
         from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
         vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*point)).Vertex()
-        faces = target.faces or faces_of(target.shape)
-        for face in faces:
+        labels = []
+        for face in target.faces or faces_of(target.shape):
             dist = BRepExtrema_DistShapeShape(vertex, face)
-            if not (dist.IsDone() and dist.Value() <= _TOL):
-                continue
-            key = FaceKey(face)
-            for n in _nodes(self.built):
-                tags = n.body.table.faces.get(key, ()) if n.body is not None else ()
-                label = face_label(tags)
-                if label is not None:
-                    return label
-            break
-        return target.name
+            if dist.IsDone() and dist.Value() <= _TOL:
+                label = self._label(face) or target.name
+                if label not in labels:  # two pieces of one face are one name
+                    labels.append(label)
+        if len(labels) <= 1:
+            return labels[0] if labels else target.name
+        if len(labels) == 2:
+            return f"the edge between {labels[0]} and {labels[1]}"
+        return f"the corner of {', '.join(labels[:-1])} and {labels[-1]}"
+
+    def _label(self, face) -> str | None:
+        """A face's tags as a name (`face_label`), in whichever evaluated body holds it."""
+        key = FaceKey(face)
+        for n in _nodes(self.built):
+            label = face_label(n.body.table.faces.get(key, ())) if n.body is not None else None
+            if label is not None:
+                return label
+        return None
 
     def fn_angle(self, a: _Target, b: _Target):
         kinds = [_kind(t) for t in (a, b)]
@@ -1076,17 +1106,59 @@ def _axis_line(faces: list, name: str) -> tuple[list, tuple]:
     return _round([o + t * d for o, d in zip(p0, direction)]), direction
 
 
-def _mixed_radius(faces: list, name: str) -> tuple[float, str]:
-    """The radius of a face set's cylinders sharing one axis and radius (a D-bore's arc, L1), and the note on the
-    rest: `and 1 flat face`."""
+def _axis_lines(cylinders: list) -> list[tuple[tuple, tuple]]:
+    """The distinct axis lines (a point, a direction) of a set of cylindrical faces: two agree when parallel and
+    within 1e-6mm of each other."""
+    lines = []
+    for face in cylinders:
+        axis = BRepAdaptor_Surface(face).Cylinder().Axis()
+        p, d = axis.Location(), axis.Direction()
+        point, direction = (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())
+        for q, e in lines:
+            gap = [a - b for a, b in zip(point, q)]
+            if abs(abs(_dot(direction, e)) - 1) <= _TOL and math.dist(gap, [_dot(gap, e) * c for c in e]) <= _TOL:
+                break
+        else:
+            lines.append((point, direction))
+    return lines
+
+
+def _full_turn(face) -> bool:
+    """Whether a cylindrical face goes all the way round (a plain hole's wall), not an arc (a D-bore's)."""
+    u0, u1, _, _ = BRepTools.UVBounds_s(face)
+    return u1 - u0 >= 2 * math.pi - 1e-9
+
+
+def _mixed_radius(faces: list, name: str) -> tuple[float, str, str, list | None]:
+    """A face set's cylinders sharing one radius among other faces (a D-bore's arc, or a pattern of them, L1):
+    `(radius, what was read, the rest, a point on the axis)`. What was read is `of its arc`, `of its arcs on 2
+    axes` (a pattern), `of its cylinder`; the rest `1 flat face not counted` or `1 other face not counted`; the
+    point is on their one axis at the arc's mid-height (None for several axes)."""
     cylinders = [f for f in faces if _surface_type(f) == GeomAbs_Cylinder]
     rest = [f for f in faces if _surface_type(f) != GeomAbs_Cylinder]
     if not cylinders:
         raise NotMeasurable(f"{name} is not cylindrical, so it has no diameter or radius")
     radius = _cylinders(cylinders, name)
-    _one_axis(cylinders, name)
+    lines = _axis_lines(cylinders)
+    noun = ("cylinder" if all(_full_turn(f) for f in cylinders) else "arc") + ("s" if len(cylinders) > 1 else "")
+    of = f"of its {noun}" + (f" on {len(lines)} axes" if len(lines) > 1 else "")
     kind = "flat" if all(_surface_type(f) == GeomAbs_Plane for f in rest) else "other"
-    return radius, f"and {len(rest)} {kind} face{'' if len(rest) == 1 else 's'}"
+    point = _axis_line(cylinders, name)[0] if len(lines) == 1 else None
+    return radius, of, f"{len(rest)} {kind} face{'' if len(rest) == 1 else 's'} not counted", point
+
+
+def _nearest(a: str, b: str) -> str:
+    """`nearest points on A and B`; after an edge or a corner (its own "and"), `..., and on B`."""
+    if a.startswith("the ") and " and " in a:
+        return f"nearest points on {a}, and on {b}"
+    return f"nearest points on {a} and {b}"
+
+
+def _reduces(found) -> bool:
+    """Whether `target()` reduces `found` to its faces (L1): a feature or a feature-pattern instance, but not a
+    datum, a cut or a meeting (each a `Feature` with its own measures and refusals)."""
+    feature = found.feature if isinstance(found, FeatureInstance) else found
+    return isinstance(found, (Feature, FeatureInstance)) and not isinstance(feature, (Datum, Cut, Meeting))
 
 
 def _count_refusal(name: str, found: "Feature | FeatureInstance") -> str:

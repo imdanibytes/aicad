@@ -6,7 +6,8 @@ import math
 
 import pytest
 
-from aicad import (D_SHAFT_6, Assembly, Box, Cylinder, Datum, Extrude, Holes, Part, Sketch, build, gap, hole, mm)
+from aicad import (D_SHAFT_6, M3_FLAT, Assembly, Box, Cut, Cylinder, Datum, Draft, Extrude, Holes, Part, Sketch, Split,
+                   build, deg, gap, hole, meeting, mm)
 from aicad.kernel.measure_expr import measure
 from aicad.refs.faceset import ReferenceCardinalityError
 
@@ -65,19 +66,99 @@ def test_a_feature_in_distance_says_what_it_reduced_to_and_where_the_nearest_poi
     out = value(kit, "distance(kit.p.slot, kit.p.base.top)")
     assert out["value"]["value"] == pytest.approx(2.0)
     note = out["note"]
-    # the roof and the sides' top edges are all 2mm from the top: whichever OCCT names first
-    assert note.startswith("kit.p.slot as its 3 faces; nearest points on kit.p.slot.") and "kit.p.base.top" in note
+    # the roof and the sides' top edges are all 2mm from the top: whichever point OCCT gives, its faces are named
+    assert note.startswith("kit.p.slot as its 3 faces; nearest points on ") and "kit.p.slot." in note
+    assert "kit.p.base.top" in note
+
+
+def test_a_nearest_point_on_an_edge_or_a_corner_names_every_face_there(kit):
+    # posts[0] (x -13..-11, y 5..7, from z 4) and b's box (x, y -5..5, z -25..-15) are nearest at (-11, 5, 4), on
+    # the edge of the post's front and right, and (-5, 5, -15), b's corner of top, left and back
+    note = value(kit, "distance(kit.p.posts[0], kit.b)")["note"]
+    assert note.startswith("kit.p.posts[0] as its 5 faces; nearest points on the edge between kit.p.posts[0].")
+    assert ", and on the corner of kit.b.body." in note and note.count("kit.b.body.") == 3
 
 
 def test_an_instance_and_a_datum_measure(kit):
     centre = value(kit, "kit.p.posts[1].center")["value"]
-    assert centre[0]["value"] == pytest.approx(12.0, abs=0.5) and centre[1]["value"] == pytest.approx(6.0, abs=0.5)
+    # its top and four sides (its bottom fused into base.top): centred on (12, 6) exactly
+    assert [c["value"] for c in centre][:2] == pytest.approx([12.0, 6.0], abs=1e-6)
     assert value(kit, "distance(kit.p.lvl, kit.p.base.top)")["value"]["value"] == pytest.approx(6.0)
 
 
 def test_count_of_a_feature_is_still_refused(kit):
     err = measure(kit, "kit.p.slot.count")["error"]
     assert err["code"] == "not-measurable" and "is a feature" in err["message"]
+
+
+def test_bbox_center_of_a_feature_is_its_faces_box(kit):
+    # the slot's roof (z 2) and sides (x +-2, z 0..2) across the plate's 20mm
+    out = value(kit, "kit.p.slot.bbox_center")
+    assert [c["value"] for c in out["value"]] == pytest.approx([0, 0, 1], abs=1e-6) and out["note"] == "as its 3 faces"
+
+
+class Board(Part):
+    def build(self):
+        self.body = Box(40 * mm, 10 * mm, 10 * mm)
+
+
+class Joint(Assembly):
+    def build(self):
+        self.a = Board()
+        self.b = Board().at(30 * mm, 0 * mm, 0 * mm)  # 10mm of overlap at x 10..20
+        self.m = meeting(self.a, self.b)
+        self.c = Cut(self.a, by=self.b)
+
+
+@pytest.fixture(scope="module")
+def joint():
+    result = build(Joint())
+    assert result.built is not None, str(result)
+    return result
+
+
+@pytest.mark.parametrize("expr, message", [
+    ("kit.p.level.count", "kit.p.level is a datum (a frame): measure its center or normal, as in kit.p.level.center"),
+    ("joint.m.count", "joint.m is a meeting (overlap): measure its volume, area, center, bbox, as in joint.m.volume"),
+    ("joint.c.count", "joint.c is a cut; measure its faces (joint.c.faces), the volume it removed (joint.c.removed) "
+                      "or the box of that region (bbox(joint.c))"),
+])
+def test_count_of_a_datum_a_meeting_or_a_cut_keeps_its_own_refusal(kit, joint, expr, message):
+    err = measure(kit if expr.startswith("kit.") else joint, expr)["error"]
+    assert (err["code"], err["message"]) == ("not-measurable", message)
+
+
+class Post(Part):
+    """The M2b post, shorter: its +u and +v sides split at the knee and drafted below it."""
+
+    def build(self):
+        self.stock = Extrude(Sketch.rect(40 * mm, 40 * mm), 160 * mm)
+        self.knee = Datum.offset(self.origin, 15 * mm)
+        self.split = Split([self.stock.side["+u"], self.stock.side["+v"]], at=self.knee)
+        self.draft = Draft(self.split.below, 2 * deg, neutral=self.knee)
+
+
+@pytest.fixture(scope="module")
+def post():
+    result = build(Post())
+    assert result.ok, str(result)
+    return result
+
+
+@pytest.mark.parametrize("expr", [
+    "post.split.area", "post.split", "post.draft.area", "distance(post.draft, post.stock.top)",
+])
+def test_a_feature_that_shares_its_faces_says_so_without_the_box(post, expr):
+    err = measure(post, expr)["error"]
+    feature = "post.draft" if "draft" in expr else "post.split"
+    assert err["code"] == "not-measurable" and "box" not in err["message"], err
+    assert err["message"].startswith(f"{feature}: a {feature[5:]} adds or removes no solid of its own")
+    assert "measure one of its faces: " + f"{feature}." in err["message"]
+
+
+def test_count_of_a_datum_named_axis_is_the_datums_refusal(knob):
+    err = measure(knob, "knob.axis.count")["error"]
+    assert err["message"] == "knob.axis is a datum (a frame): measure its center or normal, as in knob.axis.center"
 
 
 def test_a_split_face_measures_as_its_pieces_and_its_port_works_in_gap(kit):
@@ -113,9 +194,47 @@ def knob():
 
 def test_a_d_bores_diameter_is_its_arcs_with_the_flat_noted(knob):
     out = value(knob, "knob.bore.wall.diameter")
-    assert out["value"]["value"] == pytest.approx(6.0) and out["note"] == "and 1 flat face"
-    assert value(knob, "knob.bore.wall.radius")["value"]["value"] == pytest.approx(3.0)
-    assert value(knob, "knob.bore.wall")["note"] == "and 1 flat face"  # once, though diameter and radius both read it
+    assert out["value"]["value"] == pytest.approx(6.0) and out["note"] == "diameter of its arc; 1 flat face not counted"
+    assert out["location"] == pytest.approx([0, 0, 4], abs=1e-6)  # on the bore's axis, at the arc's mid-height
+    radius = value(knob, "knob.bore.wall.radius")
+    assert radius["value"]["value"] == pytest.approx(3.0)
+    assert radius["note"] == "radius of its arc; 1 flat face not counted"
+    bare = value(knob, "knob.bore.wall")  # area and count take the flat; diameter and radius do not
+    assert bare["value"]["count"] == 2 and bare["note"] == "diameter and radius of its arc; 1 flat face not counted"
+
+
+class Dpair(Part):
+    process = "none"
+
+    def build(self):
+        self.body = Box(40 * mm, 20 * mm, 10 * mm)
+        self.bores = Holes(hole.bore(D_SHAFT_6), at=[(-10 * mm, 0 * mm), (10 * mm, 0 * mm)], depth=8 * mm).through(
+            self.body.bottom)
+        self.csk = Holes(hole.clearance(M3_FLAT, seat="countersink"), at=[(0 * mm, 5 * mm)]).through(self.body.top)
+
+
+@pytest.fixture(scope="module")
+def dpair():
+    result = build(Dpair())
+    assert result.ok, str(result)
+    return result
+
+
+def test_a_pattern_of_d_bores_reads_one_diameter_and_notes_its_axes(dpair):
+    out = value(dpair, "dpair.bores.wall.diameter")
+    assert out["value"]["value"] == pytest.approx(6.0)
+    assert out["note"] == "diameter of its arcs on 2 axes; 2 flat faces not counted"
+
+
+def test_axis_across_two_axes_is_ambiguous(dpair):
+    err = measure(dpair, "dpair.bores.wall.axis")["error"]
+    assert err["code"] == "ambiguous-measure" and "cylinders on different axes" in err["message"]
+
+
+def test_a_cylinder_beside_a_cone_notes_the_other_face(dpair):
+    out = value(dpair, "dpair.csk.diameter")  # its wall and its countersink's cone
+    assert out["value"]["value"] == pytest.approx(3.4, abs=0.3)
+    assert out["note"] == "as its 2 faces; diameter of its cylinder; 1 other face not counted"
 
 
 def test_a_datum_named_axis_is_a_path_in_a_function_too(knob):
@@ -140,7 +259,8 @@ def test_the_text_form_shows_the_note(knob):
     from aicad.replies import measure_text
 
     [line] = measure_text(measure(knob, "knob.bore.wall.diameter"))
-    assert line.startswith("knob.bore.wall.diameter = 6mm") and line.endswith("(and 1 flat face)")
+    assert line.startswith("knob.bore.wall.diameter = 6mm")
+    assert line.endswith("(diameter of its arc; 1 flat face not counted)")
 
 
 def test_the_split_face_error_names_the_uses_that_take_pieces():

@@ -82,7 +82,8 @@ _LINES = (
     "  the assembly's checks(): yield screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts) "
     "(5.0mm into the 6.7mm hole); yield no_interference(self.knob, self.shaft)",
     "  print files, export --each: aicad export parts/case.py --format stl --each writes each part in its print pose "
-    "(print_direction up, on z = 0) to out/print/<part path>.stl, a pattern's alike instances one file",
+    "(print_direction up, on z = 0) to out/print/<part path>.stl, a pattern's alike instances one file; a bought-in "
+    "part (process = \"none\": the board) beside printed ones is skipped, and the reply says so",
 )
 
 

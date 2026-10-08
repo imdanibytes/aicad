@@ -301,13 +301,31 @@ def pieces(node) -> list[tuple[str, int, object]]:
     return [tuple(e) for e in out]
 
 
+def _made(found: list, profile) -> tuple[list, list[dict]]:
+    """`found` (`pieces`) less its bought-in parts, and those skipped (M6a final fix P4): when any piece has a
+    making process (fdm, sls, cnc), a piece of effective process `"none"` (a board, a motor: bought in) is not a
+    print file and is left out, `{"part", "process", "why"}`; when none has one (a project with no process), every
+    piece is written, as before."""
+    from aicad.process import process_of
+
+    kinds = [process_of(built.part, profile).value for _, _, built in found]
+    if all(kind == "none" for kind in kinds):
+        return found, []
+    kept = [piece for piece, kind in zip(found, kinds) if kind != "none"]
+    skipped = [{"part": path, "process": "none", "why": "bought in"}
+               for (path, _, _), kind in zip(found, kinds) if kind == "none"]
+    return kept, skipped
+
+
 def _export_each(result, fmt, part, out_dir, profile) -> dict:
     """`export(..., each=True)`: a file per piece (`pieces`), its body in
-    its print pose (`print_pose`), at `<out_dir>/print/<path>.<ext>`."""
+    its print pose (`print_pose`), at `<out_dir>/print/<path>.<ext>`; a
+    bought-in piece beside made ones skipped (`_made`)."""
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
     found = pieces(node)
     if not found:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
+    found, skipped = _made(found, profile)
     files, total = [], 0
     for path, count, built in found:
         posed = print_pose(built.local_body.shape, profile.print_direction)
@@ -322,6 +340,8 @@ def _export_each(result, fmt, part, out_dir, profile) -> dict:
             total += triangles
         files.append(entry)
     out: dict = {"format": name, "each": True, "files": files}
+    if skipped:
+        out["skipped"] = skipped
     if name != "step":
         out["triangles"] = total
     return _tail(result, out)

@@ -254,3 +254,46 @@ def test_the_mcp_test_takes_root(tools, project, tmp_path):
     assert not call(tools.test, dir=str(project / "parts"), root=str(project)).is_error
     refused = call(tools.test, dir=str(project), root=str(tmp_path))
     assert refused.is_error and "give the project as dir or root, not both" in refused.content[0].text
+
+
+class Board(Part):
+    """A bought-in board: not made, not printed."""
+
+    process = "none"
+
+    def build(self):
+        self.body = Box(30 * mm, 20 * mm, 1.6 * mm)
+
+
+class Housing(Assembly):
+    """A printed case and lid round a bought-in board."""
+
+    process = "fdm"
+
+    def build(self):
+        self.case = Case()
+        self.lid = Lid()
+        joint(self.case.rim, self.lid.seat)
+        self.board = Board().at(0 * mm, 0 * mm, 2 * mm)
+
+
+def test_each_skips_a_bought_in_part_beside_made_ones(tmp_path):
+    """P4: a part of process none is not written when the export holds a part someone makes (fdm, sls, cnc); the
+    reply says which, and why."""
+    from aicad.replies import export_text
+
+    out = export(build(Housing()), "stl", out_dir=tmp_path, each=True)
+    assert sorted(f["part"] for f in out["files"]) == ["housing.case", "housing.lid"]
+    assert out["skipped"] == [{"part": "housing.board", "process": "none", "why": "bought in"}]
+    assert not (tmp_path / "print" / "housing.board.stl").exists()
+    assert "skipped: housing.board (process none: bought in)" in export_text(out)
+
+
+def test_each_writes_every_part_of_a_project_that_makes_none(tmp_path):
+    out = export(build(Kit()), "stl", out_dir=tmp_path, each=True)  # no process anywhere: every part "none"
+    assert sorted(f["part"] for f in out["files"]) == ["kit.case", "kit.lid", "kit.posts"] and "skipped" not in out
+
+
+def test_each_writes_a_bought_in_part_exported_on_its_own(tmp_path):
+    out = export(build(Housing()), "stl", part="housing.board", out_dir=tmp_path, each=True)
+    assert [f["part"] for f in out["files"]] == ["housing.board"] and "skipped" not in out

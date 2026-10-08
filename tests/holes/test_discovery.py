@@ -268,8 +268,10 @@ def test_the_export_line_writes_each_part_in_its_print_pose(worked, monkeypatch)
     root, _ = worked
     monkeypatch.chdir(root)
     assert main([*EXPORT.split()[1:]], supervise=False) == 0
-    for name in ("case", "lid", "knob", "shaft", "board", "hub", "pin"):
+    for name in ("case", "lid", "knob", "hub", "pin"):
         assert (root / "out" / "print" / f"kit.{name}.stl").is_file(), name
+    for name in ("shaft", "board"):  # bought in (process none) beside made parts: skipped (P4)
+        assert not (root / "out" / "print" / f"kit.{name}.stl").exists(), name
 
 
 def test_the_explain_line_prints_each_number_with_its_source(capsys):

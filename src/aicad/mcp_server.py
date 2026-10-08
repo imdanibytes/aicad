@@ -544,14 +544,16 @@ class AicadTools:
                      debug: Debug = False,
                      each: Annotated[bool, Field(description="one file per part with a body, each in its print "
                                                              "pose, under <root>/out/print/; alike pattern "
-                                                             "instances are one file")] = False) -> CallToolResult:
+                                                             "instances are one file; bought-in parts (process "
+                                                             "none) beside made ones skipped")] = False) -> CallToolResult:
         """Write the part as STL, 3MF or STEP to <root>/out/ (or `out`). Refused (`export-blocked`) while the
         build has errors. `each`: per-piece print files.
 
         Returns `wrote /abs/out/enclosure.stl  27484 bytes`, then triangles, warnings and failed checks; with
         `each`, a line per file naming its part, count and triangles. Structured: `{"format", "files": [{"path"
-        (absolute), "bytes", "format", "part"}], ...}`, and with `each` `"each": true` and each file's `count`
-        and `triangles`."""
+        (absolute), "bytes", "format", "part"}], ...}`, and with `each` `"each": true`, each file's `count`
+        and `triangles`, and `"skipped": [{"part", "process", "why"}]`: a bought-in part (process none) beside
+        parts that are made is not written."""
         project = project_root(root, file)
         out_dir = str(self._out_dir(out, root, project)) if out else None
         params = self._params(file, overrides, root, debug, format=format, part=part, out_dir=out_dir, each=each)

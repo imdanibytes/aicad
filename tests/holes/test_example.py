@@ -49,7 +49,8 @@ def test_every_check_passes_the_holes_own_among_them(built):
 def test_each_printed_piece_lies_on_its_bed_face(built, tmp_path):
     out = export(built, "stl", out_dir=tmp_path, each=True)
     parts = {f["part"] for f in out["files"]}
-    assert {"enclosure.case", "enclosure.lid", "enclosure.knob", "enclosure.pcb"} == parts  # the tools left out
+    assert {"enclosure.case", "enclosure.lid", "enclosure.knob"} == parts  # the tools left out
+    assert out["skipped"] == [{"part": "enclosure.pcb", "process": "none", "why": "bought in"}]  # the board too
     for name in ("enclosure.case", "enclosure.lid", "enclosure.knob"):
         assert min(p[2] for p in stl_points(tmp_path / "print" / f"{name}.stl")) == pytest.approx(0, abs=1e-5)
 

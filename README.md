@@ -457,7 +457,7 @@ class Plate(Part):
 __main_part__ = Plate
 ```
 
-`screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/`. [examples/enclosure/](examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.
+`screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/` (a bought-in part, `process = "none"`, beside parts that are made is skipped: `skipped: enclosure.pcb (process none: bought in)`). [examples/enclosure/](examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.
 
 <!-- features:start -->
 ## Features

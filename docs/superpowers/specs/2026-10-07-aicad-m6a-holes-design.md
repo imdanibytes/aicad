@@ -124,7 +124,7 @@ Its failure names the stock length that fits ("an M3x10 engages 6.1mm in the 6.7
 `aicad export TARGET --each [--format stl|3mf|step]` writes one file per part that has a body, to `out/print/<part path>.<ext>`.
 - **Pose.** Each part is in its own frame, the frame the print lints judge (`local_body`). It is rotated so `print_direction` is +z and moved so its lowest point sits on z = 0 with its footprint centred on the origin.
 - **Patterns.** A pattern of identical instances writes one file, and the reply gives its count.
-- **Skipped.** Tools and parts without a body are not written.
+- **Skipped.** Tools and parts without a body are not written. *(Final fix P4:)* a part whose effective process is `"none"` (bought in: a board) is not written when the export holds any part with a making process (fdm, sls, cnc); the reply lists it, `skipped: enclosure.pcb (process none: bought in)` (`"skipped": [{"part", "process", "why"}]`). When every part is `"none"` (a project with no process), all are written.
 - **Reply.** It lists each file, with its part, count and triangles. `--each` and `--part` together export each part in that subtree.
 
 **Smaller fixes the probe found:**

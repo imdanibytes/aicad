@@ -48,6 +48,7 @@ from aicad.refs.faceset import (
     FaceSet, ReferenceCardinalityError, ReferenceDiagnostic, SelectorError, UnknownReferenceError, resolve,
 )
 from aicad.refs.tags import Tag
+from aicad.timing import span
 from aicad.tree import joint_record, placement_record
 
 on_part: ContextVar[Callable[[Part], None] | None] = ContextVar("on_part", default=None)
@@ -214,6 +215,12 @@ class Built:
         (spec M2d §1); a tool's own node keeps its own body."""
         own = [self.body] if self.body is not None else []
         return own + [s for child in self.children.values() if child.part.kind != "tool" for s in child.solids()]
+
+    def bodies(self) -> list[tuple["Built", TaggedShape]]:
+        """`(node, body)` for each of `solids()`, in the same order: what
+        render and export draw and write."""
+        own = [(self, self.body)] if self.body is not None else []
+        return own + [pair for child in self.children.values() if child.part.kind != "tool" for pair in child.bodies()]
 
     @property
     def shape(self):
@@ -1559,10 +1566,12 @@ def _own_body(part: Part) -> LocalBody:
                     frames = datum_frames(feature, lambda ref: _local_frame(body, datums, ref, feature, roles))
                     datums.update(zip(((feature, i) for i in datum_keys(feature)), frames))
                 else:
-                    body = _apply(feature, body, datums, roles, notes, drilled)
-                    if body is not None:
-                        body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
-                    record_roles(roles, body, feature)
+                    with span(f"feature.{type(feature).__name__}"):
+                        body = _apply(feature, body, datums, roles, notes, drilled)
+                    with span("feature.bookkeeping"):
+                        if body is not None:
+                            body = drop_tilted_frames(body, _is_draft_tag)  # a later cut can leave one stale
+                        record_roles(roles, body, feature)
             except ReferenceDiagnostic as err:
                 raise err.for_consumer(feature).with_traceback(err.__traceback__) from None
     finally:
@@ -1620,8 +1629,10 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
             if stats is not None:
                 stats.setdefault("uncacheable", []).append((part, reason))
         else:
-            key = cache.key(part, recorded, memo)
-    hit, local = cache.load(part, key) if key is not None else (False, None)
+            with span("cache.key"):
+                key = cache.key(part, recorded, memo)
+    with span("cache.load"):
+        hit, local = cache.load(part, key) if key is not None else (False, None)
     # Listed before its own body runs, so a part whose body fails is a miss.
     if stats is not None:
         stats["hits" if hit else "misses"].append(part.path)
@@ -1631,7 +1642,8 @@ def _cached_body(part: Part, cache, stats: dict | None, memo: dict) -> tuple[Loc
             local = LocalBody(prune_frames(local.body), local.datums, local.roles, local.notes, local.tools,
                               local.drilled)
         if key is not None:
-            cache.store(part, key, local)
+            with span("cache.store"):
+                cache.store(part, key, local)
     return local, key
 
 
@@ -1667,7 +1679,8 @@ def evaluate(part: Part, cache=None, *, stats: dict | None = None, _memo: dict |
         if kind == "meeting":
             _meeting_step(built, what)
         elif kind == "cut":
-            _cut_step(built, what, cache, stats)
+            with span("feature.Cut(assembly)"):
+                _cut_step(built, what, cache, stats)
         elif kind == "place":
             placement = what._placement
             target = WORLD if placement.ref is None else _frame_in(built, placement.ref, what)

@@ -61,7 +61,6 @@ from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built
 from aicad.kernel.faces import FaceKey, area, faces_of, is_planar, plane_normal, surface_props
 from aicad.kernel.frames import face_frame
-from aicad.kernel.render import render as _render
 from aicad.paths import UnknownPathError, _derived_roles, resolve
 from aicad.refs.faceset import FaceSet, SelectorError, UnknownReferenceError
 from aicad.refs.tags import Tag, most_specific
@@ -625,6 +624,8 @@ def query(result, selector: str, *, render: bool = False, view: str = "iso", siz
 
 
 def _png(result, found: list[_Face], view: str, size) -> bytes:
+    from aicad.kernel.render import render as _render  # numpy and Pillow, only for a picture
+
     highlight = FaceSet(None, tuple(FaceKey(f.face) for f in found), None) if found else None
     [picture] = _render(result, views=(view,), size=size, highlight=highlight)
     return picture.png

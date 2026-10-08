@@ -4,6 +4,7 @@ This module is pure Python. Face keys are opaque hashables supplied by the kerne
 """
 from collections.abc import Hashable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
 
 @dataclass(frozen=True)
@@ -202,16 +203,48 @@ class TagTable:
     changed its face count: `history[tag]` lists them oldest first, and
     `last_change[tag]` is the most recent (`history[tag][-1]`). A table
     built with a `last_change` but no `history` (e.g. in tests) treats that
-    one feature as the whole history (`history_of`)."""
+    one feature as the whole history (`history_of`).
+
+    A table is never changed once made (`advance` and the kernel make new
+    ones), so its lookups go through an index built on first use: the faces
+    of each (feature, role), and of each key within it, in table order. A
+    tag can only name a face carrying a tag of its own feature and role (and
+    its key, when it gives one), so a lookup reads that bucket alone, not
+    every face (`advance` on a 311-face ring gear's cut: 133ms to 1ms)."""
 
     faces: Mapping[Hashable, frozenset[Tag]] = field(default_factory=dict)
     last_change: Mapping[Tag, Hashable] = field(default_factory=dict)
     history: Mapping[Tag, tuple[Hashable, ...]] = field(default_factory=dict)
 
+    @cached_property
+    def _index(self) -> dict:
+        """`(feature, role) -> (faces, {key: faces})`, each list of
+        `(face, tags)` in table order."""
+        out: dict = {}
+        for face, tags in self.faces.items():
+            for feature, role, key in {(t.feature, t.role, t.key) for t in tags}:
+                every, keyed = out.setdefault((feature, role), ([], {}))
+                if not every or every[-1][0] is not face:
+                    every.append((face, tags))
+                keyed.setdefault(key, []).append((face, tags))
+        return out
+
+    @cached_property
+    def _changed(self) -> dict:
+        """`(feature, role) -> [tag]` of `last_change`."""
+        out: dict = {}
+        for tag in self.last_change:
+            out.setdefault((tag.feature, tag.role), []).append(tag)
+        return out
+
+    def _candidates(self, tag: Tag) -> list:
+        every, keyed = self._index.get((tag.feature, tag.role), ((), {}))
+        return every if tag.key is None else keyed.get(tag.key, ())
+
     def faces_with(self, tag: Tag) -> list[Hashable]:
         """Faces carrying a tag `tag` matches (`Tag.matches`): the faces of
         `tag` itself, or, for a query tag, of every key or instance."""
-        return [key for key, tags in self.faces.items() if _carries(tags, tag)]
+        return [key for key, tags in self._candidates(tag) if _carries(tags, tag)]
 
     def count(self, tag: Tag) -> int:
         return len(self.faces_with(tag))
@@ -222,9 +255,9 @@ class TagTable:
     def is_known(self, tag: Tag) -> bool:
         """`tag` (or, for a query tag, some tag it matches) is on a face or
         was once (it has a recorded change)."""
-        if tag in self.last_change or any(_carries(tags, tag) for tags in self.faces.values()):
+        if tag in self.last_change or any(_carries(tags, tag) for _, tags in self._candidates(tag)):
             return True
-        return _is_query(tag) and any(tag.matches(t) for t in self.last_change)
+        return _is_query(tag) and any(tag.matches(t) for t in self._changed.get((tag.feature, tag.role), ()))
 
     def history_of(self, tag: Tag) -> tuple[Hashable, ...]:
         """Every feature that changed `tag`'s face count, oldest first."""

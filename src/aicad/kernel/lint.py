@@ -47,7 +47,8 @@ from OCP.BRepClass3d import BRepClass3d, BRepClass3d_SolidClassifier
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepTools import BRepTools
 from OCP.ElSLib import ElSLib
-from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_Torus
+from OCP.GeomAbs import (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_Sphere, GeomAbs_SurfaceOfExtrusion,
+                          GeomAbs_Torus)
 from OCP.gp import gp_Ax2, gp_Ax3, gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
@@ -72,6 +73,7 @@ from aicad.process import PROCESSES, process_of
 from aicad.profile import Profile
 from aicad.refs.faceset import resolve
 from aicad.refs.tags import Tag, face_label
+from aicad.timing import span
 
 Vec = tuple[float, float, float]
 
@@ -94,15 +96,17 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
             continue
         shape, part = node.local_body.shape, node.part
         names, sources = _face_names(node), _face_sources(node)
-        found = [d for code in codes for d in BODY_LINTS[code](shape, part, names, sources, profile)]
+        found = []
+        for code in codes:
+            with span(f"lint.{code}"):
+                found += BODY_LINTS[code](shape, part, names, sources, profile)
         diags += [_placed(d, node) for d in found]
-    diags += _port_lints(built, profile)
-    diags += _unsupported_loads(built)
-    diags += _unstated_loads(built)
-    diags += _openings(built, profile)
-    diags += _internal_voids(built)
-    diags += _unused_ports(built)
-    diags += _evaluation_notes(built)
+    for name, tree_lint, *args in (("port", _port_lints, profile), ("unsupported-loads", _unsupported_loads),
+                                   ("unstated-loads", _unstated_loads), ("openings", _openings, profile),
+                                   ("internal-voids", _internal_voids), ("unused-ports", _unused_ports),
+                                   ("evaluation-notes", _evaluation_notes)):
+        with span(f"lint.{name}"):
+            diags += tree_lint(built, *args)
     return diags
 
 
@@ -253,7 +257,10 @@ def thin_walls(shape, limit: float):
 
     Cost: faces are grouped by normal and, within an opposite pair of
     groups, matched through a sorted plane offset, so only faces already
-    within `limit` of each other are compared: O(n log n + k)."""
+    within `limit` of each other are compared: O(n log n + k). One solid
+    classifier is loaded for every midpoint (loading one per wall cost 12s
+    over a 12 x 12 grid of pockets measured with `math.inf`)."""
+    classifier = None
     groups: dict[tuple, list] = {}
     for face in faces_of(shape):
         if not is_planar(face) or area(face) <= _EPS:
@@ -288,7 +295,9 @@ def thin_walls(shape, limit: float):
                     continue
                 mu, mv, mw = (ox0 + ox1) / 2, (oy0 + oy1) / 2, (w_a + w_b) / 2
                 mid = tuple(mu * a + mv * b + mw * c for a, b, c in zip(u, v, axis))
-                if BRepClass3d_SolidClassifier(shape, gp_Pnt(*mid), _EPS).State() != TopAbs_IN:
+                if classifier is None:
+                    classifier = _Classifier(shape)
+                if not classifier.inside(mid):
                     continue
                 yield w_a - w_b, face_a, face_b, mid
 
@@ -693,6 +702,8 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
             if angle > steep_from or everything:
                 yield Overhang(angle, face, centroid(face))
             continue
+        if kind == GeomAbs_SurfaceOfExtrusion and _along(adaptor, d):
+            continue  # swept along the print direction (a gear's flank): its normal is horizontal everywhere
         kind = _KINDS.get(kind, "free")
         if kind == "free" and _tight_bounds(face, loc)[5] - floor <= plate + _EPS:
             continue  # a freeform face lying on the build plate
@@ -711,6 +722,14 @@ def overhangs(shape, direction, limit: float, max_round: float, everything: bool
     # them. Conservative by design: such a round may warn where each arc alone would pass.
     for parts in rounds.values():
         yield from _judged(parts, d, max_round, plate)
+
+
+def _along(adaptor, d: Vec) -> bool:
+    """Whether a surface of extrusion is swept along `d` (either way): its
+    normal, across the sweep, is then perpendicular to `d` everywhere, so it
+    never faces down (sampled, every point reads under `_DOWN_EPS`)."""
+    sweep = adaptor.Direction()
+    return abs(sweep.X() * d[0] + sweep.Y() * d[1] + sweep.Z() * d[2]) >= 1 - 1e-12
 
 
 def _turning(s: _Sampler, kind: str, sin_steep: float, everything: bool):

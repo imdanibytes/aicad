@@ -9,6 +9,7 @@ from collections.abc import Hashable
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+from OCP.BOPAlgo import BOPAlgo_PaveFiller
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.Bnd import Bnd_Box
@@ -41,6 +42,7 @@ from aicad.kernel.sketch import SketchFace, closing_depth
 from aicad.kernel.tagged import KernelOpError, TaggedShape, ToolBox
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import Tag, TagTable, between
+from aicad.timing import timed
 
 Vec = tuple[float, float, float]
 
@@ -239,14 +241,30 @@ def _measured(op, feature: Hashable, what: str) -> float:
     return _guard_volume(_done(op, feature, what))
 
 
-def _common_volume(a, b, feature: Hashable, what: str) -> float:
-    """vol(a ∩ b)."""
-    return _measured(BRepAlgoAPI_Common(a, b), feature, what)
+def _common_volume(a, b, feature: Hashable, what: str, pave=None) -> float:
+    """vol(a ∩ b); from `pave` (`_intersected(a, b)`) when given."""
+    return _measured(BRepAlgoAPI_Common(a, b) if pave is None else BRepAlgoAPI_Common(a, b, pave), feature, what)
 
 
-def _cut_volume(a, b, feature: Hashable, what: str) -> float:
-    """vol(a − b)."""
-    return _measured(BRepAlgoAPI_Cut(a, b), feature, what)
+def _cut_volume(a, b, feature: Hashable, what: str, pave=None) -> float:
+    """vol(a − b); from `pave` (`_intersected(b, a)`: b first) when given."""
+    return _measured(BRepAlgoAPI_Cut(a, b) if pave is None else BRepAlgoAPI_Cut(b, a, pave, False), feature, what)
+
+
+def _intersected(a, b):
+    """The intersection of `a` and `b` (`BOPAlgo_PaveFiller`, with the
+    options the boolean API uses by default), for a boolean of the two and
+    its guard's material boolean to share (`_require_sound(pave=)`): the
+    material boolean redid the whole intersection (1.5s of a gear ring's
+    cut) for the same result, bit for bit. None when it fails: each boolean
+    then intersects on its own, as before."""
+    arguments = List_TopoDS_Shape()
+    arguments.Append(a)
+    arguments.Append(b)
+    pave = BOPAlgo_PaveFiller()
+    pave.SetArguments(arguments)
+    pave.Perform()
+    return None if pave.HasErrors() else pave
 
 
 def _box(shape, optimal: bool = False) -> tuple:
@@ -265,6 +283,7 @@ def _box(shape, optimal: bool = False) -> tuple:
     return (lo.X(), lo.Y(), lo.Z(), hi.X(), hi.Y(), hi.Z())
 
 
+@timed("guard.within")
 def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
     """`feature-failed` when the result `after` reaches past the bounds of
     the body `before` (a cut can only remove) or, for a fuse, of the body
@@ -287,19 +306,23 @@ def _require_within(before, tool, after, feature: Hashable, what: str) -> None:
         raise KernelOpError(feature, f"boolean {what} failed: the result reaches {beyond:.3g}mm outside {where}")
 
 
-def _require_sound(before, tool, after, feature: Hashable, what: str) -> None:
+@timed("guard.sound")
+def _require_sound(before, tool, after, feature: Hashable, what: str, pave=None) -> None:
     """`feature-failed` when the boolean `what` ("fuse" or "cut") of `tool`
     into `before` did not do it to `after` (a result reaching outside them,
     a fuse that lost part of the tool, a cut that left material inside
     it); then `no-effect` when it added or removed nothing (above). `tool`
-    must not overlap itself (a compound of apart solids)."""
+    must not overlap itself (a compound of apart solids). `pave` is the
+    boolean's own intersection of `before` and `tool` (`_intersected`), which
+    the material boolean reuses; the defect boolean, which checks the
+    boolean's result, always intersects afresh."""
     _require_within(before, tool, after, feature, what)
     tool_volume = _guard_volume(tool)
     if what == "fuse":
-        material = _cut_volume(tool, before, feature, what)
+        material = _cut_volume(tool, before, feature, what, pave)
         defect = _cut_volume(tool, after, feature, what)
     else:
-        material = _common_volume(before, tool, feature, what)
+        material = _common_volume(before, tool, feature, what, pave)
         defect = _common_volume(after, tool, feature, what)
     effect_noise = _noise(tool_volume)
     noise = _noise(material) if material > effect_noise else effect_noise
@@ -1020,11 +1043,13 @@ def _require_through(result: TaggedShape, pockets, feature: Hashable, head: str)
 
 def cut(target: TaggedShape, tool: TaggedShape, feature: Hashable) -> TaggedShape:
     with _kernel_errors(feature, "boolean cut failed"):
-        op = BRepAlgoAPI_Cut(target.shape, tool.shape)
+        pave = _intersected(target.shape, tool.shape)
+        op = (BRepAlgoAPI_Cut(target.shape, tool.shape) if pave is None
+              else BRepAlgoAPI_Cut(target.shape, tool.shape, pave))
         shape = _shape_or_raise(op, feature, "boolean cut failed", build=False, kind="cut")
         with _explained("cut had no effect", ("no-effect",), explain.explain_no_effect,
                         target.shape, tool.shape, "cut"):
-            _require_sound(target.shape, tool.shape, shape, feature, "cut")
+            _require_sound(target.shape, tool.shape, shape, feature, "cut", pave)
         table = propagate(target.table.union(tool.table), op, shape, feature)
         return TaggedShape(shape, table, {**target.frames, **tool.frames})
 
@@ -1038,8 +1063,11 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
     the cost stays linear in their number."""
     tools = b if isinstance(b, list) else [b]
     with _kernel_errors(feature, "boolean fuse failed"):
+        pave = None
         if len(tools) == 1:
-            op = BRepAlgoAPI_Fuse(a.shape, tools[0].shape)
+            pave = _intersected(a.shape, tools[0].shape)
+            op = (BRepAlgoAPI_Fuse(a.shape, tools[0].shape) if pave is None
+                  else BRepAlgoAPI_Fuse(a.shape, tools[0].shape, pave))
         else:
             arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
             arguments.Append(a.shape)
@@ -1071,7 +1099,7 @@ def fuse(a: TaggedShape, b: "TaggedShape | list[TaggedShape]", feature: Hashable
         def require_sound(result):
             with _explained("fuse had no effect", ("no-effect",), explain.explain_no_effect, a.shape, tool_shape,
                             "fuse"):
-                _require_sound(a.shape, apart, result, feature, "fuse")
+                _require_sound(a.shape, apart, result, feature, "fuse", pave)
 
         # The shape returned is the one guarded: a merge that changed the solid is refused
         # like an invalid one, keeping the un-merged union (M2 decision, 2026-09-30).

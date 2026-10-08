@@ -54,6 +54,7 @@ the shapes' own, ties in the z-buffer go to the lower triangle, and the PNG
 carries no timestamp. The build's own shapes are never meshed: a copy is,
 so no triangulation is left on them to change later bounding boxes."""
 from dataclasses import dataclass, field
+from functools import lru_cache
 from io import BytesIO
 
 import numpy as np
@@ -86,6 +87,7 @@ from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import _shape_or_raise
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
+from aicad.timing import timed
 
 # --- look ---------------------------------------------------------------------------------------
 
@@ -210,11 +212,9 @@ def _unit(v) -> np.ndarray:
 
 def _bodies(built: Built) -> list[tuple[Built, object]]:
     """`(node, TaggedShape)` for every body in the subtree, own body first,
-    then each child's, in tree order (as `Built.solids()`), a `Tool` child
-    left out."""
-    own = [(built, built.body)] if built.body is not None else []
-    # a Tool only cuts: render and export leave it out (spec M2d §1)
-    return own + [pair for child in built.children.values() if child.part.kind != "tool" for pair in _bodies(child)]
+    then each child's, in tree order (`Built.bodies()`: a `Tool` only cuts,
+    so render and export leave it out, spec M2d §1)."""
+    return built.bodies()
 
 
 def _find(built: Built, part) -> Built | None:
@@ -305,6 +305,7 @@ def _label(body, face) -> str | None:
     return face_label(body.table.faces.get(FaceKey(face), ()))
 
 
+@timed("render.triangles")
 def _triangles(face):
     """`(vertices (n, 3), triangles (m, 3))` of a meshed face, triangles wound
     so their normal points out of the solid."""
@@ -323,6 +324,7 @@ def _triangles(face):
     return np.array(nodes, dtype=float), idx
 
 
+@timed("render.edges")
 def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
     """Polyline segments `(k, 2, 3)` of every edge of `shape` that bounds two
     faces (seams, which border one face twice, and degenerate edges are left out)."""
@@ -349,6 +351,7 @@ def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
     return out
 
 
+@timed("render.scene")
 def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
     shapes = [body.shape for _, body in bodies]
     box = _union_bounds(shapes)
@@ -425,6 +428,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
 # --- highlight ----------------------------------------------------------------------------------
 
 
+@timed("render.face-maps")
 def _face_maps(bodies) -> list[ShapeMap]:
     maps = []
     for _, body in bodies:
@@ -581,6 +585,7 @@ def _expand(counts: np.ndarray):
     return owner, np.arange(total) - starts[owner]
 
 
+@timed("render.rasterise")
 def _rasterise(px, py, pz, tris, w: int, h: int):
     """Z-buffer: `(depth, triangle)` per pixel (inf / -1 where empty). Each
     triangle covers the pixels whose centres lie in it; ties go to the lower
@@ -639,6 +644,7 @@ def _neighbour_max(buf: np.ndarray) -> np.ndarray:
     return np.max([padded[i:i + h, j:j + w] for i in range(3) for j in range(3)], axis=0)
 
 
+@timed("render.draw")
 def _draw_view(scene: _Scene, name: str, size, font, panel: int = 0, debug: bool = False,
                fit_box=None) -> RenderedView:
     """One view. `panel` px on the right are kept free for the legend.
@@ -843,14 +849,57 @@ def _draw_markers(draw, markers, font) -> None:
         draw.text((m.x + 0.5, m.y + 0.5), str(m.number), fill=EDGE, font=font, anchor="mm")
 
 
-def _wrap(draw, text: str, width: float, font) -> list[str]:
+class _Widths:
+    """`ImageDraw.textlength` of a string in `font`, from cached character
+    advances and pair kernings: the bundled font is laid out one glyph after
+    another (Pillow's basic layout), so a string's length is the sum of its
+    characters' plus each adjacent pair's kerning, exactly. Measuring every
+    prefix of a legend line through FreeType instead cost 29s on a labelled
+    gearbox render."""
+
+    def __init__(self, font):
+        self._draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+        self.font, self._advance, self._kerning = font, {}, {}
+
+    def _measured(self, text: str) -> float:
+        return self._draw.textlength(text, font=self.font)
+
+    def advance(self, ch: str) -> float:
+        if ch not in self._advance:
+            self._advance[ch] = self._measured(ch)
+        return self._advance[ch]
+
+    def step(self, before: str, ch: str) -> float:
+        """What `ch` adds after `before` (its advance and their kerning)."""
+        if not before:
+            return self.advance(ch)
+        pair = before[-1] + ch
+        if pair not in self._kerning:
+            self._kerning[pair] = self._measured(pair) - self.advance(before[-1]) - self.advance(ch)
+        return self.advance(ch) + self._kerning[pair]
+
+    def length(self, text: str) -> float:
+        return sum(self.step(text[:i], ch) for i, ch in enumerate(text))
+
+
+@lru_cache(maxsize=4)
+def _widths(font) -> _Widths:
+    return _Widths(font)
+
+
+def _wrap(text: str, width: float, font) -> list[str]:
     """`text` broken into lines no wider than `width` (continuations indented)."""
-    lines, line = [], ""
+    widths = _widths(font)
+    lines, line, length = [], "", 0.0
     for ch in text:
-        if line and draw.textlength(line + ch, font=font) > width:
+        added = length + widths.step(line, ch)
+        if line and added > width:
             lines.append(line)
             line = "    "
+            length = widths.length(line)
+            added = length + widths.step(line, ch)
         line += ch
+        length = added
     return lines + [line]
 
 
@@ -859,7 +908,7 @@ def _draw_legend(draw, legend, box, font) -> None:
         return
     x0, y0, x1, y1 = box
     step = FONT_SIZE + 4
-    rows = [row for line in legend for row in _wrap(draw, line, x1 - x0 - 16, font)]
+    rows = [row for line in legend for row in _wrap(line, x1 - x0 - 16, font)]
     fit = max(1, (y1 - y0 - 16) // step)
     if len(rows) > fit:
         rows = rows[:fit - 1] + [f"\u2026 {len(rows) - fit + 1} more lines"]
@@ -875,9 +924,9 @@ def _legend_width(scene: _Scene, w: int, font) -> int:
     texts = [f.label for f in scene.faces if f.label] + [f"{name}  {TRIAD_KEY}" for name, _ in scene.frames]
     if not texts:
         return 0
-    probe = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    widths = _widths(font)
     longest = max(
-        max(probe.textlength(f"{len(texts)}  {t}", font=font), probe.textlength(f"\u2013 {t} {NOT_VISIBLE}", font=font))
+        max(widths.length(f"{len(texts)}  {t}"), widths.length(f"\u2013 {t} {NOT_VISIBLE}"))
         for t in texts
     )
     return int(min(0.4 * w, longest + 20))
@@ -939,6 +988,7 @@ def _draw_triad(draw, right, up, h: int, font) -> None:
 # --- entry point --------------------------------------------------------------------------------
 
 
+@timed("render")
 def render(
     result,
     *,

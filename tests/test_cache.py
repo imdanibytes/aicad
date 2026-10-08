@@ -304,11 +304,13 @@ def test_key_sources_are_the_transitive_project_files(project):
     ]
 
 
-def test_a_disk_cache_writes_one_entry_per_part(project, tmp_path):
+def test_a_disk_cache_writes_one_entry_per_part_and_one_for_the_verdicts(project, tmp_path):
     directory = tmp_path / "cache"
     _build(project, BuildCache(directory))
     entries = sorted(p.name for p in directory.iterdir())
-    assert len(entries) == 3 and all(e.endswith(".aicb") for e in entries)
+    assert len(entries) == 4 and all(e.endswith(".aicb") for e in entries)
+    verdicts = [p for p in directory.iterdir() if p.read_bytes().startswith(b'{"format":')]
+    assert len(verdicts) == 1  # `aicad.verdicts`: the build's lints and checks, as JSON
     assert not [p for p in directory.iterdir() if not p.name.endswith(".aicb")]  # no temp files left
     assert BuildCache.for_root(project).dir == project / ".aicad" / "cache"
 
@@ -590,6 +592,22 @@ def test_the_aicad_package_source_is_keyed(monkeypatch):
         monkeypatch.undo()
         cache_module._versions.cache_clear()
     assert part_key(Cap(), Profile()) == before
+
+
+def test_the_package_digest_skips_caches_and_dotfiles_inside_it(tmp_path):
+    """A skill example built in place writes `.aicad/cache/` inside the
+    package: keyed, each entry would change every part key in every project."""
+    from aicad.cache import _package_sources
+
+    (tmp_path / "skills" / "x" / "example" / ".aicad" / "cache").mkdir(parents=True)
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "part.py").write_text("x = 1\n")
+    (tmp_path / "skills" / "x" / "SKILL.md").write_text("# x\n")
+    before = _package_sources(tmp_path)
+    (tmp_path / "skills" / "x" / "example" / ".aicad" / "cache" / "k.aicb").write_bytes(b"entry")
+    (tmp_path / ".DS_Store").write_bytes(b"finder")
+    (tmp_path / "__pycache__" / "part.cpython-314.pyc").write_bytes(b"pyc")
+    assert _package_sources(tmp_path) == before == [("part.py", b"x = 1\n"), ("skills/x/SKILL.md", b"# x\n")]
 
 
 A5 = """

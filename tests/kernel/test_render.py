@@ -212,6 +212,37 @@ def test_label_markers_do_not_overlap(bracket):
                 assert (x0 - x1) ** 2 + (y0 - y1) ** 2 >= 14 ** 2
 
 
+def test_legend_widths_are_pillows_own():
+    """The legend is wrapped from cached character advances and pair
+    kernings (`_Widths`); each string, and so each prefix the old per-prefix
+    wrap measured, reads exactly what Pillow's `textlength` does."""
+    from PIL import ImageDraw, ImageFont
+
+    from aicad.kernel.render import FONT_SIZE, _widths, _wrap
+
+    font = ImageFont.load_default(size=FONT_SIZE)
+    draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    texts = ["\u2013 gearbox.ring.teeth.flank[12] (+3) (not visible in this view)", "AVATAR To Wo yy fi ffl",
+             "12  bracket.mount[1].wall (+1)", "    continued: x=12.5mm, y=-3mm", "Tj LT Ty P. W, \u2026 more"]
+    widths = _widths(font)
+    for text in texts:
+        for i in range(1, len(text) + 1):
+            assert widths.length(text[:i]) == draw.textlength(text[:i], font=font), text[:i]
+
+    def wrapped(text, width):  # the per-prefix wrap it replaces
+        lines, line = [], ""
+        for ch in text:
+            if line and draw.textlength(line + ch, font=font) > width:
+                lines.append(line)
+                line = "    "
+            line += ch
+        return lines + [line]
+
+    for text in texts:
+        for width in (5, 40, 90, 200, 1000):
+            assert _wrap(text, width, font) == wrapped(text, width)
+
+
 def test_no_labels_means_no_legend(bracket):
     (view,) = render(bracket, views=("iso",))
     assert view.markers == () and view.legend == ()

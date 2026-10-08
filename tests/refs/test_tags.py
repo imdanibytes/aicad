@@ -245,3 +245,26 @@ def test_a_table_resolves_a_source_query_to_every_piece():
     assert sorted(table.faces_with(Tag("s", "below", source=Tag("f", "side")))) == ["a", "b"]
     assert table.is_known(Tag("s", "above", source=Tag("f", "side")))
     assert not table.is_known(Tag("s", "above", source=Tag("f", "end")))
+
+
+def test_indexed_lookups_read_as_a_scan_of_every_face():
+    """`faces_with`, `count` and `is_known` read an index by (feature, role)
+    and key (`TagTable._index`): the same faces, in table order, as testing
+    every face with `_carries`, for concrete and query tags alike."""
+    import itertools
+
+    from aicad.refs.tags import _carries, _is_query
+
+    features, roles, keys, indices = ("f", "g"), ("side", "top"), (None, 0, 1, "a"), (None, 0, 2)
+    every = [Tag(f, r, key=k, index=i) for f, r, k, i in itertools.product(features, roles, keys, indices)]
+    every += [Tag("s", "below", Tag("f", "side")), Tag("s", "below", Tag("f", "side", key=1, index=0))]
+    faces = {n: frozenset(every[j] for j in range(len(every)) if (n * 7 + j * 3) % 5 == 0) for n in range(40)}
+    faces[40] = frozenset()
+    table = TagTable(faces, {every[3]: "x", Tag("g", "top", key=9, index=0): "y"})
+    for tag in every + [Tag("g", "top", key=9, index=0), Tag("h", "side")]:
+        scan = [face for face, tags in faces.items() if _carries(tags, tag)]
+        assert table.faces_with(tag) == scan, tag
+        assert table.count(tag) == len(scan)
+        known = (tag in table.last_change or bool(scan)
+                 or (_is_query(tag) and any(tag.matches(t) for t in table.last_change)))
+        assert table.is_known(tag) == known, tag

@@ -39,6 +39,7 @@ All lengths are in mm, all reported points in world coordinates."""
 import math
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from OCP.BRep import BRep_Builder, BRep_Tool
@@ -58,6 +59,7 @@ from OCP.TopoDS import TopoDS_Compound
 from aicad.checks import (FAIL, PASS, Check, CheckResult, Declaration, Fits, Gap, HoleCheck, MaxOverhang,
                           MinWall, NoInterference, PartDistance, RigidSweep, ScrewFits)
 from aicad.core.graph import EncapsulationError, ModelError, Ref
+from aicad.timing import span, timed
 from aicad.core.part import Assembly, Part, PartPattern, Port, _stage
 from aicad.core.units import Bound, Quantity, mm
 from aicad.errors import AicadError, _text
@@ -85,11 +87,16 @@ def aicad_errors_only(err: Exception) -> tuple[str, str | None, str | None] | No
 
 
 def run_checks(built: Built, profile: Profile, on_error: OnError = aicad_errors_only) -> list[CheckResult]:
-    """Every part's `checks()`, parent before children, in tree order."""
+    """Every part's `checks()`, parent before children, in tree order. The
+    checks of one run share their measured units (`_unit`)."""
     results: list[CheckResult] = []
-    for node in _walk(built):
-        _stage("checks", node.part)
-        results += _run_part(node, profile, on_error)
+    token = _UNITS.set({})
+    try:
+        for node in _walk(built):
+            _stage("checks", node.part)
+            results += _run_part(node, profile, on_error)
+    finally:
+        _UNITS.reset(token)
     return results
 
 
@@ -150,7 +157,8 @@ def _run_part(node: Built, profile: Profile, on_error: OnError) -> list[CheckRes
 def _run_declared(node: Built, decl: Declaration, profile: Profile, on_error: OnError,
                   narrow: list | None = None) -> CheckResult:
     try:
-        return _run_one(node, decl, profile, narrow or [])
+        with span(f"check.{type(decl).__name__}"):
+            return _run_one(node, decl, profile, narrow or [])
     except (Exception, SystemExit) as err:
         message, source, code = _handled(on_error, err, node.part.path)
         return CheckResult(decl.label, node.part.path, FAIL, message, source=source or decl.source, code=code)
@@ -376,6 +384,7 @@ def _common(a, b) -> tuple[float, tuple | None]:
     return v, (c.X(), c.Y(), c.Z())
 
 
+@timed("check.distance")
 def _solutions(a, b) -> tuple[float, list[tuple[tuple, tuple]]]:
     """`(distance, [(point on a, point on b), ...])` for every closest pair.
     OCCT sometimes reports an on-edge solution's point as the origin; pairs
@@ -485,15 +494,19 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
     ua, ub = _units(a), _units(b)
     pairs = _pairs(a, b)
     shapes = {id(u): _shape(u) for u in ua + ub}
+    boxes = {key: _loose_box(shape) for key, shape in shapes.items()}
     total, clashes, where, closest = 0.0, [], None, None
     for x, y in pairs:
         sx, sy = shapes[id(x)], shapes[id(y)]
-        overlap, centre = _common(sx, sy)
+        bx, by = boxes[id(x)], boxes[id(y)]
+        # boxes that hold the shapes and do not meet: no overlap, no boolean (the slat bed's 173 checks)
+        overlap, centre = (0.0, None) if bx.IsOut(by) else _common(sx, sy)
         if overlap > _EPS:
             total += overlap
             clashes.append(f"{x.part.path} and {y.part.path} overlap by {_volume(overlap)}")
             where = where or centre
-        elif not clashes:
+        elif not clashes and (closest is None or bx.Distance(by) < closest[0]):
+            # a pair whose boxes are no nearer than the closest gap yet cannot be strictly closer
             gap = _closest(sx, sy)
             closest = gap if closest is None or gap[0] < closest[0] else closest
     measured = _volume(total)
@@ -514,6 +527,14 @@ def _no_interference(node: Built, decl: NoInterference, a: Built, b: Built) -> C
         return _result(node, decl, FAIL, message, measured, expected, location=where)
     return _result(node, decl, PASS, f"{a.part.path} and {b.part.path} do not overlap", measured, expected,
                    location=closest[1] if closest is not None else None)
+
+
+def _loose_box(shape) -> Bnd_Box:
+    """`shape`'s bounds from its geometry (never a mesh, which can lie inside
+    a curved face) and tolerances: they hold the shape."""
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    return box
 
 
 def _compound(shapes) -> TopoDS_Compound:
@@ -648,17 +669,37 @@ class _Unit:
         self.solids = solids_of(self.shape)
         self.points = [BRep_Tool.Pnt_s(vertices_of(solid)[0]) for solid in self.solids]
         self.origin = gp_Pnt(*built.to_world((0.0, 0.0, 0.0)))
+        self._classifiers = None  # one per solid as placed, loaded on first use (`holds`)
+
+    def holds(self, points, trsf: gp_Trsf | None = None) -> bool:
+        """Whether any of `points` (world) lies inside one of the unit's
+        solids moved by `trsf` (None: as placed), not on it: each point is
+        moved back by `trsf`'s inverse and classified against the solids as
+        placed, whose classifiers are loaded once."""
+        if self._classifiers is None:
+            self._classifiers = []
+            for solid in self.solids:
+                classifier = BRepClass3d_SolidClassifier()
+                classifier.Load(solid)
+                self._classifiers.append(classifier)
+        back = None if trsf is None else trsf.Inverted()
+        for p in points:
+            q = p if back is None else p.Transformed(back)
+            for classifier in self._classifiers:
+                classifier.Perform(q, _EPS)
+                if classifier.State() == TopAbs_IN:
+                    return True
+        return False
 
     def at(self, trsf: gp_Trsf | None):
-        """`(shape, [(face, box)], solids, points, origin)` moved by `trsf`
-        (None: as placed); a box moved is the box of the moved box, so it
-        still holds its face."""
+        """`(shape, [(face, box)], points, origin)` moved by `trsf` (None:
+        as placed); a box moved is the box of the moved box, so it still
+        holds its face."""
         if trsf is None:
-            return self.shape, self.faces, self.solids, self.points, self.origin
+            return self.shape, self.faces, self.points, self.origin
         loc = TopLoc_Location(trsf)
         return (self.shape.Moved(loc), [(f.Moved(loc), b.Transformed(trsf)) for f, b in self.faces],
-                [solid.Moved(loc) for solid in self.solids], [p.Transformed(trsf) for p in self.points],
-                self.origin.Transformed(trsf))
+                [p.Transformed(trsf) for p in self.points], self.origin.Transformed(trsf))
 
     def distance(self, other: "_Unit", mine: gp_Trsf | None = None, theirs: gp_Trsf | None = None):
         """`_solutions` of the two units, each moved (None: as placed),
@@ -670,8 +711,8 @@ class _Unit:
         inside the other (no faces touching, whatever their distance;
         `BRepExtrema_DistShapeShape` reads the gap between their faces) is
         0."""
-        sx, fx, solids_x, points_x, _ = self.at(mine)
-        sy, fy, solids_y, points_y, _ = other.at(theirs)
+        sx, fx, points_x, _ = self.at(mine)
+        sy, fy, points_y, _ = other.at(theirs)
         around_x = _union(fx)
         near_y = [(f, b) for f, b in fy if b.Distance(around_x) <= _NEAR]
         around_y = _union(near_y)
@@ -682,7 +723,7 @@ class _Unit:
             if found[0] > _NEAR:
                 found = None
         value, pairs = found if found is not None else _solutions(sx, sy)
-        if value > _EPS and (_inside(points_x, solids_y) or _inside(points_y, solids_x)):
+        if value > _EPS and (other.holds(points_x, theirs) or self.holds(points_y, mine)):
             value = 0.0
         return value, pairs
 
@@ -694,6 +735,7 @@ class _Unit:
 _PIECES = 16  # `_divided`: the largest face is cut into about this many pieces
 
 
+@timed("check.divide-faces")
 def _divided(shape):
     """`shape` with its larger faces cut into pieces of at most 1/`_PIECES`
     of its largest face's area (`ShapeUpgrade_ShapeDivideArea`: the same
@@ -727,16 +769,19 @@ def _union(boxed) -> Bnd_Box:
     return out
 
 
-def _inside(points, solids) -> bool:
-    """Whether any of `points` lies inside one of `solids` (not on it)."""
-    return any(BRepClass3d_SolidClassifier(solid, p, _EPS).State() == TopAbs_IN for p in points for solid in solids)
+# `run_checks`' units: `id(built) -> (built, _Unit)`, the Built kept so its id is never reused while cached
+_UNITS: ContextVar[dict | None] = ContextVar("aicad_measure_units", default=None)
 
 
 def _unit(units: dict, built: Built) -> _Unit:
-    """`built`'s `_Unit`, made once per check."""
-    if id(built) not in units:
-        units[id(built)] = _Unit(built)
-    return units[id(built)]
+    """`built`'s `_Unit`, made once per `run_checks` run (each placed body's
+    faces divided once, however many checks measure it), else once per
+    check (`units`)."""
+    shared = _UNITS.get()
+    store = shared if shared is not None else units
+    if id(built) not in store:
+        store[id(built)] = (built, _Unit(built))
+    return store[id(built)][1]
 
 
 def _part_distance(node: Built, decl: PartDistance, a: Built, b: Built) -> CheckResult:

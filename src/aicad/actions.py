@@ -49,6 +49,7 @@ from typing import Callable, NamedTuple
 from aicad.client import WorkerError
 from aicad.diagnostics import ERROR, INTERNAL, SCHEMA, format_result
 from aicad.errors import AicadError, _plain
+from aicad.timing import span
 
 # --- the parameter schema ---------------------------------------------------------------------------
 
@@ -136,7 +137,8 @@ class Action(NamedTuple):
 def run(action: Action, *args) -> dict | None:
     """`action.fn(*args)`, normalised (see the module docstring)."""
     try:
-        out = action.fn(*args)
+        with span(f"action.{action.fn.__name__.lstrip('_')}"):
+            out = action.fn(*args)
     except AicadError as err:
         if err.code in INTERNAL:  # an aicad bug, not the user's mistake
             raise

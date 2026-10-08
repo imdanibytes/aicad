@@ -36,6 +36,7 @@ build that hangs, costs one worker process and never the caller:
 
 This module is pure Python: it never imports OCP or the kernel, so the
 process using it (the MCP server) never loads OpenCascade itself."""
+import io
 import json
 import os
 import queue
@@ -439,9 +440,13 @@ def kill_tree(proc: subprocess.Popen) -> None:
 
 
 def _read_lines(stream, lines: queue.Queue) -> None:
-    """Reader thread: each stdout line (decoded) onto `lines`, then None at EOF."""
+    """Reader thread: each stdout line (decoded) onto `lines`, then None at EOF.
+    Read through a buffer: the pipe is opened unbuffered (`bufsize=0`), and a
+    raw pipe's lines are read a byte per system call (0.5s for a 1MB reply);
+    a buffered read still returns whatever the pipe holds, so a progress line
+    arrives as soon as it is written."""
     try:
-        for raw in stream:
+        for raw in io.BufferedReader(stream, 1 << 16) if isinstance(stream, io.RawIOBase) else stream:
             lines.put(raw.decode("utf-8", errors="replace"))
     except (OSError, ValueError):
         pass

@@ -57,7 +57,7 @@ from xml.sax.saxutils import quoteattr
 from OCP.APIHeaderSection import APIHeaderSection_MakeHeader
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Builder
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_Transform
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -70,14 +70,15 @@ from OCP.STEPControl import STEPControl_AsIs, STEPControl_Controller, STEPContro
 from OCP.StepBasic import StepBasic_Product
 from OCP.StlAPI import StlAPI_Writer
 from OCP.TCollection import TCollection_HAsciiString
+from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound
 
 from aicad.diagnostics import ERROR, INTERNAL, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.faces import faces_of, solids_of, volume_props
 from aicad.kernel.query import part_node
-from aicad.kernel.render import _bodies, _triangles
 from aicad.profile import Profile, find_root
+from aicad.timing import timed
 
 FORMATS = ("stl", "3mf", "step")
 BAD_ARGS_CODE = "bad-export-args"
@@ -126,6 +127,7 @@ def mesh_tolerance(profile: Profile) -> tuple[float, float]:
     return profile.layer_height.value / 4, ANGULAR_DEFLECTION
 
 
+@timed("export")
 def export(result, fmt: str, *, part=None, out_dir=None, profile: Profile | None = None, each: bool = False) -> dict:
     """Write `result`'s solids (a `BuildResult`) as `fmt`; see the module
     docstring. `profile` sets the mesh tolerance (default: the build's).
@@ -192,7 +194,7 @@ def _write_format(name: str, bodies, profile: Profile, path_name: str) -> tuple[
 
 def _export(result, fmt, part, out_dir, profile) -> dict:
     name, node, profile, out_dir = _prepared(result, fmt, part, out_dir, profile)
-    bodies = _bodies(node)
+    bodies = node.bodies()
     if not bodies:
         raise AicadError(f"{node.part.path}: nothing to export: no part in it has a body", code="needs-body")
     path = out_dir / f"{node.part.path}.{name}"
@@ -376,6 +378,7 @@ def _compound(shapes) -> TopoDS_Compound:
     return out
 
 
+@timed("export.mesh")
 def _meshed_copy(shape, profile: Profile):
     copy = BRepBuilderAPI_Copy(shape).Shape()
     linear, angular = mesh_tolerance(profile)
@@ -386,8 +389,21 @@ def _meshed_copy(shape, profile: Profile):
 
 
 def _face_triangles(shape):
-    """`(vertices, triangles)` of each meshed face of `shape`, outward wound."""
+    """`(vertices, triangles)` of each meshed face of `shape`, outward wound.
+    The renderer (numpy, Pillow) is imported only here: an STL or STEP export
+    never loads it."""
+    from aicad.kernel.render import _triangles
+
     return [t for t in (_triangles(f) for f in faces_of(shape)) if t is not None]
+
+
+def _triangle_count(shape) -> int:
+    """How many triangles the faces of the meshed `shape` hold."""
+    count = 0
+    for face in faces_of(shape):
+        mesh = BRep_Tool.Triangulation_s(face, TopLoc_Location())
+        count += 0 if mesh is None else mesh.NbTriangles()
+    return count
 
 
 # --- formats ------------------------------------------------------------------------------------------
@@ -400,9 +416,10 @@ def _scratch(suffix: str):
     return name
 
 
+@timed("export.stl")
 def _stl(bodies, profile: Profile) -> tuple[bytes, int]:
     shape = _meshed_copy(_compound(body.shape for _, body in bodies), profile)
-    triangles = sum(len(t) for _, t in _face_triangles(shape))
+    triangles = _triangle_count(shape)
     writer = StlAPI_Writer()
     writer.ASCIIMode = False
     name = _scratch(".stl")
@@ -419,6 +436,7 @@ def _number(v: float) -> str:
     return "0" if text in ("-0", "") else text
 
 
+@timed("export.3mf")
 def _3mf(bodies, profile: Profile) -> tuple[bytes, int]:
     objects, items, total = [], [], 0
     for node, body in bodies:
@@ -486,6 +504,7 @@ def _step_settings():
             Interface_Static.SetCVal_s(key, value)
 
 
+@timed("export.step")
 def _step(bodies, name: str) -> bytes:
     with _quiet(), _step_settings():
         writer = STEPControl_Writer()

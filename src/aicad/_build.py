@@ -45,6 +45,7 @@ from aicad.diagnostics import (ALLOWABLE, ERROR, INFO, SCHEMA, WARNING, Diagnost
                                sort_diagnostics)
 from aicad.errors import _PACKAGE, AicadError
 from aicad import skills as _skills
+from aicad import verdicts
 from aicad.guides import matching, pointers
 from aicad.kernel.boolean import meeting_records, removed_volumes
 from aicad.kernel.evaluate import Built, evaluate
@@ -53,6 +54,7 @@ from aicad.kernel.measure import run_checks
 from aicad.kernel.cards import run_follows
 from aicad.process import check_parts, process_of
 from aicad.profile import Profile, using
+from aicad.timing import span, timed
 from aicad.tree import evaluated_placements, part_tree
 
 USER_CODE_ERROR = "user-code-error"
@@ -101,6 +103,7 @@ class BuildResult:
             c.passed for c in self.checks
         )
 
+    @timed("build.to_dict")
     def to_dict(self) -> dict:
         """JSON-ready (spec §4.3): `{"schema": 1, "ok", "diagnostics",
         "checks", "cache", "tree", "profile", "guides", "skills", "cards"}`.
@@ -229,11 +232,13 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         overrides._overwritten.clear()
     try:
         _check_unplaced_root(part)
-        _record_tree(part)
+        with span("build.record"):
+            _record_tree(part)
         if overrides is not None:
             overrides.check_unused(part)
         check_parts(part, profile)  # unknown-process, unknown-material: before any geometry
-        built = evaluate(part, cache, stats=stats)
+        with span("build.evaluate"):
+            built = evaluate(part, cache, stats=stats)
         uncacheable = _uncacheable(stats)
     except (Exception, SystemExit) as err:  # SystemExit: user code calling sys.exit(); Ctrl-C still propagates
         diagnostic = _diagnostic(err, part, debug)
@@ -244,33 +249,85 @@ def _build(part: Part, profile: Profile, overrides=None, cache=None, debug: bool
         return _with_guides(BuildResult(None, [diagnostic, *_deprecations(part)], [], stats,
                                         tree=part_tree(part, profile), profile=profile), part)
 
-    # Lints and checks fail separately: an error in one keeps the other.
+    key = _verdict_key(cache, built, stats, profile, debug)
+    with span("build.verdicts"):
+        stored = _stored_verdicts(cache, key)
+    if stored is not None:
+        diagnostics, checks, linted = stored
+    else:
+        diagnostics, checks, linted = _verdicts(part, built, profile, debug)
+        _store_verdicts(cache, key, part, diagnostics, checks, linted)
+    # a port a `gap` check measures from is used, as a jointed one is
+    gapped = {str(port) for c in checks for port in c.ports}
+    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
+    diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
+    with span("build.tree"):
+        tree = part_tree(part, profile, evaluated_placements(built), removed_volumes(built), meeting_records(built),
+                         _load_angles(built))
+    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
+                                    tree=tree, profile=profile), part)
+
+
+def _verdicts(part: Part, built: Built, profile: Profile, debug: bool) -> tuple[list, list, bool]:
+    """`(diagnostics, checks, linted)`: the lints, checks and card rules of
+    `built`. Lints and checks fail separately: an error in one keeps the
+    other. `linted` is False when the lints raised."""
     diagnostics: list[Diagnostic] = []
     checks: list[CheckResult] = []
     linted = True
     try:
         _stage("lint", part)
-        diagnostics = lint(built, profile)
+        with span("build.lint"):
+            diagnostics = lint(built, profile)
     except Exception as err:
         linted = False
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     try:
-        checks = run_checks(built, profile, on_error=_check_error)
+        with span("build.checks"):
+            checks = run_checks(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
     try:  # the card rules (M2e): a fault here never loses the checks above
-        checks += run_follows(built, profile, on_error=_check_error)
+        with span("build.follows"):
+            checks += run_follows(built, profile, on_error=_check_error)
     except Exception as err:
         diagnostics.append(_diagnostic_or_raise(err, part, debug))
-    # a port a `gap` check measures from is used, as a jointed one is
-    gapped = {str(port) for c in checks for port in c.ports}
-    diagnostics = [d for d in diagnostics if not (d.code == "unused-port" and d.path in gapped)]
-    diagnostics += uncacheable + list(kept or ()) + _deprecations(part)
-    return _with_guides(BuildResult(built, _apply_allows(part, diagnostics, report_unused=linted), checks, stats,
-                                    tree=part_tree(part, profile, evaluated_placements(built),
-                                                   removed_volumes(built), meeting_records(built),
-                                                   _load_angles(built)),
-                                    profile=profile), part)
+    return diagnostics, checks, linted
+
+
+def _verdict_key(cache, built: Built, stats: dict | None, profile: Profile, debug: bool) -> str | None:
+    """The key `built`'s verdicts are cached under (`aicad.verdicts`), or
+    None (not cached) without a cache that keys them, when a part was
+    uncacheable, or when any node of the evaluated tree has no key: the
+    root's key covers its whole tree only when every part in it is keyed."""
+    make = getattr(cache, "verdict_key", None)
+    if make is None or (stats or {}).get("uncacheable") or not _all_keyed(built):
+        return None
+    return make(built.key, profile, debug)
+
+
+def _all_keyed(built: Built) -> bool:
+    return built.key is not None and all(_all_keyed(child) for child in built.children.values())
+
+
+def _stored_verdicts(cache, key: str | None):
+    if key is None:
+        return None
+    data = cache.get(key)
+    return None if data is None else verdicts.load(data)
+
+
+def _store_verdicts(cache, key: str | None, part: Part, diagnostics: list, checks: list, linted: bool) -> None:
+    """Store the verdicts under `key`, each diagnostic's flags as the
+    indices of the scoped allows that cover them (`aicad.verdicts`)."""
+    if key is None:
+        return
+    scoped = _scoped_allows(part)
+    covered = [[i for i, (_, a) in enumerate(scoped) if a.code == d.code and _covered(a.on, d.flags, d.code)]
+               if d.flags else [] for d in diagnostics]
+    data = verdicts.dump(diagnostics, checks, linted, covered)
+    if data is not None:
+        cache.put(key, data)
 
 
 def _load_angles(built) -> dict | None:
@@ -294,6 +351,11 @@ def _with_guides(result: BuildResult, part: Part) -> BuildResult:
     `result.cards`, the cards `part`'s tree follows, and, for a build that
     evaluated, the `card-available` hints, before the skills read the codes
     (M2e Task 4), the `gears-available` hint (G1 Task 7) and the `holes-available` hint (M6a Task 8)."""
+    with span("build.guides"):
+        return _guided(result, part)
+
+
+def _guided(result: BuildResult, part: Part) -> BuildResult:
     result.cards = card_entries(_followed(part))
     if result.built is not None:
         result.diagnostics += _card_hints(result.tree)
@@ -644,13 +706,24 @@ def _text_segments(file: str) -> list[tuple[str, int, str]]:
         return []
 
 
+@lru_cache(maxsize=4096)
+def _keyword_pattern(keyword: str) -> re.Pattern:
+    """`keyword` as a whole word or words, any case, any whitespace between them."""
+    return re.compile(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in keyword.split()) + r"(?!\w)", re.IGNORECASE)
+
+
 def _first_keyword(keywords: list[str], segments) -> tuple[str, int, str] | None:
     """`(file, line, the words as written)` of the first place any of
     `keywords` appears as a whole word (any case; a space in a keyword
     matches any run of whitespace), the longest keyword at a place; None
-    when none does."""
-    patterns = [re.compile(r"(?<!\w)" + r"\s+".join(re.escape(w) for w in k.split()) + r"(?!\w)", re.IGNORECASE)
-                for k in keywords if k.split()]
+    when none does. A keyword one of whose words appears nowhere in the
+    segments (case folded) cannot match, so no pattern is compiled or
+    searched for it: a build reads every card's keywords."""
+    folded = "\n".join(text for _, _, text in segments).casefold()
+    patterns = [_keyword_pattern(k) for k in keywords
+                if k.split() and all(w.casefold() in folded for w in k.split())]
+    if not patterns:
+        return None
     for file, line, text in segments:
         hits = [m for m in (p.search(text) for p in patterns) if m is not None]
         if hits:
@@ -720,6 +793,12 @@ def _allowing(part: Part, out: dict[str, Part]) -> dict[str, Part]:
     return out
 
 
+def _scoped_allows(root: Part, parts: dict[str, Part] | None = None) -> list[tuple[str, object]]:
+    """`(part path, scoped allow)` of every `allow(code, on=x)` in the tree, in tree order."""
+    parts = _allowing(root, {}) if parts is None else parts
+    return [(path, a) for path, part in parts.items() for a in part.scoped_allows]
+
+
 def _covered(on: object, flags: frozenset, code: str) -> bool:
     """Whether a scoped allow `on` covers a diagnostic of `code` flagging
     `flags`: every flag is `on` or inside it; or `on` is the port a port
@@ -761,7 +840,7 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
     if not parts:
         return diagnostics
     allowances = {path: part.allows for path, part in parts.items()}
-    scoped = [(path, a) for path, part in parts.items() for a in part.scoped_allows]
+    scoped = _scoped_allows(root, parts)
     used: set[tuple[str, str]] = set()
     used_scoped: set[int] = set()
 
@@ -769,8 +848,10 @@ def _apply_allows(root: Part, diagnostics: list[Diagnostic], *, report_unused: b
         if d.level == ERROR or d.code not in ALLOWABLE:
             return None
         if d.flags:
-            for _, a in scoped:
-                if a.code == d.code and _covered(a.on, d.flags, d.code):
+            for i, (_, a) in enumerate(scoped):
+                # cached verdicts (`aicad.verdicts`) carry which scoped allows covered their flags
+                if a.code == d.code and (i in d.flags if isinstance(d.flags, verdicts.Covered)
+                                         else _covered(a.on, d.flags, d.code)):
                     used_scoped.add(id(a))
                     return a.reason
         path = d.path

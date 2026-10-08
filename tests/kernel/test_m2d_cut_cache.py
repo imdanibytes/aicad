@@ -101,7 +101,8 @@ def test_the_cut_entry_is_format_9():
     assert serialize.FORMAT == 9
     cache = BuildCache(None)
     build(Corner(), cache=cache)
-    headers = [serialize._unpack(data)[0] for data in cache._memory.values()]
+    # the body entries (the build's verdicts are a JSON entry of their own, `aicad.verdicts`)
+    headers = [serialize._unpack(data)[0] for data in cache._memory.values() if not data.startswith(b'{"format":')]
     assert {h["format"] for h in headers} == {9}
     assert len(headers) == 4  # the assembly, the board, the block and the cut
     # the cut entry: the board's body with its cut_by tags
@@ -207,6 +208,8 @@ def test_an_old_format_cut_entry_is_a_miss():
     assert _cut(build(Corner(), cache=cache)) == "miss"
     cut_entries = []
     for key, data in list(cache._memory.items()):
+        if data.startswith(b'{"format":'):
+            continue  # the build's verdicts (`aicad.verdicts`), not a body
         header, brep = serialize._unpack(data)
         if any(t.get("r") == "cut_by" for _, tags in header["faces"] for t in tags):
             cut_entries.append(key)

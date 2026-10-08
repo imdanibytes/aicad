@@ -69,6 +69,11 @@ place after it was recorded (`Part.inputs_changed()`), or when an import that lo
 (its first name is a file or directory under the root or next to the
 importer) cannot be resolved.
 
+A build whose every part is keyed also stores its verdicts, its lint
+diagnostics and check results (`aicad.verdicts`), under
+`BuildCache.verdict_key`: the root's key with the whole profile, so a
+build that hits throughout is not linted and checked again.
+
 `BuildCache(dir)` holds entries in memory and, with a `dir`, on disk as
 `<dir>/<key>.aicb`, written atomically. The memory store is an LRU bounded
 by the total bytes of its entries (`max_memory_bytes`, default 256 MB), so
@@ -102,6 +107,7 @@ from aicad.kernel.tagged import LocalBody
 from aicad.process import process_of
 from aicad.profile import Profile
 from aicad.project import _file_data, _import_reads, _protected, _under, find_root
+from aicad.verdicts import FORMAT as _VERDICT_FORMAT
 
 SUFFIX = ".aicb"
 MAX_MEMORY_BYTES = 256 * 1024 * 1024
@@ -123,10 +129,14 @@ def _version(dist: str) -> str:
         return "unknown"
 
 
-def _package_sources() -> list[tuple[str, bytes]]:
-    """`(relative path, bytes)` of every file of the aicad package."""
-    base = Path(_PACKAGE)
-    files = [p for p in base.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+def _package_sources(base: str | os.PathLike = _PACKAGE) -> list[tuple[str, bytes]]:
+    """`(relative path, bytes)` of every file of the aicad package. Not
+    `__pycache__`, and nothing under a name starting with `.`: a skill
+    example built in place writes its `.aicad/cache` inside the package, and
+    keyed, each entry it wrote would change every key in every project."""
+    base = Path(base)
+    files = [p for p in base.rglob("*") if p.is_file()
+             and not any(part == "__pycache__" or part.startswith(".") for part in p.relative_to(base).parts)]
     return sorted((p.relative_to(base).as_posix(), p.read_bytes()) for p in files)
 
 
@@ -472,11 +482,11 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
     file = Path(module.__file__).resolve()
     root_text = getattr(module, "__aicad_root__", None)
     root = Path(root_text).resolve() if root_text else find_root(file)
-    try:
-        sources, data, import_reads = _Scan(root).sources(module)
-    except _Uncacheable:
+    scanned = _sources(root, file, module, memo)
+    if scanned is None:
         return None
-    data.update(dict(part.__dict__.get("_data_deps", ())))
+    sources, data, import_reads = scanned
+    data = {**data, **dict(part.__dict__.get("_data_deps", ()))}
     try:
         classes, params, external = _state(part, memo)
     except Unkeyable:
@@ -503,6 +513,20 @@ def key_material(part: Part, profile: Profile, memo: dict | None = None) -> dict
         "versions": _versions(),
         "children": children,
     }
+
+
+def _sources(root: Path, file: Path, module, memo: dict):
+    """`_Scan(root).sources(module)`, or None when it is uncacheable, once
+    per module in a build (`memo`): every part of a module shares its scan,
+    which reads, hashes and parses the module and each project file it
+    imports (the slat bed's 60 parts paid 0.9s for it, scan by scan)."""
+    slot = ("sources", str(root), str(file), id(module))
+    if slot not in memo:
+        try:
+            memo[slot] = (module, _Scan(root).sources(module))  # the module kept so its id is not reused
+        except _Uncacheable:
+            memo[slot] = (module, None)
+    return memo[slot][1]
 
 
 def part_key(part: Part, profile: Profile, memo: dict | None = None) -> str | None:
@@ -605,6 +629,15 @@ class BuildCache:
 
     def key(self, part: Part, profile: Profile, memo: dict | None = None) -> str | None:
         return part_key(part, profile, memo)
+
+    def verdict_key(self, root_key: str, profile: Profile, debug: bool) -> str:
+        """The key of a build's verdicts (`aicad.verdicts`): the root part's
+        key, which covers every part, cut and source in its tree, with the
+        whole profile (the lints read fields no part key holds: `min_wall`,
+        `max_overhang`, `build_volume`, ...), the versions and `debug` (an
+        error's `detail`)."""
+        material = ["verdicts", _VERDICT_FORMAT, root_key, _profile_dump(profile), _versions(), bool(debug)]
+        return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def unkeyable(self, part: Part, memo: dict | None = None) -> str | None:
         """Why `part` cannot be keyed, if its own state is not plain data."""

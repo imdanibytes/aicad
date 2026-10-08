@@ -1,0 +1,98 @@
+"""A build's cached verdicts: its lint diagnostics and check results.
+
+`aicad._build` stores them in the build cache under a key over the whole
+evaluated tree (`BuildCache.verdict_key`: the root part's key, which covers
+every part, cut, source file and the aicad source, plus the full profile and
+`debug`), so a build whose every part hits does not lint and check again:
+on a gearbox that is about 10s before every render, export or measure.
+
+An entry is JSON (never a pickle). A value that cannot be stored exactly
+(a check's `measured` that is not plain data, a `Quantity` or a `Bound`)
+leaves the build's verdicts unstored: they are computed every time, as
+before. A diagnostic's `flags` (what `allow(code, on=x)` matches: recorded
+ports and tags, compared by identity) is stored as which of the tree's
+scoped allows covered it (`_build._scoped_allows`, in tree order), the same
+on every build under one key; it loads as `Covered`.
+
+Pure Python: never imports OCP or the kernel."""
+import json
+
+from aicad.checks import CheckResult
+from aicad.core.units import Bound, Quantity
+from aicad.diagnostics import Diagnostic
+
+FORMAT = 1
+
+
+class Covered(frozenset):
+    """A loaded diagnostic's `flags`: the indices of the scoped allows
+    (`_build._scoped_allows`) its flags were covered by when it was stored."""
+
+
+class _Unstorable(Exception):
+    """A value with no exact JSON form: the verdicts are not stored."""
+
+
+def _value(v):
+    kind = type(v)
+    if v is None or kind in (bool, int, float, str):
+        return v
+    if kind in (tuple, list):
+        return {"t" if kind is tuple else "l": [_value(x) for x in v]}
+    if kind is Quantity:
+        return {"q": [_value(v.value), v.dim]}
+    if kind is Bound:
+        return {"b": [v.op, _value(v.value)]}
+    raise _Unstorable(kind.__name__)
+
+
+def _back(v):
+    if not isinstance(v, dict):
+        return v
+    (tag, body), = v.items()
+    if tag == "t":
+        return tuple(_back(x) for x in body)
+    if tag == "l":
+        return [_back(x) for x in body]
+    if tag == "q":
+        return Quantity(_back(body[0]), body[1])
+    return Bound(body[0], _back(body[1]))
+
+
+_DIAGNOSTIC = ("level", "code", "path", "message", "source", "measured", "expected", "location",
+               "suppressed_reason", "cause", "detail")
+_CHECK = ("name", "path", "status", "message", "measured", "expected", "source", "code", "location")
+
+
+def dump(diagnostics: list[Diagnostic], checks: list[CheckResult], linted: bool,
+         covered: list[list[int]]) -> bytes | None:
+    """The entry for these verdicts; `covered[i]` the indices of the scoped
+    allows covering `diagnostics[i]`'s flags. None when a value cannot be
+    stored exactly."""
+    try:
+        return json.dumps({
+            "format": FORMAT,
+            "linted": linted,
+            "diagnostics": [{**{f: _value(getattr(d, f)) for f in _DIAGNOSTIC}, "covered": c}
+                            for d, c in zip(diagnostics, covered, strict=True)],
+            "checks": [{**{f: _value(getattr(c, f)) for f in _CHECK}, "ports": [str(p) for p in c.ports]}
+                       for c in checks],
+        }, separators=(",", ":")).encode("utf-8")
+    except _Unstorable:
+        return None
+
+
+def load(data: bytes) -> tuple[list[Diagnostic], list[CheckResult], bool] | None:
+    """`(diagnostics, checks, linted)` of an entry; None for one that does
+    not read (another format, or corrupt)."""
+    try:
+        entry = json.loads(data)
+        if entry["format"] != FORMAT:
+            return None
+        diagnostics = [Diagnostic(**{f: _back(d[f]) for f in _DIAGNOSTIC}, flags=Covered(d["covered"]))
+                       for d in entry["diagnostics"]]
+        checks = [CheckResult(**{f: _back(c[f]) for f in _CHECK}, ports=tuple(c["ports"]))
+                  for c in entry["checks"]]
+        return diagnostics, checks, bool(entry["linted"])
+    except Exception:  # builtin-ok: an entry that does not read is a miss
+        return None

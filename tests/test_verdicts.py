@@ -1,0 +1,111 @@
+"""Cached verdicts (`aicad.verdicts`): a build whose whole tree hits the
+cache takes its lint diagnostics and check results from it, with the same
+reply as linting and checking again; a scoped `allow(code, on=x)` covers a
+cached diagnostic as it covered the fresh one; anything the key does not
+cover is linted afresh."""
+import json
+import textwrap
+from pathlib import Path
+
+import pytest
+
+import aicad._build as build_module
+from aicad import mm
+from aicad.cache import BuildCache
+from aicad.profile import Profile
+from aicad.project import build_file
+from aicad.verdicts import load
+
+FINS = """
+from aicad import Box, Datum, Part, check, mm
+
+
+class Fins(Part):
+    process = "fdm"
+
+    def build(self):
+        self.base = Box(60 * mm, 20 * mm, 5 * mm)
+        self.deck = Datum.offset(self.base.top, 0 * mm)
+        self.fin_a = Box(0.5 * mm, 20 * mm, 10 * mm).on(self.deck, offset=(-20 * mm, 0 * mm))
+        self.fin_b = Box(0.5 * mm, 20 * mm, 10 * mm).on(self.deck, offset=(20 * mm, 0 * mm))
+        self.allow("thin-wall", reason="a vent louvre", on=self.fin_a)
+        self.allow("thin-wall", reason="the base is thick", on=self.base)
+
+    def checks(self):
+        yield check("plain", True, measured=3 * mm)
+"""
+
+
+@pytest.fixture
+def lints(monkeypatch) -> list:
+    """Each part path `build()` lints, as it lints it."""
+    ran, real = [], build_module.lint
+    monkeypatch.setattr(build_module, "lint", lambda built, profile: ran.append(built.part.path) or real(built, profile))
+    return ran
+
+
+def _project(root: Path, text: str) -> Path:
+    (root / "parts").mkdir()
+    (root / "parts" / "fins.py").write_text(textwrap.dedent(text))
+    (root / "project.toml").write_text("")
+    return root
+
+
+def _reply(result) -> tuple[str, str]:
+    data = result.to_dict()
+    data.pop("cache")
+    return json.dumps(data, sort_keys=True), str(result)
+
+
+def test_a_full_hit_reads_the_verdicts_and_replies_the_same(tmp_path, lints):
+    root, cache = _project(tmp_path, FINS), BuildCache(None)
+    first = build_file("parts/fins.py", root=root, cache=cache)
+    second = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins"]  # the second build linted nothing
+    assert _reply(second) == _reply(first)
+    walls = sorted((d.message, d.suppressed_reason) for d in second.diagnostics if d.code == "thin-wall")
+    assert [("fin_a" in m, "fin_b" in m, reason) for m, reason in walls] == [(True, False, "a vent louvre"),
+                                                                             (False, True, None)]
+    unused = [d.message for d in second.diagnostics if d.code == "unused-allow"]
+    assert unused == ["fins: allow('thin-wall', on=fins.base) suppressed nothing: no thin-wall diagnostic flagged "
+                      "only fins.base; remove it"]
+    assert [(c.name, c.measured) for c in second.checks] == [("plain", 3 * mm)]
+
+
+def test_the_verdicts_are_kept_on_disk(tmp_path, lints):
+    root = _project(tmp_path, FINS)
+    first = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))
+    second = build_file("parts/fins.py", root=root, cache=BuildCache.for_root(root))  # another process's
+    assert lints == ["fins"] and _reply(second) == _reply(first)
+
+
+def test_a_profile_field_no_part_key_holds_lints_again(tmp_path, lints):
+    """`min_wall` is read by the lints alone, never by a part's recording, so
+    no part key holds it: the verdict key holds the whole profile."""
+    root, cache = _project(tmp_path, FINS), BuildCache(None)
+    build_file("parts/fins.py", root=root, cache=cache)
+    thinner = build_file("parts/fins.py", root=root, cache=cache, profile=Profile(min_wall=0.4 * mm))
+    assert lints == ["fins", "fins"]
+    assert not [d for d in thinner.diagnostics if d.code == "thin-wall"]
+
+
+def test_a_value_with_no_exact_json_form_is_checked_again(tmp_path, lints):
+    root, cache = _project(tmp_path, FINS.replace("measured=3 * mm", "measured={'a': 1}")), BuildCache(None)
+    first = build_file("parts/fins.py", root=root, cache=cache)
+    second = build_file("parts/fins.py", root=root, cache=cache)
+    assert lints == ["fins", "fins"]  # not stored, so linted and checked again
+    assert _reply(second) == _reply(first)
+
+
+def test_a_debug_build_is_keyed_apart(tmp_path, lints):
+    """An error's `detail` is recorded only by a debug build."""
+    root, cache = _project(tmp_path, FINS), BuildCache(None)
+    build_file("parts/fins.py", root=root, cache=cache)
+    build_file("parts/fins.py", root=root, cache=cache, debug=True)
+    assert lints == ["fins", "fins"]
+
+
+@pytest.mark.parametrize("data", [b"", b"not json", b'{"format": 99}', b'{"format": 1, "linted": true}',
+                                  b'{"format": 1, "linted": true, "diagnostics": [{"level": "nope"}], "checks": []}'])
+def test_an_entry_that_does_not_read_is_a_miss(data):
+    assert load(data) is None

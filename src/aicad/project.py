@@ -57,6 +57,7 @@ from aicad.diagnostics import ERROR, INFO, Diagnostic
 from aicad.errors import _PACKAGE, AicadError, _text, caller_source
 from aicad.profile import (PROJECT_FILE, Profile, active_profile, expected_quantity, find_profile, find_root,
                            parse_quantity, recording_reads, using)
+from aicad.timing import span
 
 
 class ProjectError(AicadError):
@@ -644,7 +645,7 @@ def build_file(
             # the profile first: module-level code (a solver's call, fit(), clearance()) and the constructor run
             # under it, as the build does
             profile = profile if profile is not None else find_profile(root)
-            with using(profile):
+            with using(profile), span("build.load"):
                 cls = _load(file, name, path, root)
                 plan = Overrides(overrides, _snake(cls.__name__))
                 part = _construct(plan, cls, call_source)

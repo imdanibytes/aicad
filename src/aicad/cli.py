@@ -14,10 +14,11 @@
     aicad card    [NAME]                      the spec cards' index, or a card: its specs, their helpers,
                                               values with sources, roles, rules and conventions (M2e)
     aicad test    [DIR] [--checks]            every parts/*.py main part, a line each
-    aicad help    features|frames|lints|gears|holes
+    aicad help    features|frames|lints|gears|holes|layout
                                               every feature and sketch (arguments, roles, aliases, frames),
                                               how u, v and n are chosen, every lint (what it measures, its
-                                              fix), the gear kit (G1) or the hole vocabulary (M6a)
+                                              fix), the gear kit (G1), the hole vocabulary (M6a) or layout
+                                              without hand arithmetic: Stack, xyz, what measures take (L1)
     aicad skill   [NAME [FILE] | NAME --example]
                                               the skills' index, a skill's SKILL.md, one of its
                                               resources (resources/decisions.md) or its example
@@ -462,9 +463,10 @@ def cmd_help(args) -> int:
 
     from aicad.hole import holes_text
     from aicad.kits.mech import gears_text
+    from aicad.layout_help import layout_text
 
     texts = {"features": features_text, "frames": frames_text, "lints": lints_text, "gears": gears_text,
-             "holes": holes_text}
+             "holes": holes_text, "layout": layout_text}
     print(texts[args.topic]())
     return 0
 
@@ -674,8 +676,9 @@ def parser() -> argparse.ArgumentParser:
     cmd = add("help", cmd_help, "reference text: 'features' lists every feature and sketch with its arguments, roles, "
               "aliases, sketch keys and default-pose frames; 'frames' how u, v and n are chosen; 'lints' every "
               "lint, what it measures and its fix; 'gears' the gear kit: layers, conventions, checks and fixes; "
-              "'holes' the hole vocabulary: specs, the process rule, checks and refusals", [])
-    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes"))
+              "'holes' the hole vocabulary: specs, the process rule, checks and refusals; 'layout' Stack, xyz, what "
+              "measures and checks take, and a part's print direction", [])
+    cmd.add_argument("topic", choices=("features", "frames", "lints", "gears", "holes", "layout"))
 
     cmd = add("skill", cmd_skill, "the skills: their index, a skill's SKILL.md, one of its resources, or its "
               "example project", [])

@@ -58,8 +58,9 @@ The resource `aicad://reference/features` is the text of `aicad help
 features`, `aicad://reference/frames` that of `aicad help frames`
 (`aicad.reference`, pure) and `aicad://reference/lints` that of `aicad
 help lints` (`aicad.lints`, M2d), `aicad://reference/gears` that of
-`aicad help gears` (`aicad.kits.mech.gears_text`, G1) and `aicad://reference/holes` that of
-`aicad help holes` (`aicad.hole.holes_text`, M6a); all are `text/plain`. The skills (M2d,
+`aicad help gears` (`aicad.kits.mech.gears_text`, G1), `aicad://reference/holes` that of
+`aicad help holes` (`aicad.hole.holes_text`, M6a) and `aicad://reference/layout` that of
+`aicad help layout` (`aicad.layout_help.layout_text`, L1); all are `text/plain`. The skills (M2d,
 `aicad.skills`, pure): `aicad://skills` is the index (`aicad skill`,
 `text/plain`), and the templates `aicad://skills/{name}` a skill's
 `SKILL.md` (`aicad skill NAME`, `text/markdown`),
@@ -111,6 +112,7 @@ from aicad.skills import index_text as skills_index_text
 from aicad.prompts import design_prompt, review_structure_prompt
 from aicad.hole import holes_text
 from aicad.kits.mech import gears_text
+from aicad.layout_help import layout_text
 from aicad.lints import lints_text
 from aicad.reference import features_text, frames_text
 from aicad.compare import sheet_text as compare_sheet_text
@@ -145,6 +147,7 @@ its sourced values, roles, rules and conventions; follow it with self.follows(sp
 For gears (a gearbox, spur or ring gears), aicad://reference/gears is the kit: start at mech.Planetary.options.
 For a screw, insert, shaft or panel-part hole, aicad://reference/holes is the vocabulary: hole.clearance(M3) and
 the rest.
+For heights, offsets and measures, aicad://reference/layout: Stack, xyz, measuring a feature, gap() to a datum.
 Start with the designing-an-object skill (aicad://skills/designing-an-object); a build's reply lists the skills that
 apply and their Check items: answer each. aicad://reference/frames explains u, v and n; aicad://reference/lints the
 lints."""
@@ -701,6 +704,7 @@ FRAMES_URI = "aicad://reference/frames"  # `aicad help frames`
 LINTS_URI = "aicad://reference/lints"  # `aicad help lints` (M2d)
 GEARS_URI = "aicad://reference/gears"  # aicad help gears (G1)
 HOLES_URI = "aicad://reference/holes"  # aicad help holes (M6a)
+LAYOUT_URI = "aicad://reference/layout"  # aicad help layout (L1)
 GUIDES_URI = "aicad://guides"  # `aicad guide`: the index (deprecated)
 GUIDE_TEMPLATE = "aicad://guides/{name}"  # `aicad guide NAME` (deprecated)
 SKILLS_URI = "aicad://skills"  # `aicad skill`: the index
@@ -828,6 +832,9 @@ def create_server(tools: AicadTools | None = None) -> MCPServer:
     server.resource(HOLES_URI, name="holes", mime_type="text/plain",
                     description="the hole vocabulary (aicad.hole): the specs, the process rule, the checks and "
                                 "refusals (the text of aicad help holes)")(holes_text)
+    server.resource(LAYOUT_URI, name="layout", mime_type="text/plain",
+                    description="layout without hand arithmetic: Stack, xyz, what measures and checks take, a "
+                                "part's print direction (the text of aicad help layout)")(layout_text)
     server.resource(SKILLS_URI, name="skills", mime_type="text/plain",
                     description="the skills: each one's name, what it matches and when to use it (the text of "
                                 "aicad skill)")(_skills_index)

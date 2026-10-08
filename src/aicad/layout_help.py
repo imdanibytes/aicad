@@ -1,0 +1,63 @@
+"""`aicad help layout` (L1 spec §9): stating a layout once and reading it everywhere, the text the CLI prints and the
+MCP resource `aicad://reference/layout` serves. Every snippet in it is built by `tests/layout/test_discovery.py`.
+Pure Python: never imports OCP or `aicad.kernel`."""
+
+_LINES = (
+    "aicad layout: state a relation once and read it everywhere (from aicad import Stack, xyz, sqrt, hypot, mm2, mm3)",
+    "",
+    "Named levels: a Stack is a value of sums, done once; nothing is solved",
+    "  LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)  bottom to top along +z "
+    "(Stack(start=0*mm, axis=\"z\", **layers); axis \"x\" or \"y\" lays out a row across a footprint)",
+    "  LEVELS.bottom(\"board\"), LEVELS.top(\"board\"), LEVELS[\"board\"]  lengths in the frame of the part that "
+    "holds them: 7mm, 8.6mm, (7mm, 8.6mm); LEVELS.height 16.6mm (the sum); LEVELS.between(\"standoff\", \"board\") "
+    "from standoff's bottom to board's top",
+    "  LEVELS.with_(headroom=10*mm) is a new stack; print(LEVELS.explain()) prints each layer's thickness, bottom "
+    "and top",
+    "  yield LEVELS.check(\"board\", self.board)  levels.check in checks(): the direct child (or each instance of a "
+    "pattern), as placed, spans exactly that level along the axis (tol=0.01*mm), in the checking part's frame; a "
+    "failure names both ends and the fix: \"board spans z 7.5..9.1mm, its level is 7..8.6mm: 0.5mm above its "
+    "bottom and 0.5mm proud of its top; move board by -0.5mm along z\", or, when its thickness differs, "
+    "levels.with_(board=1.8*mm) or the part",
+    "  an unknown layer, a negative thickness or a bad axis is bad-stack",
+    "",
+    "Points in the part's own axes: xyz, wherever a face offset (u, v) is taken",
+    "  Sketch.circle(1.5 * mm).on(self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top(\"board\") + 1.6 * mm))  a "
+    "feature's or sketch's .on(), and a child part's .on() (in the assembly's axes)",
+    "  Holes(hole.clearance(M3), at=[xyz(x=-20 * mm, y=15 * mm), xyz(x=20 * mm, y=-15 * mm)])  holes at points of "
+    "the part, on one face (a pattern of faces takes (u, v))",
+    "  the point is projected onto the face along its normal: leave out only the coordinate along the normal (z on a "
+    "top face); an in-plane one left out, or a point more than 0.01mm off the plane, is bad-point",
+    "  aicad inspect FILE PATH shows the (u, v) each xyz resolved to; Sketch.polygon refuses clockwise points and "
+    "prints them reversed, ready to paste",
+    "",
+    "Measures and checks take what you name",
+    "  aicad measure parts/kit.py \"kit.tray.pocket.area\"  a feature or a pattern instance measures as its faces in "
+    "measure, distance(), bbox(), area() and .center; the reply says what it reduced to (as its 5 faces); .count "
+    "of a feature stays refused",
+    "  a face split by later cuts measures as its pieces in gap(), distance() and measure; joint() and .on() need "
+    "one face (a datum seat)",
+    "  .diameter and .radius of a D-bore read its arc (diameter of its arc; 1 flat face not counted); .axis is the "
+    "point and direction its cylinders turn about; .center is the centroid of the faces as cut (a hole shifts it), "
+    ".bbox_center the middle of their box",
+    "  yield gap(self.tray.seat, self.board.top, at_least=1.5 * mm)  a datum or frame port is its infinite plane: "
+    "the distance from the other end's nearest point, along its normal; two parallel planes, their separation",
+    "  a failing gap names the nearest points and the face each lies on; a failing no_interference the overlap's "
+    "box, centre and bounding faces (in the checking part's frame; render --highlight diagnostics shows them); a "
+    "failed fillet or chamfer its failing edges and the size that works on all of them",
+    "  areas and volumes: (3*mm) * (4*mm) == 12*mm2, (2*mm) ** 3 == 8*mm3, sqrt(9*mm2) == 3*mm, hypot(30*mm, 40*mm) "
+    "== 50*mm",
+    "",
+    "Each part prints its own way up",
+    "  print_direction = (0, 0, -1)  a class attribute, as process is: the part's own, else its nearest "
+    "ancestor's, else [fdm] print_direction; model each part as assembled",
+    "  the print lints, max_overhang(), teardrops, the hole checks and export --each read it; aicad render FILE "
+    "--part kit.lid --print draws the part in its print pose",
+    "",
+    "The build's text: the first line counts (ok — 18 checks passed, 1 warning); each failure follows in full, then "
+    "the warnings; --checks (MCP checks=\"all\") lists the passing checks too",
+)
+
+
+def layout_text() -> str:
+    """The text of `aicad help layout` and of `aicad://reference/layout` (no trailing newline)."""
+    return "\n".join(_LINES)

@@ -38,8 +38,9 @@ attempt at a printed shelf bracket modelled it upside down.
   part (`process = "sls"`) is near-isotropic, typical: the service decides
   its orientation, so say so instead of choosing one; `load-across-layers`
   runs only on fdm parts.
-- In aicad, either model it as mounted with `[fdm] print_direction` set to
-  the way it prints, or model it as it prints and give the load in its own
+- In aicad, either model it as mounted and say the way it prints
+  (`print_direction = (0, 1, 0)` on its class, or the project's `[fdm]
+  print_direction`), or model it as it prints and give the load in its own
   axes. `load-across-layers` warns when a loaded port's load runs within
   45deg of the print direction (unless it only presses a column onto the bed).
 

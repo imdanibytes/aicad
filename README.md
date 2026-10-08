@@ -131,7 +131,7 @@ The `toml project.toml` block is the project the file lives in (below). The join
 Each is built clean in CI (`tests/test_m2c_examples.py`, `tests/test_m2d_examples.py`), and each follows the skills its build lists. The renders marked M2c show them before M2d brought them to the skills.
 
 - [examples/wall_bracket.py](examples/wall_bracket.py): a single printed file, a shelf bracket for a 120mm shelf. One `Sketch.path` profile (a wall leg and an arm, each edge keyed) and a gusset web below the arm, modelled lying on its side as it prints, so the arm's bending runs along the layers. The shelf port is the arm's flat top, `load="-y"` (down in use); catalog screws into the wall, the top one just under the arm, and up through the arm into the shelf. Follows `mounting-and-bracing`. [profile](docs/images/m2d/examples/wall-bracket-bottom.png), [iso](docs/images/m2d/examples/wall-bracket-iso.png); M2c: [iso](docs/images/m2c/wall-bracket-iso.png), [front](docs/images/m2c/wall-bracket-front.png), [section](docs/images/m2c/wall-bracket-section-iso.png)
-- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, screwed down with countersunk `M3_FLAT` screws (`hole.clearance(..., seat="countersink")`) into `hole.insert` bosses, `screw_fits` checking their length, a knob press-fitted on the board's D-shaft (`hole.bore(D_SHAFT_6, fit="press")`), print files from `export --each`, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`). Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
+- [examples/enclosure/](examples/enclosure/): a project. A printed `Shell` case with standoffs and blind insert holes, a lid with a lip, screwed down with countersunk `M3_FLAT` screws (`hole.clearance(..., seat="countersink")`) into `hole.insert` bosses, `screw_fits` checking their length, a knob press-fitted on the board's D-shaft (`hole.bore(D_SHAFT_6, fit="press")`), print files from `export --each`, and the bought-in PCB jointed onto the standoffs by its hole pattern. The board declares its USB-C socket as a port with `USB_C`; a `Plug` jointed there cuts the opening (`Cut(self.case, by=self.plug)`), through a wall thinned to 1.2mm in front of the socket so a plug seats. PETG, the board FR4 (`process = "none"`); its heights one `Stack`. Follows `housing-electronics` and `fitting-parts`. [iso](docs/images/m2d/examples/enclosure-iso.png), [the opening](docs/images/m2d/examples/enclosure-left.png); M2c: [iso](docs/images/m2c/enclosure-iso.png), [section](docs/images/m2c/enclosure-section-right.png)
 - [examples/bookshelf/](examples/bookshelf/): furniture, 1.6m tall, in the casework convention. Two pine sides floor to top; a raised bottom shelf, three shelves (a part pattern on `Datum.offsets` levels) and a top between them; a plywood back jointed to a datum. The wood kit cuts the joints: each shelf in a `wood.dado` in each side, the top and the back in `wood.rebate`s. `process = "none"`, so no printing lint runs. Follows `making-joints`. [iso](docs/images/m2d/examples/bookshelf-iso.png), [section](docs/images/m2d/examples/bookshelf-section-front.png); M2c (tapered posts): [iso](docs/images/m2c/bookshelf-iso.png)
 - [examples/knob/](examples/knob/): the revolve idiom. A knob for a 6mm D-shaft: a `Revolve` of a `Sketch.path` half-section on `Datum.axial("+z")`, its top edge rounded with `arc_to(..., center=)`, 18 grip ribs as one `polar` pattern, and a D bore sized with `fit(self.shaft, "press")` from the project's `[fits]`; the bore's 6mm roof is a bridge, allowed on the bore alone. Follows `designing-for-fdm`. [iso](docs/images/m2c/knob-iso.png)
 - [examples/gearbox/](examples/gearbox/): a planetary gearbox printed in PETG (G1). `mech.Planetary.options` picks the tooth counts; `mech.SpurGear`s and a `mech.RingGear` sit at the gearbox's poses for an `Angle` param, `crank`, so `-o crank=3deg` turns the whole train; the carrier is an ordinary part. `GB.checks()`, `mech.meshes` and `mech.turns` prove it meshes and turns (the Gears section below). Follows `designing-for-fdm` and `working-to-a-standard`. [iso](docs/images/g1/gearbox-iso.png), [top](docs/images/g1/gearbox-top.png)
@@ -462,6 +462,29 @@ __main_part__ = Plate
 
 `screw_fits(M3_FLAT, 8*mm, through=self.lid.screws, into=self.case.inserts)` checks a screw's length in an assembly, `no_interference(a, b, allow=8*mm3)` an intended overlap, and `aicad export FILE --format stl --each` writes each part in its print pose under `out/print/` (a bought-in part, `process = "none"`, beside parts that are made is skipped: `skipped: enclosure.pcb (process none: bought in)`). [examples/enclosure/](examples/enclosure/) checks its lid screws with `screw_fits` and writes its print files with `--each`.
 
+## Layout
+
+State a relation once and read it everywhere (`aicad help layout`). A `Stack` names the levels along an axis and sums them once: `LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)` gives `LEVELS.top("board")` (8.6mm), `LEVELS.height` (16.6mm) and `LEVELS.explain()`, and `yield LEVELS.check("board", self.board)` fails when the board leaves its level, naming both ends and the fix. `xyz(x=, y=, z=)` places a feature or a hole at a point of the part wherever a face offset is taken. Measures and checks take what you name: a feature measures as its faces, a split face as its pieces, a D-bore's diameter as its arc; `gap()` takes a datum port as its plane; failures name where (an overlap's box, a gap's nearest faces, a chamfer's failing edges and the size that works). A part's class can set its own `print_direction`.
+
+```python
+"""A tray whose heights come from one Stack, its USB opening placed in its own axes."""
+from aicad import Box, Extrude, Part, Sketch, Stack, mm, xyz
+
+LEVELS = Stack(floor=2 * mm, standoff=5 * mm, board=1.6 * mm, headroom=8 * mm)
+
+
+class Tray(Part):
+    def build(self):
+        self.body = Box(50 * mm, 40 * mm, LEVELS.height)
+        self.pocket = Extrude(Sketch.rect(46 * mm, 36 * mm).on(self.body.top),
+                              LEVELS.height - LEVELS.thickness("floor"), cut=True)
+        self.usb = Extrude(Sketch.circle(1.5 * mm).on(
+            self.body.left, offset=xyz(y=0 * mm, z=LEVELS.top("board") + 1.6 * mm)), 3 * mm, cut=True)
+
+
+__main_part__ = Tray
+```
+
 <!-- features:start -->
 ## Features
 
@@ -624,6 +647,7 @@ uv run aicad card                                       # the spec cards (VESA, 
 uv run aicad test    examples/enclosure                 # every parts/*.py; exits 1 on any failure
 uv run aicad help    features                           # every feature and sketch: roles, aliases, frames
 uv run aicad help    frames                             # how u, v and n are chosen
+uv run aicad help    layout                             # Stack, xyz, what measures take, print direction
 uv run aicad skill   designing-an-object                # a skill
 ```
 
@@ -659,7 +683,7 @@ Run this from your CAD project, or pass `root` to the tools. The server finds th
 }
 ```
 
-The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
+The server has one tool per CLI command (`build`, `inspect`, `measure`, `query`, `render`, `export`, `catalog`, `test`, `compare`). Each tool returns the CLI's text form and its JSON as structured content, and `render` also returns PNG images; `compare` builds two or more options of a design side by side (`aicad compare`). Its resources are `aicad://reference/features` (`aicad help features`), `aicad://reference/frames` (`aicad help frames`), `aicad://reference/lints` (`aicad help lints`), `aicad://reference/layout` (`aicad help layout`), `aicad://skills` (`aicad skill`), `aicad://skills/<name>` (`aicad skill NAME`), a skill's resources and example, `aicad://cards` (`aicad card`) and `aicad://cards/<name>` (`aicad card NAME`), and the deprecated `aicad://guides`; its prompts are `design` and `review-structure`.
 
 ## This repository
 

@@ -30,8 +30,8 @@ support. A part that builds is not yet a part that prints.
 
 | the part or feature | how it prints | in aicad |
 |---|---|---|
-| a hook, a clip, a bracket, anything that bends | on its side: the bend lies in the layers | model it as used; `[fdm] print_direction = [0, 1, 0]` |
-| a knob or cap with a blind bore from its base | face down, the bore opening upward; or base down, the bore's roof a short bridge | `print_direction = [0, 0, -1]`; or `allow(..., on=self.bore)` |
+| a hook, a clip, a bracket, anything that bends | on its side: the bend lies in the layers | model it as used; `print_direction = (0, 1, 0)` on its class, or the project's `[fdm] print_direction = [0, 1, 0]` |
+| a knob or cap with a blind bore from its base | face down, the bore opening upward; or base down, the bore's roof a short bridge | `print_direction = (0, 0, -1)` on its class; or `allow(..., on=self.bore)` |
 | a box, a bin, a plate | on its largest flat face | the default, `+z` |
 | a hole across an upright wall, over 5mm | a teardrop or pointed top, pointing up the print | a spec hole is one already: a plain round one (`Holes(hole.clearance(...))`, not a seat) a teardrop, a D (`hole.panel(PANEL_M8)`, a D-bore) its flat turned up the print and its round part a teardrop clipped at the flat, no `allow()`; else a `Sketch.path` teardrop (the example) |
 | a ledge or an underside sticking out | a 45deg chamfer or cone under it | `Chamfer`, or the 45deg drawn in the profile |
@@ -47,11 +47,12 @@ Rules in `resources/decisions.md`; the numbers in `resources/numbers.md`.
 1. **Find the load and choose the bed face.** Say where the force goes
    (`designing-an-object`), then turn the part so it bends along the layers
    and a flat face is down. Write the choice and its reason in the docstring.
-2. **Model it as used, and say how it prints.** `[fdm] print_direction`
-   (in `project.toml`) is the build direction the lints use: `[0, 1, 0]` for
-   a part printed on its side. It is project-wide (a per-part print
-   direction is M3a's): parts printed different ways up are each modelled
-   in their print orientation, bed face on z = 0.
+2. **Model it as used, and say how it prints.** A part prints
+   `[fdm] print_direction` up (`[0, 0, 1]` by default; `[0, 1, 0]` on its
+   side), unless its class says its own: `print_direction = (0, 0, -1)` for
+   a lid printed plate down. Model every part as assembled; the lints,
+   `max_overhang()`, teardrops and `export --each` read each part's own
+   direction, and `aicad render FILE --part P --print` shows it.
 3. **Build and read the fdm lints.** Each warning names its feature.
    `potential-overhang` on a face: chamfer it or turn the part. On a round
    top ("round top 14mm across"): a teardrop, `turn=` on the face so its
@@ -92,7 +93,7 @@ More in `resources/sounds-like.md`.
 
 ## Known limits
 
-- No bridge-length rule and no per-part print direction yet (M3a): see Steps 2 and 3.
+- No bridge-length rule yet (M3a): see Step 3.
 - `load-across-layers` reads a load's direction, not the bending it causes; infill, perimeters, layer height and a snap's strain are not modelled: state them in the docstring or a `check()`.
 
 ## Resources

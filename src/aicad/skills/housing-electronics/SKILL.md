@@ -62,6 +62,8 @@ Numbers in `resources/numbers.md`; more rules in `resources/decisions.md`.
    `turn` (a rectangle fits two ways: say which). The pattern locates the
    board but states no load: the `underside` port does, and without a load
    where the board touches its standoffs the lint `load-unstated` fires.
+   Stack the heights once: `levels = Stack(floor=wall, standoff=7*mm, board=1.6*mm, headroom=12.4*mm)`; the case is `levels.height` tall and the socket's centre `levels.top("board") + 1.63*mm`;
+   `yield levels.check(...)` keeps a child on its level. Place an opening by where it is in the case, `.on(inner, offset=xyz(x=0*mm, z=socket_at))`, not by converting to the face's (u, v) (`aicad help layout`).
 4. **The opening**: `self.plug = Plug(connector=USB_C, point=...)`,
    `joint(self.pcb.usb, self.plug.tip)`, `self.usb = Cut(self.case,
    by=self.plug)`. Bring the mouth within about 1mm of the outside:

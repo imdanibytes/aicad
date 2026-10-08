@@ -30,8 +30,8 @@ The housing convention, each part sized from the board:
 - a components envelope on the board, so `no_interference` shows the lid
   clears them."""
 from aicad import (M3, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-                   Part, Shell, Sketch, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference,
-                   screw_fits)
+                   Part, Shell, Sketch, Stack, check, deg, gap, grid, hole, joint, min_wall, mm, no_interference,
+                   screw_fits, xyz)
 from aicad.kits.electronics import Plug
 
 
@@ -103,12 +103,11 @@ class Case(Part):
         # blind, 1mm deeper than the insert for the displaced plastic, printed 0.2mm over, each wall checked
         self.board_inserts = Holes(hole.insert(self.insert)).through(self.standoffs.top)
         self.lid_inserts = Holes(hole.insert(self.insert)).through(self.bosses.top)
-        # inside the +y wall: n -y, u +x, v +z, its centre halfway up the cavity
         inner = self.cavity.inner(self.body.back)
-        at = (0 * mm, self.socket_at - (self.wall + self.height) / 2)
+        at = xyz(x=0 * mm, z=self.socket_at)  # on the inner back face, in the case's axes
         self.recess = Extrude(pointed(12 * mm, 6 * mm).on(inner, offset=at), self.wall - self.web, cut=True)
-        # vents in the -y wall from outside (n -y, u +x, v +z): 2mm slots on a 4mm pitch, overshooting into the cavity
-        self.vents = Extrude(pointed(2 * mm, 8 * mm).on(self.body.front, offset=(0 * mm, 15 * mm - self.height / 2))
+        # vents in the -y wall from outside, 15mm up: 2mm slots on a 4mm pitch, overshooting into the cavity
+        self.vents = Extrude(pointed(2 * mm, 8 * mm).on(self.body.front, offset=xyz(x=0 * mm, z=15 * mm))
                              .at_each(grid(9, 1, 4 * mm, 0 * mm)), self.wall + 1 * mm, cut=True)
         self.port("board", self.board_inserts, hardware=self.insert)
         self.port("rim", self.cavity.rim)
@@ -165,11 +164,11 @@ class SensorBox(Assembly):
         self.pcb = SensorBoard(overhang=self.usb_gap + self.wall - self.web)  # the socket reaches the web
         width = self.pcb.width + 2 * (self.end_gap + self.wall)
         depth = self.pcb.depth + self.usb_gap + self.back_gap + 2 * self.wall
-        board_top = self.wall + self.standoff + self.pcb.thickness
-        self.case = Case(width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, web=self.web,
+        levels = Stack(floor=self.wall, standoff=self.standoff, board=self.pcb.thickness, headroom=self.headroom)
+        self.case = Case(width=width, depth=depth, height=levels.height, wall=self.wall, web=self.web,
                          standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
                          board_y=depth / 2 - self.wall - self.usb_gap - self.pcb.depth / 2,  # by its socket side
-                         socket_at=board_top + 1.63 * mm)
+                         socket_at=levels.top("board") + 1.63 * mm)  # the socket's centre, 1.63mm over the board
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
         joint(self.case.board, self.pcb.mount, turn=0 * deg)  # a rectangle fits at 0 or 180deg: the socket at +y
         joint(self.case.rim, self.lid.seat)

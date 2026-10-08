@@ -34,10 +34,14 @@ housing-electronics skill (`aicad skill housing-electronics`) and the
 fitting-parts skill's hole vocabulary (`aicad help holes`); it was the
 fdm-enclosures guide's, now deprecated.
 
+Its heights are one `Stack` (floor, standoff, board, headroom), and the
+socket's recess is placed at a point of the case (`xyz`), not converted to
+the wall's (u, v).
+
     uv run aicad build parts/enclosure.py --root examples/enclosure"""
 from aicad import (
     D_SHAFT_6, M3_FLAT, M3_HEATSET, USB_C, Assembly, Bolt, Box, Cut, Cylinder, Datum, Extrude, Holes, Insert, Length,
-    Part, Shell, Sketch, Tool, check, deg, gap, hole, joint, min_wall, mm, no_interference, screw_fits,
+    Part, Shell, Sketch, Stack, Tool, check, deg, gap, hole, joint, min_wall, mm, no_interference, screw_fits, xyz,
 )
 from aicad.kits.electronics import Plug
 from parts.pcb import Pcb, corners
@@ -84,8 +88,8 @@ class Case(Part):
             corners(self.width - 2 * inset, self.depth - 2 * inset))  # up to the rim
         self.lid_inserts = Holes(hole.insert(self.insert)).through(self.bosses.top)
         # the left wall thinned from inside, round the socket, so its mouth comes within 1.2mm of the outside;
-        # pointed, like the opening the plug cuts through what is left. Inside the left wall: n +x, u +y, v +z.
-        at = (0 * mm, self.socket_at - (self.wall + self.height) / 2)  # from the inner face's centre
+        # pointed, like the opening the plug cuts through what is left
+        at = xyz(y=0 * mm, z=self.socket_at)  # on the inner left face, in the case's axes
         self.recess = Extrude(pointed(12 * mm, 6 * mm).on(self.cavity.inner(self.body.left), offset=at),
                               self.wall - self.web, cut=True)
         self.port("board", self.inserts, hardware=self.insert)  # frame at the pattern centre, n +z
@@ -169,12 +173,12 @@ class Enclosure(Assembly):
         self.pcb = Pcb(overhang=self.usb_gap + self.wall - self.web)  # the socket reaches the web
         width = self.pcb.width + self.usb_gap + self.end_gap + 2 * self.wall
         depth = self.pcb.depth + 2 * (self.side_gap + self.wall)
-        board_top = self.wall + self.standoff + self.pcb.thickness
+        levels = Stack(floor=self.wall, standoff=self.standoff, board=self.pcb.thickness, headroom=self.headroom)
         self.case = Case(
-            width=width, depth=depth, height=board_top + self.headroom, wall=self.wall, web=self.web,
+            width=width, depth=depth, height=levels.height, wall=self.wall, web=self.web,
             standoff=self.standoff, hole_dx=self.pcb.hole_dx, hole_dy=self.pcb.hole_dy,
             board_x=self.wall + self.usb_gap + self.pcb.width / 2 - width / 2,  # placed by its socket end
-            socket_at=board_top + self.pcb.socket_h / 2,
+            socket_at=levels.top("board") + self.pcb.socket_h / 2,
         )
         self.lid = Lid(width=width, depth=depth, wall=self.wall)
         joint(self.case.board, self.pcb.mount, turn=0 * deg)  # 43 x 23mm fits at 0 or 180deg: say which

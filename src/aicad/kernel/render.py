@@ -82,6 +82,7 @@ from aicad.diagnostics import ERROR, WARNING
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, bounds, faces_of
+from aicad.kernel.history import shapes_of
 from aicad.kernel.ops import _shape_or_raise
 from aicad.refs.faceset import FaceSet
 from aicad.refs.tags import face_label
@@ -332,7 +333,7 @@ def _edge_segments(shape, deflection: float) -> list[np.ndarray]:
         edge = TopoDS.Edge(ancestors.FindKey(i))
         if BRep_Tool.Degenerated_s(edge):
             continue
-        faces = list(ancestors.FindFromIndex(i))
+        faces = shapes_of(ancestors.FindFromIndex(i))
         if len(faces) < 2 or all(f.IsSame(faces[0]) for f in faces[1:]):
             continue
         curve = BRepAdaptor_Curve(edge)
@@ -379,7 +380,7 @@ def _scene(bodies, highlighted: set, section, labels: bool) -> _Scene:
             op = BRepAlgoAPI_Cut(shape, half)
             shape = _shape_or_raise(op, f"{node.part.path} (section)", "section cut failed", build=False, check=False)
             for j, cf in enumerate(copies):
-                images = [s for s in op.Modified(cf) if s.ShapeType() == TopAbs_FACE]
+                images = [s for s in shapes_of(op.Modified(cf)) if s.ShapeType() == TopAbs_FACE]
                 if images:
                     for s in images:
                         remember(s, j)

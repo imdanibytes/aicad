@@ -294,7 +294,9 @@ def _in_frame_of(node: Built, shape):
 
 
 def _mm_text(value: float) -> str:
-    return f"{round(value, 2) + 0.0:g}"
+    """A length in mm as `Stack.explain` shows it (to 6 places, no trailing zeros): a real miss is never rounded
+    to 0."""
+    return f"{round(value, 6) + 0.0:g}"
 
 
 def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
@@ -310,6 +312,7 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
         b = _tight_bounds(_in_frame_of(node, _shape(unit)))
         lo, hi = b[i], b[i + 3]
         problems = []
+        miss_lo, miss_hi = lo - want_lo, hi - want_hi
         if lo < want_lo - tol - _EPS:
             problems.append(f"{_mm_text(want_lo - lo)}mm below its bottom")
         elif lo > want_lo + tol + _EPS:
@@ -322,12 +325,20 @@ def _stack_check(node: Built, decl: StackCheck, placed: Built) -> CheckResult:
         if problems:
             centre[i] = hi if problems[-1].endswith("top") else lo
         name = unit.part.path.removeprefix(f"{node.part.path}.")
+        fix = ""
+        if problems:
+            if abs(miss_lo - miss_hi) <= tol + _EPS:  # as thick as its level, only offset: move it
+                fix = f"; move {name} by {_mm_text((miss_lo + miss_hi) / -2)}mm along {decl.stack.axis}"
+            else:
+                thick = _mm_text(hi - lo)
+                fix = (f"; its thickness is {thick}mm, the level's {_mm_text(want_hi - want_lo)}mm: change the "
+                       f"level (levels.with_({decl.layer}={thick}*mm)) or the part")
         span = f"{name} spans {decl.stack.axis} {_mm_text(lo)}..{_mm_text(hi)}mm"
-        spans.append((span, problems, (lo * mm, hi * mm), node.to_world(tuple(centre))))
+        spans.append((span, problems, fix, (lo * mm, hi * mm), node.to_world(tuple(centre))))
     failing = next((s for s in spans if s[1]), None)
-    span, problems, measured, location = failing if failing is not None else spans[-1]
+    span, problems, fix, measured, location = failing if failing is not None else spans[-1]
     if failing is not None:
-        return _result(node, decl, FAIL, f"{span}, its level is {level}: {' and '.join(problems)}", measured,
+        return _result(node, decl, FAIL, f"{span}, its level is {level}: {' and '.join(problems)}{fix}", measured,
                        (bottom, top), location=location)
     return _result(node, decl, PASS, f"{span}, its level", measured, (bottom, top), location=location)
 

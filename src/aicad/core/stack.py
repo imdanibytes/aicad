@@ -27,7 +27,8 @@ def _mm(value: float) -> str:
 
 
 class Stack:
-    """Named levels along `axis`, bottom to top from `start`. See the module docstring."""
+    """Named levels along `axis`, bottom to top from `start`. See the module docstring. `start` and `axis` are the
+    stack's own keywords, so a layer cannot be named either."""
 
     __slots__ = ("_layers", "_start", "_axis")
 
@@ -66,13 +67,15 @@ class Stack:
     def axis(self) -> str:
         return self._axis
 
-    def _index(self, name: object) -> int:
+    def _index(self, name: object, *, adding: bool = False) -> int:
         names = self.names
         if name in names:
             return names.index(name)
         close = difflib.get_close_matches(str(name), names, n=1)
         hint = f"; did you mean {close[0]}?" if close else ";"
-        raise StackError(f"no layer {name!r} in the stack{hint} its layers: {', '.join(names)}",
+        new = (f"; with_ changes the thickness of a layer that exists, to add a layer make a new "
+               f"Stack(..., {name}=...)") if adding else ""
+        raise StackError(f"no layer {name!r} in the stack{hint} its layers: {', '.join(names)}{new}",
                          source=caller_source())
 
     def thickness(self, name: str) -> Quantity:
@@ -105,7 +108,7 @@ class Stack:
     def with_(self, **changes: Quantity) -> "Stack":
         """A new stack with these layers' thicknesses changed; the order and the other layers are kept."""
         for name in changes:
-            self._index(name)
+            self._index(name, adding=True)
         layers = {name: changes.get(name, t) for name, t in self._layers}
         return Stack(start=self._start, axis=self._axis, **layers)
 

@@ -2,7 +2,7 @@
 child and its level one source of truth, its failure naming both ends."""
 import pytest
 
-from aicad import Assembly, Box, Length, Part, Stack, build, mm
+from aicad import Assembly, Box, Length, Part, Stack, build, deg, mm
 from aicad.core.stack import StackError
 from aicad.core.units import UnitError
 
@@ -104,7 +104,7 @@ def test_a_child_off_its_level_names_both_ends():
     [c] = build(Case(lift=0.2 * mm)).checks
     assert not c.passed
     assert c.message == ("holder spans z 2.6..17.6mm, its level is 2.4..17.4mm: 0.2mm above its bottom and "
-                         "0.2mm proud of its top")
+                         "0.2mm proud of its top; move holder by -0.2mm along z")
     assert [round(q.value, 6) for q in c.measured] == [2.6, 17.6]
     assert [round(q.value, 6) for q in c.expected] == [2.4, 17.4]
     assert c.location is not None
@@ -130,3 +130,112 @@ def test_a_stack_as_a_class_attribute_keeps_its_part_cacheable():
 
     assert unkeyable_reason(Shelf()) is None
     assert plain_key(Stack(a=1 * mm), "x") != plain_key(Stack(a=2 * mm), "x")
+
+
+def test_a_small_miss_is_printed_as_it_is_not_rounded_to_zero():
+    class Tight(Case):
+        def checks(self):
+            yield LEVELS.check("holder", self.holder, tol=0 * mm)
+
+    [c] = build(Tight(lift=0.004 * mm)).checks
+    assert not c.passed
+    assert "0.004mm above its bottom and 0.004mm proud of its top; move holder by -0.004mm along z" in c.message
+    assert "0mm above" not in c.message
+
+
+def test_a_part_of_the_wrong_thickness_is_told_to_change_the_level_or_the_part():
+    class Fat(Assembly):
+        def build(self):
+            self.slab = Slab().at(0 * mm, 0 * mm, 2.4 * mm)
+
+        def checks(self):
+            yield LEVELS.check("holder", self.slab)
+
+    [c] = build(Fat()).checks
+    assert not c.passed
+    assert c.message == ("slab spans z 2.4..17.6mm, its level is 2.4..17.4mm: 0.2mm proud of its top; "
+                         "its thickness is 15.2mm, the level's 15mm: change the level "
+                         "(levels.with_(holder=15.2*mm)) or the part")
+
+
+class Slab(Part):
+    process = "none"
+
+    def build(self):
+        self.body = Box(10 * mm, 10 * mm, 15.2 * mm)
+
+
+def test_with_a_new_layer_says_a_new_stack_is_needed():
+    with pytest.raises(StackError) as info:
+        Stack(**PROBE).with_(roof=1 * mm)
+    assert "no layer 'roof' in the stack" in str(info.value)
+    assert "to add a layer make a new Stack(..., roof=...)" in str(info.value)
+
+
+# the check on other axes, turned children, a placed checking part and a part pattern
+
+ROW = Stack(start=-31.2 * mm, axis="x", wall=2 * mm, gap=0.2 * mm, holder=32 * mm)  # holder -29..3
+COLUMN = Stack(start=-20 * mm, axis="y", a=4 * mm, holder=58 * mm)  # holder -16..42
+
+
+class Turned(Assembly):
+    """The holder turned 90deg: 32mm along x centred on its origin, 58mm along y."""
+
+    def build(self):
+        self.holder = Holder().at(-13 * mm, 13 * mm, 0 * mm, turn=90 * deg)
+
+    def checks(self):
+        yield ROW.check("holder", self.holder)
+        yield COLUMN.check("holder", self.holder, name="column")
+        yield ROW.check("wall", self.holder, name="wrong-level")
+
+
+def test_the_check_reads_x_and_y_stacks_with_a_turned_child():
+    by_name = {c.name: c for c in build(Turned()).checks}
+    assert by_name["stack(holder, holder)"].passed, by_name["stack(holder, holder)"].message
+    assert by_name["stack(holder, holder)"].message == "holder spans x -29..3mm, its level"
+    assert by_name["column"].passed, by_name["column"].message
+    assert by_name["column"].message == "holder spans y -16..42mm, its level"
+    bad = by_name["wrong-level"]
+    assert not bad.passed and bad.message.startswith("holder spans x -29..3mm, its level is -31.2..-29.2mm: ")
+
+
+class Outer(Assembly):
+    """The checking assembly itself placed and turned inside another: its levels are in its own frame."""
+
+    def build(self):
+        self.inner = Turned().at(100 * mm, 50 * mm, 7 * mm, turn=30 * deg)
+
+
+def test_a_nested_placed_checking_assembly_reads_in_its_own_frame():
+    results = [c for c in build(Outer()).checks if c.path == "outer.inner"]
+    passed = {c.name: c.passed for c in results}
+    assert passed == {"stack(holder, holder)": True, "column": True, "wrong-level": False}
+
+
+POSTS = Stack(floor=2 * mm, post=10 * mm)
+
+
+class Post(Part):
+    process = "none"
+
+    def build(self):
+        self.body = Box(4 * mm, 4 * mm, 10 * mm)
+
+
+class Posts(Assembly):
+    def build(self):
+        self.posts = Post().at_each([(0 * mm, 0 * mm, 2 * mm), (10 * mm, 0 * mm, 2 * mm)])
+
+    def checks(self):
+        yield POSTS.check("post", self.posts)
+        yield POSTS.check("floor", self.posts, name="wrong-level")
+
+
+def test_a_part_pattern_is_checked_instance_by_instance():
+    by_name = {c.name: c for c in build(Posts()).checks}
+    assert by_name["stack(post, posts)"].passed, by_name["stack(post, posts)"].message
+    bad = by_name["wrong-level"]
+    assert not bad.passed
+    assert bad.message.startswith("posts[0] spans z 2..12mm, its level is 0..2mm: 2mm above its bottom and "
+                                  "10mm proud of its top")

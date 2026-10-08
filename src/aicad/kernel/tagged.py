@@ -58,10 +58,12 @@ class KernelOpError(AicadError):
 
     def with_edges(self, head: str, report) -> "KernelOpError":
         """Record a fillet's or chamfer's edge report and reword the message to it (`EdgeReport.text`), keeping
-        `cause` (in place, so the exception chain is kept)."""
-        self.edges = report
-        self.message = report.text(head, self.cause)
-        self.args = (self.message,)
+        `cause`, or the message's own reason when it has no cause (in place, so the exception chain is kept)."""
+        reason = self.cause
+        if reason is None and self.message.startswith(f"{head}: "):  # its own: `result is not a valid solid`
+            reason = self.message[len(head) + 2:]
+        message = report.text(head, reason)
+        self.edges, self.message, self.args = report, message, (message,)
         return self
 
     def to_dict(self) -> dict:

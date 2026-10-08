@@ -333,7 +333,7 @@ def _retried(head: str, op, target: TaggedShape, edges, size: float, feature, tr
     """On a `feature-failed` leaving a fillet or chamfer (L1 spec §5), name its failing edges and the largest size
     that works on all of them (`edge_retry.edge_report`), each retry a build of `op` itself (`trial=True`: no
     explainer, no retry), so a native crash in one is in the frames `KNOWN_SITES` allows. A trial, another code, or
-    an error already reported passes through."""
+    an error already reported passes through, and so does the error as it was if the retrying itself raises."""
     try:
         yield
     except KernelOpError as err:
@@ -347,7 +347,10 @@ def _retried(head: str, op, target: TaggedShape, edges, size: float, feature, tr
                 return False
             return True
 
-        err.with_edges(head, edge_retry.edge_report(target, edges, size, works, edge_retry.named_tags(feature)))
+        try:
+            err.with_edges(head, edge_retry.edge_report(target, edges, size, works, feature))
+        except Exception:
+            pass  # as `_explained`: retrying never hides the failure itself
         raise
 
 

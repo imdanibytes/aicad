@@ -33,6 +33,10 @@ from aicad.refs.tags import Tag, TagTable
 
 Vec = tuple[float, float, float]
 CLIP = "clip"  # the key of a teardrop's clip face
+CLIP_BRIDGE_MAX = 10.0  # mm: a flat or clip keyed CLIP (a short bridge the lint leaves out) spans at most this
+STOPS_CODE = "hole-stops-at-wall"  # info: a through spec hole stopped short of more material on its axis
+THROUGH_CODE = "hole-through-everything"  # info: its material not measured, it went through everything
+FLAT_CODE = "hole-flat-turned"  # info: an FDM D's flat turned to the print direction, not the face's +v
 
 
 def is_clip(tag: Tag) -> bool:
@@ -50,10 +54,13 @@ def cut_radius(feature, owner, profile) -> float:
     return max(s.d for s in resolved.segments) / 2
 
 
-def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
+def spec_holes(target: TaggedShape, frame, feature, profile, notes: list | None = None) -> TaggedShape:
     """`target` with `feature` (a `Holes` whose `spec` is set) cut at each of its `at` offsets on `frame` (a list of
     frames for a pattern, instance i tagged `index=i`), the spec resolved for the part's effective process under
-    `profile`. A refusal (`hole.tapped` on FDM) is `bad-hole` at the feature's line."""
+    `profile`. A refusal (`hole.tapped` on FDM) is `bad-hole` at the feature's line. Its info notes go in `notes`
+    as `(feature, code, message)`, one per code: a through hole that stopped short of more material on its axis
+    (`STOPS_CODE`), or whose material could not be measured (`THROUGH_CODE`); a D whose flat turned to the print
+    direction (`FLAT_CODE`)."""
     process = process_of(feature.owner, profile).value
     try:
         resolved = feature.spec.resolve(process, profile)
@@ -66,14 +73,19 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     else:
         x0, y0, z0, x1, y1, z1 = bounds(target.shape)
         everything = math.dist((x0, y0, z0), (x1, y1, z1)) + 2
-    tools = []
+    tools, said = [], {}
     for f, i in drilled:
         outline = hole_outline(f, resolved, feature.teardrop, profile)
+        turned = _turned_flat(f, outline, feature)
+        if turned is not None:
+            said.setdefault(FLAT_CODE, turned)
         for u, v in feature.at:
             centre = f.point(u, v)
-            segments = fitted if blind else _fitted(
-                list(resolved.segments), _through_length(target, f, centre, resolved.segments, everything, feature),
-                feature)
+            if not blind:
+                length, note = _through_length(target, f, centre, resolved.segments, everything, feature)
+                if note is not None:
+                    said.setdefault(*note)
+            segments = fitted if blind else _fitted(list(resolved.segments), length, feature)
             if outline.toward is not None:
                 tool = _prism_tool(feature, f, centre, segments, blind, i, outline)
             else:
@@ -84,19 +96,47 @@ def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     result = cut(target, tool, feature)
     for f, i in drilled:
         result = _ceiling(result, Tag(feature, "start", index=i), f)
+    if notes is not None:
+        notes.extend((feature, code, message) for code, message in said.items())
     return result
+
+
+def _direction(v) -> str:
+    """A unit vector as `+z` along an axis, else `(0.6, 0, 0.8)`."""
+    i = max(range(3), key=lambda k: abs(v[k]))
+    if abs(v[i]) > 1 - 1e-6:
+        return f"{'+' if v[i] > 0 else '-'}{'xyz'[i]}"
+    return "(" + ", ".join(f"{round(c, 3) + 0.0:g}" for c in v) + ")"
+
+
+def _turned_flat(f: Frame, outline: "Outline", feature) -> str | None:
+    """The note for a D across a horizontal FDM axis whose flat `hole_outline` turned to the print direction away
+    from the face's +v, where a D's flat otherwise faces (a shaft modelled flat on +v meets its round side)."""
+    if outline.overhang is None or outline.flat is None or feature.spec.segments[-1].shape != "d":
+        return None
+    tu, tv = outline.toward
+    if tv > 1 - 1e-6:
+        return None
+    facing = tuple(tu * a + tv * b for a, b in zip(f.u, f.v))
+    return (f"{feature.spec}'s D across this horizontal axis on FDM: its flat faces the print direction, "
+            f"{_direction(facing)}, not the face's +v ({_direction(f.v)}), so it prints as a short bridge; turn the "
+            f"shaft (or panel part) to match, or Holes(..., teardrop=False) keeps the flat on +v")
 
 
 EXIT_MARGIN = 0.5  # mm: how far a through hole's tool runs past where it comes out (less in a narrower gap)
 
 
-def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float, feature) -> float:
+def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everything: float,
+                    feature) -> tuple[float, tuple[str, str] | None]:
     """How long a spec hole with no depth is (M6a final fix P1): through the material it starts in, and no
     further. A cylinder of the bore's radius `everything` long down the axis, in common with the body, falls into
     pieces; the one touching the drilled face is the material the hole starts in, and the hole runs to that
     piece's far side plus `EXIT_MARGIN` (at most half the gap to the next piece along the axis). A hole whose
     mouth touches no material (or a boolean OCCT cannot do) goes through everything, as a diameter hole does. A
-    seat deeper than that material is `bad-hole` at the feature's line."""
+    seat deeper than that material is `bad-hole` at the feature's line. Returns the length and a note `(code,
+    message)` or None: more material further on the axis (`STOPS_CODE`; not for a panel part, which mounts in one
+    wall), or the fallback through everything (`THROUGH_CODE`). One boolean per hole: a cost a large pattern of
+    through spec holes pays."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
     from OCP.TopAbs import TopAbs_SOLID
@@ -122,18 +162,28 @@ def _through_length(target: TaggedShape, f: Frame, centre: Vec, segments, everyt
     except Exception:  # builtin-ok: an OCCT failure falls back to a hole through everything, as before
         pieces = []
     starting = [hi for lo, hi in pieces if lo <= 1e-4]
+    note = None
     if starting:
         thick = max(starting)
         beyond = [lo for lo, _ in pieces if lo > thick + 1e-6]
         margin = EXIT_MARGIN if not beyond else min(EXIT_MARGIN, (min(beyond) - thick) / 2)
         length = thick + margin
+        if beyond and feature.spec.purpose != "panel":
+            span = max(hi for _, hi in pieces)
+            note = (STOPS_CODE, f"{feature.spec} stops where it first comes out, {round(thick, 2):g}mm in; the part "
+                                f"has more material {round(min(beyond) - thick, 2):g}mm further on its axis: give "
+                                f"depth= the full span (≥ {round(span, 2):g}mm) to go through it all, or drill each "
+                                f"wall from its own face")
+    else:
+        note = (THROUGH_CODE, f"{feature.spec}: aicad could not measure the material it starts in, so it goes "
+                              f"through everything on its axis, as Holes(diameter) does; give depth= to stop it")
     if seat and thick <= seat + 1e-9:
         raise HoleError(
             f"the body is {thick:g}mm thick at this hole but {feature.spec}'s seat is {seat:g}mm deep: "
             f"thicken the body to more than {seat:g}mm, use a smaller screw, or a shallower seat "
             f"(a counterbore)",
             path=feature.path, source=feature._source)
-    return length
+    return length, note
 
 
 def _fitted(segments: list[ResolvedSegment], length: float, feature) -> list[ResolvedSegment]:
@@ -214,7 +264,8 @@ class Outline:
 
     def section(self, frame: Frame) -> list:
         """Its `(key, edge)`s in `frame`, in order: a D's `arc` and `flat` (`CLIP` on a teardrop: a short bridge
-        the overhang lint leaves out); a teardrop's `side_r`, `CLIP` (or an apex), `side_l` and `arc`."""
+        the overhang lint leaves out); a teardrop's `side_r`, `CLIP` (or an apex), `side_l` and `arc`. A flat or
+        clip wider than `CLIP_BRIDGE_MAX` is keyed `flat`: a real bridge, which the lint judges."""
         at, r = self._at, self.r
         if self.overhang is not None:
             alpha = math.radians(self.overhang)
@@ -222,15 +273,17 @@ class Outline:
         if self.overhang is None or self.flat <= tb + 1e-9:  # a D: its flat at or below the tangent points
             c = self.flat
             x = math.sqrt(r * r - c * c)
+            bridge = self.overhang is not None and 2 * x <= CLIP_BRIDGE_MAX + 1e-9
             return [("arc", _arc(frame, at(x, c), at(0.0, -r), at(-x, c))),
-                    ("flat" if self.overhang is None else CLIP, _line(frame, at(-x, c), at(x, c)))]
+                    (CLIP if bridge else "flat", _line(frame, at(-x, c), at(x, c)))]
         apex, h = r / math.sin(alpha), self.flat
         if apex <= h + 1e-9:
             top = [("side_r", _line(frame, at(ta, tb), at(0.0, apex))),
                    ("side_l", _line(frame, at(0.0, apex), at(-ta, tb)))]
         else:
             w = (apex - h) * math.tan(alpha)
-            top = [("side_r", _line(frame, at(ta, tb), at(w, h))), (CLIP, _line(frame, at(w, h), at(-w, h))),
+            top = [("side_r", _line(frame, at(ta, tb), at(w, h))),
+                   (CLIP if 2 * w <= CLIP_BRIDGE_MAX + 1e-9 else "flat", _line(frame, at(w, h), at(-w, h))),
                    ("side_l", _line(frame, at(-w, h), at(-ta, tb)))]
         return [*top, ("arc", _arc(frame, at(-ta, tb), at(0.0, -r), at(ta, tb)))]
 

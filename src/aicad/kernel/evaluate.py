@@ -1044,7 +1044,7 @@ def _apply(feature: Feature, body: TaggedShape | None, datums: dict | None = Non
         if feature.spec is not None:  # M6a: a HoleSpec, resolved for the part's process
             from aicad.kernel.holes import spec_holes
 
-            return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile())
+            return spec_holes(body, frames if feature.pattern else frames[0], feature, active_profile(), notes)
         if not feature.pattern:
             return holes(body, frames[0], feature.r, feature.at, feature, depth=feature.depth)
         return holes(body, frames, feature.r, feature.at, feature, depth=feature.depth)

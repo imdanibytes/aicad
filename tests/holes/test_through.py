@@ -100,3 +100,87 @@ def test_cached_and_uncached_builds_cut_the_same_hole():
     assert wall_bounds(again, p.h.wall) == pytest.approx(wall_bounds(first, first.part.h.wall))
     assert wall_bounds(plain, plain.part.h.wall) == pytest.approx(wall_bounds(first, first.part.h.wall))
     assert bounds(again.body.shape) == pytest.approx(bounds(plain.body.shape))
+
+
+# --- round 2: a hole that stops short of more material says so (re-review P1-I, minor 6) -------------------------
+
+
+class Fork(Part):
+    """Two 4mm arms 22mm apart (y -15 to -11 and 11 to 15) on a base: a pin's bore drilled into the near arm's
+    front stops at that arm, and says the far arm lies on its axis."""
+
+    process = "fdm"
+    depth = None
+
+    def build(self):
+        self.base = Box(40 * mm, 30 * mm, 4 * mm)
+        self.a = Box(40 * mm, 4 * mm, 20 * mm).on(self.base.top, offset=(0 * mm, -13 * mm))
+        self.b = Box(40 * mm, 4 * mm, 20 * mm).on(self.base.top, offset=(0 * mm, 13 * mm))
+        self.pin = Holes(hole.bore(8 * mm, fit="slide"), self.depth).through(self.a.front)
+
+
+def notes(result, code):
+    return [d for d in result.diagnostics if d.code == code]
+
+
+def test_a_spec_hole_stopping_short_of_more_material_on_its_axis_says_so():
+    result = build(Fork())
+    assert result.ok, str(result)
+    [note] = notes(result, "hole-stops-at-wall")
+    assert note.level == "info" and note.path == "fork.pin"
+    assert "stops where it first comes out, 4mm in" in note.message
+    assert "more material 22mm further on its axis" in note.message
+    assert "give depth= the full span (≥ 30mm) to go through it all, or drill each wall from its own face" \
+        in note.message
+    assert note.source is not None and note.source.startswith(__file__)
+    _, y0, _, _, y1, _ = wall_bounds(result.built, result.built.part.pin.wall)
+    assert (y0, y1) == pytest.approx((-15, -11))
+
+
+def test_depth_the_full_span_goes_through_both_arms_with_no_note():
+    class Through(Fork):
+        depth = 30.5 * mm
+
+    result = build(Through())
+    assert result.ok, str(result)
+    assert not notes(result, "hole-stops-at-wall")
+    _, y0, _, _, y1, _ = wall_bounds(result.built, result.built.part.pin.wall)
+    assert (y0, y1) == pytest.approx((-15, 15))
+
+
+def test_a_spec_hole_through_a_single_wall_has_no_note():
+    class Plate(Part):
+        process = "fdm"
+
+        def build(self):
+            self.body = Box(30 * mm, 30 * mm, 5 * mm)
+            self.h = Holes(hole.clearance(M3)).through(self.body.top)
+
+    result = build(Plate())
+    assert result.ok and not notes(result, "hole-stops-at-wall") and not notes(result, "hole-through-everything")
+
+
+def test_a_panel_hole_in_a_box_wall_has_no_note():
+    """A panel part mounts in one wall: the box's far wall is no surprise."""
+    assert not notes(build(case(hole.panel(PANEL_M8))), "hole-stops-at-wall")
+
+
+def test_a_cached_build_reports_the_note_too():
+    cache = BuildCache(None)
+    build(Fork(), cache=cache)
+    again = build(Fork(), cache=cache)
+    assert [d.message for d in notes(again, "hole-stops-at-wall")] == \
+        [d.message for d in notes(build(Fork()), "hole-stops-at-wall")]
+
+
+def test_a_hole_whose_material_cannot_be_measured_goes_through_everything_and_says_so(monkeypatch):
+    import OCP.BRepAlgoAPI
+
+    def failing(*args):
+        raise RuntimeError("no common")
+
+    monkeypatch.setattr(OCP.BRepAlgoAPI, "BRepAlgoAPI_Common", failing)
+    result = build(Fork())
+    [note] = notes(result, "hole-through-everything")
+    assert note.level == "info" and "goes through everything on its axis" in note.message
+    assert "depth=" in note.message

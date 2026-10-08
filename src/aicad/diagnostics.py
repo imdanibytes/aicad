@@ -122,9 +122,16 @@ STOPPING = frozenset({
 # diameter that is the clearance of a catalog screw, printed (+ `[fits] hole`),
 # unprinted or the old `clearance()` size (+ `[fits] clearance`), or an
 # insert's hole, printed or not, of hardware its file names: it names the
-# `aicad.hole` constructor; `aicad._build`, M6a).
+# `aicad.hole` constructor; `aicad._build`, M6a); and the info notes a spec
+# hole's cut makes (`INFO_NOTES`, M6a final re-review).
+# The info notes evaluation makes (`kernel.holes`, reported by `kernel.lint` at the feature's line, cached with
+# the part): `hole-stops-at-wall` (a spec hole with no depth stopped where it first came out, and the part has
+# more material further on its axis: give depth= the span to go through it all); `hole-through-everything` (its
+# material could not be measured, so it went through everything, as a diameter hole does); `hole-flat-turned` (an
+# FDM D across a horizontal axis turned its flat to the print direction, not the drilled face's +v).
+INFO_NOTES = frozenset({"hole-stops-at-wall", "hole-through-everything", "hole-flat-turned"})
 ADVISORY = frozenset({"unused-allow", "override-kept", "override-overwritten", "deprecated", "bad-guide",
-                      "bad-skill", "card-available", "gears-available", "holes-available"})
+                      "bad-skill", "card-available", "gears-available", "holes-available"}) | INFO_NOTES
 # Codes that only mark an aicad bug or an abstract base class, never a
 # modelling error a user should see: the `AicadError` and
 # `ReferenceDiagnostic` defaults, and the guards on building a result by hand;

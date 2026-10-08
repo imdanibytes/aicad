@@ -395,3 +395,44 @@ def test_teardrop_on_a_diameter_hole_is_bad_hole(given):
 
 def test_a_spec_holes_teardrop_defaults_on():
     assert Holes(hole.clearance(M3)).teardrop is True and Holes(hole.clearance(M3), teardrop=False).teardrop is False
+
+
+# --- round 2: the clip's bridge cap (re-review minor 3) and the turned flat's note (minor 4) -----------------------
+
+
+def test_a_horizontal_d_flat_wider_than_a_short_bridge_is_linted():
+    """The flat (and a teardrop's clip) is left out of the overhang lint only up to `CLIP_BRIDGE_MAX` (10mm, the
+    skill's short bridge): a 14.4mm flat is a real bridge, linted as before."""
+    from aicad import Shaft
+    from aicad.kernel.holes import CLIP_BRIDGE_MAX
+
+    assert CLIP_BRIDGE_MAX == 10.0
+    big = Shaft("BIG_D", 20 * mm, "test", flat=17 * mm)  # snug on FDM: r 10.125, flat 7.125 above: a 14.4mm chord
+    result = build(upright(hole.bore(big)))
+    assert [d for d in result.diagnostics if d.code == "potential-overhang"], str(result)
+    small = build(upright(hole.panel(PANEL_M8)))  # a 5.7mm flat
+    assert not [d for d in small.diagnostics if d.code == "potential-overhang"]
+
+
+def test_the_outline_keys_a_flat_or_clip_as_a_bridge_only_up_to_the_cap():
+    from aicad.kernel.frames import Frame
+    from aicad.kernel.holes import CLIP, Outline
+
+    frame = Frame((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+    keys = lambda o: [k for k, _ in o.section(frame)]  # noqa: E731
+    assert CLIP in keys(Outline(4.2, (0.0, 1.0), 45.0, 3.1))  # PANEL_M8 printed
+    assert CLIP in keys(Outline(20.0, (0.0, 1.0), 45.0, 24.0))  # a 40mm teardrop's clip: 8.6mm
+    assert CLIP not in keys(Outline(30.0, (0.0, 1.0), 45.0, 36.0))  # a 60mm teardrop's clip: 12.9mm
+
+
+def test_a_horizontal_d_turned_from_plus_v_says_which_way_its_flat_faces():
+    """Minor 4: a D whose flat follows the print direction, not the face's +v, says so (a shaft modelled flat on
+    +v would meet its round side)."""
+    from aicad.profile import Profile
+
+    down = build(upright(hole.bore(D_SHAFT_6)), Profile(print_direction=(0, 0, -1)))
+    [note] = [d for d in down.diagnostics if d.code == "hole-flat-turned"]
+    assert note.level == "info" and "its flat faces the print direction, -z" in note.message
+    assert "not the face's +v (+z)" in note.message and "teardrop=False" in note.message
+    up = build(upright(hole.bore(D_SHAFT_6)))  # +v is up the print already
+    assert not [d for d in up.diagnostics if d.code == "hole-flat-turned"]

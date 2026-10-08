@@ -63,7 +63,7 @@ from aicad.core.directions import direction_name
 from aicad.core.graph import FeatureInstance, Ref
 from aicad.core.part import Part, Port, _made_at, kit_class, relative_name
 from aicad.core.units import Bound, Quantity, deg, mm
-from aicad.diagnostics import INFO, WARNING, Diagnostic
+from aicad.diagnostics import INFO, INFO_NOTES, WARNING, Diagnostic
 from aicad.errors import AicadError
 from aicad.kernel.evaluate import Built, port_frame
 from aicad.kernel.faces import FaceKey, area, centroid, faces_of, is_planar, plane_normal, solids_of, volume_props
@@ -108,8 +108,10 @@ def lint(built: Built, profile: Profile) -> list[Diagnostic]:
 
 def _evaluation_notes(built: Built) -> list[Diagnostic]:
     """The warnings evaluation found (`Built.notes`: a `draft-reduces`, M2b
-    Task 6 fix round 1), each at its feature's path and line, in tree order."""
-    return [Diagnostic(WARNING, code, str(feature), message, source=getattr(feature, "_source", None))
+    Task 6 fix round 1), each at its feature's path and line, in tree order;
+    an `INFO_NOTES` code (a spec hole's, M6a) at info level."""
+    return [Diagnostic(INFO if code in INFO_NOTES else WARNING, code, str(feature), message,
+                       source=getattr(feature, "_source", None))
             for node in _walk(built) for feature, code, message in node.notes]
 
 

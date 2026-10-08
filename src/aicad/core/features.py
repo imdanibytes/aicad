@@ -146,7 +146,8 @@ class Holes(Feature):
     `depth` is the whole hole's, seat included. A seated hole adds the role `seat` (a counterbore's floor and
     wall, a countersink's cone). On FDM a plain round bore whose axis lies within 1deg of horizontal is a
     teardrop; `teardrop=False` keeps it round. A diameter hole is unchanged: no allowance, no teardrop. A
-    spec-made hole brings its own checks (`aicad help holes`)."""
+    spec-made hole brings its own checks (`aicad help holes`). `r` is a diameter hole's radius (mm) and None for
+    a spec: its size depends on the part's process, so the kernel reads it resolved (`kernel.holes.cut_radius`)."""
 
     ROLES = ("wall", "bottom", "start", "seat")
 
@@ -158,7 +159,8 @@ class Holes(Feature):
 
         if isinstance(diameter, HoleSpec):
             self.spec = diameter
-            self.r = diameter.bore_d.value / 2
+            # no one radius: the kernel cuts the size the part's process resolves (`kernel.holes.cut_radius`)
+            self.r = None
             seat = diameter.seat_length.value
             if depth is not None:
                 given = positive(depth, "Holes depth", src)

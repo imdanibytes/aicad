@@ -1461,7 +1461,10 @@ def _pattern_face(owner: Built, port: Port, holes: Holes, centres: list, n, bad)
     except ReferenceDiagnostic:
         walls = []
     try:
-        missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, holes.r)]
+        from aicad.kernel.holes import cut_radius
+
+        radius = cut_radius(holes, owner.part, active_profile())  # as cut: a printed spec hole is wider
+        missed = [i for i, p in enumerate(projected) if not pierced_at(face, walls, p, radius)]
     except Exception as err:  # an OCCT failure is a kernel error, not a verdict on the face
         raise KernelOpError(port, f"could not tell whether the holes of {holes.path} pass through {port.face}: "
                                   f"{type(err).__name__}: {err}", code="feature-failed",

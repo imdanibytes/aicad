@@ -35,6 +35,16 @@ def is_clip(tag: Tag) -> bool:
     return tag.role == "wall" and tag.key == CLIP and getattr(tag.feature, "spec", None) is not None
 
 
+def cut_radius(feature, owner, profile) -> float:
+    """The widest radius (mm) `feature` (a `Holes`) is cut at on its part `owner`: a diameter hole's `r`; a spec's
+    widest segment resolved for `owner`'s effective process under `profile` (on FDM with its allowance). A
+    teardrop's point lies outside it; every hole edge passes within it of the axis."""
+    if feature.spec is None:
+        return feature.r
+    resolved = feature.spec.resolve(process_of(owner, profile).value, profile)
+    return max(s.d for s in resolved.segments) / 2
+
+
 def spec_holes(target: TaggedShape, frame, feature, profile) -> TaggedShape:
     """`target` with `feature` (a `Holes` whose `spec` is set) cut at each of its `at` offsets on `frame` (a list of
     frames for a pattern, instance i tagged `index=i`), the spec resolved for the part's effective process under

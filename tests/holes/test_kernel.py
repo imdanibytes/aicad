@@ -251,3 +251,21 @@ def test_a_body_no_thicker_than_the_seat_is_refused_but_one_thicker_is_cut():
 def test_a_horizontal_through_hole_is_measured_along_its_own_axis():
     p = plate(hole.clearance(M3_FLAT, seat="countersink"), "none", face="front")  # 30mm deep along y
     assert not [d for d in build(p).diagnostics if d.code == "bad-hole"]
+
+
+def test_a_spec_hole_has_no_one_radius_but_its_cut_radius():
+    """R-I1: `Holes(spec).r` is None (its size depends on the part's process), and `cut_radius` is the widest
+    resolved segment: on FDM a clearance bore with [fits] hole, a countersink's mouth."""
+    from aicad.kernel.holes import cut_radius
+    from aicad.profile import active_profile
+
+    for process, bore, mouth in (("fdm", 1.8, 3.66), ("none", 1.7, 3.56)):
+        p = plate(hole.clearance(M3), process)
+        q = plate(hole.clearance(M3_FLAT, seat="countersink"), process)
+        p.record(), q.record()
+        assert p.h.r is None
+        assert cut_radius(p.h, p, active_profile()) == pytest.approx(bore)
+        assert cut_radius(q.h, q, active_profile()) == pytest.approx(mouth)
+    d = plate(3.4 * mm, "fdm")
+    d.record()
+    assert d.h.r == pytest.approx(1.7) and cut_radius(d.h, d, active_profile()) == pytest.approx(1.7)

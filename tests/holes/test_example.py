@@ -102,3 +102,15 @@ def test_every_hole_call_in_the_docs_is_a_spec_that_cuts():
         result = build(Block())
         assert result.built is not None and not [d for d in result.diagnostics if d.level == "error"], (call, result)
         assert all(c.passed for c in result.checks), (call, [c.message for c in result.checks if not c.passed])
+
+
+def test_a_printed_board_ports_its_spec_holes_on_its_far_face(tmp_path):
+    """R-I1: a hole-pattern port with `face=` reads the radius the hole was cut at (on FDM the resolved bore, not
+    the nominal one), so a printed part's spec holes pass through the face it is mated on."""
+    root = Path(shutil.copytree(EXAMPLE, tmp_path / "enclosure",
+                                ignore=shutil.ignore_patterns("out", ".aicad", "__pycache__")))
+    pcb = root / "parts" / "pcb.py"
+    pcb.write_text(pcb.read_text().replace('process = "none"', 'process = "fdm"'))
+    result = build_file("parts/enclosure.py", root=root)
+    assert not [d for d in result.diagnostics if d.code == "bad-port"], str(result)
+    assert result.ok, str(result)
